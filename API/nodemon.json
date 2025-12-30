@@ -1,0 +1,9 @@
+{
+  "ignore": ["**/*.test.ts", "**/*.spec.ts", "node_modules"],
+  "watch": ["src/**/*.ts", "dist/**/*.js"],
+  "ext": "ts,js",
+  "env": {
+    "NODE_ENV": "development"
+  },
+  "delay": 1000
+}

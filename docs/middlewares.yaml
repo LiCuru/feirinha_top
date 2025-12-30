@@ -1,0 +1,28 @@
+http:
+  middlewares:
+    # (A) Rate limiting
+    api-rate-limit:
+      rateLimit:
+        average: 100
+        burst: 50
+
+    # (B) CORS
+    cors-headers:
+      headers:
+        accessControlAllowOriginList:
+          - "https://esquerdacompra.com"
+          - "https://www.esquerdacompra.com"
+        accessControlAllowMethods:
+          - "GET"
+          - "POST"
+          - "OPTIONS"
+          - "DELETE"
+          - "OPTIONS"
+        accessControlMaxAge: 600
+
+    # (C) Timeouts
+    api-timeout:
+      timeout:
+        readTimeout: "30s"
+        writeTimeout: "30s"
+        dialTimeout: "30s"

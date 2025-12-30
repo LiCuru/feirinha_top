@@ -1,0 +1,442 @@
+"use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.app = void 0;
+// Import necessary modules and types
+const express_1 = __importStar(require("express"));
+const cors_1 = __importDefault(require("cors")); // Import the cors package
+const multer_1 = __importDefault(require("multer")); // Import multer for error handling
+const cookie_parser_1 = __importDefault(require("cookie-parser")); // Import cookie parser
+// Import user management controllers
+const usuarios_controllers_1 = require("./controllers/usuarios.controllers");
+// Import authentication controllers
+const auth_controllers_1 = require("./controllers/auth.controllers");
+// Import post controllers
+const posts_controllers_1 = require("./controllers/posts.controllers");
+// Import image controllers
+const imagens_controllers_1 = require("./controllers/imagens.controllers");
+// Import validation middleware
+const joi_1 = __importDefault(require("joi"));
+const validation_1 = require("./middleware/validation");
+// Import session authentication middleware
+const sessionAuth_1 = require("./middleware/sessionAuth");
+// Import session cleanup service
+const sessionCleanupService_1 = require("./services/sessionCleanupService");
+const passwordResetTokenCleanupService_1 = require("./services/passwordResetTokenCleanupService");
+require('dotenv').config({ path: __dirname + '/./../../.env' });
+// Create an Express application
+exports.app = (0, express_1.default)();
+// Custom CORS configuration with support for private network development access.
+// Problem: Mobile devices on the same LAN often access the frontend via a different 192.168.x.x host
+// or the host machine changes IP. Hard-coding a single LAN IP breaks connectivity producing a fetch error
+// that the frontend maps to "Erro de conexão com o servidor".
+// Solution: Allow common private network ranges in development while keeping production strict.
+// Track recent CORS decisions for debugging
+const recentCorsDecisions = [];
+function recordCors(origin, allowed, reason) {
+    recentCorsDecisions.unshift({ origin, allowed, reason, time: new Date().toISOString() });
+    if (recentCorsDecisions.length > 50)
+        recentCorsDecisions.pop();
+}
+const corsOptions = {
+    origin: function (origin, callback) {
+        const isProd = process.env.NODE_ENV === 'production';
+        const permissive = !isProd && ((process.env.PERMISSIVE_DEV_CORS || '').toLowerCase() === 'true' || (process.env.DEBUG_FORCE_PERMISSIVE || '').toLowerCase() === 'true');
+        if (permissive) {
+            recordCors(origin, true, 'PERMISSIVE_DEV_CORS');
+            return callback(null, true);
+        }
+        // Allow requests with no origin (native apps, curl)
+        if (!origin) {
+            recordCors(origin, true, 'no-origin');
+            return callback(null, true);
+        }
+        const PROD_ORIGINS = [
+            'https://esquerdacompra.com',
+            'https://www.esquerdacompra.com',
+            'https://esquerdacompra.com.br',
+            'https://www.esquerdacompra.com.br'
+        ];
+        const extraDev = (process.env.DEV_CORS_ALLOW_ORIGINS || '')
+            .split(',')
+            .map(s => s.trim())
+            .filter(Boolean);
+        const DEV_EXPLICIT = [
+            'http://localhost:5173',
+            'https://localhost:5173',
+            'http://localhost:3000',
+            'https://localhost:3000',
+            'http://192.168.2.15:5173',
+            ...extraDev
+        ];
+        // Allow any private LAN host with typical dev ports (3000/5173) or any port if ALLOW_LAN=any_ports
+        const privateAnyPort = (process.env.LAN_PORT_FLEX || '').toLowerCase() === 'true';
+        const PRIVATE_NET_REGEX = privateAnyPort
+            ? /^https?:\/\/(?:localhost|127\.0\.0\.1|192\.168|10\.|172\.(1[6-9]|2[0-9]|3[0-1]))\.(?:\d{1,3})\.(?:\d{1,3})(?::\d{2,5})?$/
+            : /^https?:\/\/(?:192\.168|10\.|172\.(1[6-9]|2[0-9]|3[0-1]))\.(?:\d{1,3})\.(?:\d{1,3}):(?:3000|5173)$/;
+        if (isProd) {
+            if (PROD_ORIGINS.includes(origin)) {
+                recordCors(origin, true, 'prod-allowlist');
+                return callback(null, true);
+            }
+            recordCors(origin, false, 'prod-block');
+            console.warn('[CORS:PROD] Blocked origin:', origin);
+            return callback(new Error('Not allowed by CORS'));
+        }
+        const allowLan = (process.env.ALLOW_LAN || 'true').toLowerCase() !== 'false';
+        if (DEV_EXPLICIT.includes(origin)) {
+            recordCors(origin, true, 'dev-explicit');
+            return callback(null, true);
+        }
+        if (allowLan && PRIVATE_NET_REGEX.test(origin)) {
+            recordCors(origin, true, 'dev-private-net');
+            return callback(null, true);
+        }
+        recordCors(origin, false, 'dev-block');
+        console.warn('[CORS:DEV] Blocked origin:', origin);
+        console.info('Explicit dev origins:', DEV_EXPLICIT, 'LAN enabled:', allowLan, 'flex ports:', privateAnyPort);
+        return callback(new Error('Not allowed by CORS'));
+    },
+    methods: 'GET,POST,DELETE,PUT,OPTIONS',
+    allowedHeaders: 'Content-Type,Authorization,X-Requested-With,Accept',
+    credentials: true
+};
+console.log("Configurações do CORS:");
+console.log(corsOptions);
+console.log("process.env");
+console.log(process.env);
+// Create a Router instance for handling task-related routes
+const taskRouter = (0, express_1.Router)();
+// Use the custom CORS options
+exports.app.use((0, cors_1.default)(corsOptions));
+// Optional HTTP debug logging (enable with DEBUG_HTTP=true)
+if ((process.env.DEBUG_HTTP || '').toLowerCase() === 'true') {
+    exports.app.use((req, res, next) => {
+        const start = Date.now();
+        const origin = req.headers.origin;
+        console.log(`[HTTP-REQ] ${req.method} ${req.originalUrl} origin=${origin}`);
+        res.on('finish', () => {
+            console.log(`[HTTP-RES] ${req.method} ${req.originalUrl} status=${res.statusCode} dur=${Date.now() - start}ms origin=${origin}`);
+        });
+        next();
+    });
+}
+// Security headers middleware
+exports.app.use((req, res, next) => {
+    // Remove server information
+    res.removeHeader('X-Powered-By');
+    // Security headers
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('X-XSS-Protection', '1; mode=block');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+    // Content Security Policy (adjust as needed for your frontend)
+    // Allow broader connect-src in development so that a mobile device accessing the frontend via a LAN IP
+    // can still reach the API (which may be the same host:3000). In production keep it strict (self + primary domains).
+    const isProd = process.env.NODE_ENV === 'production';
+    const connectSrc = isProd
+        ? "'self' https://esquerdacompra.com https://www.esquerdacompra.com https://esquerdacompra.com.br https://www.esquerdacompra.com.br"
+        : "*"; // In development allow any connect target to simplify LAN/mobile testing
+    res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src ${connectSrc};`);
+    next();
+});
+// In development, disable HTTP caching to avoid 304/empty bodies during iteration
+if ((process.env.NODE_ENV || '').toLowerCase() !== 'production' && ((process.env.DISABLE_HTTP_CACHE || 'true').toLowerCase() === 'true')) {
+    // Disable ETag generation
+    exports.app.set('etag', false);
+    // Prevent browsers/proxies from caching API responses
+    exports.app.use((req, res, next) => {
+        res.setHeader('Cache-Control', 'no-store');
+        next();
+    });
+}
+// Configure middleware for parsing JSON and URL-encoded data
+exports.app.use(express_1.default.json({
+    limit: '10mb',
+    verify: (req, res, buf) => {
+        // Skip verification for preflight or empty bodies
+        if (req.method === 'OPTIONS' || !buf || buf.length === 0)
+            return;
+        try {
+            JSON.parse(buf.toString());
+        }
+        catch (e) {
+            throw new Error('Invalid JSON');
+        }
+    }
+}));
+exports.app.use(express_1.default.urlencoded({
+    extended: false,
+    limit: '10mb',
+    parameterLimit: 100 // Limit number of parameters
+}));
+exports.app.use(express_1.default.static('public'));
+// Add cookie parser middleware
+exports.app.use((0, cookie_parser_1.default)());
+// Create rate limiters for different endpoints
+// Apply global sanitization middleware
+exports.app.use(validation_1.sanitizeBody);
+// Create rate limiters for different endpoints
+// IP-based limiters for public/unauthenticated endpoints (prevent brute force, account enumeration)
+const registerLimiter = (0, validation_1.createIPRateLimiter)(15 * 60 * 1000, 5, 'Máximo 5 registros por IP a cada 15 minutos');
+const loginLimiter = (0, validation_1.createIPRateLimiter)(15 * 60 * 1000, 10, 'Máximo 10 tentativas de login por IP a cada 15 minutos');
+const passwordResetRequestLimiter = (0, validation_1.createIPRateLimiter)(60 * 60 * 1000, 3, 'Máximo 3 solicitações de reset por IP a cada hora');
+const cepLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 20, 'Máximo 20 consultas de CEP por IP por minuto');
+// User-based limiters for authenticated endpoints (fair per-user limits)
+const createUserLimiter = (0, validation_1.createUserRateLimiter)(15 * 60 * 1000, 5, 'Máximo 5 usuários criados por conta a cada 15 minutos');
+const createPostLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 10, 'Máximo 10 posts criados por minuto');
+const uploadImageLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 20, 'Máximo 20 uploads de imagem por minuto');
+const passwordChangeLimiter = (0, validation_1.createUserRateLimiter)(60 * 60 * 1000, 3, 'Máximo 3 mudanças de senha por hora');
+// User registration (public endpoint)
+taskRouter.post('/register', registerLimiter, (0, validation_1.validateBody)(validation_1.registerSchema), auth_controllers_1.register);
+// Authentication routes (no authentication required)
+taskRouter.post('/auth/login', loginLimiter, (0, validation_1.validateBody)(validation_1.loginSchema), auth_controllers_1.login);
+// Email verification
+taskRouter.get('/auth/verify-email', auth_controllers_1.verifyEmail);
+// Password reset (public endpoint)
+taskRouter.post('/auth/reset-password-request', passwordResetRequestLimiter, (0, validation_1.validateBody)(validation_1.passwordResetRequestSchema), auth_controllers_1.requestPasswordReset);
+taskRouter.post('/auth/reset-password', (0, validation_1.validateBody)(validation_1.passwordResetSchema), auth_controllers_1.resetPassword);
+// Protected authentication routes (authentication required)
+taskRouter.post('/auth/logout', sessionAuth_1.authenticateSession, auth_controllers_1.logout);
+taskRouter.post('/auth/logout-all', sessionAuth_1.authenticateSession, auth_controllers_1.logoutAll);
+taskRouter.get('/auth/me', sessionAuth_1.authenticateSession, auth_controllers_1.getCurrentUser);
+taskRouter.get('/auth/profile', sessionAuth_1.authenticateSession, auth_controllers_1.getUserProfile);
+taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
+taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, auth_controllers_1.deleteMyAccount);
+// Two-Factor Authentication routes
+// Setup 2FA (requires authentication)
+taskRouter.post('/auth/2fa/setup', sessionAuth_1.authenticateSession, auth_controllers_1.setup2FA);
+// Verify setup token and enable 2FA (requires authentication)
+taskRouter.post('/auth/2fa/verify-setup', sessionAuth_1.authenticateSession, auth_controllers_1.verifySetup2FA);
+// Verify 2FA during login (no authentication required - called after password verification)
+taskRouter.post('/auth/2fa/verify-login', loginLimiter, auth_controllers_1.verifyLogin2FA);
+// Disable 2FA (requires authentication and password)
+taskRouter.post('/auth/2fa/disable', sessionAuth_1.authenticateSession, auth_controllers_1.disable2FA);
+// Regenerate backup codes (requires authentication)
+taskRouter.post('/auth/2fa/regenerate-backup-codes', sessionAuth_1.authenticateSession, auth_controllers_1.regenerateBackupCodes);
+// Get 2FA status (requires authentication)
+taskRouter.get('/auth/2fa/status', sessionAuth_1.authenticateSession, auth_controllers_1.get2FAStatus);
+// User routes
+// Define routes for task operations using the taskRouter with validation
+taskRouter.post('/usuarios', createUserLimiter, (0, validation_1.validateBody)(validation_1.usuarioSchema), usuarios_controllers_1.createUsuario);
+taskRouter.get('/usuarios', sessionAuth_1.authenticateSession, usuarios_controllers_1.getUsuarios);
+taskRouter.post('/usuarios/:id/follow', sessionAuth_1.authenticateSession, (0, validation_1.validateParams)(validation_1.idSchema), usuarios_controllers_1.followUsuario);
+taskRouter.delete('/usuarios/:id/follow', sessionAuth_1.authenticateSession, (0, validation_1.validateParams)(validation_1.idSchema), usuarios_controllers_1.unfollowUsuario);
+taskRouter.post('/usuarios/:id/block', sessionAuth_1.authenticateSession, (0, validation_1.validateParams)(validation_1.idSchema), usuarios_controllers_1.blockUsuario);
+taskRouter.delete('/usuarios/:id/block', sessionAuth_1.authenticateSession, (0, validation_1.validateParams)(validation_1.idSchema), usuarios_controllers_1.unblockUsuario);
+taskRouter.post('/usuarios/:id/mute', sessionAuth_1.authenticateSession, (0, validation_1.validateParams)(validation_1.idSchema), usuarios_controllers_1.muteUsuario);
+taskRouter.delete('/usuarios/:id/mute', sessionAuth_1.authenticateSession, (0, validation_1.validateParams)(validation_1.idSchema), usuarios_controllers_1.unmuteUsuario);
+// Post routes
+taskRouter.post('/posts', createPostLimiter, sessionAuth_1.authenticateSession, (0, validation_1.validateBody)(validation_1.postSchema), posts_controllers_1.createPost);
+taskRouter.get('/posts', posts_controllers_1.getPosts);
+taskRouter.get('/posts/:id', (0, validation_1.validateParams)(validation_1.idSchema), posts_controllers_1.getPostById);
+taskRouter.put('/posts/:id', sessionAuth_1.authenticateSession, (0, validation_1.validateParams)(validation_1.idSchema), (0, validation_1.validateBody)(validation_1.postUpdateSchema), posts_controllers_1.updatePost);
+taskRouter.delete('/posts/:id', sessionAuth_1.authenticateSession, (0, validation_1.validateParams)(validation_1.idSchema), posts_controllers_1.deletePost);
+// Legacy route retained but now requires auth and same-user check
+taskRouter.post('/imagens', uploadImageLimiter, sessionAuth_1.authenticateSession, imagens_controllers_1.upload.single('file'), imagens_controllers_1.createImagem);
+taskRouter.get('/imagens/user/:userId', (0, validation_1.validateParams)(validation_1.idSchema), imagens_controllers_1.getImagensByUserId);
+taskRouter.delete('/imagens/:id', (0, validation_1.validateParams)(validation_1.idSchema), imagens_controllers_1.deleteImagem);
+// CEP routes
+taskRouter.post('/cep', cepLimiter, sessionAuth_1.authenticateSession, (0, validation_1.validateBody)(joi_1.default.object({
+    cep: joi_1.default.string()
+        .length(8)
+        .pattern(/^[0-9]{8}$/)
+        .required()
+        .messages({
+        'string.length': 'CEP deve conter exatamente 8 dígitos',
+        'string.pattern.base': 'CEP deve conter apenas números',
+        'any.required': 'CEP é obrigatório'
+    })
+})), usuarios_controllers_1.addCep);
+taskRouter.get('/cep/:cep', (0, validation_1.validateParams)(joi_1.default.object({
+    cep: joi_1.default.string()
+        .length(8)
+        .pattern(/^[0-9]{8}$/)
+        .required()
+        .messages({
+        'string.length': 'CEP deve conter exatamente 8 dígitos',
+        'string.pattern.base': 'CEP deve conter apenas números',
+        'any.required': 'CEP é obrigatório'
+    })
+})), usuarios_controllers_1.getCep);
+taskRouter.get('/me/ceps', sessionAuth_1.authenticateSession, usuarios_controllers_1.getMyCeps);
+// Error handling middleware for multer
+exports.app.use((error, req, res, next) => {
+    if (error instanceof multer_1.default.MulterError) {
+        if (error.code === 'LIMIT_FILE_SIZE') {
+            return res.status(400).json({
+                code: 400,
+                message: 'Arquivo muito grande! Tamanho máximo permitido: 3MB',
+                error: 'Arquivo muito grande! Tamanho máximo: 3MB'
+            });
+        }
+        if (error.code === 'LIMIT_FILE_COUNT') {
+            return res.status(400).json({
+                code: 400,
+                message: 'Muitos arquivos! Máximo permitido: 1 arquivo por vez',
+                error: 'Muitos arquivos! Máximo: 1 arquivo por vez'
+            });
+        }
+        return res.status(400).json({
+            code: 400,
+            message: 'Erro no upload do arquivo',
+            error: 'Erro no upload: ' + error.message
+        });
+    }
+    if (error.message === 'Apenas arquivos de imagem são permitidos!') {
+        return res.status(400).json({
+            code: 400,
+            message: 'Apenas arquivos de imagem são permitidos!',
+            error: 'Apenas arquivos de imagem são permitidos!'
+        });
+    }
+    next(error);
+});
+// Use the taskRouter for paths starting with '/api'
+exports.app.use(taskRouter);
+// Explicit manual preflight handler (some 500s were occurring before CORS could answer)
+exports.app.options('*', (req, res) => {
+    res.status(204)
+        .set({
+        'Access-Control-Allow-Origin': req.headers.origin || '*',
+        'Access-Control-Allow-Credentials': 'true',
+        'Access-Control-Allow-Methods': 'GET,POST,DELETE,PUT,OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Requested-With,Accept'
+    })
+        .end();
+});
+// Health & CORS debug endpoints
+exports.app.get('/health', (req, res) => {
+    res.status(200).json({
+        status: 'ok',
+        time: new Date().toISOString(),
+        nodeEnv: process.env.NODE_ENV,
+        permissive: (process.env.PERMISSIVE_DEV_CORS || '').toLowerCase() === 'true'
+    });
+});
+// Simple connectivity ping (text/plain) to distinguish network vs JSON routing issues
+exports.app.get('/ping', (req, res) => {
+    res.setHeader('Content-Type', 'text/plain');
+    res.status(200).send('pong');
+});
+// Debug endpoints - ONLY available in development
+if (process.env.NODE_ENV !== 'production') {
+    exports.app.get('/__debug/cors', (req, res) => {
+        res.status(200).json({
+            recent: recentCorsDecisions,
+            env: {
+                NODE_ENV: process.env.NODE_ENV,
+                ALLOW_LAN: process.env.ALLOW_LAN,
+                PERMISSIVE_DEV_CORS: process.env.PERMISSIVE_DEV_CORS,
+                DEV_CORS_ALLOW_ORIGINS: process.env.DEV_CORS_ALLOW_ORIGINS,
+                LAN_PORT_FLEX: process.env.LAN_PORT_FLEX
+            }
+        });
+    });
+    // Echo endpoint to inspect what the mobile device sends (origin, headers, method, body)
+    exports.app.all('/__debug/echo', (req, res) => {
+        res.status(200).json({
+            method: req.method,
+            url: req.originalUrl,
+            time: new Date().toISOString(),
+            originHeader: req.headers.origin,
+            hostHeader: req.headers.host,
+            ip: req.ip,
+            ips: req.ips,
+            headers: req.headers,
+            body: req.body,
+            query: req.query
+        });
+    });
+}
+// JSON 404 fallback
+// Generic error handler (after routes, before 404) to ensure CORS headers are still applied upstream
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+exports.app.use((err, req, res, next) => {
+    if (res.headersSent)
+        return next(err);
+    // Ensure CORS headers present on errors so browser doesn't treat as network failure
+    const origin = req.headers.origin;
+    if (origin && !res.get('Access-Control-Allow-Origin')) {
+        res.set('Access-Control-Allow-Origin', origin);
+        res.set('Vary', 'Origin');
+    }
+    if (!res.get('Access-Control-Allow-Credentials')) {
+        res.set('Access-Control-Allow-Credentials', 'true');
+    }
+    if (!res.get('Access-Control-Allow-Headers')) {
+        res.set('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Requested-With,Accept');
+    }
+    if (!res.get('Access-Control-Allow-Methods')) {
+        res.set('Access-Control-Allow-Methods', 'GET,POST,DELETE,PUT,OPTIONS');
+    }
+    const status = err.status && Number.isInteger(err.status) ? err.status : 500;
+    const payload = { code: status, message: status === 500 ? 'Erro interno do servidor' : err.message };
+    if (status !== 500)
+        payload.error = err.message;
+    res.status(status).json(payload);
+});
+exports.app.use((req, res) => {
+    res.status(404).json({ code: 404, message: 'Rota não encontrada', path: req.originalUrl });
+});
+// Set up the Express application to listen on configured port (only in non-test environment)
+if (process.env.NODE_ENV !== 'test') {
+    const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
+    exports.app.listen(PORT, '0.0.0.0', () => {
+        console.log(`Server is running on port ${PORT}`);
+        // Start session cleanup service (cleanup expired sessions every hour)
+        sessionCleanupService_1.sessionCleanupService.startCleanup(60 * 60 * 1000); // 1 hour
+        // Start password reset token cleanup service (cleanup expired tokens every hour)
+        passwordResetTokenCleanupService_1.passwordResetTokenCleanupService.start(); // Default: 1 hour
+    });
+}
+// Graceful shutdown
+process.on('SIGTERM', () => {
+    console.log('SIGTERM received, shutting down gracefully...');
+    sessionCleanupService_1.sessionCleanupService.stopCleanup();
+    passwordResetTokenCleanupService_1.passwordResetTokenCleanupService.stop();
+    process.exit(0);
+});
+process.on('SIGINT', () => {
+    console.log('SIGINT received, shutting down gracefully...');
+    sessionCleanupService_1.sessionCleanupService.stopCleanup();
+    passwordResetTokenCleanupService_1.passwordResetTokenCleanupService.stop();
+    process.exit(0);
+});
+//# sourceMappingURL=index.js.map

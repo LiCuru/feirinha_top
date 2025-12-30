@@ -1,0 +1,3 @@
+-- Placeholder migration created on 2025-10-19.
+-- Follow/block/mute tables already exist (see banco_de_dados/criacao_das_tabelas.sql).
+-- No schema changes required here.

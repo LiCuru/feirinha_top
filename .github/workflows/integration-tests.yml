@@ -1,0 +1,111 @@
+name: Integration Tests & Deploy
+
+on:
+  # Triggered by API or Frontend repos after their builds
+  repository_dispatch:
+    types: [api-built, frontend-built]
+  
+  # Manual trigger
+  workflow_dispatch:
+  
+  # Scheduled nightly tests
+  schedule:
+    - cron: '0 2 * * *'  # 2 AM daily
+
+env:
+  API_IMAGE: ghcr.io/licuru/feirinha-api
+  FRONTEND_IMAGE: ghcr.io/licuru/feirinha-frontend
+
+jobs:
+  integration-tests:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout orchestration repo
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull latest images
+        run: |
+          docker pull ${{ env.API_IMAGE }}:latest
+          docker pull ${{ env.FRONTEND_IMAGE }}:latest
+
+      - name: Start services with docker-compose
+        run: |
+          docker-compose -f compose.yaml up -d
+          sleep 10  # Wait for services to be ready
+
+      - name: Wait for API health check
+        run: |
+          timeout 60 bash -c 'until curl -f http://localhost:3000/health 2>/dev/null; do sleep 2; done'
+
+      - name: Wait for Frontend health check
+        run: |
+          timeout 60 bash -c 'until curl -f http://localhost:8080 2>/dev/null; do sleep 2; done'
+
+      - name: Run integration tests
+        run: |
+          echo "🧪 Running integration tests..."
+          # Add your E2E tests here
+          # Examples:
+          # - Playwright/Cypress tests
+          # - API endpoint tests
+          # - Full user flow tests
+          
+          # Placeholder test
+          curl -f http://localhost:3000/health || exit 1
+          curl -f http://localhost:8080 || exit 1
+          echo "✅ Integration tests passed!"
+
+      - name: Stop services
+        if: always()
+        run: docker-compose -f compose.yaml down
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-test-results
+          path: test-results/
+
+  deploy-to-k8s:
+    name: Deploy to Kubernetes
+    runs-on: ubuntu-latest
+    needs: integration-tests
+    if: github.ref == 'refs/heads/main'
+    
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'latest'
+
+      - name: Configure Kubernetes context
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBE_CONFIG }}" | base64 -d > ~/.kube/config
+
+      - name: Deploy API to Kubernetes
+        run: |
+          kubectl apply -f k8s/api-deployment.yaml
+          kubectl rollout status deployment/feirinha-api
+
+      - name: Deploy Frontend to Kubernetes
+        run: |
+          kubectl apply -f k8s/frontend-deployment.yaml
+          kubectl rollout status deployment/feirinha-frontend
+
+      - name: Verify deployment
+        run: |
+          kubectl get pods
+          kubectl get services

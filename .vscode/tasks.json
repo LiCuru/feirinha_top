@@ -1,0 +1,23 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Start Debug Containers",
+			"type": "shell",
+			"command": "docker compose -f compose.yaml -f docker-compose-debug.yaml up --build",
+			"group": "build",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Run API tests",
+			"type": "shell",
+			"command": "npm test --prefix API",
+			"isBackground": false,
+			"problemMatcher": [
+				"$eslint-stylish"
+			],
+			"group": "test"
+		}
+	]
+}

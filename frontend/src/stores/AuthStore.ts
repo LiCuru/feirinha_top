@@ -1,0 +1,245 @@
+import { defineStore } from 'pinia'
+import { ref, computed, readonly } from 'vue'
+import ENDERECO_DE_REDE_DA_API from '../environment/environment'
+
+export interface User {
+  id: number;
+  nome: string;
+  email: string;
+}
+
+export interface LoginResponse {
+  success: boolean;
+  sessionToken?: string;
+  user?: User;
+  error?: string;
+}
+
+export interface RegisterResponse {
+  success: boolean;
+  user?: User;
+  error?: string;
+}
+
+export const useAuthStore = defineStore('auth', () => {
+  // State
+  const sessionToken = ref<string | null>(localStorage.getItem('sessionToken'))
+  const user = ref<User | null>(null)
+  const isLoading = ref(false)
+  const error = ref<string | null>(null)
+  const apiBase = ENDERECO_DE_REDE_DA_API
+
+  // Computed
+  const isAuthenticated = computed(() => !!sessionToken.value && !!user.value)
+
+  // Actions
+  const login = async (email: string, senha: string): Promise<LoginResponse> => {
+    isLoading.value = true;
+    error.value = null;
+    
+    try {
+      const response = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email, senha }),
+      });
+
+  // Use a typed structure with optional known fields to avoid 'any'
+  let data: { sessionToken?: string; user?: User; error?: string; raw?: string } = {};
+      const contentType = response.headers.get('content-type');
+      try {
+        if (contentType && contentType.includes('application/json')) {
+          data = await response.json();
+        } else {
+          const textFallback = await response.text();
+          // Provide a synthetic structure when server responded non-JSON
+          data = { error: `Resposta não JSON do servidor (${contentType || 'sem content-type'})`, raw: textFallback };
+        }
+      } catch (parseErr) {
+        console.error('Erro ao interpretar JSON de login:', parseErr);
+        data = { error: 'Falha ao interpretar resposta do servidor' };
+      }
+
+      if (response.ok && data.sessionToken) {
+        sessionToken.value = data.sessionToken;
+        if (data.user) {
+          user.value = data.user as User;
+        }
+        localStorage.setItem('sessionToken', data.sessionToken);
+        return { success: true };
+      }
+
+      // Differentiate common failure categories
+      if (!response.ok) {
+        if (response.status === 0) {
+          error.value = 'Sem resposta do servidor';
+        } else if (response.status === 404) {
+          error.value = 'Endpoint de login não encontrado (404)';
+        } else if (response.status === 403) {
+          error.value = data.error || 'Email não verificado. Verifique seu email.';
+        } else if (response.status >= 500) {
+          error.value = 'Erro no servidor (tente novamente)';
+        } else if (response.status === 401) {
+          error.value = data.error || 'Credenciais inválidas';
+        } else {
+          error.value = data.error || 'Erro ao fazer login';
+        }
+  return { success: false, error: (error.value as string) || 'Erro ao fazer login' };
+      }
+
+      // response.ok mas sem sessionToken
+      error.value = data?.error || 'Resposta inesperada do servidor';
+  return { success: false, error: error.value as string };
+    } catch (err) {
+      console.error('Login error:', err);
+      error.value = 'Falha de rede ou CORS bloqueado';
+      return { success: false, error: 'Falha de rede ou CORS bloqueado' };
+    } finally {
+      isLoading.value = false;
+    }
+  };
+
+  const register = async (nome: string, email: string, senha: string): Promise<RegisterResponse> => {
+    isLoading.value = true;
+    error.value = null;
+    
+    try {
+      const response = await fetch(`${ENDERECO_DE_REDE_DA_API}/register`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ nome, email, senha }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        return { success: true, user: data.user };
+      } else {
+        error.value = data.error || 'Erro ao registrar usuário';
+        return { success: false, error: data.error };
+      }
+    } catch (err) {
+      console.error('Register error:', err);
+      error.value = 'Erro de conexão com o servidor';
+      return { success: false, error: 'Erro de conexão com o servidor' };
+    } finally {
+      isLoading.value = false;
+    }
+  };
+
+  const requestPasswordReset = async (email: string): Promise<boolean> => {
+    isLoading.value = true;
+    error.value = null;
+    try {
+      const resp = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/reset-password-request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+      // Do not reveal existence of email; consider any 200 as success, and other codes as handled
+      if (resp.ok) return true;
+      const data = await resp.json().catch(() => ({}));
+      error.value = data?.error || 'Não foi possível enviar o email de recuperação';
+      return false;
+    } catch {
+      error.value = 'Erro de conexão com o servidor';
+      return false;
+    } finally {
+      isLoading.value = false;
+    }
+  };
+
+  const logout = async (): Promise<void> => {
+    if (!sessionToken.value) return;
+
+    isLoading.value = true;
+    
+    try {
+      // Call logout endpoint if we have a session token
+      if (sessionToken.value) {
+        await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/logout`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${sessionToken.value}`,
+          },
+        });
+      }
+    } catch (err) {
+      console.error('Logout error:', err);
+    } finally {
+      // Clear local state regardless of API response
+      sessionToken.value = null;
+      user.value = null;
+      localStorage.removeItem('sessionToken');
+      isLoading.value = false;
+    }
+  };
+
+  const checkAuth = async (): Promise<void> => {
+    const token = localStorage.getItem('sessionToken');
+    if (!token) {
+      sessionToken.value = null;
+      user.value = null;
+      return;
+    }
+
+    isLoading.value = true;
+    
+    try {
+      const response = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/me`, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        sessionToken.value = token;
+        user.value = data.user;
+      } else {
+        // Invalid token, clear local storage
+        sessionToken.value = null;
+        user.value = null;
+        localStorage.removeItem('sessionToken');
+      }
+    } catch (err) {
+      console.error('Auth check error:', err);
+      // On error, clear local storage to be safe
+      sessionToken.value = null;
+      user.value = null;
+      localStorage.removeItem('sessionToken');
+    } finally {
+      isLoading.value = false;
+    }
+  };
+
+  const clearError = (): void => {
+    error.value = null;
+  };
+
+  // Return reactive state and actions
+  return {
+    // Readonly state
+    sessionToken: readonly(sessionToken),
+    user: readonly(user),
+    isLoading: readonly(isLoading),
+    error: readonly(error),
+    isAuthenticated,
+    
+    // Actions
+    login,
+    register,
+    logout,
+    checkAuth,
+    requestPasswordReset,
+    clearError,
+    apiBase
+  };
+});

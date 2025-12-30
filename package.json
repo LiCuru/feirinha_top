@@ -1,0 +1,8 @@
+{
+  "dependencies": {
+    "@types/express-session": "^1.18.2",
+    "@types/uuid": "^10.0.0",
+    "express-session": "^1.18.2",
+    "uuid": "^13.0.0"
+  }
+}

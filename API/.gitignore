@@ -1,0 +1,5 @@
+.env.*
+secrets/db-password.txt
+
+node_modules/
+/src/generated/prisma

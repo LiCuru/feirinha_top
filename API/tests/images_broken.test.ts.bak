@@ -1,0 +1,332 @@
+// tests/images.test.ts
+import request from 'supertest';
+import { app } from './test-app';
+import { TestSetup } from './setup';
+import { prisma } from '../src/prismaClient';
+import path from 'path';
+import fs from 'fs';
+
+describe('Image Management Endpoints', () => {
+  let testData: any;
+  let authToken: string; // session token for authenticated user (owner of first product)
+  const testImagePath = path.join(__dirname, 'test-image.jpg');
+
+  // Create a minimal valid JPEG image buffer (1x1 pixel image)
+  const testImageBuffer = Buffer.from([
+    0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01,
+    0x01, 0x01, 0x00, 0x48, 0x00, 0x48, 0x00, 0x00, 0xFF, 0xDB, 0x00, 0x43,
+    0x00, 0x08, 0x06, 0x06, 0x07, 0x06, 0x05, 0x08, 0x07, 0x07, 0x07, 0x09,
+    0x09, 0x08, 0x0A, 0x0C, 0x14, 0x0D, 0x0C, 0x0B, 0x0B, 0x0C, 0x19, 0x12,
+    0x13, 0x0F, 0x14, 0x1D, 0x1A, 0x1F, 0x1E, 0x1D, 0x1A, 0x1C, 0x1C, 0x20,
+    0x24, 0x2E, 0x27, 0x20, 0x22, 0x2C, 0x23, 0x1C, 0x1C, 0x28, 0x37, 0x29,
+    0x2C, 0x30, 0x31, 0x34, 0x34, 0x34, 0x1F, 0x27, 0x39, 0x3D, 0x38, 0x32,
+    0x3C, 0x2E, 0x33, 0x34, 0x32, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x01,
+    0x00, 0x01, 0x01, 0x01, 0x11, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+    0xFF, 0xC4, 0x00, 0x14, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0xFF, 0xC4,
+    0x00, 0x14, 0x10, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xDA, 0x00, 0x0C,
+    0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3F, 0x00, 0xB2, 0xC0,
+    0x07, 0xFF, 0xD9
+  ]);
+
+  beforeAll(async () => {
+    // Create a fake test image file
+    fs.writeFileSync(testImagePath, testImageBuffer);
+  });
+
+  afterAll(async () => {
+    // Clean up test image file
+    if (fs.existsSync(testImagePath)) {
+      fs.unlinkSync(testImagePath);
+    }
+  });
+
+  beforeEach(async () => {
+    await TestSetup.clearDatabase();
+    testData = await TestSetup.seedTestData();
+    // Create a session for the first user
+    authToken = await TestSetup.createTestSession(testData.users[0].id);
+  });
+
+  afterEach(async () => {
+    await TestSetup.clearDatabase();
+  });
+
+  describe('POST /imagens', () => {
+    it('should upload image successfully', async () => {
+      const userId = testData.users[0].id;
+
+      const response = await request(app)
+        .post('/imagens')
+        .set('Authorization', `Bearer ${authToken}`)
+        .attach('imagem', testImagePath);
+
+      expect(response.status).toBe(201);
+      expect(response.body).toHaveProperty('message', 'Imagem criada com sucesso');
+      expect(response.body).toHaveProperty('imagem');
+      expect(response.body.imagem).toHaveProperty('id');
+      expect(response.body.imagem).toHaveProperty('uploaded_by', userId);
+      expect(response.body.imagem).toHaveProperty('imagem_url');
+      expect(response.body.imagem.imagem_url).toContain('uploads/imagens/');
+    });
+
+    it('should reject upload without file', async () => {
+      const response = await request(app)
+        .post('/imagens')
+        .set('Authorization', `Bearer ${authToken}`);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toHaveProperty('error', 'Nenhum arquivo foi enviado.');
+    });
+
+    it('should reject upload without authentication', async () => {
+      const response = await request(app)
+        .post('/imagens')
+        .attach('imagem', testImagePath);
+
+      expect(response.status).toBe(401);
+      expect(response.body).toHaveProperty('error');
+    });
+  });
+
+    // Note: Testing file size limits and file types would require creating actual files
+    // For now, we're testing the basic flow with a simple buffer
+  });
+
+  describe('GET /imagens/user/:userId', () => {
+    it('should return all images for a user', async () => {
+      const userId = testData.users[0].id;
+
+      // Create test images for the user
+      const image1 = await prisma.imagem.create({
+        data: {
+          uploaded_by: userId,
+          imagem_url: 'http://localhost:3000/uploads/imagens/test1.jpg'
+        }
+      });
+
+      const image2 = await prisma.imagem.create({
+        data: {
+          uploaded_by: userId,
+          imagem_url: 'http://localhost:3000/uploads/imagens/test2.jpg'
+        }
+      });
+
+      const response = await request(app)
+        .get(`/imagens/user/${userId}`)
+        .expect(200);
+
+      expect(Array.isArray(response.body)).toBe(true);
+      expect(response.body.length).toBe(2);
+
+      // Check structure of returned images
+      response.body.forEach((image: any) => {
+        expect(image).toHaveProperty('id');
+        expect(image).toHaveProperty('uploaded_by', userId);
+        expect(image).toHaveProperty('imagem_url');
+        expect(image.imagem_url).toContain('uploads/imagens/');
+      });
+
+      // Verify specific images are returned
+      const imageIds = response.body.map((img: any) => img.id);
+      expect(imageIds).toContain(image1.id);
+      expect(imageIds).toContain(image2.id);
+    });
+
+    it('should return empty array for user with no images', async () => {
+      const userId = testData.users[1].id;
+
+      const response = await request(app)
+        .get(`/imagens/user/${userId}`)
+        .expect(200);
+
+      expect(Array.isArray(response.body)).toBe(true);
+      expect(response.body.length).toBe(0);
+    });
+
+    it('should return 404 for non-existent user', async () => {
+      const nonExistentUserId = 99999;
+
+      const response = await request(app)
+        .get(`/imagens/user/${nonExistentUserId}`)
+        .expect(404);
+
+      expect(response.body).toHaveProperty('error', 'Usuario não encontrado.');
+    });
+
+    it('should return 400 for invalid user ID', async () => {
+      const response = await request(app)
+        .get('/imagens/user/invalid-id')
+        .expect(400);
+
+      expect(response.body).toHaveProperty('error');
+    });
+  });
+
+  describe('DELETE /imagens/:id', () => {
+    it('should delete image successfully', async () => {
+      const userId = testData.users[0].id;
+
+      // Create a test image
+      const image = await prisma.imagem.create({
+        data: {
+          uploaded_by: userId,
+          imagem_url: 'http://localhost:3000/uploads/imagens/to-delete.jpg'
+        }
+      });
+
+      const response = await request(app)
+        .delete(`/imagens/${image.id}`)
+        .set('Authorization', `Bearer ${authToken}`)
+        .expect(200);
+
+      expect(response.body).toHaveProperty('message', 'Imagem deletada com sucesso');
+
+      // Verify image is actually deleted from database
+      const deletedImage = await prisma.imagem.findUnique({
+        where: { id: image.id }
+      });
+      expect(deletedImage).toBeNull();
+    });
+
+    it('should return 404 for non-existent image', async () => {
+      const nonExistentImageId = 99999;
+
+      const response = await request(app)
+        .delete(`/imagens/${nonExistentImageId}`)
+        .expect(404);
+
+      expect(response.body).toHaveProperty('error', 'Imagem não encontrada.');
+    });
+
+    it('should return 400 for invalid image ID', async () => {
+      const response = await request(app)
+        .delete('/imagens/invalid-id')
+        .expect(400);
+
+      expect(response.body).toHaveProperty('error');
+    });
+
+    it('should handle deletion of image with non-existent file gracefully', async () => {
+      const userId = testData.users[0].id;
+
+      // Create an image record with a non-existent file path
+      const image = await prisma.imagem.create({
+        data: {
+          uploaded_by: userId,
+          imagem_url: 'http://localhost:3000/uploads/imagens/nonexistent.jpg'
+        }
+      });
+
+      const response = await request(app)
+        .delete(`/imagens/${image.id}`)
+        .expect(200);
+
+      expect(response.body).toHaveProperty('message', 'Imagem deletada com sucesso');
+
+      // Verify database record is deleted even if file doesn't exist
+      const deletedImage = await prisma.imagem.findUnique({
+        where: { id: image.id }
+      });
+      expect(deletedImage).toBeNull();
+    });
+  });
+
+  describe('Image upload validation and error handling', () => {
+    it('should handle multer errors gracefully', async () => {
+      // This test simulates various file upload errors
+      // In a real scenario, you would test with oversized files, invalid types, etc.
+
+      const userId = testData.users[0].id;
+
+      // Test with a request that might trigger multer errors
+      const response = await request(app)
+        .post('/imagens')
+        .set('Authorization', `Bearer ${authToken}`)
+        .field('uploaded_by', userId.toString())
+        .field('invalid_field', 'invalid_value');
+
+      // The exact status code depends on how the multer middleware handles the error
+      expect([400, 500]).toContain(response.status);
+    });
+
+    it('should validate uploaded_by is a valid integer', async () => {
+      const response = await request(app)
+        .post('/imagens')
+        .set('Authorization', `Bearer ${authToken}`)
+        .field('uploaded_by', 'not-a-number')
+        .attach('file', testImagePath)
+        .expect(400);
+
+      expect(response.body).toHaveProperty('error');
+    });
+  });
+
+  describe('Image URL generation', () => {
+    it('should generate proper image URL with timestamp', async () => {
+      const userId = testData.users[0].id;
+
+      const response = await request(app)
+        .post('/imagens')
+        .set('Authorization', `Bearer ${authToken}`)
+        .field('uploaded_by', userId.toString())
+        .attach('file', testImagePath)
+        .expect(201);
+
+      const imageUrl = response.body.imagem.imagem_url;
+      expect(imageUrl).toMatch(/^http:\/\/localhost:3000\/uploads\/imagens\/img_\d+_\d+_[a-z0-9]+\.jpg$/);
+    });
+
+    it('should store correct image URL in database', async () => {
+      const userId = testData.users[0].id;
+
+      const response = await request(app)
+        .post('/imagens')
+        .set('Authorization', `Bearer ${authToken}`)
+        .field('uploaded_by', userId.toString())
+        .attach('file', testImagePath)
+        .expect(201);
+
+      const imageId = response.body.imagem.id;
+      const dbImage = await prisma.imagem.findUnique({
+        where: { id: imageId }
+      });
+
+      expect(dbImage).not.toBeNull();
+      expect(dbImage!.imagem_url).toBe(response.body.imagem.imagem_url);
+      expect(dbImage!.uploaded_by).toBe(userId);
+    });
+  });
+
+  describe('Integration with users', () => {
+    it('should show images uploaded by a specific user', async () => {
+      const userId = testData.users[0].id;
+
+      // Create images for the user
+      await prisma.imagem.create({
+        data: {
+          uploaded_by: userId,
+          imagem_url: 'http://localhost:3000/uploads/imagens/user1.jpg'
+        }
+      });
+
+      await prisma.imagem.create({
+        data: {
+          uploaded_by: userId,
+          imagem_url: 'http://localhost:3000/uploads/imagens/user2.jpg'
+        }
+      });
+
+      // Fetch user's images
+      const response = await request(app)
+        .get(`/imagens/user/${userId}`)
+        .expect(200);
+
+      expect(Array.isArray(response.body)).toBe(true);
+      expect(response.body.length).toBe(2);
+      expect(response.body[0]).toHaveProperty('uploaded_by', userId);
+      expect(response.body[1]).toHaveProperty('uploaded_by', userId);
+    });
+  });
+});

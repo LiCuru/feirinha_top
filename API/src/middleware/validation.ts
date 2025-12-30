@@ -1,0 +1,876 @@
+import Joi from 'joi';
+import validator from 'validator';
+import { Request, Response, NextFunction } from 'express';
+
+// Simple HTML sanitization function (without DOMPurify for server-side simplicity)
+const sanitizeHtml = (input: string): string => {
+    return input
+        .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')  // Remove script tags
+        .replace(/<[^>]*>/g, '')  // Remove HTML tags
+        .replace(/javascript:/gi, '')  // Remove javascript: protocol
+        .replace(/on\w+\s*=/gi, '');  // Remove event handlers
+};
+
+// Sanitization functions
+export const sanitizeString = (input: string): string => {
+    if (typeof input !== 'string') return '';
+    
+    // Remove HTML tags and potential XSS
+    const cleaned = sanitizeHtml(input);
+    
+    // Remove characters that are not in our basic whitelist (letters, numbers, spaces, basic punctuation)
+    const whitelisted = cleaned.replace(/[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-.()&]/g, '');
+    
+    // Trim whitespace
+    return validator.trim(whitelisted);
+};
+
+export const sanitizeName = (input: string): string => {
+    if (typeof input !== 'string') return '';
+    
+    // Remove HTML tags and potential XSS
+    const cleaned = sanitizeHtml(input);
+    
+    // Keep only characters allowed for names
+    const whitelisted = cleaned.replace(/[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ\s'-]/g, '');
+    
+    // Trim whitespace
+    return validator.trim(whitelisted);
+};
+
+export const sanitizePostName = (input: string): string => {
+    if (typeof input !== 'string') return '';
+    
+    // Remove HTML tags and potential XSS
+    const cleaned = sanitizeHtml(input);
+    
+    // Keep only characters allowed for post names
+    const whitelisted = cleaned.replace(/[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-.()&]/g, '');
+    
+    // Trim whitespace
+    return validator.trim(whitelisted);
+};
+
+export const sanitizePrice = (input: string): string => {
+    if (typeof input !== 'string') return '';
+    
+    // Keep only numbers, comma, and dot
+    const whitelisted = input.replace(/[^0-9,.]/g, '');
+    
+    // Ensure only one decimal separator
+    const parts = whitelisted.split(/[,.]/);
+    if (parts.length > 2) {
+        return parts[0] + ',' + parts[1];
+    }
+    
+    return whitelisted;
+};
+
+// File upload validation schemas
+export const imageUploadSchema = Joi.object({
+    produto_id: Joi.alternatives()
+        .try(
+            Joi.number().integer().positive(),
+            Joi.string().pattern(/^\d+$/).custom((value) => parseInt(value))
+        )
+        .required()
+        .messages({
+            'alternatives.match': 'ID do produto deve ser um número inteiro positivo',
+            'any.required': 'ID do produto é obrigatório'
+        })
+});
+
+// Enhanced file validation function
+export const validateImageFile = (file: any): { isValid: boolean; errors: string[] } => {
+    const errors: string[] = [];
+    
+    if (!file) {
+        errors.push('Nenhum arquivo foi enviado');
+        return { isValid: false, errors };
+    }
+    
+    // Validate file size
+    if (file.size > 3 * 1024 * 1024) {
+        errors.push('Arquivo muito grande. Tamanho máximo: 3MB');
+    }
+    
+    if (file.size < 100) {
+        errors.push('Arquivo muito pequeno ou corrompido');
+    }
+    
+    // Validate MIME type
+    const allowedMimeTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
+    if (!allowedMimeTypes.includes(file.mimetype?.toLowerCase())) {
+        errors.push('Tipo de arquivo inválido. Use apenas: JPEG, PNG, GIF, WebP');
+    }
+    
+    // Validate filename
+    if (!file.originalname || file.originalname.length > 255) {
+        errors.push('Nome de arquivo inválido');
+    }
+    
+    // Check for dangerous file extensions in filename
+    const dangerousExtensions = ['.php', '.asp', '.jsp', '.js', '.html', '.htm', '.exe', '.bat', '.cmd', '.svg'];
+    const filename = (file.originalname || '').toLowerCase();
+    if (dangerousExtensions.some(ext => filename.includes(ext))) {
+        errors.push('Tipo de arquivo não permitido por motivos de segurança');
+    }
+    
+    return { isValid: errors.length === 0, errors };
+};
+
+export const sanitizeEmail = (email: string): string => {
+    if (typeof email !== 'string') return '';
+    
+    // Normalize and sanitize email
+    const trimmed = validator.trim(email.toLowerCase());
+    return sanitizeHtml(trimmed);
+};
+
+export const sanitizeNumeric = (input: any): number | null => {
+    if (typeof input === 'number') return input;
+    if (typeof input === 'string') {
+        // Replace comma with dot for decimal numbers
+        const normalized = input.replace(/,/, '.');
+        const parsed = parseFloat(normalized);
+        return isNaN(parsed) ? null : parsed;
+    }
+    return null;
+};
+
+// Phone sanitization to E.164-like format
+export const PHONE_E164_REGEX = /^\+[1-9]\d{7,14}$/; // + followed by 8 to 15 digits total
+
+export const sanitizePhoneE164 = (input: string): string => {
+    if (typeof input !== 'string') return '';
+    let s = input.trim();
+    // Convert leading 00 to +
+    s = s.replace(/^00+/, '+');
+    // Remove all characters except digits and plus
+    s = s.replace(/[^\d+]/g, '');
+    // Ensure only a single leading plus
+    s = s.replace(/^(\++)/, '+');
+    // If it doesn't start with + but has digits, try to infer no country code (invalid) -> keep as digits
+    if (!s.startsWith('+') && /^\d+$/.test(s)) {
+        // Without explicit country code, we can't ensure E.164 validity; return as-is digits
+        // Caller will validate against PHONE_E164_REGEX
+        s = s;
+    }
+    // Collapse multiple pluses if any remained
+    s = s.replace(/\++/g, (m, offset) => (offset === 0 ? '+' : ''));
+    return s;
+};
+
+// Character whitelists
+const NOME_WHITELIST = /^[a-zA-ZÀ-ÿŀ-ſƀ-ɏ\s'-]+$/; // Letters, spaces, apostrophes, hyphens
+const PRODUTO_NOME_WHITELIST = /^[a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-.()&]+$/; // Letters, numbers, spaces, common punctuation
+const PRECO_WHITELIST = /^[0-9]+([,.][0-9]{1,2})?$/; // Numbers with optional decimal (comma or dot)
+
+// Validation schemas
+export const usuarioSchema = Joi.object({
+    nome: Joi.string()
+        .trim()
+        .min(2)
+        .max(100)
+        .pattern(NOME_WHITELIST)
+        .required()
+        .messages({
+            'string.empty': 'Nome é obrigatório',
+            'string.min': 'Nome deve ter pelo menos 2 caracteres',
+            'string.max': 'Nome deve ter no máximo 100 caracteres',
+            'string.pattern.base': 'Nome deve conter apenas letras, espaços, hífens e apostrofes'
+        }),
+    email: Joi.string()
+        .email({ minDomainSegments: 2 })
+        .trim()
+        .lowercase()
+        .max(255)
+        .required()
+        .messages({
+            'string.empty': 'Email é obrigatório',
+            'string.email': 'Email deve ter um formato válido',
+            'string.max': 'Email deve ter no máximo 255 caracteres'
+        }),
+    senha: Joi.string()
+        .min(8)
+        .max(128)
+        .pattern(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]+$/)
+        .required()
+        .messages({
+            'string.empty': 'Senha é obrigatória',
+            'string.min': 'Senha deve ter pelo menos 8 caracteres',
+            'string.max': 'Senha deve ter no máximo 128 caracteres',
+            'string.pattern.base': 'Senha deve conter pelo menos: 1 minúscula, 1 maiúscula, 1 número e 1 caractere especial'
+        }),
+    whatsapp: Joi.string()
+        .trim()
+        .max(20)
+        .pattern(/^[0-9\s\-\+\(\)]+$/)
+        .optional()
+        .allow('')
+        .messages({
+            'string.max': 'WhatsApp deve ter no máximo 20 caracteres',
+            'string.pattern.base': 'WhatsApp deve conter apenas números, espaços e caracteres: + - ( )'
+        }),
+    website: Joi.string()
+        .trim()
+        .max(255)
+        .uri()
+        .optional()
+        .allow('')
+        .messages({
+            'string.max': 'Website deve ter no máximo 255 caracteres',
+            'string.uri': 'Website deve ser uma URL válida'
+        }),
+    social_profile_1: Joi.string()
+        .trim()
+        .max(255)
+        .optional()
+        .allow('')
+        .messages({
+            'string.max': 'Social profile 1 deve ter no máximo 255 caracteres'
+        }),
+    social_profile_2: Joi.string()
+        .trim()
+        .max(255)
+        .optional()
+        .allow('')
+        .messages({
+            'string.max': 'Social profile 2 deve ter no máximo 255 caracteres'
+        }),
+    social_profile_3: Joi.string()
+        .trim()
+        .max(255)
+        .optional()
+        .allow('')
+        .messages({
+            'string.max': 'Social profile 3 deve ter no máximo 255 caracteres'
+        }),
+    social_profile_4: Joi.string()
+        .trim()
+        .max(255)
+        .optional()
+        .allow('')
+        .messages({
+            'string.max': 'Social profile 4 deve ter no máximo 255 caracteres'
+        })
+});
+
+export const usuarioUpdateSchema = Joi.object({
+    nome: Joi.string()
+        .trim()
+        .min(2)
+        .max(100)
+        .pattern(NOME_WHITELIST)
+        .optional()
+        .messages({
+            'string.min': 'Nome deve ter pelo menos 2 caracteres',
+            'string.max': 'Nome deve ter no máximo 100 caracteres',
+            'string.pattern.base': 'Nome deve conter apenas letras, espaços, hífens e apostrofes'
+        }),
+    email: Joi.string()
+        .email({ minDomainSegments: 2 })
+        .trim()
+        .lowercase()
+        .max(255)
+        .optional()
+        .messages({
+            'string.email': 'Email deve ter um formato válido',
+            'string.max': 'Email deve ter no máximo 255 caracteres'
+        }),
+    whatsapp: Joi.string()
+        .trim()
+        .max(20)
+        .pattern(/^[0-9\s\-\+\(\)]+$/)
+        .optional()
+        .allow('')
+        .messages({
+            'string.max': 'WhatsApp deve ter no máximo 20 caracteres',
+            'string.pattern.base': 'WhatsApp deve conter apenas números, espaços e caracteres: + - ( )'
+        }),
+    website: Joi.string()
+        .trim()
+        .max(255)
+        .uri()
+        .optional()
+        .allow('')
+        .messages({
+            'string.max': 'Website deve ter no máximo 255 caracteres',
+            'string.uri': 'Website deve ser uma URL válida'
+        }),
+    social_profile_1: Joi.string()
+        .trim()
+        .max(255)
+        .optional()
+        .allow('')
+        .messages({
+            'string.max': 'Social profile 1 deve ter no máximo 255 caracteres'
+        }),
+    social_profile_2: Joi.string()
+        .trim()
+        .max(255)
+        .optional()
+        .allow('')
+        .messages({
+            'string.max': 'Social profile 2 deve ter no máximo 255 caracteres'
+        }),
+    social_profile_3: Joi.string()
+        .trim()
+        .max(255)
+        .optional()
+        .allow('')
+        .messages({
+            'string.max': 'Social profile 3 deve ter no máximo 255 caracteres'
+        }),
+    social_profile_4: Joi.string()
+        .trim()
+        .max(255)
+        .optional()
+        .allow('')
+        .messages({
+            'string.max': 'Social profile 4 deve ter no máximo 255 caracteres'
+        })
+});
+
+// Post schemas
+export const postSchema = Joi.object({
+    nome: Joi.string()
+        .trim()
+        .min(2)
+        .max(200)
+        .pattern(PRODUTO_NOME_WHITELIST)
+        .required()
+        .messages({
+            'string.empty': 'Nome do post é obrigatório',
+            'string.min': 'Nome do post deve ter pelo menos 2 caracteres',
+            'string.max': 'Nome do post deve ter no máximo 200 caracteres',
+            'string.pattern.base': 'Nome do post deve conter apenas letras, números, espaços e caracteres: \'-().&'
+        }),
+    preco: Joi.alternatives()
+        .try(
+            Joi.number().positive().precision(2).max(999999.99),
+            Joi.string().pattern(PRECO_WHITELIST)
+        )
+        .optional()
+        .messages({
+            'alternatives.match': 'Preço deve ser um número positivo com até 2 casas decimais (ex: 123,45 ou 123.45)',
+            'number.positive': 'Preço deve ser um valor positivo',
+            'number.max': 'Preço deve ser menor que 1.000.000,00',
+            'string.pattern.base': 'Preço deve conter apenas números e vírgula ou ponto para decimais (ex: 123,45)'
+        }),
+    descricao: Joi.string()
+        .trim()
+        .max(1000)
+        .optional()
+        .messages({
+            'string.max': 'Descrição deve ter no máximo 1000 caracteres'
+        }),
+    tipo: Joi.string()
+        .trim()
+        .min(2)
+        .max(100)
+        .required()
+        .messages({
+            'string.empty': 'Tipo do post é obrigatório',
+            'string.min': 'Tipo deve ter pelo menos 2 caracteres',
+            'string.max': 'Tipo deve ter no máximo 100 caracteres'
+        }),
+    cooperativa_id: Joi.number()
+        .integer()
+        .positive()
+        .optional()
+        .messages({
+            'number.base': 'ID da cooperativa deve ser um número',
+            'number.integer': 'ID da cooperativa deve ser um número inteiro',
+            'number.positive': 'ID da cooperativa deve ser positivo'
+        }),
+    grupo_id: Joi.number()
+        .integer()
+        .positive()
+        .optional()
+        .messages({
+            'number.base': 'ID do grupo deve ser um número',
+            'number.integer': 'ID do grupo deve ser um número inteiro',
+            'number.positive': 'ID do grupo deve ser positivo'
+        })
+});
+
+export const postUpdateSchema = Joi.object({
+    nome: Joi.string()
+        .trim()
+        .min(2)
+        .max(200)
+        .pattern(PRODUTO_NOME_WHITELIST)
+        .optional()
+        .messages({
+            'string.min': 'Nome do post deve ter pelo menos 2 caracteres',
+            'string.max': 'Nome do post deve ter no máximo 200 caracteres',
+            'string.pattern.base': 'Nome do post deve conter apenas letras, números, espaços e caracteres: \'-().&'
+        }),
+    preco: Joi.alternatives()
+        .try(
+            Joi.number().positive().precision(2).max(999999.99),
+            Joi.string().pattern(PRECO_WHITELIST)
+        )
+        .optional()
+        .messages({
+            'alternatives.match': 'Preço deve ser um número positivo com até 2 casas decimais (ex: 123,45 ou 123.45)',
+            'number.positive': 'Preço deve ser um valor positivo',
+            'number.max': 'Preço deve ser menor que 1.000.000,00',
+            'string.pattern.base': 'Preço deve conter apenas números e vírgula ou ponto para decimais (ex: 123,45)'
+        }),
+    descricao: Joi.string()
+        .trim()
+        .max(1000)
+        .optional()
+        .messages({
+            'string.max': 'Descrição deve ter no máximo 1000 caracteres'
+        })
+});
+
+// Cooperativa validation schema
+export const cooperativaSchema = Joi.object({
+    cooperativa_nome: Joi.string()
+        .trim()
+        .min(2)
+        .max(200)
+        .pattern(PRODUTO_NOME_WHITELIST)
+        .required()
+        .messages({
+            'string.empty': 'Nome da cooperativa é obrigatório',
+            'string.min': 'Nome da cooperativa deve ter pelo menos 2 caracteres',
+            'string.max': 'Nome da cooperativa deve ter no máximo 200 caracteres',
+            'string.pattern.base': 'Nome da cooperativa deve conter apenas letras, números, espaços e caracteres: \'-().&'
+        }),
+    cooperativa_descricao: Joi.string()
+        .trim()
+        .max(1000)
+        .optional()
+        .allow('')
+        .messages({
+            'string.max': 'Descrição da cooperativa deve ter no máximo 1000 caracteres'
+        })
+});
+
+export const cooperativaUpdateSchema = Joi.object({
+    cooperativa_nome: Joi.string()
+        .trim()
+        .min(2)
+        .max(200)
+        .pattern(PRODUTO_NOME_WHITELIST)
+        .optional()
+        .messages({
+            'string.min': 'Nome da cooperativa deve ter pelo menos 2 caracteres',
+            'string.max': 'Nome da cooperativa deve ter no máximo 200 caracteres',
+            'string.pattern.base': 'Nome da cooperativa deve conter apenas letras, números, espaços e caracteres: \'-().&'
+        }),
+    cooperativa_descricao: Joi.string()
+        .trim()
+        .max(1000)
+        .allow('')
+        .optional()
+        .messages({
+            'string.max': 'Descrição da cooperativa deve ter no máximo 1000 caracteres'
+        }),
+    cooperativa_imagem: Joi.any().optional()
+}).min(1).messages({
+    'object.min': 'Pelo menos um campo deve ser fornecido para atualização'
+});
+
+// ID validation schema
+export const idSchema = Joi.object({
+    id: Joi.number()
+        .integer()
+        .positive()
+        .required()
+        .messages({
+            'number.base': 'ID deve ser um número',
+            'number.integer': 'ID deve ser um número inteiro',
+            'number.positive': 'ID deve ser positivo'
+        })
+});
+
+export const userIdSchema = Joi.object({
+    userId: Joi.number()
+        .integer()
+        .positive()
+        .required()
+        .messages({
+            'number.base': 'ID do usuário deve ser um número',
+            'number.integer': 'ID do usuário deve ser um número inteiro',
+            'number.positive': 'ID do usuário deve ser positivo'
+        })
+});
+
+export const postIdSchema = Joi.object({
+    postId: Joi.number()
+        .integer()
+        .positive()
+        .required()
+        .messages({
+            'number.base': 'ID do post deve ser um número',
+            'number.integer': 'ID do post deve ser um número inteiro',
+            'number.positive': 'ID do post deve ser positivo'
+        })
+});
+
+export const usernameSlugSchema = Joi.object({
+    username_slug: Joi.string()
+        .trim()
+        .min(3)
+        .max(100)
+        .pattern(/^[a-z0-9_-]+$/)
+        .invalid(
+            // Blacklist existing routes to prevent conflicts
+            'register', 'auth', 'usuarios', 'posts', 
+            'imagens', 'cep', 'health', 'ping', '__debug', 'me', 'api',
+            // Auth routes
+            'login', 'logout', 'logout-all', 'profile', 'change-password',
+            'verify-email', 'reset-password', 'reset-password-request',
+            // 2FA routes
+            '2fa', 'setup', 'verify-setup', 'verify-login', 'disable',
+            'regenerate-backup-codes', 'status',
+            // Reserved/admin terms
+            'admin', 'root', 'system', 'moderator', 'mod', 'administrator',
+            'api', 'www', 'mail', 'ftp', 'localhost', 'test', 'dev', 'staging',
+            'production', 'server', 'database', 'db', 'config', 'settings'
+        )
+        .required()
+        .messages({
+            'string.empty': 'Username slug é obrigatório',
+            'string.min': 'Username slug deve ter pelo menos 3 caracteres',
+            'string.max': 'Username slug deve ter no máximo 100 caracteres',
+            'string.pattern.base': 'Username slug deve conter apenas letras minúsculas, números, hífens e underscores',
+            'any.invalid': 'Este username slug está reservado e não pode ser usado'
+        })
+});
+
+// Login validation schema
+export const loginSchema = Joi.object({
+    email: Joi.string()
+        .email({ minDomainSegments: 2 })
+        .trim()
+        .lowercase()
+        .max(255)
+        .required()
+        .messages({
+            'string.empty': 'Email é obrigatório',
+            'string.email': 'Email deve ter um formato válido',
+            'string.max': 'Email deve ter no máximo 255 caracteres'
+        }),
+    senha: Joi.string()
+        .min(1)
+        .max(128)
+        .required()
+        .messages({
+            'string.empty': 'Senha é obrigatória',
+            'string.max': 'Senha deve ter no máximo 128 caracteres'
+        })
+});
+
+// New validation schemas for user management
+export const changePasswordSchema = Joi.object({
+    senhaAtual: Joi.string()
+        .min(1)
+        .max(128)
+        .required()
+        .messages({
+            'string.empty': 'Senha atual é obrigatória',
+            'string.max': 'Senha deve ter no máximo 128 caracteres'
+        }),
+    novaSenha: Joi.string()
+        .min(8)
+        .max(128)
+        .pattern(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]+$/)
+        .required()
+        .messages({
+            'string.empty': 'Nova senha é obrigatória',
+            'string.min': 'Nova senha deve ter pelo menos 8 caracteres',
+            'string.max': 'Nova senha deve ter no máximo 128 caracteres',
+            'string.pattern.base': 'Nova senha deve conter pelo menos: 1 minúscula, 1 maiúscula, 1 número e 1 caractere especial'
+        })
+});
+
+export const passwordResetRequestSchema = Joi.object({
+    email: Joi.string()
+        .email({ minDomainSegments: 2 })
+        .trim()
+        .lowercase()
+        .max(255)
+        .required()
+        .messages({
+            'string.empty': 'Email é obrigatório',
+            'string.email': 'Email deve ter um formato válido',
+            'string.max': 'Email deve ter no máximo 255 caracteres'
+        })
+});
+
+export const passwordResetSchema = Joi.object({
+    token: Joi.string().min(16).max(2048).required().messages({
+        'string.empty': 'Token é obrigatório',
+        'string.min': 'Token inválido',
+        'string.max': 'Token muito longo'
+    }),
+    novaSenha: Joi.string()
+        .min(8)
+        .max(128)
+        .pattern(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]+$/)
+        .required()
+        .messages({
+            'string.empty': 'Nova senha é obrigatória',
+            'string.min': 'Nova senha deve ter pelo menos 8 caracteres',
+            'string.max': 'Nova senha deve ter no máximo 128 caracteres',
+            'string.pattern.base': 'Nova senha deve conter pelo menos: 1 minúscula, 1 maiúscula, 1 número e 1 caractere especial'
+        })
+});
+
+export const registerSchema = Joi.object({
+    nome: Joi.string()
+        .trim()
+        .min(2)
+        .max(100)
+        .pattern(NOME_WHITELIST)
+        .required()
+        .messages({
+            'string.empty': 'Nome é obrigatório',
+            'string.min': 'Nome deve ter pelo menos 2 caracteres',
+            'string.max': 'Nome deve ter no máximo 100 caracteres',
+            'string.pattern.base': 'Nome deve conter apenas letras, espaços, hífens e apostrofes'
+        }),
+    email: Joi.string()
+        .email({ minDomainSegments: 2 })
+        .trim()
+        .lowercase()
+        .max(255)
+        .required()
+        .messages({
+            'string.empty': 'Email é obrigatório',
+            'string.email': 'Email deve ter um formato válido',
+            'string.max': 'Email deve ter no máximo 255 caracteres'
+        }),
+    senha: Joi.string()
+        .min(8)
+        .max(128)
+        .pattern(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]+$/)
+        .required()
+        .messages({
+            'string.empty': 'Senha é obrigatória',
+            'string.min': 'Senha deve ter pelo menos 8 caracteres',
+            'string.max': 'Senha deve ter no máximo 128 caracteres',
+            'string.pattern.base': 'Senha deve conter pelo menos: 1 minúscula, 1 maiúscula, 1 número e 1 caractere especial'
+        })
+});
+
+// Validation middleware factory
+export const validateBody = (schema: Joi.ObjectSchema) => {
+    return (req: Request, res: Response, next: NextFunction): void => {
+        const { error, value } = schema.validate(req.body, {
+            abortEarly: false,
+            stripUnknown: true,
+            convert: true
+        });
+
+        if (error) {
+            const errorMessages = error.details.map((detail: any) => detail.message);
+            res.status(400).json({
+                error: 'Dados de entrada inválidos',
+                details: errorMessages
+            });
+            return;
+        }
+
+        // Replace request body with sanitized and validated data
+        req.body = value;
+        next();
+    };
+};
+
+export const validateParams = (schema: Joi.ObjectSchema) => {
+    return (req: Request, res: Response, next: NextFunction): void => {
+        const { error, value } = schema.validate(req.params, {
+            abortEarly: false,
+            convert: true
+        });
+
+        if (error) {
+            const errorMessages = error.details.map((detail: any) => detail.message);
+            res.status(400).json({
+                error: 'Parâmetros inválidos',
+                details: errorMessages
+            });
+            return;
+        }
+
+        // Replace request params with validated data
+        req.params = value;
+        next();
+    };
+};
+
+// Additional sanitization middleware
+export const sanitizeBody = (req: Request, res: Response, next: NextFunction): void => {
+    if (req.body) {
+        // Sanitize string fields with specific functions
+        Object.keys(req.body).forEach(key => {
+            if (typeof req.body[key] === 'string') {
+                if (key === 'email') {
+                    req.body[key] = sanitizeEmail(req.body[key]);
+                } else if (key === 'nome' && req.url.includes('usuarios')) {
+                    req.body[key] = sanitizeName(req.body[key]);
+                } else if (key === 'nome' && req.url.includes('posts')) {
+                    req.body[key] = sanitizePostName(req.body[key]);
+                } else if (key === 'preco') {
+                    req.body[key] = sanitizePrice(req.body[key]);
+                } else if (key === 'senha' || key === 'senhaAtual' || key === 'novaSenha' || key === 'token') {
+                    // Don't sanitize password fields - they will be validated and hashed
+                    req.body[key] = req.body[key].trim();
+                } else {
+                    req.body[key] = sanitizeString(req.body[key]);
+                }
+            }
+        });
+    }
+    next();
+};
+
+// Rate limiting helpers (for additional security)
+
+// Helper to check if rate limiting is disabled
+const isRateLimitingDisabled = (): boolean => {
+    const forceEnable = (process.env.ENABLE_RATE_LIMIT || '').toLowerCase() === 'true';
+    return !forceEnable && (process.env.NODE_ENV === 'test' || (process.env.DISABLE_RATE_LIMIT || '').toLowerCase() === 'true');
+};
+
+// IP-based rate limiter - for public/unauthenticated endpoints
+export const createIPRateLimiter = (windowMs: number, max: number, message: string) => {
+    if (isRateLimitingDisabled()) {
+        return (_req: Request, _res: Response, next: NextFunction): void => next();
+    }
+
+    const requests = new Map<string, { count: number; resetTime: number }>();
+    
+    return (req: Request, res: Response, next: NextFunction): void => {
+        const clientIP = req.ip || req.connection.remoteAddress || 'unknown';
+        const now = Date.now();
+        
+        const clientData = requests.get(clientIP);
+        
+        if (!clientData || now > clientData.resetTime) {
+            requests.set(clientIP, { count: 1, resetTime: now + windowMs });
+            next();
+            return;
+        }
+        
+        if (clientData.count >= max) {
+            res.status(429).json({
+                error: 'Muitas tentativas. Tente novamente mais tarde.',
+                details: [message]
+            });
+            return;
+        }
+        
+        clientData.count++;
+        next();
+    };
+};
+
+// User-based rate limiter - for authenticated endpoints
+export const createUserRateLimiter = (windowMs: number, max: number, message: string) => {
+    if (isRateLimitingDisabled()) {
+        return (_req: Request, _res: Response, next: NextFunction): void => next();
+    }
+
+    const requests = new Map<string, { count: number; resetTime: number }>();
+    
+    return (req: Request, res: Response, next: NextFunction): void => {
+        if (!req.user) {
+            res.status(401).json({ 
+                error: 'Autenticação necessária',
+                details: ['Este endpoint requer autenticação']
+            });
+            return;
+        }
+        
+        const userKey = `user:${req.user.id}`;
+        const now = Date.now();
+        
+        const userData = requests.get(userKey);
+        
+        if (!userData || now > userData.resetTime) {
+            requests.set(userKey, { count: 1, resetTime: now + windowMs });
+            next();
+            return;
+        }
+        
+        if (userData.count >= max) {
+            res.status(429).json({
+                error: 'Muitas tentativas. Tente novamente mais tarde.',
+                details: [message]
+            });
+            return;
+        }
+        
+        userData.count++;
+        next();
+    };
+};
+
+// Hybrid rate limiter - checks both IP and user ID limits
+export const createHybridRateLimiter = (
+    windowMs: number, 
+    maxPerUser: number, 
+    maxPerIP: number, 
+    messageUser: string, 
+    messageIP: string
+) => {
+    if (isRateLimitingDisabled()) {
+        return (_req: Request, _res: Response, next: NextFunction): void => next();
+    }
+
+    const userRequests = new Map<string, { count: number; resetTime: number }>();
+    const ipRequests = new Map<string, { count: number; resetTime: number }>();
+    
+    return (req: Request, res: Response, next: NextFunction): void => {
+        const clientIP = req.ip || req.connection.remoteAddress || 'unknown';
+        const now = Date.now();
+        
+        // Check IP limit (always)
+        const ipData = ipRequests.get(clientIP);
+        if (!ipData || now > ipData.resetTime) {
+            ipRequests.set(clientIP, { count: 1, resetTime: now + windowMs });
+        } else {
+            if (ipData.count >= maxPerIP) {
+                res.status(429).json({
+                    error: 'Muitas tentativas. Tente novamente mais tarde.',
+                    details: [messageIP]
+                });
+                return;
+            }
+            ipData.count++;
+        }
+        
+        // Check user limit (if authenticated)
+        if (req.user) {
+            const userKey = `user:${req.user.id}`;
+            const userData = userRequests.get(userKey);
+            
+            if (!userData || now > userData.resetTime) {
+                userRequests.set(userKey, { count: 1, resetTime: now + windowMs });
+            } else {
+                if (userData.count >= maxPerUser) {
+                    res.status(429).json({
+                        error: 'Muitas tentativas. Tente novamente mais tarde.',
+                        details: [messageUser]
+                    });
+                    return;
+                }
+                userData.count++;
+            }
+        }
+        
+        next();
+    };
+};
+
+// Legacy compatibility - defaults to IP-based rate limiting
+export const createRateLimiter = createIPRateLimiter;

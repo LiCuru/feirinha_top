@@ -1,0 +1,732 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.verifySetup2FA = exports.setup2FA = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.login = exports.register = void 0;
+const userService_1 = require("../services/userService");
+const sessionServiceSecure_1 = require("../services/sessionServiceSecure");
+const errorHandler_1 = require("../utils/errorHandler");
+const emailVerification_1 = require("../utils/emailVerification");
+const passwordReset_1 = require("../utils/passwordReset");
+const emailService_1 = require("../services/emailService");
+const prismaClient_1 = require("../prismaClient");
+// Import 2FA libraries
+const speakeasy_1 = __importDefault(require("speakeasy"));
+const qrcode_1 = __importDefault(require("qrcode"));
+const bcrypt_1 = __importDefault(require("bcrypt"));
+// Import to ensure Request type extension is available
+require("../middleware/sessionAuth");
+/**
+ * Register a new user (public endpoint)
+ * POST /register
+ */
+const register = async (req, res) => {
+    try {
+        const { nome, email, senha } = req.body;
+        if (!nome || !email || !senha) {
+            res.status(400).json({
+                error: 'Dados obrigatórios ausentes',
+                details: ['Nome, email e senha são obrigatórios']
+            });
+            return;
+        }
+        const user = await userService_1.UserService.createUser({ nome, email, senha });
+        // Generate verification token and send email
+        const token = (0, emailVerification_1.createEmailVerifyToken)(user.id);
+        const frontendBase = process.env.FRONTEND_BASE_URL || 'https://esquerdacompra.com';
+        const verifyUrl = `${frontendBase}#/verify-email?token=${encodeURIComponent(token)}`;
+        await (0, emailService_1.sendVerificationEmail)(user.email, verifyUrl);
+        res.status(201).json({
+            message: 'Usuário registrado com sucesso. Verifique seu email para ativar sua conta.'
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.register = register;
+/**
+ * User login
+ * POST /auth/login
+ */
+const login = async (req, res) => {
+    try {
+        const { email, senha } = req.body;
+        if (!email || !senha) {
+            res.status(400).json({
+                error: 'Dados obrigatórios ausentes',
+                details: ['Email e senha são obrigatórios']
+            });
+            return;
+        }
+        // Extract device info from request
+        const deviceInfo = {
+            ip: req.ip || req.socket.remoteAddress,
+            userAgent: req.headers['user-agent'],
+            browser: req.headers['user-agent']?.split(' ').slice(-1)[0] || 'Unknown',
+            os: req.headers['user-agent']?.includes('Windows') ? 'Windows' :
+                req.headers['user-agent']?.includes('Mac') ? 'Mac' :
+                    req.headers['user-agent']?.includes('Linux') ? 'Linux' : 'Unknown',
+            device: req.headers['user-agent']?.includes('Mobile') ? 'Mobile' : 'Desktop'
+        };
+        const result = await userService_1.UserService.login(email, senha, deviceInfo);
+        if (result.requiresTwoFactor) {
+            res.status(200).json({
+                message: 'Login requer verificação em duas etapas',
+                requiresTwoFactor: true,
+                email: result.email
+            });
+            return;
+        }
+        // Set secure HTTP-only cookie with session token
+        const isProduction = process.env.NODE_ENV === 'production';
+        res.cookie('session', result.sessionToken, {
+            httpOnly: true, // Prevents JavaScript access (XSS protection)
+            secure: isProduction, // HTTPS only in production
+            sameSite: 'strict', // CSRF protection
+            maxAge: 24 * 60 * 60 * 1000, // 24 hours
+            path: '/'
+        });
+        res.status(200).json({
+            message: 'Login realizado com sucesso',
+            requiresTwoFactor: false,
+            sessionToken: result.sessionToken, // Still send for mobile apps
+            user: result.user
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.login = login;
+/**
+ * Logout current session
+ * POST /auth/logout
+ * Requires authentication
+ */
+const logout = async (req, res) => {
+    try {
+        if (!req.user || !req.sessionToken) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        // Delete the current session
+        await sessionServiceSecure_1.SecureSessionService.deleteSession(req.sessionToken);
+        // Clear the session cookie
+        res.clearCookie('session', {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'strict',
+            path: '/'
+        });
+        res.status(200).json({ message: 'Logout realizado com sucesso' });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.logout = logout;
+/**
+ * Logout from all devices
+ * POST /auth/logout-all
+ */
+const logoutAll = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        await sessionServiceSecure_1.SecureSessionService.deleteAllUserSessions(req.user.id);
+        // Clear the session cookie on current device
+        res.clearCookie('session', {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'strict',
+            path: '/'
+        });
+        res.status(200).json({
+            message: 'Logout realizado de todos os dispositivos com sucesso'
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.logoutAll = logoutAll;
+/**
+ * Get current authenticated user
+ * GET /auth/me
+ */
+const getCurrentUser = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        res.status(200).json({ user: req.user });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.getCurrentUser = getCurrentUser;
+/**
+ * Get user profile (requires authentication)
+ * GET /auth/profile
+ */
+const getUserProfile = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        const profile = await userService_1.UserService.getUserProfile(req.user.id);
+        res.status(200).json({ user: profile });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.getUserProfile = getUserProfile;
+/**
+ * Verify email with token
+ * GET /auth/verify-email
+ */
+const verifyEmail = async (req, res) => {
+    try {
+        const token = String(req.query.token || '');
+        if (!token) {
+            res.status(400).json({ error: 'Token é obrigatório' });
+            return;
+        }
+        const result = (0, emailVerification_1.verifyEmailVerifyToken)(token);
+        if (!result.valid || !result.userId) {
+            res.status(400).json({
+                error: 'Token inválido ou expirado',
+                details: [result.reason]
+            });
+            return;
+        }
+        const userResponse = await userService_1.UserService.verifyEmail(result.userId);
+        res.status(200).json({
+            message: 'Email verificado com sucesso',
+            user: userResponse
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.verifyEmail = verifyEmail;
+/**
+ * Change password (requires authentication)
+ * PUT /auth/change-password
+ */
+const changePassword = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        const { senhaAtual, novaSenha } = req.body;
+        if (!senhaAtual || !novaSenha) {
+            res.status(400).json({
+                error: 'Dados obrigatórios ausentes',
+                details: ['Senha atual e nova senha são obrigatórias']
+            });
+            return;
+        }
+        const result = await userService_1.UserService.changePassword(req.user.id, { senhaAtual, novaSenha });
+        res.status(200).json(result);
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.changePassword = changePassword;
+/**
+ * Request password reset (public endpoint)
+ * POST /auth/reset-password-request
+ */
+const requestPasswordReset = async (req, res) => {
+    try {
+        const { email } = req.body;
+        if (!email) {
+            res.status(400).json({ error: 'Email é obrigatório' });
+            return;
+        }
+        const result = await userService_1.UserService.generatePasswordResetToken(email);
+        res.status(200).json(result);
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.requestPasswordReset = requestPasswordReset;
+/**
+ * Reset password with token (public endpoint)
+ * POST /auth/reset-password
+ */
+const resetPassword = async (req, res) => {
+    try {
+        const { token, novaSenha } = req.body;
+        if (!token || !novaSenha) {
+            res.status(400).json({ error: 'Token e nova senha são obrigatórios' });
+            return;
+        }
+        // Verify and consume token (marks as used to prevent reuse)
+        const { valid, userId, reason } = await (0, passwordReset_1.verifyAndConsumeToken)(token);
+        if (!valid || !userId) {
+            res.status(400).json({ error: `Token inválido: ${reason || 'desconhecido'}` });
+            return;
+        }
+        await userService_1.UserService.resetPassword(userId, novaSenha);
+        res.status(200).json({ message: 'Senha redefinida com sucesso' });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.resetPassword = resetPassword;
+/**
+ * Delete current user's account (soft delete)
+ * DELETE /auth/me
+ * Requires authentication
+ */
+const deleteMyAccount = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+        const usuario = await userService_1.UserService.deleteUser(req.user.id);
+        // Invalidate all user sessions after account deletion
+        await sessionServiceSecure_1.SecureSessionService.deleteAllUserSessions(req.user.id);
+        res.status(200).json({
+            message: 'Sua conta foi desativada com sucesso',
+            usuario
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.deleteMyAccount = deleteMyAccount;
+// ============================================================================
+// TWO-FACTOR AUTHENTICATION CONTROLLERS
+// ============================================================================
+const setup2FA = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+        // Generate secret
+        const secret = speakeasy_1.default.generateSecret({
+            name: `ECDE (${req.user.email})`,
+            length: 20
+        });
+        // Generate backup codes (10 codes)
+        const backupCodes = [];
+        for (let i = 0; i < 10; i++) {
+            const code = Math.random().toString(36).substring(2, 10).toUpperCase();
+            backupCodes.push(code);
+        }
+        // Hash backup codes before storing
+        const hashedCodes = await Promise.all(backupCodes.map(code => bcrypt_1.default.hash(code, 10)));
+        // Store secret and hashed backup codes (not enabled yet)
+        await prismaClient_1.prisma.usuario.update({
+            where: { id: req.user.id },
+            data: {
+                two_factor_secret: secret.base32,
+                two_factor_backup_codes: JSON.stringify(hashedCodes),
+                two_factor_enabled: false // Not enabled until verified
+            }
+        });
+        // Generate QR code as Data URL
+        const qrCodeDataURL = await qrcode_1.default.toDataURL(secret.otpauth_url || '');
+        // Log attempt
+        await prismaClient_1.prisma.twoFactorAttempts.create({
+            data: {
+                usuario_id: req.user.id,
+                attempt_type: 'setup',
+                successful: true
+            }
+        });
+        res.status(200).json({
+            message: '2FA configurado com sucesso. Escaneie o código QR e verifique para ativar.',
+            secret: secret.base32,
+            qrCodeUrl: qrCodeDataURL,
+            backupCodes: backupCodes // Return plain codes to user (only shown once)
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.setup2FA = setup2FA;
+const verifySetup2FA = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+        const { token } = req.body;
+        if (!token) {
+            res.status(400).json({ error: 'Token é obrigatório' });
+            return;
+        }
+        // Get user's secret
+        const user = await prismaClient_1.prisma.usuario.findUnique({
+            where: { id: req.user.id },
+            select: { two_factor_secret: true, two_factor_enabled: true }
+        });
+        if (!user?.two_factor_secret) {
+            res.status(400).json({ error: '2FA não foi configurado. Execute setup primeiro.' });
+            return;
+        }
+        // Verify token
+        const verified = speakeasy_1.default.totp.verify({
+            secret: user.two_factor_secret,
+            encoding: 'base32',
+            token: token,
+            window: 2 // Allow 2 time steps before/after
+        });
+        if (!verified) {
+            await prismaClient_1.prisma.twoFactorAttempts.create({
+                data: {
+                    usuario_id: req.user.id,
+                    attempt_type: 'verify',
+                    successful: false
+                }
+            });
+            res.status(401).json({ error: 'Token inválido' });
+            return;
+        }
+        // Enable 2FA
+        await prismaClient_1.prisma.usuario.update({
+            where: { id: req.user.id },
+            data: { two_factor_enabled: true }
+        });
+        // Log success
+        await prismaClient_1.prisma.twoFactorAttempts.create({
+            data: {
+                usuario_id: req.user.id,
+                attempt_type: 'verify',
+                successful: true
+            }
+        });
+        res.status(200).json({
+            message: '2FA ativado com sucesso!'
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.verifySetup2FA = verifySetup2FA;
+const verifyLogin2FA = async (req, res) => {
+    try {
+        const { email, token } = req.body;
+        if (!email || !token) {
+            res.status(400).json({ error: 'Email e token são obrigatórios' });
+            return;
+        }
+        const normalizedEmail = String(email).trim().toLowerCase();
+        const user = await prismaClient_1.prisma.usuario.findUnique({
+            where: { email: normalizedEmail },
+            select: {
+                id: true,
+                two_factor_enabled: true,
+                two_factor_secret: true,
+                two_factor_backup_codes: true
+            }
+        });
+        if (!user || !user.two_factor_enabled || !user.two_factor_secret) {
+            res.status(401).json({ error: 'Credenciais inválidas para 2FA' });
+            return;
+        }
+        let verified = false;
+        let method = 'totp';
+        // Primeiro tenta validar como TOTP
+        verified = speakeasy_1.default.totp.verify({
+            secret: user.two_factor_secret,
+            encoding: 'base32',
+            token: token,
+            window: 2
+        });
+        // Se falhar, verifica códigos de backup
+        if (!verified && user.two_factor_backup_codes) {
+            const storedCodes = JSON.parse(user.two_factor_backup_codes);
+            for (let i = 0; i < storedCodes.length; i++) {
+                const match = await bcrypt_1.default.compare(token, storedCodes[i]);
+                if (match) {
+                    verified = true;
+                    method = 'backup_code';
+                    storedCodes.splice(i, 1);
+                    await prismaClient_1.prisma.usuario.update({
+                        where: { id: user.id },
+                        data: { two_factor_backup_codes: JSON.stringify(storedCodes) }
+                    });
+                    break;
+                }
+            }
+        }
+        if (!verified) {
+            await prismaClient_1.prisma.twoFactorAttempts.create({
+                data: {
+                    usuario_id: user.id,
+                    attempt_type: 'login',
+                    successful: false
+                }
+            });
+            res.status(401).json({ error: 'Token inválido' });
+            return;
+        }
+        const { sessionToken } = await sessionServiceSecure_1.SecureSessionService.createSession(user.id);
+        await prismaClient_1.prisma.twoFactorAttempts.create({
+            data: {
+                usuario_id: user.id,
+                attempt_type: method === 'backup_code' ? 'recovery' : 'login',
+                successful: true
+            }
+        });
+        res.status(200).json({
+            message: '2FA verificado com sucesso',
+            sessionToken
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.verifyLogin2FA = verifyLogin2FA;
+const disable2FA = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+        const { senha, password } = req.body;
+        const providedPassword = senha || password;
+        if (!providedPassword) {
+            res.status(400).json({ error: 'Senha é obrigatória para desativar 2FA' });
+            return;
+        }
+        // Verify password
+        const user = await prismaClient_1.prisma.usuario.findUnique({
+            where: { id: req.user.id },
+            select: { senha: true, two_factor_enabled: true }
+        });
+        if (!user) {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+        const validPassword = await bcrypt_1.default.compare(providedPassword, user.senha);
+        if (!validPassword) {
+            res.status(401).json({ error: 'Senha incorreta' });
+            return;
+        }
+        // Disable 2FA
+        await prismaClient_1.prisma.usuario.update({
+            where: { id: req.user.id },
+            data: {
+                two_factor_enabled: false,
+                two_factor_secret: null,
+                two_factor_backup_codes: null
+            }
+        });
+        res.status(200).json({
+            message: '2FA desativado com sucesso'
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.disable2FA = disable2FA;
+const regenerateBackupCodes = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+        const user = await prismaClient_1.prisma.usuario.findUnique({
+            where: { id: req.user.id },
+            select: { two_factor_enabled: true }
+        });
+        if (!user?.two_factor_enabled) {
+            res.status(400).json({ error: '2FA não está ativado' });
+            return;
+        }
+        // Generate new backup codes
+        const backupCodes = [];
+        for (let i = 0; i < 10; i++) {
+            const code = Math.random().toString(36).substring(2, 10).toUpperCase();
+            backupCodes.push(code);
+        }
+        // Hash backup codes
+        const hashedCodes = await Promise.all(backupCodes.map(code => bcrypt_1.default.hash(code, 10)));
+        // Update user
+        await prismaClient_1.prisma.usuario.update({
+            where: { id: req.user.id },
+            data: { two_factor_backup_codes: JSON.stringify(hashedCodes) }
+        });
+        res.status(200).json({
+            message: 'Novos códigos de backup gerados com sucesso',
+            backupCodes: backupCodes
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.regenerateBackupCodes = regenerateBackupCodes;
+const get2FAStatus = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+        const user = await prismaClient_1.prisma.usuario.findUnique({
+            where: { id: req.user.id },
+            select: {
+                two_factor_enabled: true,
+                two_factor_required: true,
+                two_factor_backup_codes: true
+            }
+        });
+        if (!user) {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+        const backupCodesCount = user.two_factor_backup_codes
+            ? JSON.parse(user.two_factor_backup_codes).length
+            : 0;
+        res.status(200).json({
+            enabled: user.two_factor_enabled || false,
+            required: user.two_factor_required || false,
+            backupCodesRemaining: backupCodesCount
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.get2FAStatus = get2FAStatus;
+/**
+ * ADAPTIVE IP BINDING: Mark current session as trusted device
+ * POST /auth/trust-device
+ * Requires authentication
+ */
+const trustDevice = async (req, res) => {
+    try {
+        if (!req.sessionId) {
+            res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+        await sessionServiceSecure_1.SecureSessionService.trustDevice(req.sessionId);
+        res.status(200).json({
+            message: 'Dispositivo marcado como confiável',
+            sessionId: req.sessionId
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.trustDevice = trustDevice;
+/**
+ * ADAPTIVE IP BINDING: Get security information for user's active sessions
+ * GET /auth/security-info
+ * Requires authentication
+ */
+const getSecurityInfo = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+        const sessions = await sessionServiceSecure_1.SecureSessionService.getSecurityInfo(req.user.id);
+        // Mask IP addresses for privacy (show only first 2 octets for IPv4)
+        const maskedSessions = sessions.map(session => ({
+            ...session,
+            ip_address: session.ip_address ? maskIP(session.ip_address) : null,
+            is_current: session.id === req.sessionId
+        }));
+        res.status(200).json({
+            sessions: maskedSessions,
+            total: sessions.length
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.getSecurityInfo = getSecurityInfo;
+/**
+ * ADAPTIVE IP BINDING: Revoke a specific session
+ * DELETE /auth/sessions/:sessionId
+ * Requires authentication
+ */
+const revokeSession = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+        const { sessionId } = req.params;
+        if (!sessionId) {
+            res.status(400).json({ error: 'ID da sessão é obrigatório' });
+            return;
+        }
+        // Don't allow revoking current session (use logout instead)
+        if (sessionId === req.sessionId) {
+            res.status(400).json({
+                error: 'Use o endpoint de logout para encerrar a sessão atual',
+                hint: 'POST /auth/logout'
+            });
+            return;
+        }
+        const success = await sessionServiceSecure_1.SecureSessionService.revokeSession(sessionId, req.user.id);
+        if (!success) {
+            res.status(404).json({ error: 'Sessão não encontrada ou já expirada' });
+            return;
+        }
+        res.status(200).json({
+            message: 'Sessão revogada com sucesso',
+            sessionId
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.revokeSession = revokeSession;
+/**
+ * Helper function to mask IP addresses for privacy
+ * Examples:
+ *   192.168.1.1 → 192.168.*.*
+ *   2001:db8::1 → 2001:db8::*
+ */
+function maskIP(ip) {
+    if (!ip)
+        return 'Unknown';
+    // IPv4
+    if (ip.includes('.')) {
+        const parts = ip.split('.');
+        if (parts.length === 4) {
+            return `${parts[0]}.${parts[1]}.*.*`;
+        }
+    }
+    // IPv6
+    if (ip.includes(':')) {
+        const parts = ip.split(':');
+        if (parts.length >= 2) {
+            return `${parts[0]}:${parts[1]}::*`;
+        }
+    }
+    return 'Unknown';
+}
+//# sourceMappingURL=auth.controllers.js.map

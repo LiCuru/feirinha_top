@@ -1,0 +1,80 @@
+import nodemailer from 'nodemailer';
+
+function canSendEmail() {
+  // Allow disabling via flag or when SMTP_HOST is not configured
+  if ((process.env.EMAIL_VERIFY_DISABLED || '').toLowerCase() === 'true') return false;
+  return Boolean(process.env.SMTP_HOST);
+}
+
+const transporter = nodemailer.createTransport({
+  host: process.env.SMTP_HOST,
+  port: Number(process.env.SMTP_PORT || 587),
+  secure: (process.env.SMTP_SECURE || 'false').toLowerCase() === 'true',
+  auth: process.env.SMTP_USER && process.env.SMTP_PASS ? {
+    user: process.env.SMTP_USER,
+    pass: process.env.SMTP_PASS,
+  } : undefined,
+});
+
+export async function sendVerificationEmail(to: string, verifyUrl: string) {
+  if (!canSendEmail()) {
+    // eslint-disable-next-line no-console
+    console.warn('[email] SMTP not configured or EMAIL_VERIFY_DISABLED=true; skipping email send. Verify URL:', verifyUrl);
+    return;
+  }
+  const from = process.env.SMTP_FROM || 'no-reply@esquerdacompra.com';
+  const subject = 'Verifique seu email - Esquerda Compra';
+  const text = `Olá!
+
+Para concluir seu cadastro, por favor verifique seu email clicando no link abaixo:
+
+${verifyUrl}
+
+Se você não solicitou este cadastro, ignore esta mensagem.
+
+Obrigado,
+Equipe Esquerda Compra`;
+
+  const html = `
+  <p>Olá!</p>
+  <p>Para concluir seu cadastro, por favor <strong>verifique seu email</strong> clicando no botão abaixo:</p>
+  <p><a href="${verifyUrl}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px">Verificar Email</a></p>
+  <p>Ou copie e cole este link no seu navegador:</p>
+  <p><a href="${verifyUrl}">${verifyUrl}</a></p>
+  <p>Se você não solicitou este cadastro, ignore esta mensagem.</p>
+  <p>Obrigado,<br/>Equipe Esquerda Compra</p>
+  `;
+
+  await transporter.sendMail({ from, to, subject, text, html });
+}
+
+export async function sendPasswordResetEmail(to: string, resetUrl: string) {
+  if (!canSendEmail()) {
+    console.warn('[email] SMTP not configured or EMAIL_VERIFY_DISABLED=true; skipping password reset email. Reset URL:', resetUrl);
+    return;
+  }
+  const from = process.env.SMTP_FROM || 'no-reply@esquerdacompra.com';
+  const subject = 'Redefinição de senha - Esquerda Compra';
+  const text = `Olá!
+
+Recebemos uma solicitação para redefinir sua senha. Se foi você, clique no link abaixo para continuar:
+
+${resetUrl}
+
+Se você não solicitou a redefinição, ignore este email.
+
+Obrigado,
+Equipe Esquerda Compra`;
+
+  const html = `
+  <p>Olá!</p>
+  <p>Recebemos uma solicitação para <strong>redefinir sua senha</strong>. Se foi você, clique no botão abaixo:</p>
+  <p><a href="${resetUrl}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px">Redefinir Senha</a></p>
+  <p>Ou copie e cole este link no seu navegador:</p>
+  <p><a href="${resetUrl}">${resetUrl}</a></p>
+  <p>Se você não solicitou a redefinição, ignore este email.</p>
+  <p>Obrigado,<br/>Equipe Esquerda Compra</p>
+  `;
+
+  await transporter.sendMail({ from, to, subject, text, html });
+}

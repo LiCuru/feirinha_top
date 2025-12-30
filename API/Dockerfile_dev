@@ -1,0 +1,16 @@
+FROM node:24.3-alpine
+
+WORKDIR /usr
+
+COPY package*.json .
+RUN npm install
+
+# Create directories
+USER root
+RUN mkdir -p /usr/public/uploads/imagens && \
+    chown -R node:node /usr/public
+USER node
+
+EXPOSE 3000
+
+CMD ["npm", "run", "dev:watch"]

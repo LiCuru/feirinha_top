@@ -1,0 +1,398 @@
+// tests/products.test.ts
+import request from 'supertest';
+import { app } from './test-app';
+import { TestSetup } from './setup';
+import { prisma } from '../src/prismaClient';
+
+describe('Product Management Endpoints', () => {
+  let testData: any;
+  let authTokenUser1: string; // session token for first user (owner of first product)
+  let authTokenUser2: string; // session token for second user (owner of second product)
+
+  beforeEach(async () => {
+    await TestSetup.clearDatabase();
+    testData = await TestSetup.seedTestData();
+    // Create sessions for both users for authenticated routes
+    authTokenUser1 = await TestSetup.createTestSession(testData.users[0].id);
+    authTokenUser2 = await TestSetup.createTestSession(testData.users[1].id);
+  });
+
+  afterEach(async () => {
+    await TestSetup.clearDatabase();
+  });
+
+  describe('POST /produtos', () => {
+    it('should create a new product successfully', async () => {
+      const productData = {
+        nome: 'New Test Product',
+        preco: 299.99
+      };
+
+      const response = await request(app)
+        .post('/produtos')
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .send(productData)
+        .expect(201);
+
+      expect(response.body).toHaveProperty('message', 'Produto criado com sucesso');
+      expect(response.body).toHaveProperty('produto');
+      expect(response.body.produto).toHaveProperty('id');
+      expect(response.body.produto.nome).toBe(productData.nome);
+      expect(response.body.produto.preco).toBe(productData.preco.toString());
+      expect(response.body.produto.usuario_id).toBe(testData.users[0].id);
+    });
+
+    it('should reject product creation when not authenticated', async () => {
+      const productData = {
+        nome: 'Unauth Product',
+        preco: 49.99
+      };
+
+      const response = await request(app)
+        .post('/produtos')
+        .send(productData)
+        .expect(401);
+
+      // Depending on middleware stage, message can vary; just ensure error key exists
+      expect(response.body).toHaveProperty('error');
+    });
+
+    it('should reject product creation with invalid data', async () => {
+      const productData = {
+        nome: 'A', // Too short
+        preco: -10 // Negative price
+      };
+
+      const response = await request(app)
+        .post('/produtos')
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .send(productData)
+        .expect(400);
+
+      expect(response.body).toHaveProperty('error');
+      expect(response.body).toHaveProperty('details');
+    });
+
+    it('should reject product creation with missing fields', async () => {
+      const productData = {
+        nome: 'Test Product'
+        // Missing preco
+      };
+
+      const response = await request(app)
+        .post('/produtos')
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .send(productData)
+        .expect(400);
+
+      expect(response.body).toHaveProperty('error');
+    });
+
+    it('should handle decimal prices correctly', async () => {
+      const productData = {
+        nome: 'Decimal Price Product',
+        preco: 123.45
+      };
+
+      const response = await request(app)
+        .post('/produtos')
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .send(productData)
+        .expect(201);
+
+      expect(response.body.produto.preco).toBe('123.45');
+    });
+  });
+
+  describe('GET /produtos', () => {
+    it('should return all products with user information', async () => {
+      const response = await request(app)
+        .get('/produtos')
+        .expect(200);
+
+      expect(Array.isArray(response.body)).toBe(true);
+      expect(response.body.length).toBeGreaterThan(0);
+
+      // Check structure of returned products
+      response.body.forEach((product: any) => {
+        expect(product).toHaveProperty('id');
+        expect(product).toHaveProperty('nome');
+        expect(product).toHaveProperty('preco');
+        expect(product).toHaveProperty('usuario_id');
+        expect(product).toHaveProperty('usuario');
+        expect(product.usuario).toHaveProperty('id');
+        expect(product.usuario).toHaveProperty('nome');
+        expect(product.usuario).toHaveProperty('email');
+        expect(product.usuario).not.toHaveProperty('senha');
+      });
+    });
+
+    it('should return empty array when no products exist', async () => {
+      await TestSetup.clearDatabase();
+
+      const response = await request(app)
+        .get('/produtos')
+        .expect(200);
+
+      expect(Array.isArray(response.body)).toBe(true);
+      expect(response.body.length).toBe(0);
+    });
+  });
+
+  describe('GET /produtos/:id', () => {
+    it('should return specific product with user and images', async () => {
+      const productId = testData.products[0].id;
+
+      const response = await request(app)
+        .get(`/produtos/${productId}`)
+        .expect(200);
+
+      expect(response.body).toHaveProperty('id', productId);
+      expect(response.body).toHaveProperty('nome', testData.products[0].nome);
+      expect(response.body).toHaveProperty('preco');
+      expect(response.body).toHaveProperty('usuario_id');
+      expect(response.body).toHaveProperty('usuario');
+      expect(response.body).toHaveProperty('imagens');
+      expect(Array.isArray(response.body.imagens)).toBe(true);
+
+      // Verify user data structure
+      expect(response.body.usuario).toHaveProperty('id');
+      expect(response.body.usuario).toHaveProperty('nome');
+      expect(response.body.usuario).toHaveProperty('email');
+      expect(response.body.usuario).not.toHaveProperty('senha');
+    });
+
+    it('should return 404 for non-existent product', async () => {
+      const nonExistentId = 99999;
+
+      const response = await request(app)
+        .get(`/produtos/${nonExistentId}`)
+        .expect(404);
+
+      expect(response.body).toHaveProperty('error', 'Produto não encontrado.');
+    });
+
+    it('should return 400 for invalid product ID', async () => {
+      const response = await request(app)
+        .get('/produtos/invalid-id')
+        .expect(400);
+
+      expect(response.body).toHaveProperty('error');
+    });
+  });
+
+  describe('PUT /produtos/:id', () => {
+    it('should update product successfully', async () => {
+      const productId = testData.products[0].id;
+      const updateData = {
+        nome: 'Updated Product Name',
+        preco: 399.99
+      };
+
+      const response = await request(app)
+        .put(`/produtos/${productId}`)
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .send(updateData)
+        .expect(200);
+
+      expect(response.body).toHaveProperty('message', `Produto ${productId} atualizado com sucesso`);
+      expect(response.body).toHaveProperty('produto');
+      expect(response.body.produto.nome).toBe(updateData.nome);
+      expect(response.body.produto.preco).toBe(updateData.preco.toString());
+      expect(response.body.produto.usuario_id).toBe(testData.products[0].usuario_id);
+    });
+
+    it('should update product with partial data', async () => {
+      const productId = testData.products[0].id;
+      const updateData = {
+        nome: 'Only Name Updated'
+        // Preco not provided
+      };
+
+      const response = await request(app)
+        .put(`/produtos/${productId}`)
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .send(updateData)
+        .expect(200);
+
+      expect(response.body.produto.nome).toBe(updateData.nome);
+      expect(response.body.produto.preco).toBe(testData.products[0].preco.toString());
+    });
+
+    it('should return 404 for non-existent product update', async () => {
+      const nonExistentId = 99999;
+      const updateData = {
+        nome: 'Updated Name',
+        preco: 299.99
+      };
+
+      const response = await request(app)
+        .put(`/produtos/${nonExistentId}`)
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .send(updateData)
+        .expect(404);
+
+      expect(response.body).toHaveProperty('error', 'Produto não encontrado.');
+    });
+
+    it('should reject update with invalid data', async () => {
+      const productId = testData.products[0].id;
+      const updateData = {
+        nome: 'A', // Too short
+        preco: -10 // Negative price
+      };
+
+      const response = await request(app)
+        .put(`/produtos/${productId}`)
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .send(updateData)
+        .expect(400);
+
+      expect(response.body).toHaveProperty('error');
+    });
+
+    it('should handle decimal price updates correctly', async () => {
+      const productId = testData.products[0].id;
+      const updateData = {
+        preco: 456.78
+      };
+
+      const response = await request(app)
+        .put(`/produtos/${productId}`)
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .send(updateData)
+        .expect(200);
+
+      expect(response.body.produto.preco).toBe('456.78');
+    });
+
+    it('should reject update when not authenticated', async () => {
+      const productId = testData.products[0].id;
+      await request(app)
+        .put(`/produtos/${productId}`)
+        .send({ nome: 'No Auth' })
+        .expect(401);
+    });
+  });
+
+  describe('DELETE /produtos/:id', () => {
+    it('should delete product successfully', async () => {
+      const productId = testData.products[0].id;
+
+      const response = await request(app)
+        .delete(`/produtos/${productId}`)
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .expect(200);
+
+      expect(response.body).toHaveProperty('message', `Produto ${productId} e suas imagens deletados com sucesso`);
+
+      // Verify product is actually deleted
+      await request(app)
+        .get(`/produtos/${productId}`)
+        .expect(404);
+    });
+
+    it('should delete product and cascade delete images', async () => {
+      const productId = testData.products[0].id;
+
+      // Create an image for the product
+      const image = await prisma.imagem.create({
+        data: {
+          uploaded_by: testData.users[0].id, // Changed from produto_id to uploaded_by for user-based images
+          imagem_url: 'http://localhost:3000/uploads/test-image.jpg'
+        }
+      });
+
+      // Delete the product
+      await request(app)
+        .delete(`/produtos/${productId}`)
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .expect(200);
+
+      // Verify image is also deleted (cascade)
+      const deletedImage = await prisma.imagem.findUnique({
+        where: { id: image.id }
+      });
+      expect(deletedImage).toBeNull();
+    });
+
+    it('should return 404 for non-existent product deletion', async () => {
+      const nonExistentId = 99999;
+
+      const response = await request(app)
+        .delete(`/produtos/${nonExistentId}`)
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .expect(404);
+
+      expect(response.body).toHaveProperty('error', 'Produto não encontrado.');
+    });
+
+    it('should return 400 for invalid product ID', async () => {
+      const response = await request(app)
+        .delete('/produtos/invalid-id')
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .expect(400);
+
+      expect(response.body).toHaveProperty('error');
+    });
+
+    it('should reject deletion when not authenticated', async () => {
+      const productId = testData.products[0].id;
+      await request(app)
+        .delete(`/produtos/${productId}`)
+        .expect(401);
+    });
+  });
+
+  describe('GET /me/produtos', () => {
+    it('should return products for authenticated user', async () => {
+      // Directly create session for first user (already has products)
+      const token = await TestSetup.createTestSession(testData.users[0].id);
+
+      const response = await request(app)
+        .get('/me/produtos')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      expect(Array.isArray(response.body)).toBe(true);
+      expect(response.body.length).toBeGreaterThan(0);
+      response.body.forEach((p: any) => {
+        expect(p.usuario_id).toBe(testData.users[0].id);
+      });
+    });
+
+    it('should return empty array when user has no products', async () => {
+      // Create new user without products and session token using transaction
+      const newUser = await prisma.$transaction(async (tx) => {
+        const user = await tx.usuario.create({
+          data: { email: 'noproducts@example.com', senha: 'placeholder' }
+        });
+        
+        // Create name entry in temporal table
+        await tx.usuarioNome.create({
+          data: {
+            usuario_id: user.id,
+            nome: 'No Products User'
+          }
+        });
+        
+        return user;
+      });
+      const token = await TestSetup.createTestSession(newUser.id);
+
+      const response = await request(app)
+        .get('/me/produtos')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      expect(Array.isArray(response.body)).toBe(true);
+      expect(response.body.length).toBe(0);
+    });
+
+    it('should return 401 when not authenticated', async () => {
+      await request(app)
+        .get('/me/produtos')
+        .expect(401);
+    });
+  });
+});

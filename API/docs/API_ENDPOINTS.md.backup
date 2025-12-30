@@ -1,0 +1,733 @@
+# API Documentation - Complete Endpoint Reference
+
+**Last Updated**: November 2024  
+**API Version**: 2.0
+
+## Base URL
+```
+http://localhost:3000  (Development)
+https://api.esquerdacompra.com  (Production)
+```
+
+## Authentication
+Most endpoints require authentication using session-based authentication with Bearer tokens.
+
+**Header Format:**
+```
+Authorization: Bearer <session-token>
+```
+
+---
+
+## 📋 Table of Contents
+
+1. [Authentication & Registration](#authentication--registration)
+2. [Two-Factor Authentication (2FA)](#two-factor-authentication-2fa)
+3. [User Management](#user-management)
+4. [Social Features](#social-features-follow-block-mute)
+5. [Post Management](#post-management)
+6. [Image Management](#image-management)
+7. [CEP (Postal Code) Management](#cep-postal-code-management)
+8. [Error Responses](#error-responses)
+9. [Rate Limiting](#rate-limiting)
+10. [Security Features](#security-features)
+
+---
+
+## 🔐 User Registration & Authentication
+
+### POST /register
+**Public** - Register a new user account (automatically creates session).
+
+**Request Body:**
+```json
+{
+  "nome": "João Silva",
+  "email": "joao@example.com",
+  "senha": "MinhaSenh@123"
+}
+```
+
+**Response (201 - Success):**
+```json
+{
+  "message": "Usuário registrado com sucesso",
+  "user": {
+    "id": 1,
+    "nome": "João Silva",
+    "email": "joao@example.com"
+  },
+  "sessionToken": "uuid-session-token-here"
+}
+```
+
+**Validation Rules:**
+- Nome: 2-100 characters, letters/spaces/hyphens/apostrophes only
+- Email: Valid email format, max 255 characters
+- Senha: Min 8 chars, 1 uppercase, 1 lowercase, 1 number, 1 special character
+
+---
+
+### POST /auth/login
+**Public** - Login with email and password.
+
+**Request Body:**
+```json
+{
+  "email": "joao@example.com",
+  "senha": "MinhaSenh@123"
+}
+```
+
+**Response (200 - Success):**
+```json
+{
+  "message": "Login realizado com sucesso",
+  "sessionToken": "uuid-session-token-here",
+  "user": {
+    "id": 1,
+    "nome": "João Silva",
+    "email": "joao@example.com"
+  }
+}
+```
+
+---
+
+### POST /auth/logout
+**Public** - Logout from current session.
+
+**Headers:**
+```
+Authorization: Bearer <session-token>
+```
+
+**Response (200):**
+```json
+{
+  "message": "Logout realizado com sucesso"
+}
+```
+
+---
+
+### POST /auth/logout-all
+**Protected** - Logout from all sessions/devices.
+
+**Headers:**
+```
+Authorization: Bearer <session-token>
+```
+
+**Response (200):**
+```json
+{
+  "message": "Logout realizado de todos os dispositivos com sucesso"
+}
+```
+
+---
+
+### GET /auth/me
+**Protected** - Get current user information.
+
+**Headers:**
+```
+Authorization: Bearer <session-token>
+```
+
+**Response (200):**
+```json
+{
+  "user": {
+    "id": 1,
+    "nome": "João Silva",
+    "email": "joao@example.com"
+  }
+}
+```
+
+---
+
+### GET /auth/profile
+**Protected** - Get detailed user profile.
+
+**Headers:**
+```
+Authorization: Bearer <session-token>
+```
+
+**Response (200):**
+```json
+{
+  "user": {
+    "id": 1,
+    "nome": "João Silva",
+    "email": "joao@example.com"
+  }
+}
+```
+
+---
+
+### PUT /auth/change-password
+**Protected** - Change user password.
+
+**Headers:**
+```
+Authorization: Bearer <session-token>
+```
+
+**Request Body:**
+```json
+{
+  "senhaAtual": "MinhaSenh@123",
+  "novaSenha": "NovaSenha456@"
+}
+```
+
+**Response (200):**
+```json
+{
+  "message": "Senha alterada com sucesso"
+}
+```
+
+**Notes:**
+- Requires current password verification
+- New password must meet security requirements
+- Invalidates all other sessions
+
+---
+
+### POST /auth/reset-password-request
+**Public** - Request password reset.
+
+**Request Body:**
+```json
+{
+  "email": "joao@example.com"
+}
+```
+
+**Response (200):**
+```json
+{
+  "message": "Se o email existir, você receberá instruções de recuperação"
+}
+```
+
+---
+
+## 👥 User Management
+
+### POST /usuarios
+**Public** - Create a new user (admin endpoint).
+
+**Request Body:**
+```json
+{
+  "nome": "Maria Santos",
+  "email": "maria@example.com",
+  "senha": "SenhaSegura123@"
+}
+```
+
+**Response (201):**
+```json
+{
+  "message": "Usuario criado com sucesso",
+  "usuario": {
+    "id": 2,
+    "nome": "Maria Santos",
+    "email": "maria@example.com"
+  }
+}
+```
+
+---
+
+### GET /usuarios
+**Public** - Get all users (without passwords).
+
+**Response (200):**
+```json
+[
+  {
+    "id": 1,
+    "nome": "João Silva",
+    "email": "joao@example.com"
+  },
+  {
+    "id": 2,
+    "nome": "Maria Santos",
+    "email": "maria@example.com"
+  }
+]
+```
+
+---
+
+### GET /usuarios/:id
+**Public** - Get user by ID.
+
+**Parameters:**
+- `id` (integer): User ID
+
+**Response (200):**
+```json
+{
+  "id": 1,
+  "nome": "João Silva",
+  "email": "joao@example.com"
+}
+```
+
+---
+
+### PUT /usuarios/:id
+**Public** - Update user information.
+
+**Parameters:**
+- `id` (integer): User ID
+
+**Request Body:**
+```json
+{
+  "nome": "João Silva Updated",
+  "email": "joao.updated@example.com"
+}
+```
+
+**Response (200):**
+```json
+{
+  "message": "Usuario 1 atualizado com sucesso",
+  "usuario": {
+    "id": 1,
+    "nome": "João Silva Updated",
+    "email": "joao.updated@example.com"
+  }
+}
+```
+
+---
+
+### DELETE /usuarios/:id
+**Public** - Delete user by ID.
+
+**Parameters:**
+- `id` (integer): User ID
+
+**Response (200):**
+```json
+{
+  "message": "Usuario 1 deletado com sucesso"
+}
+```
+
+---
+
+## 🛍️ Product Management
+
+### POST /produtos
+**Public** - Create a new product.
+
+**Request Body:**
+```json
+{
+  "nome": "Smartphone Samsung",
+  "preco": 899.99,
+  "usuario_id": 1
+}
+```
+
+**Response (201):**
+```json
+{
+  "message": "Produto criado com sucesso",
+  "produto": {
+    "id": 1,
+    "nome": "Smartphone Samsung",
+    "preco": "899.99",
+    "usuario_id": 1
+  }
+}
+```
+
+**Validation Rules:**
+- Nome: 2-255 characters, letters/numbers/spaces/common punctuation
+- Preco: Decimal format (e.g., 123.45)
+- usuario_id: Must exist in users table
+
+---
+
+### GET /produtos
+**Public** - Get all products.
+
+**Response (200):**
+```json
+[
+  {
+    "id": 1,
+    "nome": "Smartphone Samsung",
+    "preco": "899.99",
+    "usuario_id": 1,
+    "usuario": {
+      "id": 1,
+      "nome": "João Silva",
+      "email": "joao@example.com"
+    }
+  }
+]
+```
+
+---
+
+### GET /produtos/:id
+**Public** - Get product by ID.
+
+**Parameters:**
+- `id` (integer): Product ID
+
+**Response (200):**
+```json
+{
+  "id": 1,
+  "nome": "Smartphone Samsung",
+  "preco": "899.99",
+  "usuario_id": 1,
+  "usuario": {
+    "id": 1,
+    "nome": "João Silva",
+    "email": "joao@example.com"
+  },
+  "imagens": [
+    {
+      "id": 1,
+      "imagem_url": "http://localhost:3000/uploads/imagens/smartphone.jpg"
+    }
+  ]
+}
+```
+
+---
+
+### PUT /produtos/:id
+**Public** - Update product by ID.
+
+**Parameters:**
+- `id` (integer): Product ID
+
+**Request Body:**
+```json
+{
+  "nome": "Smartphone Samsung Galaxy Updated",
+  "preco": 799.99
+}
+```
+
+**Response (200):**
+```json
+{
+  "message": "Produto 1 atualizado com sucesso",
+  "produto": {
+    "id": 1,
+    "nome": "Smartphone Samsung Galaxy Updated",
+    "preco": "799.99",
+    "usuario_id": 1
+  }
+}
+```
+
+---
+
+### DELETE /produtos/:id
+**Public** - Delete product and all its images.
+
+**Parameters:**
+- `id` (integer): Product ID
+
+**Response (200):**
+```json
+{
+  "message": "Produto 1 e suas imagens deletados com sucesso"
+}
+```
+
+---
+
+### GET /produtosPorUsuario/:id
+**Public** - Get all products by user ID.
+
+**Parameters:**
+- `id` (integer): User ID
+
+**Response (200):**
+```json
+[
+  {
+    "id": 1,
+    "nome": "Smartphone Samsung",
+    "preco": "899.99",
+    "usuario_id": 1
+  },
+  {
+    "id": 2,
+    "nome": "Tablet iPad",
+    "preco": "1299.99",
+    "usuario_id": 1
+  }
+]
+```
+
+---
+
+## 🖼️ Image Management
+
+### POST /imagens
+**Public** - Upload image for a product.
+
+**Content-Type:** `multipart/form-data`
+
+**Request Body (Form Data):**
+- `file` (file): Image file (JPG, JPEG, PNG, GIF, WEBP)
+- `produto_id` (integer): Product ID
+
+**Example using curl:**
+```bash
+curl -X POST http://localhost:3000/imagens \
+  -F "file=@image.jpg" \
+  -F "produto_id=1"
+```
+
+**Response (201):**
+```json
+{
+  "message": "Imagem criada com sucesso",
+  "imagem": {
+    "id": 1,
+    "produto_id": 1,
+    "imagem_url": "http://localhost:3000/uploads/imagens/1704067200000_image.jpg"
+  }
+}
+```
+
+**File Requirements:**
+- Max size: 3MB
+- Allowed types: JPG, JPEG, PNG, GIF, WEBP
+- File signature validation
+- Safe filename generation
+
+---
+
+### GET /imagens/:id
+**Public** - Get all images for a product.
+
+**Parameters:**
+- `id` (integer): Product ID
+
+**Response (200):**
+```json
+[
+  {
+    "id": 1,
+    "produto_id": 1,
+    "imagem_url": "http://localhost:3000/uploads/imagens/1704067200000_image1.jpg"
+  },
+  {
+    "id": 2,
+    "produto_id": 1,
+    "imagem_url": "http://localhost:3000/uploads/imagens/1704067300000_image2.jpg"
+  }
+]
+```
+
+---
+
+### DELETE /imagens/:id
+**Public** - Delete image by ID.
+
+**Parameters:**
+- `id` (integer): Image ID
+
+**Response (200):**
+```json
+{
+  "message": "Imagem deletada com sucesso"
+}
+```
+
+**Notes:**
+- Deletes both database record and file from disk
+- Returns success even if file doesn't exist on disk
+
+---
+
+## ❌ Error Responses
+
+### 400 Bad Request
+```json
+{
+  "error": "Dados inválidos",
+  "details": ["Nome deve ter entre 2 e 100 caracteres"]
+}
+```
+
+### 401 Unauthorized
+```json
+{
+  "error": "Token de sessão não fornecido"
+}
+```
+
+### 404 Not Found
+```json
+{
+  "error": "Produto não encontrado."
+}
+```
+
+### 409 Conflict
+```json
+{
+  "error": "Email já está em uso."
+}
+```
+
+### 413 Payload Too Large
+```json
+{
+  "error": "Arquivo muito grande! Tamanho máximo: 3MB"
+}
+```
+
+### 429 Too Many Requests
+```json
+{
+  "error": "Máximo 5 tentativas de login por 15 minutos"
+}
+```
+
+### 500 Internal Server Error
+```json
+{
+  "error": "Erro interno do servidor."
+}
+```
+
+---
+
+## ⏱️ Rate Limiting
+
+| Endpoint | Limit | Window |
+|----------|--------|---------|
+| `/register` | 5 requests | 15 minutes |
+| `/usuarios` (POST) | 5 requests | 15 minutes |
+| `/auth/login` | 5 requests | 15 minutes |
+| `/auth/change-password` | 3 requests | 1 hour |
+| `/auth/reset-password-request` | 3 requests | 1 hour |
+| `/produtos` (POST) | 10 requests | 1 minute |
+| `/imagens` (POST) | 20 requests | 1 minute |
+
+---
+
+## 🔒 Security Features
+
+### Input Validation
+- **Joi schemas** for all request bodies
+- **Character whitelists** for names and prices
+- **Email format validation**
+- **Strong password requirements**
+
+### File Upload Security
+- **File type validation** (MIME + signature)
+- **File size limits** (3MB max)
+- **Safe filename generation**
+- **Virus/malware pattern detection**
+
+### Authentication & Authorization
+- **Database sessions** (more secure than JWT)
+- **Session expiration** (24 hours sliding)
+- **Automatic cleanup** of expired sessions
+- **Bcrypt password hashing** (12 rounds)
+
+### General Security
+- **Rate limiting** on sensitive endpoints
+- **CORS configuration** for allowed origins
+- **Security headers** (CSP, HSTS, etc.)
+- **Input sanitization** against XSS/SQLi
+- **Error handling** without information leakage
+
+---
+
+## 🌐 CORS Configuration
+
+**Allowed Origins:**
+- `https://esquerdacompra.com`
+- `https://www.esquerdacompra.com`
+- `https://esquerdacompra.com.br`
+- `https://www.esquerdacompra.com.br`
+- `http://localhost:5173` (Frontend dev)
+- `https://localhost:5173` (Frontend dev HTTPS)
+- `http://localhost:3000` (Backend)
+- `https://localhost:3000` (Backend HTTPS)
+
+**Allowed Methods:** `GET`, `POST`, `PUT`, `DELETE`, `OPTIONS`
+
+**Allowed Headers:** `Content-Type`, `Authorization`, `X-Requested-With`
+
+---
+
+## 📊 Database Schema
+
+### Users Table (usuarios)
+- `id` (Primary Key, Auto-increment)
+- `nome` (VARCHAR 255)
+- `email` (VARCHAR 100, Unique)
+- `senha` (VARCHAR 100, Hashed)
+
+### Products Table (produtos)
+- `id` (Primary Key, Auto-increment)
+- `nome` (VARCHAR 255)
+- `preco` (Decimal)
+- `usuario_id` (Foreign Key → usuarios.id)
+
+### Images Table (imagens)
+- `id` (Primary Key, Auto-increment)
+- `produto_id` (Foreign Key → produtos.id, CASCADE DELETE)
+- `imagem_url` (VARCHAR 255)
+
+### Sessions Table (sessao)
+- `id` (Primary Key, Text/UUID)
+- `usuario_id` (Foreign Key → usuarios.id, CASCADE DELETE)
+- `token` (VARCHAR 255, Unique)
+- `expires_at` (Timestamp)
+- `created_at` (Timestamp, Default NOW)
+- `updated_at` (Timestamp, Auto-update)
+
+---
+
+## 🚀 Getting Started
+
+1. **Start the server:**
+   ```bash
+   npm run dev
+   ```
+
+2. **Register a new user:**
+   ```bash
+   curl -X POST http://localhost:3000/register \
+     -H "Content-Type: application/json" \
+     -d '{"nome":"Test User","email":"test@example.com","senha":"TestPass123@"}'
+   ```
+
+3. **Use the returned session token for authenticated requests:**
+   ```bash
+   curl -X GET http://localhost:3000/auth/me \
+     -H "Authorization: Bearer <session-token>"
+   ```
+
+---
+
+*This documentation covers all endpoints available in the API. For additional support or questions, refer to the source code or contact the development team.*

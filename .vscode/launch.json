@@ -1,0 +1,26 @@
+{
+    "configurations": [
+        {
+            "name": "Docker: Attach to API",
+            "type": "node",
+            "request": "attach",
+            "restart": true,
+            "localRoot": "${workspaceFolder}/API",
+            "remoteRoot": "/usr",
+            "address": "localhost",
+            "port": 9229,
+            "sourceMaps": true,
+            "resolveSourceMapLocations": [
+                "${workspaceFolder}/API/src/**",
+                "!**/node_modules/**"
+            ],
+            "sourceMapPathOverrides": {
+                "../../src/*": "${workspaceFolder}/API/src/*",
+                "/usr/src/*": "${workspaceFolder}/API/src/*"
+            },
+            "skipFiles": [
+                "<node_internals>/**"
+            ]
+        }
+    ]
+}

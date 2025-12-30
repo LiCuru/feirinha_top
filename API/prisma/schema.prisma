@@ -1,0 +1,541 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Usuario {
+  id                      Int      @id @default(autoincrement())
+  username_slug           String?  @unique @db.VarChar(100)
+  email                   String   @unique @db.VarChar(100)
+  email_validado          Boolean  @default(false)
+  senha                   String   @db.VarChar(255)
+  whatsapp                String?  @db.VarChar(255)
+  website                 String?  @db.VarChar(255)
+  social_profile_1        String?  @db.VarChar(255)
+  social_profile_2        String?  @db.VarChar(255)
+  social_profile_3        String?  @db.VarChar(255)
+  social_profile_4        String?  @db.VarChar(255)
+  banned                  Boolean  @default(false)
+  deleted_at             DateTime? @db.Timestamp(3)
+  two_factor_enabled      Boolean? @default(false)
+  two_factor_secret       String?  @db.VarChar(32)
+  two_factor_backup_codes String?  @db.Text
+  two_factor_required     Boolean? @default(false)
+  role                    String   @default("user") @db.VarChar(20)
+  created_at              DateTime @default(now()) @db.Timestamp(3)
+
+  // Relations
+  sessao                   Sessao[]
+  sessao_details           SessaoDetail[]
+  activity_logs            UserActivityLog[]
+  two_factor_attempts      TwoFactorAttempts[]
+  password_reset_token     PasswordResetToken[]
+  password_history         PasswordHistory[]
+  ceps                     Cep[]
+  cep_usuario              CepUsuario[]
+  cep_usuario_modified     CepUsuario[]         @relation("CepUsuarioModifiedBy")
+  nomes                    UsuarioNome[]
+  imagens                  Imagem[]
+  tags_created             Tag[]                @relation("TagCreatedBy")
+  tags_banned              Tag[]                @relation("TagBannedBy")
+  posts_usuario            Post[]               @relation("PostUsuario")
+  posts_created            Post[]               @relation("PostCreatedBy")
+  post_nomes_modified      PostNome[]           @relation("PostNomeModifiedBy")
+  post_precos_modified     PostPreco[]          @relation("PostPrecoModifiedBy")
+  post_descricoes_modified PostDescricao[]      @relation("PostDescricaoModifiedBy")
+  post_imagens_modified    PostImagem[]         @relation("PostImagemModifiedBy")
+  following                Follow[]               @relation("UserFollowing")
+  followers                Follow[]               @relation("UserFollowers")
+  blocks_initiated         Block[]                @relation("UserBlocking")
+  blocks_received          Block[]                @relation("UserBlocked")
+  mutes_initiated          Mute[]                   @relation("UserMuting")
+  mutes_received           Mute[]                   @relation("UserMuted")
+  cooperativas             CooperativaUsuario[]
+  cooperativas_modified    CooperativaUsuario[]     @relation("CooperativaUsuarioModifiedBy")
+  cooperativas_created     Cooperativa[]            @relation("CooperativaCreatedBy")
+  cooperativa_nomes        CooperativaNome[]        @relation("CooperativaNomeModifiedBy")
+  cooperativa_descricoes   CooperativaDescricao[]   @relation("CooperativaDescricaoModifiedBy")
+  cooperativa_imagens      CooperativaImagem[]      @relation("CooperativaImagemModifiedBy")
+  grupos                   GrupoUsuario[]
+  grupos_modified          GrupoUsuario[]           @relation("GrupoUsuarioModifiedBy")
+
+  @@map("usuario")
+}
+
+model UsuarioNome {
+  usuario_id Int      @db.Integer
+  timestamp  DateTime @default(now()) @db.Timestamp(3)
+  nome       String   @db.VarChar(255)
+
+  // Relations
+  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+
+  @@id([usuario_id, timestamp])
+  @@map("usuario_nome")
+}
+
+model Imagem {
+  id                 Int      @id @default(autoincrement())
+  imagem_url         String   @db.VarChar(255)
+  uploaded_by        Int
+  uploaded_at        DateTime @default(now()) @db.Timestamp(3)
+  file_size          BigInt?
+  mime_type          String?  @db.VarChar(100)
+  auto_description   String?  @db.Text
+  ai_confidence      Decimal? @db.Decimal(3, 2)
+  approved           Boolean  @default(false)
+  deleted            Boolean  @default(false)
+  reason_disapproved String?  @db.VarChar(100)
+
+  // Relations
+  usuario             Usuario             @relation(fields: [uploaded_by], references: [id], onDelete: Cascade)
+  post_imagens        PostImagem[]
+  cooperativa_imagens CooperativaImagem[]
+
+  @@map("imagem")
+}
+
+model Sessao {
+  id                  String    @id @default(cuid())
+  usuario_id          Int
+  token               String    @unique @db.VarChar(255)
+  expires_at          DateTime
+  created_at          DateTime  @default(now())
+  last_used_at        DateTime?
+  two_factor_verified Boolean?  @default(false)
+  two_factor_method   String?   @db.VarChar(20)
+  
+  // Adaptive IP Binding fields (added 2025-11-15)
+  ip_address          String?   @db.VarChar(45)
+  ip_change_count     Int       @default(0)
+  last_ip_change_at   DateTime?
+  trusted_device      Boolean   @default(false)
+  
+  // Device fingerprinting for mobile (added 2025-12-06)
+  device_fingerprint  String?   @db.VarChar(64) // SHA256 hash of device characteristics
+  device_type         String?   @db.VarChar(20) // mobile, tablet, desktop
+
+  // Relations
+  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([ip_address])
+  @@index([usuario_id, trusted_device])
+  @@index([usuario_id, ip_change_count])
+  @@index([device_fingerprint])
+  @@map("sessao")
+}
+
+model SessaoDetail {
+  id                       BigInt    @id @default(autoincrement())
+  usuario_id               Int
+  ip_address               String?   @db.VarChar(45)
+  ip_address_hash          String?   @db.VarChar(255)
+  ip_country               String?   @db.VarChar(100)
+  ip_region                String?   @db.VarChar(100)
+  ip_city                  String?   @db.VarChar(100)
+  device_type              String?   @db.VarChar(100)
+  browser_family           String?   @db.VarChar(100)
+  operating_system         String?   @db.VarChar(100)
+  login_time               DateTime  @default(now()) @db.Timestamp(3)
+  logout_time              DateTime? @db.Timestamp(3)
+  last_activity_time       DateTime? @db.Timestamp(3)
+  session_duration_seconds Int?
+
+  // Relations
+  usuario       Usuario           @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  activity_logs UserActivityLog[]
+
+  @@index([ip_address_hash])
+  @@index([usuario_id, ip_address_hash])
+  @@index([ip_address])
+  @@map("sessao_detail")
+}
+
+model UserActivityLog {
+  id               BigInt   @id @default(autoincrement())
+  sessao_detail_id BigInt?
+  usuario_id       Int
+  timestamp        DateTime @default(now()) @db.Timestamp(3)
+  action_type      String?  @db.VarChar(100)
+  resource_type    String?  @db.VarChar(100)
+  resource_id      Int?
+  description      String?  @db.Text
+  url_path         String?  @db.VarChar(500)
+  http_method      String?  @db.VarChar(10)
+  status_code      Int?
+
+  // Relations
+  sessao_detail SessaoDetail? @relation(fields: [sessao_detail_id], references: [id], onDelete: SetNull)
+  usuario       Usuario       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+
+  @@map("user_activity_log")
+}
+
+model PasswordResetToken {
+  id         Int       @id @default(autoincrement())
+  usuario_id Int
+  token_hash String    @unique @db.VarChar(128) // SHA-256 hash of the token
+  expires_at DateTime
+  used_at    DateTime?
+  created_at DateTime  @default(now())
+
+  // Relations
+  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+
+  @@index([usuario_id])
+  @@index([expires_at])
+  @@map("password_reset_token")
+}
+
+model PasswordHistory {
+  id         Int      @id @default(autoincrement())
+  usuario_id Int
+  senha_hash String   @db.VarChar(100) // bcrypt hash of the password
+  created_at DateTime @default(now())
+
+  // Relations
+  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+
+  @@index([usuario_id])
+  @@index([created_at])
+  @@map("password_history")
+}
+
+model TwoFactorAttempts {
+  id           BigInt   @id @default(autoincrement())
+  usuario_id   Int
+  attempt_type String   @db.VarChar(20) // 'setup', 'verify', 'recovery'
+  ip_country   String?  @db.VarChar(100)
+  ip_region    String?  @db.VarChar(100)
+  ip_city      String?  @db.VarChar(100)
+  user_agent   String?  @db.Text
+  successful   Boolean
+  created_at   DateTime @default(now()) @db.Timestamp(3)
+
+  // Relations
+  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+
+  @@index([usuario_id])
+  @@index([created_at])
+  @@index([attempt_type])
+  @@index([successful])
+  @@index([usuario_id, created_at])
+  @@map("two_factor_attempts")
+}
+
+model Cep {
+  id         Int      @id @default(autoincrement())
+  cep        String   @db.VarChar(10)
+  logradouro String?  @db.VarChar(255)
+  bairro     String?  @db.VarChar(255)
+  localidade String?  @db.VarChar(255)
+  uf         String?  @db.VarChar(2)
+  estado     String?  @db.VarChar(255)
+  regiao     String?  @db.VarChar(255)
+  ibge_code  String?  @db.VarChar(10)
+  created_by Int
+  timestamp  DateTime @default(now())
+
+  // Relations
+  usuario     Usuario      @relation(fields: [created_by], references: [id], onDelete: Cascade)
+  cep_usuario CepUsuario[]
+
+  @@index([cep])
+  @@index([uf])
+  @@index([localidade])
+  @@index([created_by])
+  @@index([timestamp])
+  @@map("cep")
+}
+
+model CepUsuario {
+  cep_id            Int
+  usuario_id        Int
+  modified_by       Int
+  modification_type String   @db.VarChar(20)
+  timestamp         DateTime @default(now()) @db.Timestamp(3)
+
+  // Relations
+  cep           Cep     @relation(fields: [cep_id], references: [id], onDelete: Cascade)
+  usuario       Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  modified_user Usuario @relation("CepUsuarioModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@id([cep_id, usuario_id, timestamp])
+  @@index([cep_id])
+  @@index([usuario_id])
+  @@index([timestamp])
+  @@index([modified_by])
+  @@map("cep_usuario")
+}
+
+model Tag {
+  id         Int       @id @default(autoincrement())
+  nome       String    @db.VarChar(255)
+  banned     Boolean   @default(false)
+  created_at DateTime  @default(now()) @db.Timestamp(3)
+  created_by Int
+  banned_by  Int?
+  banned_at  DateTime? @db.Timestamp(3)
+
+  // Relations
+  created_user Usuario  @relation("TagCreatedBy", fields: [created_by], references: [id], onDelete: Cascade)
+  banned_user  Usuario? @relation("TagBannedBy", fields: [banned_by], references: [id], onDelete: SetNull)
+
+  @@map("tag")
+}
+
+model Cooperativa {
+  id            Int       @id @default(autoincrement())
+  username_slug String?   @unique @db.VarChar(100)
+  created_by    Int?
+  created_at    DateTime? @default(now()) @db.Timestamp(3)
+
+  // Relations
+  creator             Usuario?              @relation("CooperativaCreatedBy", fields: [created_by], references: [id], onDelete: SetNull)
+  posts               Post[]
+  cooperativa_usuario CooperativaUsuario[]
+  cooperativa_nomes   CooperativaNome[]
+  cooperativa_descricoes CooperativaDescricao[]
+  cooperativa_imagens CooperativaImagem[]
+
+  @@map("cooperativa")
+}
+
+model CooperativaUsuario {
+  cooperativa_id    Int
+  usuario_id        Int
+  timestamp         DateTime @default(now()) @db.Timestamp(3)
+  modified_by       Int
+  modification_type String   @db.VarChar(20)
+  is_admin          Boolean? @default(false)
+
+  // Relations
+  cooperativa   Cooperativa @relation(fields: [cooperativa_id], references: [id], onDelete: Cascade)
+  usuario       Usuario     @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  modified_user Usuario     @relation("CooperativaUsuarioModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@id([cooperativa_id, usuario_id, timestamp])
+  @@index([cooperativa_id])
+  @@index([usuario_id])
+  @@index([timestamp])
+  @@index([modified_by])
+  @@map("cooperativa_usuario")
+}
+
+model CooperativaNome {
+  cooperativa_id    Int
+  modified_by       Int
+  timestamp         DateTime @default(now()) @db.Timestamp(3)
+  nome              String   @db.VarChar(255)
+  modification_type String   @db.VarChar(20)
+
+  // Relations
+  cooperativa   Cooperativa @relation(fields: [cooperativa_id], references: [id], onDelete: Cascade)
+  modified_user Usuario     @relation("CooperativaNomeModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@id([cooperativa_id, modified_by, timestamp])
+  @@index([cooperativa_id])
+  @@index([timestamp])
+  @@index([modified_by])
+  @@map("cooperativa_nome")
+}
+
+model CooperativaDescricao {
+  cooperativa_id    Int
+  modified_by       Int
+  timestamp         DateTime @default(now()) @db.Timestamp(3)
+  descricao         String?  @db.Text
+  modification_type String   @db.VarChar(20)
+
+  // Relations
+  cooperativa   Cooperativa @relation(fields: [cooperativa_id], references: [id], onDelete: Cascade)
+  modified_user Usuario     @relation("CooperativaDescricaoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@id([cooperativa_id, modified_by, timestamp])
+  @@index([cooperativa_id])
+  @@index([timestamp])
+  @@index([modified_by])
+  @@map("cooperativa_descricao")
+}
+
+model CooperativaImagem {
+  cooperativa_id    Int
+  imagem_id         Int
+  timestamp         DateTime @default(now()) @db.Timestamp(3)
+  modified_by       Int
+  modification_type String   @db.VarChar(20)
+
+  // Relations
+  cooperativa   Cooperativa @relation(fields: [cooperativa_id], references: [id], onDelete: Cascade)
+  imagem        Imagem      @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+  modified_user Usuario     @relation("CooperativaImagemModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@id([cooperativa_id, imagem_id, modified_by, timestamp])
+  @@index([cooperativa_id])
+  @@index([imagem_id])
+  @@index([timestamp])
+  @@index([modified_by])
+  @@map("cooperativa_imagem")
+}
+
+model Grupo {
+  id            Int     @id @default(autoincrement())
+  username_slug String? @unique @db.VarChar(100)
+
+  // Relations
+  posts         Post[]
+  grupo_usuario GrupoUsuario[]
+
+  @@map("grupo")
+}
+
+model GrupoUsuario {
+  grupo_id          Int
+  usuario_id        Int
+  timestamp         DateTime @default(now()) @db.Timestamp(3)
+  modified_by       Int
+  modification_type String   @db.VarChar(20)
+
+  // Relations
+  grupo         Grupo   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+  usuario       Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  modified_user Usuario @relation("GrupoUsuarioModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@id([grupo_id, usuario_id, timestamp])
+  @@index([grupo_id])
+  @@index([usuario_id])
+  @@index([timestamp])
+  @@index([modified_by])
+  @@map("grupo_usuario")
+}
+
+model Post {
+  id             Int      @id @default(autoincrement())
+  usuario_id     Int
+  cooperativa_id Int?
+  grupo_id       Int?
+  created_by     Int
+  tipo           String   @db.VarChar(255)
+  banned         Boolean  @default(false)
+  timestamp      DateTime @default(now()) @db.Timestamp(3)
+  deleted_at     DateTime? @db.Timestamp(3)
+
+  // Relations
+  usuario      Usuario?     @relation("PostUsuario", fields: [usuario_id], references: [id], onDelete: SetNull)
+  cooperativa  Cooperativa? @relation(fields: [cooperativa_id], references: [id], onDelete: SetNull)
+  grupo        Grupo?       @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
+  created_user Usuario      @relation("PostCreatedBy", fields: [created_by], references: [id], onDelete: Cascade)
+
+  // Temporal attribute relations
+  nomes      PostNome[]
+  precos     PostPreco[]
+  descricoes PostDescricao[]
+  imagens    PostImagem[]
+
+  @@map("post")
+}
+
+model PostNome {
+  post_id     Int
+  nome        String   @db.VarChar(255)
+  modified_by Int
+  timestamp   DateTime @default(now()) @db.Timestamp(3)
+  aprovado    Boolean  @default(true)
+
+  // Relations
+  post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  modified_user Usuario @relation("PostNomeModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@id([post_id, modified_by, timestamp])
+  @@map("post_nome")
+}
+
+model PostPreco {
+  post_id     Int
+  preco       Decimal
+  modified_by Int
+  timestamp   DateTime @default(now()) @db.Timestamp(3)
+
+  // Relations
+  post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  modified_user Usuario @relation("PostPrecoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@id([post_id, modified_by, timestamp])
+  @@map("post_preco")
+}
+
+model PostDescricao {
+  post_id     Int
+  descricao   String   @db.Text
+  modified_by Int
+  timestamp   DateTime @default(now()) @db.Timestamp(3)
+  aprovado    Boolean  @default(true)
+
+  // Relations
+  post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  modified_user Usuario @relation("PostDescricaoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@id([post_id, modified_by, timestamp])
+  @@map("post_descricao")
+}
+
+model PostImagem {
+  post_id     Int
+  imagem_id   Int
+  modified_by Int
+  timestamp   DateTime @default(now()) @db.Timestamp(3)
+
+  // Relations
+  post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  imagem        Imagem  @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+  modified_user Usuario @relation("PostImagemModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@id([post_id, imagem_id, modified_by, timestamp])
+  @@map("post_imagem")
+}
+
+model Follow {
+  follower_id Int
+  followed_id Int
+  created_at  DateTime @default(now()) @db.Timestamp(3)
+
+  follower Usuario @relation("UserFollowing", fields: [follower_id], references: [id], onDelete: Cascade)
+  followed Usuario @relation("UserFollowers", fields: [followed_id], references: [id], onDelete: Cascade)
+
+  @@id([follower_id, followed_id])
+  @@index([followed_id])
+  @@map("follow")
+}
+
+model Block {
+  blocker_id Int
+  blocked_id Int
+  created_at DateTime @default(now()) @db.Timestamp(3)
+
+  blocker Usuario @relation("UserBlocking", fields: [blocker_id], references: [id], onDelete: Cascade)
+  blocked Usuario @relation("UserBlocked", fields: [blocked_id], references: [id], onDelete: Cascade)
+
+  @@id([blocker_id, blocked_id])
+  @@index([blocked_id])
+  @@map("block")
+}
+
+model Mute {
+  muter_id   Int
+  muted_id   Int
+  created_at DateTime @default(now()) @db.Timestamp(3)
+
+  muter Usuario @relation("UserMuting", fields: [muter_id], references: [id], onDelete: Cascade)
+  muted Usuario @relation("UserMuted", fields: [muted_id], references: [id], onDelete: Cascade)
+
+  @@id([muter_id, muted_id])
+  @@index([muted_id])
+  @@map("mute")
+}

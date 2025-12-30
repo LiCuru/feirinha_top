@@ -1,0 +1,96 @@
+
+networks:
+  network_API:
+    driver: bridge
+    internal: false
+  network_postgres:
+    driver: bridge
+    internal: false
+  network_frontend:
+    driver: bridge
+    internal: false
+services:
+  frontend:
+    build:
+      context: ./frontend
+      target: development  # Use 'production' for production build
+    container_name: frontend
+    env_file:
+      - frontend/.env.docker
+    ports:
+      - "5173:5173"
+    volumes:
+      - type: bind
+        source: ./frontend
+        target: /app
+    networks:
+      - network_API
+      - network_frontend
+  server:
+    build:
+      context: ./API
+      dockerfile: Dockerfile
+      target: dev
+      #target: production
+    container_name: api
+    ports:
+      - "3000:3000"
+    env_file:
+      - API/.env.docker
+    environment:
+      - password_file=/run/secrets/db-password
+      - NODE_ENV=development  # Changed to development for local Docker
+      - HOST=0.0.0.0
+      - RUNNING_IN_DOCKER=true  # Indicate we're in Docker for prisma client 
+    volumes:
+      - imagens:/usr/public/uploads/imagens
+      - type: bind
+        source: ./API/src
+        target: /usr/src
+      - type: bind
+        source: ./API/tests
+        target: /usr/tests
+      - type: bind
+        source: ./API/dist
+        target: /usr/dist
+      - type: bind
+        source: ./API/nodemon.json
+        target: /usr/nodemon.json
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - network_API
+      - network_postgres
+  db:
+    image: postgres:18
+    container_name: database
+    restart: always
+    user: postgres
+    secrets:
+      - db-password
+    volumes:
+      - db-data:/var/lib/postgresql
+    environment:
+      - POSTGRES_USER=ecde_user
+      - POSTGRES_DB=ecde_db
+      - POSTGRES_PASSWORD_FILE=/run/secrets/db-password
+      - POSTGRES_HOST_AUTH_METHOD=md5
+      - POSTGRES_INITDB_ARGS=--auth-host=md5 --auth-local=md5
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ecde_user -d ecde_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - network_postgres
+volumes:
+  db-data:
+  imagens:
+
+secrets:
+  db-password:
+    file: API/secrets/db-password.txt 
+

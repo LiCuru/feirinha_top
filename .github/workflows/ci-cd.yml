@@ -1,0 +1,151 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+env:
+  NODE_VERSION: '20.x'
+  POSTGRES_VERSION: '15'
+
+jobs:
+  # Job 1: Unit Tests (Fast - Mocked Infrastructure)
+  unit-tests:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: API/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ./API
+        run: npm ci
+
+      - name: Generate Prisma Client
+        working-directory: ./API
+        run: npx prisma generate
+
+      - name: Run unit tests
+        working-directory: ./API
+        run: npm test -- --testPathIgnorePatterns=integration
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgresql://test:test@localhost:5432/test_db
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: API/coverage/
+
+  # Job 2: Integration Tests (Real Infrastructure)
+  integration-tests:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: ecde_user
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: ecde_test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: API/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ./API
+        run: npm ci
+
+      - name: Setup test database
+        working-directory: ./API
+        run: |
+          npx prisma generate
+          npx prisma migrate deploy
+        env:
+          DATABASE_URL: postgresql://ecde_user:test_password@localhost:5432/ecde_test_db
+
+      - name: Run integration tests
+        working-directory: ./API
+        run: npm test -- --testPathPattern=integration
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgresql://ecde_user:test_password@localhost:5432/ecde_test_db
+
+      - name: Upload integration test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-test-results
+          path: API/coverage/
+
+  # Job 3: Security Audit
+  security-audit:
+    name: Security Audit
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: API/package-lock.json
+
+      - name: Run npm audit
+        working-directory: ./API
+        run: npm audit --audit-level=moderate
+        continue-on-error: true
+
+  # Summary Job
+  test-summary:
+    name: Test Summary
+    runs-on: ubuntu-latest
+    needs: [unit-tests, integration-tests, security-audit]
+    if: always()
+    
+    steps:
+      - name: Check test results
+        run: |
+          echo "📊 Test Summary"
+          echo "==============="
+          echo "Unit Tests: ${{ needs.unit-tests.result }}"
+          echo "Integration Tests: ${{ needs.integration-tests.result }}"
+          echo "Security Audit: ${{ needs.security-audit.result }}"
+          
+          if [[ "${{ needs.unit-tests.result }}" == "failure" ]] || [[ "${{ needs.integration-tests.result }}" == "failure" ]]; then
+            echo "❌ Tests failed!"
+            exit 1
+          else
+            echo "✅ All tests passed!"
+          fi

@@ -59,14 +59,14 @@ Dentro desse arquivo, coloque a senha do banco de dados.
 
 O arquivo `feirinha_da_esquina/API/secrets/db-password.txt` é solicitado pelo docker no final do arquivo `compose.yaml`
 
-### Passo 3 - Criação do API/.env
-Preencha o arquivo `feirinha_da_esquina/API/.env.docker`
+### Passo 3 - Edite os API/exemplo.env.*
+Edite o arquivo `feirinha_da_esquina/API/exemplo.env.docker` e renomeie o arquivo `exemplo.env.docker` para `.env.docker`
 
-Preencha o arquivo `feirinha_da_esquina/API/.env.test`
+Edite o arquivo `feirinha_da_esquina/API/exemplo.env.test` e renomeie o arquivo `exemplo.env.test` para  `.env.test`
 
-(Vou botar um exemplo de cada um desses arquivos `.env` desse com instruções para preencher)
+(Vou botar esses arquivos com instruções para preencher)
 
-### Passo 4 - Senha do banco de dados no arquivo .env
+### Passo 4 - Crie a senha do banco de dados no arquivo .env
 Bote a senha criada no arquivo `API/secrets/db-password.txt` na URL que acessa o banco de dados no `API/env.test`
 
 (Vou botar um `env.test` de exemplo com instruções para preencher)

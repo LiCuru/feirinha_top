@@ -69,7 +69,10 @@ Bote a senha criada no arquivo `API/secrets/db-password.txt` na URL que acessa o
 (31 DEZ 2025 - Vou botar um arquivo.env com instruções para preencher
 
 #### Passo 5 - Rode com docker
-Vá na pasta `feirinha_da_esquina` e rode `docker compose up`.
+Vá na pasta `feirinha_da_esquina` e rode:
+
+`docker compose up`.
+
 
 #### Passo 6 - Preencha o banco de dados ecde_db
 Acesse o conteiner do banco de dados:

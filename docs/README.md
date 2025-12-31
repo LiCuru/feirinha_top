@@ -66,18 +66,13 @@ Edite o arquivo `feirinha_da_esquina/API/exemplo.env.test` e renomeie o arquivo 
 
 (Vou botar esses arquivos com instruções para preencher)
 
-### Passo 4 - Crie a senha do banco de dados no arquivo .env
-Bote a senha criada no arquivo `API/secrets/db-password.txt` na URL que acessa o banco de dados no `API/env.test`
-
-(Vou botar um `exemplo.env.test` com instruções para preencher)
-
-### Passo 5 - Rode o projeto com Docker
+### Passo 4 - Rode o projeto com Docker
 Vá na pasta `feirinha_da_esquina` e rode:
 
 `docker compose up`.
 
 
-### Passo 6 - Acesse o banco de dados e crie as tabelas
+### Passo 5 - Acesse o banco de dados e crie as tabelas
 Acesse o banco de dados no container `database`:
 
 `docker exec -it database psql -U ecde_user -d ecde_db`
@@ -91,7 +86,7 @@ Saia do Postgres:
 
 `\q`
 
-### Passo 7 - Acesse o frontend e o backend
+### Passo 6 - Acesse o frontend e o backend
 O front: Acesse [localhost:5173](http://localhost:5173/) para acessar o front, que hoje não sai da tela de login. Mesmo assim, é para estar funcionando.
 
 O back: O terminal onde você rodou `docker compose up` tem uns logs do container que roda a API

@@ -68,7 +68,7 @@ Preencha o arquivo `API/.env.test`
 Bote a senha criada no arquivo `API/secrets/db-password.txt` na URL que acessa o banco de dados no `API/env.test`
 (31 DEZ 2025 - Vou botar um arquivo.env com instruções para preencher
 
-#### Passo 5 - Rode com docker
+#### Passo 5 - Rode o projeto com Docker
 Vá na pasta `feirinha_da_esquina` e rode:
 
 `docker compose up`.

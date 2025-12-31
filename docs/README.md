@@ -60,12 +60,12 @@ Preencha o arquivo `feirinha_da_esquina/API/.env.docker`
 
 Preencha o arquivo `feirinha_da_esquina/API/.env.test`
 
-(vou botar um exemplo de cada um desses arquivos .env desse com instruções para preencher)
+(Vou botar um exemplo de cada um desses arquivos `.env` desse com instruções para preencher)
 
 ### Passo 4 - Senha do banco de dados no arquivo .env
 Bote a senha criada no arquivo `API/secrets/db-password.txt` na URL que acessa o banco de dados no `API/env.test`
 
-Vou botar um `env.test` de exemplo com instruções para preencher
+(Vou botar um `env.test` de exemplo com instruções para preencher)
 
 ### Passo 5 - Rode o projeto com Docker
 Vá na pasta `feirinha_da_esquina` e rode:

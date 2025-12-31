@@ -23,7 +23,7 @@ Recentemente, nos últimos meses, foquei no desenvolvimento de muitas funcionali
 
 ### Últimas semanas (31 DEZ 2025)
 
-Mais recentemente, últimas semanas, fiz muitas alterações no banco de dados e a API não atualizou de acordo ainda.
+Mais recentemente, nas últimas semanas, fiz muitas alterações no banco de dados e a API não atualizou de acordo ainda.
 
 ## Documentação
 ### Banco de dados

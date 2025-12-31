@@ -18,13 +18,13 @@ O Docker roda o front, o back e o banco de dados já comunicando os 3 uns com os
 
 Este README ainda não está pronto. (31 DEZ 2025)
 
-### Últimos meses
+### Últimos meses (31 DEZ 2025)
 
-Recentemente (últimos meses) foquei no desenvolvimento de muitas funcionalidades relacionadas à segurança na API e no banco de dados. Com isso, o front tem muitos ruídos de comunicação com o back. Atualmente, front não sai da tela de login. (31 DEZ 2025)
+Recentemente (últimos meses) foquei no desenvolvimento de muitas funcionalidades relacionadas à segurança na API e no banco de dados. Com isso, o front tem muitos ruídos de comunicação com o back. Atualmente, front não sai da tela de login.
 
-### Últimas semanas
+### Últimas semanas (31 DEZ 2025)
 
-Mais recentemente (últimas semanas) fiz muitas alterações no banco de dados e a API não atualizou de acordo ainda. (31 DEZ 2025)
+Mais recentemente (últimas semanas) fiz muitas alterações no banco de dados e a API não atualizou de acordo ainda.
 
 ### Documentação
 

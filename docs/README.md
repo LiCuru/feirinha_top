@@ -38,7 +38,7 @@ Contém documentação extensiva dos incrementos do código gerada via IA. Lendo
 ## Como rodar o projeto (31 DEZ 2025)
 'Como rodar o projeto' está desatualizado. Essas instruções não vão fazer o projeto rodar porque ainda não tem instrução para os 2 arquivos `.env` necessários.
 
-#### Passo 1
+### Passo 1
 Clone o projeto:
 
 Para HTTPS:
@@ -51,26 +51,26 @@ Para SSH
 git clone git@github.com:LiCuru/feirinha_da_esquina.git
 ```
 
-#### Passo 2 - Criação do aquivo secret
+### Passo 2 - Criação do aquivo secret
 
 Depois de clonar, você vai precisar criar um arquivo `feirinha_da_esquina/API/secrets/db-password.txt`. Dentro desse arquivo, coloque a senha do banco de dados. O arquivo `feirinha_da_esquina/API/secrets/db-password.txt` é solicitado pelo docker no final do arquivo `compose.yaml`
 
-#### Passo 3 - Criação do API/.env
+### Passo 3 - Criação do API/.env
 Preencha o arquivo `feirinha_da_esquina/API/.env.docker`
 Preencha o arquivo `feirinha_da_esquina/API/.env.test`
 (31 DEZ 2025 - vou botar um exemplo de cada um desses arquivos .env desse com instruções para preencher)
 
-#### Passo 4 - Senha do banco de dados no arquivo .env
+### Passo 4 - Senha do banco de dados no arquivo .env
 Bote a senha criada no arquivo `API/secrets/db-password.txt` na URL que acessa o banco de dados no `API/env.test`
 (31 DEZ 2025 - Vou botar um arquivo.env com instruções para preencher
 
-#### Passo 5 - Rode o projeto com Docker
+### Passo 5 - Rode o projeto com Docker
 Vá na pasta `feirinha_da_esquina` e rode:
 
 `docker compose up`.
 
 
-#### Passo 6 - Preencha o banco de dados ecde_db
+### Passo 6 - Preencha o banco de dados ecde_db
 Acesse o conteiner do banco de dados:
 
 `docker exec -it database psql -U ecde_user -d ecde_db`
@@ -84,6 +84,6 @@ Saia do Postgres:
 
 `\q`
 
-#### Passo 7 - Acesse o sistema
+### Passo 7 - Acesse o sistema
 Acesse [localhost:5173](http://localhost:5173/) para acessar o front (que não está conversando com o back hoje 24/12/2025). É para estar funcionando.
 O terminal onde você rodou `docker compose up` tem uns logs do container que roda a API

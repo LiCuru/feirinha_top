@@ -1,8 +1,8 @@
 ## Bem Vind@ !
 
-**Feirinha da Esquina** - Este projeto está estruturado como um monorepo contendo tanto a API quanto o frontend. :shamrock:
+**Feirinha da Esquina** - Este projeto está estruturado como um monorepo contendo a API, o frontend e docs (documentação). :shamrock:
 
-**Última Atualização**: 24 de Dez 2025
+**Última Atualização**: 31 de Dez 2025
 
 ```
 |- 📁 feirinha_da_esquina
@@ -14,30 +14,38 @@
 
 ## Estado atual do desenvolvimento do repo
 
-Este README ainda não está pronto. Ainda não finalizei as instruções de como rodar o projeto (24/12/2025)
+Este README ainda não está pronto.
+
+### Últimos meses
 
 Recentemente (últimos meses) foquei no desenvolvimento de muitas funcionalidades relacionadas à segurança na API e no banco de dados. Com isso, o front não está conversando com o back mais.
 
+### Últimas semanas
+
 Mais recentemente (essa semana) fiz muitas alterações no banco de dados e ainda não fiz update na API. O diagrama do banco de dados pode ser consultado em https://dbdiagram.io/d/68e72146d2b621e422f6c8d4
 
-Documentação sobre como é a API estão na pasta API/docs. Vou fazer um update no outro readme.md que apresenta a estrutura da API, que é o `API/docs/README.md`
+### Documentação
 
-Além disso eu estou apagando arquivos desnecessários esses dias (24/dez/2025).
+#### API/docs
+Documentação sobre como é a API estão na pasta API/docs. Falta editar o `API/docs/README.md`
 
 ## Como rodar o projeto
-Hoje, 24 DEZ 2025, ainda não finalizei as instruções de como rodar o projeto. Essas instruções não estão completas e não vão fazer o projeto rodar direito
+Hoje, 31 DEZ 2025, 'Como rodar o projeto' está desatualizado. Essas não vão fazer o projeto rodar porque não tem instruções para o arquivo exemplo.env
 
 #### Passo 1
 Clone o projeto.
 
 #### Passo 2 - Criação do aquivo secret
-Depois de clonar, cocê vai precisar criar um arquivo `API/secrets/db-password.txt` (que é consultado pelo docker no final do arquivo `compose.yaml`). Dentro desse arquivo, coloque a senha do banco de dados
+Depois de clonar, você vai precisar criar um arquivo `API/secrets/db-password.txt`. Dentro desse arquivo, coloque a senha do banco de dados. O arquivo `API/secrets/db-password.txt` é solicitado pelo docker no final do arquivo `compose.yaml`
 
 #### Passo 3 - Criação do API/.env
-Vou por um `API/exemplo.env` com alguns dados que precisam ser preenchidos.
+Preencha o arquivo `API/.env.docker`
+Preencha o arquivo `API/.env.test`
+(31 DEZ 2025 - vou botar um exemplo de cada um desses arquivos .env desse com instruções para preencher)
 
-#### Passo 4 - Senha do banco de dados no .env
-Bote a senha criada no arquivo `API/secrets/db-password.txt` na URL que acessa o banco de dados no `API/exemplo.env`
+#### Passo 4 - Senha do banco de dados no arquivo .env
+Bote a senha criada no arquivo `API/secrets/db-password.txt` na URL que acessa o banco de dados no `API/env.test`
+(31 DEZ 2025 - Vou botar um arquivo.env com instruções para preencher
 
 #### Passo 5 - Rode com docker
 Vá na pasta `feirinha_da_esquina` e rode `docker compose up`.

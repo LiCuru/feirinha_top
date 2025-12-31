@@ -29,15 +29,14 @@ Mais recentemente, últimas semanas, fiz muitas alterações no banco de dados e
 ### Documentação
 
 
-#### Banco de dados
+  #### Banco de dados
+  O diagrama do banco de dados pode ser consultado em https://dbdiagram.io/d/68e72146d2b621e422f6c8d4
 
-O diagrama do banco de dados pode ser consultado em https://dbdiagram.io/d/68e72146d2b621e422f6c8d4
+  #### feirinha_da_esquina/docs
+  Contém instruções para deploy pelo github actions.
 
-#### feirinha_da_esquina/docs
-Contém instruções para deploy pelo github actions.
-
-#### feirinha_da_esquina/API/docs
-Contém documentação extensiva dos incrementos do código gerada via IA. Lendo esses arquivos é possível perceber que uma revisão do sistema e uma documentação mais organizada é tarefa de um futuro próximo.
+  #### feirinha_da_esquina/API/docs
+  Contém documentação extensiva dos incrementos do código gerada via IA. Lendo esses arquivos é possível perceber que uma revisão do sistema e uma documentação mais organizada é tarefa de um futuro próximo.
 
 ## Como rodar o projeto (31 DEZ 2025)
 'Como rodar o projeto' está desatualizado. Essas instruções não vão fazer o projeto rodar porque ainda não tem instrução para os 2 arquivos `.env` necessários.

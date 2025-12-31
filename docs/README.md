@@ -36,7 +36,7 @@ Contém instruções para deploy pelo github actions.
 Contém documentação extensiva dos incrementos do código gerada via IA. Lendo esses arquivos é possível perceber que uma revisão do sistema e uma documentação mais organizada é tarefa de um futuro próximo.
 
 ## Como rodar o projeto (31 DEZ 2025)
-Essas instruções não vão fazer o projeto rodar porque ainda não tem instrução para os 2 arquivos `.env` necessários.
+Essa série de passos não vão fazer o projeto rodar porque ainda não tem instrução para os 2 arquivos `.env` necessários.
 
 ### Passo 1
 Clone o projeto:

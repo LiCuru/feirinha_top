@@ -57,8 +57,10 @@ Depois de clonar, você vai precisar criar um arquivo `feirinha_da_esquina/API/s
 
 ### Passo 3 - Criação do API/.env
 Preencha o arquivo `feirinha_da_esquina/API/.env.docker`
+
 Preencha o arquivo `feirinha_da_esquina/API/.env.test`
-(31 DEZ 2025 - vou botar um exemplo de cada um desses arquivos .env desse com instruções para preencher)
+
+(vou botar um exemplo de cada um desses arquivos .env desse com instruções para preencher)
 
 ### Passo 4 - Senha do banco de dados no arquivo .env
 Bote a senha criada no arquivo `API/secrets/db-password.txt` na URL que acessa o banco de dados no `API/env.test`

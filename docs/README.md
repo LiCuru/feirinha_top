@@ -57,7 +57,7 @@ Depois de clonar, você vai precisar criar um arquivo `feirinha_da_esquina/API/s
 
 Dentro desse arquivo, coloque a senha do banco de dados.
 
-O arquivo `feirinha_da_esquina/API/secrets/db-password.txt` é solicitado pelo docker no final do arquivo `compose.yaml`
+(O arquivo `feirinha_da_esquina/API/secrets/db-password.txt` é solicitado pelo docker no final do arquivo `compose.yaml`)
 
 ### Passo 3 - Edite os API/exemplo.env.*
 Edite o arquivo `feirinha_da_esquina/API/exemplo.env.docker` e renomeie o arquivo `exemplo.env.docker` para `.env.docker`

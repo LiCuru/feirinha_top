@@ -92,5 +92,8 @@ Saia do Postgres:
 `\q`
 
 ### Passo 7 - Acesse o sistema
-Acesse [localhost:5173](http://localhost:5173/) para acessar o front (que não está conversando com o back hoje 24/12/2025). É para estar funcionando.
+Acesse [localhost:5173](http://localhost:5173/) para acessar o front (que não está conversando com o back hoje 24/12/2025).
+
+É para estar funcionando.
+
 O terminal onde você rodou `docker compose up` tem uns logs do container que roda a API

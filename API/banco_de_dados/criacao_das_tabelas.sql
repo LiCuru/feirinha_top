@@ -366,14 +366,14 @@ CREATE TABLE produto_tipo(
 );
 
 -- Produto Commodity Table - Defines product commodities
-CREATE TABLE produto_commodity(
+CREATE TABLE produto_categoria(
     id SERIAL PRIMARY KEY,
     commodity VARCHAR(100) NOT NULL UNIQUE,
     modified_by INT NOT NULL,
     modified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     modification_type VARCHAR(20) NOT NULL,
     
-    CONSTRAINT fk_produto_commodity_modified_by
+    CONSTRAINT fk_produto_categoria_modified_by
         FOREIGN KEY (modified_by)
         REFERENCES usuario(id)
         ON DELETE CASCADE
@@ -390,25 +390,33 @@ CREATE TABLE especie_crioula(
 -- Produto Table - Base product entity
 CREATE TABLE produto(
     id SERIAL PRIMARY KEY,
-    produtor_id INT NOT NULL,
+    usuario_produtor_id INT,
+    grupo_produtor_id INT,
     tipo_id INT NOT NULL,
-    commodity_id INT,
+    categoria_id INT,
     especie_crioula_id INT,
+    certificado BOOLEAN,
+    nao_certificado BOOLEAN,
+    ingrediente_nao_organico BOOLEAN,
     modified_by INT NOT NULL,
     modified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted BOOLEAN DEFAULT FALSE,
     
-    CONSTRAINT fk_produto_produtor
-        FOREIGN KEY (produtor_id)
+    CONSTRAINT fk_produto_usuario_produtor
+        FOREIGN KEY (usuario_produtor_id)
         REFERENCES usuario(id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_produto_grupo_produtor
+        FOREIGN KEY (grupo_produtor_id)
+        REFERENCES grupo(id)
         ON DELETE CASCADE,
     CONSTRAINT fk_produto_tipo
         FOREIGN KEY (tipo_id)
         REFERENCES produto_tipo(id)
         ON DELETE RESTRICT,
-    CONSTRAINT fk_produto_commodity
-        FOREIGN KEY (commodity_id)
-        REFERENCES produto_commodity(id)
+    CONSTRAINT fk_produto_categoria
+        FOREIGN KEY (categoria_id)
+        REFERENCES produto_categoria(id)
         ON DELETE RESTRICT,
     CONSTRAINT fk_produto_especie_crioula
         FOREIGN KEY (especie_crioula_id)
@@ -1280,9 +1288,9 @@ CREATE INDEX idx_usuario_nome_timestamp ON usuario_nome(timestamp);
 CREATE INDEX idx_produto_tipo_modified_by ON produto_tipo(modified_by);
 CREATE INDEX idx_produto_tipo_modified_at ON produto_tipo(modified_at);
 
--- Produto commodity indexes
-CREATE INDEX idx_produto_commodity_modified_by ON produto_commodity(modified_by);
-CREATE INDEX idx_produto_commodity_modified_at ON produto_commodity(modified_at);
+-- Produto categoria indexes
+CREATE INDEX idx_produto_categoria_modified_by ON produto_categoria(modified_by);
+CREATE INDEX idx_produto_categoria_modified_at ON produto_categoria(modified_at);
 
 -- Especie crioula indexes
 CREATE INDEX idx_especie_crioula_nome_cientifico ON especie_crioula(nome_cientifico);
@@ -1290,10 +1298,14 @@ CREATE INDEX idx_especie_crioula_genero ON especie_crioula(genero);
 CREATE INDEX idx_especie_crioula_familia ON especie_crioula(familia);
 
 -- Produto indexes
-CREATE INDEX idx_produto_produtor ON produto(produtor_id);
+CREATE INDEX idx_produto_usuario_produtor ON produto(usuario_produtor_id);
+CREATE INDEX idx_produto_grupo_produtor ON produto(grupo_produtor_id);
 CREATE INDEX idx_produto_tipo ON produto(tipo_id);
-CREATE INDEX idx_produto_commodity ON produto(commodity_id);
+CREATE INDEX idx_produto_categoria ON produto(categoria_id);
 CREATE INDEX idx_produto_especie_crioula ON produto(especie_crioula_id);
+CREATE INDEX idx_produto_certificado ON produto(certificado);
+CREATE INDEX idx_produto_nao_certificado ON produto(nao_certificado);
+CREATE INDEX idx_produto_ingrediente_nao_organico ON produto(ingrediente_nao_organico);
 CREATE INDEX idx_produto_modified_by ON produto(modified_by);
 CREATE INDEX idx_produto_modified_at ON produto(modified_at);
 CREATE INDEX idx_produto_deleted ON produto(deleted);

@@ -312,7 +312,7 @@ Table produto_tipo [headercolor: #2E7D32] {
 
 Ref: produto_tipo.modified_by > usuario.id
 
-Table produto_commodity [headercolor: #2E7D32] {
+Table produto_categoria [headercolor: #2E7D32] {
   id int [pk, increment]
   commodity varchar(100) [not null, unique]
   modified_by int [not null]
@@ -320,12 +320,12 @@ Table produto_commodity [headercolor: #2E7D32] {
   modification_type varchar(20) [not null]
 
   indexes {
-    (modified_by) [name: 'idx_produto_commodity_modified_by']
-    (modified_at) [name: 'idx_produto_commodity_modified_at']
+    (modified_by) [name: 'idx_produto_categoria_modified_by']
+    (modified_at) [name: 'idx_produto_categoria_modified_at']
   }
 }
 
-Ref: produto_commodity.modified_by > usuario.id
+Ref: produto_categoria.modified_by > usuario.id
 
 Table especie_crioula [headercolor: #2E7D32] {
   id int [pk, increment]
@@ -342,28 +342,37 @@ Table especie_crioula [headercolor: #2E7D32] {
 
 Table produto [headercolor: #2E7D32] {
   id int [pk, increment]
-  produtor_id int [not null]
+  usuario_produtor_id int
+  grupo_produtor_id int
   tipo_id int [not null]
-  commodity_id int
+  categoria_id int
   especie_crioula_id int
+  certificado boolean
+  nao_certificado boolean
+  ingrediente_nao_organico boolean
   modified_by int [not null]
   modified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted boolean [default: false]
 
   indexes {
-    (produtor_id) [name: 'idx_produto_produtor']
+    (usuario_produtor_id) [name: 'idx_produto_usuario_produtor']
+    (grupo_produtor_id) [name: 'idx_produto_grupo_produtor']
     (tipo_id) [name: 'idx_produto_tipo']
-    (commodity_id) [name: 'idx_produto_commodity']
+    (categoria_id) [name: 'idx_produto_categoria']
     (especie_crioula_id) [name: 'idx_produto_especie_crioula']
+    (certificado) [name: 'idx_produto_certificado']
+    (nao_certificado) [name: 'idx_produto_nao_certificado']
+    (ingrediente_nao_organico) [name: 'idx_produto_ingrediente_nao_organico']
     (modified_by) [name: 'idx_produto_modified_by']
     (modified_at) [name: 'idx_produto_modified_at']
     (deleted) [name: 'idx_produto_deleted']
   }
 }
 
-Ref: "produto"."produtor_id" > "usuario"."id" [color: #4B82B0]
+Ref: "produto"."usuario_produtor_id" > "usuario"."id" [color: #4B82B0]
+Ref: "produto"."grupo_produtor_id" > "grupo"."id" [color: #E45147]
 Ref: "produto"."tipo_id" > "produto_tipo"."id" [color: #4CAF50]
-Ref: "produto"."commodity_id" > "produto_commodity"."id" [color: #4CAF50]
+Ref: "produto"."categoria_id" > "produto_categoria"."id" [color: #4CAF50]
 Ref: "produto"."especie_crioula_id" > "especie_crioula"."id" [color: #4CAF50]
 Ref: produto.modified_by > usuario.id
 

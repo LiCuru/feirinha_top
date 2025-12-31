@@ -69,7 +69,7 @@ Edite o arquivo `feirinha_da_esquina/API/exemplo.env.test` e renomeie o arquivo 
 ### Passo 4 - Crie a senha do banco de dados no arquivo .env
 Bote a senha criada no arquivo `API/secrets/db-password.txt` na URL que acessa o banco de dados no `API/env.test`
 
-(Vou botar um `env.test` de exemplo com instruções para preencher)
+(Vou botar um `exemplo.env.test` com instruções para preencher)
 
 ### Passo 5 - Rode o projeto com Docker
 Vá na pasta `feirinha_da_esquina` e rode:

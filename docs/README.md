@@ -20,24 +20,40 @@ Este README ainda não está pronto. (31 DEZ 2025)
 
 ### Últimos meses
 
-Recentemente (últimos meses) foquei no desenvolvimento de muitas funcionalidades relacionadas à segurança na API e no banco de dados. Com isso, o front não está conversando com o back mais.
+Recentemente (últimos meses) foquei no desenvolvimento de muitas funcionalidades relacionadas à segurança na API e no banco de dados. Com isso, o front tem muitos ruídos de comunicação do o back. Não está funcionando
 
 ### Últimas semanas
 
-Mais recentemente (essa semana) fiz muitas alterações no banco de dados e ainda não fiz update na API. O diagrama do banco de dados pode ser consultado em https://dbdiagram.io/d/68e72146d2b621e422f6c8d4
+Mais recentemente (últimas semanas) fiz muitas alterações no banco de dados e a API não atualizou de acordo ainda.
 
 ### Documentação
+
+
+#### Banco de dados
+
+O diagrama do banco de dados pode ser consultado em https://dbdiagram.io/d/68e72146d2b621e422f6c8d4
 
 #### API/docs
 Documentação sobre como é a API estão na pasta API/docs. Falta editar o `API/docs/README.md`
 
 ## Como rodar o projeto
-Hoje, 31 DEZ 2025, 'Como rodar o projeto' está desatualizado. Essas não vão fazer o projeto rodar porque não tem instruções para o arquivo exemplo.env
+Hoje, 31 DEZ 2025, 'Como rodar o projeto' está desatualizado. Essas instruções não vão fazer o projeto rodar porque ainda não tem instrução para os 2 arquivos `.env` necessários.
 
 #### Passo 1
-Clone o projeto.
+Clone o projeto:
+
+Para HTTPS:
+```
+git clone https://github.com/LiCuru/feirinha_da_esquina.git
+```
+
+Para SSH
+```
+git clone git@github.com:LiCuru/feirinha_da_esquina.git
+```
 
 #### Passo 2 - Criação do aquivo secret
+
 Depois de clonar, você vai precisar criar um arquivo `API/secrets/db-password.txt`. Dentro desse arquivo, coloque a senha do banco de dados. O arquivo `API/secrets/db-password.txt` é solicitado pelo docker no final do arquivo `compose.yaml`
 
 #### Passo 3 - Criação do API/.env

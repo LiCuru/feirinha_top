@@ -74,7 +74,7 @@ Vá na pasta `feirinha_da_esquina` e rode:
 
 
 ### Passo 6 - Preencha o banco de dados ecde_db
-Acesse o banco de dados no container do banco de dados:
+Acesse o banco de dados no container `database`:
 
 `docker exec -it database psql -U ecde_user -d ecde_db`
 

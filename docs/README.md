@@ -46,7 +46,7 @@ Se quiser HTTPS:
 git clone https://github.com/LiCuru/feirinha_da_esquina.git
 ```
 
-Se quiser SSH
+Se quiser SSH:
 ```
 git clone git@github.com:LiCuru/feirinha_da_esquina.git
 ```

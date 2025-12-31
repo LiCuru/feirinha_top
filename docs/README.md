@@ -41,12 +41,12 @@ Essa série de passos não vão fazer o projeto rodar porque ainda não tem inst
 ### Passo 1
 Clone o projeto:
 
-Para HTTPS:
+Se quiser HTTPS:
 ```
 git clone https://github.com/LiCuru/feirinha_da_esquina.git
 ```
 
-Para SSH
+Se quiser SSH
 ```
 git clone git@github.com:LiCuru/feirinha_da_esquina.git
 ```

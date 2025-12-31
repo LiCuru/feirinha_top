@@ -19,7 +19,7 @@ Este README ainda não está pronto devido à sessão 'Como rodar o projeto'
 
 ### Últimos meses (31 DEZ 2025)
 
-Recentemente, nos últimos meses, foquei no desenvolvimento de muitas funcionalidades relacionadas à segurança na API e no banco de dados. Com isso, o front tem muitos ruídos de comunicação com o back. Atualmente, front não sai da tela de login.
+Recentemente, nos últimos meses, foquei no desenvolvimento de muitas funcionalidades relacionadas à segurança na API e no banco de dados. Com isso, o front tem muitos ruídos de comunicação com o back. Atualmente, o front não sai da tela de login.
 
 ### Últimas semanas (31 DEZ 2025)
 
@@ -87,6 +87,6 @@ Saia do Postgres:
 `\q`
 
 ### Passo 6 - Acesse o frontend e o backend
-O front: Acesse [localhost:5173](http://localhost:5173/) para acessar o front, que hoje não sai da tela de login. Mesmo assim, é para estar funcionando.
+O front: Acesse [localhost:5173](http://localhost:5173/) para acessar o front, que hoje não sai da tela de login. Mesmo assim, é para estar rodando no docker.
 
 O back: O terminal onde você rodou `docker compose up` tem uns logs do container que roda a API

@@ -20,7 +20,7 @@ Este README ainda não está pronto. (31 DEZ 2025)
 
 ### Últimos meses
 
-Recentemente (últimos meses) foquei no desenvolvimento de muitas funcionalidades relacionadas à segurança na API e no banco de dados. Com isso, o front tem muitos ruídos de comunicação com o back. Não está funcionando
+Recentemente (últimos meses) foquei no desenvolvimento de muitas funcionalidades relacionadas à segurança na API e no banco de dados. Com isso, o front tem muitos ruídos de comunicação com o back. Por isso, atualmente, front não sai da tela de login.
 
 ### Últimas semanas
 

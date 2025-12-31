@@ -53,7 +53,11 @@ git clone git@github.com:LiCuru/feirinha_da_esquina.git
 
 ### Passo 2 - Criação do aquivo secret
 
-Depois de clonar, você vai precisar criar um arquivo `feirinha_da_esquina/API/secrets/db-password.txt`. Dentro desse arquivo, coloque a senha do banco de dados. O arquivo `feirinha_da_esquina/API/secrets/db-password.txt` é solicitado pelo docker no final do arquivo `compose.yaml`
+Depois de clonar, você vai precisar criar um arquivo `feirinha_da_esquina/API/secrets/db-password.txt`.
+
+Dentro desse arquivo, coloque a senha do banco de dados.
+
+O arquivo `feirinha_da_esquina/API/secrets/db-password.txt` é solicitado pelo docker no final do arquivo `compose.yaml`
 
 ### Passo 3 - Criação do API/.env
 Preencha o arquivo `feirinha_da_esquina/API/.env.docker`

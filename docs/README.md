@@ -15,7 +15,7 @@ O Docker roda o front, o back e o banco de dados já comunicando os 3 uns com os
 ```
 
 ## Estado atual do desenvolvimento do repo (31 DEZ 2025)
-Este README ainda não está pronto.
+Este README ainda não está pronto devido à sessão 'Como rodar o projeto'
 
 ### Últimos meses (31 DEZ 2025)
 

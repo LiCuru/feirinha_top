@@ -1,4 +1,6 @@
-.env.*
+.env.docker
+.env.test
+
 secrets/db-password.txt
 
 node_modules/

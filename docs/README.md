@@ -42,9 +42,7 @@ Contém documentação extensiva dos incrementos do código gerada via IA. Lendo
 
 
 
-## Como rodar o projeto (31 DEZ 2025)
-Essa série de passos não vão fazer o projeto rodar porque ainda não tem instrução para os 2 arquivos `.env` necessários.
-
+## Como rodar o projeto
 
 
 **Passo 1**

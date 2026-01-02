@@ -4,7 +4,7 @@
 
 O Docker roda o front, o back e o banco de dados já comunicando os 3 uns com os outros :shamrock:
 
-**Última Atualização**: 31 de Dez 2025
+**Última Atualização**: 01 JAN 2026
 
 ```
 |- 📁 feirinha_da_esquina
@@ -14,8 +14,7 @@ O Docker roda o front, o back e o banco de dados já comunicando os 3 uns com os
   |-------- 📁 docs
 ```
 
-## Estado atual do desenvolvimento do repo (31 DEZ 2025)
-Este README ainda não está pronto devido à sessão 'Como rodar o projeto'
+## Estado atual do desenvolvimento do repo
 
 ### Últimos meses (31 DEZ 2025)
 
@@ -63,8 +62,6 @@ Dentro desse arquivo, coloque a senha do banco de dados.
 Edite o arquivo `feirinha_da_esquina/API/exemplo.env.docker` e renomeie o arquivo `exemplo.env.docker` para `.env.docker`
 
 Edite o arquivo `feirinha_da_esquina/API/exemplo.env.test` e renomeie o arquivo `exemplo.env.test` para  `.env.test`
-
-(Vou botar esses arquivos com instruções para preencher)
 
 ### Passo 4 - Rode o projeto com Docker
 Vá na pasta `feirinha_da_esquina` e rode:

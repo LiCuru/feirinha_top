@@ -71,6 +71,7 @@ Dentro desse arquivo, coloque a senha do banco de dados.
 
 
 **Passo 3** - Edite os API/exemplo.env.*
+
 Edite o arquivo `feirinha_da_esquina/API/exemplo.env.docker` e renomeie o arquivo `exemplo.env.docker` para `.env.docker`
 
 Edite o arquivo `feirinha_da_esquina/API/exemplo.env.test` e renomeie o arquivo `exemplo.env.test` para  `.env.test`

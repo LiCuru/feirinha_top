@@ -253,8 +253,7 @@ export class UserService {
 
             // Generate stateless HMAC reset token and email it
         const token = await createPasswordResetToken(user.id);
-        // Prefer FRONTEND_BASE_URL (as configured in docker.env); fallback to legacy FRONTEND_URL or localhost
-        const baseUrlRaw = process.env.FRONTEND_BASE_URL || process.env.FRONTEND_URL || 'http://localhost:5173';
+        const baseUrlRaw = process.env.FRONTEND_BASE_URL || 'http://localhost:5173';
         const baseUrl = baseUrlRaw.replace(/\/$/, ''); // remove trailing slash to avoid double slashes
         const resetUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(token)}`;
             try {

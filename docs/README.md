@@ -81,7 +81,7 @@ Edite o arquivo `feirinha_da_esquina/API/exemplo.env.test` e renomeie o arquivo 
 ### Passo 4 - Rode o projeto com Docker
 Vá na pasta `feirinha_da_esquina` e rode:
 
-`docker compose up`.
+`docker compose up`
 
 
 
@@ -102,6 +102,6 @@ Saia do Postgres:
 
 
 ### Passo 6 - Acesse o frontend e o backend
-O front: Acesse [localhost:5173](http://localhost:5173/) para acessar o front, que hoje não sai da tela de login. Mesmo assim, é para estar rodando no docker.
+**O front:** Acesse [localhost:5173](http://localhost:5173/) para acessar o front, que hoje não sai da tela de login. Mesmo assim, é para estar rodando no docker.
 
-O back: O terminal onde você rodou `docker compose up` tem uns logs do container que roda a API
+**O back:** O terminal onde você rodou `docker compose up` tem uns logs do container que roda a API

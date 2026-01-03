@@ -265,4 +265,64 @@ export class ImageService {
 
     return imagem;
   }
+
+  /**
+   * Disapprove an image and hide it from all posts
+   * @param imageId - The image ID to disapprove
+   * @param userId - The user ID performing the disapproval
+   * @param reason - The reason for disapproval
+   */
+  static async disapproveImage(
+    imageId: number,
+    userId: number,
+    reason?: string
+  ): Promise<{ hiddenFromPosts: number }> {
+    const sanitizedId = sanitizeNumeric(imageId);
+    
+    if (!sanitizedId || sanitizedId <= 0) {
+      throw new ValidationError('ID de imagem inválido');
+    }
+
+    // Check if image exists
+    const image = await prisma.imagem.findUnique({
+      where: { id: sanitizedId }
+    });
+
+    if (!image) {
+      throw new NotFoundError('Imagem');
+    }
+
+    // Use moderation service to disapprove and hide from posts
+    const result = await ModerationService.disapproveImage(sanitizedId, userId, reason);
+
+    return result;
+  }
+
+  /**
+   * Approve an image (can reverse a disapproval)
+   * @param imageId - The image ID to approve
+   * @param userId - The user ID performing the approval
+   */
+  static async approveImage(
+    imageId: number,
+    userId: number
+  ): Promise<void> {
+    const sanitizedId = sanitizeNumeric(imageId);
+    
+    if (!sanitizedId || sanitizedId <= 0) {
+      throw new ValidationError('ID de imagem inválido');
+    }
+
+    // Check if image exists
+    const image = await prisma.imagem.findUnique({
+      where: { id: sanitizedId }
+    });
+
+    if (!image) {
+      throw new NotFoundError('Imagem');
+    }
+
+    // Use moderation service to approve
+    await ModerationService.approveImage(sanitizedId, userId);
+  }
 }

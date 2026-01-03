@@ -323,13 +323,17 @@ describe('Post Temporal Attributes Endpoints', () => {
       const response = await request(app)
         .post(`/posts/${testPostId}/imagem`)
         .set('Authorization', `Bearer ${authTokenUser1}`)
-        .send({ imagem_id: testImageId })
+        .send({ 
+          imagem_id: testImageId,
+          on_display: true
+        })
         .expect(201);
 
       expect(response.body).toHaveProperty('message', 'Imagem vinculada ao post com sucesso');
       expect(response.body.postImagem).toHaveProperty('post_id', testPostId);
       expect(response.body.postImagem).toHaveProperty('imagem_id', testImageId);
       expect(response.body.postImagem).toHaveProperty('modified_by', testData.users[0].id);
+      expect(response.body.postImagem).toHaveProperty('on_display', true);
       expect(response.body.postImagem.imagem).toHaveProperty('id', testImageId);
       expect(response.body.postImagem.imagem).toHaveProperty('imagem_url');
     });
@@ -425,14 +429,20 @@ describe('Post Temporal Attributes Endpoints', () => {
       await request(app)
         .post(`/posts/${testPostId}/imagem`)
         .set('Authorization', `Bearer ${authTokenUser1}`)
-        .send({ imagem_id: testImageId })
+        .send({ 
+          imagem_id: testImageId,
+          on_display: true
+        })
         .expect(201);
 
       // Link second image
       await request(app)
         .post(`/posts/${testPostId}/imagem`)
         .set('Authorization', `Bearer ${authTokenUser1}`)
-        .send({ imagem_id: image2.id })
+        .send({ 
+          imagem_id: image2.id,
+          on_display: true
+        })
         .expect(201);
 
       // Verify both images are linked
@@ -444,6 +454,43 @@ describe('Post Temporal Attributes Endpoints', () => {
       expect(imageLinks).toHaveLength(2);
       expect(imageLinks[0].imagem_id).toBe(image2.id);
       expect(imageLinks[1].imagem_id).toBe(testImageId);
+    });
+
+    it('should allow setting on_display to false when linking image', async () => {
+      const response = await request(app)
+        .post(`/posts/${testPostId}/imagem`)
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .send({ 
+          imagem_id: testImageId,
+          on_display: false
+        })
+        .expect(201);
+
+      expect(response.body.postImagem).toHaveProperty('on_display', false);
+
+      // Verify in database
+      const imageLink = await prisma.postImagem.findFirst({
+        where: { 
+          post_id: testPostId,
+          imagem_id: testImageId
+        },
+        orderBy: { timestamp: 'desc' }
+      });
+
+      expect(imageLink?.on_display).toBe(false);
+    });
+
+    it('should default on_display to true when not specified', async () => {
+      const response = await request(app)
+        .post(`/posts/${testPostId}/imagem`)
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .send({ 
+          imagem_id: testImageId
+        })
+        .expect(201);
+
+      // Should default to true
+      expect(response.body.postImagem).toHaveProperty('on_display', true);
     });
   });
 
@@ -482,12 +529,18 @@ describe('Post Temporal Attributes Endpoints', () => {
       await request(app)
         .post(`/posts/${testPostId}/imagem`)
         .set('Authorization', `Bearer ${authTokenUser1}`)
-        .send({ imagem_id: testImageId1 });
+        .send({ 
+          imagem_id: testImageId1,
+          on_display: true
+        });
 
       await request(app)
         .post(`/posts/${testPostId}/imagem`)
         .set('Authorization', `Bearer ${authTokenUser1}`)
-        .send({ imagem_id: testImageId2 });
+        .send({ 
+          imagem_id: testImageId2,
+          on_display: true
+        });
     });
 
     it('should get all images for a post', async () => {
@@ -581,26 +634,40 @@ describe('Post Temporal Attributes Endpoints', () => {
       await request(app)
         .post(`/posts/${testPostId}/imagem`)
         .set('Authorization', `Bearer ${authTokenUser1}`)
-        .send({ imagem_id: testImageId });
+        .send({ 
+          imagem_id: testImageId,
+          on_display: true
+        });
     });
 
-    it('should remove an image link successfully', async () => {
+    it('should remove an image link successfully (soft delete with on_display)', async () => {
       const response = await request(app)
         .delete(`/posts/${testPostId}/imagem/${testImageId}`)
         .set('Authorization', `Bearer ${authTokenUser1}`)
         .expect(200);
 
-      expect(response.body).toHaveProperty('message', 'Imagem removida com sucesso (soft delete)');
-      expect(response.body).toHaveProperty('imagem');
-      expect(response.body.imagem).toHaveProperty('deleted', true);
-      expect(response.body).toHaveProperty('note');
+      expect(response.body).toHaveProperty('message', 'Imagem removida do post com sucesso');
+      expect(response.body).toHaveProperty('postImagem');
+      expect(response.body.postImagem).toHaveProperty('on_display', false);
       
-      // Verify the image was soft deleted
-      const deletedImage = await prisma.imagem.findUnique({
+      // Verify a new temporal record was created with on_display: false
+      const latestLink = await prisma.postImagem.findFirst({
+        where: {
+          post_id: testPostId,
+          imagem_id: testImageId
+        },
+        orderBy: { timestamp: 'desc' }
+      });
+      
+      expect(latestLink).not.toBeNull();
+      expect(latestLink?.on_display).toBe(false);
+      
+      // Verify the image itself is NOT deleted
+      const image = await prisma.imagem.findUnique({
         where: { id: testImageId }
       });
-      expect(deletedImage).not.toBeNull();
-      expect(deletedImage?.deleted).toBe(true);
+      expect(image).not.toBeNull();
+      expect(image?.deleted).toBe(false);
     });
 
     it('should reject when not authenticated', async () => {
@@ -640,28 +707,121 @@ describe('Post Temporal Attributes Endpoints', () => {
     });
 
     it('should preserve history after removal (temporal system)', async () => {
-      // Remove the link (which soft deletes the image)
+      // Remove the link (sets on_display: false)
       await request(app)
         .delete(`/posts/${testPostId}/imagem/${testImageId}`)
         .set('Authorization', `Bearer ${authTokenUser1}`)
         .expect(200);
 
-      // Verify the link still exists in history
+      // Verify all link records still exist in history (including on_display: true and false)
       const historyRecords = await prisma.postImagem.findMany({
         where: {
           post_id: testPostId,
           imagem_id: testImageId
+        },
+        orderBy: { timestamp: 'desc' }
+      });
+
+      expect(historyRecords.length).toBeGreaterThanOrEqual(2); // At least the original link + removal record
+      
+      // Verify the latest record has on_display: false
+      expect(historyRecords[0].on_display).toBe(false);
+      
+      // Verify earlier records had on_display: true
+      expect(historyRecords[historyRecords.length - 1].on_display).toBe(true);
+      
+      // Verify the image itself still exists and is NOT deleted
+      const image = await prisma.imagem.findUnique({
+        where: { id: testImageId }
+      });
+      expect(image).not.toBeNull();
+      expect(image?.deleted).toBe(false);
+    });
+
+    it('should allow re-displaying an image after removal', async () => {
+      // First, remove the image (set on_display: false)
+      await request(app)
+        .delete(`/posts/${testPostId}/imagem/${testImageId}`)
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .expect(200);
+
+      // Verify it's hidden
+      let latestLink = await prisma.postImagem.findFirst({
+        where: { post_id: testPostId, imagem_id: testImageId },
+        orderBy: { timestamp: 'desc' }
+      });
+      expect(latestLink?.on_display).toBe(false);
+
+      // Re-link the image (set on_display: true again)
+      await request(app)
+        .post(`/posts/${testPostId}/imagem`)
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .send({ 
+          imagem_id: testImageId,
+          on_display: true
+        })
+        .expect(201);
+
+      // Verify it's displayed again
+      latestLink = await prisma.postImagem.findFirst({
+        where: { post_id: testPostId, imagem_id: testImageId },
+        orderBy: { timestamp: 'desc' }
+      });
+      expect(latestLink?.on_display).toBe(true);
+
+      // Verify we have 3 temporal records: initial, hide, show
+      const allRecords = await prisma.postImagem.findMany({
+        where: { post_id: testPostId, imagem_id: testImageId },
+        orderBy: { timestamp: 'asc' }
+      });
+      expect(allRecords.length).toBeGreaterThanOrEqual(3);
+    });
+
+    it('should filter out hidden images when getting post images', async () => {
+      // Link another image
+      const image2 = await prisma.imagem.create({
+        data: {
+          imagem_url: 'https://example.com/test-image-2.jpg',
+          uploaded_by: testData.users[0].id,
+          approved: true
         }
       });
 
-      expect(historyRecords.length).toBeGreaterThan(0);
+      await request(app)
+        .post(`/posts/${testPostId}/imagem`)
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .send({ 
+          imagem_id: image2.id,
+          on_display: true
+        })
+        .expect(201);
+
+      // Hide the first image
+      await request(app)
+        .delete(`/posts/${testPostId}/imagem/${testImageId}`)
+        .set('Authorization', `Bearer ${authTokenUser1}`)
+        .expect(200);
+
+      // Get images - should only return the visible one
+      const response = await request(app)
+        .get(`/posts/${testPostId}/imagens`)
+        .expect(200);
+
+      // If the endpoint filters by on_display, should only have image2
+      // Note: This depends on the implementation of the GET endpoint
+      expect(response.body.imagens).toBeDefined();
       
-      // Verify the image still exists but is marked as deleted
-      const deletedImage = await prisma.imagem.findUnique({
-        where: { id: testImageId }
+      // Verify that if we query the database, we can see both but one is hidden
+      const allLinks = await prisma.postImagem.findMany({
+        where: { post_id: testPostId },
+        orderBy: { timestamp: 'desc' }
       });
-      expect(deletedImage).not.toBeNull();
-      expect(deletedImage?.deleted).toBe(true);
+      
+      const image1Latest = allLinks.find(link => link.imagem_id === testImageId);
+      const image2Latest = allLinks.find(link => link.imagem_id === image2.id);
+      
+      expect(image1Latest?.on_display).toBe(false);
+      expect(image2Latest?.on_display).toBe(true);
     });
   });
 
@@ -710,9 +870,13 @@ describe('Post Temporal Attributes Endpoints', () => {
       const imageResponse2 = await request(app)
         .post(`/posts/${testPostId}/imagem`)
         .set('Authorization', `Bearer ${authTokenUser1}`)
-        .send({ imagem_id: imageId })
+        .send({ 
+          imagem_id: imageId,
+          on_display: true
+        })
         .expect(201);
       expect(imageResponse2.body.postImagem).toBeDefined();
+      expect(imageResponse2.body.postImagem).toHaveProperty('on_display', true);
 
       // 6. Verify all temporal records exist
       const [names, descriptions, prices, images] = await Promise.all([

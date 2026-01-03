@@ -206,6 +206,48 @@ class ImageService {
         }
         return imagem;
     }
+    /**
+     * Disapprove an image and hide it from all posts
+     * @param imageId - The image ID to disapprove
+     * @param userId - The user ID performing the disapproval
+     * @param reason - The reason for disapproval
+     */
+    static async disapproveImage(imageId, userId, reason) {
+        const sanitizedId = (0, validation_1.sanitizeNumeric)(imageId);
+        if (!sanitizedId || sanitizedId <= 0) {
+            throw new errorHandler_1.ValidationError('ID de imagem inválido');
+        }
+        // Check if image exists
+        const image = await prismaClient_1.prisma.imagem.findUnique({
+            where: { id: sanitizedId }
+        });
+        if (!image) {
+            throw new errorHandler_1.NotFoundError('Imagem');
+        }
+        // Use moderation service to disapprove and hide from posts
+        const result = await moderationService_1.ModerationService.disapproveImage(sanitizedId, userId, reason);
+        return result;
+    }
+    /**
+     * Approve an image (can reverse a disapproval)
+     * @param imageId - The image ID to approve
+     * @param userId - The user ID performing the approval
+     */
+    static async approveImage(imageId, userId) {
+        const sanitizedId = (0, validation_1.sanitizeNumeric)(imageId);
+        if (!sanitizedId || sanitizedId <= 0) {
+            throw new errorHandler_1.ValidationError('ID de imagem inválido');
+        }
+        // Check if image exists
+        const image = await prismaClient_1.prisma.imagem.findUnique({
+            where: { id: sanitizedId }
+        });
+        if (!image) {
+            throw new errorHandler_1.NotFoundError('Imagem');
+        }
+        // Use moderation service to approve
+        await moderationService_1.ModerationService.approveImage(sanitizedId, userId);
+    }
 }
 exports.ImageService = ImageService;
 //# sourceMappingURL=imageService.js.map

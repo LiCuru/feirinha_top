@@ -39,6 +39,13 @@ Table sessao [headercolor: #126E7A] {
   token varchar(255) [not null, unique]
   expires_at timestamp(3) [not null]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  last_used_at timestamp(3)
+  ip_address varchar(45)
+  ip_change_count int [default: 0]
+  trusted_device boolean [default: false]
+  device_fingerprint text
+  device_type varchar(20)
+  revoked boolean [default: false]
 }
 
 Ref: sessao.usuario_id > usuario.id
@@ -144,10 +151,13 @@ Table device_detail [headercolor: #126E7A] {
   id int [pk, increment]
   fingerprint_hash varchar(128)
   ip_address varchar(45)
-  ip_country varchar(100)
-  device_type varchar(100)
-  browser_family varchar(100)
-  operating_system varchar(100)
+  MAC_address varchar(17)
+  user_agent text
+  device_type varchar(50)
+  timezone varchar(50)
+  screen_resolution varchar(20)
+  screen_color_depth int
+  pixel_ratio decimal(3,2)
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
 }
 
@@ -156,22 +166,31 @@ Table sessao_detail [headercolor: #126E7A] {
   usuario_id int
   sessao_id text
   device_detail_id int
-  ip_address varchar(45)
-  ip_address_hash varchar(255)
-  ip_country varchar(100)
-  ip_region varchar(100)
-  ip_city varchar(100)
-  device_type varchar(100)
-  browser_family varchar(100)
-  operating_system varchar(100)
-  login_time timestamp(3) [default: `CURRENT_TIMESTAMP`]
   logout_time timestamp(3)
-  last_activity_time timestamp(3)
-  session_duration_seconds int
+  two_factor_attempt_id int
+  login_attempt_id int
 }
 
 Ref: sessao_detail.usuario_id > usuario.id
 Ref: "sessao_detail"."device_detail_id" > "device_detail"."id" [color: #24BAB1]
+Ref: "sessao_detail"."two_factor_attempt_id" > "two_factor_attempt"."id" [color: #24BAB1]
+Ref: "sessao_detail"."login_attempt_id" > "login_attempt"."id" [color: #24BAB1]
+
+Table suspicious_device [headercolor: #126E7A] {
+  id int [pk, increment]
+  device_detail_id int [not null]
+  sessao_id text
+  login_attempt_id bigint
+  two_factor_attempt_id bigint
+  password_reset_attempt_id bigint
+  created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
+}
+
+Ref: "suspicious_device"."device_detail_id" > "device_detail"."id" [color: #24BAB1]
+Ref: "suspicious_device"."sessao_id" > "sessao"."id" [color: #24BAB1]
+Ref: "suspicious_device"."login_attempt_id" > "login_attempt"."id" [color: #24BAB1]
+Ref: "suspicious_device"."two_factor_attempt_id" > "two_factor_attempt"."id" [color: #24BAB1]
+Ref: "suspicious_device"."password_reset_attempt_id" > "password_reset_attempt"."id" [color: #24BAB1]
 
 Table user_activity_log [headercolor: #126E7A] {
   id bigint [pk, increment]
@@ -328,11 +347,8 @@ Table login_attempt [headercolor: #126E7A] {
   usuario_id int [not null]
   device_detail_id int
   success boolean [not null]
-  ip_address varchar(45)
-  browser_family varchar(100)
   attempt_time timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   failure_reason varchar(255)
-  expires_at timestamp(3)
 }
 
 Ref: login_attempt.usuario_id > usuario.id
@@ -342,7 +358,13 @@ Table user_security_profile [headercolor: #126E7A] {
   user_id int [pk]
   last_successful_login_id bigint
   last_failed_login_id bigint
-  failed_attempts_count int [default: 0]
+  qtd_tentativas_login_falhadas_seguidas int [default: 0]
+  last_successful_two_factor_attempt_id bigint
+  last_failed_two_factor_attempt_id bigint
+  qtd_tentativas_TF_falhadas_seguidas int [default: 0]
+  last_successful_password_reset_attempt_id bigint
+  last_failed_password_reset_attempt_id bigint
+  qtd_tentativas_password_reset_falhadas_seguidas int [default: 0]
   lockout_until timestamp(3)
   suspicious_activity_detected boolean [default: false]
   updated_at timestamptz [default: `NOW()`]
@@ -351,6 +373,10 @@ Table user_security_profile [headercolor: #126E7A] {
 Ref: user_security_profile.user_id > usuario.id
 Ref: "user_security_profile"."last_successful_login_id" > "login_attempt"."id" [color: #24BAB1]
 Ref: "user_security_profile"."last_failed_login_id" > "login_attempt"."id" [color: #24BAB1]
+Ref: "user_security_profile"."last_successful_two_factor_attempt_id" > "two_factor_attempt"."id" [color: #24BAB1]
+Ref: "user_security_profile"."last_failed_two_factor_attempt_id" > "two_factor_attempt"."id" [color: #24BAB1]
+Ref: "user_security_profile"."last_successful_password_reset_attempt_id" > "password_reset_attempt"."id" [color: #24BAB1]
+Ref: "user_security_profile"."last_failed_password_reset_attempt_id" > "password_reset_attempt"."id" [color: #24BAB1]
 
 Table usuario_lockout_history [headercolor: #126E7A] {
   id int [pk, increment]
@@ -369,7 +395,7 @@ Table two_factor_attempt [headercolor: #126E7A] {
   usuario_id int [not null]
   device_detail_id int
   attempt_type varchar(20) [not null]
-  successful boolean [not null]
+  success boolean [not null]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
@@ -392,12 +418,15 @@ Ref: "password_reset_token"."device_detail_id" > "device_detail"."id" [color: #2
 Table password_reset_attempt [headercolor: #126E7A] {
   id int [pk, increment]
   usuario_id int [not null]
-  device_detail_id int
+  device_detail_asking_id int
+  device_detail_confirmation_id int
+  success boolean [not null]
   attempt_time timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 Ref: password_reset_attempt.usuario_id > usuario.id
-Ref: "password_reset_attempt"."device_detail_id" > "device_detail"."id" [color: #24BAB1]
+Ref: "password_reset_attempt"."device_detail_asking_id" > "device_detail"."id" [color: #24BAB1]
+Ref: "password_reset_attempt"."device_detail_confirmation_id" > "device_detail"."id" [color: #24BAB1]
 
 Table usuario_password [headercolor: #4B82B0] {
   id int [pk, increment]

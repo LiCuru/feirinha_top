@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteImagem = exports.getImagensByProdutoId = exports.getImagensByUserId = exports.createImagem = exports.upload = void 0;
+exports.approveImagem = exports.disapproveImagem = exports.deleteImagem = exports.getImagensByProdutoId = exports.getImagensByUserId = exports.createImagem = exports.upload = void 0;
 const imageService_1 = require("../services/imageService");
 const errorHandler_1 = require("../utils/errorHandler");
 const jsonSerializer_1 = require("../utils/jsonSerializer");
@@ -141,4 +141,54 @@ const deleteImagem = async (req, res) => {
     }
 };
 exports.deleteImagem = deleteImagem;
+/**
+ * Disapprove an image (Admin only)
+ * POST /imagens/:id/disapprove
+ * Sets image as disapproved and hides it from all posts (on_display: false)
+ */
+const disapproveImagem = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        const id = parseInt(req.params.id);
+        const { reason } = req.body;
+        const result = await imageService_1.ImageService.disapproveImage(id, req.user.id, reason);
+        res.status(200).json({
+            message: 'Imagem reprovada com sucesso',
+            imagem_id: id,
+            hidden_from_posts: result.hiddenFromPosts,
+            reason: reason || 'Content policy violation'
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.disapproveImagem = disapproveImagem;
+/**
+ * Approve an image (Admin only)
+ * POST /imagens/:id/approve
+ * Marks image as approved (reverses disapproval, but doesn't restore on_display)
+ */
+const approveImagem = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        const id = parseInt(req.params.id);
+        await imageService_1.ImageService.approveImage(id, req.user.id);
+        res.status(200).json({
+            message: 'Imagem aprovada com sucesso',
+            imagem_id: id,
+            note: 'Posts must re-link the image to display it again'
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.approveImagem = approveImagem;
 //# sourceMappingURL=imagens.controllers.js.map

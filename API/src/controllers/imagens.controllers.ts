@@ -154,3 +154,57 @@ export const deleteImagem = async (req: Request, res: Response): Promise<void> =
     handleServiceError(error, res);
   }
 };
+
+/**
+ * Disapprove an image (Admin only)
+ * POST /imagens/:id/disapprove
+ * Sets image as disapproved and hides it from all posts (on_display: false)
+ */
+export const disapproveImagem = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!req.user) {
+      res.status(401).json({ error: 'Usuário não autenticado' });
+      return;
+    }
+
+    const id = parseInt(req.params.id);
+    const { reason } = req.body;
+
+    const result = await ImageService.disapproveImage(id, req.user.id, reason);
+
+    res.status(200).json({ 
+      message: 'Imagem reprovada com sucesso',
+      imagem_id: id,
+      hidden_from_posts: result.hiddenFromPosts,
+      reason: reason || 'Content policy violation'
+    });
+  } catch (error) {
+    handleServiceError(error, res);
+  }
+};
+
+/**
+ * Approve an image (Admin only)
+ * POST /imagens/:id/approve
+ * Marks image as approved (reverses disapproval, but doesn't restore on_display)
+ */
+export const approveImagem = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!req.user) {
+      res.status(401).json({ error: 'Usuário não autenticado' });
+      return;
+    }
+
+    const id = parseInt(req.params.id);
+
+    await ImageService.approveImage(id, req.user.id);
+
+    res.status(200).json({ 
+      message: 'Imagem aprovada com sucesso',
+      imagem_id: id,
+      note: 'Posts must re-link the image to display it again'
+    });
+  } catch (error) {
+    handleServiceError(error, res);
+  }
+};

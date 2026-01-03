@@ -5,8 +5,7 @@ export class SessionService {
     // Create a new session
     static async createSession(
         userId: number,
-        twoFactorVerified: boolean = false,
-        twoFactorMethod: string = 'none'
+        deviceFingerprint?: string
     ): Promise<string> {
         // Generate a random session token
         const sessionToken = crypto.randomBytes(32).toString('hex');
@@ -16,13 +15,14 @@ export class SessionService {
 
         await prisma.sessao.create({
             data: {
+                id: crypto.randomBytes(16).toString('hex'),
                 usuario_id: userId,
                 token: sessionToken,
                 expires_at: expiresAt,
                 created_at: now,
                 last_used_at: now,
-                two_factor_verified: twoFactorVerified,
-                two_factor_method: twoFactorMethod
+                device_fingerprint: deviceFingerprint,
+                revoked: false
             },
         });
 
@@ -30,7 +30,7 @@ export class SessionService {
     }
 
     // Validate and get session
-    static async validateSession(sessionToken: string) {
+    static async validateSession(sessionToken: string, currentFingerprint?: string) {
         const session = await prisma.sessao.findUnique({
             where: {
                 token: sessionToken,
@@ -38,7 +38,7 @@ export class SessionService {
             include: {
                 usuario: {
                     include: {
-                        nomes: {
+                        usuario_nomes: {
                             orderBy: {
                                 timestamp: 'desc'
                             },
@@ -53,10 +53,24 @@ export class SessionService {
             return null;
         }
 
+        // Check if session is revoked
+        if (session.revoked) {
+            return null;
+        }
+
         // Check if session has expired
         if (session.expires_at < new Date()) {
             // Delete expired session
             await this.deleteSession(sessionToken);
+            return null;
+        }
+
+        // Check for fingerprint change - suspicious activity
+        if (currentFingerprint && session.device_fingerprint && 
+            currentFingerprint !== session.device_fingerprint) {
+            // Mark as suspicious and revoke session
+            await this.markDeviceAsSuspicious(session.id, session.usuario_id, currentFingerprint);
+            await this.revokeSession(sessionToken);
             return null;
         }
 
@@ -79,10 +93,42 @@ export class SessionService {
             usuario: {
                 id: session.usuario.id,
                 email: session.usuario.email,
-                nome: session.usuario.nomes[0]?.nome || 'Nome não encontrado'
+                nome: session.usuario.usuario_nomes[0]?.nome || 'Nome não encontrado'
             },
             expiresAt: newExpiresAt,
         };
+    }
+
+    // Mark device as suspicious
+    private static async markDeviceAsSuspicious(sessaoId: string, usuarioId: number, newFingerprint: string): Promise<void> {
+        // First, create device_detail for the new fingerprint
+        const deviceDetail = await prisma.deviceDetail.create({
+            data: {
+                fingerprint_hash: newFingerprint
+            }
+        });
+
+        // Add to suspicious_device table
+        await prisma.suspiciousDevice.create({
+            data: {
+                device_detail_id: deviceDetail.id,
+                sessao_id: sessaoId
+            }
+        });
+    }
+
+    // Revoke a session
+    static async revokeSession(sessionToken: string): Promise<void> {
+        await prisma.sessao.update({
+            where: {
+                token: sessionToken,
+            },
+            data: {
+                revoked: true
+            }
+        }).catch(() => {
+            // Ignore errors if session doesn't exist
+        });
     }
 
     // Delete a specific session (logout)

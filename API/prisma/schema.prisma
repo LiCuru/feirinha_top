@@ -54,7 +54,6 @@ model Usuario {
   imagens_approved_by                    Imagem[]                           @relation("ImagemApprovedBy")
   imagens_disapproved_by                 Imagem[]                           @relation("ImagemDisapprovedBy")
   enderecos_modified                     Endereco[]                         @relation("EnderecoModifiedBy")
-  device_details                         DeviceDetail[]
   sessao_details                         SessaoDetail[]
   user_activity_logs                     UserActivityLog[]
   produto_tipos_modified                 ProdutoTipo[]                      @relation("ProdutoTipoModifiedBy")
@@ -107,14 +106,26 @@ model Usuario {
 }
 
 model Sessao {
-  id         String   @id
-  usuario_id Int
-  token      String   @unique @db.VarChar(255)
-  expires_at DateTime @db.Timestamp(3)
-  created_at DateTime @default(now()) @db.Timestamp(3)
+  id                 String              @id
+  usuario_id         Int
+  token              String              @unique @db.VarChar(255)
+  expires_at         DateTime            @db.Timestamp(3)
+  created_at         DateTime            @default(now()) @db.Timestamp(3)
+  last_used_at       DateTime?           @db.Timestamp(3)
+  ip_address         String?             @db.VarChar(45)
+  ip_change_count    Int                 @default(0)
+  trusted_device     Boolean             @default(false)
+  device_fingerprint String?             @db.Text
+  device_type        String?             @db.VarChar(20)
+  revoked            Boolean             @default(false)
 
-  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  usuario            Usuario             @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  sessao_details     SessaoDetail[]
+  suspicious_devices SuspiciousDevice[]
 
+  @@index([ip_address], name: "idx_sessao_ip_address")
+  @@index([usuario_id, trusted_device], name: "idx_sessao_trusted_device")
+  @@index([usuario_id, ip_change_count], name: "idx_sessao_ip_change")
   @@map("sessao")
 }
 
@@ -265,50 +276,59 @@ model FlagReason {
 
 model DeviceDetail {
   id                 BigInt   @id @default(autoincrement())
-  usuario_id         Int
-  device_fingerprint String?  @db.VarChar(64)
-  device_type        String?  @db.VarChar(20)
-  os_name            String?  @db.VarChar(50)
-  os_version         String?  @db.VarChar(50)
-  browser_name       String?  @db.VarChar(50)
-  browser_version    String?  @db.VarChar(50)
-  is_mobile          Boolean  @default(false)
-  screen_resolution  String?  @db.VarChar(20)
+  ip_address         String?  @db.VarChar(45)
+  MAC_address        String?  @db.VarChar(17)
+  user_agent         String?  @db.Text
+  device_type        String?  @db.VarChar(50)
   timezone           String?  @db.VarChar(50)
-  language           String?  @db.VarChar(10)
-  first_seen_at      DateTime @default(now()) @db.Timestamp(3)
-  last_seen_at       DateTime @default(now()) @db.Timestamp(3)
-  is_trusted         Boolean  @default(false)
-  times_seen         Int      @default(1)
+  screen_resolution  String?  @db.VarChar(20)
+  screen_color_depth Int?
+  pixel_ratio        Decimal? @db.Decimal(3, 2)
+  fingerprint_hash   String?  @db.VarChar(64)
+  created_at         DateTime @default(now()) @db.Timestamp(3)
 
-  usuario                 Usuario                @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  sessao_details          SessaoDetail[]
-  password_reset_attempts PasswordResetAttempt[]
+  sessao_details      SessaoDetail[]
+  suspicious_devices  SuspiciousDevice[]
 
-  @@index([usuario_id])
-  @@index([device_fingerprint])
-  @@index([usuario_id, device_fingerprint])
   @@map("device_detail")
+}
+
+model SuspiciousDevice {
+  id               BigInt   @id @default(autoincrement())
+  device_detail_id BigInt
+  sessao_id        String
+
+  device_detail DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Cascade)
+  sessao        Sessao       @relation(fields: [sessao_id], references: [id], onDelete: Cascade)
+
+  @@index([device_detail_id])
+  @@index([sessao_id])
+  @@map("suspicious_device")
 }
 
 model SessaoDetail {
   id                       BigInt    @id @default(autoincrement())
   usuario_id               Int
+  sessao_id                String?
   device_detail_id         BigInt?
   ip_address               String?   @db.VarChar(45)
   ip_country               String?   @db.VarChar(100)
   ip_region                String?   @db.VarChar(100)
   ip_city                  String?   @db.VarChar(100)
+  timezone                 String?   @db.VarChar(100)
+  two_factor_attempt       Boolean?
   login_time               DateTime  @default(now()) @db.Timestamp(3)
   logout_time              DateTime? @db.Timestamp(3)
   last_activity_time       DateTime? @db.Timestamp(3)
   session_duration_seconds Int?
 
   usuario            Usuario           @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  sessao             Sessao?           @relation(fields: [sessao_id], references: [id], onDelete: SetNull)
   device_detail      DeviceDetail?     @relation(fields: [device_detail_id], references: [id], onDelete: SetNull)
   user_activity_logs UserActivityLog[]
 
   @@index([usuario_id])
+  @@index([sessao_id])
   @@index([device_detail_id])
   @@index([ip_address])
   @@map("sessao_detail")
@@ -625,8 +645,7 @@ model PasswordResetAttempt {
   successful       Boolean
   created_at       DateTime @default(now()) @db.Timestamp(3)
 
-  usuario       Usuario       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  device_detail DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: SetNull)
+  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
 
   @@index([usuario_id])
   @@index([created_at])
@@ -762,7 +781,6 @@ model UsuarioImagem {
 }
 
 model PostImagem {
-  id          Int      @id @default(autoincrement())
   post_id     Int
   imagem_id   Int
   modified_by Int
@@ -773,6 +791,7 @@ model PostImagem {
   imagem        Imagem  @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
   modified_user Usuario @relation("PostImagemModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
 
+  @@id([post_id, imagem_id, modified_by, timestamp])
   @@map("post_imagem")
 }
 

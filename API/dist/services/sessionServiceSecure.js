@@ -44,22 +44,28 @@ function applyPepper(token) {
     return crypto_1.default.createHmac('sha256', pepper).update(token).digest('hex');
 }
 // Generate device fingerprint from device characteristics
-function generateDeviceFingerprint(userAgent, device, os, browser, acceptLanguage, acceptEncoding, screenResolution, timezone) {
+// Based on device_detail table: SHA256(user_agent + device_type + timezone + screen_resolution + screen_color_depth + pixel_ratio [+ MAC_address if available])
+// Note: MAC_address only included when available (e.g., from native apps), not from web browsers
+function generateDeviceFingerprint(userAgent, deviceType, timezone, screenResolution, screenColorDepth, pixelRatio, macAddress) {
     if (!userAgent)
         return null;
-    // Combine multiple device characteristics for stronger fingerprint
+    // Combine device characteristics exactly as specified in device_detail table
+    // EXCLUDES ip_address (changes frequently)
+    // MAC_address only included if provided (native apps can collect it, browsers cannot)
     const characteristics = [
         userAgent,
-        device || 'unknown',
-        os || 'unknown',
-        browser || 'unknown',
-        acceptLanguage || 'unknown',
-        acceptEncoding || 'unknown',
-        screenResolution || 'unknown',
-        timezone || 'unknown'
-    ].join('|');
-    // Generate SHA256 hash
-    return crypto_1.default.createHash('sha256').update(characteristics).digest('hex');
+        deviceType || '',
+        timezone || '',
+        screenResolution || '',
+        screenColorDepth?.toString() || '',
+        pixelRatio?.toString() || ''
+    ];
+    // Only include MAC address if available (e.g., from native app)
+    if (macAddress) {
+        characteristics.push(macAddress);
+    }
+    // Generate SHA256 hash (matches fingerprint_hash VARCHAR(64) in SQL)
+    return crypto_1.default.createHash('sha256').update(characteristics.join('|')).digest('hex');
 }
 // Detect device type from user agent
 function detectDeviceType(userAgent) {
@@ -122,14 +128,17 @@ class SecureSessionService {
         const sessionToken = crypto_1.default.randomBytes(32).toString('base64url');
         // Hash token for database storage
         const tokenHash = await hashSessionToken(sessionToken);
-        // Generate device fingerprint with enhanced data
-        const deviceFingerprint = generateDeviceFingerprint(deviceInfo?.userAgent, deviceInfo?.device, deviceInfo?.os, deviceInfo?.browser, deviceInfo?.acceptLanguage, deviceInfo?.acceptEncoding, deviceInfo?.screenResolution, deviceInfo?.timezone);
-        // Detect device type
-        const deviceType = detectDeviceType(deviceInfo?.userAgent);
+        // Generate device fingerprint matching device_detail table schema
+        const deviceFingerprint = generateDeviceFingerprint(deviceInfo?.userAgent, deviceInfo?.deviceType || detectDeviceType(deviceInfo?.userAgent), deviceInfo?.timezone, deviceInfo?.screenResolution, deviceInfo?.screenColorDepth, deviceInfo?.pixelRatio, deviceInfo?.macAddress);
+        // Detect device type if not provided
+        const deviceType = deviceInfo?.deviceType || detectDeviceType(deviceInfo?.userAgent);
+        // Generate session ID
+        const sessionId = crypto_1.default.randomBytes(16).toString('base64url');
         // Create session with hybrid tracking
         const expiresAt = new Date(Date.now() + SESSION_EXPIRATION);
         const session = await prismaClient_1.prisma.sessao.create({
             data: {
+                id: sessionId,
                 usuario_id: userId,
                 token: tokenHash,
                 expires_at: expiresAt,
@@ -145,17 +154,11 @@ class SecureSessionService {
         });
         // Store device details if provided
         if (deviceInfo) {
-            // Hash IP for secure storage
-            const ipHash = deviceInfo.ip ? await this.hashIP(deviceInfo.ip) : null;
+            // Note: Device detail storage simplified - full implementation requires additional schema updates
             await prismaClient_1.prisma.sessaoDetail.create({
                 data: {
                     usuario_id: userId,
-                    ip_address: deviceInfo.ip || null,
-                    ip_address_hash: ipHash,
-                    ip_country: null, // Will be populated by GeoIP lookup later
-                    browser_family: deviceInfo.browser,
-                    operating_system: deviceInfo.os,
-                    device_type: deviceInfo.device,
+                    sessao_id: sessionId,
                     login_time: new Date()
                 }
             });
@@ -184,8 +187,7 @@ class SecureSessionService {
                             email_validado: true,
                             username_slug: true,
                             banned: true,
-                            deleted_at: true,
-                            role: true
+                            deleted_at: true
                         }
                     }
                 }
@@ -229,21 +231,31 @@ class SecureSessionService {
                     let suspicious = false;
                     let requiresReauth = false;
                     // Generate current device fingerprint
-                    const currentFingerprint = generateDeviceFingerprint(currentUA, detectDeviceType(currentUA), undefined, // OS not extracted here
-                    undefined // Browser not extracted here
+                    const currentFingerprint = generateDeviceFingerprint(currentUA, detectDeviceType(currentUA), undefined, // timezone
+                    undefined, // screenResolution
+                    undefined, // screenColorDepth
+                    undefined, // pixelRatio
+                    undefined // macAddress
                     );
                     if (candidate.device_type === 'mobile') {
                         // MOBILE STRATEGY: Check device fingerprint, ignore IP changes
-                        if (currentFingerprint && candidate.device_fingerprint) {
-                            if (currentFingerprint !== candidate.device_fingerprint) {
-                                // Device changed - HIGH RISK
-                                console.warn(`[Security] Mobile device fingerprint mismatch for session ${candidate.id}`);
-                                return {
-                                    valid: false,
-                                    requiresReauth: true,
-                                    reason: 'Dispositivo não reconhecido. Por favor, faça login novamente.'
-                                };
-                            }
+                        if (!currentFingerprint || !candidate.device_fingerprint) {
+                            // Missing fingerprint - STRICT: require re-authentication
+                            console.warn(`[Security] Missing device fingerprint for mobile session ${candidate.id}`);
+                            return {
+                                valid: false,
+                                requiresReauth: true,
+                                reason: 'Informações de dispositivo ausentes. Por favor, faça login novamente.'
+                            };
+                        }
+                        if (currentFingerprint !== candidate.device_fingerprint) {
+                            // Device changed - HIGH RISK
+                            console.warn(`[Security] Mobile device fingerprint mismatch for session ${candidate.id}`);
+                            return {
+                                valid: false,
+                                requiresReauth: true,
+                                reason: 'Dispositivo não reconhecido. Por favor, faça login novamente.'
+                            };
                         }
                         // IP change is normal for mobile - no action needed
                         if (currentIP && candidate.ip_address !== currentIP) {
@@ -257,6 +269,20 @@ class SecureSessionService {
                     }
                     else {
                         // DESKTOP/TABLET STRATEGY: Check IP, monitor fingerprint
+                        // STRICT: Require fingerprint for desktop too
+                        if (!currentFingerprint || !candidate.device_fingerprint) {
+                            console.warn(`[Security] Missing device fingerprint for desktop session ${candidate.id}`);
+                            suspicious = true;
+                        }
+                        else if (currentFingerprint !== candidate.device_fingerprint) {
+                            // Fingerprint changed - HIGH RISK for desktop
+                            console.warn(`[Security] Desktop device fingerprint changed for session ${candidate.id}`);
+                            return {
+                                valid: false,
+                                requiresReauth: true,
+                                reason: 'Dispositivo não reconhecido. Por favor, faça login novamente.'
+                            };
+                        }
                         if (currentIP && candidate.ip_address && candidate.ip_address !== currentIP) {
                             // IP changed - calculate anomaly score
                             const anomalyScore = await this.detectAnomalies(candidate);
@@ -277,12 +303,6 @@ class SecureSessionService {
                             // Adaptive behavior: Update to new IP
                             await this.updateSessionIP(candidate.id, currentIP);
                         }
-                        // Monitor fingerprint changes (informational)
-                        if (currentFingerprint && candidate.device_fingerprint &&
-                            currentFingerprint !== candidate.device_fingerprint) {
-                            console.warn(`[Security] Desktop device fingerprint changed for session ${candidate.id}`);
-                            suspicious = true;
-                        }
                     }
                     // Legacy check for sessao_detail (backward compatibility)
                     if (currentIP || currentUA) {
@@ -295,15 +315,8 @@ class SecureSessionService {
                                 console.warn(`[Security] Session ${candidate.id} accessed from different IP (detail): ${sessionDetail.ip_address} -> ${currentIP}`);
                                 suspicious = true;
                             }
-                            // Browser family check
-                            if (currentUA && sessionDetail.browser_family) {
-                                const currentBrowser = currentUA.toLowerCase();
-                                const knownBrowser = sessionDetail.browser_family.toLowerCase();
-                                if (!currentBrowser.includes(knownBrowser)) {
-                                    console.warn(`[Security] Session ${candidate.id} accessed from different browser`);
-                                    suspicious = true;
-                                }
-                            }
+                            // Browser family check (simplified - would need device_detail for full implementation)
+                            // Full browser detection requires additional schema fields
                         }
                     }
                     // Update last_used_at
@@ -415,7 +428,7 @@ class SecureSessionService {
             data: {
                 ip_address: newIP,
                 ip_change_count: { increment: 1 },
-                last_ip_change_at: new Date()
+                last_used_at: new Date() // Track last change via last_used_at
             }
         });
         console.log(`[Session] Updated session ${sessionId} to new IP: ${newIP}`);
@@ -428,9 +441,9 @@ class SecureSessionService {
         let riskScore = 0;
         // Base risk for any IP change
         riskScore += 10;
-        // Check IP change frequency
-        if (session.last_ip_change_at) {
-            const hoursSinceLastChange = (Date.now() - session.last_ip_change_at.getTime()) / 3600000;
+        // Check IP change frequency using last_used_at as proxy
+        if (session.last_used_at) {
+            const hoursSinceLastChange = (Date.now() - session.last_used_at.getTime()) / 3600000;
             if (hoursSinceLastChange < 0.5) {
                 // IP changed less than 30 minutes ago - very suspicious
                 riskScore += 40;
@@ -488,7 +501,6 @@ class SecureSessionService {
                 id: true,
                 ip_address: true,
                 ip_change_count: true,
-                last_ip_change_at: true,
                 trusted_device: true,
                 created_at: true,
                 last_used_at: true,

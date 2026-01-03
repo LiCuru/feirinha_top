@@ -51,6 +51,13 @@ CREATE TABLE sessao (
     token VARCHAR(255) NOT NULL,
     expires_at TIMESTAMP(3) NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_used_at TIMESTAMP(3),
+    ip_address VARCHAR(45),
+    ip_change_count INT DEFAULT 0,
+    trusted_device BOOLEAN DEFAULT FALSE,
+    device_fingerprint TEXT,
+    device_type VARCHAR(20),
+    revoked BOOLEAN DEFAULT FALSE,
 
     CONSTRAINT sessao_pkey PRIMARY KEY (id),
     CONSTRAINT fk_sessao_usuario
@@ -202,10 +209,10 @@ CREATE TABLE flag_reason(
 ALTER TABLE sessao ADD CONSTRAINT sessao_usuario_id_fkey 
     FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE ON UPDATE CASCADE;
 
--- Sessao indexes for Adaptive IP Binding (added 2025-11-15)
--- CREATE INDEX idx_sessao_ip_address ON sessao(ip_address);
--- CREATE INDEX idx_sessao_trusted_device ON sessao(usuario_id, trusted_device);
--- CREATE INDEX idx_sessao_ip_change ON sessao(usuario_id, ip_change_count);
+-- Sessao indexes for Adaptive IP Binding
+CREATE INDEX IF NOT EXISTS idx_sessao_ip_address ON sessao(ip_address);
+CREATE INDEX IF NOT EXISTS idx_sessao_trusted_device ON sessao(usuario_id, trusted_device);
+CREATE INDEX IF NOT EXISTS idx_sessao_ip_change ON sessao(usuario_id, ip_change_count);
 
 -- Sessao Detail Table - Detailed session tracking with device and location info
 -- NOTE: IP addresses are stored as Argon2id hashes for privacy and security
@@ -231,12 +238,9 @@ CREATE TABLE sessao_detail (
     usuario_id INT NOT NULL,
     sessao_id TEXT,
     device_detail_id INT,
-    login_time TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     logout_time TIMESTAMP(3),
-    last_activity_time TIMESTAMP(3),
-    last_used_at TIMESTAMP(3),
-    session_duration_seconds INTEGER,
-    two_factor_verified BOOLEAN DEFAULT FALSE,
+    two_factor_attempt_id INT,
+    login_attempt_id INT,
 
     CONSTRAINT fk_sessao_detail_usuario
         FOREIGN KEY (usuario_id)
@@ -249,6 +253,14 @@ CREATE TABLE sessao_detail (
     CONSTRAINT fk_sessao_detail_device
         FOREIGN KEY (device_detail_id)
         REFERENCES device_detail(id)
+        ON DELETE SET NULL,
+    CONSTRAINT fk_sessao_detail_two_factor_attempt
+        FOREIGN KEY (two_factor_attempt_id)
+        REFERENCES two_factor_attempt(id)
+        ON DELETE SET NULL,
+    CONSTRAINT fk_sessao_detail_login_attempt
+        FOREIGN KEY (login_attempt_id)
+        REFERENCES login_attempt(id)
         ON DELETE SET NULL
 );
 
@@ -256,6 +268,42 @@ CREATE TABLE sessao_detail (
 CREATE INDEX idx_sessao_detail_usuario ON sessao_detail(usuario_id);
 CREATE INDEX idx_sessao_detail_sessao ON sessao_detail(sessao_id);
 CREATE INDEX idx_sessao_detail_device ON sessao_detail(device_detail_id);
+
+-- Suspicious Device Table - Track devices flagged for suspicious activity
+CREATE TABLE suspicious_device (
+    id SERIAL PRIMARY KEY,
+    device_detail_id INT NOT NULL,
+    sessao_id TEXT,
+    login_attempt_id BIGINT,
+    two_factor_attempt_id BIGINT,
+    password_reset_attempt_id BIGINT,
+    created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_suspicious_device_device
+        FOREIGN KEY (device_detail_id)
+        REFERENCES device_detail(id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_suspicious_device_sessao
+        FOREIGN KEY (sessao_id)
+        REFERENCES sessao(id)
+        ON DELETE SET NULL,
+    CONSTRAINT fk_suspicious_device_login_attempt
+        FOREIGN KEY (login_attempt_id)
+        REFERENCES login_attempt(id)
+        ON DELETE SET NULL,
+    CONSTRAINT fk_suspicious_device_two_factor_attempt
+        FOREIGN KEY (two_factor_attempt_id)
+        REFERENCES two_factor_attempt(id)
+        ON DELETE SET NULL,
+    CONSTRAINT fk_suspicious_device_password_reset_attempt
+        FOREIGN KEY (password_reset_attempt_id)
+        REFERENCES password_reset_attempt(id)
+        ON DELETE SET NULL
+);
+
+-- Indexes for performance
+CREATE INDEX idx_suspicious_device_device ON suspicious_device(device_detail_id);
+CREATE INDEX idx_suspicious_device_sessao ON suspicious_device(sessao_id);
 
 -- User Activity Log Table - Detailed activity tracking
 CREATE TABLE user_activity_log (
@@ -510,10 +558,8 @@ CREATE TABLE login_attempt (
     usuario_id INT NOT NULL,
     device_detail_id INT,
     attempt_time TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    device_name VARCHAR(255),
     success BOOLEAN NOT NULL,
     failure_reason VARCHAR(100),
-    expires_at TIMESTAMPTZ DEFAULT NOW() + INTERVAL '90 days',
     
     CONSTRAINT fk_login_attempt_usuario
         FOREIGN KEY (usuario_id)
@@ -529,7 +575,13 @@ CREATE TABLE user_security_profile (
     user_id INT PRIMARY KEY,
     last_successful_login_id BIGINT,
     last_failed_login_id BIGINT,
-    failed_attempts_count INTEGER DEFAULT 0,
+    qtd_tentativas_login_falhadas_seguidas INT DEFAULT 0,
+    last_successful_two_factor_attempt_id BIGINT,
+    last_failed_two_factor_attempt_id BIGINT,
+    qtd_tentativas_TF_falhadas_seguidas INT DEFAULT 0,
+    last_successful_password_reset_attempt_id BIGINT,
+    last_failed_password_reset_attempt_id BIGINT,
+    qtd_tentativas_password_reset_falhadas_seguidas INT DEFAULT 0,
     lockout_until TIMESTAMP(3),
     suspicious_activity_detected BOOLEAN DEFAULT FALSE,
     updated_at TIMESTAMPTZ DEFAULT NOW(),
@@ -545,6 +597,22 @@ CREATE TABLE user_security_profile (
     CONSTRAINT fk_user_security_last_failed_login
         FOREIGN KEY (last_failed_login_id)
         REFERENCES login_attempt(id)
+        ON DELETE SET NULL,
+    CONSTRAINT fk_user_security_last_success_2fa
+        FOREIGN KEY (last_successful_two_factor_attempt_id)
+        REFERENCES two_factor_attempt(id)
+        ON DELETE SET NULL,
+    CONSTRAINT fk_user_security_last_failed_2fa
+        FOREIGN KEY (last_failed_two_factor_attempt_id)
+        REFERENCES two_factor_attempt(id)
+        ON DELETE SET NULL,
+    CONSTRAINT fk_user_security_last_success_password_reset
+        FOREIGN KEY (last_successful_password_reset_attempt_id)
+        REFERENCES password_reset_attempt(id)
+        ON DELETE SET NULL,
+    CONSTRAINT fk_user_security_last_failed_password_reset
+        FOREIGN KEY (last_failed_password_reset_attempt_id)
+        REFERENCES password_reset_attempt(id)
         ON DELETE SET NULL
 );
 
@@ -573,7 +641,7 @@ CREATE TABLE two_factor_attempt (
     usuario_id INT NOT NULL,
     device_detail_id INT,
     attempt_type VARCHAR(20) NOT NULL, -- 'setup', 'verify', 'recovery'
-    successful BOOLEAN NOT NULL,
+    success BOOLEAN NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     
     CONSTRAINT fk_two_factor_attempt_usuario
@@ -609,15 +677,21 @@ CREATE TABLE password_reset_token (
 CREATE TABLE password_reset_attempt (
     id SERIAL PRIMARY KEY,
     usuario_id INT NOT NULL,
-    device_detail_id INT,
+    device_detail_asking_id INT,
+    device_detail_confirmation_id INT,
+    success BOOLEAN NOT NULL,
     attempt_time TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     
     CONSTRAINT fk_password_reset_attempt_usuario
         FOREIGN KEY (usuario_id)
         REFERENCES usuario(id)
         ON DELETE CASCADE,
-    CONSTRAINT fk_password_reset_attempt_device
-        FOREIGN KEY (device_detail_id)
+    CONSTRAINT fk_password_reset_attempt_device_asking
+        FOREIGN KEY (device_detail_asking_id)
+        REFERENCES device_detail(id)
+        ON DELETE SET NULL,
+    CONSTRAINT fk_password_reset_attempt_device_confirmation
+        FOREIGN KEY (device_detail_confirmation_id)
         REFERENCES device_detail(id)
         ON DELETE SET NULL
 );

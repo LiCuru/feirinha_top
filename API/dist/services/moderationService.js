@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.ModerationService = void 0;
 // src/services/moderationService.ts
 const sightengine_1 = __importDefault(require("sightengine"));
+const prismaClient_1 = require("../prismaClient");
 /**
  * Service for moderating image content using SightEngine API
  */
@@ -141,6 +142,83 @@ class ModerationService {
             service: 'SightEngine',
             apiUser: process.env.SIGHTENGINE_API_USER ? '***configured***' : 'not configured',
         };
+    }
+    /**
+     * Disapprove an image and hide it from all posts
+     * Sets post_imagem.on_display = false for all posts using this image
+     * @param imagemId - The image ID to disapprove
+     * @param userId - The user ID performing the disapproval
+     * @param reason - The reason for disapproval
+     */
+    static async disapproveImage(imagemId, userId, reason) {
+        console.log(`[ModerationService] Disapproving image ${imagemId}...`);
+        // Update the image record to mark as disapproved
+        await prismaClient_1.prisma.imagem.update({
+            where: { id: imagemId },
+            data: {
+                approved: false,
+                disapproved_by: userId,
+                disapproved_at: new Date(),
+                reason_disapproved: reason || 'Content policy violation'
+            }
+        });
+        // Find all posts currently displaying this image (latest on_display: true records)
+        const postImageLinks = await prismaClient_1.prisma.$queryRaw `
+      SELECT DISTINCT ON (post_id) post_id, imagem_id
+      FROM post_imagem
+      WHERE imagem_id = ${imagemId}
+      ORDER BY post_id, timestamp DESC
+    `;
+        // Filter only those that are currently visible (on_display: true)
+        const visibleLinks = [];
+        for (const link of postImageLinks) {
+            const latestRecord = await prismaClient_1.prisma.postImagem.findFirst({
+                where: {
+                    post_id: link.post_id,
+                    imagem_id: link.imagem_id
+                },
+                orderBy: { timestamp: 'desc' }
+            });
+            if (latestRecord?.on_display === true) {
+                visibleLinks.push(link);
+            }
+        }
+        // Create new temporal records with on_display: false for all visible links
+        let hiddenCount = 0;
+        for (const link of visibleLinks) {
+            await prismaClient_1.prisma.postImagem.create({
+                data: {
+                    post_id: link.post_id,
+                    imagem_id: link.imagem_id,
+                    modified_by: userId,
+                    on_display: false,
+                    timestamp: new Date()
+                }
+            });
+            hiddenCount++;
+        }
+        console.log(`[ModerationService] Image ${imagemId} disapproved and hidden from ${hiddenCount} posts`);
+        return { hiddenFromPosts: hiddenCount };
+    }
+    /**
+     * Approve an image (can be used to reverse a disapproval)
+     * @param imagemId - The image ID to approve
+     * @param userId - The user ID performing the approval
+     */
+    static async approveImage(imagemId, userId) {
+        console.log(`[ModerationService] Approving image ${imagemId}...`);
+        await prismaClient_1.prisma.imagem.update({
+            where: { id: imagemId },
+            data: {
+                approved: true,
+                approved_by: userId,
+                approved_at: new Date(),
+                disapproved_by: null,
+                disapproved_at: null,
+                reason_disapproved: null
+            }
+        });
+        console.log(`[ModerationService] Image ${imagemId} approved`);
     }
 }
 exports.ModerationService = ModerationService;

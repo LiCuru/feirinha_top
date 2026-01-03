@@ -114,6 +114,78 @@ describe('SessionService', () => {
       });
       expect(session).toBeNull();
     });
+
+    it('should return null for revoked session', async () => {
+      const userId: number = testData.users[0].id;
+      const sessionToken = await SessionService.createSession(userId);
+
+      // Revoke the session
+      await SessionService.revokeSession(sessionToken);
+
+      const result = await SessionService.validateSession(sessionToken);
+      expect(result).toBeNull();
+    });
+
+    it('should revoke session and mark device suspicious when fingerprint changes', async () => {
+      const userId: number = testData.users[0].id;
+      const originalFingerprint = 'fingerprint-abc123';
+      const newFingerprint = 'fingerprint-xyz789';
+
+      // Create session with original fingerprint
+      const sessionToken = await SessionService.createSession(userId, originalFingerprint);
+
+      // Get session ID
+      const session = await prisma.sessao.findUnique({
+        where: { token: sessionToken }
+      });
+      expect(session).toBeTruthy();
+      const sessionId = session!.id;
+
+      // Try to validate with different fingerprint
+      const result = await SessionService.validateSession(sessionToken, newFingerprint);
+      
+      // Should return null due to suspicious activity
+      expect(result).toBeNull();
+
+      // Verify session was revoked
+      const revokedSession = await prisma.sessao.findUnique({
+        where: { token: sessionToken }
+      });
+      expect(revokedSession?.revoked).toBe(true);
+
+      // Verify device was marked as suspicious
+      const suspiciousDevice = await prisma.suspiciousDevice.findFirst({
+        where: { sessao_id: sessionId }
+      });
+      expect(suspiciousDevice).toBeTruthy();
+    });
+
+    it('should allow validation when fingerprint matches', async () => {
+      const userId: number = testData.users[0].id;
+      const fingerprint = 'fingerprint-abc123';
+
+      // Create session with fingerprint
+      const sessionToken = await SessionService.createSession(userId, fingerprint);
+
+      // Validate with same fingerprint
+      const result = await SessionService.validateSession(sessionToken, fingerprint);
+      
+      expect(result).toBeTruthy();
+      expect(result?.usuario.id).toBe(userId);
+    });
+
+    it('should allow validation when no fingerprint is provided', async () => {
+      const userId: number = testData.users[0].id;
+
+      // Create session without fingerprint
+      const sessionToken = await SessionService.createSession(userId);
+
+      // Validate without fingerprint
+      const result = await SessionService.validateSession(sessionToken);
+      
+      expect(result).toBeTruthy();
+      expect(result?.usuario.id).toBe(userId);
+    });
   });
 
   describe('deleteSession', () => {

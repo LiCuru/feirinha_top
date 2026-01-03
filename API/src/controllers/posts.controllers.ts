@@ -11,7 +11,7 @@ import '../middleware/sessionAuth';
  */
 export const createPost = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { nome, preco, descricao, tipo, cooperativa_id, grupo_id } = req.body;
+    const { nome, preco_final, preco_produtor, descricao, produto_id, unidade_id, grupo_vendedor_id, quantidade } = req.body;
 
     // Get user ID from authenticated session
     if (!req.user) {
@@ -24,12 +24,14 @@ export const createPost = async (req: Request, res: Response): Promise<void> => 
 
     const post = await PostService.createPost({
       nome,
-      preco,
+      preco_final,
+      preco_produtor,
       descricao,
-      tipo,
+      produto_id,
+      unidade_id,
       userId: req.user.id,
-      cooperativa_id,
-      grupo_id
+      grupo_vendedor_id,
+      quantidade
     });
 
     res.status(201).json({
@@ -100,7 +102,7 @@ export const getPostById = async (req: Request, res: Response): Promise<void> =>
 export const updatePost = async (req: Request, res: Response): Promise<void> => {
   try {
     const { postId } = req.params;
-    const { nome, preco, descricao } = req.body;
+    const { nome, preco_final, preco_produtor, descricao, quantidade, a_venda } = req.body;
     const id = parseInt(postId, 10);
 
     if (isNaN(id) || id <= 0) {
@@ -115,8 +117,11 @@ export const updatePost = async (req: Request, res: Response): Promise<void> => 
 
     const post = await PostService.updatePost(id, req.user.id, {
       nome,
-      preco,
-      descricao
+      preco_final,
+      preco_produtor,
+      descricao,
+      quantidade,
+      a_venda
     });
 
     res.json({

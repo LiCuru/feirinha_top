@@ -105,10 +105,23 @@ export class TestSetup {
     const testUser = await prisma.usuario.create({
       data: {
         email: 'test@example.com',
-        senha: hashedPassword,
         email_validado: true,
         banned: false
       }
+    });
+    
+    // Create password entry in UsuarioPassword table
+    const testUserPassword = await prisma.usuarioPassword.create({
+      data: {
+        usuario_id: testUser.id,
+        senha_hash: hashedPassword
+      }
+    });
+
+    // Link password to user
+    await prisma.usuario.update({
+      where: { id: testUser.id },
+      data: { password_id: testUserPassword.id }
     });
     
     // Create name entry in temporal table
@@ -118,23 +131,28 @@ export class TestSetup {
         nome: 'Test User'
       }
     });
-    
-    // Initialize password history for test user
-    await prisma.passwordHistory.create({
-      data: {
-        usuario_id: testUser.id,
-        senha_hash: hashedPassword
-      }
-    });
 
     // Create second test user directly (not in transaction)
     const testUser2 = await prisma.usuario.create({
       data: {
         email: 'test2@example.com',
-        senha: hashedPassword,
         email_validado: true,
         banned: false
       }
+    });
+    
+    // Create password entry for test user 2
+    const testUser2Password = await prisma.usuarioPassword.create({
+      data: {
+        usuario_id: testUser2.id,
+        senha_hash: hashedPassword
+      }
+    });
+
+    // Link password to user 2
+    await prisma.usuario.update({
+      where: { id: testUser2.id },
+      data: { password_id: testUser2Password.id }
     });
     
     // Create name entry in temporal table for second user
@@ -144,23 +162,28 @@ export class TestSetup {
         nome: 'Test User 2'
       }
     });
-    
-    // Initialize password history for test user 2
-    await prisma.passwordHistory.create({
-      data: {
-        usuario_id: testUser2.id,
-        senha_hash: hashedPassword
-      }
-    });
 
     // Create right-wing flagged user for filtering tests
     const rightWingUser = await prisma.usuario.create({
       data: {
         email: 'rightwing@example.com',
-        senha: hashedPassword,
         email_validado: true,
         banned: false
       }
+    });
+
+    // Create password entry for right wing user
+    const rightWingUserPassword = await prisma.usuarioPassword.create({
+      data: {
+        usuario_id: rightWingUser.id,
+        senha_hash: hashedPassword
+      }
+    });
+
+    // Link password to right wing user
+    await prisma.usuario.update({
+      where: { id: rightWingUser.id },
+      data: { password_id: rightWingUserPassword.id }
     });
 
     await prisma.usuarioNome.create({
@@ -170,19 +193,12 @@ export class TestSetup {
       }
     });
 
-    await prisma.passwordHistory.create({
-      data: {
-        usuario_id: rightWingUser.id,
-        senha_hash: hashedPassword
-      }
-    });
-
-    // Create user objects with names for testing
+    // Create user objects with names for testing (with senha for backward compatibility)
     const testUserWithName = {
       id: testUser.id,
       email: testUser.email,
       email_validado: testUser.email_validado,
-      senha: testUser.senha,
+      senha: hashedPassword, // For backward compatibility with existing tests
       whatsapp: testUser.whatsapp,
       website: testUser.website,
       social_profile_1: testUser.social_profile_1,
@@ -198,7 +214,7 @@ export class TestSetup {
       id: testUser2.id,
       email: testUser2.email,
       email_validado: testUser2.email_validado,
-      senha: testUser2.senha,
+      senha: hashedPassword, // For backward compatibility with existing tests
       whatsapp: testUser2.whatsapp,
       website: testUser2.website,
       social_profile_1: testUser2.social_profile_1,
@@ -214,7 +230,7 @@ export class TestSetup {
       id: rightWingUser.id,
       email: rightWingUser.email,
       email_validado: rightWingUser.email_validado,
-      senha: rightWingUser.senha,
+      senha: hashedPassword, // For backward compatibility with existing tests
       whatsapp: rightWingUser.whatsapp,
       website: rightWingUser.website,
       social_profile_1: rightWingUser.social_profile_1,
@@ -226,14 +242,50 @@ export class TestSetup {
       nome: 'Right Wing User'
     };
 
+    // Create product-related data for Posts
+    // Create ProdutoTipo
+    const produtoTipo = await prisma.produtoTipo.create({
+      data: {
+        tipo: 'Vegetal',
+        modified_by: testUser.id,
+        modification_type: 'CREATE'
+      }
+    });
+
+    // Create Produto
+    const produto = await prisma.produto.create({
+      data: {
+        usuario_produtor_id: testUser.id,
+        tipo_id: produtoTipo.id,
+        modified_by: testUser.id
+      }
+    });
+
+    // Create ProdutoNome
+    await prisma.produtoNome.create({
+      data: {
+        produto_id: produto.id,
+        nome: 'Tomate Orgânico',
+        modified_by: testUser.id
+      }
+    });
+
+    // Create PostUnidade
+    const postUnidade = await prisma.postUnidade.create({
+      data: {
+        unidade: 'kg'
+      }
+    });
+
+    // Create base post with new schema
     const basePost = await prisma.post.create({
       data: {
-        usuario_id: testUser.id,
-        created_by: testUser.id,
-        tipo: 'anuncio',
-        cooperativa_id: null,
-        grupo_id: null,
-        banned: false
+        produto_id: produto.id,
+        unidade_id: postUnidade.id,
+        usuario_vendedor_id: testUser.id,
+        quantidade: 100,
+        modified_by: testUser.id,
+        modification_type: 'CREATE'
       }
     });
 
@@ -253,7 +305,7 @@ export class TestSetup {
       }
     });
 
-    await prisma.postPreco.create({
+    await prisma.postPrecoFinal.create({
       data: {
         post_id: basePost.id,
         preco: 10.0,
@@ -261,14 +313,39 @@ export class TestSetup {
       }
     });
 
+    await prisma.postPrecoProdutor.create({
+      data: {
+        post_id: basePost.id,
+        preco: 8.0,
+        modified_by: testUser.id
+      }
+    });
+
+    // Create produto for right wing user
+    const produtoRightWing = await prisma.produto.create({
+      data: {
+        usuario_produtor_id: rightWingUser.id,
+        tipo_id: produtoTipo.id,
+        modified_by: rightWingUser.id
+      }
+    });
+
+    await prisma.produtoNome.create({
+      data: {
+        produto_id: produtoRightWing.id,
+        nome: 'Produto Direita',
+        modified_by: rightWingUser.id
+      }
+    });
+
     const rightWingPost = await prisma.post.create({
       data: {
-        usuario_id: rightWingUser.id,
-        created_by: rightWingUser.id,
-        tipo: 'anuncio',
-        cooperativa_id: null,
-        grupo_id: null,
-        banned: false
+        produto_id: produtoRightWing.id,
+        unidade_id: postUnidade.id,
+        usuario_vendedor_id: rightWingUser.id,
+        quantidade: 50,
+        modified_by: rightWingUser.id,
+        modification_type: 'CREATE'
       }
     });
 
@@ -288,10 +365,18 @@ export class TestSetup {
       }
     });
 
-    await prisma.postPreco.create({
+    await prisma.postPrecoFinal.create({
       data: {
         post_id: rightWingPost.id,
         preco: 777.0,
+        modified_by: rightWingUser.id
+      }
+    });
+
+    await prisma.postPrecoProdutor.create({
+      data: {
+        post_id: rightWingPost.id,
+        preco: 700.0,
         modified_by: rightWingUser.id
       }
     });
@@ -304,6 +389,9 @@ export class TestSetup {
     returnValue.rightWingUser = rightWingUserWithName;
     returnValue.posts = [basePost, rightWingPost];
     returnValue.rightWingPost = rightWingPost;
+    returnValue.produto = produto;
+    returnValue.produtoTipo = produtoTipo;
+    returnValue.postUnidade = postUnidade;
     
     return returnValue;
   }

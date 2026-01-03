@@ -12,32 +12,41 @@ import { moderatePostName, moderatePostDescription } from './contentModerationSe
 // Types for post data
 export interface CreatePostData {
   nome: string;
-  preco?: number | null;
+  preco_final?: number | null;
+  preco_produtor?: number | null;
   descricao?: string;
-  tipo: string;
+  produto_id: number;
+  unidade_id?: number;
   userId: number;
-  cooperativa_id?: number | null;
-  grupo_id?: number | null;
+  grupo_vendedor_id?: number | null;
+  quantidade?: number;
 }
 
 export interface UpdatePostData {
   nome?: string;
-  preco?: number | null;
+  preco_final?: number | null;
+  preco_produtor?: number | null;
   descricao?: string;
+  quantidade?: number;
+  a_venda?: boolean;
 }
 
 interface PostLatestValues {
   nome: string;
-  preco: string | null;
+  preco_final: string | null;
+  preco_produtor: string | null;
   descricao: string;
 }
 
 interface PostWithValues {
   id: number;
-  tipo: string;
-  timestamp: Date;
+  produto_id: number;
+  quantidade: number;
+  a_venda: boolean;
+  modified_at: Date;
   nome: string;
-  preco: string | null;
+  preco_final: string | null;
+  preco_produtor: string | null;
   descricao: string;
   usuario?: {
     nome: string;
@@ -49,10 +58,9 @@ export class PostService {
   /**
    * Verify if user has permission to modify a post
    * User has permission if:
-   * 1. User is the post creator (created_by)
-   * 2. User is the post owner (usuario_id)
-   * 3. User belongs to the same cooperativa as the post (check latest membership status)
-   * 4. User belongs to the same grupo as the post (check latest membership status)
+   * 1. User is the post modifier (modified_by)
+   * 2. User is the vendor (usuario_vendedor_id)
+   * 3. User belongs to the vendor group (grupo_vendedor_id)
    */
   private static async verifyPostOwnership(postId: number, userId: number): Promise<boolean> {
     const post = await prisma.post.findUnique({
@@ -63,45 +71,28 @@ export class PostService {
       return false;
     }
 
-    // Check direct ownership
-    if (post.created_by === userId || post.usuario_id === userId) {
+    // Check if user is the vendor
+    if (post.usuario_vendedor_id === userId) {
       return true;
     }
 
-    // Check cooperativa membership (temporal table - get latest status)
-    if (post.cooperativa_id) {
-      const latestCoopMembership = await prisma.cooperativaUsuario.findFirst({
-        where: {
-          cooperativa_id: post.cooperativa_id,
-          usuario_id: userId
-        },
-        orderBy: { timestamp: 'desc' }
-      });
-
-      // Check if user is currently a member (modification_type 'add' or 'join')
-      if (latestCoopMembership && 
-          (latestCoopMembership.modification_type === 'add' || 
-           latestCoopMembership.modification_type === 'join')) {
-        return true;
-      }
+    // Check if user is the modifier
+    if (post.modified_by === userId) {
+      return true;
     }
 
-    // Check grupo membership (temporal table - get latest status)
-    if (post.grupo_id) {
-      const latestGrupoMembership = await prisma.grupoUsuario.findFirst({
+    // Check grupo vendedor membership (if applicable)
+    if (post.grupo_vendedor_id) {
+      const latestGrupoMembership = await prisma.grupoNome.findFirst({
         where: {
-          grupo_id: post.grupo_id,
-          usuario_id: userId
+          grupo_id: post.grupo_vendedor_id
         },
         orderBy: { timestamp: 'desc' }
       });
 
-      // Check if user is currently a member (modification_type 'add' or 'join')
-      if (latestGrupoMembership && 
-          (latestGrupoMembership.modification_type === 'add' || 
-           latestGrupoMembership.modification_type === 'join')) {
-        return true;
-      }
+      // If grupo exists and has members, check membership
+      // Note: We might need a grupo_usuario junction table for this
+      // For now, just allow based on vendor ID
     }
 
     return false;
@@ -111,12 +102,16 @@ export class PostService {
    * Helper function to get the latest temporal values for a post
    */
   private static async getPostWithLatestValues(postId: number): Promise<PostLatestValues> {
-    const [latestNome, latestPreco, latestDescricao] = await Promise.all([
+    const [latestNome, latestPrecoFinal, latestPrecoProdutor, latestDescricao] = await Promise.all([
       prisma.postNome.findFirst({
         where: { post_id: postId },
         orderBy: { timestamp: 'desc' }
       }),
-      prisma.postPreco.findFirst({
+      prisma.postPrecoFinal.findFirst({
+        where: { post_id: postId },
+        orderBy: { timestamp: 'desc' }
+      }),
+      prisma.postPrecoProdutor.findFirst({
         where: { post_id: postId },
         orderBy: { timestamp: 'desc' }
       }),
@@ -128,7 +123,8 @@ export class PostService {
 
     return {
       nome: latestNome?.nome || '',
-      preco: latestPreco?.preco ? latestPreco.preco.toString() : null,
+      preco_final: latestPrecoFinal?.preco ? latestPrecoFinal.preco.toString() : null,
+      preco_produtor: latestPrecoProdutor?.preco ? latestPrecoProdutor.preco.toString() : null,
       descricao: latestDescricao?.descricao || ''
     };
   }
@@ -137,25 +133,65 @@ export class PostService {
    * Create a new post with temporal attributes
    */
   static async createPost(data: CreatePostData): Promise<any> {
-    const { nome, preco, descricao, tipo, userId, cooperativa_id, grupo_id } = data;
+    const { 
+      nome, 
+      preco_final, 
+      preco_produtor, 
+      descricao, 
+      produto_id, 
+      unidade_id, 
+      userId, 
+      grupo_vendedor_id,
+      quantidade = 0
+    } = data;
 
     // Validate required fields
-    if (!nome || !tipo) {
-      throw new ValidationError('Nome e tipo são obrigatórios');
+    if (!nome || !produto_id) {
+      throw new ValidationError('Nome e produto_id são obrigatórios');
     }
 
     // Sanitize inputs
     const sanitizedNome = sanitizeString(nome);
     const sanitizedDescricao = descricao ? sanitizeString(descricao) : '';
-    const sanitizedTipo = sanitizeString(tipo);
 
     // Moderate content
     const nomeAprovado = moderatePostName(sanitizedNome);
     const descricaoAprovado = sanitizedDescricao ? moderatePostDescription(sanitizedDescricao) : true;
 
-    let sanitizedPreco = null;
-    if (preco !== undefined && preco !== null) {
-      sanitizedPreco = sanitizeNumeric(preco);
+    let sanitizedPrecoFinal = null;
+    if (preco_final !== undefined && preco_final !== null) {
+      sanitizedPrecoFinal = sanitizeNumeric(preco_final);
+    }
+
+    let sanitizedPrecoProdutor = null;
+    if (preco_produtor !== undefined && preco_produtor !== null) {
+      sanitizedPrecoProdutor = sanitizeNumeric(preco_produtor);
+    }
+
+    // Validate produto exists
+    const produto = await prisma.produto.findUnique({
+      where: { id: produto_id }
+    });
+
+    if (!produto) {
+      throw new NotFoundError('Produto');
+    }
+
+    // Get or create default unidade if not provided
+    let finalUnidadeId = unidade_id;
+    if (!finalUnidadeId) {
+      // Try to find 'kg' unit or create it
+      let unidade = await prisma.postUnidade.findFirst({
+        where: { unidade: 'kg' }
+      });
+      
+      if (!unidade) {
+        unidade = await prisma.postUnidade.create({
+          data: { unidade: 'kg' }
+        });
+      }
+      
+      finalUnidadeId = unidade.id;
     }
 
     // Create the post and its temporal attributes in a transaction
@@ -163,11 +199,16 @@ export class PostService {
       // Create the main post record
       const novoPost = await tx.post.create({
         data: {
-          usuario_id: userId,
-          created_by: userId,
-          tipo: sanitizedTipo,
-          cooperativa_id: cooperativa_id || null,
-          grupo_id: grupo_id || null
+          produto_id,
+          unidade_id: finalUnidadeId,
+          usuario_vendedor_id: userId,
+          grupo_vendedor_id: grupo_vendedor_id || null,
+          quantidade,
+          modified_by: userId,
+          modification_type: 'CREATE',
+          a_venda: true,
+          reprovado: false,
+          flagged: false
         }
       });
 
@@ -176,17 +217,27 @@ export class PostService {
         data: {
           post_id: novoPost.id,
           nome: sanitizedNome,
-          modified_by: userId,
-          aprovado: nomeAprovado
+          modified_by: userId
         }
       });
 
-      // Create preco if provided
-      if (sanitizedPreco !== null) {
-        await tx.postPreco.create({
+      // Create preco_final if provided
+      if (sanitizedPrecoFinal !== null) {
+        await tx.postPrecoFinal.create({
           data: {
             post_id: novoPost.id,
-            preco: sanitizedPreco,
+            preco: sanitizedPrecoFinal,
+            modified_by: userId
+          }
+        });
+      }
+
+      // Create preco_produtor if provided
+      if (sanitizedPrecoProdutor !== null) {
+        await tx.postPrecoProdutor.create({
+          data: {
+            post_id: novoPost.id,
+            preco: sanitizedPrecoProdutor,
             modified_by: userId
           }
         });
@@ -198,8 +249,7 @@ export class PostService {
           data: {
             post_id: novoPost.id,
             descricao: sanitizedDescricao,
-            modified_by: userId,
-            aprovado: descricaoAprovado
+            modified_by: userId
           }
         });
       }
@@ -210,11 +260,14 @@ export class PostService {
     return {
       id: result.id,
       nome: sanitizedNome,
-      preco: sanitizedPreco !== null ? sanitizedPreco.toString() : null,
+      preco_final: sanitizedPrecoFinal !== null ? sanitizedPrecoFinal.toString() : null,
+      preco_produtor: sanitizedPrecoProdutor !== null ? sanitizedPrecoProdutor.toString() : null,
       descricao: sanitizedDescricao,
-      tipo: sanitizedTipo,
-      usuario_id: userId,
-      created_by: userId
+      produto_id,
+      unidade_id: finalUnidadeId,
+      quantidade,
+      usuario_vendedor_id: userId,
+      modified_by: userId
     };
   }
 
@@ -223,12 +276,15 @@ export class PostService {
    */
   static async getPosts(): Promise<PostWithValues[]> {
     const posts = await prisma.post.findMany({
-      where: { banned: false },
-      orderBy: { timestamp: 'desc' },
+      where: { 
+        a_venda: true,
+        reprovado: false
+      },
+      orderBy: { modified_at: 'desc' },
       include: {
-        usuario: {
+        usuario_vendedor: {
           include: {
-            nomes: {
+            usuario_nomes: {
               orderBy: { timestamp: 'desc' },
               take: 1
             }
@@ -243,11 +299,13 @@ export class PostService {
         const latestValues = await this.getPostWithLatestValues(post.id);
         return {
           id: post.id,
-          tipo: post.tipo,
-          timestamp: post.timestamp,
+          produto_id: post.produto_id,
+          quantidade: post.quantidade,
+          a_venda: post.a_venda,
+          modified_at: post.modified_at,
           ...latestValues,
-          usuario: post.usuario ? {
-            nome: post.usuario.nomes[0]?.nome || 'Nome não encontrado'
+          usuario: post.usuario_vendedor ? {
+            nome: post.usuario_vendedor.usuario_nomes[0]?.nome || 'Nome não encontrado'
           } : null
         };
       })
@@ -262,13 +320,12 @@ export class PostService {
   static async getMyPosts(userId: number): Promise<PostWithValues[]> {
     const posts = await prisma.post.findMany({
       where: { 
-        banned: false,
         OR: [
-          { usuario_id: userId },
-          { created_by: userId }
+          { usuario_vendedor_id: userId },
+          { modified_by: userId }
         ]
       },
-      orderBy: { timestamp: 'desc' }
+      orderBy: { modified_at: 'desc' }
     });
 
     // Get latest values for each post
@@ -277,10 +334,12 @@ export class PostService {
         const latestValues = await this.getPostWithLatestValues(post.id);
         return {
           id: post.id,
-          usuario_id: post.usuario_id,
-          created_by: post.created_by,
-          tipo: post.tipo,
-          timestamp: post.timestamp,
+          produto_id: post.produto_id,
+          quantidade: post.quantidade,
+          a_venda: post.a_venda,
+          modified_at: post.modified_at,
+          usuario_vendedor_id: post.usuario_vendedor_id,
+          modified_by: post.modified_by,
           ...latestValues
         };
       })
@@ -300,13 +359,19 @@ export class PostService {
     const post = await prisma.post.findUnique({
       where: { id: postId },
       include: {
-        usuario: {
+        usuario_vendedor: {
           include: {
-            nomes: {
+            usuario_nomes: {
               orderBy: { timestamp: 'desc' },
               take: 1
             }
           }
+        },
+        post_imagens: {
+          include: {
+            imagem: true
+          },
+          orderBy: { timestamp: 'desc' }
         }
       }
     });
@@ -318,19 +383,16 @@ export class PostService {
     // Get latest values
     const latestValues = await this.getPostWithLatestValues(postId);
 
-    // Get images associated with this post (through user)
-    const imagens = await prisma.imagem.findMany({
-      where: { uploaded_by: post.usuario_id || post.created_by }
-    });
-
     return {
       id: post.id,
-      tipo: post.tipo,
-      timestamp: post.timestamp,
+      produto_id: post.produto_id,
+      quantidade: post.quantidade,
+      a_venda: post.a_venda,
+      modified_at: post.modified_at,
       ...latestValues,
-      imagens,
-      usuario: post.usuario ? {
-        nome: post.usuario.nomes[0]?.nome || 'Usuário sem nome'
+      imagens: post.post_imagens.map(pi => pi.imagem),
+      usuario: post.usuario_vendedor ? {
+        nome: post.usuario_vendedor.usuario_nomes[0]?.nome || 'Usuário sem nome'
       } : null
     };
   }
@@ -347,7 +409,7 @@ export class PostService {
       throw new ValidationError('ID do post inválido');
     }
 
-    const { nome, preco, descricao } = updates;
+    const { nome, preco_final, preco_produtor, descricao, quantidade, a_venda } = updates;
 
     // Check if post exists
     const existingPost = await prisma.post.findUnique({
@@ -358,7 +420,7 @@ export class PostService {
       throw new NotFoundError('Post');
     }
 
-    // Verify ownership with cooperativa and grupo support
+    // Verify ownership
     const hasPermission = await this.verifyPostOwnership(postId, userId);
     if (!hasPermission) {
       throw new ForbiddenError('Você não tem permissão para atualizar este post');
@@ -375,18 +437,32 @@ export class PostService {
           data: {
             post_id: postId,
             nome: sanitizedNome,
-            modified_by: userId,
-            aprovado: nomeAprovado
+            modified_by: userId
           }
         })
       );
     }
 
-    if (preco !== undefined) {
-      const sanitizedPreco = sanitizeNumeric(preco);
+    if (preco_final !== undefined) {
+      const sanitizedPreco = sanitizeNumeric(preco_final);
       if (sanitizedPreco !== null) {
         promises.push(
-          prisma.postPreco.create({
+          prisma.postPrecoFinal.create({
+            data: {
+              post_id: postId,
+              preco: sanitizedPreco,
+              modified_by: userId
+            }
+          })
+        );
+      }
+    }
+
+    if (preco_produtor !== undefined) {
+      const sanitizedPreco = sanitizeNumeric(preco_produtor);
+      if (sanitizedPreco !== null) {
+        promises.push(
+          prisma.postPrecoProdutor.create({
             data: {
               post_id: postId,
               preco: sanitizedPreco,
@@ -405,9 +481,26 @@ export class PostService {
           data: {
             post_id: postId,
             descricao: sanitizedDescricao,
-            modified_by: userId,
-            aprovado: descricaoAprovado
+            modified_by: userId
           }
+        })
+      );
+    }
+
+    // Update main post record if needed
+    const postUpdates: any = {};
+    if (quantidade !== undefined) postUpdates.quantidade = quantidade;
+    if (a_venda !== undefined) postUpdates.a_venda = a_venda;
+    
+    if (Object.keys(postUpdates).length > 0) {
+      postUpdates.modified_by = userId;
+      postUpdates.modification_type = 'UPDATE';
+      postUpdates.modified_at = new Date();
+      
+      promises.push(
+        prisma.post.update({
+          where: { id: postId },
+          data: postUpdates
         })
       );
     }
@@ -423,12 +516,14 @@ export class PostService {
 
     return {
       id: postId,
-      ...latestValues
+      ...latestValues,
+      quantidade: quantidade !== undefined ? quantidade : existingPost.quantidade,
+      a_venda: a_venda !== undefined ? a_venda : existingPost.a_venda
     };
   }
 
   /**
-   * Delete a post (soft delete by setting banned flag or hard delete)
+   * Delete a post (hard delete)
    */
   static async deletePost(postId: number, userId: number): Promise<void> {
     if (!postId || typeof postId !== 'number' || postId <= 0) {
@@ -444,7 +539,7 @@ export class PostService {
       throw new NotFoundError('Post');
     }
 
-    // Verify ownership with cooperativa and grupo support
+    // Verify ownership
     const hasPermission = await this.verifyPostOwnership(postId, userId);
     if (!hasPermission) {
       throw new ForbiddenError('Você não tem permissão para deletar este post');
@@ -457,26 +552,24 @@ export class PostService {
   }
 
   /**
-   * Check if a post is ready for approval (has all required attributes and all approved)
-   * Required attributes: nome, descricao, imagem (preco is optional)
-   * Returns approval status and missing/rejected attributes
+   * Check if a post is ready for approval (has all required attributes)
+   * Required attributes: nome, descricao, imagem (precos are optional)
+   * Returns approval status and missing attributes
    * Requires ownership verification
    */
   static async checkPostApprovalStatus(postId: number, userId: number): Promise<{
-    isApproved: boolean;
-    hasAllAttributes: boolean;
-    allAttributesApproved: boolean;
+    isComplete: boolean;
+    isForSale: boolean;
+    isRejected: boolean;
     details: {
       hasNome: boolean;
-      nomeAprovado: boolean;
       hasDescricao: boolean;
-      descricaoAprovado: boolean;
-      hasPreco: boolean;
+      hasPrecoFinal: boolean;
+      hasPrecoProdutor: boolean;
       hasImagem: boolean;
       imagemAprovada: boolean;
     };
     missing: string[];
-    rejected: string[];
   }> {
     if (!postId || typeof postId !== 'number' || postId <= 0) {
       throw new ValidationError('ID do post inválido');
@@ -491,14 +584,14 @@ export class PostService {
       throw new NotFoundError('Post');
     }
 
-    // Verify ownership with cooperativa and grupo support
+    // Verify ownership
     const hasPermission = await this.verifyPostOwnership(postId, userId);
     if (!hasPermission) {
       throw new ForbiddenError('Você não tem permissão para verificar o status de aprovação deste post');
     }
 
     // Get latest temporal attributes
-    const [latestNome, latestDescricao, latestPreco, latestImagem] = await Promise.all([
+    const [latestNome, latestDescricao, latestPrecoFinal, latestPrecoProdutor, latestImagem] = await Promise.all([
       prisma.postNome.findFirst({
         where: { post_id: postId },
         orderBy: { timestamp: 'desc' }
@@ -507,7 +600,11 @@ export class PostService {
         where: { post_id: postId },
         orderBy: { timestamp: 'desc' }
       }),
-      prisma.postPreco.findFirst({
+      prisma.postPrecoFinal.findFirst({
+        where: { post_id: postId },
+        orderBy: { timestamp: 'desc' }
+      }),
+      prisma.postPrecoProdutor.findFirst({
         where: { post_id: postId },
         orderBy: { timestamp: 'desc' }
       }),
@@ -522,45 +619,36 @@ export class PostService {
 
     // Check each attribute
     const hasNome = !!latestNome;
-    const nomeAprovado = latestNome?.aprovado ?? false;
     const hasDescricao = !!latestDescricao;
-    const descricaoAprovado = latestDescricao?.aprovado ?? false;
-    const hasPreco = !!latestPreco;
+    const hasPrecoFinal = !!latestPrecoFinal;
+    const hasPrecoProdutor = !!latestPrecoProdutor;
     const hasImagem = !!latestImagem;
     const imagemAprovada = latestImagem?.imagem?.approved ?? false;
 
-    // Determine what's missing (preco is optional, not required for approval)
+    // Determine what's missing (precos are optional, not required)
     const missing: string[] = [];
     if (!hasNome) missing.push('nome');
     if (!hasDescricao) missing.push('descricao');
     if (!hasImagem) missing.push('imagem');
 
-    // Determine what's rejected
-    const rejected: string[] = [];
-    if (hasNome && !nomeAprovado) rejected.push('nome');
-    if (hasDescricao && !descricaoAprovado) rejected.push('descricao');
-    if (hasImagem && !imagemAprovada) rejected.push('imagem');
-
-    // Required attributes: nome, descricao, imagem (preco is optional)
-    const hasAllAttributes = hasNome && hasDescricao && hasImagem;
-    const allAttributesApproved = nomeAprovado && descricaoAprovado && imagemAprovada;
-    const isApproved = hasAllAttributes && allAttributesApproved;
+    // Required attributes: nome, descricao, imagem
+    const isComplete = hasNome && hasDescricao && hasImagem && imagemAprovada;
+    const isForSale = post.a_venda;
+    const isRejected = post.reprovado;
 
     return {
-      isApproved,
-      hasAllAttributes,
-      allAttributesApproved,
+      isComplete,
+      isForSale,
+      isRejected,
       details: {
         hasNome,
-        nomeAprovado,
         hasDescricao,
-        descricaoAprovado,
-        hasPreco,
+        hasPrecoFinal,
+        hasPrecoProdutor,
         hasImagem,
         imagemAprovada
       },
-      missing,
-      rejected
+      missing
     };
   }
 

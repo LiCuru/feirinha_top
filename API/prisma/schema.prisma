@@ -78,7 +78,6 @@ model Usuario {
   password_reset_tokens_used_by          PasswordResetToken[]               @relation("PasswordResetTokenUsedBy")
   password_reset_attempts                PasswordResetAttempt[]
   usuario_passwords                      UsuarioPassword[]                  @relation("UsuarioPasswordUsuario")
-  usuario_passwords_modified             UsuarioPassword[]                  @relation("UsuarioPasswordModifiedBy")
   post_descricoes_modified               PostDescricao[]                    @relation("PostDescricaoModifiedBy")
   post_nomes_modified                    PostNome[]                         @relation("PostNomeModifiedBy")
   post_preco_finals_modified             PostPrecoFinal[]                   @relation("PostPrecoFinalModifiedBy")
@@ -258,6 +257,8 @@ model Endereco {
 model FlagReason {
   id     Int    @id @default(autoincrement())
   reason String @db.VarChar(100)
+
+  posts Post[]
 
   @@map("flag_reason")
 }
@@ -445,33 +446,37 @@ model PostUnidade {
 }
 
 model Post {
-  id                    Int       @id @default(autoincrement())
-  produto_id            Int
-  grupo_vendedor_id     Int?
-  usuario_vendedor_id   Int?
-  grupo_fornecedor_id   Int?
-  usuario_fornecedor_id Int?
-  quantidade            Int       @default(0)
-  unidade_id            Int
-  banned                Boolean   @default(false)
-  deleted_at            DateTime? @db.Timestamp(3)
-  modified_by           Int
-  modified_at           DateTime  @default(now()) @db.Timestamp(3)
+  id                     Int       @id @default(autoincrement())
+  produto_id             Int
+  grupo_vendedor_id      Int?
+  usuario_vendedor_id    Int?
+  grupo_fornecedor_id    Int?
+  usuario_fornecedor_id  Int?
+  quantidade             Int       @default(0)
+  unidade_id             Int?
+  a_venda                Boolean   @default(true)
+  reprovado              Boolean   @default(false)
+  flagged                Boolean   @default(false)
+  flag_reason_id         Int?
+  modified_by            Int
+  modification_type      String    @db.VarChar(20)
+  modified_at            DateTime  @default(now()) @db.Timestamp(3)
 
-  produto              Produto             @relation(fields: [produto_id], references: [id], onDelete: Cascade)
-  grupo_vendedor       Grupo?              @relation("PostGrupoVendedor", fields: [grupo_vendedor_id], references: [id], onDelete: SetNull)
-  usuario_vendedor     Usuario?            @relation("PostUsuarioVendedor", fields: [usuario_vendedor_id], references: [id], onDelete: SetNull)
-  grupo_fornecedor     Grupo?              @relation("PostGrupoFornecedor", fields: [grupo_fornecedor_id], references: [id], onDelete: SetNull)
-  usuario_fornecedor   Usuario?            @relation("PostUsuarioFornecedor", fields: [usuario_fornecedor_id], references: [id], onDelete: SetNull)
-  unidade              PostUnidade         @relation(fields: [unidade_id], references: [id], onDelete: Restrict)
-  modified_user        Usuario             @relation("PostModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
-  post_descricoes      PostDescricao[]
-  post_nomes           PostNome[]
-  post_preco_finals    PostPrecoFinal[]
-  post_preco_produtors PostPrecoProdutor[]
-  post_tags            PostTag[]
-  post_imagens         PostImagem[]
-  compra_produtos      CompraProduto[]
+  produto               Produto             @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+  grupo_vendedor        Grupo?              @relation("PostGrupoVendedor", fields: [grupo_vendedor_id], references: [id], onDelete: SetNull)
+  usuario_vendedor      Usuario?            @relation("PostUsuarioVendedor", fields: [usuario_vendedor_id], references: [id], onDelete: SetNull)
+  grupo_fornecedor      Grupo?              @relation("PostGrupoFornecedor", fields: [grupo_fornecedor_id], references: [id], onDelete: SetNull)
+  usuario_fornecedor    Usuario?            @relation("PostUsuarioFornecedor", fields: [usuario_fornecedor_id], references: [id], onDelete: SetNull)
+  unidade               PostUnidade?        @relation(fields: [unidade_id], references: [id], onDelete: Restrict)
+  flag_reason           FlagReason?         @relation(fields: [flag_reason_id], references: [id], onDelete: SetNull)
+  modified_user         Usuario             @relation("PostModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+  post_descricoes       PostDescricao[]
+  post_nomes            PostNome[]
+  post_preco_finals     PostPrecoFinal[]
+  post_preco_produtors  PostPrecoProdutor[]
+  post_tags             PostTag[]
+  post_imagens          PostImagem[]
+  compra_produtos       CompraProduto[]
 
   @@map("post")
 }
@@ -632,19 +637,17 @@ model UsuarioPassword {
   id          Int      @id @default(autoincrement())
   usuario_id  Int
   senha_hash  String   @db.VarChar(128)
-  modified_by Int
-  modified_at DateTime @default(now()) @db.Timestamp(3)
+  ip_address  String?  @db.VarChar(45)
+  created_at  DateTime @default(now()) @db.Timestamp(3)
 
-  usuario       Usuario   @relation("UsuarioPasswordUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
-  modified_user Usuario   @relation("UsuarioPasswordModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
-  usuarios      Usuario[] @relation("UsuarioPassword")
+  usuario  Usuario   @relation("UsuarioPasswordUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+  usuarios Usuario[] @relation("UsuarioPassword")
 
   @@index([usuario_id])
   @@map("usuario_password")
 }
 
 model PostDescricao {
-  id          Int      @id @default(autoincrement())
   post_id     Int
   descricao   String   @db.Text
   modified_by Int
@@ -653,11 +656,11 @@ model PostDescricao {
   post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
   modified_user Usuario @relation("PostDescricaoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
 
+  @@id([post_id, modified_by, timestamp])
   @@map("post_descricao")
 }
 
 model PostNome {
-  id          Int      @id @default(autoincrement())
   post_id     Int
   nome        String   @db.VarChar(255)
   modified_by Int
@@ -666,11 +669,11 @@ model PostNome {
   post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
   modified_user Usuario @relation("PostNomeModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
 
+  @@id([post_id, modified_by, timestamp])
   @@map("post_nome")
 }
 
 model PostPrecoFinal {
-  id          Int      @id @default(autoincrement())
   post_id     Int
   preco       Decimal  @db.Decimal(14, 4)
   modified_by Int
@@ -679,11 +682,11 @@ model PostPrecoFinal {
   post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
   modified_user Usuario @relation("PostPrecoFinalModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
 
+  @@id([post_id, modified_by, timestamp])
   @@map("post_preco_final")
 }
 
 model PostPrecoProdutor {
-  id          Int      @id @default(autoincrement())
   post_id     Int
   preco       Decimal  @db.Decimal(14, 4)
   modified_by Int
@@ -692,6 +695,7 @@ model PostPrecoProdutor {
   post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
   modified_user Usuario @relation("PostPrecoProdutorModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
 
+  @@id([post_id, modified_by, timestamp])
   @@map("post_preco_produtor")
 }
 

@@ -14,6 +14,12 @@ O Docker roda o front, o back e o banco de dados já comunicando os 3 uns com os
   |-------- 📁 docs
 ```
 
+**Banco de Dados** - PostgreSQL
+
+**API** - node.js com typescript
+
+**frontend** - Vuejs com typescript
+
 ## Estado atual do desenvolvimento do repo
 
 **Últimos meses** (31 DEZ 2025)

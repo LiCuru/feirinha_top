@@ -1,8 +1,8 @@
-## Bem Vind@ !
+## Bem Vind@ ao projeto Feirinha da Esquina !
 
 **Última Atualização**: 01 JAN 2026
 
-**Feirinha da Esquina** - Este projeto está estruturado como um monorepo contendo a API, o frontend e docs (documentação). O arquivo `compose.yaml` é para o Docker.
+Este projeto está estruturado como um monorepo contendo a API, o frontend e docs (documentação). O arquivo `compose.yaml` é para o Docker.
 
 O Docker roda o front, o back e o banco de dados já comunicando os 3 uns com os outros :shamrock:
 

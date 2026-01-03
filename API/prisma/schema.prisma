@@ -1,5 +1,6 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
+// Updated: 2026-01-03 - Synced with criacao_das_tabelas.sql
 
 generator client {
   provider = "prisma-client-js"
@@ -10,150 +11,304 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// =============================================================================
+// CORE USER TABLES
+// =============================================================================
+
 model Usuario {
-  id                      Int      @id @default(autoincrement())
-  username_slug           String?  @unique @db.VarChar(100)
-  email                   String   @unique @db.VarChar(100)
-  email_validado          Boolean  @default(false)
-  senha                   String   @db.VarChar(255)
-  whatsapp                String?  @db.VarChar(255)
-  website                 String?  @db.VarChar(255)
-  social_profile_1        String?  @db.VarChar(255)
-  social_profile_2        String?  @db.VarChar(255)
-  social_profile_3        String?  @db.VarChar(255)
-  social_profile_4        String?  @db.VarChar(255)
-  banned                  Boolean  @default(false)
-  deleted_at             DateTime? @db.Timestamp(3)
-  two_factor_enabled      Boolean? @default(false)
-  two_factor_secret       String?  @db.VarChar(32)
-  two_factor_backup_codes String?  @db.Text
-  two_factor_required     Boolean? @default(false)
-  role                    String   @default("user") @db.VarChar(20)
-  created_at              DateTime @default(now()) @db.Timestamp(3)
+  id                      Int       @id @default(autoincrement())
+  username_slug           String?   @unique @db.VarChar(100)
+  cpf                     String?   @db.VarChar(14)
+  email                   String    @unique @db.VarChar(100)
+  email_validado          Boolean   @default(false)
+  password_id             Int?
+  whatsapp                String?   @db.VarChar(255)
+  website                 String?   @db.VarChar(255)
+  social_profile_1        String?   @db.VarChar(255)
+  social_profile_2        String?   @db.VarChar(255)
+  social_profile_3        String?   @db.VarChar(255)
+  social_profile_4        String?   @db.VarChar(255)
+  pix_key                 String?   @db.VarChar(255)
+  pix_key_type            String?   @db.VarChar(20)
+  is_vendedor             Boolean   @default(false)
+  banned                  Boolean   @default(false)
+  deleted_at              DateTime? @db.Timestamp(3)
+  two_factor_enabled      Boolean   @default(false)
+  two_factor_secret       String?   @db.VarChar(32)
+  two_factor_backup_codes String?   @db.Text
+  two_factor_required     Boolean   @default(false)
+  created_at              DateTime  @default(now()) @db.Timestamp(3)
+
+  // Self-referencing password relation
+  password UsuarioPassword? @relation("UsuarioPassword", fields: [password_id], references: [id], onDelete: SetNull)
 
   // Relations
-  sessao                   Sessao[]
-  sessao_details           SessaoDetail[]
-  activity_logs            UserActivityLog[]
-  two_factor_attempts      TwoFactorAttempts[]
-  password_reset_token     PasswordResetToken[]
-  password_history         PasswordHistory[]
-  ceps                     Cep[]
-  cep_usuario              CepUsuario[]
-  cep_usuario_modified     CepUsuario[]         @relation("CepUsuarioModifiedBy")
-  nomes                    UsuarioNome[]
-  imagens                  Imagem[]
-  tags_created             Tag[]                @relation("TagCreatedBy")
-  tags_banned              Tag[]                @relation("TagBannedBy")
-  posts_usuario            Post[]               @relation("PostUsuario")
-  posts_created            Post[]               @relation("PostCreatedBy")
-  post_nomes_modified      PostNome[]           @relation("PostNomeModifiedBy")
-  post_precos_modified     PostPreco[]          @relation("PostPrecoModifiedBy")
-  post_descricoes_modified PostDescricao[]      @relation("PostDescricaoModifiedBy")
-  post_imagens_modified    PostImagem[]         @relation("PostImagemModifiedBy")
-  following                Follow[]               @relation("UserFollowing")
-  followers                Follow[]               @relation("UserFollowers")
-  blocks_initiated         Block[]                @relation("UserBlocking")
-  blocks_received          Block[]                @relation("UserBlocked")
-  mutes_initiated          Mute[]                   @relation("UserMuting")
-  mutes_received           Mute[]                   @relation("UserMuted")
-  cooperativas             CooperativaUsuario[]
-  cooperativas_modified    CooperativaUsuario[]     @relation("CooperativaUsuarioModifiedBy")
-  cooperativas_created     Cooperativa[]            @relation("CooperativaCreatedBy")
-  cooperativa_nomes        CooperativaNome[]        @relation("CooperativaNomeModifiedBy")
-  cooperativa_descricoes   CooperativaDescricao[]   @relation("CooperativaDescricaoModifiedBy")
-  cooperativa_imagens      CooperativaImagem[]      @relation("CooperativaImagemModifiedBy")
-  grupos                   GrupoUsuario[]
-  grupos_modified          GrupoUsuario[]           @relation("GrupoUsuarioModifiedBy")
+  sessoes                                Sessao[]
+  tags_created                           Tag[]                              @relation("TagCreatedBy")
+  tags_banned                            Tag[]                              @relation("TagBannedBy")
+  grupos_created                         Grupo[]                            @relation("GrupoCreatedBy")
+  usuario_commissions                    UsuarioCommission[]                @relation("UsuarioCommissionUsuario")
+  usuario_commissions_created            UsuarioCommission[]                @relation("UsuarioCommissionCreatedBy")
+  grupo_commissions_created              GrupoCommission[]                  @relation("GrupoCommissionCreatedBy")
+  imagens_uploaded                       Imagem[]                           @relation("ImagemUploadedBy")
+  imagens_approved_by                    Imagem[]                           @relation("ImagemApprovedBy")
+  imagens_disapproved_by                 Imagem[]                           @relation("ImagemDisapprovedBy")
+  enderecos_modified                     Endereco[]                         @relation("EnderecoModifiedBy")
+  device_details                         DeviceDetail[]
+  sessao_details                         SessaoDetail[]
+  user_activity_logs                     UserActivityLog[]
+  produto_tipos_modified                 ProdutoTipo[]                      @relation("ProdutoTipoModifiedBy")
+  produto_categorias_modified            ProdutoCategoria[]                 @relation("ProdutoCategoriaModifiedBy")
+  produtos_usuario                       Produto[]                          @relation("ProdutoUsuarioProdutor")
+  produtos_modified                      Produto[]                          @relation("ProdutoModifiedBy")
+  produto_nomes_modified                 ProdutoNome[]                      @relation("ProdutoNomeModifiedBy")
+  produto_imagens_modified               ProdutoImagem[]                    @relation("ProdutoImagemModifiedBy")
+  posts_grupo_vendedor                   Post[]                             @relation("PostUsuarioVendedor")
+  posts_usuario_fornecedor               Post[]                             @relation("PostUsuarioFornecedor")
+  posts_modified                         Post[]                             @relation("PostModifiedBy")
+  usuario_nomes                          UsuarioNome[]
+  grupo_nomes_modified                   GrupoNome[]                        @relation("GrupoNomeModifiedBy")
+  grupo_descricoes_modified              GrupoDescricao[]                   @relation("GrupoDescricaoModifiedBy")
+  login_attempts                         LoginAttempt[]
+  user_security_profile                  UserSecurityProfile?
+  usuario_lockout_history                UsuarioLockoutHistory[]            @relation("UsuarioLockoutUsuario")
+  usuario_lockout_unlocked_by            UsuarioLockoutHistory[]            @relation("UsuarioLockoutUnlockedBy")
+  two_factor_attempts                    TwoFactorAttempt[]
+  password_reset_tokens                  PasswordResetToken[]               @relation("PasswordResetTokenUsuario")
+  password_reset_tokens_used_by          PasswordResetToken[]               @relation("PasswordResetTokenUsedBy")
+  password_reset_attempts                PasswordResetAttempt[]
+  usuario_passwords                      UsuarioPassword[]                  @relation("UsuarioPasswordUsuario")
+  usuario_passwords_modified             UsuarioPassword[]                  @relation("UsuarioPasswordModifiedBy")
+  post_descricoes_modified               PostDescricao[]                    @relation("PostDescricaoModifiedBy")
+  post_nomes_modified                    PostNome[]                         @relation("PostNomeModifiedBy")
+  post_preco_finals_modified             PostPrecoFinal[]                   @relation("PostPrecoFinalModifiedBy")
+  post_preco_produtors_modified          PostPrecoProdutor[]                @relation("PostPrecoProdutorModifiedBy")
+  post_tags_tagged_by                    PostTag[]                          @relation("PostTagTaggedBy")
+  usuario_enderecos                      UsuarioEndereco[]                  @relation("UsuarioEnderecoUsuario")
+  usuario_enderecos_modified             UsuarioEndereco[]                  @relation("UsuarioEnderecoModifiedBy")
+  grupo_enderecos_modified               GrupoEndereco[]                    @relation("GrupoEnderecoModifiedBy")
+  usuario_imagens                        UsuarioImagem[]                    @relation("UsuarioImagemUsuario")
+  usuario_imagens_modified               UsuarioImagem[]                    @relation("UsuarioImagemModifiedBy")
+  post_imagens_modified                  PostImagem[]                       @relation("PostImagemModifiedBy")
+  grupo_imagens_modified                 GrupoImagem[]                      @relation("GrupoImagemModifiedBy")
+  grupo_usuario_func_acesso              GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncAcessoUsuario")
+  grupo_usuario_func_acesso_modified     GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncAcessoModifiedBy")
+  usuario_funcionalidade_acesso          UsuarioFuncionalidadeAcesso[]      @relation("UsuarioFuncAcessoUsuario")
+  usuario_funcionalidade_acesso_modified UsuarioFuncionalidadeAcesso[]      @relation("UsuarioFuncAcessoModifiedBy")
+  grupo_fornecedor_fornece               GrupoOuUsuarioFornece[]            @relation("FornecedorUsuario")
+  usuario_fornecedor_fornece_modified    GrupoOuUsuarioFornece[]            @relation("FornecedorModifiedBy")
+  compras                                Compra[]                           @relation("CompraUsuario")
+  compras_cancelled                      Compra[]                           @relation("CompraCancelledBy")
+  compras_separado_por                   Compra[]                           @relation("CompraSeparadoPor")
+  compras_conferido_por                  Compra[]                           @relation("CompraConferidoPor")
+  compras_entregue_por                   Compra[]                           @relation("CompraEntreguePor")
+  pagamentos_pix_created                 PagamentoPix[]                     @relation("PagamentoPixCreatedBy")
 
   @@map("usuario")
 }
 
-model UsuarioNome {
-  usuario_id Int      @db.Integer
-  timestamp  DateTime @default(now()) @db.Timestamp(3)
-  nome       String   @db.VarChar(255)
+model Sessao {
+  id         String   @id
+  usuario_id Int
+  token      String   @unique @db.VarChar(255)
+  expires_at DateTime @db.Timestamp(3)
+  created_at DateTime @default(now()) @db.Timestamp(3)
 
-  // Relations
   usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
 
-  @@id([usuario_id, timestamp])
-  @@map("usuario_nome")
+  @@map("sessao")
+}
+
+model Tag {
+  id         Int       @id @default(autoincrement())
+  nome       String    @db.VarChar(255)
+  banned     Boolean   @default(false)
+  created_at DateTime  @default(now()) @db.Timestamp(3)
+  created_by Int
+  banned_by  Int?
+  banned_at  DateTime? @db.Timestamp(3)
+
+  created_user Usuario   @relation("TagCreatedBy", fields: [created_by], references: [id], onDelete: Cascade)
+  banned_user  Usuario?  @relation("TagBannedBy", fields: [banned_by], references: [id], onDelete: SetNull)
+  post_tags    PostTag[]
+
+  @@map("tag")
+}
+
+model Grupo {
+  id            Int       @id @default(autoincrement())
+  username_slug String?   @unique @db.VarChar(100)
+  cnpj          String?   @db.VarChar(18)
+  created_by    Int?
+  created_at    DateTime? @default(now()) @db.Timestamp(3)
+  pix_key       String?   @db.VarChar(255)
+  pix_key_type  String?   @db.VarChar(20)
+  is_vendedor   Boolean   @default(false)
+
+  created_user              Usuario?                           @relation("GrupoCreatedBy", fields: [created_by], references: [id], onDelete: SetNull)
+  grupo_commissions         GrupoCommission[]
+  grupo_nomes               GrupoNome[]
+  grupo_descricoes          GrupoDescricao[]
+  produtos_grupo            Produto[]                          @relation("ProdutoGrupoProdutor")
+  posts_grupo_vendedor      Post[]                             @relation("PostGrupoVendedor")
+  posts_grupo_fornecedor    Post[]                             @relation("PostGrupoFornecedor")
+  grupo_enderecos           GrupoEndereco[]
+  grupo_imagens             GrupoImagem[]
+  grupo_usuario_func_acesso GrupoUsuarioFuncionalidadeAcesso[]
+  grupo_vendedor_fornece    GrupoOuUsuarioFornece[]            @relation("GrupoVendedor")
+  grupo_fornecedor_fornece  GrupoOuUsuarioFornece[]            @relation("GrupoFornecedor")
+
+  @@map("grupo")
+}
+
+model Funcionalidade {
+  id             Int    @id @default(autoincrement())
+  funcionalidade String @unique @db.VarChar(100)
+
+  grupo_usuario_func_acesso     GrupoUsuarioFuncionalidadeAcesso[]
+  usuario_funcionalidade_acesso UsuarioFuncionalidadeAcesso[]
+
+  @@map("funcionalidade")
+}
+
+model Acesso {
+  id     Int    @id @default(autoincrement())
+  acesso String @unique @db.VarChar(50)
+
+  grupo_usuario_func_acesso     GrupoUsuarioFuncionalidadeAcesso[]
+  usuario_funcionalidade_acesso UsuarioFuncionalidadeAcesso[]
+
+  @@map("acesso")
+}
+
+model UsuarioCommission {
+  id                 Int      @id @default(autoincrement())
+  usuario_id         Int
+  commission_percent Decimal  @db.Decimal(5, 2)
+  created_at         DateTime @default(now()) @db.Timestamp(3)
+  created_by         Int
+
+  usuario      Usuario @relation("UsuarioCommissionUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+  created_user Usuario @relation("UsuarioCommissionCreatedBy", fields: [created_by], references: [id])
+
+  @@map("usuario_commission")
+}
+
+model GrupoCommission {
+  id                 Int      @id @default(autoincrement())
+  grupo_id           Int
+  commission_percent Decimal  @db.Decimal(5, 2)
+  created_at         DateTime @default(now()) @db.Timestamp(3)
+  created_by         Int
+
+  grupo        Grupo   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+  created_user Usuario @relation("GrupoCommissionCreatedBy", fields: [created_by], references: [id])
+
+  @@map("grupo_commission")
 }
 
 model Imagem {
-  id                 Int      @id @default(autoincrement())
-  imagem_url         String   @db.VarChar(255)
+  id                 Int       @id @default(autoincrement())
+  imagem_url         String    @db.VarChar(500)
   uploaded_by        Int
-  uploaded_at        DateTime @default(now()) @db.Timestamp(3)
+  uploaded_at        DateTime  @default(now()) @db.Timestamp(3)
   file_size          BigInt?
-  mime_type          String?  @db.VarChar(100)
-  auto_description   String?  @db.Text
-  ai_confidence      Decimal? @db.Decimal(3, 2)
-  approved           Boolean  @default(false)
-  deleted            Boolean  @default(false)
-  reason_disapproved String?  @db.VarChar(100)
+  mime_type          String?   @db.VarChar(100)
+  auto_description   String?   @db.Text
+  ai_confidence      Decimal?  @db.Decimal(3, 2)
+  approved           Boolean   @default(false)
+  approved_by        Int?
+  approved_at        DateTime? @db.Timestamp(3)
+  deleted            Boolean   @default(false)
+  reason_disapproved String?   @db.VarChar(100)
+  disapproved_by     Int?
+  disapproved_at     DateTime? @db.Timestamp(3)
 
-  // Relations
-  usuario             Usuario             @relation(fields: [uploaded_by], references: [id], onDelete: Cascade)
-  post_imagens        PostImagem[]
-  cooperativa_imagens CooperativaImagem[]
+  uploaded_user    Usuario?        @relation("ImagemUploadedBy", fields: [uploaded_by], references: [id], onDelete: Cascade)
+  approved_user    Usuario?        @relation("ImagemApprovedBy", fields: [approved_by], references: [id], onDelete: SetNull)
+  disapproved_user Usuario?        @relation("ImagemDisapprovedBy", fields: [disapproved_by], references: [id], onDelete: SetNull)
+  produto_imagens  ProdutoImagem[]
+  usuario_imagens  UsuarioImagem[]
+  post_imagens     PostImagem[]
+  grupo_imagens    GrupoImagem[]
 
   @@map("imagem")
 }
 
-model Sessao {
-  id                  String    @id @default(cuid())
-  usuario_id          Int
-  token               String    @unique @db.VarChar(255)
-  expires_at          DateTime
-  created_at          DateTime  @default(now())
-  last_used_at        DateTime?
-  two_factor_verified Boolean?  @default(false)
-  two_factor_method   String?   @db.VarChar(20)
-  
-  // Adaptive IP Binding fields (added 2025-11-15)
-  ip_address          String?   @db.VarChar(45)
-  ip_change_count     Int       @default(0)
-  last_ip_change_at   DateTime?
-  trusted_device      Boolean   @default(false)
-  
-  // Device fingerprinting for mobile (added 2025-12-06)
-  device_fingerprint  String?   @db.VarChar(64) // SHA256 hash of device characteristics
-  device_type         String?   @db.VarChar(20) // mobile, tablet, desktop
+model Endereco {
+  id          Int      @id @default(autoincrement())
+  cep         String   @db.VarChar(10)
+  logradouro  String?  @db.VarChar(255)
+  numero      String?  @db.VarChar(20)
+  complemento String?  @db.VarChar(255)
+  bairro      String?  @db.VarChar(255)
+  localidade  String?  @db.VarChar(255)
+  uf          String?  @db.VarChar(2)
+  modified_by Int
+  modified_at DateTime @default(now()) @db.Timestamp(3)
 
-  // Relations
-  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  modified_user     Usuario           @relation("EnderecoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+  usuario_enderecos UsuarioEndereco[]
+  grupo_enderecos   GrupoEndereco[]
+  compras           Compra[]
 
-  @@index([ip_address])
-  @@index([usuario_id, trusted_device])
-  @@index([usuario_id, ip_change_count])
+  @@map("endereco")
+}
+
+model FlagReason {
+  id     Int    @id @default(autoincrement())
+  reason String @db.VarChar(100)
+
+  @@map("flag_reason")
+}
+
+model DeviceDetail {
+  id                 BigInt   @id @default(autoincrement())
+  usuario_id         Int
+  device_fingerprint String?  @db.VarChar(64)
+  device_type        String?  @db.VarChar(20)
+  os_name            String?  @db.VarChar(50)
+  os_version         String?  @db.VarChar(50)
+  browser_name       String?  @db.VarChar(50)
+  browser_version    String?  @db.VarChar(50)
+  is_mobile          Boolean  @default(false)
+  screen_resolution  String?  @db.VarChar(20)
+  timezone           String?  @db.VarChar(50)
+  language           String?  @db.VarChar(10)
+  first_seen_at      DateTime @default(now()) @db.Timestamp(3)
+  last_seen_at       DateTime @default(now()) @db.Timestamp(3)
+  is_trusted         Boolean  @default(false)
+  times_seen         Int      @default(1)
+
+  usuario                 Usuario                @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  sessao_details          SessaoDetail[]
+  password_reset_attempts PasswordResetAttempt[]
+
+  @@index([usuario_id])
   @@index([device_fingerprint])
-  @@map("sessao")
+  @@index([usuario_id, device_fingerprint])
+  @@map("device_detail")
 }
 
 model SessaoDetail {
   id                       BigInt    @id @default(autoincrement())
   usuario_id               Int
+  device_detail_id         BigInt?
   ip_address               String?   @db.VarChar(45)
-  ip_address_hash          String?   @db.VarChar(255)
   ip_country               String?   @db.VarChar(100)
   ip_region                String?   @db.VarChar(100)
   ip_city                  String?   @db.VarChar(100)
-  device_type              String?   @db.VarChar(100)
-  browser_family           String?   @db.VarChar(100)
-  operating_system         String?   @db.VarChar(100)
   login_time               DateTime  @default(now()) @db.Timestamp(3)
   logout_time              DateTime? @db.Timestamp(3)
   last_activity_time       DateTime? @db.Timestamp(3)
   session_duration_seconds Int?
 
-  // Relations
-  usuario       Usuario           @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  activity_logs UserActivityLog[]
+  usuario            Usuario           @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail      DeviceDetail?     @relation(fields: [device_detail_id], references: [id], onDelete: SetNull)
+  user_activity_logs UserActivityLog[]
 
-  @@index([ip_address_hash])
-  @@index([usuario_id, ip_address_hash])
+  @@index([usuario_id])
+  @@index([device_detail_id])
   @@index([ip_address])
   @@map("sessao_detail")
 }
@@ -171,47 +326,258 @@ model UserActivityLog {
   http_method      String?  @db.VarChar(10)
   status_code      Int?
 
-  // Relations
   sessao_detail SessaoDetail? @relation(fields: [sessao_detail_id], references: [id], onDelete: SetNull)
   usuario       Usuario       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
 
+  @@index([usuario_id])
+  @@index([sessao_detail_id])
+  @@index([timestamp])
   @@map("user_activity_log")
 }
 
-model PasswordResetToken {
-  id         Int       @id @default(autoincrement())
-  usuario_id Int
-  token_hash String    @unique @db.VarChar(128) // SHA-256 hash of the token
-  expires_at DateTime
-  used_at    DateTime?
-  created_at DateTime  @default(now())
+// =============================================================================
+// PRODUCT TABLES
+// =============================================================================
 
-  // Relations
-  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+model ProdutoTipo {
+  id                Int      @id @default(autoincrement())
+  tipo              String   @unique @db.VarChar(100)
+  modified_by       Int
+  modified_at       DateTime @default(now()) @db.Timestamp(3)
+  modification_type String   @db.VarChar(20)
 
-  @@index([usuario_id])
-  @@index([expires_at])
-  @@map("password_reset_token")
+  modified_user Usuario   @relation("ProdutoTipoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+  produtos      Produto[]
+
+  @@map("produto_tipo")
 }
 
-model PasswordHistory {
-  id         Int      @id @default(autoincrement())
-  usuario_id Int
-  senha_hash String   @db.VarChar(100) // bcrypt hash of the password
-  created_at DateTime @default(now())
+model ProdutoCategoria {
+  id                Int      @id @default(autoincrement())
+  categoria         String   @unique @db.VarChar(100)
+  produto_id        Int?
+  modified_by       Int
+  modified_at       DateTime @default(now()) @db.Timestamp(3)
+  modification_type String   @db.VarChar(20)
 
-  // Relations
+  produto       Produto? @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+  modified_user Usuario  @relation("ProdutoCategoriaModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@map("produto_categoria")
+}
+
+model EspecieCrioula {
+  id              Int     @id @default(autoincrement())
+  nome_cientifico String? @db.VarChar(255)
+  genero          String? @db.VarChar(100)
+  familia         String? @db.VarChar(100)
+
+  produtos Produto[]
+
+  @@map("especie_crioula")
+}
+
+model Produto {
+  id                       Int      @id @default(autoincrement())
+  usuario_produtor_id      Int?
+  grupo_produtor_id        Int?
+  tipo_id                  Int
+  especie_crioula_id       Int?
+  certificado              Boolean?
+  nao_certificado          Boolean?
+  ingrediente_nao_organico Boolean?
+  modified_by              Int
+  modified_at              DateTime @default(now()) @db.Timestamp(3)
+  deleted                  Boolean  @default(false)
+
+  usuario_produtor   Usuario?           @relation("ProdutoUsuarioProdutor", fields: [usuario_produtor_id], references: [id], onDelete: Cascade)
+  grupo_produtor     Grupo?             @relation("ProdutoGrupoProdutor", fields: [grupo_produtor_id], references: [id], onDelete: Cascade)
+  tipo               ProdutoTipo        @relation(fields: [tipo_id], references: [id], onDelete: Restrict)
+  especie_crioula    EspecieCrioula?    @relation(fields: [especie_crioula_id], references: [id], onDelete: Restrict)
+  modified_user      Usuario            @relation("ProdutoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+  produto_nomes      ProdutoNome[]
+  produto_imagens    ProdutoImagem[]
+  posts              Post[]
+  produto_categorias ProdutoCategoria[]
+
+  @@map("produto")
+}
+
+model ProdutoNome {
+  id          Int      @id @default(autoincrement())
+  produto_id  Int
+  nome        String   @db.VarChar(255)
+  modified_by Int
+  timestamp   DateTime @default(now()) @db.Timestamp(3)
+
+  produto       Produto @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+  modified_user Usuario @relation("ProdutoNomeModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@map("produto_nome")
+}
+
+model ProdutoImagem {
+  id          Int      @id @default(autoincrement())
+  produto_id  Int
+  imagem_id   Int
+  modified_by Int
+  timestamp   DateTime @default(now()) @db.Timestamp(3)
+  on_display  Boolean  @default(true)
+
+  produto       Produto @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+  imagem        Imagem  @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+  modified_user Usuario @relation("ProdutoImagemModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@map("produto_imagem")
+}
+
+// =============================================================================
+// POST TABLES
+// =============================================================================
+
+model PostUnidade {
+  id      Int    @id @default(autoincrement())
+  unidade String @db.VarChar(50)
+
+  posts Post[]
+
+  @@map("post_unidade")
+}
+
+model Post {
+  id                    Int       @id @default(autoincrement())
+  produto_id            Int
+  grupo_vendedor_id     Int?
+  usuario_vendedor_id   Int?
+  grupo_fornecedor_id   Int?
+  usuario_fornecedor_id Int?
+  quantidade            Int       @default(0)
+  unidade_id            Int
+  banned                Boolean   @default(false)
+  deleted_at            DateTime? @db.Timestamp(3)
+  modified_by           Int
+  modified_at           DateTime  @default(now()) @db.Timestamp(3)
+
+  produto              Produto             @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+  grupo_vendedor       Grupo?              @relation("PostGrupoVendedor", fields: [grupo_vendedor_id], references: [id], onDelete: SetNull)
+  usuario_vendedor     Usuario?            @relation("PostUsuarioVendedor", fields: [usuario_vendedor_id], references: [id], onDelete: SetNull)
+  grupo_fornecedor     Grupo?              @relation("PostGrupoFornecedor", fields: [grupo_fornecedor_id], references: [id], onDelete: SetNull)
+  usuario_fornecedor   Usuario?            @relation("PostUsuarioFornecedor", fields: [usuario_fornecedor_id], references: [id], onDelete: SetNull)
+  unidade              PostUnidade         @relation(fields: [unidade_id], references: [id], onDelete: Restrict)
+  modified_user        Usuario             @relation("PostModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+  post_descricoes      PostDescricao[]
+  post_nomes           PostNome[]
+  post_preco_finals    PostPrecoFinal[]
+  post_preco_produtors PostPrecoProdutor[]
+  post_tags            PostTag[]
+  post_imagens         PostImagem[]
+  compra_produtos      CompraProduto[]
+
+  @@map("post")
+}
+
+model UsuarioNome {
+  usuario_id Int
+  timestamp  DateTime @default(now()) @db.Timestamp(3)
+  nome       String   @db.VarChar(255)
+
   usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+
+  @@id([usuario_id, timestamp])
+  @@map("usuario_nome")
+}
+
+model GrupoNome {
+  grupo_id          Int
+  modified_by       Int
+  timestamp         DateTime @default(now()) @db.Timestamp(3)
+  nome              String   @db.VarChar(255)
+  modification_type String   @db.VarChar(20)
+
+  grupo         Grupo   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+  modified_user Usuario @relation("GrupoNomeModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@id([grupo_id, modified_by, timestamp])
+  @@map("grupo_nome")
+}
+
+model GrupoDescricao {
+  grupo_id          Int
+  modified_by       Int
+  timestamp         DateTime @default(now()) @db.Timestamp(3)
+  descricao         String?  @db.Text
+  modification_type String   @db.VarChar(20)
+
+  grupo         Grupo   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+  modified_user Usuario @relation("GrupoDescricaoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@id([grupo_id, modified_by, timestamp])
+  @@map("grupo_descricao")
+}
+
+// =============================================================================
+// SECURITY TABLES
+// =============================================================================
+
+model LoginAttempt {
+  id                   BigInt   @id @default(autoincrement())
+  usuario_id           Int
+  ip_address           String?  @db.VarChar(45)
+  ip_country           String?  @db.VarChar(100)
+  ip_region            String?  @db.VarChar(100)
+  ip_city              String?  @db.VarChar(100)
+  user_agent           String?  @db.Text
+  login_successful     Boolean
+  failure_reason       String?  @db.VarChar(255)
+  created_at           DateTime @default(now()) @db.Timestamp(3)
+  two_factor_completed Boolean? @default(false)
+
+  usuario                       Usuario               @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  user_security_profile_success UserSecurityProfile[] @relation("UserSecurityLastSuccessLogin")
+  user_security_profile_failed  UserSecurityProfile[] @relation("UserSecurityLastFailedLogin")
 
   @@index([usuario_id])
   @@index([created_at])
-  @@map("password_history")
+  @@index([login_successful])
+  @@map("login_attempt")
 }
 
-model TwoFactorAttempts {
+model UserSecurityProfile {
+  user_id                      Int       @id
+  last_successful_login_id     BigInt?
+  last_failed_login_id         BigInt?
+  failed_attempts_count        Int       @default(0)
+  lockout_until                DateTime? @db.Timestamp(3)
+  suspicious_activity_detected Boolean   @default(false)
+  updated_at                   DateTime  @default(now()) @db.Timestamptz(6)
+
+  usuario               Usuario       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  last_successful_login LoginAttempt? @relation("UserSecurityLastSuccessLogin", fields: [last_successful_login_id], references: [id], onDelete: SetNull)
+  last_failed_login     LoginAttempt? @relation("UserSecurityLastFailedLogin", fields: [last_failed_login_id], references: [id], onDelete: SetNull)
+
+  @@map("user_security_profile")
+}
+
+model UsuarioLockoutHistory {
+  id                    Int       @id @default(autoincrement())
+  usuario_id            Int
+  locked_at             DateTime  @default(now()) @db.Timestamp(3)
+  lockout_until         DateTime  @db.Timestamp(3)
+  failed_attempts_count Int
+  unlocked_at           DateTime? @db.Timestamp(3)
+  unlocked_by           Int?
+
+  usuario       Usuario  @relation("UsuarioLockoutUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+  unlocked_user Usuario? @relation("UsuarioLockoutUnlockedBy", fields: [unlocked_by], references: [id], onDelete: SetNull)
+
+  @@index([usuario_id])
+  @@map("usuario_lockout_history")
+}
+
+model TwoFactorAttempt {
   id           BigInt   @id @default(autoincrement())
   usuario_id   Int
-  attempt_type String   @db.VarChar(20) // 'setup', 'verify', 'recovery'
+  attempt_type String   @db.VarChar(20)
   ip_country   String?  @db.VarChar(100)
   ip_region    String?  @db.VarChar(100)
   ip_city      String?  @db.VarChar(100)
@@ -219,323 +585,341 @@ model TwoFactorAttempts {
   successful   Boolean
   created_at   DateTime @default(now()) @db.Timestamp(3)
 
-  // Relations
   usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
 
   @@index([usuario_id])
   @@index([created_at])
-  @@index([attempt_type])
-  @@index([successful])
-  @@index([usuario_id, created_at])
-  @@map("two_factor_attempts")
+  @@map("two_factor_attempt")
 }
 
-model Cep {
-  id         Int      @id @default(autoincrement())
-  cep        String   @db.VarChar(10)
-  logradouro String?  @db.VarChar(255)
-  bairro     String?  @db.VarChar(255)
-  localidade String?  @db.VarChar(255)
-  uf         String?  @db.VarChar(2)
-  estado     String?  @db.VarChar(255)
-  regiao     String?  @db.VarChar(255)
-  ibge_code  String?  @db.VarChar(10)
-  created_by Int
-  timestamp  DateTime @default(now())
-
-  // Relations
-  usuario     Usuario      @relation(fields: [created_by], references: [id], onDelete: Cascade)
-  cep_usuario CepUsuario[]
-
-  @@index([cep])
-  @@index([uf])
-  @@index([localidade])
-  @@index([created_by])
-  @@index([timestamp])
-  @@map("cep")
-}
-
-model CepUsuario {
-  cep_id            Int
-  usuario_id        Int
-  modified_by       Int
-  modification_type String   @db.VarChar(20)
-  timestamp         DateTime @default(now()) @db.Timestamp(3)
-
-  // Relations
-  cep           Cep     @relation(fields: [cep_id], references: [id], onDelete: Cascade)
-  usuario       Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  modified_user Usuario @relation("CepUsuarioModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
-
-  @@id([cep_id, usuario_id, timestamp])
-  @@index([cep_id])
-  @@index([usuario_id])
-  @@index([timestamp])
-  @@index([modified_by])
-  @@map("cep_usuario")
-}
-
-model Tag {
+model PasswordResetToken {
   id         Int       @id @default(autoincrement())
-  nome       String    @db.VarChar(255)
-  banned     Boolean   @default(false)
+  usuario_id Int
+  token_hash String    @unique @db.VarChar(128)
+  expires_at DateTime  @db.Timestamp(3)
+  used_at    DateTime? @db.Timestamp(3)
+  used_by    Int?
   created_at DateTime  @default(now()) @db.Timestamp(3)
-  created_by Int
-  banned_by  Int?
-  banned_at  DateTime? @db.Timestamp(3)
 
-  // Relations
-  created_user Usuario  @relation("TagCreatedBy", fields: [created_by], references: [id], onDelete: Cascade)
-  banned_user  Usuario? @relation("TagBannedBy", fields: [banned_by], references: [id], onDelete: SetNull)
+  usuario   Usuario  @relation("PasswordResetTokenUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+  used_user Usuario? @relation("PasswordResetTokenUsedBy", fields: [used_by], references: [id], onDelete: SetNull)
 
-  @@map("tag")
-}
-
-model Cooperativa {
-  id            Int       @id @default(autoincrement())
-  username_slug String?   @unique @db.VarChar(100)
-  created_by    Int?
-  created_at    DateTime? @default(now()) @db.Timestamp(3)
-
-  // Relations
-  creator             Usuario?              @relation("CooperativaCreatedBy", fields: [created_by], references: [id], onDelete: SetNull)
-  posts               Post[]
-  cooperativa_usuario CooperativaUsuario[]
-  cooperativa_nomes   CooperativaNome[]
-  cooperativa_descricoes CooperativaDescricao[]
-  cooperativa_imagens CooperativaImagem[]
-
-  @@map("cooperativa")
-}
-
-model CooperativaUsuario {
-  cooperativa_id    Int
-  usuario_id        Int
-  timestamp         DateTime @default(now()) @db.Timestamp(3)
-  modified_by       Int
-  modification_type String   @db.VarChar(20)
-  is_admin          Boolean? @default(false)
-
-  // Relations
-  cooperativa   Cooperativa @relation(fields: [cooperativa_id], references: [id], onDelete: Cascade)
-  usuario       Usuario     @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  modified_user Usuario     @relation("CooperativaUsuarioModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
-
-  @@id([cooperativa_id, usuario_id, timestamp])
-  @@index([cooperativa_id])
   @@index([usuario_id])
-  @@index([timestamp])
-  @@index([modified_by])
-  @@map("cooperativa_usuario")
+  @@index([expires_at])
+  @@map("password_reset_token")
 }
 
-model CooperativaNome {
-  cooperativa_id    Int
-  modified_by       Int
-  timestamp         DateTime @default(now()) @db.Timestamp(3)
-  nome              String   @db.VarChar(255)
-  modification_type String   @db.VarChar(20)
+model PasswordResetAttempt {
+  id               BigInt   @id @default(autoincrement())
+  usuario_id       Int
+  device_detail_id BigInt?
+  ip_address       String?  @db.VarChar(45)
+  ip_country       String?  @db.VarChar(100)
+  ip_region        String?  @db.VarChar(100)
+  ip_city          String?  @db.VarChar(100)
+  successful       Boolean
+  created_at       DateTime @default(now()) @db.Timestamp(3)
 
-  // Relations
-  cooperativa   Cooperativa @relation(fields: [cooperativa_id], references: [id], onDelete: Cascade)
-  modified_user Usuario     @relation("CooperativaNomeModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+  usuario       Usuario       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: SetNull)
 
-  @@id([cooperativa_id, modified_by, timestamp])
-  @@index([cooperativa_id])
-  @@index([timestamp])
-  @@index([modified_by])
-  @@map("cooperativa_nome")
-}
-
-model CooperativaDescricao {
-  cooperativa_id    Int
-  modified_by       Int
-  timestamp         DateTime @default(now()) @db.Timestamp(3)
-  descricao         String?  @db.Text
-  modification_type String   @db.VarChar(20)
-
-  // Relations
-  cooperativa   Cooperativa @relation(fields: [cooperativa_id], references: [id], onDelete: Cascade)
-  modified_user Usuario     @relation("CooperativaDescricaoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
-
-  @@id([cooperativa_id, modified_by, timestamp])
-  @@index([cooperativa_id])
-  @@index([timestamp])
-  @@index([modified_by])
-  @@map("cooperativa_descricao")
-}
-
-model CooperativaImagem {
-  cooperativa_id    Int
-  imagem_id         Int
-  timestamp         DateTime @default(now()) @db.Timestamp(3)
-  modified_by       Int
-  modification_type String   @db.VarChar(20)
-
-  // Relations
-  cooperativa   Cooperativa @relation(fields: [cooperativa_id], references: [id], onDelete: Cascade)
-  imagem        Imagem      @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
-  modified_user Usuario     @relation("CooperativaImagemModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
-
-  @@id([cooperativa_id, imagem_id, modified_by, timestamp])
-  @@index([cooperativa_id])
-  @@index([imagem_id])
-  @@index([timestamp])
-  @@index([modified_by])
-  @@map("cooperativa_imagem")
-}
-
-model Grupo {
-  id            Int     @id @default(autoincrement())
-  username_slug String? @unique @db.VarChar(100)
-
-  // Relations
-  posts         Post[]
-  grupo_usuario GrupoUsuario[]
-
-  @@map("grupo")
-}
-
-model GrupoUsuario {
-  grupo_id          Int
-  usuario_id        Int
-  timestamp         DateTime @default(now()) @db.Timestamp(3)
-  modified_by       Int
-  modification_type String   @db.VarChar(20)
-
-  // Relations
-  grupo         Grupo   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
-  usuario       Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  modified_user Usuario @relation("GrupoUsuarioModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
-
-  @@id([grupo_id, usuario_id, timestamp])
-  @@index([grupo_id])
   @@index([usuario_id])
-  @@index([timestamp])
-  @@index([modified_by])
-  @@map("grupo_usuario")
+  @@index([created_at])
+  @@map("password_reset_attempt")
 }
 
-model Post {
-  id             Int      @id @default(autoincrement())
-  usuario_id     Int
-  cooperativa_id Int?
-  grupo_id       Int?
-  created_by     Int
-  tipo           String   @db.VarChar(255)
-  banned         Boolean  @default(false)
-  timestamp      DateTime @default(now()) @db.Timestamp(3)
-  deleted_at     DateTime? @db.Timestamp(3)
-
-  // Relations
-  usuario      Usuario?     @relation("PostUsuario", fields: [usuario_id], references: [id], onDelete: SetNull)
-  cooperativa  Cooperativa? @relation(fields: [cooperativa_id], references: [id], onDelete: SetNull)
-  grupo        Grupo?       @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
-  created_user Usuario      @relation("PostCreatedBy", fields: [created_by], references: [id], onDelete: Cascade)
-
-  // Temporal attribute relations
-  nomes      PostNome[]
-  precos     PostPreco[]
-  descricoes PostDescricao[]
-  imagens    PostImagem[]
-
-  @@map("post")
-}
-
-model PostNome {
-  post_id     Int
-  nome        String   @db.VarChar(255)
+model UsuarioPassword {
+  id          Int      @id @default(autoincrement())
+  usuario_id  Int
+  senha_hash  String   @db.VarChar(128)
   modified_by Int
-  timestamp   DateTime @default(now()) @db.Timestamp(3)
-  aprovado    Boolean  @default(true)
+  modified_at DateTime @default(now()) @db.Timestamp(3)
 
-  // Relations
-  post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
-  modified_user Usuario @relation("PostNomeModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+  usuario       Usuario   @relation("UsuarioPasswordUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+  modified_user Usuario   @relation("UsuarioPasswordModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+  usuarios      Usuario[] @relation("UsuarioPassword")
 
-  @@id([post_id, modified_by, timestamp])
-  @@map("post_nome")
-}
-
-model PostPreco {
-  post_id     Int
-  preco       Decimal
-  modified_by Int
-  timestamp   DateTime @default(now()) @db.Timestamp(3)
-
-  // Relations
-  post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
-  modified_user Usuario @relation("PostPrecoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
-
-  @@id([post_id, modified_by, timestamp])
-  @@map("post_preco")
+  @@index([usuario_id])
+  @@map("usuario_password")
 }
 
 model PostDescricao {
+  id          Int      @id @default(autoincrement())
   post_id     Int
   descricao   String   @db.Text
   modified_by Int
   timestamp   DateTime @default(now()) @db.Timestamp(3)
-  aprovado    Boolean  @default(true)
 
-  // Relations
   post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
   modified_user Usuario @relation("PostDescricaoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
 
-  @@id([post_id, modified_by, timestamp])
   @@map("post_descricao")
 }
 
-model PostImagem {
+model PostNome {
+  id          Int      @id @default(autoincrement())
   post_id     Int
+  nome        String   @db.VarChar(255)
+  modified_by Int
+  timestamp   DateTime @default(now()) @db.Timestamp(3)
+
+  post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  modified_user Usuario @relation("PostNomeModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@map("post_nome")
+}
+
+model PostPrecoFinal {
+  id          Int      @id @default(autoincrement())
+  post_id     Int
+  preco       Decimal  @db.Decimal(14, 4)
+  modified_by Int
+  timestamp   DateTime @default(now()) @db.Timestamp(3)
+
+  post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  modified_user Usuario @relation("PostPrecoFinalModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@map("post_preco_final")
+}
+
+model PostPrecoProdutor {
+  id          Int      @id @default(autoincrement())
+  post_id     Int
+  preco       Decimal  @db.Decimal(14, 4)
+  modified_by Int
+  timestamp   DateTime @default(now()) @db.Timestamp(3)
+
+  post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  modified_user Usuario @relation("PostPrecoProdutorModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@map("post_preco_produtor")
+}
+
+model PostTag {
+  post_id    Int
+  tag_id     Int
+  tagged_by  Int
+  created_at DateTime @default(now()) @db.Timestamp(3)
+
+  post        Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  tag         Tag     @relation(fields: [tag_id], references: [id], onDelete: Cascade)
+  tagged_user Usuario @relation("PostTagTaggedBy", fields: [tagged_by], references: [id], onDelete: Cascade)
+
+  @@id([post_id, tag_id])
+  @@map("post_tag")
+}
+
+// =============================================================================
+// JUNCTION TABLES
+// =============================================================================
+
+model UsuarioEndereco {
+  id                Int      @id @default(autoincrement())
+  usuario_id        Int
+  endereco_id       Int
+  modified_by       Int
+  timestamp         DateTime @default(now()) @db.Timestamp(3)
+  modification_type String   @db.VarChar(20)
+
+  usuario       Usuario  @relation("UsuarioEnderecoUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+  endereco      Endereco @relation(fields: [endereco_id], references: [id], onDelete: Cascade)
+  modified_user Usuario  @relation("UsuarioEnderecoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@map("usuario_endereco")
+}
+
+model GrupoEndereco {
+  id                Int      @id @default(autoincrement())
+  grupo_id          Int
+  endereco_id       Int
+  modified_by       Int
+  timestamp         DateTime @default(now()) @db.Timestamp(3)
+  modification_type String   @db.VarChar(20)
+
+  grupo         Grupo    @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+  endereco      Endereco @relation(fields: [endereco_id], references: [id], onDelete: Cascade)
+  modified_user Usuario  @relation("GrupoEnderecoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@map("grupo_endereco")
+}
+
+model UsuarioImagem {
+  usuario_id  Int
   imagem_id   Int
   modified_by Int
   timestamp   DateTime @default(now()) @db.Timestamp(3)
 
-  // Relations
+  usuario       Usuario @relation("UsuarioImagemUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+  imagem        Imagem  @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+  modified_user Usuario @relation("UsuarioImagemModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@id([usuario_id, imagem_id])
+  @@map("usuario_imagem")
+}
+
+model PostImagem {
+  id          Int      @id @default(autoincrement())
+  post_id     Int
+  imagem_id   Int
+  modified_by Int
+  timestamp   DateTime @default(now()) @db.Timestamp(3)
+  on_display  Boolean  @default(true)
+
   post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
   imagem        Imagem  @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
   modified_user Usuario @relation("PostImagemModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
 
-  @@id([post_id, imagem_id, modified_by, timestamp])
   @@map("post_imagem")
 }
 
-model Follow {
-  follower_id Int
-  followed_id Int
-  created_at  DateTime @default(now()) @db.Timestamp(3)
+model GrupoImagem {
+  grupo_id    Int
+  imagem_id   Int
+  modified_by Int
+  timestamp   DateTime @default(now()) @db.Timestamp(3)
 
-  follower Usuario @relation("UserFollowing", fields: [follower_id], references: [id], onDelete: Cascade)
-  followed Usuario @relation("UserFollowers", fields: [followed_id], references: [id], onDelete: Cascade)
+  grupo         Grupo   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+  imagem        Imagem  @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+  modified_user Usuario @relation("GrupoImagemModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
 
-  @@id([follower_id, followed_id])
-  @@index([followed_id])
-  @@map("follow")
+  @@id([grupo_id, imagem_id])
+  @@map("grupo_imagem")
 }
 
-model Block {
-  blocker_id Int
-  blocked_id Int
-  created_at DateTime @default(now()) @db.Timestamp(3)
+model GrupoUsuarioFuncionalidadeAcesso {
+  id                Int      @id @default(autoincrement())
+  grupo_id          Int
+  usuario_id        Int
+  funcionalidade_id Int
+  acesso_id         Int
+  modified_by       Int
+  timestamp         DateTime @default(now()) @db.Timestamp(3)
+  modification_type String   @db.VarChar(20)
 
-  blocker Usuario @relation("UserBlocking", fields: [blocker_id], references: [id], onDelete: Cascade)
-  blocked Usuario @relation("UserBlocked", fields: [blocked_id], references: [id], onDelete: Cascade)
+  grupo          Grupo          @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+  usuario        Usuario        @relation("GrupoUsuarioFuncAcessoUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+  funcionalidade Funcionalidade @relation(fields: [funcionalidade_id], references: [id], onDelete: Cascade)
+  acesso         Acesso         @relation(fields: [acesso_id], references: [id], onDelete: Cascade)
+  modified_user  Usuario        @relation("GrupoUsuarioFuncAcessoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
 
-  @@id([blocker_id, blocked_id])
-  @@index([blocked_id])
-  @@map("block")
+  @@map("grupo_usuario_funcionalidade_acesso")
 }
 
-model Mute {
-  muter_id   Int
-  muted_id   Int
-  created_at DateTime @default(now()) @db.Timestamp(3)
+model UsuarioFuncionalidadeAcesso {
+  id                Int      @id @default(autoincrement())
+  usuario_id        Int
+  funcionalidade_id Int
+  acesso_id         Int
+  modified_by       Int
+  timestamp         DateTime @default(now()) @db.Timestamp(3)
+  modification_type String   @db.VarChar(20)
 
-  muter Usuario @relation("UserMuting", fields: [muter_id], references: [id], onDelete: Cascade)
-  muted Usuario @relation("UserMuted", fields: [muted_id], references: [id], onDelete: Cascade)
+  usuario        Usuario        @relation("UsuarioFuncAcessoUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+  funcionalidade Funcionalidade @relation(fields: [funcionalidade_id], references: [id], onDelete: Cascade)
+  acesso         Acesso         @relation(fields: [acesso_id], references: [id], onDelete: Cascade)
+  modified_user  Usuario        @relation("UsuarioFuncAcessoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
 
-  @@id([muter_id, muted_id])
-  @@index([muted_id])
-  @@map("mute")
+  @@map("usuario_funcionalidade_acesso")
+}
+
+model GrupoOuUsuarioFornece {
+  grupo_vendedor_id     Int
+  grupo_fornecedor_id   Int?
+  usuario_fornecedor_id Int?
+  modified_by           Int
+  timestamp             DateTime @default(now()) @db.Timestamp(3)
+  modification_type     String   @db.VarChar(20)
+
+  grupo_vendedor     Grupo    @relation("GrupoVendedor", fields: [grupo_vendedor_id], references: [id], onDelete: Cascade)
+  grupo_fornecedor   Grupo?   @relation("GrupoFornecedor", fields: [grupo_fornecedor_id], references: [id], onDelete: Cascade)
+  usuario_fornecedor Usuario? @relation("FornecedorUsuario", fields: [usuario_fornecedor_id], references: [id], onDelete: Cascade)
+  modified_user      Usuario  @relation("FornecedorModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+
+  @@id([grupo_vendedor_id, timestamp])
+  @@map("grupo_ou_usuario_fornece")
+}
+
+// =============================================================================
+// COMMERCE TABLES
+// =============================================================================
+
+model Compra {
+  id             Int       @id @default(autoincrement())
+  usuario_id     Int
+  timestamp      DateTime  @default(now()) @db.Timestamp(3)
+  endereco_id    Int?
+  status         String?   @default("pending") @db.VarChar(50)
+  payment_method String?   @db.VarChar(50)
+  total_amount   Decimal?  @db.Decimal(14, 4)
+  paid_at        DateTime? @db.Timestamp(3)
+  cancelled_at   DateTime? @db.Timestamp(3)
+  cancelled_by   Int?
+  separado_por   Int?
+  separado_at    DateTime? @db.Timestamp(3)
+  conferido_por  Int?
+  conferido_at   DateTime? @db.Timestamp(3)
+  entregue_por   Int?
+
+  usuario         Usuario         @relation("CompraUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+  endereco        Endereco?       @relation(fields: [endereco_id], references: [id], onDelete: SetNull)
+  cancelled_user  Usuario?        @relation("CompraCancelledBy", fields: [cancelled_by], references: [id], onDelete: SetNull)
+  separado_user   Usuario?        @relation("CompraSeparadoPor", fields: [separado_por], references: [id], onDelete: SetNull)
+  conferido_user  Usuario?        @relation("CompraConferidoPor", fields: [conferido_por], references: [id], onDelete: SetNull)
+  entregue_user   Usuario?        @relation("CompraEntreguePor", fields: [entregue_por], references: [id], onDelete: SetNull)
+  compra_produtos CompraProduto[]
+  pagamento_pix   PagamentoPix?
+
+  @@map("compra")
+}
+
+model CompraProduto {
+  compra_id  Int
+  produto_id Int
+  quantidade Int
+  preco      Decimal @db.Decimal(14, 4)
+  unidade    String? @db.VarChar(50)
+
+  compra  Compra @relation(fields: [compra_id], references: [id], onDelete: Cascade)
+  produto Post   @relation(fields: [produto_id], references: [id], onDelete: Restrict)
+
+  @@id([compra_id, produto_id])
+  @@map("compra_produto")
+}
+
+model PagamentoPix {
+  id                       Int       @id @default(autoincrement())
+  compra_id                Int       @unique
+  pix_key                  String?   @db.VarChar(255)
+  pix_key_type             String?   @db.VarChar(20)
+  qr_code_text             String?   @db.Text
+  qr_code_image_url        String?   @db.VarChar(500)
+  txid                     String?   @unique @db.VarChar(100)
+  end_to_end_id            String?   @db.VarChar(100)
+  pix_amount               Decimal   @db.Decimal(14, 4)
+  pix_status               String    @default("pending") @db.VarChar(50)
+  expires_at               DateTime? @db.Timestamp(3)
+  paid_at                  DateTime? @db.Timestamp(3)
+  seller_amount            Decimal?  @db.Decimal(14, 4)
+  platform_amount          Decimal?  @db.Decimal(14, 4)
+  webhook_received_at      DateTime? @db.Timestamp(3)
+  webhook_processed_at     DateTime? @db.Timestamp(3)
+  webhook_retry_count      Int       @default(0)
+  webhook_last_error       String?   @db.Text
+  external_transaction_id  String?   @db.VarChar(255)
+  payment_provider         String?   @db.VarChar(50)
+  payment_provider_status  String?   @db.VarChar(50)
+  payment_provider_message String?   @db.Text
+  split_processed          Boolean   @default(false)
+  split_processed_at       DateTime? @db.Timestamp(3)
+  split_error              String?   @db.Text
+  created_at               DateTime  @default(now()) @db.Timestamp(3)
+  created_by               Int
+
+  compra       Compra  @relation(fields: [compra_id], references: [id], onDelete: Cascade)
+  created_user Usuario @relation("PagamentoPixCreatedBy", fields: [created_by], references: [id], onDelete: Cascade)
+
+  @@index([txid])
+  @@index([pix_status])
+  @@index([created_at])
+  @@map("pagamento_pix")
 }

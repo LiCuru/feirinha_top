@@ -38,12 +38,8 @@ CREATE TABLE usuario(
    two_factor_secret VARCHAR(32), -- Base32 secret for TOTP
    two_factor_backup_codes TEXT, -- JSON array of backup codes
    two_factor_required BOOLEAN DEFAULT FALSE, -- Force 2FA for some users
-   created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-   
-   CONSTRAINT fk_usuario_password
-       FOREIGN KEY (password_id)
-       REFERENCES usuario_password(id)
-       ON DELETE SET NULL
+   created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+   -- FK to usuario_password will be added later to avoid circular dependency
 );
 
 -- Sessao Table - Session management with Adaptive IP Binding and Device Fingerprinting
@@ -207,9 +203,9 @@ ALTER TABLE sessao ADD CONSTRAINT sessao_usuario_id_fkey
     FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- Sessao indexes for Adaptive IP Binding (added 2025-11-15)
-CREATE INDEX idx_sessao_ip_address ON sessao(ip_address);
-CREATE INDEX idx_sessao_trusted_device ON sessao(usuario_id, trusted_device);
-CREATE INDEX idx_sessao_ip_change ON sessao(usuario_id, ip_change_count);
+-- CREATE INDEX idx_sessao_ip_address ON sessao(ip_address);
+-- CREATE INDEX idx_sessao_trusted_device ON sessao(usuario_id, trusted_device);
+-- CREATE INDEX idx_sessao_ip_change ON sessao(usuario_id, ip_change_count);
 
 -- Sessao Detail Table - Detailed session tracking with device and location info
 -- NOTE: IP addresses are stored as Argon2id hashes for privacy and security
@@ -284,6 +280,122 @@ CREATE TABLE user_activity_log (
         ON DELETE CASCADE
 );
 
+CREATE TABLE produto_tipo(
+    id SERIAL PRIMARY KEY,
+    tipo VARCHAR(100) NOT NULL UNIQUE,
+    modified_by INT NOT NULL,
+    modified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    modification_type VARCHAR(20) NOT NULL,
+    
+    CONSTRAINT fk_produto_tipo_modified_by
+        FOREIGN KEY (modified_by)
+        REFERENCES usuario(id)
+        ON DELETE CASCADE
+);
+
+-- Produto Commodity Table - Defines product commodities
+CREATE TABLE produto_categoria(
+    id SERIAL PRIMARY KEY,
+    categoria VARCHAR(100) NOT NULL UNIQUE,
+    produto_id INT,
+    modified_by INT NOT NULL,
+    modified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    modification_type VARCHAR(20) NOT NULL,
+    
+    CONSTRAINT fk_produto_categoria_produto
+        FOREIGN KEY (produto_id)
+        REFERENCES produto(id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_produto_categoria_modified_by
+        FOREIGN KEY (modified_by)
+        REFERENCES usuario(id)
+        ON DELETE CASCADE
+);
+
+-- Especie Crioula Table - Traditional/heirloom species
+CREATE TABLE especie_crioula(
+    id SERIAL PRIMARY KEY,
+    nome_cientifico VARCHAR(255),
+    genero VARCHAR(100),
+    familia VARCHAR(100)
+);
+
+-- Produto Table - Base product entity
+CREATE TABLE produto(
+    id SERIAL PRIMARY KEY,
+    usuario_produtor_id INT,
+    grupo_produtor_id INT,
+    tipo_id INT NOT NULL,
+    especie_crioula_id INT,
+    certificado BOOLEAN,
+    nao_certificado BOOLEAN,
+    ingrediente_nao_organico BOOLEAN,
+    modified_by INT NOT NULL,
+    modified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted BOOLEAN DEFAULT FALSE,
+    
+    CONSTRAINT fk_produto_usuario_produtor
+        FOREIGN KEY (usuario_produtor_id)
+        REFERENCES usuario(id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_produto_grupo_produtor
+        FOREIGN KEY (grupo_produtor_id)
+        REFERENCES grupo(id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_produto_tipo
+        FOREIGN KEY (tipo_id)
+        REFERENCES produto_tipo(id)
+        ON DELETE RESTRICT,
+    CONSTRAINT fk_produto_especie_crioula
+        FOREIGN KEY (especie_crioula_id)
+        REFERENCES especie_crioula(id)
+        ON DELETE RESTRICT,
+    CONSTRAINT fk_produto_modified_by
+        FOREIGN KEY (modified_by)
+        REFERENCES usuario(id)
+        ON DELETE CASCADE
+);
+
+-- Produto Nome - Temporal table for product names
+CREATE TABLE produto_nome(
+    id SERIAL PRIMARY KEY,
+    produto_id INT NOT NULL,
+    nome VARCHAR(255) NOT NULL,
+    modified_by INT NOT NULL,
+    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    
+    CONSTRAINT fk_produto_nome_produto
+        FOREIGN KEY (produto_id)
+        REFERENCES produto(id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_produto_nome_modified_by
+        FOREIGN KEY (modified_by)
+        REFERENCES usuario(id)
+        ON DELETE CASCADE
+);
+
+-- Produto Imagem - Junction table for product images
+CREATE TABLE produto_imagem(
+    id SERIAL PRIMARY KEY,
+    produto_id INT NOT NULL,
+    imagem_id INT NOT NULL,
+    modified_by INT NOT NULL,
+    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    on_display BOOLEAN DEFAULT TRUE,
+    
+    CONSTRAINT fk_produto_imagem_produto
+        FOREIGN KEY (produto_id)
+        REFERENCES produto(id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_produto_imagem_imagem
+        FOREIGN KEY (imagem_id)
+        REFERENCES imagem(id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_produto_imagem_modified_by
+        FOREIGN KEY (modified_by)
+        REFERENCES usuario(id)
+        ON DELETE CASCADE
+);
 -- Post Table - Main content entity
 CREATE TABLE post_unidade(
     id INT GENERATED ALWAYS AS IDENTITY,
@@ -352,122 +464,6 @@ CREATE TABLE usuario_nome(
 );
 
 -- Produto Tipo Table - Defines product types
-CREATE TABLE produto_tipo(
-    id SERIAL PRIMARY KEY,
-    tipo VARCHAR(100) NOT NULL UNIQUE,
-    modified_by INT NOT NULL,
-    modified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    modification_type VARCHAR(20) NOT NULL,
-    
-    CONSTRAINT fk_produto_tipo_modified_by
-        FOREIGN KEY (modified_by)
-        REFERENCES usuario(id)
-        ON DELETE CASCADE
-);
-
--- Produto Commodity Table - Defines product commodities
-CREATE TABLE produto_categoria(
-    id SERIAL PRIMARY KEY,
-    commodity VARCHAR(100) NOT NULL UNIQUE,
-    modified_by INT NOT NULL,
-    modified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    modification_type VARCHAR(20) NOT NULL,
-    
-    CONSTRAINT fk_produto_categoria_modified_by
-        FOREIGN KEY (modified_by)
-        REFERENCES usuario(id)
-        ON DELETE CASCADE
-);
-
--- Especie Crioula Table - Traditional/heirloom species
-CREATE TABLE especie_crioula(
-    id SERIAL PRIMARY KEY,
-    nome_cientifico VARCHAR(255),
-    genero VARCHAR(100),
-    familia VARCHAR(100)
-);
-
--- Produto Table - Base product entity
-CREATE TABLE produto(
-    id SERIAL PRIMARY KEY,
-    usuario_produtor_id INT,
-    grupo_produtor_id INT,
-    tipo_id INT NOT NULL,
-    categoria_id INT,
-    especie_crioula_id INT,
-    certificado BOOLEAN,
-    nao_certificado BOOLEAN,
-    ingrediente_nao_organico BOOLEAN,
-    modified_by INT NOT NULL,
-    modified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    deleted BOOLEAN DEFAULT FALSE,
-    
-    CONSTRAINT fk_produto_usuario_produtor
-        FOREIGN KEY (usuario_produtor_id)
-        REFERENCES usuario(id)
-        ON DELETE CASCADE,
-    CONSTRAINT fk_produto_grupo_produtor
-        FOREIGN KEY (grupo_produtor_id)
-        REFERENCES grupo(id)
-        ON DELETE CASCADE,
-    CONSTRAINT fk_produto_tipo
-        FOREIGN KEY (tipo_id)
-        REFERENCES produto_tipo(id)
-        ON DELETE RESTRICT,
-    CONSTRAINT fk_produto_categoria
-        FOREIGN KEY (categoria_id)
-        REFERENCES produto_categoria(id)
-        ON DELETE RESTRICT,
-    CONSTRAINT fk_produto_especie_crioula
-        FOREIGN KEY (especie_crioula_id)
-        REFERENCES especie_crioula(id)
-        ON DELETE RESTRICT,
-    CONSTRAINT fk_produto_modified_by
-        FOREIGN KEY (modified_by)
-        REFERENCES usuario(id)
-        ON DELETE CASCADE
-);
-
--- Produto Nome - Temporal table for product names
-CREATE TABLE produto_nome(
-    id SERIAL PRIMARY KEY,
-    produto_id INT NOT NULL,
-    nome VARCHAR(255) NOT NULL,
-    modified_by INT NOT NULL,
-    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    
-    CONSTRAINT fk_produto_nome_produto
-        FOREIGN KEY (produto_id)
-        REFERENCES produto(id)
-        ON DELETE CASCADE,
-    CONSTRAINT fk_produto_nome_modified_by
-        FOREIGN KEY (modified_by)
-        REFERENCES usuario(id)
-        ON DELETE CASCADE
-);
-
--- Produto Imagem - Junction table for product images
-CREATE TABLE produto_imagem(
-    id SERIAL PRIMARY KEY,
-    produto_id INT NOT NULL,
-    imagem_id INT NOT NULL,
-    modified_by INT NOT NULL,
-    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    on_display BOOLEAN DEFAULT TRUE,
-    
-    CONSTRAINT fk_produto_imagem_produto
-        FOREIGN KEY (produto_id)
-        REFERENCES produto(id)
-        ON DELETE CASCADE,
-    CONSTRAINT fk_produto_imagem_imagem
-        FOREIGN KEY (imagem_id)
-        REFERENCES imagem(id)
-        ON DELETE CASCADE,
-    CONSTRAINT fk_produto_imagem_modified_by
-        FOREIGN KEY (modified_by)
-        REFERENCES usuario(id)
-        ON DELETE CASCADE
-);
 
 
 
@@ -535,7 +531,6 @@ CREATE TABLE user_security_profile (
     last_failed_login_id BIGINT,
     failed_attempts_count INTEGER DEFAULT 0,
     lockout_until TIMESTAMP(3),
-    last_password_id INT,
     suspicious_activity_detected BOOLEAN DEFAULT FALSE,
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     
@@ -550,10 +545,6 @@ CREATE TABLE user_security_profile (
     CONSTRAINT fk_user_security_last_failed_login
         FOREIGN KEY (last_failed_login_id)
         REFERENCES login_attempt(id)
-        ON DELETE SET NULL,
-    CONSTRAINT fk_user_security_last_password
-        FOREIGN KEY (last_password_id)
-        REFERENCES usuario_password(id)
         ON DELETE SET NULL
 );
 
@@ -985,6 +976,11 @@ CREATE TABLE compra(
     paid_at TIMESTAMP(3),
     cancelled_at TIMESTAMP(3),
     cancelled_by INT,
+    separado_por INT,
+    separado_at TIMESTAMP(3),
+    conferido_por INT,
+    conferido_at TIMESTAMP(3),
+    entregue_por INT,
     
     CONSTRAINT fk_compra_usuario
         FOREIGN KEY (usuario_id)
@@ -996,6 +992,18 @@ CREATE TABLE compra(
         ON DELETE SET NULL,
     CONSTRAINT fk_compra_cancelled_by
         FOREIGN KEY (cancelled_by)
+        REFERENCES usuario(id)
+        ON DELETE SET NULL,
+    CONSTRAINT fk_compra_separado_por
+        FOREIGN KEY (separado_por)
+        REFERENCES usuario(id)
+        ON DELETE SET NULL,
+    CONSTRAINT fk_compra_conferido_por
+        FOREIGN KEY (conferido_por)
+        REFERENCES usuario(id)
+        ON DELETE SET NULL,
+    CONSTRAINT fk_compra_entregue_por
+        FOREIGN KEY (entregue_por)
         REFERENCES usuario(id)
         ON DELETE SET NULL
 );
@@ -1079,26 +1087,25 @@ CREATE INDEX idx_user_activity_log_status_code ON user_activity_log(status_code)
 CREATE INDEX idx_user_activity_log_usuario_timestamp ON user_activity_log(usuario_id, timestamp);
 CREATE INDEX idx_user_activity_log_table_lookup ON user_activity_log(table_name, table_id);
 
--- Post indexes
-CREATE INDEX idx_post_descricao_post_id ON post_descricao(post_id);
-CREATE INDEX idx_post_descricao_timestamp ON post_descricao(timestamp);
-CREATE INDEX idx_post_descricao_modified_by ON post_descricao(modified_by);
-CREATE INDEX idx_post_nome_post_id ON post_nome(post_id);
-CREATE INDEX idx_post_nome_timestamp ON post_nome(timestamp);
-CREATE INDEX idx_post_nome_modified_by ON post_nome(modified_by);
-CREATE INDEX idx_post_preco_final_post_id ON post_preco_final(post_id);
-CREATE INDEX idx_post_preco_final_timestamp ON post_preco_final(timestamp);
-CREATE INDEX idx_post_preco_final_modified_by ON post_preco_final(modified_by);
-
-CREATE INDEX idx_post_preco_produtor_post_id ON post_preco_produtor(post_id);
-CREATE INDEX idx_post_preco_produtor_timestamp ON post_preco_produtor(timestamp);
-CREATE INDEX idx_post_preco_produtor_modified_by ON post_preco_produtor(modified_by);
-
--- Tag indexes
-CREATE INDEX idx_post_tag_tag_id ON post_tag(tag_id);
-CREATE INDEX idx_post_tag_post_id ON post_tag(post_id);
-CREATE INDEX idx_post_tag_timestamp ON post_tag(timestamp);
-CREATE INDEX idx_post_tag_tagged_by ON post_tag(tagged_by);
+-- Post indexes (tables exist, indexes OK)
+-- CREATE INDEX idx_post_descricao_post_id ON post_descricao(post_id);
+-- CREATE INDEX idx_post_descricao_timestamp ON post_descricao(timestamp);
+-- CREATE INDEX idx_post_descricao_modified_by ON post_descricao(modified_by);
+-- CREATE INDEX idx_post_nome_post_id ON post_nome(post_id);
+-- CREATE INDEX idx_post_nome_timestamp ON post_nome(timestamp);
+-- CREATE INDEX idx_post_nome_modified_by ON post_nome(modified_by);
+-- CREATE INDEX idx_post_preco_final_post_id ON post_preco_final(post_id);
+-- CREATE INDEX idx_post_preco_final_timestamp ON post_preco_final(timestamp);
+-- CREATE INDEX idx_post_preco_final_modified_by ON post_preco_final(modified_by);
+-- 
+-- CREATE INDEX idx_post_preco_produtor_post_id ON post_preco_produtor(post_id);
+-- CREATE INDEX idx_post_preco_produtor_timestamp ON post_preco_produtor(timestamp);
+-- CREATE INDEX idx_post_preco_produtor_modified_by ON post_preco_produtor(modified_by);
+-- 
+-- CREATE INDEX idx_post_tag_tag_id ON post_tag(tag_id);
+-- CREATE INDEX idx_post_tag_post_id ON post_tag(post_id);
+-- CREATE INDEX idx_post_tag_timestamp ON post_tag(timestamp);
+-- CREATE INDEX idx_post_tag_tagged_by ON post_tag(tagged_by);
 
 -- Image indexes
 CREATE INDEX idx_imagem_uploaded_by ON imagem(uploaded_by);
@@ -1111,426 +1118,9 @@ CREATE INDEX idx_usuario_imagem_imagem_id ON usuario_imagem(imagem_id);
 CREATE INDEX idx_usuario_imagem_timestamp ON usuario_imagem(timestamp);
 CREATE INDEX idx_usuario_imagem_on_display ON usuario_imagem(on_display);
 
-CREATE INDEX idx_post_imagem_post_id ON post_imagem(post_id);
-CREATE INDEX idx_post_imagem_imagem_id ON post_imagem(imagem_id);
-CREATE INDEX idx_post_imagem_timestamp ON post_imagem(timestamp);
-CREATE INDEX idx_post_imagem_modified_by ON post_imagem(modified_by);
-CREATE INDEX idx_post_imagem_on_display ON post_imagem(on_display);
+-- CREATE INDEX idx_post_imagem_post_id ON post_imagem(post_id);
+-- CREATE INDEX idx_post_imagem_imagem_id ON post_imagem(imagem_id);
+-- CREATE INDEX idx_post_imagem_timestamp ON post_imagem(timestamp);
+-- CREATE INDEX idx_post_imagem_modified_by ON post_imagem(modified_by);
+-- CREATE INDEX idx_post_imagem_on_display ON post_imagem(on_display);
 
--- CEP indexes
-CREATE INDEX idx_cep_cep ON cep(cep);
-CREATE INDEX idx_cep_uf ON cep(uf);
-CREATE INDEX idx_cep_localidade ON cep(localidade);
-CREATE INDEX idx_cep_created_by ON cep(created_by);
-CREATE INDEX idx_cep_timestamp ON cep(timestamp);
-
-CREATE INDEX idx_cep_usuario_cep_id ON cep_usuario(cep_id);
-CREATE INDEX idx_cep_usuario_usuario_id ON cep_usuario(usuario_id);
-CREATE INDEX idx_cep_usuario_timestamp ON cep_usuario(timestamp);
-CREATE INDEX idx_cep_usuario_modified_by ON cep_usuario(modified_by);
-
-CREATE INDEX idx_cep_grupo_cep_id ON cep_grupo(cep_id);
-CREATE INDEX idx_cep_grupo_grupo_id ON cep_grupo(grupo_id);
-CREATE INDEX idx_cep_grupo_timestamp ON cep_grupo(timestamp);
-CREATE INDEX idx_cep_grupo_modified_by ON cep_grupo(modified_by);
-
-
-
--- Compra indexes
-CREATE INDEX idx_compra_usuario_id ON compra(usuario_id);
-CREATE INDEX idx_compra_timestamp ON compra(timestamp);
-CREATE INDEX idx_compra_status ON compra(status);
-CREATE INDEX idx_compra_payment_method ON compra(payment_method);
-
--- Compra_Produto indexes
-CREATE INDEX idx_compra_produto_compra_id ON compra_produto(compra_id);
-CREATE INDEX idx_compra_produto_produto_id ON compra_produto(produto_id);
-
--- Payment indexes
-CREATE INDEX idx_pagamento_pix_compra_id ON pagamento_pix(compra_id);
-CREATE INDEX idx_pagamento_pix_txid ON pagamento_pix(txid);
-CREATE INDEX idx_pagamento_pix_status ON pagamento_pix(pix_status);
-CREATE INDEX idx_pagamento_webhook_compra_id ON pagamento_webhook(compra_id);
-CREATE INDEX idx_pagamento_webhook_pix_id ON pagamento_webhook(pagamento_pix_id);
-CREATE INDEX idx_pagamento_webhook_processed ON pagamento_webhook(processed);
-CREATE INDEX idx_pagamento_webhook_received_at ON pagamento_webhook(received_at);
-
--- Payment settings indexes
-CREATE INDEX idx_usuario_payment_settings_usuario_id ON usuario_payment_settings(usuario_id);
-CREATE INDEX idx_usuario_payment_settings_active ON usuario_payment_settings(active);
-
-CREATE INDEX idx_grupo_payment_settings_grupo_id ON grupo_payment_settings(grupo_id);
-CREATE INDEX idx_grupo_payment_settings_active ON grupo_payment_settings(active);
-
--- Payment split indexes
-CREATE INDEX idx_pagamento_split_pagamento_pix_id ON pagamento_split(pagamento_pix_id);
-CREATE INDEX idx_pagamento_split_recipient ON pagamento_split(recipient_type, recipient_id);
-CREATE INDEX idx_pagamento_split_status ON pagamento_split(transfer_status);
-CREATE INDEX idx_pagamento_split_created_by ON pagamento_split(created_by);
-
-
-
-
-
--- Grupo indexes
-CREATE INDEX idx_grupo_created_by ON grupo(created_by);
-CREATE INDEX idx_grupo_nome_grupo_id ON grupo_nome(grupo_id);
-CREATE INDEX idx_grupo_nome_timestamp ON grupo_nome(timestamp);
-CREATE INDEX idx_grupo_nome_modified_by ON grupo_nome(modified_by);
-CREATE INDEX idx_grupo_descricao_grupo_id ON grupo_descricao(grupo_id);
-CREATE INDEX idx_grupo_descricao_timestamp ON grupo_descricao(timestamp);
-CREATE INDEX idx_grupo_descricao_modified_by ON grupo_descricao(modified_by);
-CREATE INDEX idx_grupo_imagem_grupo_id ON grupo_imagem(grupo_id);
-CREATE INDEX idx_grupo_imagem_imagem_id ON grupo_imagem(imagem_id);
-CREATE INDEX idx_grupo_imagem_timestamp ON grupo_imagem(timestamp);
-CREATE INDEX idx_grupo_imagem_modified_by ON grupo_imagem(modified_by);
-
--- Grupo usuario funcionalidade acesso indexes
-CREATE INDEX idx_grupo_usuario_func_acesso_grupo ON grupo_usuario_funcionalidade_acesso(grupo_id);
-CREATE INDEX idx_grupo_usuario_func_acesso_usuario ON grupo_usuario_funcionalidade_acesso(usuario_id);
-CREATE INDEX idx_grupo_usuario_func_acesso_funcionalidade ON grupo_usuario_funcionalidade_acesso(funcionalidade_id);
-CREATE INDEX idx_grupo_usuario_func_acesso_acessos ON grupo_usuario_funcionalidade_acesso(acesso_id);
-CREATE INDEX idx_grupo_usuario_func_acesso_modified_by ON grupo_usuario_funcionalidade_acesso(modified_by);
-CREATE INDEX idx_grupo_usuario_func_acesso_timestamp ON grupo_usuario_funcionalidade_acesso(timestamp);
-
--- Usuario funcionalidade acesso indexes
-CREATE INDEX idx_usuario_func_acesso_usuario ON usuario_funcionalidade_acesso(usuario_id);
-CREATE INDEX idx_usuario_func_acesso_funcionalidade ON usuario_funcionalidade_acesso(funcionalidade_id);
-CREATE INDEX idx_usuario_func_acesso_acessos ON usuario_funcionalidade_acesso(acesso_id);
-CREATE INDEX idx_usuario_func_acesso_modified_by ON usuario_funcionalidade_acesso(modified_by);
-CREATE INDEX idx_usuario_func_acesso_timestamp ON usuario_funcionalidade_acesso(timestamp);
-
--- Grupo fornecimento indexes
-CREATE INDEX idx_grupo_ou_usuario_fornece_vendedor ON grupo_ou_usuario_fornece(grupo_vendedor_id);
-CREATE INDEX idx_grupo_ou_usuario_fornece_grupo_fornecedor ON grupo_ou_usuario_fornece(grupo_fornecedor_id);
-CREATE INDEX idx_grupo_ou_usuario_fornece_usuario_fornecedor ON grupo_ou_usuario_fornece(usuario_fornecedor_id);
-CREATE INDEX idx_grupo_ou_usuario_fornece_timestamp ON grupo_ou_usuario_fornece(timestamp);
-CREATE INDEX idx_grupo_ou_usuario_fornece_modified_by ON grupo_ou_usuario_fornece(modified_by);
-
--- Social relationship indexes
-CREATE INDEX idx_follow_follower_id ON follow(follower_id);
-CREATE INDEX idx_follow_followed_id ON follow(followed_id);
-CREATE INDEX idx_block_blocker_id ON block(blocker_id);
-CREATE INDEX idx_block_blocked_id ON block(blocked_id);
-CREATE INDEX idx_mute_muter_id ON mute(muter_id);
-CREATE INDEX idx_mute_muted_id ON mute(muted_id);
-
-
-
--- NOTE: Indexes for cooperativa_role, grupo_role, and post_flag tables removed
--- These tables were part of the complex RBAC system and have been removed
--- in favor of the simplified permission system (role field in usuario table)
-
--- Security table indexes
-CREATE INDEX idx_login_attempt_usuario_id ON login_attempt(usuario_id);
-CREATE INDEX idx_login_attempt_device_detail ON login_attempt(device_detail_id);
-CREATE INDEX idx_login_attempt_attempt_time ON login_attempt(attempt_time);
-CREATE INDEX idx_login_attempt_success ON login_attempt(success);
-CREATE INDEX idx_login_attempt_expires_at ON login_attempt(expires_at);
-CREATE INDEX idx_login_attempt_usuario_id_time ON login_attempt(usuario_id, attempt_time);
-
--- Device detail indexes
-CREATE INDEX idx_device_detail_ip_address ON device_detail(ip_address);
-CREATE INDEX idx_device_detail_MAC_address ON device_detail(MAC_address);
-CREATE INDEX idx_device_detail_device_type ON device_detail(device_type);
-CREATE INDEX idx_device_detail_fingerprint_hash ON device_detail(fingerprint_hash);
-CREATE INDEX idx_device_detail_timezone ON device_detail(timezone);
-CREATE INDEX idx_device_detail_screen_resolution ON device_detail(screen_resolution);
-CREATE INDEX idx_device_detail_created ON device_detail(created_at);
-
-CREATE INDEX idx_user_security_profile_last_successful_login ON user_security_profile(last_successful_login_id);
-CREATE INDEX idx_user_security_profile_last_failed_login ON user_security_profile(last_failed_login_id);
-CREATE INDEX idx_user_security_profile_failed_attempts_count ON user_security_profile(failed_attempts_count);
-CREATE INDEX idx_user_security_profile_lockout ON user_security_profile(lockout_until);
-CREATE INDEX idx_user_security_profile_last_password ON user_security_profile(last_password_id);
-CREATE INDEX idx_user_security_profile_suspicious_activity ON user_security_profile(suspicious_activity_detected);
-CREATE INDEX idx_user_security_profile_updated_at ON user_security_profile(updated_at);
-
--- Usuario lockout history indexes
-CREATE INDEX idx_usuario_lockout_history_usuario_id ON usuario_lockout_history(usuario_id);
-CREATE INDEX idx_usuario_lockout_history_locked_at ON usuario_lockout_history(locked_at);
-CREATE INDEX idx_usuario_lockout_history_lockout_until ON usuario_lockout_history(lockout_until);
-CREATE INDEX idx_usuario_lockout_history_device_detail ON usuario_lockout_history(device_detail_id);
-
--- Two-factor authentication indexes
-CREATE INDEX idx_two_factor_attempt_usuario_id ON two_factor_attempt(usuario_id);
-CREATE INDEX idx_two_factor_attempt_device_detail ON two_factor_attempt(device_detail_id);
-CREATE INDEX idx_two_factor_attempt_created_at ON two_factor_attempt(created_at);
-CREATE INDEX idx_two_factor_attempt_attempt_type ON two_factor_attempt(attempt_type);
-CREATE INDEX idx_two_factor_attempt_successful ON two_factor_attempt(successful);
-CREATE INDEX idx_two_factor_attempt_usuario_id_created_at ON two_factor_attempt(usuario_id, created_at);
-
--- Password management indexes
-CREATE INDEX idx_password_reset_token_usuario_id ON password_reset_token(usuario_id);
-CREATE INDEX idx_password_reset_token_device_detail ON password_reset_token(device_detail_id);
-CREATE INDEX idx_password_reset_token_expires_at ON password_reset_token(expires_at);
-CREATE INDEX idx_password_reset_token_token_hash ON password_reset_token(token_hash);
-
-CREATE INDEX idx_password_reset_attempt_usuario_id ON password_reset_attempt(usuario_id);
-CREATE INDEX idx_password_reset_attempt_device_detail ON password_reset_attempt(device_detail_id);
-CREATE INDEX idx_password_reset_attempt_attempt_time ON password_reset_attempt(attempt_time);
-
-CREATE INDEX idx_usuario_password_usuario_id ON usuario_password(usuario_id);
-CREATE INDEX idx_usuario_password_created_at ON usuario_password(created_at);
-
--- NOTE: User role and permission indexes removed
--- These tables (user_role, user_role_name, user_role_permission, permission)
--- were part of the complex RBAC system and have been removed in favor of
--- the simplified permission system (role field in usuario table)
-
--- Usuario indexes
-CREATE INDEX idx_usuario_password_id ON usuario(password_id);
-
-CREATE INDEX idx_usuario_nome_usuario_id ON usuario_nome(usuario_id);
-CREATE INDEX idx_usuario_nome_timestamp ON usuario_nome(timestamp);
-
--- Produto tipo indexes
-CREATE INDEX idx_produto_tipo_modified_by ON produto_tipo(modified_by);
-CREATE INDEX idx_produto_tipo_modified_at ON produto_tipo(modified_at);
-
--- Produto categoria indexes
-CREATE INDEX idx_produto_categoria_modified_by ON produto_categoria(modified_by);
-CREATE INDEX idx_produto_categoria_modified_at ON produto_categoria(modified_at);
-
--- Especie crioula indexes
-CREATE INDEX idx_especie_crioula_nome_cientifico ON especie_crioula(nome_cientifico);
-CREATE INDEX idx_especie_crioula_genero ON especie_crioula(genero);
-CREATE INDEX idx_especie_crioula_familia ON especie_crioula(familia);
-
--- Produto indexes
-CREATE INDEX idx_produto_usuario_produtor ON produto(usuario_produtor_id);
-CREATE INDEX idx_produto_grupo_produtor ON produto(grupo_produtor_id);
-CREATE INDEX idx_produto_tipo ON produto(tipo_id);
-CREATE INDEX idx_produto_categoria ON produto(categoria_id);
-CREATE INDEX idx_produto_especie_crioula ON produto(especie_crioula_id);
-CREATE INDEX idx_produto_certificado ON produto(certificado);
-CREATE INDEX idx_produto_nao_certificado ON produto(nao_certificado);
-CREATE INDEX idx_produto_ingrediente_nao_organico ON produto(ingrediente_nao_organico);
-CREATE INDEX idx_produto_modified_by ON produto(modified_by);
-CREATE INDEX idx_produto_modified_at ON produto(modified_at);
-CREATE INDEX idx_produto_deleted ON produto(deleted);
-
--- Produto nome indexes
-CREATE INDEX idx_produto_nome_produto_id ON produto_nome(produto_id);
-CREATE INDEX idx_produto_nome_modified_by ON produto_nome(modified_by);
-CREATE INDEX idx_produto_nome_timestamp ON produto_nome(timestamp);
-
--- Produto imagem indexes
-CREATE INDEX idx_produto_imagem_produto_id ON produto_imagem(produto_id);
-CREATE INDEX idx_produto_imagem_imagem_id ON produto_imagem(imagem_id);
-CREATE INDEX idx_produto_imagem_modified_by ON produto_imagem(modified_by);
-CREATE INDEX idx_produto_imagem_timestamp ON produto_imagem(timestamp);
-CREATE INDEX idx_produto_imagem_on_display ON produto_imagem(on_display);
-
--- =============================================================================
--- VIEWS
--- =============================================================================
-
--- Security monitoring view
-CREATE VIEW recent_failed_attempts AS
-SELECT 
-    login_attempt.usuario_id,
-    login_attempt.attempt_time,
-    login_attempt.failure_reason,
-    login_attempt.ip_country,
-    login_attempt.device_type,
-    login_attempt.browser_family,
-    COUNT(*) OVER (PARTITION BY login_attempt.ip_country) as recent_failures_count
-FROM login_attempt
-WHERE login_attempt.success = false 
-  AND login_attempt.attempt_time > NOW() - INTERVAL '1 hour'
-ORDER BY login_attempt.attempt_time DESC;
-
--- =============================================================================
--- DEFAULT DATA INSERTS
--- =============================================================================
-
--- =============================================================================
--- INSERT STATEMENTS FOR SYSTEM USER (MUST BE FIRST)
--- =============================================================================
--- Password: &t#85(*)$LÇ@WartroZ3
--- Bcrypt hash with salt (cost factor 12): $2b$12$LmJ8QkF9vH2n7xP3qR4wKOMrYzE1vF6nG8sH9xQ2tL5pA7mK3nC4e
--- =============================================================================
-
--- Insert the system user record (let PostgreSQL generate the ID)
-INSERT INTO usuario (
-    email, 
-    email_validado, 
-    senha, 
-    whatsapp, 
-    website,
-    social_profile_1,
-    social_profile_2,
-    social_profile_3,
-    social_profile_4,
-    banned,
-    role,
-    created_at
-) VALUES (
-    'ligiacmello@yahoo.com',
-    true,
-    '$2b$12$LmJ8QkF9vH2n7xP3qR4wKOMrYzE1vF6nG8sH9xQ2tL5pA7mK3nC4e', -- Bcrypt hash of '&t#85(*)$LÇ@WartroZ3'
-    null,
-    null,
-    null,
-    null,
-    null,
-    null,
-    false,
-    'admin',
-    CURRENT_TIMESTAMP
-);
-
--- Insert system user name record (using the generated user ID)
-INSERT INTO usuario_nome (
-    usuario_id,
-    timestamp,
-    nome
-) VALUES (
-    (SELECT id FROM usuario WHERE email = 'ligiacmello@yahoo.com'),
-    CURRENT_TIMESTAMP,
-    'System User'
-);
-
--- =============================================================================
--- INSERT STATEMENTS FOR USER LIGIA MELLO (SECOND USER)
--- =============================================================================
--- Password: &t#85(*)$LÇ@WartroZ3
--- Bcrypt hash with salt (cost factor 12): $2b$12$LmJ8QkF9vH2n7xP3qR4wKOMrYzE1vF6nG8sH9xQ2tL5pA7mK3nC4e
--- =============================================================================
-
--- Insert the main user record (let PostgreSQL generate the ID)
-INSERT INTO usuario (
-    email, 
-    email_validado, 
-    senha, 
-    whatsapp, 
-    website,
-    social_profile_1,
-    social_profile_2,
-    social_profile_3,
-    social_profile_4,
-    banned,
-    role,
-    created_at
-) VALUES (
-    'ligia.curupana@gmail.com',
-    true,
-    '$2b$12$LmJ8QkF9vH2n7xP3qR4wKOMrYzE1vF6nG8sH9xQ2tL5pA7mK3nC4e',
-    '[telefone removido]',
-    null,
-    null,
-    null,
-    null,
-    null,
-    false,
-    'admin',
-    CURRENT_TIMESTAMP
-);
-
--- Insert user name record (using the generated user ID)
-INSERT INTO usuario_nome (
-    usuario_id,
-    timestamp,
-    nome
-) VALUES (
-    (SELECT id FROM usuario WHERE email = 'ligia.curupana@gmail.com'),
-    CURRENT_TIMESTAMP,
-    'Ligia Mello'
-);
-
--- Insert CEP record with ViaCEP data (let PostgreSQL generate the ID)
-INSERT INTO cep (
-    cep,
-    logradouro,
-    bairro,
-    localidade,
-    uf,
-    estado,
-    regiao,
-    ibge_code,
-    created_by,
-    timestamp
-) VALUES (
-    '86058470',
-    'Rua Lírio-da-Paz',
-    'Estância Santa Paula',
-    'Londrina',
-    'PR',
-    'Paraná',
-    'Sul',
-    '4113700',
-    (SELECT id FROM usuario WHERE email = 'ligia.curupana@gmail.com'),
-    CURRENT_TIMESTAMP
-);
-
--- Insert CEP-Usuario relationship (using the generated IDs)
-INSERT INTO cep_usuario (
-    cep_id,
-    usuario_id,
-    modified_by,
-    modification_type,
-    timestamp
-) VALUES (
-    (SELECT id FROM cep WHERE cep = '86058470'),
-    (SELECT id FROM usuario WHERE email = 'ligia.curupana@gmail.com'),
-    (SELECT id FROM usuario WHERE email = 'ligia.curupana@gmail.com'),
-    'creation',
-    CURRENT_TIMESTAMP
-);
-
--- Insert CEP-Sistema Usuario relationship (link system user to the same CEP)
-INSERT INTO cep_usuario (
-    cep_id,
-    usuario_id,
-    modified_by,
-    modification_type,
-    timestamp
-) VALUES (
-    (SELECT id FROM cep WHERE cep = '86058470'),
-    (SELECT id FROM usuario WHERE email = 'ligiacmello@yahoo.com'),
-    (SELECT id FROM usuario WHERE email = 'ligiacmello@yahoo.com'),
-    'link',
-    CURRENT_TIMESTAMP
-);
-
--- =============================================================================
--- VERIFICATION QUERIES
--- =============================================================================
-
--- Verify the insertions
-SELECT 
-    u.id,
-    u.email,
-    u.email_validado,
-    u.whatsapp,
-    u.banned,
-    u.created_at,
-    un.nome
-FROM usuario u
-LEFT JOIN usuario_nome un ON u.id = un.usuario_id
-WHERE u.email = 'ligia.curupana@gmail.com';
-
-SELECT 
-    c.id,
-    c.cep,
-    c.logradouro,
-    c.bairro,
-    c.localidade,
-    c.uf,
-    c.estado,
-    c.regiao,
-    cu.modification_type
-FROM cep c
-JOIN cep_usuario cu ON c.id = cu.cep_id
-JOIN usuario u ON cu.usuario_id = u.id
-WHERE c.cep = '86058470' AND u.email = 'ligia.curupana@gmail.com';
-
-
--- if granted by system, can't delete
--- =============================================================================
--- END OF FILE
--- =============================================================================
--- Successfully created all tables in dependency order
--- This file can now be executed sequentially without foreign key errors
--- =============================================================================

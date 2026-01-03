@@ -38,7 +38,7 @@ async function ensureSchema() {
   }
 
   try {
-    // Ensure usuario.role exists with default 'user'
+    // Ensure usuario.role exists with default 'user' (if still needed for legacy code)
     await prisma.$executeRawUnsafe(
       'ALTER TABLE "usuario" ADD COLUMN IF NOT EXISTS "role" VARCHAR(20) NOT NULL DEFAULT \'user\''
     );
@@ -47,18 +47,8 @@ async function ensureSchema() {
     console.error('[tests/setup] ensureSchema (role) failed (non-fatal):', err);
   }
 
-  try {
-    // Ensure cooperativa.created_by exists
-    await prisma.$executeRawUnsafe(
-      'ALTER TABLE "cooperativa" ADD COLUMN IF NOT EXISTS "created_by" INT'
-    );
-    await prisma.$executeRawUnsafe(
-      'ALTER TABLE "cooperativa" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP'
-    );
-    console.log('[tests/setup] ensureSchema: verified/added cooperativa.created_by and created_at');
-  } catch (err) {
-    console.error('[tests/setup] ensureSchema (cooperativa) failed (non-fatal):', err);
-  }
+  // NOTE: cooperativa table no longer exists in the new schema
+  // Removed cooperativa schema checks
 
   // CEP table is created by prisma db push, no need to create it manually
   // Manual creation can cause UUID casting issues with foreign keys
@@ -73,30 +63,25 @@ export class TestSetup {
     try {
       // Try to delete tables that exist, ignore errors for tables that don't exist
       const clearOperations = [
-        () => prisma.cep.deleteMany().catch(() => {}), // Ignore errors
-        () => prisma.usuarioNome.deleteMany().catch(() => {}), // Add usuario_nome table
+        () => prisma.usuarioNome.deleteMany().catch(() => {}),
         () => prisma.imagem.deleteMany().catch(() => {}),
         () => prisma.passwordResetToken.deleteMany().catch(() => {}),
-        () => prisma.passwordHistory.deleteMany().catch(() => {}),
-  () => prisma.mute.deleteMany().catch(() => {}),
-  () => prisma.block.deleteMany().catch(() => {}),
-  () => prisma.follow.deleteMany().catch(() => {}),
         () => prisma.sessao.deleteMany().catch(() => {}),
         // Clear post tables (in reverse order of dependencies)
         () => prisma.postImagem.deleteMany().catch(() => {}),
         () => prisma.postDescricao.deleteMany().catch(() => {}),
-        () => prisma.postPreco.deleteMany().catch(() => {}),
         () => prisma.postNome.deleteMany().catch(() => {}),
+        () => prisma.postPrecoFinal.deleteMany().catch(() => {}),
+        () => prisma.postPrecoProdutor.deleteMany().catch(() => {}),
         () => prisma.post.deleteMany().catch(() => {}),
-        // Clear cooperativa temporal tables
-        () => prisma.cooperativaImagem.deleteMany().catch(() => {}),
-        () => prisma.cooperativaDescricao.deleteMany().catch(() => {}),
-        () => prisma.cooperativaNome.deleteMany().catch(() => {}),
-        // Clear cooperativa and grupo membership tables
-        () => prisma.cooperativaUsuario.deleteMany().catch(() => {}),
-        () => prisma.grupoUsuario.deleteMany().catch(() => {}),
-        () => prisma.cooperativa.deleteMany().catch(() => {}),
+        // Clear grupo tables
+        () => prisma.grupoNome.deleteMany().catch(() => {}),
+        () => prisma.grupoDescricao.deleteMany().catch(() => {}),
         () => prisma.grupo.deleteMany().catch(() => {}),
+        // Clear produto tables
+        () => prisma.produtoNome.deleteMany().catch(() => {}),
+        () => prisma.produtoImagem.deleteMany().catch(() => {}),
+        () => prisma.produto.deleteMany().catch(() => {}),
         // Clear users last
         () => prisma.usuario.deleteMany().catch(() => {}),
       ];

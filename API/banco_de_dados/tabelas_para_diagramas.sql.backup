@@ -1,0 +1,772 @@
+// Database Schema for dbdiagram.io
+// Generated from criacao_das_tabelas.sql - 2026-01-02
+// MVP Schema - Production Ready
+
+Table usuario [headercolor: #4B82B0] {
+  id int [pk, increment, pk]
+  username_slug varchar(100)(100) [unique]
+  cpf varchar(14),(14),
+  email varchar(100)(100) [not null]
+  email_validado boolean [default: false]
+  password_id int,
+  whatsapp varchar(255),(255),
+  website varchar(255),(255),
+  social_profile_1 varchar(255),(255),
+  social_profile_2 varchar(255),(255),
+  social_profile_3 varchar(255),(255),
+  social_profile_4 varchar(255),(255),
+  pix_key varchar(255),(255),
+  pix_key_type varchar(20),(20),
+  is_vendedor boolean [default: false]
+  banned boolean [not null, default: false]
+  deleted_at timestamp(3),
+  two_factor_enabled boolean [default: false]
+  two_factor_secret varchar(32),(32),
+  two_factor_backup_codes text,
+  two_factor_required boolean [default: false]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table sessao [headercolor: #126E7A] {
+  id text [not null]
+  usuario_id int [not null]
+  token varchar(255)(255) [not null]
+  expires_at timestamp(3) [not null]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table tag [headercolor: #4D470F] {
+  id int
+  nome varchar(255)(255) [not null]
+  banned boolean [default: false]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  created_by int [not null]
+  banned_by int,
+  banned_at timestamp(3),
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table grupo [headercolor: #440F0B] {
+  id int [pk, increment, pk]
+  username_slug varchar(100)(100) [unique]
+  cnpj varchar(18),(18),
+  created_by int,
+  created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
+  pix_key varchar(255),(255),
+  pix_key_type varchar(20),(20),
+  is_vendedor boolean [default: false]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table funcionalidade [headercolor: #808080] {
+  id int [pk, increment, pk]
+  funcionalidade varchar(100)(100) [not null]
+}
+
+Table acesso [headercolor: #808080] {
+  id int [pk, increment, pk]
+  acesso varchar(50)(50) [not null]
+}
+
+Table usuario_commission [headercolor: #4B82B0] {
+  id int [pk]
+  usuario_id int [not null]
+  commission_percent decimal(5, [not null]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  created_by int [not null]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+}
+
+Table grupo_commission [headercolor: #440F0B] {
+  id int [pk]
+  grupo_id int [not null]
+  commission_percent decimal(5, [not null]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  created_by int [not null]
+  FOREIGN key
+  REFERENCES grupo(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+}
+
+Table imagem [headercolor: #8B4789] {
+  id int
+  imagem_url varchar(255)(255) [not null]
+  uploaded_by int [not null]
+  uploaded_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  file_size bigint,
+  mime_type varchar(100),(100),
+  auto_description text,
+  ai_confidence decimal(3,
+  approved boolean [not null, default: false]
+  deleted boolean [not null, default: false]
+  reason_disapproved varchar(100),(100),
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table endereco [headercolor: #5D4037] {
+  id int
+  cep varchar(10)(10) [not null]
+  logradouro varchar(255),(255),
+  complemento varchar(255),(255),
+  bairro varchar(255),(255),
+  localidade varchar(255),(255),
+  uf varchar(2),(2),
+  estado varchar(255),(255),
+  regiao varchar(255),(255),
+  ibge_code varchar(10),(10),
+  nome varchar(255),(255),
+  created_by int [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table flag_reason [headercolor: #808080] {
+  id int
+  reason varchar(255)(255) [not null]
+}
+
+Table device_detail [headercolor: #455A64] {
+  id int [pk, increment, pk]
+  ip_address varchar(45),(45),
+  MAC_address varchar(17),(17),
+  user_agent text,
+  device_type varchar(50),(50),
+  timezone varchar(50),(50),
+  screen_resolution varchar(20),(20),
+  screen_color_depth int,
+  pixel_ratio decimal(3,2),
+  fingerprint_hash varchar(64),(64),
+  created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
+}
+
+Table sessao_detail [headercolor: #126E7A] {
+  id bigint [pk, increment, pk]
+  usuario_id int [not null]
+  sessao_id text,
+  device_detail_id int,
+  login_time timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  logout_time timestamp(3),
+  last_activity_time timestamp(3),
+  last_used_at timestamp(3),
+  session_duration_seconds integer,
+  two_factor_verified boolean [default: false]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES sessao(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES device_detail(id)(id)
+  ON delete
+}
+
+Table user_activity_log [headercolor: #808080] {
+  id bigint [pk, increment, pk]
+  sessao_detail_id bigint,
+  usuario_id int [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  table_name varchar(100),(100),
+  table_id integer,
+  description text,
+  url_path varchar(500),(500),
+  http_method varchar(10),(10),
+  status_code integer,
+  FOREIGN key
+  REFERENCES sessao_detail(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table produto_tipo [headercolor: #2E7D32] {
+  id int [pk, increment, pk]
+  tipo varchar(100)(100) [not null]
+  modified_by int [not null]
+  modified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  modification_type varchar(20)(20) [not null]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table produto_categoria [headercolor: #2E7D32] {
+  id int [pk, increment, pk]
+  commodity varchar(100)(100) [not null]
+  modified_by int [not null]
+  modified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  modification_type varchar(20)(20) [not null]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table especie_crioula [headercolor: #808080] {
+  id int [pk, increment, pk]
+  nome_cientifico varchar(255),(255),
+  genero varchar(100),(100),
+  familia varchar(100)(100)
+}
+
+Table produto [headercolor: #2E7D32] {
+  id int [pk, increment, pk]
+  usuario_produtor_id int,
+  grupo_produtor_id int,
+  tipo_id int [not null]
+  categoria_id int,
+  especie_crioula_id int,
+  certificado boolean,
+  nao_certificado boolean,
+  ingrediente_nao_organico boolean,
+  modified_by int [not null]
+  modified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [default: false]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES grupo(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES produto_tipo(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES produto_categoria(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES especie_crioula(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table produto_nome [headercolor: #2E7D32] {
+  id int [pk, increment, pk]
+  produto_id int [not null]
+  nome varchar(255)(255) [not null]
+  modified_by int [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES produto(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table produto_imagem [headercolor: #2E7D32] {
+  id int [pk, increment, pk]
+  produto_id int [not null]
+  imagem_id int [not null]
+  modified_by int [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  on_display boolean [default: true]
+  FOREIGN key
+  REFERENCES produto(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES imagem(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table post_unidade [headercolor: #E8751A] {
+  id int
+  unidade varchar(50)(50) [not null]
+}
+
+Table post [headercolor: #E8751A] {
+  id int [pk, increment, pk]
+  produto_id int [not null]
+  grupo_vendedor_id int,
+  usuario_vendedor_id int,
+  grupo_fornecedor_id int,
+  usuario_fornecedor_id int,
+  quantidade int [default: 0]
+  unidade_id int,
+  a_venda boolean [default: true]
+  reprovado boolean [default: false]
+  flagged boolean [default: false]
+  flag_reason_id int,
+  modified_by int [not null]
+  modification_type varchar(20)(20) [not null]
+  modified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key(produto_id)(produto_id)
+  REFERENCES produto(id)(id)
+  ON delete
+  FOREIGN key(usuario_fornecedor_id)(usuario_fornecedor_id)
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key(grupo_vendedor_id)(grupo_vendedor_id)
+  REFERENCES grupo(id)(id)
+  ON delete
+  FOREIGN key(usuario_vendedor_id)(usuario_vendedor_id)
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key(grupo_fornecedor_id)(grupo_fornecedor_id)
+  REFERENCES grupo(id)(id)
+  ON delete
+  FOREIGN key(flag_reason_id)(flag_reason_id)
+  REFERENCES flag_reason(id)(id)
+  ON delete
+  FOREIGN key(modified_by)(modified_by)
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table usuario_nome [headercolor: #4B82B0] {
+  usuario_id int [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  nome varchar(255)(255) [not null]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table grupo_nome [headercolor: #440F0B] {
+  grupo_id int [not null]
+  modified_by int [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  nome varchar(255)(255) [not null]
+  modification_type varchar(20)(20) [not null]
+  FOREIGN key
+  REFERENCES grupo(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table grupo_descricao [headercolor: #440F0B] {
+  grupo_id int [not null]
+  modified_by int [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  descricao text,
+  modification_type varchar(20)(20) [not null]
+  FOREIGN key
+  REFERENCES grupo(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table login_attempt [headercolor: #6A1B9A] {
+  id bigint [pk, increment, pk]
+  usuario_id int [not null]
+  device_detail_id int,
+  attempt_time timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  device_name varchar(255),(255),
+  success boolean [not null]
+  failure_reason varchar(100),(100),
+  expires_at timestamptz [default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES device_detail(id)(id)
+  ON delete
+}
+
+Table user_security_profile [headercolor: #7B1FA2] {
+  user_id int [pk]
+  last_successful_login_id bigint,
+  last_failed_login_id bigint,
+  failed_attempts_count int [default: 0]
+  lockout_until timestamp(3),
+  last_password_id int,
+  suspicious_activity_detected boolean [default: false]
+  updated_at timestamptz [default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES login_attempt(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES login_attempt(id)(id)
+  ON delete
+}
+
+Table usuario_lockout_history [headercolor: #4B82B0] {
+  id int [pk, increment, pk]
+  usuario_id int [not null]
+  locked_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  lockout_until timestamp(3) [not null]
+  failed_attempts_count int,
+  device_detail_id int,
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES device_detail(id)(id)
+  ON delete
+}
+
+Table two_factor_attempt [headercolor: #E91E63] {
+  id bigint [pk, increment, pk]
+  usuario_id int [not null]
+  device_detail_id int,
+  attempt_type varchar(20)(20) [not null]
+  successful boolean [not null]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES device_detail(id)(id)
+  ON delete
+}
+
+Table password_reset_token [headercolor: #C62828] {
+  id int [pk, increment, pk]
+  usuario_id int [not null]
+  device_detail_id int,
+  token_hash varchar(128)(128) [not null]
+  expires_at timestamp(3) [not null]
+  used_at timestamp(3),
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES device_detail(id)(id)
+  ON delete
+}
+
+Table password_reset_attempt [headercolor: #C62828] {
+  id int [pk, increment, pk]
+  usuario_id int [not null]
+  device_detail_id int,
+  attempt_time timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES device_detail(id)(id)
+  ON delete
+}
+
+Table usuario_password [headercolor: #4B82B0] {
+  id int [pk, increment, pk]
+  usuario_id int [not null]
+  senha_hash varchar(128)(128) [not null]
+  ip_address varchar(45),(45),
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table post_descricao [headercolor: #E8751A] {
+  post_id int [not null]
+  descricao text [not null]
+  modified_by int [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES post(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table post_nome [headercolor: #E8751A] {
+  post_id int [not null]
+  nome varchar(255)(255) [not null]
+  modified_by int [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES post(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table post_preco_final [headercolor: #E8751A] {
+  post_id int [not null]
+  preco decimal(14, [not null]
+  promocao boolean,
+  modified_by int [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES post(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table post_preco_produtor [headercolor: #E8751A] {
+  post_id int [not null]
+  preco decimal(14, [not null]
+  modified_by int [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES post(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table post_tag [headercolor: #4D470F] {
+  tag_id int [not null]
+  post_id int [not null]
+  tagged_by int [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  modification_type varchar(20)(20) [not null]
+  FOREIGN key
+  REFERENCES tag(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES post(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table usuario_endereco [headercolor: #4B82B0] {
+  endereco_id int [not null]
+  usuario_id int [not null]
+  nome varchar(255),(255),
+  modified_by int [not null]
+  modification_type varchar(20)(20) [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES endereco(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table grupo_endereco [headercolor: #440F0B] {
+  endereco_id int [not null]
+  grupo_id int [not null]
+  nome varchar(255),(255),
+  modified_by int [not null]
+  modification_type varchar(20)(20) [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES endereco(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES grupo(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table usuario_imagem [headercolor: #4B82B0] {
+  usuario_id int [not null]
+  imagem_id int [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  on_display boolean [default: true]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES imagem(id)(id)
+  ON delete
+}
+
+Table post_imagem [headercolor: #E8751A] {
+  post_id int [not null]
+  imagem_id int [not null]
+  modified_by int [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  on_display boolean [default: true]
+  FOREIGN key
+  REFERENCES post(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES imagem(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table grupo_imagem [headercolor: #440F0B] {
+  grupo_id int [not null]
+  imagem_id int [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  modified_by int [not null]
+  modification_type varchar(20)(20) [not null]
+  FOREIGN key
+  REFERENCES grupo(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES imagem(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table grupo_usuario_funcionalidade_acesso [headercolor: #4B82B0] {
+  id int [pk, increment, pk]
+  grupo_id int [not null]
+  usuario_id int [not null]
+  funcionalidade_id int [not null]
+  acesso_id int [not null]
+  modified_by int [not null]
+  modification_type varchar(20)(20) [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES grupo(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES funcionalidade(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES acesso(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table usuario_funcionalidade_acesso [headercolor: #4B82B0] {
+  id int [pk, increment, pk]
+  usuario_id int [not null]
+  funcionalidade_id int [not null]
+  acesso_id int [not null]
+  modified_by int [not null]
+  modification_type varchar(20)(20) [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES funcionalidade(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES acesso(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table grupo_ou_usuario_fornece [headercolor: #4B82B0] {
+  grupo_vendedor_id int [not null]
+  grupo_fornecedor_id int,
+  usuario_fornecedor_id int,
+  modified_by int [not null]
+  modification_type varchar(20)(20) [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES grupo(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES grupo(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  CHECK ((
+  (grupo_fornecedor_id is [not null]
+  (grupo_fornecedor_id is [not null]
+}
+
+Table compra [headercolor: #D32F2F] {
+  id int [pk, increment, pk]
+  usuario_id int [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  endereco_id int,
+  status varchar(50)(50)
+  payment_method varchar(50),(50),
+  total_amount decimal(14,
+  paid_at timestamp(3),
+  cancelled_at timestamp(3),
+  cancelled_by int,
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES endereco(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES usuario(id)(id)
+  ON delete
+}
+
+Table compra_produto [headercolor: #2E7D32] {
+  compra_id int [not null]
+  produto_id int [not null]
+  quantidade int [not null]
+  preco decimal(14, [not null]
+  unidade varchar(50),(50),
+  FOREIGN key
+  REFERENCES compra(id)(id)
+  ON delete
+  FOREIGN key
+  REFERENCES post(id)(id)
+  ON delete
+}
+
+Table pagamento_pix [headercolor: #F57C00] {
+  id int [pk, increment, pk]
+  compra_id int [not null]
+  pix_key varchar(255),(255),
+  pix_key_type varchar(20),(20),
+  qr_code_text text,
+  qr_code_image_url varchar(500),(500),
+  txid varchar(100)(100) [unique]
+  end_to_end_id varchar(100),(100),
+  pix_amount decimal(14, [not null]
+  pix_status varchar(50)(50)
+  expires_at timestamp(3),
+  paid_at timestamp(3),
+  seller_amount decimal(14,
+  platform_amount decimal(14,
+  splits jsonb,
+  last_webhook_type varchar(50),(50),
+  last_webhook_payload jsonb,
+  last_webhook_at timestamp(3),
+  webhook_count int [default: 0]
+  created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
+  FOREIGN key
+  REFERENCES compra(id)(id)
+  ON delete
+}
+
+// Relationships

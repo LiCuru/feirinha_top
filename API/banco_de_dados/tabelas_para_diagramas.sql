@@ -154,10 +154,11 @@ Table device_detail [headercolor: #126E7A] {
   MAC_address varchar(17)
   user_agent text
   device_type varchar(50)
-  timezone varchar(50)
   screen_resolution varchar(20)
   screen_color_depth int
   pixel_ratio decimal(3,2)
+  installed_fonts_hash varchar(64)
+  webgl_renderer text
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
 }
 
@@ -176,37 +177,40 @@ Ref: "sessao_detail"."device_detail_id" > "device_detail"."id" [color: #24BAB1]
 Ref: "sessao_detail"."two_factor_attempt_id" > "two_factor_attempt"."id" [color: #24BAB1]
 Ref: "sessao_detail"."login_attempt_id" > "login_attempt"."id" [color: #24BAB1]
 
-Table suspicious_device [headercolor: #126E7A] {
+Table suspicious_device_activity [headercolor: #126E7A] {
   id int [pk, increment]
   device_detail_id int [not null]
   sessao_id text
   login_attempt_id bigint
   two_factor_attempt_id bigint
   password_reset_attempt_id bigint
+  forbidden_user_activity_log_id bigint
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
 }
 
-Ref: "suspicious_device"."device_detail_id" > "device_detail"."id" [color: #24BAB1]
-Ref: "suspicious_device"."sessao_id" > "sessao"."id" [color: #24BAB1]
-Ref: "suspicious_device"."login_attempt_id" > "login_attempt"."id" [color: #24BAB1]
-Ref: "suspicious_device"."two_factor_attempt_id" > "two_factor_attempt"."id" [color: #24BAB1]
-Ref: "suspicious_device"."password_reset_attempt_id" > "password_reset_attempt"."id" [color: #24BAB1]
+Ref: "suspicious_device_activity"."device_detail_id" > "device_detail"."id" [color: #24BAB1]
+Ref: "suspicious_device_activity"."sessao_id" > "sessao"."id" [color: #24BAB1]
+Ref: "suspicious_device_activity"."login_attempt_id" > "login_attempt"."id" [color: #24BAB1]
+Ref: "suspicious_device_activity"."two_factor_attempt_id" > "two_factor_attempt"."id" [color: #24BAB1]
+Ref: "suspicious_device_activity"."password_reset_attempt_id" > "password_reset_attempt"."id" [color: #24BAB1]
+Ref: "suspicious_device_activity"."forbidden_user_activity_log_id" > "user_activity_log"."id" [color: #24BAB1]
 
 Table user_activity_log [headercolor: #126E7A] {
   id bigint [pk, increment]
   sessao_detail_id bigint
   usuario_id int
+  device_detail_id bigint
   timestamp timestamp(3) [default: `CURRENT_TIMESTAMP`]
   http_method varchar(10)
   endpoint varchar(255)
   status_code int
-  ip_address varchar(45)
   table_name varchar(100)
   table_id varchar(50)
 }
 
 Ref: "user_activity_log"."sessao_detail_id" > "sessao_detail"."id" [color: #24BAB1]
 Ref: user_activity_log.usuario_id > usuario.id
+Ref: "user_activity_log"."device_detail_id" > "device_detail"."id" [color: #24BAB1]
 
 Table produto_tipo [headercolor: #2E7D32] {
   id int [pk, increment]
@@ -269,6 +273,7 @@ Ref: produto_nome.produto_id > produto.id
 Ref: produto_nome.modified_by > usuario.id
 
 Table produto_imagem [headercolor: #2E7D32] {
+  id int [pk, increment]
   produto_id int [not null]
   imagem_id int [not null]
   modified_by int [not null]
@@ -354,31 +359,43 @@ Table login_attempt [headercolor: #126E7A] {
 Ref: login_attempt.usuario_id > usuario.id
 Ref: login_attempt.device_detail_id > device_detail.id
 
-Table user_security_profile [headercolor: #126E7A] {
-  user_id int [pk]
+Table weekly_user_security_profile [headercolor: #126E7A] {
+  id int [pk, increment]
+  usuario_id int [not null]
+  week_start_date date [not null]
+  week_end_date date [not null]
   last_successful_login_id bigint
   last_failed_login_id bigint
-  qtd_tentativas_login_falhadas_seguidas int [default: 0]
+  failed_login_count int [default: 0]
   last_successful_two_factor_attempt_id bigint
   last_failed_two_factor_attempt_id bigint
-  qtd_tentativas_TF_falhadas_seguidas int [default: 0]
+  failed_two_factor_attempt_count int [default: 0]
   last_successful_password_reset_attempt_id bigint
   last_failed_password_reset_attempt_id bigint
-  qtd_tentativas_password_reset_falhadas_seguidas int [default: 0]
-  lockout_until timestamp(3)
+  failed_password_reset_attempt_count int [default: 0]
+  last_forbidden_user_activity_log_id bigint
+  forbidden_user_activity_count int [default: 0]
+  last_usuario_lockout_id int
+  usuario_lockout_count int [default: 0]
   suspicious_activity_detected boolean [default: false]
-  updated_at timestamptz [default: `NOW()`]
+  created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
+  
+  indexes {
+    (usuario_id, week_start_date) [unique]
+  }
 }
 
-Ref: user_security_profile.user_id > usuario.id
-Ref: "user_security_profile"."last_successful_login_id" > "login_attempt"."id" [color: #24BAB1]
-Ref: "user_security_profile"."last_failed_login_id" > "login_attempt"."id" [color: #24BAB1]
-Ref: "user_security_profile"."last_successful_two_factor_attempt_id" > "two_factor_attempt"."id" [color: #24BAB1]
-Ref: "user_security_profile"."last_failed_two_factor_attempt_id" > "two_factor_attempt"."id" [color: #24BAB1]
-Ref: "user_security_profile"."last_successful_password_reset_attempt_id" > "password_reset_attempt"."id" [color: #24BAB1]
-Ref: "user_security_profile"."last_failed_password_reset_attempt_id" > "password_reset_attempt"."id" [color: #24BAB1]
+Ref: weekly_user_security_profile.usuario_id > usuario.id
+Ref: "weekly_user_security_profile"."last_successful_login_id" > "login_attempt"."id" [color: #24BAB1]
+Ref: "weekly_user_security_profile"."last_failed_login_id" > "login_attempt"."id" [color: #24BAB1]
+Ref: "weekly_user_security_profile"."last_successful_two_factor_attempt_id" > "two_factor_attempt"."id" [color: #24BAB1]
+Ref: "weekly_user_security_profile"."last_failed_two_factor_attempt_id" > "two_factor_attempt"."id" [color: #24BAB1]
+Ref: "weekly_user_security_profile"."last_successful_password_reset_attempt_id" > "password_reset_attempt"."id" [color: #24BAB1]
+Ref: "weekly_user_security_profile"."last_failed_password_reset_attempt_id" > "password_reset_attempt"."id" [color: #24BAB1]
+Ref: "weekly_user_security_profile"."last_forbidden_user_activity_log_id" > "user_activity_log"."id" [color: #24BAB1]
+Ref: "weekly_user_security_profile"."last_usuario_lockout_id" > "usuario_lockout"."id" [color: #24BAB1]
 
-Table usuario_lockout_history [headercolor: #126E7A] {
+Table usuario_lockout [headercolor: #126E7A] {
   id int [pk, increment]
   usuario_id int [not null]
   locked_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -387,8 +404,8 @@ Table usuario_lockout_history [headercolor: #126E7A] {
   device_detail_id int
 }
 
-Ref: usuario_lockout_history.usuario_id > usuario.id
-Ref: "usuario_lockout_history"."device_detail_id" > "device_detail"."id" [color: #24BAB1]
+Ref: usuario_lockout.usuario_id > usuario.id
+Ref: "usuario_lockout"."device_detail_id" > "device_detail"."id" [color: #24BAB1]
 
 Table two_factor_attempt [headercolor: #126E7A] {
   id bigint [pk, increment]
@@ -405,15 +422,14 @@ Ref: "two_factor_attempt"."device_detail_id" > "device_detail"."id" [color: #24B
 Table password_reset_token [headercolor: #126E7A] {
   id int [pk, increment]
   usuario_id int [not null]
-  device_detail_id int
   token_hash varchar(128) [not null, unique]
   expires_at timestamp(3) [not null]
   used_at timestamp(3)
+  revoked boolean [default: false]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 Ref: password_reset_token.usuario_id > usuario.id
-Ref: "password_reset_token"."device_detail_id" > "device_detail"."id" [color: #24BAB1]
 
 Table password_reset_attempt [headercolor: #126E7A] {
   id int [pk, increment]
@@ -439,6 +455,7 @@ Table usuario_password [headercolor: #4B82B0] {
 Ref: usuario_password.usuario_id > usuario.id
 
 Table post_descricao [headercolor: #4D470F] {
+  id int [pk, increment]
   post_id int [not null]
   descricao text [not null]
   modified_by int [not null]
@@ -449,6 +466,7 @@ Ref: "post_descricao"."post_id" > "post"."id" [color: #E4A62E]
 Ref: post_descricao.modified_by > usuario.id
 
 Table post_nome [headercolor: #4D470F] {
+  id int [pk, increment]
   post_id int [not null]
   nome varchar(255) [not null]
   modified_by int [not null]
@@ -459,6 +477,7 @@ Ref: "post_nome"."post_id" > "post"."id" [color: #E4A62E]
 Ref: post_nome.modified_by > usuario.id
 
 Table post_preco_final [headercolor: #4D470F] {
+  id int [pk, increment]
   post_id int [not null]
   preco_final decimal(14,4) [not null]
   modified_by int [not null]
@@ -469,6 +488,7 @@ Ref: "post_preco_final"."post_id" > "post"."id" [color: #E4A62E]
 Ref: post_preco_final.modified_by > usuario.id
 
 Table post_preco_produtor [headercolor: #4D470F] {
+  id int [pk, increment]
   post_id int [not null]
   preco_produtor decimal(14,4) [not null]
   modified_by int [not null]
@@ -479,6 +499,7 @@ Ref: "post_preco_produtor"."post_id" > "post"."id" [color: #E4A62E]
 Ref: post_preco_produtor.modified_by > usuario.id
 
 Table post_tag [headercolor: #4D470F] {
+  id int [pk, increment]
   post_id int [not null]
   tag_id int [not null]
   tagged_by int [not null]
@@ -528,6 +549,7 @@ Ref: usuario_imagem.imagem_id > imagem.id
 Ref: usuario_imagem.modified_by > usuario.id
 
 Table post_imagem [headercolor: #4D470F] {
+  id int [pk, increment]
   post_id int [not null]
   imagem_id int [not null]
   modified_by int [not null]

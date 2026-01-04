@@ -225,11 +225,12 @@ CREATE TABLE device_detail (
     MAC_address VARCHAR(17), -- Hardware address (format: XX:XX:XX:XX:XX:XX) - typically only available in mobile/native apps
     user_agent TEXT, -- Include in fingerprint_hash
     device_type VARCHAR(50), -- mobile, tablet, desktop - Include in fingerprint_hash
-    timezone VARCHAR(50), -- IANA timezone for fraud detection - Include in fingerprint_hash
     screen_resolution VARCHAR(20), -- e.g., "1920x1080" - Include in fingerprint_hash
     screen_color_depth INT, -- bits per pixel (24, 32) - Include in fingerprint_hash
     pixel_ratio DECIMAL(3,2), -- device pixel ratio (1.00, 2.00, 3.00) - Include in fingerprint_hash
-    fingerprint_hash VARCHAR(64), -- SHA256(user_agent + device_type + timezone + screen_resolution + screen_color_depth + pixel_ratio + MAC_address) - EXCLUDES ip_address
+    installed_fonts_hash VARCHAR(64), -- SHA256 hash of installed fonts list - Include in fingerprint_hash
+    webgl_renderer TEXT, -- WebGL renderer string - Include in fingerprint_hash
+    fingerprint_hash VARCHAR(64), -- SHA256(user_agent + device_type + screen_resolution + screen_color_depth + pixel_ratio + installed_fonts_hash + webgl_renderer + MAC_address) - EXCLUDES ip_address
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -270,39 +271,44 @@ CREATE INDEX idx_sessao_detail_sessao ON sessao_detail(sessao_id);
 CREATE INDEX idx_sessao_detail_device ON sessao_detail(device_detail_id);
 
 -- Suspicious Device Table - Track devices flagged for suspicious activity
-CREATE TABLE suspicious_device (
+CREATE TABLE suspicious_device_activity (
     id SERIAL PRIMARY KEY,
     device_detail_id INT NOT NULL,
     sessao_id TEXT,
     login_attempt_id BIGINT,
     two_factor_attempt_id BIGINT,
     password_reset_attempt_id BIGINT,
+    forbidden_user_activity_log_id BIGINT,
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT fk_suspicious_device_device
+    CONSTRAINT fk_suspicious_device_activity_device
         FOREIGN KEY (device_detail_id)
         REFERENCES device_detail(id)
         ON DELETE CASCADE,
-    CONSTRAINT fk_suspicious_device_sessao
+    CONSTRAINT fk_suspicious_device_activity_sessao
         FOREIGN KEY (sessao_id)
         REFERENCES sessao(id)
         ON DELETE SET NULL,
-    CONSTRAINT fk_suspicious_device_login_attempt
+    CONSTRAINT fk_suspicious_device_activity_login_attempt
         FOREIGN KEY (login_attempt_id)
         REFERENCES login_attempt(id)
         ON DELETE SET NULL,
-    CONSTRAINT fk_suspicious_device_two_factor_attempt
+    CONSTRAINT fk_suspicious_device_activity_two_factor_attempt
         FOREIGN KEY (two_factor_attempt_id)
         REFERENCES two_factor_attempt(id)
         ON DELETE SET NULL,
-    CONSTRAINT fk_suspicious_device_password_reset_attempt
+    CONSTRAINT fk_suspicious_device_activity_password_reset_attempt
         FOREIGN KEY (password_reset_attempt_id)
         REFERENCES password_reset_attempt(id)
+        ON DELETE SET NULL,
+    CONSTRAINT fk_suspicious_device_activity_forbidden_log
+        FOREIGN KEY (forbidden_user_activity_log_id)
+        REFERENCES user_activity_log(id)
         ON DELETE SET NULL
 );
 
 -- Indexes for performance
-CREATE INDEX idx_suspicious_device_device ON suspicious_device(device_detail_id);
+CREATE INDEX idx_suspicious_device_activity_device ON suspicious_device_activity(device_detail_id);
 CREATE INDEX idx_suspicious_device_sessao ON suspicious_device(sessao_id);
 
 -- User Activity Log Table - Detailed activity tracking
@@ -310,6 +316,7 @@ CREATE TABLE user_activity_log (
     id BIGSERIAL PRIMARY KEY,
     sessao_detail_id BIGINT,
     usuario_id INT NOT NULL,
+    device_detail_id BIGINT,
     timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     table_name VARCHAR(100),
     table_id INTEGER,
@@ -325,7 +332,11 @@ CREATE TABLE user_activity_log (
     CONSTRAINT fk_activity_log_usuario
         FOREIGN KEY (usuario_id)
         REFERENCES usuario(id)
-        ON DELETE CASCADE
+        ON DELETE CASCADE,
+    CONSTRAINT fk_activity_log_device_detail
+        FOREIGN KEY (device_detail_id)
+        REFERENCES device_detail(id)
+        ON DELETE SET NULL
 );
 
 CREATE TABLE produto_tipo(
@@ -571,53 +582,68 @@ CREATE TABLE login_attempt (
         ON DELETE SET NULL
 );
 
-CREATE TABLE user_security_profile (
-    user_id INT PRIMARY KEY,
+CREATE TABLE weekly_user_security_profile (
+    id SERIAL PRIMARY KEY,
+    usuario_id INT NOT NULL,
+    week_start_date DATE NOT NULL,
+    week_end_date DATE NOT NULL,
     last_successful_login_id BIGINT,
     last_failed_login_id BIGINT,
-    qtd_tentativas_login_falhadas_seguidas INT DEFAULT 0,
+    failed_login_count INT DEFAULT 0,
     last_successful_two_factor_attempt_id BIGINT,
     last_failed_two_factor_attempt_id BIGINT,
-    qtd_tentativas_TF_falhadas_seguidas INT DEFAULT 0,
+    failed_two_factor_attempt_count INT DEFAULT 0,
     last_successful_password_reset_attempt_id BIGINT,
     last_failed_password_reset_attempt_id BIGINT,
-    qtd_tentativas_password_reset_falhadas_seguidas INT DEFAULT 0,
-    lockout_until TIMESTAMP(3),
+    failed_password_reset_attempt_count INT DEFAULT 0,
+    last_forbidden_user_activity_log_id BIGINT,
+    forbidden_user_activity_count INT DEFAULT 0,
+    last_usuario_lockout_id INT,
+    usuario_lockout_count INT DEFAULT 0,
     suspicious_activity_detected BOOLEAN DEFAULT FALSE,
-    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
     
-    CONSTRAINT fk_user_security_profile_usuario
-        FOREIGN KEY (user_id)
+    CONSTRAINT fk_weekly_user_security_profile_usuario
+        FOREIGN KEY (usuario_id)
         REFERENCES usuario(id)
         ON DELETE CASCADE,
-    CONSTRAINT fk_user_security_last_success_login
+    CONSTRAINT fk_weekly_user_security_last_success_login
         FOREIGN KEY (last_successful_login_id)
         REFERENCES login_attempt(id)
         ON DELETE SET NULL,
-    CONSTRAINT fk_user_security_last_failed_login
+    CONSTRAINT fk_weekly_user_security_last_failed_login
         FOREIGN KEY (last_failed_login_id)
         REFERENCES login_attempt(id)
         ON DELETE SET NULL,
-    CONSTRAINT fk_user_security_last_success_2fa
+    CONSTRAINT fk_weekly_user_security_last_success_2fa
         FOREIGN KEY (last_successful_two_factor_attempt_id)
         REFERENCES two_factor_attempt(id)
         ON DELETE SET NULL,
-    CONSTRAINT fk_user_security_last_failed_2fa
+    CONSTRAINT fk_weekly_user_security_last_failed_2fa
         FOREIGN KEY (last_failed_two_factor_attempt_id)
         REFERENCES two_factor_attempt(id)
         ON DELETE SET NULL,
-    CONSTRAINT fk_user_security_last_success_password_reset
+    CONSTRAINT fk_weekly_user_security_last_success_password_reset
         FOREIGN KEY (last_successful_password_reset_attempt_id)
         REFERENCES password_reset_attempt(id)
         ON DELETE SET NULL,
-    CONSTRAINT fk_user_security_last_failed_password_reset
+    CONSTRAINT fk_weekly_user_security_last_failed_password_reset
         FOREIGN KEY (last_failed_password_reset_attempt_id)
         REFERENCES password_reset_attempt(id)
-        ON DELETE SET NULL
+        ON DELETE SET NULL,
+    CONSTRAINT fk_weekly_user_security_last_forbidden_activity
+        FOREIGN KEY (last_forbidden_user_activity_log_id)
+        REFERENCES user_activity_log(id)
+        ON DELETE SET NULL,
+    CONSTRAINT fk_weekly_user_security_last_lockout
+        FOREIGN KEY (last_usuario_lockout_id)
+        REFERENCES usuario_lockout(id)
+        ON DELETE SET NULL,
+    CONSTRAINT unique_weekly_user_week UNIQUE(usuario_id, week_start_date)
 );
 
 -- Usuario Lockout History Table - Track account lockouts for security analysis
-CREATE TABLE usuario_lockout_history (
+CREATE TABLE usuario_lockout (
     id SERIAL PRIMARY KEY,
     usuario_id INT NOT NULL,
     locked_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -658,19 +684,16 @@ CREATE TABLE two_factor_attempt (
 CREATE TABLE password_reset_token (
     id SERIAL PRIMARY KEY,
     usuario_id INT NOT NULL,
-    device_detail_id INT,
     token_hash VARCHAR(128) NOT NULL UNIQUE,
     expires_at TIMESTAMP(3) NOT NULL,
     used_at TIMESTAMP(3),
+    revoked BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     
     CONSTRAINT fk_password_reset_usuario
         FOREIGN KEY (usuario_id)
         REFERENCES usuario(id)
-        ON DELETE CASCADE,
-    CONSTRAINT fk_password_reset_device
-        FOREIGN KEY (device_detail_id)
-        REFERENCES device_detail(id)
+        ON DELETE CASCADE
         ON DELETE SET NULL
 );
 
@@ -716,12 +739,12 @@ CREATE TABLE usuario_password (
 -- Comentario Table - User comments on posts
 -- Post attribute temporal tables (depend on post)
 CREATE TABLE post_descricao(
+    id SERIAL PRIMARY KEY,
     post_id INT NOT NULL,
     descricao TEXT NOT NULL,
     modified_by INT NOT NULL,
     timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     
-    PRIMARY KEY (post_id, modified_by, timestamp),
     CONSTRAINT fk_post_descricao_post
         FOREIGN KEY (post_id)
         REFERENCES post(id)
@@ -733,12 +756,12 @@ CREATE TABLE post_descricao(
 );
 
 CREATE TABLE post_nome(
+    id SERIAL PRIMARY KEY,
     post_id INT NOT NULL,
     nome VARCHAR(255) NOT NULL,
     modified_by INT NOT NULL,
     timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     
-    PRIMARY KEY (post_id, modified_by, timestamp),
     CONSTRAINT fk_post_nome_post
         FOREIGN KEY (post_id)
         REFERENCES post(id)
@@ -750,13 +773,13 @@ CREATE TABLE post_nome(
 );
 
 CREATE TABLE post_preco_final(
+    id SERIAL PRIMARY KEY,
     post_id INT NOT NULL,
     preco DECIMAL(14, 4) NOT NULL,
     promocao BOOLEAN,
     modified_by INT NOT NULL,
     timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     
-    PRIMARY KEY (post_id, modified_by, timestamp),
     CONSTRAINT fk_post_preco_final_post
         FOREIGN KEY (post_id)
         REFERENCES post(id)
@@ -769,12 +792,12 @@ CREATE TABLE post_preco_final(
 
 -- Producer-specific final price table
 CREATE TABLE post_preco_produtor(
+    id SERIAL PRIMARY KEY,
     post_id INT NOT NULL,
     preco DECIMAL(14, 4) NOT NULL,
     modified_by INT NOT NULL,
     timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    PRIMARY KEY (post_id, modified_by, timestamp),
     CONSTRAINT fk_post_preco_produtor_post
         FOREIGN KEY (post_id)
         REFERENCES post(id)
@@ -787,13 +810,13 @@ CREATE TABLE post_preco_produtor(
 
 -- Tag-Post junction table
 CREATE TABLE post_tag(
+    id SERIAL PRIMARY KEY,
     tag_id INT NOT NULL,
     post_id INT NOT NULL,
     tagged_by INT NOT NULL,
     timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     modification_type VARCHAR(20) NOT NULL,
     
-    PRIMARY KEY (tag_id, post_id, tagged_by, timestamp),
     CONSTRAINT fk_post_tag_tag
         FOREIGN KEY (tag_id)
         REFERENCES tag(id)
@@ -876,13 +899,13 @@ CREATE TABLE usuario_imagem(
 );
 
 CREATE TABLE post_imagem(
+    id SERIAL PRIMARY KEY,
     post_id INT NOT NULL,
     imagem_id INT NOT NULL,
     modified_by INT NOT NULL,
     timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     on_display BOOLEAN DEFAULT TRUE,
     
-    PRIMARY KEY (post_id, imagem_id, modified_by, timestamp),
     CONSTRAINT fk_post_imagem_post
         FOREIGN KEY (post_id)
         REFERENCES post(id)

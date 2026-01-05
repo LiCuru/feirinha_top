@@ -1,18 +1,14 @@
 // Database Schema for dbdiagram.io
-// Generated from criacao_das_tabelas.sql - 2026-01-02
-// MVP Schema - Production Ready
-
-// ============================================
-// CORE USER TABLES
-// ============================================
+// Generated from criacao_das_tabelas.sql
+// Full UUID Schema - Auto-generated
 
 Table usuario [headercolor: #4B82B0] {
-  id int [pk, increment]
+  id uuid [pk]
   username_slug varchar(100) [unique]
   cpf varchar(14)
   email varchar(100) [not null, unique]
   email_validado boolean [default: false]
-  password_id int
+  password_id uuid
   whatsapp varchar(255)
   website varchar(255)
   social_profile_1 varchar(255)
@@ -31,11 +27,9 @@ Table usuario [headercolor: #4B82B0] {
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Ref: "usuario"."password_id" > "usuario_password"."id"
-
 Table sessao [headercolor: #126E7A] {
   id text [pk]
-  usuario_id int [not null]
+  usuario_id uuid [not null]
   token varchar(255) [not null, unique]
   expires_at timestamp(3) [not null]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -48,72 +42,59 @@ Table sessao [headercolor: #126E7A] {
   revoked boolean [default: false]
 }
 
-Ref: sessao.usuario_id > usuario.id
-
 Table tag [headercolor: #4D470F] {
-  id int [pk, increment]
+  id uuid [pk]
   nome varchar(255) [not null]
   banned boolean [default: false]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  created_by int [not null]
-  banned_by int
+  created_by uuid [not null]
+  banned_by uuid
   banned_at timestamp(3)
 }
 
-Ref: tag.created_by > usuario.id
-Ref: tag.banned_by > usuario.id
-
 Table grupo [headercolor: #440F0B] {
-  id int [pk, increment]
+  id uuid [pk]
   username_slug varchar(100) [unique]
   cnpj varchar(18)
-  created_by int
+  created_by uuid
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
   pix_key varchar(255)
   pix_key_type varchar(20)
   is_vendedor boolean [default: false]
 }
 
-Ref: grupo.created_by > usuario.id
-
 Table funcionalidade [headercolor: #6A1B9A] {
-  id int [pk, increment]
+  id uuid [pk]
   funcionalidade varchar(100) [not null, unique]
 }
 
 Table acesso [headercolor: #7B1FA2] {
-  id int [pk, increment]
+  id uuid [pk]
   acesso varchar(50) [not null, unique]
 }
 
 Table usuario_commission [headercolor: #4B82B0] {
-  id int [pk, increment]
-  usuario_id int [not null]
+  id uuid [pk]
+  usuario_id uuid [not null]
   commission_percent decimal(5,2) [not null]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  created_by int [not null]
+  created_by uuid [not null]
 }
-
-Ref: usuario_commission.usuario_id > usuario.id
-Ref: usuario_commission.created_by > usuario.id
 
 Table grupo_commission [headercolor: #440F0B] {
-  id int [pk, increment]
-  grupo_id int [not null]
+  id uuid [pk]
+  grupo_id uuid [not null]
   commission_percent decimal(5,2) [not null]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  created_by int [not null]
+  created_by uuid [not null]
 }
 
-Ref: grupo_commission.grupo_id > grupo.id
-Ref: grupo_commission.created_by > usuario.id
-
 Table imagem [headercolor: #000000] {
-  id int [pk, increment]
+  id uuid [pk]
   imagem_url varchar(255) [not null]
-  uploaded_by int [not null]
+  uploaded_by uuid [not null]
   uploaded_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  file_size bigint
+  file_size int
   mime_type varchar(100)
   auto_description text
   ai_confidence decimal(3,2)
@@ -122,10 +103,8 @@ Table imagem [headercolor: #000000] {
   reason_disapproved varchar(100)
 }
 
-Ref: imagem.uploaded_by > usuario.id
-
 Table endereco [headercolor: #011B4E] {
-  id int [pk, increment]
+  id uuid [pk]
   cep varchar(10) [not null]
   logradouro varchar(255)
   complemento varchar(255)
@@ -136,19 +115,17 @@ Table endereco [headercolor: #011B4E] {
   regiao varchar(255)
   ibge_code varchar(10)
   nome varchar(255)
-  created_by int [not null]
+  created_by uuid [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Ref: endereco.created_by > usuario.id
-
 Table flag_reason [headercolor: #4D470F] {
-  id int [pk, increment]
+  id uuid [pk]
   reason varchar(255) [not null]
 }
 
 Table device_detail [headercolor: #126E7A] {
-  id int [pk, increment]
+  id uuid [pk]
   fingerprint_hash varchar(128)
   ip_address varchar(45)
   MAC_address varchar(17)
@@ -163,43 +140,31 @@ Table device_detail [headercolor: #126E7A] {
 }
 
 Table sessao_detail [headercolor: #126E7A] {
-  id bigint [pk, increment]
-  usuario_id int
+  id uuid [pk]
+  usuario_id uuid
   sessao_id text
-  device_detail_id int
+  device_detail_id uuid
   logout_time timestamp(3)
-  two_factor_attempt_id int
-  login_attempt_id int
+  two_factor_attempt_id uuid
+  login_attempt_id uuid
 }
 
-Ref: sessao_detail.usuario_id > usuario.id
-Ref: "sessao_detail"."device_detail_id" > "device_detail"."id" [color: #24BAB1]
-Ref: "sessao_detail"."two_factor_attempt_id" > "two_factor_attempt"."id" [color: #24BAB1]
-Ref: "sessao_detail"."login_attempt_id" > "login_attempt"."id" [color: #24BAB1]
-
 Table suspicious_device_activity [headercolor: #126E7A] {
-  id int [pk, increment]
-  device_detail_id int [not null]
+  id uuid [pk]
+  device_detail_id uuid [not null]
   sessao_id text
-  login_attempt_id bigint
-  two_factor_attempt_id bigint
-  password_reset_attempt_id bigint
-  forbidden_user_activity_log_id bigint
+  login_attempt_id uuid
+  two_factor_attempt_id uuid
+  password_reset_attempt_id uuid
+  forbidden_user_activity_log_id uuid
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
 }
 
-Ref: "suspicious_device_activity"."device_detail_id" > "device_detail"."id" [color: #24BAB1]
-Ref: "suspicious_device_activity"."sessao_id" > "sessao"."id" [color: #24BAB1]
-Ref: "suspicious_device_activity"."login_attempt_id" > "login_attempt"."id" [color: #24BAB1]
-Ref: "suspicious_device_activity"."two_factor_attempt_id" > "two_factor_attempt"."id" [color: #24BAB1]
-Ref: "suspicious_device_activity"."password_reset_attempt_id" > "password_reset_attempt"."id" [color: #24BAB1]
-Ref: "suspicious_device_activity"."forbidden_user_activity_log_id" > "user_activity_log"."id" [color: #24BAB1]
-
 Table user_activity_log [headercolor: #126E7A] {
-  id bigint [pk, increment]
-  sessao_detail_id bigint
-  usuario_id int
-  device_detail_id bigint
+  id uuid [pk]
+  sessao_detail_id uuid
+  usuario_id uuid
+  device_detail_id uuid
   timestamp timestamp(3) [default: `CURRENT_TIMESTAMP`]
   http_method varchar(10)
   endpoint varchar(255)
@@ -208,220 +173,179 @@ Table user_activity_log [headercolor: #126E7A] {
   table_id varchar(50)
 }
 
-Ref: "user_activity_log"."sessao_detail_id" > "sessao_detail"."id" [color: #24BAB1]
-Ref: user_activity_log.usuario_id > usuario.id
-Ref: "user_activity_log"."device_detail_id" > "device_detail"."id" [color: #24BAB1]
-
 Table produto_tipo [headercolor: #2E7D32] {
-  id int [pk, increment]
+  id uuid [pk]
   tipo varchar(100) [not null, unique]
-  modified_by int [not null]
+  modified_by uuid [not null]
   modified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   modification_type varchar(20) [not null]
 }
-
-Ref: produto_tipo.modified_by > usuario.id
 
 Table produto_categoria [headercolor: #2E7D32] {
-  id int [pk, increment]
+  id uuid [pk]
   categoria varchar(100) [not null, unique]
-  produto_id int
-  modified_by int [not null]
+  produto_id uuid
+  modified_by uuid [not null]
   modified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   modification_type varchar(20) [not null]
 }
 
-Ref: produto_categoria.produto_id > produto.id
-Ref: produto_categoria.modified_by > usuario.id
-
-Table especie_crioula [headercolor: #808080] {
-  id int [pk, increment]
+Table semente [headercolor: #808080] {
+  id uuid [pk]
   nome_cientifico varchar(255)
   genero varchar(100)
   familia varchar(100)
+  variedade varchar(255)
+  especie_crioula boolean [default: false]
 }
 
 Table produto [headercolor: #2E7D32] {
-  id int [pk, increment]
-  usuario_produtor_id int
-  grupo_produtor_id int
-  tipo_id int [not null]
-  especie_crioula_id int
+  id uuid [pk]
+  usuario_produtor_id uuid
+  grupo_produtor_id uuid
+  tipo_id uuid [not null]
+  semente_id uuid
   certificado boolean
   nao_certificado boolean
   ingrediente_nao_organico boolean
-  modified_by int [not null]
+  validade_estimada_dias int
+  modified_by uuid [not null]
   modified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted boolean [default: false]
 }
 
-Ref: produto.usuario_produtor_id > usuario.id
-Ref: produto.grupo_produtor_id > grupo.id
-Ref: produto.tipo_id > produto_tipo.id
-Ref: produto.especie_crioula_id > especie_crioula.id
-Ref: produto.modified_by > usuario.id
-
 Table produto_nome [headercolor: #2E7D32] {
-  id int [pk, increment]
-  produto_id int [not null]
+  id uuid [pk]
+  produto_id uuid [not null]
   nome varchar(255) [not null]
-  modified_by int [not null]
-  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  named_by uuid [not null]
+  named_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Ref: produto_nome.produto_id > produto.id
-Ref: produto_nome.modified_by > usuario.id
+Table produto_descricao [headercolor: #2E7D32] {
+  id uuid [pk]
+  produto_id uuid [not null]
+  descricao text [not null]
+  described_by uuid [not null]
+  described_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
 
 Table produto_imagem [headercolor: #2E7D32] {
-  id int [pk, increment]
-  produto_id int [not null]
-  imagem_id int [not null]
-  modified_by int [not null]
-  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  on_display boolean [default: false]
+  id uuid [pk]
+  produto_id uuid [not null]
+  imagem_id uuid [not null]
+  linked_by uuid [not null]
+  linked_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  on_display boolean [default: true]
 }
 
-Ref: produto_imagem.produto_id > produto.id
-Ref: produto_imagem.imagem_id > imagem.id
-Ref: produto_imagem.modified_by > usuario.id
-
 Table post_unidade [headercolor: #4D470F] {
-  id int [pk, increment]
+  id uuid [pk]
   unidade varchar(50) [not null]
 }
 
 Table post [headercolor: #4D470F] {
-  id int [pk, increment]
-  produto_id int [not null]
-  grupo_vendedor_id int
-  usuario_vendedor_id int
-  grupo_fornecedor_id int
-  usuario_fornecedor_id int
+  id uuid [pk]
+  produto_id uuid [not null]
+  grupo_vendedor_id uuid
+  usuario_vendedor_id uuid
+  grupo_fornecedor_id uuid
+  usuario_fornecedor_id uuid
   quantidade int [default: 0]
-  unidade_id int
+  unidade_id uuid
+  fabricado_em date
+  validade_ate date
+  lote varchar(50)
   a_venda boolean [default: true]
   reprovado boolean [default: false]
   flagged boolean [default: false]
-  flag_reason_id int
-  modified_by int [not null]
+  flag_reason_id uuid
+  modified_by uuid [not null]
   modification_type varchar(20) [not null]
   modified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Ref: post.produto_id > produto.id
-Ref: post.usuario_fornecedor_id > usuario.id
-Ref: post.grupo_vendedor_id > grupo.id
-Ref: post.usuario_vendedor_id > usuario.id
-Ref: post.grupo_fornecedor_id > grupo.id
-Ref: "post"."flag_reason_id" > "flag_reason"."id" [color: #E4A62E]
-Ref: post.modified_by > usuario.id
-Ref: "post"."unidade_id" > "post_unidade"."id" [color: #E4A62E]
-
 Table usuario_nome [headercolor: #4B82B0] {
-  usuario_id int [not null]
+  usuario_id uuid [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   nome varchar(255) [not null]
 }
-
-Ref: usuario_nome.usuario_id > usuario.id
 
 Table grupo_nome [headercolor: #440F0B] {
-  grupo_id int [not null]
+  grupo_id uuid [not null]
   nome varchar(255) [not null]
-  modified_by int [not null]
+  modified_by uuid [not null]
   modification_type varchar(20) [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
-
-Ref: grupo_nome.grupo_id > grupo.id
-Ref: grupo_nome.modified_by > usuario.id
 
 Table grupo_descricao [headercolor: #440F0B] {
-  grupo_id int [not null]
+  grupo_id uuid [not null]
   descricao text [not null]
-  modified_by int [not null]
+  modified_by uuid [not null]
   modification_type varchar(20) [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Ref: grupo_descricao.grupo_id > grupo.id
-Ref: grupo_descricao.modified_by > usuario.id
-
 Table login_attempt [headercolor: #126E7A] {
-  id bigint [pk, increment]
-  usuario_id int [not null]
-  device_detail_id int
+  id uuid [pk]
+  usuario_id uuid [not null]
+  device_detail_id uuid
   success boolean [not null]
   attempt_time timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   failure_reason varchar(255)
 }
 
-Ref: login_attempt.usuario_id > usuario.id
-Ref: login_attempt.device_detail_id > device_detail.id
-
 Table weekly_user_security_profile [headercolor: #126E7A] {
-  id int [pk, increment]
-  usuario_id int [not null]
+  id uuid [pk]
+  usuario_id uuid [not null]
   week_start_date date [not null]
   week_end_date date [not null]
-  last_successful_login_id bigint
-  last_failed_login_id bigint
+  last_successful_login_id uuid
+  last_failed_login_id uuid
   failed_login_count int [default: 0]
-  last_successful_two_factor_attempt_id bigint
-  last_failed_two_factor_attempt_id bigint
+  last_successful_two_factor_attempt_id uuid
+  last_failed_two_factor_attempt_id uuid
   failed_two_factor_attempt_count int [default: 0]
-  last_successful_password_reset_attempt_id bigint
-  last_failed_password_reset_attempt_id bigint
+  last_successful_password_reset_attempt_id uuid
+  last_failed_password_reset_attempt_id uuid
   failed_password_reset_attempt_count int [default: 0]
-  last_forbidden_user_activity_log_id bigint
+  last_forbidden_user_activity_log_id uuid
   forbidden_user_activity_count int [default: 0]
-  last_usuario_lockout_id int
+  last_usuario_lockout_id uuid
   usuario_lockout_count int [default: 0]
   suspicious_activity_detected boolean [default: false]
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
-  
-  indexes {
-    (usuario_id, week_start_date) [unique]
-  }
 }
 
-Ref: weekly_user_security_profile.usuario_id > usuario.id
-Ref: "weekly_user_security_profile"."last_successful_login_id" > "login_attempt"."id" [color: #24BAB1]
-Ref: "weekly_user_security_profile"."last_failed_login_id" > "login_attempt"."id" [color: #24BAB1]
-Ref: "weekly_user_security_profile"."last_successful_two_factor_attempt_id" > "two_factor_attempt"."id" [color: #24BAB1]
-Ref: "weekly_user_security_profile"."last_failed_two_factor_attempt_id" > "two_factor_attempt"."id" [color: #24BAB1]
-Ref: "weekly_user_security_profile"."last_successful_password_reset_attempt_id" > "password_reset_attempt"."id" [color: #24BAB1]
-Ref: "weekly_user_security_profile"."last_failed_password_reset_attempt_id" > "password_reset_attempt"."id" [color: #24BAB1]
-Ref: "weekly_user_security_profile"."last_forbidden_user_activity_log_id" > "user_activity_log"."id" [color: #24BAB1]
-Ref: "weekly_user_security_profile"."last_usuario_lockout_id" > "usuario_lockout"."id" [color: #24BAB1]
-
 Table usuario_lockout [headercolor: #126E7A] {
-  id int [pk, increment]
-  usuario_id int [not null]
+  id uuid [pk]
+  usuario_id uuid [not null]
   locked_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   lockout_until timestamp(3) [not null]
   failed_attempts_count int
-  device_detail_id int
+  device_detail_id uuid
 }
 
-Ref: usuario_lockout.usuario_id > usuario.id
-Ref: "usuario_lockout"."device_detail_id" > "device_detail"."id" [color: #24BAB1]
+Table usuario_blacklisted_device [headercolor: #126E7A] {
+  id uuid [pk]
+  usuario_id uuid [not null]
+  device_detail_id uuid [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
 
 Table two_factor_attempt [headercolor: #126E7A] {
-  id bigint [pk, increment]
-  usuario_id int [not null]
-  device_detail_id int
+  id uuid [pk]
+  usuario_id uuid [not null]
+  device_detail_id uuid
   attempt_type varchar(20) [not null]
   success boolean [not null]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Ref: two_factor_attempt.usuario_id > usuario.id
-Ref: "two_factor_attempt"."device_detail_id" > "device_detail"."id" [color: #24BAB1]
-
 Table password_reset_token [headercolor: #126E7A] {
-  id int [pk, increment]
-  usuario_id int [not null]
+  id uuid [pk]
+  usuario_id uuid [not null]
   token_hash varchar(128) [not null, unique]
   expires_at timestamp(3) [not null]
   used_at timestamp(3)
@@ -429,235 +353,167 @@ Table password_reset_token [headercolor: #126E7A] {
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Ref: password_reset_token.usuario_id > usuario.id
-
 Table password_reset_attempt [headercolor: #126E7A] {
-  id int [pk, increment]
-  usuario_id int [not null]
-  device_detail_asking_id int
-  device_detail_confirmation_id int
+  id uuid [pk]
+  usuario_id uuid [not null]
+  device_detail_asking_id uuid
+  device_detail_confirmation_id uuid
   success boolean [not null]
   attempt_time timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Ref: password_reset_attempt.usuario_id > usuario.id
-Ref: "password_reset_attempt"."device_detail_asking_id" > "device_detail"."id" [color: #24BAB1]
-Ref: "password_reset_attempt"."device_detail_confirmation_id" > "device_detail"."id" [color: #24BAB1]
-
 Table usuario_password [headercolor: #4B82B0] {
-  id int [pk, increment]
-  usuario_id int [not null]
+  id uuid [pk]
+  usuario_id uuid [not null]
   senha_hash varchar(128) [not null]
   ip_address varchar(45)
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Ref: usuario_password.usuario_id > usuario.id
-
 Table post_descricao [headercolor: #4D470F] {
-  id int [pk, increment]
-  post_id int [not null]
+  id uuid [pk]
+  post_id uuid [not null]
   descricao text [not null]
-  modified_by int [not null]
-  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  described_by uuid [not null]
+  described_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
-
-Ref: "post_descricao"."post_id" > "post"."id" [color: #E4A62E]
-Ref: post_descricao.modified_by > usuario.id
 
 Table post_nome [headercolor: #4D470F] {
-  id int [pk, increment]
-  post_id int [not null]
+  id uuid [pk]
+  post_id uuid [not null]
   nome varchar(255) [not null]
-  modified_by int [not null]
-  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  named_by uuid [not null]
+  named_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
-
-Ref: "post_nome"."post_id" > "post"."id" [color: #E4A62E]
-Ref: post_nome.modified_by > usuario.id
 
 Table post_preco_final [headercolor: #4D470F] {
-  id int [pk, increment]
-  post_id int [not null]
+  id uuid [pk]
+  post_id uuid [not null]
   preco_final decimal(14,4) [not null]
-  modified_by int [not null]
-  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  priced_by uuid [not null]
+  priced_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
-
-Ref: "post_preco_final"."post_id" > "post"."id" [color: #E4A62E]
-Ref: post_preco_final.modified_by > usuario.id
 
 Table post_preco_produtor [headercolor: #4D470F] {
-  id int [pk, increment]
-  post_id int [not null]
+  id uuid [pk]
+  post_id uuid [not null]
   preco_produtor decimal(14,4) [not null]
-  modified_by int [not null]
-  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  priced_by uuid [not null]
+  priced_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
-
-Ref: "post_preco_produtor"."post_id" > "post"."id" [color: #E4A62E]
-Ref: post_preco_produtor.modified_by > usuario.id
 
 Table post_tag [headercolor: #4D470F] {
-  id int [pk, increment]
-  post_id int [not null]
-  tag_id int [not null]
-  tagged_by int [not null]
-  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  id uuid [pk]
+  post_id uuid [not null]
+  tag_id uuid [not null]
+  tagged_by uuid [not null]
+  tagged_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
-
-Ref: "post_tag"."post_id" > "post"."id" [color: #E4A62E]
-Ref: "post_tag"."tag_id" > "tag"."id" [color: #E4A62E]
-Ref: post_tag.tagged_by > usuario.id
 
 Table usuario_endereco [headercolor: #4B82B0] {
-  id int [pk, increment]
-  usuario_id int [not null]
-  endereco_id int [not null]
-  modified_by int [not null]
+  id uuid [pk]
+  usuario_id uuid [not null]
+  endereco_id uuid [not null]
+  modified_by uuid [not null]
   modification_type varchar(20) [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
-
-Ref: usuario_endereco.usuario_id > usuario.id
-Ref: usuario_endereco.endereco_id > endereco.id
-Ref: usuario_endereco.modified_by > usuario.id
 
 Table grupo_endereco [headercolor: #440F0B] {
-  id int [pk, increment]
-  grupo_id int [not null]
-  endereco_id int [not null]
-  modified_by int [not null]
+  id uuid [pk]
+  grupo_id uuid [not null]
+  endereco_id uuid [not null]
+  modified_by uuid [not null]
   modification_type varchar(20) [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
-
-Ref: grupo_endereco.grupo_id > grupo.id
-Ref: grupo_endereco.endereco_id > endereco.id
-Ref: grupo_endereco.modified_by > usuario.id
 
 Table usuario_imagem [headercolor: #4B82B0] {
-  usuario_id int [not null]
-  imagem_id int [not null]
-  modified_by int [not null]
+  usuario_id uuid [not null]
+  imagem_id uuid [not null]
+  modified_by uuid [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   on_display boolean [default: false]
 }
-
-Ref: usuario_imagem.usuario_id > usuario.id
-Ref: usuario_imagem.imagem_id > imagem.id
-Ref: usuario_imagem.modified_by > usuario.id
 
 Table post_imagem [headercolor: #4D470F] {
-  id int [pk, increment]
-  post_id int [not null]
-  imagem_id int [not null]
-  modified_by int [not null]
+  id uuid [pk]
+  post_id uuid [not null]
+  imagem_id uuid [not null]
+  modified_by uuid [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   on_display boolean [default: false]
 }
 
-Ref: "post_imagem"."post_id" > "post"."id" [color: #E4A62E]
-Ref: post_imagem.imagem_id > imagem.id
-Ref: post_imagem.modified_by > usuario.id
-
 Table grupo_imagem [headercolor: #440F0B] {
-  grupo_id int [not null]
-  imagem_id int [not null]
-  modified_by int [not null]
+  grupo_id uuid [not null]
+  imagem_id uuid [not null]
+  modified_by uuid [not null]
   modification_type varchar(20) [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
-
-Ref: grupo_imagem.grupo_id > grupo.id
-Ref: grupo_imagem.imagem_id > imagem.id
-Ref: grupo_imagem.modified_by > usuario.id
 
 Table grupo_usuario_funcionalidade_acesso [headercolor: #440F0B] {
-  id int [pk, increment]
-  grupo_id int [not null]
-  usuario_id int [not null]
-  funcionalidade_id int [not null]
-  acesso_id int [not null]
-  modified_by int [not null]
+  id uuid [pk]
+  grupo_id uuid [not null]
+  usuario_id uuid [not null]
+  funcionalidade_id uuid [not null]
+  acesso_id uuid [not null]
+  modified_by uuid [not null]
   modification_type varchar(20) [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
-
-Ref: grupo_usuario_funcionalidade_acesso.grupo_id > grupo.id
-Ref: grupo_usuario_funcionalidade_acesso.usuario_id > usuario.id
-Ref: "grupo_usuario_funcionalidade_acesso"."funcionalidade_id" > "funcionalidade"."id" [color: #DE65C3]
-Ref: "grupo_usuario_funcionalidade_acesso"."acesso_id" > "acesso"."id" [color: #DE65C3]
-Ref: grupo_usuario_funcionalidade_acesso.modified_by > usuario.id
 
 Table usuario_funcionalidade_acesso [headercolor: #4B82B0] {
-  id int [pk, increment]
-  usuario_id int [not null]
-  funcionalidade_id int [not null]
-  acesso_id int [not null]
-  modified_by int [not null]
+  id uuid [pk]
+  usuario_id uuid [not null]
+  funcionalidade_id uuid [not null]
+  acesso_id uuid [not null]
+  modified_by uuid [not null]
   modification_type varchar(20) [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
-
-Ref: usuario_funcionalidade_acesso.usuario_id > usuario.id
-Ref: "usuario_funcionalidade_acesso"."funcionalidade_id" > "funcionalidade"."id" [color: #DE65C3]
-Ref: "usuario_funcionalidade_acesso"."acesso_id" > "acesso"."id" [color: #DE65C3]
-Ref: usuario_funcionalidade_acesso.modified_by > usuario.id
 
 Table grupo_ou_usuario_fornece [headercolor: #440F0B] {
-  grupo_vendedor_id int [not null]
-  grupo_fornecedor_id int
-  usuario_fornecedor_id int
-  modified_by int [not null]
+  grupo_vendedor_id uuid [not null]
+  grupo_fornecedor_id uuid
+  usuario_fornecedor_id uuid
+  modified_by uuid [not null]
   modification_type varchar(20) [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Ref: grupo_ou_usuario_fornece.grupo_vendedor_id > grupo.id
-Ref: grupo_ou_usuario_fornece.grupo_fornecedor_id > grupo.id
-Ref: grupo_ou_usuario_fornece.usuario_fornecedor_id > usuario.id
-Ref: grupo_ou_usuario_fornece.modified_by > usuario.id
-
 Table compra [headercolor: #990D0D] {
-  id int [pk, increment]
-  usuario_id int [not null]
+  id uuid [pk]
+  usuario_comprador_id uuid
+  grupo_comprador_id uuid
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  endereco_id int
-  status varchar(50) [default: 'pending']
+  endereco_id uuid
+  status varchar(50)
   payment_method varchar(50)
   total_amount decimal(14,4)
   paid_at timestamp(3)
   cancelled_at timestamp(3)
-  cancelled_by int
-  separado_por int
+  cancelled_by uuid
+  separado_por uuid
   separado_at timestamp(3)
-  conferido_por int
+  conferido_por uuid
   conferido_at timestamp(3)
-  entregue_por int
+  entregue_por uuid
 }
-
-Ref: compra.usuario_id > usuario.id
-Ref: compra.endereco_id > endereco.id
-Ref: compra.cancelled_by > usuario.id
-Ref: compra.separado_por > usuario.id
-Ref: compra.conferido_por > usuario.id
-Ref: compra.entregue_por > usuario.id
 
 Table compra_produto [headercolor: #990D0D] {
-  compra_id int [not null]
-  produto_id int [not null]
+  compra_id uuid [not null]
+  post_id uuid [not null]
+  produto_id uuid [not null]
   quantidade int [not null]
-  preco decimal(14,4) [not null]
-  unidade varchar(50)
+  preco_unitario decimal(14,4) [not null]
+  unidade_snapshot varchar(50)
 }
 
-Ref: "compra_produto"."compra_id" > "compra"."id" [color: #CA4242]
-Ref: "compra_produto"."produto_id" > "post"."id" [color: #E4A62E]
-
 Table pagamento_pix [headercolor: #990D0D] {
-  id int [pk, increment]
-  compra_id int [not null, unique]
+  id uuid [pk]
+  compra_id uuid [not null, unique]
   pix_key varchar(255)
   pix_key_type varchar(20)
   qr_code_text text
@@ -665,7 +521,7 @@ Table pagamento_pix [headercolor: #990D0D] {
   txid varchar(100) [unique]
   end_to_end_id varchar(100)
   pix_amount decimal(14,4) [not null]
-  pix_status varchar(50) [default: 'pending']
+  pix_status varchar(50)
   expires_at timestamp(3)
   paid_at timestamp(3)
   seller_amount decimal(14,4)
@@ -678,10 +534,127 @@ Table pagamento_pix [headercolor: #990D0D] {
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
 }
 
-Ref: "pagamento_pix"."compra_id" > "compra"."id" [color: #CA4242]
-
-Note note_1767398945419 {
-''
-}
-
-
+Ref: usuario.password_id > usuario_password.id
+Ref: sessao.usuario_id > usuario.id
+Ref: tag.created_by > usuario.id
+Ref: tag.banned_by > usuario.id
+Ref: grupo.created_by > usuario.id
+Ref: usuario_commission.usuario_id > usuario.id
+Ref: usuario_commission.created_by > usuario.id
+Ref: grupo_commission.grupo_id > grupo.id
+Ref: grupo_commission.created_by > usuario.id
+Ref: imagem.uploaded_by > usuario.id
+Ref: endereco.created_by > usuario.id
+Ref: sessao_detail.usuario_id > usuario.id
+Ref: sessao_detail.device_detail_id > device_detail.id
+Ref: sessao_detail.two_factor_attempt_id > two_factor_attempt.id
+Ref: sessao_detail.login_attempt_id > login_attempt.id
+Ref: suspicious_device_activity.device_detail_id > device_detail.id
+Ref: suspicious_device_activity.sessao_id > sessao.id
+Ref: suspicious_device_activity.login_attempt_id > login_attempt.id
+Ref: suspicious_device_activity.two_factor_attempt_id > two_factor_attempt.id
+Ref: suspicious_device_activity.password_reset_attempt_id > password_reset_attempt.id
+Ref: suspicious_device_activity.forbidden_user_activity_log_id > user_activity_log.id
+Ref: user_activity_log.sessao_detail_id > sessao_detail.id
+Ref: user_activity_log.usuario_id > usuario.id
+Ref: user_activity_log.device_detail_id > device_detail.id
+Ref: produto_tipo.modified_by > usuario.id
+Ref: produto_categoria.produto_id > produto.id
+Ref: produto_categoria.modified_by > usuario.id
+Ref: produto.usuario_produtor_id > usuario.id
+Ref: produto.grupo_produtor_id > grupo.id
+Ref: produto.tipo_id > produto_tipo.id
+Ref: produto.semente_id > semente.id
+Ref: produto.modified_by > usuario.id
+Ref: produto_nome.produto_id > produto.id
+Ref: produto_nome.named_by > usuario.id
+Ref: produto_descricao.produto_id > produto.id
+Ref: produto_descricao.described_by > usuario.id
+Ref: produto_imagem.produto_id > produto.id
+Ref: produto_imagem.imagem_id > imagem.id
+Ref: produto_imagem.linked_by > usuario.id
+Ref: post.produto_id > produto.id
+Ref: post.usuario_fornecedor_id > usuario.id
+Ref: post.grupo_vendedor_id > grupo.id
+Ref: post.usuario_vendedor_id > usuario.id
+Ref: post.grupo_fornecedor_id > grupo.id
+Ref: "post"."flag_reason_id" > "flag_reason"."id" [color: #E4A62E]
+Ref: post.modified_by > usuario.id
+Ref: "post"."unidade_id" > "post_unidade"."id" [color: #E4A62E]
+Ref: usuario_nome.usuario_id > usuario.id
+Ref: grupo_nome.grupo_id > grupo.id
+Ref: grupo_nome.modified_by > usuario.id
+Ref: grupo_descricao.grupo_id > grupo.id
+Ref: grupo_descricao.modified_by > usuario.id
+Ref: login_attempt.usuario_id > usuario.id
+Ref: login_attempt.device_detail_id > device_detail.id
+Ref: weekly_user_security_profile.usuario_id > usuario.id
+Ref: weekly_user_security_profile.last_successful_login_id > login_attempt.id
+Ref: weekly_user_security_profile.last_failed_login_id > login_attempt.id
+Ref: weekly_user_security_profile.last_successful_two_factor_attempt_id > two_factor_attempt.id
+Ref: weekly_user_security_profile.last_failed_two_factor_attempt_id > two_factor_attempt.id
+Ref: weekly_user_security_profile.last_successful_password_reset_attempt_id > password_reset_attempt.id
+Ref: weekly_user_security_profile.last_failed_password_reset_attempt_id > password_reset_attempt.id
+Ref: weekly_user_security_profile.last_forbidden_user_activity_log_id > user_activity_log.id
+Ref: weekly_user_security_profile.last_usuario_lockout_id > usuario_lockout.id
+Ref: usuario_lockout.usuario_id > usuario.id
+Ref: usuario_lockout.device_detail_id > device_detail.id
+Ref: usuario_blacklisted_device.usuario_id > usuario.id
+Ref: usuario_blacklisted_device.device_detail_id > device_detail.id
+Ref: two_factor_attempt.usuario_id > usuario.id
+Ref: two_factor_attempt.device_detail_id > device_detail.id
+Ref: password_reset_token.usuario_id > usuario.id
+Ref: password_reset_attempt.usuario_id > usuario.id
+Ref: password_reset_attempt.device_detail_asking_id > device_detail.id
+Ref: password_reset_attempt.device_detail_confirmation_id > device_detail.id
+Ref: usuario_password.usuario_id > usuario.id
+Ref: "post_descricao"."post_id" > "post"."id" [color: #E4A62E]
+Ref: post_descricao.described_by > usuario.id
+Ref: "post_nome"."post_id" > "post"."id" [color: #E4A62E]
+Ref: post_nome.named_by > usuario.id
+Ref: "post_preco_final"."post_id" > "post"."id" [color: #E4A62E]
+Ref: post_preco_final.priced_by > usuario.id
+Ref: "post_preco_produtor"."post_id" > "post"."id" [color: #E4A62E]
+Ref: post_preco_produtor.priced_by > usuario.id
+Ref: "post_tag"."post_id" > "post"."id" [color: #E4A62E]
+Ref: "post_tag"."tag_id" > "tag"."id" [color: #E4A62E]
+Ref: post_tag.tagged_by > usuario.id
+Ref: usuario_endereco.usuario_id > usuario.id
+Ref: usuario_endereco.endereco_id > endereco.id
+Ref: usuario_endereco.modified_by > usuario.id
+Ref: grupo_endereco.grupo_id > grupo.id
+Ref: grupo_endereco.endereco_id > endereco.id
+Ref: grupo_endereco.modified_by > usuario.id
+Ref: usuario_imagem.usuario_id > usuario.id
+Ref: usuario_imagem.imagem_id > imagem.id
+Ref: usuario_imagem.modified_by > usuario.id
+Ref: "post_imagem"."post_id" > "post"."id" [color: #E4A62E]
+Ref: post_imagem.imagem_id > imagem.id
+Ref: post_imagem.modified_by > usuario.id
+Ref: grupo_imagem.grupo_id > grupo.id
+Ref: grupo_imagem.imagem_id > imagem.id
+Ref: grupo_imagem.modified_by > usuario.id
+Ref: grupo_usuario_funcionalidade_acesso.grupo_id > grupo.id
+Ref: grupo_usuario_funcionalidade_acesso.usuario_id > usuario.id
+Ref: grupo_usuario_funcionalidade_acesso.funcionalidade_id > funcionalidade.id
+Ref: grupo_usuario_funcionalidade_acesso.acesso_id > acesso.id
+Ref: grupo_usuario_funcionalidade_acesso.modified_by > usuario.id
+Ref: usuario_funcionalidade_acesso.usuario_id > usuario.id
+Ref: usuario_funcionalidade_acesso.funcionalidade_id > funcionalidade.id
+Ref: usuario_funcionalidade_acesso.acesso_id > acesso.id
+Ref: usuario_funcionalidade_acesso.modified_by > usuario.id
+Ref: grupo_ou_usuario_fornece.grupo_vendedor_id > grupo.id
+Ref: grupo_ou_usuario_fornece.grupo_fornecedor_id > grupo.id
+Ref: grupo_ou_usuario_fornece.usuario_fornecedor_id > usuario.id
+Ref: grupo_ou_usuario_fornece.modified_by > usuario.id
+Ref: compra.usuario_comprador_id > usuario.id
+Ref: compra.grupo_comprador_id > grupo.id
+Ref: compra.endereco_id > endereco.id
+Ref: compra.cancelled_by > usuario.id
+Ref: compra.separado_por > usuario.id
+Ref: compra.conferido_por > usuario.id
+Ref: compra.entregue_por > usuario.id
+Ref: compra_produto.compra_id > compra.id
+Ref: "compra_produto"."post_id" > "post"."id" [color: #E4A62E]
+Ref: compra_produto.produto_id > produto.id
+Ref: pagamento_pix.compra_id > compra.id

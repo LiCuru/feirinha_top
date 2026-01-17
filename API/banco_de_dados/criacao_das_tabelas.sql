@@ -921,55 +921,55 @@ ADD CONSTRAINT fk_login_attempt_device_detail_id
     ON DELETE CASCADE;
 
 ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_user_security_profile_usuario_id
+ADD CONSTRAINT fk_weekly_security_usuario
     FOREIGN KEY (usuario_id)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
 ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_user_security_profile_last_successful_login_id
+ADD CONSTRAINT fk_weekly_security_last_success_login
     FOREIGN KEY (last_successful_login_id)
     REFERENCES login_attempt(id)
     ON DELETE CASCADE;
 
 ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_user_security_profile_last_failed_login_id
+ADD CONSTRAINT fk_weekly_security_last_failed_login
     FOREIGN KEY (last_failed_login_id)
     REFERENCES login_attempt(id)
     ON DELETE CASCADE;
 
 ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_user_security_profile_last_successful_two_factor_attempt_id
+ADD CONSTRAINT fk_weekly_security_last_success_2fa
     FOREIGN KEY (last_successful_two_factor_attempt_id)
     REFERENCES two_factor_attempt(id)
     ON DELETE CASCADE;
 
 ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_user_security_profile_last_failed_two_factor_attempt_id
+ADD CONSTRAINT fk_weekly_security_last_failed_2fa
     FOREIGN KEY (last_failed_two_factor_attempt_id)
     REFERENCES two_factor_attempt(id)
     ON DELETE CASCADE;
 
 ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_user_security_profile_last_successful_password_reset_attempt_id
+ADD CONSTRAINT fk_weekly_security_last_success_pwd_reset
     FOREIGN KEY (last_successful_password_reset_attempt_id)
     REFERENCES password_reset_attempt(id)
     ON DELETE CASCADE;
 
 ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_user_security_profile_last_failed_password_reset_attempt_id
+ADD CONSTRAINT fk_weekly_security_last_failed_pwd_reset
     FOREIGN KEY (last_failed_password_reset_attempt_id)
     REFERENCES password_reset_attempt(id)
     ON DELETE CASCADE;
 
 ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_user_security_profile_last_forbidden_user_activity_log_id
+ADD CONSTRAINT fk_weekly_security_last_forbidden_activity
     FOREIGN KEY (last_forbidden_user_activity_log_id)
     REFERENCES user_activity_log(id)
     ON DELETE CASCADE;
 
 ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_user_security_profile_last_usuario_lockout_id
+ADD CONSTRAINT fk_weekly_security_last_lockout
     FOREIGN KEY (last_usuario_lockout_id)
     REFERENCES usuario_lockout(id)
     ON DELETE CASCADE;

@@ -1,8 +1,8 @@
-// User management controller - handles user CRUD and CEP operations
+// User management controller - handles user CRUD operations
 import { Request, Response } from 'express';
 import { UserService } from '../services/userService';
 import { handleServiceError } from '../utils/errorHandler';
-import { addCepIfNotExists, getCepByCep, getCepsByUsuario } from '../services/cepService';
+// import { addCepIfNotExists, getCepByCep, getCepsByUsuario } from '../services/cepService'; // DISABLED - CEP table removed
 import { sanitizeString } from '../middleware/validation';
 import { prisma } from '../prismaClient';
 
@@ -119,6 +119,7 @@ export const getUsuarioByUsernameSlug = async (req: Request, res: Response): Pro
 /**
  * Add CEP (requires authentication)
  */
+/* DISABLED - CEP table removed
 export const addCep = async (req: Request, res: Response): Promise<void> => {
     try {
         const { cep } = req.body;
@@ -156,10 +157,12 @@ export const addCep = async (req: Request, res: Response): Promise<void> => {
         handleServiceError(error, res);
     }
 };
+*/
 
 /**
  * Get CEP by CEP string
  */
+/* DISABLED - CEP table removed
 export const getCep = async (req: Request, res: Response): Promise<void> => {
     try {
         const { cep } = req.params;
@@ -188,10 +191,12 @@ export const getCep = async (req: Request, res: Response): Promise<void> => {
         handleServiceError(error, res);
     }
 };
+*/
 
 /**
  * Get all CEPs for current user
  */
+/* DISABLED - CEP table removed
 export const getMyCeps = async (req: Request, res: Response): Promise<void> => {
     try {
         if (!req.user) {
@@ -210,6 +215,7 @@ export const getMyCeps = async (req: Request, res: Response): Promise<void> => {
         handleServiceError(error, res);
     }
 };
+*/
 
 export const followUsuario = async (req: Request, res: Response): Promise<void> => {
     const currentUserId = requireAuth(req, res);

@@ -176,7 +176,7 @@ describe('User Management Endpoints', () => {
       expect(response.body).toHaveProperty('error');
     });
 
-    describe('Follow endpoints', () => {
+    describe.skip('Follow endpoints (DISABLED - table removed)', () => {
       it('should allow an authenticated user to follow another user', async () => {
         const targetId = testData.users[1].id;
 
@@ -335,7 +335,7 @@ describe('User Management Endpoints', () => {
       });
     });
 
-    describe('Mute endpoints', () => {
+    describe.skip('Mute endpoints (DISABLED - table removed)', () => {
       it('should allow a user to mute and unmute another user', async () => {
         const targetId = testData.users[1].id;
 

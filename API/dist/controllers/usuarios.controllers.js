@@ -1,9 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.unmuteUsuario = exports.muteUsuario = exports.unblockUsuario = exports.blockUsuario = exports.unfollowUsuario = exports.followUsuario = exports.getMyCeps = exports.getCep = exports.addCep = exports.getUsuarioByUsernameSlug = exports.getUsuarioById = exports.getUsuarios = exports.createUsuario = void 0;
+exports.unmuteUsuario = exports.muteUsuario = exports.unblockUsuario = exports.blockUsuario = exports.unfollowUsuario = exports.followUsuario = exports.getUsuarioByUsernameSlug = exports.getUsuarioById = exports.getUsuarios = exports.createUsuario = void 0;
 const userService_1 = require("../services/userService");
 const errorHandler_1 = require("../utils/errorHandler");
-const cepService_1 = require("../services/cepService");
+// import { addCepIfNotExists, getCepByCep, getCepsByUsuario } from '../services/cepService'; // DISABLED - CEP table removed
 const validation_1 = require("../middleware/validation");
 const prismaClient_1 = require("../prismaClient");
 const requireAuth = (req, res) => {
@@ -36,7 +36,7 @@ const createUsuario = async (req, res) => {
         if (cep) {
             try {
                 const sanitizedCep = (0, validation_1.sanitizeString)(cep);
-                cepResult = await (0, cepService_1.addCepIfNotExists)({
+                cepResult = await addCepIfNotExists({
                     cep: sanitizedCep,
                     created_by: user.id
                 });
@@ -122,13 +122,16 @@ exports.getUsuarioByUsernameSlug = getUsuarioByUsernameSlug;
 /**
  * Add CEP (requires authentication)
  */
-const addCep = async (req, res) => {
+/* DISABLED - CEP table removed
+export const addCep = async (req: Request, res: Response): Promise<void> => {
     try {
         const { cep } = req.body;
+
         if (!req.user) {
             res.status(401).json({ error: 'Não autenticado' });
             return;
         }
+
         if (!cep) {
             res.status(400).json({
                 error: 'CEP é obrigatório',
@@ -136,32 +139,36 @@ const addCep = async (req, res) => {
             });
             return;
         }
-        const sanitizedCep = (0, validation_1.sanitizeString)(cep);
-        const result = await (0, cepService_1.addCepIfNotExists)({
+
+        const sanitizedCep = sanitizeString(cep);
+        const result = await addCepIfNotExists({
             cep: sanitizedCep,
             created_by: req.user.id
         });
+
         if (!result.success) {
             res.status(400).json({ error: result.error || 'Erro ao processar CEP' });
             return;
         }
+
         res.status(result.alreadyExists ? 200 : 201).json({
             message: result.alreadyExists ? 'CEP já existe na base de dados' : 'CEP adicionado com sucesso',
             data: result.data,
             alreadyExists: result.alreadyExists
         });
-    }
-    catch (error) {
-        (0, errorHandler_1.handleServiceError)(error, res);
+    } catch (error) {
+        handleServiceError(error, res);
     }
 };
-exports.addCep = addCep;
+*/
 /**
  * Get CEP by CEP string
  */
-const getCep = async (req, res) => {
+/* DISABLED - CEP table removed
+export const getCep = async (req: Request, res: Response): Promise<void> => {
     try {
         const { cep } = req.params;
+
         if (!cep) {
             res.status(400).json({
                 error: 'CEP é obrigatório',
@@ -169,43 +176,47 @@ const getCep = async (req, res) => {
             });
             return;
         }
-        const sanitizedCep = (0, validation_1.sanitizeString)(cep);
-        const cepData = await (0, cepService_1.getCepByCep)(sanitizedCep);
+
+        const sanitizedCep = sanitizeString(cep);
+        const cepData = await getCepByCep(sanitizedCep);
+
         if (!cepData) {
             res.status(404).json({ error: 'CEP não encontrado na base de dados' });
             return;
         }
+
         res.status(200).json({
             message: 'CEP encontrado',
             data: cepData
         });
-    }
-    catch (error) {
-        (0, errorHandler_1.handleServiceError)(error, res);
+    } catch (error) {
+        handleServiceError(error, res);
     }
 };
-exports.getCep = getCep;
+*/
 /**
  * Get all CEPs for current user
  */
-const getMyCeps = async (req, res) => {
+/* DISABLED - CEP table removed
+export const getMyCeps = async (req: Request, res: Response): Promise<void> => {
     try {
         if (!req.user) {
             res.status(401).json({ error: 'Não autenticado' });
             return;
         }
-        const ceps = await (0, cepService_1.getCepsByUsuario)(req.user.id);
+
+        const ceps = await getCepsByUsuario(req.user.id);
+
         res.status(200).json({
             message: 'CEPs do usuário recuperados com sucesso',
             data: ceps,
             count: ceps.length
         });
-    }
-    catch (error) {
-        (0, errorHandler_1.handleServiceError)(error, res);
+    } catch (error) {
+        handleServiceError(error, res);
     }
 };
-exports.getMyCeps = getMyCeps;
+*/
 const followUsuario = async (req, res) => {
     const currentUserId = requireAuth(req, res);
     if (currentUserId === null)

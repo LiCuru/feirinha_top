@@ -52,15 +52,13 @@ const posts_controllers_1 = require("./controllers/posts.controllers");
 const postTemporal_controllers_1 = require("./controllers/postTemporal.controllers");
 // Import image controllers
 const imagens_controllers_1 = require("./controllers/imagens.controllers");
-// Import cooperativa controllers
-const cooperativa_controllers_1 = require("./controllers/cooperativa.controllers");
+// Import cooperativa controllers - DISABLED (table removed)
+// import { createCooperativa, getCooperativaById, updateCooperativa } from './controllers/cooperativa.controllers';
 // Import validation middleware
 const joi_1 = __importDefault(require("joi"));
 const validation_1 = require("./middleware/validation");
 // Import session authentication middleware
 const sessionAuth_1 = require("./middleware/sessionAuth");
-// Import admin authorization middleware
-const adminAuth_1 = require("./middleware/adminAuth");
 // Import session cleanup service
 const sessionCleanupService_1 = require("./services/sessionCleanupService");
 const passwordResetTokenCleanupService_1 = require("./services/passwordResetTokenCleanupService");
@@ -231,7 +229,8 @@ const cepLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 20, 'Máximo
 // User-based limiters for authenticated endpoints (fair per-user limits)
 const createUserLimiter = (0, validation_1.createUserRateLimiter)(15 * 60 * 1000, 5, 'Máximo 5 usuários criados por conta a cada 15 minutos');
 const createPostLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 10, 'Máximo 10 posts criados por minuto');
-const createCooperativaLimiter = (0, validation_1.createUserRateLimiter)(60 * 60 * 1000, 5, 'Máximo 5 cooperativas criadas por hora');
+// DISABLED - Cooperativa table removed
+// const createCooperativaLimiter = createUserRateLimiter(60 * 60 * 1000, 5, 'Máximo 5 cooperativas criadas por hora');
 const uploadImageLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 20, 'Máximo 20 uploads de imagem por minuto');
 const passwordChangeLimiter = (0, validation_1.createUserRateLimiter)(60 * 60 * 1000, 3, 'Máximo 3 mudanças de senha por hora');
 // Social interaction limiters (prevent spam and harassment)
@@ -347,10 +346,30 @@ taskRouter.get('/cep/:cep', (0, validation_1.validateParams)(joi_1.default.objec
     })
 })), usuarios_controllers_1.getCep);
 taskRouter.get('/me/ceps', sessionAuth_1.authenticateSession, usuarios_controllers_1.getMyCeps);
+/* DISABLED - Cooperativa table removed
 // Cooperativa routes
-taskRouter.post('/cooperativas', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, createCooperativaLimiter, imagens_controllers_1.upload.single('cooperativa_imagem'), (0, validation_1.validateBody)(validation_1.cooperativaSchema), cooperativa_controllers_1.createCooperativa);
-taskRouter.get('/cooperativas/:id', (0, validation_1.validateParams)(validation_1.idSchema), cooperativa_controllers_1.getCooperativaById);
-taskRouter.put('/cooperativas/:id', sessionAuth_1.authenticateSession, (0, validation_1.validateParams)(validation_1.idSchema), imagens_controllers_1.upload.single('cooperativa_imagem'), (0, validation_1.validateBody)(validation_1.cooperativaUpdateSchema), cooperativa_controllers_1.updateCooperativa);
+taskRouter.post('/cooperativas',
+    authenticateSession,
+    requireAdmin,
+    createCooperativaLimiter,
+    upload.single('cooperativa_imagem'),
+    validateBody(cooperativaSchema),
+    createCooperativa
+);
+
+taskRouter.get('/cooperativas/:id',
+    validateParams(idSchema),
+    getCooperativaById
+);
+
+taskRouter.put('/cooperativas/:id',
+    authenticateSession,
+    validateParams(idSchema),
+    upload.single('cooperativa_imagem'),
+    validateBody(cooperativaUpdateSchema),
+    updateCooperativa
+);
+*/
 // Error handling middleware for multer
 exports.app.use((error, req, res, next) => {
     if (error instanceof multer_1.default.MulterError) {

@@ -40,8 +40,8 @@ import {
 // Import image controllers
 import { createImagem, deleteImagem, upload, getImagensByUserId } from './controllers/imagens.controllers';
 
-// Import cooperativa controllers
-import { createCooperativa, getCooperativaById, updateCooperativa } from './controllers/cooperativa.controllers';
+// Import cooperativa controllers - DISABLED (table removed)
+// import { createCooperativa, getCooperativaById, updateCooperativa } from './controllers/cooperativa.controllers';
 
 // Import validation middleware
 import Joi from 'joi';
@@ -58,8 +58,8 @@ import {
     passwordResetSchema,
     postSchema,
     postUpdateSchema,
-    cooperativaSchema,
-    cooperativaUpdateSchema,
+    // cooperativaSchema, // DISABLED - table removed
+    // cooperativaUpdateSchema, // DISABLED - table removed
     idSchema,
     postIdSchema,
     usernameSlugSchema,
@@ -270,7 +270,8 @@ const cepLimiter = createIPRateLimiter(60 * 1000, 20, 'Máximo 20 consultas de C
 // User-based limiters for authenticated endpoints (fair per-user limits)
 const createUserLimiter = createUserRateLimiter(15 * 60 * 1000, 5, 'Máximo 5 usuários criados por conta a cada 15 minutos');
 const createPostLimiter = createUserRateLimiter(60 * 1000, 10, 'Máximo 10 posts criados por minuto');
-const createCooperativaLimiter = createUserRateLimiter(60 * 60 * 1000, 5, 'Máximo 5 cooperativas criadas por hora');
+// DISABLED - Cooperativa table removed
+// const createCooperativaLimiter = createUserRateLimiter(60 * 60 * 1000, 5, 'Máximo 5 cooperativas criadas por hora');
 const uploadImageLimiter = createUserRateLimiter(60 * 1000, 20, 'Máximo 20 uploads de imagem por minuto');
 const passwordChangeLimiter = createUserRateLimiter(60 * 60 * 1000, 3, 'Máximo 3 mudanças de senha por hora');
 
@@ -604,6 +605,7 @@ taskRouter.get('/me/ceps',
     getMyCeps
 );
 
+/* DISABLED - Cooperativa table removed
 // Cooperativa routes
 taskRouter.post('/cooperativas',
     authenticateSession,
@@ -626,6 +628,7 @@ taskRouter.put('/cooperativas/:id',
     validateBody(cooperativaUpdateSchema),
     updateCooperativa
 );
+*/
 
 // Error handling middleware for multer
 app.use((error: any, req: any, res: any, next: any) => {

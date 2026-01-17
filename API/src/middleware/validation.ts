@@ -127,7 +127,7 @@ export const sanitizeEmail = (email: string): string => {
     return sanitizeHtml(trimmed);
 };
 
-export const sanitizeNumeric = (input: any): number | null => {
+export const sanitizeNumeric = (input: any): string | null => {
     if (typeof input === 'number') return input;
     if (typeof input === 'string') {
         // Replace comma with dot for decimal numbers

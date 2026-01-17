@@ -9,7 +9,7 @@ import ActivityLogService from '../services/activityLogService';
 
 export interface AuthenticatedRequest extends Request {
   user?: {
-    id: number;
+    id: string;
     nome: string;
     email: string;
     role?: string;

@@ -830,7 +830,7 @@ describe('Post Temporal Attributes Endpoints', () => {
   // ============================================================================
   describe('Integration: Multiple temporal operations', () => {
     it('should handle complete post update workflow', async () => {
-      let imageId: number;
+      let imageId: string;
 
       // 1. Create image
       const imageResponse = await prisma.imagem.create({

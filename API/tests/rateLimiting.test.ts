@@ -10,7 +10,7 @@ process.env.ENABLE_RATE_LIMIT = 'true';
 import { app } from '../src/index';
 
 // Helper to create auth header
-async function getAuthHeaderForUser(userId: number) {
+async function getAuthHeaderForUser(userId: string) {
   const token = await TestSetup.createTestSession(userId);
   return { Authorization: `Bearer ${token}` };
 }

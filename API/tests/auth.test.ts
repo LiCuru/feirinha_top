@@ -300,7 +300,7 @@ describe('Authentication Endpoints', () => {
 
   describe('POST /auth/logout-all', () => {
     it('should logout from all sessions', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
       const token1 = await TestSetup.createTestSession(userId);
       const token2 = await TestSetup.createTestSession(userId);
 

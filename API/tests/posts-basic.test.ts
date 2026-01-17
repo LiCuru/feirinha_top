@@ -5,7 +5,7 @@ import bcrypt from 'bcrypt';
 
 describe('Posts API - Basic Test', () => {
   let authToken: string;
-  let userId: number;
+  let userId: string;
 
   beforeAll(async () => {
     // Clean up

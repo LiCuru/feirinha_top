@@ -9,7 +9,7 @@ import { prisma } from '../src/prismaClient';
 import { TestSetup } from './setup';
 
 // Helper to create a session token using TestSetup
-async function loginAs(userId: number) {
+async function loginAs(userId: string) {
   return await TestSetup.createTestSession(userId);
 }
 

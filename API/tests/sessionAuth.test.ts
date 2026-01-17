@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 describe('Session Authentication Middleware - Token Validation', () => {
   let testData: any;
   let sessionToken: string;
-  let userId: number;
+  let userId: string;
 
   beforeEach(async () => {
     await TestSetup.clearDatabase();

@@ -6,7 +6,7 @@ import { addCepIfNotExists, getCepByCep, getCepsByUsuario } from '../services/ce
 import { sanitizeString } from '../middleware/validation';
 import { prisma } from '../prismaClient';
 
-const requireAuth = (req: Request, res: Response): number | null => {
+const requireAuth = (req: Request, res: Response): string | null => {
     if (!req.user) {
         res.status(401).json({ error: 'Não autenticado' });
         return null;

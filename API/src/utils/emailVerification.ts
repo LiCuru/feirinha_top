@@ -17,7 +17,7 @@ function getSecret() {
   return secret;
 }
 
-export function createEmailVerifyToken(userId: number, ttlSeconds = 60 * 60 * 24): string {
+export function createEmailVerifyToken(userId: string, ttlSeconds = 60 * 60 * 24): string {
   const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
   const header = `${userId}.${exp}`;
   const sig = crypto.createHmac('sha256', getSecret()).update(header).digest();

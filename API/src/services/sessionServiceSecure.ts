@@ -121,7 +121,7 @@ export class SecureSessionService {
      * Create a new session with hashed token, device fingerprinting, and IP tracking
      */
     static async createSession(
-        userId: number,
+        userId: string,
         deviceInfo?: {
             ip?: string;
             userAgent?: string;
@@ -441,7 +441,7 @@ export class SecureSessionService {
     /**
      * Delete all sessions for a user
      */
-    static async deleteAllUserSessions(userId: number): Promise<number> {
+    static async deleteAllUserSessions(userId: string): Promise<number> {
         const result = await prisma.sessao.deleteMany({
             where: { usuario_id: userId }
         });
@@ -493,7 +493,7 @@ export class SecureSessionService {
     /**
      * Get user's active sessions
      */
-    static async getUserSessions(userId: number): Promise<any[]> {
+    static async getUserSessions(userId: string): Promise<any[]> {
         return await prisma.sessao.findMany({
             where: {
                 usuario_id: userId,
@@ -595,7 +595,7 @@ export class SecureSessionService {
     /**
      * ADAPTIVE IP BINDING: Get security info for user sessions
      */
-    static async getSecurityInfo(userId: number): Promise<any[]> {
+    static async getSecurityInfo(userId: string): Promise<any[]> {
         const sessions = await prisma.sessao.findMany({
             where: {
                 usuario_id: userId,
@@ -619,7 +619,7 @@ export class SecureSessionService {
     /**
      * ADAPTIVE IP BINDING: Revoke specific session
      */
-    static async revokeSession(sessionId: string, userId: number): Promise<boolean> {
+    static async revokeSession(sessionId: string, userId: string): Promise<boolean> {
         try {
             const result = await prisma.sessao.deleteMany({
                 where: {

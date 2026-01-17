@@ -15,9 +15,9 @@ export interface CreatePostData {
   preco_final?: number | null;
   preco_produtor?: number | null;
   descricao?: string;
-  produto_id: number;
+  produto_id: string;
   unidade_id?: number;
-  userId: number;
+  userId: string;
   grupo_vendedor_id?: number | null;
   quantidade?: number;
 }
@@ -39,8 +39,8 @@ interface PostLatestValues {
 }
 
 interface PostWithValues {
-  id: number;
-  produto_id: number;
+  id: string;
+  produto_id: string;
   quantidade: number;
   a_venda: boolean;
   modified_at: Date;
@@ -62,7 +62,7 @@ export class PostService {
    * 2. User is the vendor (usuario_vendedor_id)
    * 3. User belongs to the vendor group (grupo_vendedor_id)
    */
-  private static async verifyPostOwnership(postId: number, userId: number): Promise<boolean> {
+  private static async verifyPostOwnership(postId: string, userId: string): Promise<boolean> {
     const post = await prisma.post.findUnique({
       where: { id: postId }
     });
@@ -101,7 +101,7 @@ export class PostService {
   /**
    * Helper function to get the latest temporal values for a post
    */
-  private static async getPostWithLatestValues(postId: number): Promise<PostLatestValues> {
+  private static async getPostWithLatestValues(postId: string): Promise<PostLatestValues> {
     const [latestNome, latestPrecoFinal, latestPrecoProdutor, latestDescricao] = await Promise.all([
       prisma.postNome.findFirst({
         where: { post_id: postId },
@@ -317,7 +317,7 @@ export class PostService {
   /**
    * Get authenticated user's posts only
    */
-  static async getMyPosts(userId: number): Promise<PostWithValues[]> {
+  static async getMyPosts(userId: string): Promise<PostWithValues[]> {
     const posts = await prisma.post.findMany({
       where: { 
         OR: [
@@ -351,7 +351,7 @@ export class PostService {
   /**
    * Get a specific post by ID with all details
    */
-  static async getPostById(postId: number): Promise<PostWithValues> {
+  static async getPostById(postId: string): Promise<PostWithValues> {
     if (!postId || typeof postId !== 'number' || postId <= 0) {
       throw new ValidationError('ID do post inválido');
     }
@@ -401,8 +401,8 @@ export class PostService {
    * Update a post's temporal attributes
    */
   static async updatePost(
-    postId: number,
-    userId: number,
+    postId: string,
+    userId: string,
     updates: UpdatePostData
   ): Promise<any> {
     if (!postId || typeof postId !== 'number' || postId <= 0) {
@@ -525,7 +525,7 @@ export class PostService {
   /**
    * Delete a post (hard delete)
    */
-  static async deletePost(postId: number, userId: number): Promise<void> {
+  static async deletePost(postId: string, userId: string): Promise<void> {
     if (!postId || typeof postId !== 'number' || postId <= 0) {
       throw new ValidationError('ID do post inválido');
     }
@@ -557,7 +557,7 @@ export class PostService {
    * Returns approval status and missing attributes
    * Requires ownership verification
    */
-  static async checkPostApprovalStatus(postId: number, userId: number): Promise<{
+  static async checkPostApprovalStatus(postId: string, userId: string): Promise<{
     isComplete: boolean;
     isForSale: boolean;
     isRejected: boolean;

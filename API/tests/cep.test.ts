@@ -31,7 +31,7 @@ const mockViaCepTimeout = (cep: string) => {
 describe('CEP Management Endpoints', () => {
   let testData: any;
   let authToken: string;
-  let userId: number;
+  let userId: string;
 
   beforeEach(async () => {
     // Clear any existing nock intercepts

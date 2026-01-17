@@ -146,7 +146,7 @@ describe('User Management Endpoints', () => {
 
   describe('GET /usuarios/:id', () => {
     it('should return specific user by ID', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       const response = await request(app)
         .get(`/usuarios/${userId}`)

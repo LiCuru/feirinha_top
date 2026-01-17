@@ -7,7 +7,7 @@ const { app } = require('./test-app');
 import { TestSetup } from './setup';
 
 // Helper to create an auth header for a given user index from seeded data
-async function getAuthHeaderForUser(userId: number) {
+async function getAuthHeaderForUser(userId: string) {
   const token = await TestSetup.createTestSession(userId);
   return { Authorization: `Bearer ${token}` };
 }

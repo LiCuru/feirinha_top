@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
 describe('Adaptive IP Binding Endpoints', () => {
   let testData: any;
   let userSessionToken: string;
-  let userId: number;
+  let userId: string;
   let userEmail: string;
   let sessionId: string;
 

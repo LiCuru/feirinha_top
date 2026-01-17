@@ -19,7 +19,7 @@ describe('SessionDetailService', () => {
 
   describe('createSessionDetail', () => {
     it('should create a session detail with complete device information', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       const userAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.0 Mobile/15E148 Safari/604.1';
       const ipAddress = '192.168.1.100';
@@ -57,7 +57,7 @@ describe('SessionDetailService', () => {
     });
 
     it('should create a session detail without user agent', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       const detailId = await SessionDetailService.createSessionDetail(
         userId
@@ -74,7 +74,7 @@ describe('SessionDetailService', () => {
     });
 
     it('should create a session detail for Android Chrome', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       const userAgent = 'Mozilla/5.0 (Linux; Android 11; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.120 Mobile Safari/537.36';
 
@@ -97,7 +97,7 @@ describe('SessionDetailService', () => {
 
   describe('recordLogout', () => {
     it('should record logout time and calculate session duration', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       const detailId = await SessionDetailService.createSessionDetail(
         userId,
@@ -126,7 +126,7 @@ describe('SessionDetailService', () => {
 
   describe('updateLastActivity', () => {
     it('should update last activity time', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       const detailId = await SessionDetailService.createSessionDetail(userId);
 
@@ -152,7 +152,7 @@ describe('SessionDetailService', () => {
 
   describe('getUserSessionHistory', () => {
     it('should retrieve user session history', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       // Create multiple sessions
       for (let i = 0; i < 3; i++) {
@@ -170,7 +170,7 @@ describe('SessionDetailService', () => {
     });
 
     it('should limit the number of results', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       for (let i = 0; i < 5; i++) {
         await SessionDetailService.createSessionDetail(userId);
@@ -184,7 +184,7 @@ describe('SessionDetailService', () => {
 
   describe('getActiveUserSessions', () => {
     it('should return only active sessions', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       // Create active session
       const activeDetailId = await SessionDetailService.createSessionDetail(userId);
@@ -203,7 +203,7 @@ describe('SessionDetailService', () => {
 
   describe('getUserSessionStats', () => {
     it('should calculate session statistics correctly', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       // Create sessions with different devices
       const devices = [
@@ -240,7 +240,7 @@ describe('SessionDetailService', () => {
 
   describe('detectSuspiciousActivity', () => {
     it('should detect multiple countries as suspicious', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       // Create sessions from different countries
       const locations = [
@@ -265,7 +265,7 @@ describe('SessionDetailService', () => {
     });
 
     it('should detect too many sessions as suspicious', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       // Create 6 sessions in quick succession
       for (let i = 0; i < 6; i++) {
@@ -284,7 +284,7 @@ describe('SessionDetailService', () => {
     });
 
     it('should not flag normal activity as suspicious', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       await SessionDetailService.createSessionDetail(
         userId,
@@ -302,7 +302,7 @@ describe('SessionDetailService', () => {
 
   describe('cleanupOldSessionDetails', () => {
     it('should delete old session details', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       const detailId = await SessionDetailService.createSessionDetail(
         userId
@@ -327,7 +327,7 @@ describe('SessionDetailService', () => {
     });
 
     it('should not delete recent session details', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       await SessionDetailService.createSessionDetail(userId);
 
@@ -339,7 +339,7 @@ describe('SessionDetailService', () => {
 
   describe('getSessionDetail', () => {
     it('should retrieve session detail with related data', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       const detailId = await SessionDetailService.createSessionDetail(
         userId,

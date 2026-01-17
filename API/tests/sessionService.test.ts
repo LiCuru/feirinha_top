@@ -18,7 +18,7 @@ describe('SessionService', () => {
 
   describe('createSession', () => {
     it('should create a session with valid token and expiration', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       const sessionToken = await SessionService.createSession(userId);
 
@@ -49,7 +49,7 @@ describe('SessionService', () => {
 
   describe('validateSession', () => {
     it('should update last_used_at when validating a session', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       const sessionToken = await SessionService.createSession(userId);
 
@@ -94,7 +94,7 @@ describe('SessionService', () => {
     });
 
     it('should delete and return null for expired session', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
       const sessionToken = await SessionService.createSession(userId);
 
       // Manually expire the session
@@ -116,7 +116,7 @@ describe('SessionService', () => {
     });
 
     it('should return null for revoked session', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
       const sessionToken = await SessionService.createSession(userId);
 
       // Revoke the session
@@ -127,7 +127,7 @@ describe('SessionService', () => {
     });
 
     it('should revoke session and mark device suspicious when fingerprint changes', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
       const originalFingerprint = 'fingerprint-abc123';
       const newFingerprint = 'fingerprint-xyz789';
 
@@ -161,7 +161,7 @@ describe('SessionService', () => {
     });
 
     it('should allow validation when fingerprint matches', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
       const fingerprint = 'fingerprint-abc123';
 
       // Create session with fingerprint
@@ -175,7 +175,7 @@ describe('SessionService', () => {
     });
 
     it('should allow validation when no fingerprint is provided', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       // Create session without fingerprint
       const sessionToken = await SessionService.createSession(userId);
@@ -190,7 +190,7 @@ describe('SessionService', () => {
 
   describe('deleteSession', () => {
     it('should delete a session', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       const sessionToken = await SessionService.createSession(userId);
 
@@ -219,7 +219,7 @@ describe('SessionService', () => {
 
   describe('deleteAllUserSessions', () => {
     it('should delete all sessions for a user', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       // Create multiple sessions
       await SessionService.createSession(userId);
@@ -245,7 +245,7 @@ describe('SessionService', () => {
 
   describe('cleanupExpiredSessions', () => {
     it('should delete expired sessions while preserving active sessions', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       // Create an active session
       const activeToken = await SessionService.createSession(userId);

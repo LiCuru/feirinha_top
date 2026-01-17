@@ -70,7 +70,7 @@ async function verifyToken(hash: string, token: string): Promise<boolean> {
  * @param ttlSeconds - Time to live in seconds (default: 1 hour)
  * @returns The token string to send to user via email
  */
-export async function createPasswordResetToken(userId: number, ttlSeconds = 60 * 60): Promise<string> {
+export async function createPasswordResetToken(userId: string, ttlSeconds = 60 * 60): Promise<string> {
   // Generate cryptographically secure random token (32 bytes = 256 bits)
   const tokenBytes = crypto.randomBytes(32);
   const token = tokenBytes.toString('base64url'); // URL-safe base64 encoding

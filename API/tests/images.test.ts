@@ -163,7 +163,7 @@ describe('Image Management Endpoints', () => {
 
   describe('GET /imagens/user/:userId', () => {
     it('should return images for a specific user', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       // Create test images with Spaces URLs (using actual bucket)
       await prisma.imagem.create({
@@ -191,7 +191,7 @@ describe('Image Management Endpoints', () => {
     });
 
     it('should return empty array for user with no images', async () => {
-      const userId: number = testData.users[1].id;
+      const userId: string = testData.users[1].id;
 
       const response = await request(app)
         .get(`/imagens/user/${userId}`)
@@ -215,7 +215,7 @@ describe('Image Management Endpoints', () => {
 
   describe('DELETE /imagens/:id', () => {
     it('should delete image successfully', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       // Create test image with Spaces URL (using actual bucket name)
       const image = await prisma.imagem.create({
@@ -258,7 +258,7 @@ describe('Image Management Endpoints', () => {
     });
 
     it('should call SpacesService.deleteFile when deleting', async () => {
-      const userId: number = testData.users[0].id;
+      const userId: string = testData.users[0].id;
 
       // Create test image with Spaces URL
       const image = await prisma.imagem.create({

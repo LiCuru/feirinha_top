@@ -35,7 +35,7 @@ export interface UpdatePasswordData {
 
 export class UserService {
     
-    static async getUsuarioById(id: number) {
+    static async getUsuarioById(id: string) {
         const usuario = await prisma.usuario.findUnique({
             where: { id },
             select: {
@@ -117,11 +117,11 @@ export class UserService {
         return UserService.createUser(userData);
     }
 
-    static async updateUsuario(id: number, updateData: UpdateUserData) {
+    static async updateUsuario(id: string, updateData: UpdateUserData) {
         throw new Error('User update disabled in stub version');
     }
 
-    static async updatePassword(userId: number, passwordData: UpdatePasswordData) {
+    static async updatePassword(userId: string, passwordData: UpdatePasswordData) {
         throw new Error('Password update disabled in stub version');
     }
 

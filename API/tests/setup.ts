@@ -396,7 +396,7 @@ export class TestSetup {
     return returnValue;
   }
 
-  static async createTestSession(userId: number) {
+  static async createTestSession(userId: string) {
     // Use SecureSessionService to create properly hashed session
     const { sessionToken } = await SecureSessionService.createSession(userId);
     return sessionToken;

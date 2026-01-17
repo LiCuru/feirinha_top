@@ -12,12 +12,12 @@ import { ModerationService } from './moderationService';
 // Types for image data
 export interface CreateImageData {
   file: Express.Multer.File;
-  userId: number;
+  userId: string;
   baseUrl?: string;
 }
 
 export interface ImageData {
-  id: number;
+  id: string;
   uploaded_by: number;
   imagem_url: string;
   uploaded_at: Date;
@@ -165,7 +165,7 @@ export class ImageService {
   /**
    * Get all images uploaded by a specific user
    */
-  static async getImagesByUserId(userId: number): Promise<ImageData[]> {
+  static async getImagesByUserId(userId: string): Promise<ImageData[]> {
     // Validate and sanitize user ID
     if (!userId || typeof userId !== 'number' || userId <= 0) {
       throw new ValidationError('ID de usuário inválido');
@@ -194,7 +194,7 @@ export class ImageService {
   /**
    * Delete an image from DigitalOcean Spaces
    */
-  static async deleteImage(imageId: number, userId?: number): Promise<void> {
+  static async deleteImage(imageId: string, userId?: number): Promise<void> {
     // Validate and sanitize ID
     const sanitizedId = sanitizeNumeric(imageId);
 
@@ -240,7 +240,7 @@ export class ImageService {
   /**
    * Get a specific image by ID
    */
-  static async getImageById(imageId: number): Promise<ImageData> {
+  static async getImageById(imageId: string): Promise<ImageData> {
     const sanitizedId = sanitizeNumeric(imageId);
 
     if (!sanitizedId || sanitizedId <= 0 || !Number.isInteger(sanitizedId)) {
@@ -273,8 +273,8 @@ export class ImageService {
    * @param reason - The reason for disapproval
    */
   static async disapproveImage(
-    imageId: number,
-    userId: number,
+    imageId: string,
+    userId: string,
     reason?: string
   ): Promise<{ hiddenFromPosts: number }> {
     const sanitizedId = sanitizeNumeric(imageId);
@@ -304,8 +304,8 @@ export class ImageService {
    * @param userId - The user ID performing the approval
    */
   static async approveImage(
-    imageId: number,
-    userId: number
+    imageId: string,
+    userId: string
   ): Promise<void> {
     const sanitizedId = sanitizeNumeric(imageId);
     

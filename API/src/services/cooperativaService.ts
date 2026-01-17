@@ -7,7 +7,7 @@ interface CreateCooperativaData {
     nome: string;
     descricao?: string;
     imagem?: Express.Multer.File;
-    userId: number;
+    userId: string;
     baseUrl?: string;
 }
 
@@ -158,7 +158,7 @@ export class CooperativaService {
      * Returns true if user is global admin OR cooperativa admin
      */
     static async canManageCooperativa(
-        userId: number,
+        userId: string,
         cooperativaId: number,
         userRole?: string
     ): Promise<boolean> {
@@ -199,7 +199,7 @@ export class CooperativaService {
         nome?: string;
         descricao?: string;
         imagem?: Express.Multer.File;
-        userId: number;
+        userId: string;
         baseUrl?: string;
     }) {
         // Check if cooperativa exists

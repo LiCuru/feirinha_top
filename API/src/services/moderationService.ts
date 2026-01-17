@@ -183,7 +183,7 @@ export class ModerationService {
    */
   static async disapproveImage(
     imagemId: number,
-    userId: number,
+    userId: string,
     reason?: string
   ): Promise<{ hiddenFromPosts: number }> {
     console.log(`[ModerationService] Disapproving image ${imagemId}...`);
@@ -200,7 +200,7 @@ export class ModerationService {
     });
 
     // Find all posts currently displaying this image (latest on_display: true records)
-    const postImageLinks = await prisma.$queryRaw<Array<{ post_id: number, imagem_id: number }>>`
+    const postImageLinks = await prisma.$queryRaw<Array<{ post_id: string, imagem_id: string }>>`
       SELECT DISTINCT ON (post_id) post_id, imagem_id
       FROM post_imagem
       WHERE imagem_id = ${imagemId}
@@ -250,7 +250,7 @@ export class ModerationService {
    */
   static async approveImage(
     imagemId: number,
-    userId: number
+    userId: string
   ): Promise<void> {
     console.log(`[ModerationService] Approving image ${imagemId}...`);
 

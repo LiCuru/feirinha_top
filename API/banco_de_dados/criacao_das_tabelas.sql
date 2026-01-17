@@ -36,7 +36,7 @@ CREATE TABLE usuario (
 
 -- sessao
 CREATE TABLE sessao (
-    id TEXT PRIMARY KEY,
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     token VARCHAR(255) NOT NULL UNIQUE,
     expires_at TIMESTAMP(3) NOT NULL,
@@ -161,7 +161,7 @@ CREATE TABLE device_detail (
 CREATE TABLE sessao_detail (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID,
-    sessao_id TEXT,
+    sessao_id UUID,
     device_detail_id UUID,
     logout_time TIMESTAMP(3),
     two_factor_attempt_id UUID,
@@ -172,7 +172,7 @@ CREATE TABLE sessao_detail (
 CREATE TABLE suspicious_device_activity (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     device_detail_id UUID NOT NULL,
-    sessao_id TEXT,
+    sessao_id UUID,
     login_attempt_id UUID,
     two_factor_attempt_id UUID,
     password_reset_attempt_id UUID,
@@ -213,8 +213,8 @@ CREATE TABLE produto_categoria (
     modification_type VARCHAR(20) NOT NULL
 );
 
--- semente
-CREATE TABLE semente (
+-- especie
+CREATE TABLE especie (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     nome_cientifico VARCHAR(255),
     genero VARCHAR(100),
@@ -229,7 +229,7 @@ CREATE TABLE produto (
     usuario_produtor_id UUID,
     grupo_produtor_id UUID,
     tipo_id UUID NOT NULL,
-    semente_id UUID,
+    especie_id UUID,
     certificado BOOLEAN,
     nao_certificado BOOLEAN,
     ingrediente_nao_organico BOOLEAN,
@@ -777,9 +777,9 @@ ADD CONSTRAINT fk_produto_tipo_id
     ON DELETE CASCADE;
 
 ALTER TABLE produto
-ADD CONSTRAINT fk_produto_semente_id
-    FOREIGN KEY (semente_id)
-    REFERENCES semente(id)
+ADD CONSTRAINT fk_produto_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
     ON DELETE CASCADE;
 
 ALTER TABLE produto

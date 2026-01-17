@@ -28,7 +28,7 @@ Table usuario [headercolor: #4B82B0] {
 }
 
 Table sessao [headercolor: #126E7A] {
-  id text [pk]
+  id uuid [pk]
   usuario_id uuid [not null]
   token varchar(255) [not null, unique]
   expires_at timestamp(3) [not null]
@@ -142,7 +142,7 @@ Table device_detail [headercolor: #126E7A] {
 Table sessao_detail [headercolor: #126E7A] {
   id uuid [pk]
   usuario_id uuid
-  sessao_id text
+  sessao_id uuid
   device_detail_id uuid
   logout_time timestamp(3)
   two_factor_attempt_id uuid
@@ -152,7 +152,7 @@ Table sessao_detail [headercolor: #126E7A] {
 Table suspicious_device_activity [headercolor: #126E7A] {
   id uuid [pk]
   device_detail_id uuid [not null]
-  sessao_id text
+  sessao_id uuid
   login_attempt_id uuid
   two_factor_attempt_id uuid
   password_reset_attempt_id uuid
@@ -190,7 +190,7 @@ Table produto_categoria [headercolor: #2E7D32] {
   modification_type varchar(20) [not null]
 }
 
-Table semente [headercolor: #808080] {
+Table especie [headercolor: #808080] {
   id uuid [pk]
   nome_cientifico varchar(255)
   genero varchar(100)
@@ -204,7 +204,7 @@ Table produto [headercolor: #2E7D32] {
   usuario_produtor_id uuid
   grupo_produtor_id uuid
   tipo_id uuid [not null]
-  semente_id uuid
+  especie_id uuid
   certificado boolean
   nao_certificado boolean
   ingrediente_nao_organico boolean
@@ -564,7 +564,7 @@ Ref: produto_categoria.modified_by > usuario.id
 Ref: produto.usuario_produtor_id > usuario.id
 Ref: produto.grupo_produtor_id > grupo.id
 Ref: produto.tipo_id > produto_tipo.id
-Ref: produto.semente_id > semente.id
+Ref: produto.especie_id > especie.id
 Ref: produto.modified_by > usuario.id
 Ref: produto_nome.produto_id > produto.id
 Ref: produto_nome.named_by > usuario.id

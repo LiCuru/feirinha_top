@@ -12,7 +12,7 @@ export class PasswordHistoryService {
      * @param newPassword - Plain text password to check
      * @returns true if password was used before, false if it's new
      */
-    static async isPasswordReused(userId: number, newPassword: string): Promise<boolean> {
+    static async isPasswordReused(userId: string, newPassword: string): Promise<boolean> {
         // Get the last N passwords for this user
         const passwordHistory = await prisma.passwordHistory.findMany({
             where: { usuario_id: userId },
@@ -36,7 +36,7 @@ export class PasswordHistoryService {
      * @param userId - User ID
      * @param passwordHash - bcrypt hash of the password
      */
-    static async addToHistory(userId: number, passwordHash: string): Promise<void> {
+    static async addToHistory(userId: string, passwordHash: string): Promise<void> {
         await prisma.passwordHistory.create({
             data: {
                 usuario_id: userId,
@@ -52,7 +52,7 @@ export class PasswordHistoryService {
      * Clean up password history beyond the configured limit
      * @param userId - User ID
      */
-    private static async cleanupOldPasswords(userId: number): Promise<void> {
+    private static async cleanupOldPasswords(userId: string): Promise<void> {
         // Get all password history for user, ordered by date
         const allHistory = await prisma.passwordHistory.findMany({
             where: { usuario_id: userId },
@@ -78,7 +78,7 @@ export class PasswordHistoryService {
      * @param userId - User ID
      * @param passwordHash - bcrypt hash of the initial password
      */
-    static async initializeForUser(userId: number, passwordHash: string): Promise<void> {
+    static async initializeForUser(userId: string, passwordHash: string): Promise<void> {
         await this.addToHistory(userId, passwordHash);
     }
 
@@ -87,7 +87,7 @@ export class PasswordHistoryService {
      * @param userId - User ID
      * @returns Number of stored passwords
      */
-    static async getHistoryCount(userId: number): Promise<number> {
+    static async getHistoryCount(userId: string): Promise<number> {
         return await prisma.passwordHistory.count({
             where: { usuario_id: userId }
         });

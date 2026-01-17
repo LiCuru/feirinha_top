@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
 
 describe('Hybrid Device Fingerprinting', () => {
   let testData: any;
-  let userId: number;
+  let userId: string;
   let userEmail: string;
 
   beforeEach(async () => {

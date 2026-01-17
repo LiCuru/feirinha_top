@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
 describe('Two-Factor Authentication Endpoints', () => {
   let testData: any;
   let userSessionToken: string;
-  let userId: number; // Changed from number to string (UUID)
+  let userId: string; // Changed from number to string (UUID)
   let userEmail: string;
 
   beforeEach(async () => {

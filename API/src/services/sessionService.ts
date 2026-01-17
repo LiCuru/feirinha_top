@@ -4,7 +4,7 @@ import crypto from 'crypto';
 export class SessionService {
     // Create a new session
     static async createSession(
-        userId: number,
+        userId: string,
         deviceFingerprint?: string
     ): Promise<string> {
         // Generate a random session token
@@ -143,7 +143,7 @@ export class SessionService {
     }
 
     // Delete all sessions for a user (logout from all devices)
-    static async deleteAllUserSessions(userId: number): Promise<void> {
+    static async deleteAllUserSessions(userId: string): Promise<void> {
         await prisma.sessao.deleteMany({
             where: {
                 usuario_id: userId,

@@ -387,15 +387,17 @@ model ProdutoCategoria {
   @@map("produto_categoria")
 }
 
-model EspecieCrioula {
-  id              String  @id @default(uuid()) @db.Uuid
-  nome_cientifico String? @db.VarChar(255)
-  genero          String? @db.VarChar(100)
-  familia         String? @db.VarChar(100)
+model Especie {
+  id              String   @id @default(uuid()) @db.Uuid
+  nome_cientifico String?  @db.VarChar(255)
+  genero          String?  @db.VarChar(100)
+  familia         String?  @db.VarChar(100)
+  variedade       String?  @db.VarChar(255)
+  especie_crioula Boolean? @default(false)
 
   produtos Produto[]
 
-  @@map("especie_crioula")
+  @@map("especie")
 }
 
 model Produto {
@@ -403,7 +405,7 @@ model Produto {
   usuario_produtor_id      String?  @db.Uuid
   grupo_produtor_id        String?  @db.Uuid
   tipo_id                  String   @db.Uuid
-  especie_crioula_id       String?  @db.Uuid
+  especie_id               String?  @db.Uuid
   certificado              Boolean?
   nao_certificado          Boolean?
   ingrediente_nao_organico Boolean?
@@ -414,7 +416,7 @@ model Produto {
   usuario_produtor   Usuario?           @relation("ProdutoUsuarioProdutor", fields: [usuario_produtor_id], references: [id], onDelete: Cascade)
   grupo_produtor     Grupo?             @relation("ProdutoGrupoProdutor", fields: [grupo_produtor_id], references: [id], onDelete: Cascade)
   tipo               ProdutoTipo        @relation(fields: [tipo_id], references: [id], onDelete: Restrict)
-  especie_crioula    EspecieCrioula?    @relation(fields: [especie_crioula_id], references: [id], onDelete: Restrict)
+  especie            Especie?           @relation(fields: [especie_id], references: [id], onDelete: Restrict)
   modified_user      Usuario            @relation("ProdutoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
   produto_nomes      ProdutoNome[]
   produto_imagens    ProdutoImagem[]
@@ -425,14 +427,14 @@ model Produto {
 }
 
 model ProdutoNome {
-  id          String   @id @default(uuid()) @db.Uuid
+  id       String   @id @default(uuid()) @db.Uuid
   produto_id  String   @db.Uuid
-  nome        String   @db.VarChar(255)
-  modified_by String   @db.Uuid
-  timestamp   DateTime @default(now()) @db.Timestamp(3)
+  nome     String   @db.VarChar(255)
+  named_by String   @db.Uuid
+  named_at DateTime @default(now()) @db.Timestamp(3)
 
-  produto       Produto @relation(fields: [produto_id], references: [id], onDelete: Cascade)
-  modified_user Usuario @relation("ProdutoNomeModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+  produto    Produto @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+  named_user Usuario @relation("ProdutoNomeModifiedBy", fields: [named_by], references: [id], onDelete: Cascade)
 
   @@map("produto_nome")
 }
@@ -667,28 +669,28 @@ model UsuarioPassword {
 }
 
 model PostDescricao {
-  post_id     String   @db.Uuid
-  descricao   String   @db.Text
-  modified_by String   @db.Uuid
-  timestamp   DateTime @default(now()) @db.Timestamp(3)
+  id           String   @id @default(uuid()) @db.Uuid
+  post_id      String   @db.Uuid
+  descricao    String   @db.Text
+  described_by String   @db.Uuid
+  described_at DateTime @default(now()) @db.Timestamp(3)
 
-  post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
-  modified_user Usuario @relation("PostDescricaoModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+  post           Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  described_user Usuario @relation("PostDescricaoModifiedBy", fields: [described_by], references: [id], onDelete: Cascade)
 
-  @@id([post_id, modified_by, timestamp])
   @@map("post_descricao")
 }
 
 model PostNome {
-  post_id     String   @db.Uuid
-  nome        String   @db.VarChar(255)
-  modified_by String   @db.Uuid
-  timestamp   DateTime @default(now()) @db.Timestamp(3)
+  id        String   @id @default(uuid()) @db.Uuid
+  post_id   String   @db.Uuid
+  nome      String   @db.VarChar(255)
+  named_by  String   @db.Uuid
+  named_at  DateTime @default(now()) @db.Timestamp(3)
 
-  post          Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
-  modified_user Usuario @relation("PostNomeModifiedBy", fields: [modified_by], references: [id], onDelete: Cascade)
+  post       Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  named_user Usuario @relation("PostNomeModifiedBy", fields: [named_by], references: [id], onDelete: Cascade)
 
-  @@id([post_id, modified_by, timestamp])
   @@map("post_nome")
 }
 

@@ -45,7 +45,7 @@ app.get('/health', (req, res) => {
 // Image moderation endpoints
 app.post('/imagens/:id/disapprove', authenticateSession, async (req, res) => {
     try {
-        const imageId = parseInt(req.params.id, 10);
+        const imageId = req.params.id; // Already a string (UUID)
         const { reason } = req.body;
         const moderatorId = req.user!.id; // Non-null assertion - middleware ensures user exists
 
@@ -72,7 +72,7 @@ app.post('/imagens/:id/disapprove', authenticateSession, async (req, res) => {
 
 app.post('/imagens/:id/approve', authenticateSession, async (req, res) => {
     try {
-        const imageId = parseInt(req.params.id, 10);
+        const imageId = req.params.id; // Already a string (UUID)
         const moderatorId = req.user!.id; // Non-null assertion - middleware ensures user exists
 
         await ImageService.approveImage(imageId, moderatorId);
@@ -95,7 +95,7 @@ app.post('/imagens/:id/approve', authenticateSession, async (req, res) => {
 app.get('/posts/:id/imagens', async (req, res) => {
     try {
         const { prisma } = await import('../src/prismaClient');
-        const postId = parseInt(req.params.id, 10);
+        const postId = req.params.id; // Already a string (UUID)
 
         const images = await prisma.postImagem.findMany({
             where: {

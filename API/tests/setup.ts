@@ -163,36 +163,6 @@ export class TestSetup {
       }
     });
 
-    // Create right-wing flagged user for filtering tests
-    const rightWingUser = await prisma.usuario.create({
-      data: {
-        email: 'rightwing@example.com',
-        email_validado: true,
-        banned: false
-      }
-    });
-
-    // Create password entry for right wing user
-    const rightWingUserPassword = await prisma.usuarioPassword.create({
-      data: {
-        usuario_id: rightWingUser.id,
-        senha_hash: hashedPassword
-      }
-    });
-
-    // Link password to right wing user
-    await prisma.usuario.update({
-      where: { id: rightWingUser.id },
-      data: { password_id: rightWingUserPassword.id }
-    });
-
-    await prisma.usuarioNome.create({
-      data: {
-        usuario_id: rightWingUser.id,
-        nome: 'User Direita'
-      }
-    });
-
     // Create user objects with names for testing (with senha for backward compatibility)
     const testUserWithName = {
       id: testUser.id,
@@ -226,22 +196,6 @@ export class TestSetup {
       nome: 'Test User 2'
     };
 
-    const rightWingUserWithName = {
-      id: rightWingUser.id,
-      email: rightWingUser.email,
-      email_validado: rightWingUser.email_validado,
-      senha: hashedPassword, // For backward compatibility with existing tests
-      whatsapp: rightWingUser.whatsapp,
-      website: rightWingUser.website,
-      social_profile_1: rightWingUser.social_profile_1,
-      social_profile_2: rightWingUser.social_profile_2,
-      social_profile_3: rightWingUser.social_profile_3,
-      social_profile_4: rightWingUser.social_profile_4,
-      banned: rightWingUser.banned,
-      created_at: rightWingUser.created_at,
-      nome: 'Right Wing User'
-    };
-
     // Create product-related data for Posts
     // Create ProdutoTipo
     const produtoTipo = await prisma.produtoTipo.create({
@@ -266,7 +220,7 @@ export class TestSetup {
       data: {
         produto_id: produto.id,
         nome: 'Tomate Orgânico',
-        modified_by: testUser.id
+        named_by: testUser.id
       }
     });
 
@@ -293,7 +247,7 @@ export class TestSetup {
       data: {
         post_id: basePost.id,
         nome: 'Produto Teste',
-        modified_by: testUser.id
+        named_by: testUser.id
       }
     });
 
@@ -301,7 +255,7 @@ export class TestSetup {
       data: {
         post_id: basePost.id,
         descricao: 'Descrição de teste',
-        modified_by: testUser.id
+        described_by: testUser.id
       }
     });
 
@@ -321,74 +275,12 @@ export class TestSetup {
       }
     });
 
-    // Create produto for right wing user
-    const produtoRightWing = await prisma.produto.create({
-      data: {
-        usuario_produtor_id: rightWingUser.id,
-        tipo_id: produtoTipo.id,
-        modified_by: rightWingUser.id
-      }
-    });
-
-    await prisma.produtoNome.create({
-      data: {
-        produto_id: produtoRightWing.id,
-        nome: 'Produto Direita',
-        modified_by: rightWingUser.id
-      }
-    });
-
-    const rightWingPost = await prisma.post.create({
-      data: {
-        produto_id: produtoRightWing.id,
-        unidade_id: postUnidade.id,
-        usuario_vendedor_id: rightWingUser.id,
-        quantidade: 50,
-        modified_by: rightWingUser.id,
-        modification_type: 'CREATE'
-      }
-    });
-
-    await prisma.postNome.create({
-      data: {
-        post_id: rightWingPost.id,
-        nome: 'Produto Direita',
-        modified_by: rightWingUser.id
-      }
-    });
-
-    await prisma.postDescricao.create({
-      data: {
-        post_id: rightWingPost.id,
-        descricao: 'Descrição direitista',
-        modified_by: rightWingUser.id
-      }
-    });
-
-    await prisma.postPrecoFinal.create({
-      data: {
-        post_id: rightWingPost.id,
-        preco: 777.0,
-        modified_by: rightWingUser.id
-      }
-    });
-
-    await prisma.postPrecoProdutor.create({
-      data: {
-        post_id: rightWingPost.id,
-        preco: 700.0,
-        modified_by: rightWingUser.id
-      }
-    });
-
     // Return with explicit usuario and usuario2 keys
     const returnValue: any = {};
     returnValue.usuario = testUserWithName;
     returnValue.usuario2 = testUser2WithName;
     returnValue.users = [testUserWithName, testUser2WithName];
-    returnValue.rightWingUser = rightWingUserWithName;
-    returnValue.posts = [basePost, rightWingPost];
-    returnValue.rightWingPost = rightWingPost;
+    returnValue.posts = [basePost];
     returnValue.produto = produto;
     returnValue.produtoTipo = produtoTipo;
     returnValue.postUnidade = postUnidade;

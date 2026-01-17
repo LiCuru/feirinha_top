@@ -3,7 +3,6 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.ImageService = void 0;
 // src/services/imageService.ts
 const prismaClient_1 = require("../prismaClient");
-const validation_1 = require("../middleware/validation");
 const errorHandler_1 = require("../utils/errorHandler");
 const spacesService_1 = require("./spacesService");
 const moderationService_1 = require("./moderationService");
@@ -124,7 +123,7 @@ class ImageService {
      */
     static async getImagesByUserId(userId) {
         // Validate and sanitize user ID
-        if (!userId || typeof userId !== 'number' || userId <= 0) {
+        if (!userId || typeof userId !== 'string') {
             throw new errorHandler_1.ValidationError('ID de usuário inválido');
         }
         const imagens = await prismaClient_1.prisma.imagem.findMany({
@@ -149,14 +148,13 @@ class ImageService {
      * Delete an image from DigitalOcean Spaces
      */
     static async deleteImage(imageId, userId) {
-        // Validate and sanitize ID
-        const sanitizedId = (0, validation_1.sanitizeNumeric)(imageId);
-        if (!sanitizedId || sanitizedId <= 0 || !Number.isInteger(sanitizedId)) {
-            throw new errorHandler_1.ValidationError('ID deve ser um número inteiro positivo');
+        // Validate ID
+        if (!imageId || typeof imageId !== 'string') {
+            throw new errorHandler_1.ValidationError('ID inválido');
         }
         // First get the image from database
         const imagem = await prismaClient_1.prisma.imagem.findUnique({
-            where: { id: sanitizedId },
+            where: { id: imageId },
             select: {
                 imagem_url: true,
                 uploaded_by: true
@@ -179,19 +177,18 @@ class ImageService {
         console.log('[ImageService] Successfully deleted from Spaces');
         // Delete from database
         await prismaClient_1.prisma.imagem.delete({
-            where: { id: sanitizedId }
+            where: { id: imageId }
         });
     }
     /**
      * Get a specific image by ID
      */
     static async getImageById(imageId) {
-        const sanitizedId = (0, validation_1.sanitizeNumeric)(imageId);
-        if (!sanitizedId || sanitizedId <= 0 || !Number.isInteger(sanitizedId)) {
+        if (!imageId || typeof imageId !== 'string') {
             throw new errorHandler_1.ValidationError('ID inválido');
         }
         const imagem = await prismaClient_1.prisma.imagem.findUnique({
-            where: { id: sanitizedId },
+            where: { id: imageId },
             select: {
                 id: true,
                 uploaded_by: true,
@@ -213,19 +210,18 @@ class ImageService {
      * @param reason - The reason for disapproval
      */
     static async disapproveImage(imageId, userId, reason) {
-        const sanitizedId = (0, validation_1.sanitizeNumeric)(imageId);
-        if (!sanitizedId || sanitizedId <= 0) {
+        if (!imageId || typeof imageId !== 'string') {
             throw new errorHandler_1.ValidationError('ID de imagem inválido');
         }
         // Check if image exists
         const image = await prismaClient_1.prisma.imagem.findUnique({
-            where: { id: sanitizedId }
+            where: { id: imageId }
         });
         if (!image) {
             throw new errorHandler_1.NotFoundError('Imagem');
         }
         // Use moderation service to disapprove and hide from posts
-        const result = await moderationService_1.ModerationService.disapproveImage(sanitizedId, userId, reason);
+        const result = await moderationService_1.ModerationService.disapproveImage(imageId, userId, reason);
         return result;
     }
     /**
@@ -234,19 +230,18 @@ class ImageService {
      * @param userId - The user ID performing the approval
      */
     static async approveImage(imageId, userId) {
-        const sanitizedId = (0, validation_1.sanitizeNumeric)(imageId);
-        if (!sanitizedId || sanitizedId <= 0) {
+        if (!imageId || typeof imageId !== 'string') {
             throw new errorHandler_1.ValidationError('ID de imagem inválido');
         }
         // Check if image exists
         const image = await prismaClient_1.prisma.imagem.findUnique({
-            where: { id: sanitizedId }
+            where: { id: imageId }
         });
         if (!image) {
             throw new errorHandler_1.NotFoundError('Imagem');
         }
         // Use moderation service to approve
-        await moderationService_1.ModerationService.approveImage(sanitizedId, userId);
+        await moderationService_1.ModerationService.approveImage(imageId, userId);
     }
 }
 exports.ImageService = ImageService;

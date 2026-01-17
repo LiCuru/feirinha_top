@@ -182,7 +182,7 @@ export class ModerationService {
    * @param reason - The reason for disapproval
    */
   static async disapproveImage(
-    imagemId: number,
+    imagemId: string,
     userId: string,
     reason?: string
   ): Promise<{ hiddenFromPosts: number }> {
@@ -249,7 +249,7 @@ export class ModerationService {
    * @param userId - The user ID performing the approval
    */
   static async approveImage(
-    imagemId: number,
+    imagemId: string,
     userId: string
   ): Promise<void> {
     console.log(`[ModerationService] Approving image ${imagemId}...`);

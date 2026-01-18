@@ -1,21 +1,12 @@
-import { Request, Response, NextFunction } from 'express';
+import { Response, NextFunction } from 'express';
 import ActivityLogService from '../services/activityLogService';
+import { AuthenticatedRequest } from './sessionAuth';
 
 /**
  * Activity Logger Middleware
  * Automatically logs HTTP requests to the user_activity_log table
  * Attaches to requests that have authenticated users
  */
-
-export interface AuthenticatedRequest extends Request {
-  user?: {
-    id: string;
-    nome: string;
-    email: string;
-    role?: string;
-  };
-  sessionDetailId?: string;
-}
 
 /**
  * Middleware to log user activities
@@ -50,11 +41,11 @@ export const activityLogger = (req: AuthenticatedRequest, res: Response, next: N
         const resourceInfo = extractResourceInfo(req.path, req.method);
 
         ActivityLogService.logActivity({
-          sessaoDetailId: req.sessionDetailId ? BigInt(req.sessionDetailId) : null,
+          sessaoDetailId: req.sessionDetailId || null,
           usuarioId: req.user!.id,
           actionType,
           resourceType: resourceInfo.resourceType || undefined,
-          resourceId: resourceInfo.resourceId,
+          resourceId: resourceInfo.resourceId || undefined,
           description: generateDescription(req.method, req.path, res.statusCode, responseBody),
           urlPath: req.path,
           httpMethod: req.method,
@@ -117,13 +108,13 @@ function determineActionType(method: string, path: string, statusCode: number): 
  */
 function extractResourceInfo(path: string, method: string): {
   resourceType: string | null;
-  resourceId: number | null;
+  resourceId: string | null;
 } {
   // Remove query parameters and leading/trailing slashes
   const cleanPath = path.split('?')[0].replace(/^\/|\/$/g, '');
   const segments = cleanPath.split('/');
 
-  // Common resource patterns: /api/posts/123, /posts/123, /usuarios/456
+  // Common resource patterns: /api/posts/uuid, /posts/uuid, /usuarios/uuid
   const resourcePatterns = [
     'post', 'posts',
     'usuario', 'usuarios', 'users',
@@ -135,7 +126,7 @@ function extractResourceInfo(path: string, method: string): {
   ];
 
   let resourceType: string | null = null;
-  let resourceId: number | null = null;
+  let resourceId: string | null = null;
 
   // Iterate through segments to find resource type and ID
   for (let i = 0; i < segments.length; i++) {
@@ -144,10 +135,11 @@ function extractResourceInfo(path: string, method: string): {
     if (resourcePatterns.some(pattern => segment.includes(pattern))) {
       resourceType = segment;
       
-      // Check if next segment is a numeric ID
+      // Check if next segment is a UUID (36 chars with dashes)
       if (i + 1 < segments.length) {
-        const potentialId = parseInt(segments[i + 1]);
-        if (!isNaN(potentialId)) {
+        const potentialId = segments[i + 1];
+        // UUID format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+        if (potentialId.length === 36 && potentialId.includes('-')) {
           resourceId = potentialId;
         }
       }
@@ -219,7 +211,7 @@ export const selectiveActivityLogger = (
  * Use this in controllers for important actions that need custom descriptions
  */
 export async function logBusinessActivity(
-  usuarioId: number,
+  usuarioId: string,
   actionType: string,
   resourceType: string,
   resourceId?: string,
@@ -228,11 +220,11 @@ export async function logBusinessActivity(
 ) {
   try {
     await ActivityLogService.logActivity({
-      sessaoDetailId: sessaoDetailId ? BigInt(sessaoDetailId) : null,
+      sessaoDetailId: sessaoDetailId || null,
       usuarioId,
       actionType,
       resourceType,
-      resourceId: resourceId ? parseInt(resourceId) : null,
+      resourceId: resourceId || null,
       description: description || `${actionType} on ${resourceType}`,
       urlPath: undefined,
       httpMethod: undefined,

@@ -25,10 +25,10 @@ describe('Image Moderation with on_display Integration', () => {
   });
 
   describe('Image Disapproval and Hiding', () => {
-    let testImageId: number;
-    let testPost1Id: number;
-    let testPost2Id: number;
-    let testPost3Id: number;
+    let testImageId: string;
+    let testPost1Id: string;
+    let testPost2Id: string;
+    let testPost3Id: string;
 
     beforeEach(async () => {
       // Create an approved image
@@ -211,8 +211,8 @@ describe('Image Moderation with on_display Integration', () => {
   });
 
   describe('Image Approval', () => {
-    let testImageId: number;
-    let testPostId: number;
+    let testImageId: string;
+    let testPostId: string;
 
     beforeEach(async () => {
       // Create a disapproved image
@@ -297,8 +297,8 @@ describe('Image Moderation with on_display Integration', () => {
   });
 
   describe('Complete Moderation Workflow', () => {
-    let testImageId: number;
-    let testPostId: number;
+    let testImageId: string;
+    let testPostId: string;
 
     beforeEach(async () => {
       const image = await prisma.imagem.create({
@@ -446,9 +446,9 @@ describe('Image Moderation with on_display Integration', () => {
   });
 
   describe('GET Images with on_display Filtering', () => {
-    let visibleImageId: number;
-    let hiddenImageId: number;
-    let testPostId: number;
+    let visibleImageId: string;
+    let hiddenImageId: string;
+    let testPostId: string;
 
     beforeEach(async () => {
       // Create two images
@@ -490,8 +490,8 @@ describe('Image Moderation with on_display Integration', () => {
       // Link hidden image with on_display: false
       await prisma.postImagem.create({
         data: {
-          post_id: testPostId,
-          imagem_id: hiddenImageId,
+          post_id: testPostId.toString(),
+          imagem_id: hiddenImageId.toString(),
           modified_by: testData.users[0].id,
           on_display: false
         }

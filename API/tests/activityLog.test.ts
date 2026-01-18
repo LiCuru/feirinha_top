@@ -2,18 +2,16 @@ import ActivityLogService from '../src/services/activityLogService';
 import { prisma } from '../src/prismaClient';
 
 describe('Activity Log Service', () => {
-  let testUserId: number;
-  let testUserId2: number;
-  let testSessionDetailId: bigint;
+  let testUserId: string;
+  let testUserId2: string;
+  let testSessionDetailId: string;
 
   beforeAll(async () => {
     // Create test users
     const user1 = await prisma.usuario.create({
       data: {
         email: `activitytest1-${Date.now()}@example.com`,
-        senha: '$2b$12$LmJ8QkF9vH2n7xP3qR4wKOMrYzE1vF6nG8sH9xQ2tL5pA7mK3nC4e',
-        banned: false,
-        deletado: false
+        banned: false
       }
     });
     testUserId = user1.id;
@@ -21,9 +19,7 @@ describe('Activity Log Service', () => {
     const user2 = await prisma.usuario.create({
       data: {
         email: `activitytest2-${Date.now()}@example.com`,
-        senha: '$2b$12$LmJ8QkF9vH2n7xP3qR4wKOMrYzE1vF6nG8sH9xQ2tL5pA7mK3nC4e',
-        banned: false,
-        deletado: false
+        banned: false
       }
     });
     testUserId2 = user2.id;
@@ -46,11 +42,7 @@ describe('Activity Log Service', () => {
     // Create a session detail for testing
     const sessionDetail = await prisma.sessaoDetail.create({
       data: {
-        usuario_id: testUserId,
-        device_type: 'Desktop',
-        browser_family: 'Chrome',
-        ip_country: 'Brazil',
-        login_time: new Date()
+        usuario_id: testUserId
       }
     });
     testSessionDetailId = sessionDetail.id;
@@ -100,10 +92,9 @@ describe('Activity Log Service', () => {
     it('should log a user activity with all fields', async () => {
       const activity = await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'CREATE',
+        actionType: 'CREATE', // Not stored, but accepted for compatibility
         resourceType: 'post',
-        resourceId: 123,
-        description: 'User created a new post',
+        resourceId: '123',
         urlPath: '/api/posts',
         httpMethod: 'POST',
         statusCode: 201,
@@ -112,11 +103,9 @@ describe('Activity Log Service', () => {
 
       expect(activity).toBeDefined();
       expect(activity.usuario_id).toBe(testUserId);
-      expect(activity.action_type).toBe('CREATE');
-      expect(activity.resource_type).toBe('post');
-      expect(activity.resource_id).toBe(123);
-      expect(activity.description).toBe('User created a new post');
-      expect(activity.url_path).toBe('/api/posts');
+      expect(activity.table_name).toBe('post');
+      expect(activity.table_id).toBe('123');
+      expect(activity.endpoint).toBe('/api/posts');
       expect(activity.http_method).toBe('POST');
       expect(activity.status_code).toBe(201);
       expect(activity.sessao_detail_id).toBe(testSessionDetailId);
@@ -131,25 +120,26 @@ describe('Activity Log Service', () => {
 
       expect(activity).toBeDefined();
       expect(activity.usuario_id).toBe(testUserId);
-      expect(activity.action_type).toBe('VIEW');
-      expect(activity.resource_type).toBeNull();
-      expect(activity.resource_id).toBeNull();
+      expect(activity.table_name).toBeNull();
+      expect(activity.table_id).toBeNull();
       expect(activity.sessao_detail_id).toBeNull();
     });
 
     it('should log multiple activities for the same user', async () => {
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'VIEW',
         resourceType: 'post',
-        resourceId: 1
+        resourceId: '1',
+        urlPath: '/api/posts/1',
+        httpMethod: 'GET'
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'UPDATE',
         resourceType: 'post',
-        resourceId: 1
+        resourceId: '1',
+        urlPath: '/api/posts/1',
+        httpMethod: 'PUT'
       });
 
       const activities = await prisma.userActivityLog.findMany({
@@ -162,7 +152,7 @@ describe('Activity Log Service', () => {
     it('should throw error for invalid user ID', async () => {
       await expect(
         ActivityLogService.logActivity({
-          usuarioId: -1, // Invalid ID
+          usuarioId: 'invalid-uuid-string', // Invalid ID
           actionType: 'VIEW'
         })
       ).rejects.toThrow();
@@ -173,38 +163,41 @@ describe('Activity Log Service', () => {
     beforeEach(async () => {
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'VIEW',
         resourceType: 'post',
-        resourceId: 1,
+        resourceId: '1',
+        urlPath: '/api/posts/1',
+        httpMethod: 'GET',
         statusCode: 200
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'UPDATE',
         resourceType: 'post',
-        resourceId: 2,
+        resourceId: '2',
+        urlPath: '/api/posts/2',
+        httpMethod: 'PUT',
         statusCode: 200
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'DELETE',
         resourceType: 'post',
-        resourceId: 3,
+        resourceId: '3',
+        urlPath: '/api/posts/3',
+        httpMethod: 'DELETE',
         statusCode: 204
       });
     });
 
     it('should get all activities for a user', async () => {
-      const activities = await ActivityLogService.getActivitiesByUser(testUserId, 10, 0);
+      const activities = await ActivityLogService.getActivitiesByUser(testUserId, 10, 0) as any[];
 
       expect(activities.length).toBe(3);
       expect(activities[0].usuario_id).toBe(testUserId);
       expect(activities[0].usuario).toBeDefined();
       expect(activities[0].usuario.email).toContain('activitytest1');
-      expect(activities[0].usuario.nomes).toHaveLength(1);
-      expect(activities[0].usuario.nomes[0].nome).toBe('Activity Test User 1');
+      expect(activities[0].usuario.usuario_nomes).toHaveLength(1);
+      expect(activities[0].usuario.usuario_nomes[0].nome).toBe('Activity Test User 1');
     });
 
     it('should respect limit parameter', async () => {
@@ -226,8 +219,8 @@ describe('Activity Log Service', () => {
 
       expect(activities.length).toBeGreaterThan(1);
       for (let i = 0; i < activities.length - 1; i++) {
-        expect(activities[i].timestamp.getTime()).toBeGreaterThanOrEqual(
-          activities[i + 1].timestamp.getTime()
+        expect(activities[i].timestamp!.getTime()).toBeGreaterThanOrEqual(
+          activities[i + 1].timestamp!.getTime()
         );
       }
     });
@@ -240,17 +233,17 @@ describe('Activity Log Service', () => {
     it('should include session detail when available', async () => {
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'LOGIN_SUCCESS',
+        urlPath: '/auth/login',
+        httpMethod: 'POST',
         sessaoDetailId: testSessionDetailId
       });
 
-      const activities = await ActivityLogService.getActivitiesByUser(testUserId, 10, 0);
-      const loginActivity = activities.find(a => a.action_type === 'LOGIN_SUCCESS');
+      const activities = await ActivityLogService.getActivitiesByUser(testUserId, 10, 0) as any[];
+      const loginActivity = activities.find(a => a.endpoint === '/auth/login');
 
       expect(loginActivity).toBeDefined();
       expect(loginActivity!.sessao_detail).toBeDefined();
-      expect(loginActivity!.sessao_detail!.device_type).toBe('Desktop');
-      expect(loginActivity!.sessao_detail!.browser_family).toBe('Chrome');
+      expect(loginActivity!.sessao_detail!.id).toBe(testSessionDetailId);
     });
   });
 
@@ -258,32 +251,36 @@ describe('Activity Log Service', () => {
     beforeEach(async () => {
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'LOGIN_SUCCESS',
+        urlPath: '/auth/login',
+        httpMethod: 'POST',
         sessaoDetailId: testSessionDetailId
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'VIEW',
         resourceType: 'post',
+        urlPath: '/api/posts',
+        httpMethod: 'GET',
         sessaoDetailId: testSessionDetailId
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'LOGOUT',
+        urlPath: '/auth/logout',
+        httpMethod: 'POST',
         sessaoDetailId: testSessionDetailId
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'VIEW',
-        resourceType: 'imagem'
+        resourceType: 'imagem',
+        urlPath: '/api/images',
+        httpMethod: 'GET'
       });
     });
 
     it('should get all activities for a session', async () => {
-      const activities = await ActivityLogService.getActivitiesBySession(testSessionDetailId.toString());
+      const activities = await ActivityLogService.getActivitiesBySession(testSessionDetailId);
 
       expect(activities.length).toBe(3);
       activities.forEach(activity => {
@@ -292,22 +289,22 @@ describe('Activity Log Service', () => {
     });
 
     it('should order activities by timestamp ascending', async () => {
-      const activities = await ActivityLogService.getActivitiesBySession(testSessionDetailId.toString());
+      const activities = await ActivityLogService.getActivitiesBySession(testSessionDetailId);
 
       expect(activities.length).toBeGreaterThan(1);
       for (let i = 0; i < activities.length - 1; i++) {
-        expect(activities[i].timestamp.getTime()).toBeLessThanOrEqual(
-          activities[i + 1].timestamp.getTime()
+        expect(activities[i].timestamp!.getTime()).toBeLessThanOrEqual(
+          activities[i + 1].timestamp!.getTime()
         );
       }
     });
 
     it('should include usuario data', async () => {
-      const activities = await ActivityLogService.getActivitiesBySession(testSessionDetailId.toString());
+      const activities = await ActivityLogService.getActivitiesBySession(testSessionDetailId) as any[];
 
       expect(activities[0].usuario).toBeDefined();
       expect(activities[0].usuario.id).toBe(testUserId);
-      expect(activities[0].usuario.nomes).toHaveLength(1);
+      expect(activities[0].usuario.usuario_nomes).toHaveLength(1);
     });
   });
 
@@ -315,36 +312,36 @@ describe('Activity Log Service', () => {
     beforeEach(async () => {
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'CREATE',
         resourceType: 'post',
-        resourceId: 100,
+        resourceId: '100',
+        urlPath: '/api/posts',
         httpMethod: 'POST',
         statusCode: 201
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'VIEW',
         resourceType: 'post',
-        resourceId: 100,
+        resourceId: '100',
+        urlPath: '/api/posts/100',
         httpMethod: 'GET',
         statusCode: 200
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'DELETE',
         resourceType: 'post',
-        resourceId: 100,
+        resourceId: '100',
+        urlPath: '/api/posts/100',
         httpMethod: 'DELETE',
         statusCode: 204
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId2,
-        actionType: 'VIEW',
         resourceType: 'imagem',
-        resourceId: 50,
+        resourceId: '50',
+        urlPath: '/api/images/50',
         httpMethod: 'GET',
         statusCode: 200
       });
@@ -361,25 +358,25 @@ describe('Activity Log Service', () => {
       });
     });
 
-    it('should filter by action type', async () => {
-      const activities = await ActivityLogService.getActivitiesWithFilters({
-        actionType: 'VIEW'
-      });
-
-      expect(activities.length).toBeGreaterThanOrEqual(2);
-      activities.forEach(activity => {
-        expect(activity.action_type).toBe('VIEW');
-      });
-    });
-
-    it('should filter by resource type', async () => {
+    it('should filter by resource type (table_name)', async () => {
       const activities = await ActivityLogService.getActivitiesWithFilters({
         resourceType: 'post'
       });
 
       expect(activities.length).toBe(3);
       activities.forEach(activity => {
-        expect(activity.resource_type).toBe('post');
+        expect(activity.table_name).toBe('post');
+      });
+    });
+
+    it('should filter by HTTP method', async () => {
+      const activities = await ActivityLogService.getActivitiesWithFilters({
+        httpMethod: 'GET'
+      });
+
+      expect(activities.length).toBeGreaterThanOrEqual(2);
+      activities.forEach(activity => {
+        expect(activity.http_method).toBe('GET');
       });
     });
 
@@ -387,13 +384,13 @@ describe('Activity Log Service', () => {
       const activities = await ActivityLogService.getActivitiesWithFilters({
         usuarioId: testUserId,
         resourceType: 'post',
-        actionType: 'CREATE'
+        httpMethod: 'POST'
       });
 
       expect(activities.length).toBe(1);
       expect(activities[0].usuario_id).toBe(testUserId);
-      expect(activities[0].resource_type).toBe('post');
-      expect(activities[0].action_type).toBe('CREATE');
+      expect(activities[0].table_name).toBe('post');
+      expect(activities[0].http_method).toBe('POST');
     });
   });
 
@@ -401,25 +398,29 @@ describe('Activity Log Service', () => {
     beforeEach(async () => {
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'LOGIN_FAILED',
+        urlPath: '/auth/login',
+        httpMethod: 'POST',
         statusCode: 401
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'UNAUTHORIZED',
+        urlPath: '/api/admin',
+        httpMethod: 'GET',
         statusCode: 403
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'VIEW',
+        urlPath: '/api/posts',
+        httpMethod: 'GET',
         statusCode: 500
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'VIEW',
+        urlPath: '/api/posts',
+        httpMethod: 'GET',
         statusCode: 200
       });
     });
@@ -430,10 +431,7 @@ describe('Activity Log Service', () => {
       expect(suspicious.length).toBeGreaterThanOrEqual(3);
       suspicious.forEach(activity => {
         const hasErrorCode = activity.status_code && activity.status_code >= 400;
-        const hasFailedAction = activity.action_type?.includes('FAILED');
-        const hasUnauthorized = activity.action_type?.includes('UNAUTHORIZED');
-        
-        expect(hasErrorCode || hasFailedAction || hasUnauthorized).toBeTruthy();
+        expect(hasErrorCode).toBeTruthy();
       });
     });
 
@@ -451,39 +449,40 @@ describe('Activity Log Service', () => {
     beforeEach(async () => {
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'VIEW',
         resourceType: 'post',
+        urlPath: '/api/posts',
         httpMethod: 'GET',
         statusCode: 200
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'VIEW',
         resourceType: 'post',
+        urlPath: '/api/posts',
         httpMethod: 'GET',
         statusCode: 200
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'CREATE',
         resourceType: 'post',
+        urlPath: '/api/posts',
         httpMethod: 'POST',
         statusCode: 201
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'UPDATE',
         resourceType: 'imagem',
+        urlPath: '/api/images',
         httpMethod: 'PUT',
         statusCode: 200
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'ERROR',
+        urlPath: '/api/error',
+        httpMethod: 'GET',
         statusCode: 500
       });
     });
@@ -493,7 +492,6 @@ describe('Activity Log Service', () => {
 
       expect(stats).toBeDefined();
       expect(stats.totalActivities).toBe(5);
-      expect(stats.actionTypes).toBeDefined();
       expect(stats.httpMethods).toBeDefined();
       expect(stats.statusCodes).toBeDefined();
       expect(typeof stats.successRate).toBe('number');
@@ -502,13 +500,12 @@ describe('Activity Log Service', () => {
       expect(stats.lastActivity).toBeInstanceOf(Date);
     });
 
-    it('should count action types correctly', async () => {
+    it('should count HTTP methods correctly', async () => {
       const stats = await ActivityLogService.getUserActivityStats(testUserId, 30);
 
-      expect(stats.actionTypes['VIEW']).toBe(2);
-      expect(stats.actionTypes['CREATE']).toBe(1);
-      expect(stats.actionTypes['UPDATE']).toBe(1);
-      expect(stats.actionTypes['ERROR']).toBe(1);
+      expect(stats.httpMethods['GET']).toBe(3);
+      expect(stats.httpMethods['POST']).toBe(1);
+      expect(stats.httpMethods['PUT']).toBe(1);
     });
 
     it('should calculate success rate correctly', async () => {
@@ -520,59 +517,60 @@ describe('Activity Log Service', () => {
   });
 
   describe('getResourceActivities', () => {
-    const testResourceId = 12345;
+    const testResourceId = '12345-test-resource-uuid';
 
     beforeEach(async () => {
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'CREATE',
         resourceType: 'post',
         resourceId: testResourceId,
-        description: 'Created post'
+        urlPath: '/api/posts',
+        httpMethod: 'POST'
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId2,
-        actionType: 'VIEW',
         resourceType: 'post',
         resourceId: testResourceId,
-        description: 'Viewed post'
+        urlPath: `/api/posts/${testResourceId}`,
+        httpMethod: 'GET'
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'UPDATE',
         resourceType: 'post',
         resourceId: testResourceId,
-        description: 'Updated post'
+        urlPath: `/api/posts/${testResourceId}`,
+        httpMethod: 'PUT'
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'VIEW',
         resourceType: 'imagem',
-        resourceId: 999
+        resourceId: '999-other-resource',
+        urlPath: '/api/images/999',
+        httpMethod: 'GET'
       });
     });
 
     it('should get all activities for a specific resource', async () => {
-      const activities = await ActivityLogService.getResourceActivities('post', testResourceId.toString(), 50);
+      const activities = await ActivityLogService.getResourceActivities('post', testResourceId, 50);
 
       expect(activities.length).toBe(3);
       activities.forEach(activity => {
-        expect(activity.resource_type).toBe('post');
-        expect(activity.resource_id).toBe(testResourceId);
+        expect(activity.table_name).toBe('post');
+        expect(activity.table_id).toBe(testResourceId);
       });
     });
 
     it('should include user information', async () => {
-      const activities = await ActivityLogService.getResourceActivities('post', testResourceId.toString(), 50);
+      const activities = await ActivityLogService.getResourceActivities('post', testResourceId, 50) as any[];
 
       activities.forEach(activity => {
         expect(activity.usuario).toBeDefined();
         expect(activity.usuario.id).toBeDefined();
         expect(activity.usuario.email).toBeDefined();
-        expect(activity.usuario.nomes).toHaveLength(1);
+        expect(activity.usuario.usuario_nomes).toHaveLength(1);
       });
     });
   });
@@ -581,20 +579,23 @@ describe('Activity Log Service', () => {
     beforeEach(async () => {
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'VIEW',
-        resourceType: 'post'
+        resourceType: 'post',
+        urlPath: '/api/posts',
+        httpMethod: 'GET'
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'CREATE',
-        resourceType: 'post'
+        resourceType: 'post',
+        urlPath: '/api/posts',
+        httpMethod: 'POST'
       });
 
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'VIEW',
-        resourceType: 'imagem'
+        resourceType: 'imagem',
+        urlPath: '/api/images',
+        httpMethod: 'GET'
       });
     });
 
@@ -623,25 +624,14 @@ describe('Activity Log Service', () => {
       expect(today).toBeDefined();
       expect(today!.count).toBe(3);
     });
-
-    it('should count action types per day', async () => {
-      const timeline = await ActivityLogService.getActivityTimeline(testUserId, 7);
-
-      const today = timeline.find(day => 
-        day.date === new Date().toISOString().split('T')[0]
-      );
-
-      expect(today).toBeDefined();
-      expect(today!.actions['VIEW']).toBe(2);
-      expect(today!.actions['CREATE']).toBe(1);
-    });
   });
 
   describe('cleanupOldLogs', () => {
     it('should delete logs older than specified days', async () => {
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'VIEW'
+        urlPath: '/api/test',
+        httpMethod: 'GET'
       });
 
       const deletedCount = await ActivityLogService.cleanupOldLogs(90);
@@ -653,15 +643,16 @@ describe('Activity Log Service', () => {
     it('should not delete recent logs', async () => {
       await ActivityLogService.logActivity({
         usuarioId: testUserId,
-        actionType: 'VIEW',
-        description: 'Recent activity'
+        urlPath: '/api/test',
+        httpMethod: 'GET',
+        resourceType: 'test_resource'
       });
 
       await ActivityLogService.cleanupOldLogs(90);
 
       const activities = await ActivityLogService.getActivitiesByUser(testUserId, 10, 0);
       
-      const recentActivity = activities.find(a => a.description === 'Recent activity');
+      const recentActivity = activities.find(a => a.table_name === 'test_resource');
       expect(recentActivity).toBeDefined();
     });
   });

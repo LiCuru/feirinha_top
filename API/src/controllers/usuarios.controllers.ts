@@ -19,10 +19,9 @@ const requireAuth = (req: Request, res: Response): string | null => {
  */
 export const createUsuario = async (req: Request, res: Response): Promise<void> => {
     try {
-        const { nome, email, senha, whatsapp, website, social_profile_1, social_profile_2, social_profile_3, social_profile_4, cep } = req.body;
+        const { email, senha, whatsapp, website, social_profile_1, social_profile_2, social_profile_3, social_profile_4 } = req.body;
 
         const user = await UserService.createUser({
-            nome,
             email,
             senha,
             whatsapp,
@@ -30,36 +29,12 @@ export const createUsuario = async (req: Request, res: Response): Promise<void> 
             social_profile_1,
             social_profile_2,
             social_profile_3,
-            social_profile_4,
-            cep
+            social_profile_4
         });
-
-        // Handle CEP if provided
-        let cepResult = null;
-        if (cep) {
-            try {
-                const sanitizedCep = sanitizeString(cep);
-                cepResult = await addCepIfNotExists({
-                    cep: sanitizedCep,
-                    created_by: user.id
-                });
-
-                if (cepResult.success && cepResult.data) {
-                    // Link user to CEP
-                    await prisma.$executeRaw`
-                        INSERT INTO cep_usuario (cep_id, usuario_id, modified_by, modification_type, timestamp)
-                        VALUES (${cepResult.data.id}, ${user.id}, 1, 'creation', NOW())
-                    `;
-                }
-            } catch (cepError) {
-                console.error('Error processing CEP:', cepError);
-            }
-        }
 
         res.status(201).json({
             message: 'Usuario criado com sucesso',
-            usuario: user,
-            cep: cepResult?.success ? cepResult.data : null
+            usuario: user
         });
     } catch (error) {
         handleServiceError(error, res);
@@ -96,7 +71,7 @@ export const getUsuarios = async (req: Request, res: Response): Promise<void> =>
 export const getUsuarioById = async (req: Request, res: Response): Promise<void> => {
     try {
         const { id } = req.params;
-        const usuario = await UserService.getUserById(parseInt(id, 10));
+        const usuario = await UserService.getUsuarioById(id);
         res.status(200).json(usuario);
     } catch (error) {
         handleServiceError(error, res);
@@ -222,8 +197,8 @@ export const followUsuario = async (req: Request, res: Response): Promise<void> 
     if (currentUserId === null) return;
 
     try {
-        const targetId = parseInt(req.params.id, 10);
-        const result = await UserService.followUser(currentUserId, targetId);
+        const targetId = req.params.id; // UUID string
+        const result = await UserService.followUsuario(currentUserId, targetId);
 
         res.status(result.created ? 201 : 200).json({
             message: result.created ? 'Usuário seguido com sucesso.' : 'Você já segue este usuário.',
@@ -239,8 +214,8 @@ export const unfollowUsuario = async (req: Request, res: Response): Promise<void
     if (currentUserId === null) return;
 
     try {
-        const targetId = parseInt(req.params.id, 10);
-        const result = await UserService.unfollowUser(currentUserId, targetId);
+        const targetId = req.params.id; // UUID string
+        const result = await UserService.unfollowUsuario(currentUserId, targetId);
 
         res.status(200).json({
             message: result.removed ? 'Você deixou de seguir este usuário.' : 'Você não seguia este usuário.',
@@ -256,8 +231,8 @@ export const blockUsuario = async (req: Request, res: Response): Promise<void> =
     if (currentUserId === null) return;
 
     try {
-        const targetId = parseInt(req.params.id, 10);
-        const result = await UserService.blockUser(currentUserId, targetId);
+        const targetId = req.params.id; // UUID string
+        const result = await UserService.blockUsuario(currentUserId, targetId);
 
         res.status(result.created ? 201 : 200).json({
             message: result.created ? 'Usuário bloqueado com sucesso.' : 'Usuário já estava bloqueado.',
@@ -273,8 +248,8 @@ export const unblockUsuario = async (req: Request, res: Response): Promise<void>
     if (currentUserId === null) return;
 
     try {
-        const targetId = parseInt(req.params.id, 10);
-        const result = await UserService.unblockUser(currentUserId, targetId);
+        const targetId = req.params.id; // UUID string
+        const result = await UserService.unblockUsuario(currentUserId, targetId);
 
         res.status(200).json({
             message: result.removed ? 'Usuário desbloqueado com sucesso.' : 'Não havia bloqueio para este usuário.',
@@ -290,8 +265,8 @@ export const muteUsuario = async (req: Request, res: Response): Promise<void> =>
     if (currentUserId === null) return;
 
     try {
-        const targetId = parseInt(req.params.id, 10);
-        const result = await UserService.muteUser(currentUserId, targetId);
+        const targetId = req.params.id; // UUID string
+        const result = await UserService.muteUsuario(currentUserId, targetId);
 
         res.status(result.created ? 201 : 200).json({
             message: result.created ? 'Usuário silenciado com sucesso.' : 'Usuário já estava silenciado.',
@@ -307,8 +282,8 @@ export const unmuteUsuario = async (req: Request, res: Response): Promise<void> 
     if (currentUserId === null) return;
 
     try {
-        const targetId = parseInt(req.params.id, 10);
-        const result = await UserService.unmuteUser(currentUserId, targetId);
+        const targetId = req.params.id; // UUID string
+        const result = await UserService.unmuteUsuario(currentUserId, targetId);
 
         res.status(200).json({
             message: result.removed ? 'Usuário reativado com sucesso.' : 'Usuário não estava silenciado.',

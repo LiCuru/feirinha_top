@@ -52,7 +52,7 @@ function parseUserAgent(userAgent: string) {
 }
 
 export interface SessionDetailData {
-    usuarioId: number;
+    usuarioId: string;
     ipCountry?: string;
     ipRegion?: string;
     ipCity?: string;
@@ -75,7 +75,7 @@ export class SessionDetailService {
      * @returns The created session detail ID
      */
     static async createSessionDetail(
-        usuarioId: number,
+        usuarioId: string,
         userAgent?: string,
         ipAddress?: string,
         ipLocation?: {
@@ -83,7 +83,7 @@ export class SessionDetailService {
             region?: string;
             city?: string;
         }
-    ): Promise<bigint> {
+    ): Promise<string> {
         // Extract device info from User-Agent if provided
         const deviceInfo = userAgent ? parseUserAgent(userAgent) : null;
 
@@ -110,7 +110,7 @@ export class SessionDetailService {
      * Update the logout time and calculate session duration
      * @param sessionDetailId - The session detail ID
      */
-    static async recordLogout(sessionDetailId: bigint): Promise<void> {
+    static async recordLogout(sessionDetailId: string): Promise<void> {
         const sessionDetail = await prisma.sessaoDetail.findUnique({
             where: {
                 id: sessionDetailId,
@@ -141,7 +141,7 @@ export class SessionDetailService {
      * Update the last activity time for a session detail
      * @param sessionDetailId - The session detail ID
      */
-    static async updateLastActivity(sessionDetailId: bigint): Promise<void> {
+    static async updateLastActivity(sessionDetailId: string): Promise<void> {
         await prisma.sessaoDetail.update({
             where: {
                 id: sessionDetailId,
@@ -161,7 +161,7 @@ export class SessionDetailService {
      * @returns Array of session details
      */
     static async getUserSessionHistory(
-        usuarioId: number,
+        usuarioId: string,
         limit: number = 50
     ) {
         return await prisma.sessaoDetail.findMany({
@@ -180,7 +180,7 @@ export class SessionDetailService {
      * @param usuarioId - The user ID
      * @returns Array of active session details
      */
-    static async getActiveUserSessions(usuarioId: number) {
+    static async getActiveUserSessions(usuarioId: string) {
         return await prisma.sessaoDetail.findMany({
             where: {
                 usuario_id: usuarioId,
@@ -197,7 +197,7 @@ export class SessionDetailService {
      * @param usuarioId - The user ID
      * @returns Session statistics
      */
-    static async getUserSessionStats(usuarioId: number) {
+    static async getUserSessionStats(usuarioId: string) {
         const sessions = await prisma.sessaoDetail.findMany({
             where: {
                 usuario_id: usuarioId,
@@ -267,7 +267,7 @@ export class SessionDetailService {
      * @returns Suspicious activity indicators
      */
     static async detectSuspiciousActivity(
-        usuarioId: number,
+        usuarioId: string,
         recentMinutes: number = 60
     ) {
         const since = new Date(Date.now() - recentMinutes * 60 * 1000);
@@ -352,7 +352,7 @@ export class SessionDetailService {
      * @param sessionDetailId - The session detail ID
      * @returns Session detail or null
      */
-    static async getSessionDetail(sessionDetailId: bigint) {
+    static async getSessionDetail(sessionDetailId: string) {
         return await prisma.sessaoDetail.findUnique({
             where: {
                 id: sessionDetailId,
@@ -362,7 +362,7 @@ export class SessionDetailService {
                     select: {
                         id: true,
                         email: true,
-                        nomes: {
+                        usuario_nomes: {
                             orderBy: {
                                 timestamp: 'desc',
                             },

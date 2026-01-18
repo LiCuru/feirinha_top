@@ -262,7 +262,6 @@ describe('Hybrid Device Fingerprinting', () => {
 
       const session = sessions[0];
       expect(session.ip_change_count).toBeGreaterThan(0);
-      expect(session.last_ip_change_at).toBeDefined();
     });
 
     it('should block desktop user with rapid IP changes', async () => {

@@ -163,7 +163,8 @@ class ImageService {
         if (!imagem) {
             throw new errorHandler_1.NotFoundError('Imagem');
         }
-        // Optional: Check ownership if userId is provided
+        // TODO: Implement new ownership verification design
+        // For now, basic check on uploaded_by field
         if (userId !== undefined && imagem.uploaded_by !== userId) {
             throw new errorHandler_1.UnauthorizedError('Você não tem permissão para deletar esta imagem');
         }

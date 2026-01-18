@@ -7,6 +7,11 @@ exports.selectiveActivityLogger = exports.activityLogger = void 0;
 exports.logBusinessActivity = logBusinessActivity;
 const activityLogService_1 = __importDefault(require("../services/activityLogService"));
 /**
+ * Activity Logger Middleware
+ * Automatically logs HTTP requests to the user_activity_log table
+ * Attaches to requests that have authenticated users
+ */
+/**
  * Middleware to log user activities
  * Should be placed after authentication middleware
  */
@@ -34,11 +39,11 @@ const activityLogger = (req, res, next) => {
                 const actionType = determineActionType(req.method, req.path, res.statusCode);
                 const resourceInfo = extractResourceInfo(req.path, req.method);
                 activityLogService_1.default.logActivity({
-                    sessaoDetailId: req.sessionDetailId ? BigInt(req.sessionDetailId) : null,
+                    sessaoDetailId: req.sessionDetailId || null,
                     usuarioId: req.user.id,
                     actionType,
                     resourceType: resourceInfo.resourceType || undefined,
-                    resourceId: resourceInfo.resourceId,
+                    resourceId: resourceInfo.resourceId || undefined,
                     description: generateDescription(req.method, req.path, res.statusCode, responseBody),
                     urlPath: req.path,
                     httpMethod: req.method,
@@ -99,7 +104,7 @@ function extractResourceInfo(path, method) {
     // Remove query parameters and leading/trailing slashes
     const cleanPath = path.split('?')[0].replace(/^\/|\/$/g, '');
     const segments = cleanPath.split('/');
-    // Common resource patterns: /api/posts/123, /posts/123, /usuarios/456
+    // Common resource patterns: /api/posts/uuid, /posts/uuid, /usuarios/uuid
     const resourcePatterns = [
         'post', 'posts',
         'usuario', 'usuarios', 'users',
@@ -116,10 +121,11 @@ function extractResourceInfo(path, method) {
         const segment = segments[i].toLowerCase();
         if (resourcePatterns.some(pattern => segment.includes(pattern))) {
             resourceType = segment;
-            // Check if next segment is a numeric ID
+            // Check if next segment is a UUID (36 chars with dashes)
             if (i + 1 < segments.length) {
-                const potentialId = parseInt(segments[i + 1]);
-                if (!isNaN(potentialId)) {
+                const potentialId = segments[i + 1];
+                // UUID format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+                if (potentialId.length === 36 && potentialId.includes('-')) {
                     resourceId = potentialId;
                 }
             }
@@ -178,11 +184,11 @@ exports.selectiveActivityLogger = selectiveActivityLogger;
 async function logBusinessActivity(usuarioId, actionType, resourceType, resourceId, description, sessaoDetailId) {
     try {
         await activityLogService_1.default.logActivity({
-            sessaoDetailId: sessaoDetailId ? BigInt(sessaoDetailId) : null,
+            sessaoDetailId: sessaoDetailId || null,
             usuarioId,
             actionType,
             resourceType,
-            resourceId: resourceId ? parseInt(resourceId) : null,
+            resourceId: resourceId || null,
             description: description || `${actionType} on ${resourceType}`,
             urlPath: undefined,
             httpMethod: undefined,

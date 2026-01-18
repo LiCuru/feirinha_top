@@ -113,7 +113,7 @@ exports.createImagem = createImagem;
  */
 const getImagensByUserId = async (req, res) => {
     try {
-        const userId = parseInt(req.params.userId, 10);
+        const userId = req.params.userId; // Already a string (UUID)
         const imagens = await imageService_1.ImageService.getImagesByUserId(userId);
         res.status(200).json((0, jsonSerializer_1.serializeForJson)(imagens));
     }
@@ -132,7 +132,7 @@ exports.getImagensByProdutoId = exports.getImagensByUserId;
  */
 const deleteImagem = async (req, res) => {
     try {
-        const id = parseInt(req.params.id);
+        const id = req.params.id; // Already a string (UUID)
         await imageService_1.ImageService.deleteImage(id);
         res.status(200).json({ message: 'Imagem deletada com sucesso' });
     }
@@ -152,7 +152,7 @@ const disapproveImagem = async (req, res) => {
             res.status(401).json({ error: 'Usuário não autenticado' });
             return;
         }
-        const id = parseInt(req.params.id);
+        const id = req.params.id; // Already a string (UUID)
         const { reason } = req.body;
         const result = await imageService_1.ImageService.disapproveImage(id, req.user.id, reason);
         res.status(200).json({
@@ -178,7 +178,7 @@ const approveImagem = async (req, res) => {
             res.status(401).json({ error: 'Usuário não autenticado' });
             return;
         }
-        const id = parseInt(req.params.id);
+        const id = req.params.id; // Already a string (UUID)
         await imageService_1.ImageService.approveImage(id, req.user.id);
         res.status(200).json({
             message: 'Imagem aprovada com sucesso',

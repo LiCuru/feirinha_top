@@ -4,6 +4,8 @@ import { app } from './test-app';
 import { TestSetup } from './setup';
 import { prisma } from '../src/prismaClient';
 import { SecureSessionService } from '../src/services/sessionServiceSecure';
+import { createUserWithPassword } from './helpers/testHelpers';
+import bcrypt from 'bcrypt';
 import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
 
 describe('Adaptive IP Binding Endpoints', () => {
@@ -231,8 +233,7 @@ describe('Adaptive IP Binding Endpoints', () => {
       await prisma.sessao.update({
         where: { id: sessionId },
         data: {
-          ip_change_count: 5,
-          last_ip_change_at: new Date()
+          ip_change_count: 5
         }
       });
 
@@ -378,20 +379,11 @@ describe('Adaptive IP Binding Endpoints', () => {
     });
 
     it('should not allow revoking another user\'s session', async () => {
-      // Create another user directly
-      const hashedPassword = await prisma.usuario.findUnique({
-        where: { id: userId },
-        select: { senha: true }
-      });
-
-      const otherUser = await prisma.usuario.create({
-        data: {
-          email: 'other@test.com',
-          senha: hashedPassword!.senha, // Reuse hashed password
-          email_validado: true,
-          banned: false,
-          deletado: false
-        }
+      // Create another user with password
+      const otherUser = await createUserWithPassword({
+        email: 'other@test.com',
+        senha: 'TestPass123@',
+        email_validado: true
       });
 
       // Create name for other user
@@ -402,13 +394,14 @@ describe('Adaptive IP Binding Endpoints', () => {
         }
       });
 
-      // Initialize password history
-      await prisma.passwordHistory.create({
-        data: {
-          usuario_id: otherUser.id,
-          senha_hash: hashedPassword!.senha
-        }
+      // Get the password hash for password history
+      const passwordRecord = await prisma.usuarioPassword.findFirst({
+        where: { usuario_id: otherUser.id },
+        select: { senha_hash: true }
       });
+
+      // Password history is automatically managed by the usuario_password table
+      // No need to manually create history entries
 
       // Login as other user
       const otherLoginResponse = await request(app)

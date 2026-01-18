@@ -174,8 +174,8 @@ export class SecureSessionService {
         // Detect device type if not provided
         const deviceType = deviceInfo?.deviceType || detectDeviceType(deviceInfo?.userAgent);
         
-        // Generate session ID
-        const sessionId = crypto.randomBytes(16).toString('base64url');
+        // Generate session ID (UUID)
+        const sessionId = crypto.randomUUID();
         
         // Create session with hybrid tracking
         const expiresAt = new Date(Date.now() + SESSION_EXPIRATION);

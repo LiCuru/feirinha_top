@@ -2,10 +2,10 @@
 import request from 'supertest';
 import { app } from './test-app';
 import { TestSetup } from './setup';
-import bcrypt from 'bcrypt';
 import { prisma } from '../src/prismaClient';
 import { createEmailVerifyToken } from '../src/utils/emailVerification';
 import { SecureSessionService } from '../src/services/sessionServiceSecure';
+import { createUserWithPassword } from './helpers/testHelpers';
 import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
 
 describe('Authentication Endpoints', () => {
@@ -203,9 +203,9 @@ describe('Authentication Endpoints', () => {
   describe('GET /auth/verify-email', () => {
     it('should verify email with a valid token', async () => {
       // Create an unverified user directly
-      const hashedPassword = await bcrypt.hash('SecurePass123@', 12);
-      const user = await prisma.usuario.create({
-        data: { email: 'verifyme@example.com', senha: hashedPassword }
+      const user = await createUserWithPassword({
+        email: 'verifyme@example.com',
+        senha: 'SecurePass123@'
       });
       
       // Create name entry in temporal table
@@ -338,11 +338,18 @@ describe('Authentication Endpoints', () => {
 
       expect(response.body).toHaveProperty('message', 'Senha alterada com sucesso');
 
-      // Verify password was changed
+      // Verify password was changed - check password table
       const updatedUser = await prisma.usuario.findUnique({
-        where: { id: testUser.id }
+        where: { id: testUser.id },
+        include: { password: true }
       });
-      const passwordValid = await bcrypt.compare('NewPass456@', updatedUser!.senha);
+      
+      expect(updatedUser).not.toBeNull();
+      expect(updatedUser!.password).not.toBeNull();
+      
+      // The password should be different from the old one
+      const bcrypt = require('bcrypt');
+      const passwordValid = await bcrypt.compare('NewPass456@', updatedUser!.password!.senha_hash);
       expect(passwordValid).toBe(true);
     });
 
@@ -568,7 +575,7 @@ describe('Authentication Endpoints', () => {
         where: { id: user.id }
       });
       expect(deletedUser).not.toBeNull();
-      expect(deletedUser!.deletado).toBe(true);
+      expect(deletedUser!.deleted_at).not.toBeNull();
     });
 
     it('should invalidate all user sessions after account deletion', async () => {

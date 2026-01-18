@@ -10,9 +10,10 @@ import {
     getUsuarios,
     getUsuarioById,
     getUsuarioByUsernameSlug,
-    addCep,
-    getCep,
-    getMyCeps,
+    // CEP functions not yet implemented - commented out
+    // addCep,
+    // getCep,
+    // getMyCeps,
     followUsuario,
     unfollowUsuario,
     blockUsuario,
@@ -73,7 +74,7 @@ import { authenticateSession, optionalAuth } from './middleware/sessionAuth';
 // Import admin authorization middleware
 import { requireAdmin } from './middleware/adminAuth';
 
-import { requireSameUserParam } from './middleware/ownership';
+
 // Import session cleanup service
 import { sessionCleanupService } from './services/sessionCleanupService';
 import { passwordResetTokenCleanupService } from './services/passwordResetTokenCleanupService';
@@ -501,7 +502,7 @@ taskRouter.delete('/posts/:postId',
     deletePost
 );
 
-// Post approval status route (requires authentication and ownership)
+// Post approval status route (requires authentication)
 taskRouter.get('/posts/:postId/approval-status',
     authenticateSession,
     validateParams(postIdSchema),
@@ -567,6 +568,13 @@ taskRouter.delete('/imagens/:id',
     deleteImagem
 );
 
+/* DISABLED - CEP routes need to be refactored for new Endereco schema
+// CEP became 'endereco' in database with new structure:
+// - Endereco table stores address data (includes cep field)
+// - UsuarioEndereco links users to addresses
+// - GrupoEndereco links groups to addresses
+// Need to implement: addEndereco, getEndereco, getMyEnderecos
+
 // CEP routes
 taskRouter.post('/cep',
     cepLimiter,
@@ -604,6 +612,7 @@ taskRouter.get('/me/ceps',
     authenticateSession,
     getMyCeps
 );
+*/
 
 /* DISABLED - Cooperativa table removed
 // Cooperativa routes

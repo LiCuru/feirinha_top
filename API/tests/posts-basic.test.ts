@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { app } from '../src/index';
 import { prisma } from '../src/prismaClient';
-import bcrypt from 'bcrypt';
+import { createUserWithPassword } from './helpers/testHelpers';
 
 describe('Posts API - Basic Test', () => {
   let authToken: string;
@@ -17,23 +17,22 @@ describe('Posts API - Basic Test', () => {
     await prisma.sessao.deleteMany();
     await prisma.usuario.deleteMany();
 
-    // Create test user with correct password format
-    const hashedPassword = await bcrypt.hash('TestPass123@', 12);
-    
-    const user = await prisma.usuario.create({
-      data: {
-        email: 'basictest@example.com',
-        senha: hashedPassword,
-        email_validado: true,
-        nomes: {
-          create: {
-            nome: 'Basic Test User'
-          }
-        }
-      }
+    // Create test user with password
+    const user = await createUserWithPassword({
+      email: 'basictest@example.com',
+      senha: 'TestPass123@',
+      email_validado: true
     });
 
     userId = user.id;
+
+    // Create name for user
+    await prisma.usuarioNome.create({
+      data: {
+        usuario_id: user.id,
+        nome: 'Basic Test User'
+      }
+    });
 
     // Login to get auth token
     const loginResponse = await request(app)

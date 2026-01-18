@@ -429,22 +429,13 @@ CREATE TABLE post_nome (
     named_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- post_preco_final
-CREATE TABLE post_preco_final (
+-- post_preco
+CREATE TABLE post_preco (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     post_id UUID NOT NULL,
-    preco_final DECIMAL(14,4) NOT NULL,
-    priced_by UUID NOT NULL,
-    priced_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
--- post_preco_produtor
-CREATE TABLE post_preco_produtor (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    post_id UUID NOT NULL,
-    preco_produtor DECIMAL(14,4) NOT NULL,
-    priced_by UUID NOT NULL,
-    priced_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    preco DECIMAL(14,4) NOT NULL,
+    modified_by UUID NOT NULL,
+    modified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- post_tag
@@ -1064,27 +1055,15 @@ ADD CONSTRAINT fk_post_nome_named_by
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE post_preco_final
-ADD CONSTRAINT fk_post_preco_final_post_id
+ALTER TABLE post_preco
+ADD CONSTRAINT fk_post_preco_post_id
     FOREIGN KEY (post_id)
     REFERENCES post(id)
     ON DELETE CASCADE;
 
-ALTER TABLE post_preco_final
-ADD CONSTRAINT fk_post_preco_final_priced_by
-    FOREIGN KEY (priced_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE post_preco_produtor
-ADD CONSTRAINT fk_post_preco_produtor_post_id
-    FOREIGN KEY (post_id)
-    REFERENCES post(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE post_preco_produtor
-ADD CONSTRAINT fk_post_preco_produtor_priced_by
-    FOREIGN KEY (priced_by)
+ALTER TABLE post_preco
+ADD CONSTRAINT fk_post_preco_modified_by
+    FOREIGN KEY (modified_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 

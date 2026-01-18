@@ -20,17 +20,17 @@ import '../middleware/sessionAuth';
  */
 export const register = async (req: Request, res: Response): Promise<void> => {
     try {
-        const { nome, email, senha } = req.body;
+        const { email, senha } = req.body;
 
-        if (!nome || !email || !senha) {
+        if (!email || !senha) {
             res.status(400).json({
                 error: 'Dados obrigatórios ausentes',
-                details: ['Nome, email e senha são obrigatórios']
+                details: ['Email e senha são obrigatórios']
             });
             return;
         }
 
-        const user = await UserService.createUser({ nome, email, senha });
+        const user = await UserService.createUser({ email, senha });
 
         // Generate verification token and send email
         const token = createEmailVerifyToken(user.id);
@@ -85,22 +85,28 @@ export const login = async (req: Request, res: Response): Promise<void> => {
             return;
         }
 
-        // Set secure HTTP-only cookie with session token
-        const isProduction = process.env.NODE_ENV === 'production';
-        res.cookie('session', result.sessionToken, {
-            httpOnly: true,      // Prevents JavaScript access (XSS protection)
-            secure: isProduction, // HTTPS only in production
-            sameSite: 'strict',  // CSRF protection
-            maxAge: 24 * 60 * 60 * 1000, // 24 hours
-            path: '/'
-        });
+        // Check if result has sessionToken (login successful)
+        if ('sessionToken' in result && result.sessionToken) {
+            // Set secure HTTP-only cookie with session token
+            const isProduction = process.env.NODE_ENV === 'production';
+            res.cookie('session', result.sessionToken, {
+                httpOnly: true,      // Prevents JavaScript access (XSS protection)
+                secure: isProduction, // HTTPS only in production
+                sameSite: 'strict',  // CSRF protection
+                maxAge: 24 * 60 * 60 * 1000, // 24 hours
+                path: '/'
+            });
 
-        res.status(200).json({
-            message: 'Login realizado com sucesso',
-            requiresTwoFactor: false,
-            sessionToken: result.sessionToken, // Still send for mobile apps
-            user: result.user
-        });
+            res.status(200).json({
+                message: 'Login realizado com sucesso',
+                requiresTwoFactor: false,
+                sessionToken: result.sessionToken, // Still send for mobile apps
+                user: result.user
+            });
+        } else {
+            // 2FA required
+            res.status(200).json(result);
+        }
     } catch (error) {
         handleServiceError(error, res);
     }
@@ -380,7 +386,7 @@ export const setup2FA = async (req: Request, res: Response): Promise<void> => {
         const qrCodeDataURL = await QRCode.toDataURL(secret.otpauth_url || '');
 
         // Log attempt
-        await prisma.twoFactorAttempts.create({
+        await prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: req.user.id,
                 attempt_type: 'setup',
@@ -432,7 +438,7 @@ export const verifySetup2FA = async (req: Request, res: Response): Promise<void>
         });
 
         if (!verified) {
-            await prisma.twoFactorAttempts.create({
+            await prisma.twoFactorAttempt.create({
                 data: {
                     usuario_id: req.user.id,
                     attempt_type: 'verify',
@@ -451,7 +457,7 @@ export const verifySetup2FA = async (req: Request, res: Response): Promise<void>
         });
 
         // Log success
-        await prisma.twoFactorAttempts.create({
+        await prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: req.user.id,
                 attempt_type: 'verify',
@@ -525,7 +531,7 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
         }
 
         if (!verified) {
-            await prisma.twoFactorAttempts.create({
+            await prisma.twoFactorAttempt.create({
                 data: {
                     usuario_id: user.id,
                     attempt_type: 'login',
@@ -539,7 +545,7 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
 
         const { sessionToken } = await SecureSessionService.createSession(user.id);
 
-        await prisma.twoFactorAttempts.create({
+        await prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: user.id,
                 attempt_type: method === 'backup_code' ? 'recovery' : 'login',
@@ -574,15 +580,22 @@ export const disable2FA = async (req: Request, res: Response): Promise<void> => 
         // Verify password
         const user = await prisma.usuario.findUnique({
             where: { id: req.user.id },
-            select: { senha: true, two_factor_enabled: true }
+            select: { 
+                two_factor_enabled: true,
+                password: {
+                    select: {
+                        senha_hash: true
+                    }
+                }
+            }
         });
 
-        if (!user) {
+        if (!user || !user.password) {
             res.status(404).json({ error: 'Usuário não encontrado' });
             return;
         }
 
-        const validPassword = await bcrypt.compare(providedPassword, user.senha);
+        const validPassword = await bcrypt.compare(providedPassword, user.password.senha_hash);
         if (!validPassword) {
             res.status(401).json({ error: 'Senha incorreta' });
             return;

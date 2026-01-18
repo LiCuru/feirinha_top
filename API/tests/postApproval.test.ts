@@ -332,57 +332,7 @@ describe('Post Approval Status Tests', () => {
       expect(response.body.rejected).toEqual([]);
     });
 
-    it.skip('should allow cooperativa member to check post approval status (DISABLED - table removed)', async () => {
-      // Create a cooperativa
-      const cooperativa = await prisma.cooperativa.create({
-        data: {
-          username_slug: 'test-coop'
-        }
-      });
-
-      // Add BOTH users as cooperativa members
-      await prisma.cooperativaUsuario.create({
-        data: {
-          cooperativa_id: cooperativa.id,
-          usuario_id: testData.users[0].id,
-          modified_by: testData.users[0].id,
-          modification_type: 'add'
-        }
-      });
-
-      await prisma.cooperativaUsuario.create({
-        data: {
-          cooperativa_id: cooperativa.id,
-          usuario_id: testData.users[1].id,
-          modified_by: testData.users[0].id,
-          modification_type: 'add'
-        }
-      });
-
-      // Create a post owned by the cooperativa (created by user1)
-      const postResponse = await request(app)
-        .post('/posts')
-        .set('Authorization', `Bearer ${authTokenUser1}`)
-        .send({
-          nome: 'Cooperativa Product',
-          descricao: 'Test description',
-          preco: 100,
-          tipo: 'venda',
-          cooperativa_id: cooperativa.id
-        });
-
-      const cooperativaPostId = postResponse.body.post.id;
-
-      // User2 (cooperativa member) should be able to check approval status
-      const authTokenUser2 = await TestSetup.createTestSession(testData.users[1].id);
-      const response = await request(app)
-        .get(`/posts/${cooperativaPostId}/approval-status`)
-        .set('Authorization', `Bearer ${authTokenUser2}`)
-        .expect(200);
-
-      expect(response.body).toHaveProperty('post_id', cooperativaPostId);
-      expect(response.body).toHaveProperty('isApproved');
-    });
+    // Cooperativa tests removed - cooperativa functionality no longer exists in schema
 
     it('should allow grupo member to check post approval status', async () => {
       // Create a grupo
@@ -436,88 +386,8 @@ describe('Post Approval Status Tests', () => {
       expect(response.body).toHaveProperty('isApproved');
     });
 
-    it('should deny access to non-member for cooperativa post', async () => {
-      // Create a cooperativa
-      const cooperativa = await prisma.cooperativa.create({
-        data: {
-          username_slug: 'test-coop-restricted'
-        }
-      });
 
-      // Create a post owned by the cooperativa (only user1 is implicitly associated)
-      const postResponse = await request(app)
-        .post('/posts')
-        .set('Authorization', `Bearer ${authTokenUser1}`)
-        .send({
-          nome: 'Restricted Cooperativa Product',
-          descricao: 'Test description',
-          preco: 100,
-          tipo: 'venda',
-          cooperativa_id: cooperativa.id
-        });
 
-      const cooperativaPostId = postResponse.body.post.id;
 
-      // User2 (not a cooperativa member) should NOT be able to check approval status
-      const authTokenUser2 = await TestSetup.createTestSession(testData.users[1].id);
-      const response = await request(app)
-        .get(`/posts/${cooperativaPostId}/approval-status`)
-        .set('Authorization', `Bearer ${authTokenUser2}`)
-        .expect(403);
-
-      expect(response.body).toHaveProperty('error');
-    });
-
-    it('should deny access to removed cooperativa member', async () => {
-      // Create a cooperativa
-      const cooperativa = await prisma.cooperativa.create({
-        data: {
-          username_slug: 'test-coop-removed'
-        }
-      });
-
-      // Add user2 as a cooperativa member
-      await prisma.cooperativaUsuario.create({
-        data: {
-          cooperativa_id: cooperativa.id,
-          usuario_id: testData.users[1].id,
-          modified_by: testData.users[0].id,
-          modification_type: 'add'
-        }
-      });
-
-      // Remove user2 from cooperativa
-      await prisma.cooperativaUsuario.create({
-        data: {
-          cooperativa_id: cooperativa.id,
-          usuario_id: testData.users[1].id,
-          modified_by: testData.users[0].id,
-          modification_type: 'remove'
-        }
-      });
-
-      // Create a post owned by the cooperativa
-      const postResponse = await request(app)
-        .post('/posts')
-        .set('Authorization', `Bearer ${authTokenUser1}`)
-        .send({
-          nome: 'Cooperativa Product After Removal',
-          descricao: 'Test description',
-          preco: 100,
-          tipo: 'venda',
-          cooperativa_id: cooperativa.id
-        });
-
-      const cooperativaPostId = postResponse.body.post.id;
-
-      // User2 (removed member) should NOT be able to check approval status
-      const authTokenUser2 = await TestSetup.createTestSession(testData.users[1].id);
-      const response = await request(app)
-        .get(`/posts/${cooperativaPostId}/approval-status`)
-        .set('Authorization', `Bearer ${authTokenUser2}`)
-        .expect(403);
-
-      expect(response.body).toHaveProperty('error');
-    });
   });
 });

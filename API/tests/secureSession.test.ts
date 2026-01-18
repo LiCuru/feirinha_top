@@ -2,10 +2,10 @@
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import { SecureSessionService } from '../src/services/sessionServiceSecure';
 import { prisma } from '../src/prismaClient';
-import bcrypt from 'bcrypt';
+import { createUserWithPassword } from './helpers/testHelpers';
 
 describe('Secure Session Service with Argon2id', () => {
-  let testUserId: number;
+  let testUserId: string;
   let testEmail: string;
 
   beforeEach(async () => {
@@ -13,15 +13,12 @@ describe('Secure Session Service with Argon2id', () => {
     await prisma.sessao.deleteMany({});
     await prisma.sessaoDetail.deleteMany({});
     
-    // Create test user
+    // Create test user with password
     testEmail = `test-${Date.now()}@example.com`;
-    const hashedPassword = await bcrypt.hash('TestPassword123', 12);
     
-    const user = await prisma.usuario.create({
-      data: {
-        email: testEmail,
-        senha: hashedPassword,
-      }
+    const user = await createUserWithPassword({
+      email: testEmail,
+      senha: 'TestPassword123'
     });
     
     testUserId = user.id;

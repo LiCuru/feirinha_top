@@ -125,7 +125,7 @@ export const createImagem = async (req: Request, res: Response): Promise<void> =
  */
 export const getImagensByUserId = async (req: Request, res: Response): Promise<void> => {
   try {
-    const userId = parseInt(req.params.userId, 10);
+    const userId = req.params.userId; // Already a string (UUID)
     
     const imagens = await ImageService.getImagesByUserId(userId);
     res.status(200).json(serializeForJson(imagens));
@@ -145,7 +145,7 @@ export const getImagensByProdutoId = getImagensByUserId;
  */
 export const deleteImagem = async (req: Request, res: Response): Promise<void> => {
   try {
-    const id = parseInt(req.params.id);
+    const id = req.params.id; // Already a string (UUID)
 
     await ImageService.deleteImage(id);
 
@@ -167,7 +167,7 @@ export const disapproveImagem = async (req: Request, res: Response): Promise<voi
       return;
     }
 
-    const id = parseInt(req.params.id);
+    const id = req.params.id; // Already a string (UUID)
     const { reason } = req.body;
 
     const result = await ImageService.disapproveImage(id, req.user.id, reason);
@@ -195,7 +195,7 @@ export const approveImagem = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
-    const id = parseInt(req.params.id);
+    const id = req.params.id; // Already a string (UUID)
 
     await ImageService.approveImage(id, req.user.id);
 

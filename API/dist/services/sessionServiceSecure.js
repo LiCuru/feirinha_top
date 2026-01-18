@@ -132,8 +132,8 @@ class SecureSessionService {
         const deviceFingerprint = generateDeviceFingerprint(deviceInfo?.userAgent, deviceInfo?.deviceType || detectDeviceType(deviceInfo?.userAgent), deviceInfo?.timezone, deviceInfo?.screenResolution, deviceInfo?.screenColorDepth, deviceInfo?.pixelRatio, deviceInfo?.macAddress);
         // Detect device type if not provided
         const deviceType = deviceInfo?.deviceType || detectDeviceType(deviceInfo?.userAgent);
-        // Generate session ID
-        const sessionId = crypto_1.default.randomBytes(16).toString('base64url');
+        // Generate session ID (UUID)
+        const sessionId = crypto_1.default.randomUUID();
         // Create session with hybrid tracking
         const expiresAt = new Date(Date.now() + SESSION_EXPIRATION);
         const session = await prismaClient_1.prisma.sessao.create({

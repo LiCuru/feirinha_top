@@ -98,8 +98,8 @@ export async function createPasswordResetToken(userId: string, ttlSeconds = 60 *
  */
 export async function verifyPasswordResetToken(token: string): Promise<{ 
   valid: boolean; 
-  userId?: number; 
-  tokenId?: number;
+  userId?: string; 
+  tokenId?: string;
   reason?: string 
 }> {
   try {
@@ -150,7 +150,7 @@ export async function verifyPasswordResetToken(token: string): Promise<{
  * Mark a token as used to prevent reuse
  * @param tokenId - The database ID of the token to mark as used
  */
-export async function markTokenAsUsed(tokenId: number): Promise<void> {
+export async function markTokenAsUsed(tokenId: string): Promise<void> {
   await prisma.passwordResetToken.update({
     where: { id: tokenId },
     data: { used_at: new Date() }
@@ -163,7 +163,7 @@ export async function markTokenAsUsed(tokenId: number): Promise<void> {
  */
 export async function verifyAndConsumeToken(token: string): Promise<{
   valid: boolean;
-  userId?: number;
+  userId?: string;
   reason?: string;
 }> {
   const result = await verifyPasswordResetToken(token);

@@ -3,9 +3,6 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.unmuteUsuario = exports.muteUsuario = exports.unblockUsuario = exports.blockUsuario = exports.unfollowUsuario = exports.followUsuario = exports.getUsuarioByUsernameSlug = exports.getUsuarioById = exports.getUsuarios = exports.createUsuario = void 0;
 const userService_1 = require("../services/userService");
 const errorHandler_1 = require("../utils/errorHandler");
-// import { addCepIfNotExists, getCepByCep, getCepsByUsuario } from '../services/cepService'; // DISABLED - CEP table removed
-const validation_1 = require("../middleware/validation");
-const prismaClient_1 = require("../prismaClient");
 const requireAuth = (req, res) => {
     if (!req.user) {
         res.status(401).json({ error: 'Não autenticado' });
@@ -18,9 +15,8 @@ const requireAuth = (req, res) => {
  */
 const createUsuario = async (req, res) => {
     try {
-        const { nome, email, senha, whatsapp, website, social_profile_1, social_profile_2, social_profile_3, social_profile_4, cep } = req.body;
+        const { email, senha, whatsapp, website, social_profile_1, social_profile_2, social_profile_3, social_profile_4 } = req.body;
         const user = await userService_1.UserService.createUser({
-            nome,
             email,
             senha,
             whatsapp,
@@ -28,34 +24,11 @@ const createUsuario = async (req, res) => {
             social_profile_1,
             social_profile_2,
             social_profile_3,
-            social_profile_4,
-            cep
+            social_profile_4
         });
-        // Handle CEP if provided
-        let cepResult = null;
-        if (cep) {
-            try {
-                const sanitizedCep = (0, validation_1.sanitizeString)(cep);
-                cepResult = await addCepIfNotExists({
-                    cep: sanitizedCep,
-                    created_by: user.id
-                });
-                if (cepResult.success && cepResult.data) {
-                    // Link user to CEP
-                    await prismaClient_1.prisma.$executeRaw `
-                        INSERT INTO cep_usuario (cep_id, usuario_id, modified_by, modification_type, timestamp)
-                        VALUES (${cepResult.data.id}, ${user.id}, 1, 'creation', NOW())
-                    `;
-                }
-            }
-            catch (cepError) {
-                console.error('Error processing CEP:', cepError);
-            }
-        }
         res.status(201).json({
             message: 'Usuario criado com sucesso',
-            usuario: user,
-            cep: cepResult?.success ? cepResult.data : null
+            usuario: user
         });
     }
     catch (error) {
@@ -97,7 +70,7 @@ exports.getUsuarios = getUsuarios;
 const getUsuarioById = async (req, res) => {
     try {
         const { id } = req.params;
-        const usuario = await userService_1.UserService.getUserById(parseInt(id, 10));
+        const usuario = await userService_1.UserService.getUsuarioById(id);
         res.status(200).json(usuario);
     }
     catch (error) {
@@ -222,8 +195,8 @@ const followUsuario = async (req, res) => {
     if (currentUserId === null)
         return;
     try {
-        const targetId = parseInt(req.params.id, 10);
-        const result = await userService_1.UserService.followUser(currentUserId, targetId);
+        const targetId = req.params.id; // UUID string
+        const result = await userService_1.UserService.followUsuario(currentUserId, targetId);
         res.status(result.created ? 201 : 200).json({
             message: result.created ? 'Usuário seguido com sucesso.' : 'Você já segue este usuário.',
             created: result.created
@@ -239,8 +212,8 @@ const unfollowUsuario = async (req, res) => {
     if (currentUserId === null)
         return;
     try {
-        const targetId = parseInt(req.params.id, 10);
-        const result = await userService_1.UserService.unfollowUser(currentUserId, targetId);
+        const targetId = req.params.id; // UUID string
+        const result = await userService_1.UserService.unfollowUsuario(currentUserId, targetId);
         res.status(200).json({
             message: result.removed ? 'Você deixou de seguir este usuário.' : 'Você não seguia este usuário.',
             removed: result.removed
@@ -256,8 +229,8 @@ const blockUsuario = async (req, res) => {
     if (currentUserId === null)
         return;
     try {
-        const targetId = parseInt(req.params.id, 10);
-        const result = await userService_1.UserService.blockUser(currentUserId, targetId);
+        const targetId = req.params.id; // UUID string
+        const result = await userService_1.UserService.blockUsuario(currentUserId, targetId);
         res.status(result.created ? 201 : 200).json({
             message: result.created ? 'Usuário bloqueado com sucesso.' : 'Usuário já estava bloqueado.',
             created: result.created
@@ -273,8 +246,8 @@ const unblockUsuario = async (req, res) => {
     if (currentUserId === null)
         return;
     try {
-        const targetId = parseInt(req.params.id, 10);
-        const result = await userService_1.UserService.unblockUser(currentUserId, targetId);
+        const targetId = req.params.id; // UUID string
+        const result = await userService_1.UserService.unblockUsuario(currentUserId, targetId);
         res.status(200).json({
             message: result.removed ? 'Usuário desbloqueado com sucesso.' : 'Não havia bloqueio para este usuário.',
             removed: result.removed
@@ -290,8 +263,8 @@ const muteUsuario = async (req, res) => {
     if (currentUserId === null)
         return;
     try {
-        const targetId = parseInt(req.params.id, 10);
-        const result = await userService_1.UserService.muteUser(currentUserId, targetId);
+        const targetId = req.params.id; // UUID string
+        const result = await userService_1.UserService.muteUsuario(currentUserId, targetId);
         res.status(result.created ? 201 : 200).json({
             message: result.created ? 'Usuário silenciado com sucesso.' : 'Usuário já estava silenciado.',
             created: result.created
@@ -307,8 +280,8 @@ const unmuteUsuario = async (req, res) => {
     if (currentUserId === null)
         return;
     try {
-        const targetId = parseInt(req.params.id, 10);
-        const result = await userService_1.UserService.unmuteUser(currentUserId, targetId);
+        const targetId = req.params.id; // UUID string
+        const result = await userService_1.UserService.unmuteUsuario(currentUserId, targetId);
         res.status(200).json({
             message: result.removed ? 'Usuário reativado com sucesso.' : 'Usuário não estava silenciado.',
             removed: result.removed

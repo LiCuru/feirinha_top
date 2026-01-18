@@ -7,11 +7,11 @@ import { prisma } from '../prismaClient';
  */
 
 export interface ActivityLogInput {
-  sessaoDetailId?: bigint | null;
-  usuarioId: number;
+  sessaoDetailId?: string | null;
+  usuarioId: string;
   actionType?: string;
   resourceType?: string;
-  resourceId?: number | null;
+  resourceId?: string | null;
   description?: string;
   urlPath?: string;
   httpMethod?: string;
@@ -19,7 +19,7 @@ export interface ActivityLogInput {
 }
 
 export interface ActivityLogFilters {
-  usuarioId?: number;
+  usuarioId?: string;
   sessaoDetailId?: string;
   actionType?: string;
   resourceType?: string;
@@ -44,13 +44,11 @@ export class ActivityLogService {
         data: {
           sessao_detail_id: data.sessaoDetailId,
           usuario_id: data.usuarioId,
-          action_type: data.actionType,
-          resource_type: data.resourceType,
-          resource_id: data.resourceId,
-          description: data.description,
-          url_path: data.urlPath,
+          endpoint: data.urlPath,
           http_method: data.httpMethod,
           status_code: data.statusCode,
+          table_name: data.resourceType,
+          table_id: data.resourceId,
           timestamp: new Date()
         }
       });
@@ -70,7 +68,7 @@ export class ActivityLogService {
    * @returns List of activity logs for the user
    */
   static async getActivitiesByUser(
-    usuarioId: number,
+    usuarioId: string,
     limit: number = 100,
     offset: number = 0
   ) {
@@ -89,7 +87,7 @@ export class ActivityLogService {
             select: {
               id: true,
               email: true,
-              nomes: {
+              usuario_nomes: {
                 orderBy: {
                   timestamp: 'desc'
                 },
@@ -103,10 +101,11 @@ export class ActivityLogService {
           sessao_detail: {
             select: {
               id: true,
-              device_type: true,
-              browser_family: true,
-              ip_country: true,
-              login_time: true
+              logout_time: true
+              
+              
+              
+              
             }
           }
         }
@@ -126,10 +125,9 @@ export class ActivityLogService {
    */
   static async getActivitiesBySession(sessaoDetailId: string) {
     try {
-      const sessionDetailIdBigInt = BigInt(sessaoDetailId);
       const activities = await prisma.userActivityLog.findMany({
         where: {
-          sessao_detail_id: sessionDetailIdBigInt
+          sessao_detail_id: sessaoDetailId
         },
         orderBy: {
           timestamp: 'asc'
@@ -139,7 +137,7 @@ export class ActivityLogService {
             select: {
               id: true,
               email: true,
-              nomes: {
+              usuario_nomes: {
                 orderBy: {
                   timestamp: 'desc'
                 },
@@ -178,15 +176,16 @@ export class ActivityLogService {
       }
 
       if (filters.actionType) {
-        where.action_type = filters.actionType;
+        // action_type no longer exists, but keep interface for compatibility
+        // Could be used for filtering by table_name if needed
       }
 
       if (filters.resourceType) {
-        where.resource_type = filters.resourceType;
+        where.table_name = filters.resourceType;
       }
 
       if (filters.resourceId) {
-        where.resource_id = filters.resourceId;
+        where.table_id = filters.resourceId;
       }
 
       if (filters.httpMethod) {
@@ -219,7 +218,7 @@ export class ActivityLogService {
             select: {
               id: true,
               email: true,
-              nomes: {
+              usuario_nomes: {
                 orderBy: {
                   timestamp: 'desc'
                 },
@@ -233,10 +232,7 @@ export class ActivityLogService {
           sessao_detail: {
             select: {
               id: true,
-              device_type: true,
-              browser_family: true,
-              ip_country: true,
-              login_time: true
+              logout_time: true
             }
           }
         }
@@ -255,7 +251,7 @@ export class ActivityLogService {
    * @param hours Number of hours to look back (default: 24)
    * @returns List of potentially suspicious activities
    */
-  static async getSuspiciousActivities(usuarioId?: number, hours: number = 24) {
+  static async getSuspiciousActivities(usuarioId?: string, hours: number = 24) {
     try {
       const startTime = new Date(Date.now() - hours * 60 * 60 * 1000);
 
@@ -263,11 +259,7 @@ export class ActivityLogService {
         timestamp: {
           gte: startTime
         },
-        OR: [
-          { status_code: { gte: 400 } }, // Client and server errors
-          { action_type: { contains: 'FAILED' } },
-          { action_type: { contains: 'UNAUTHORIZED' } }
-        ]
+        status_code: { gte: 400 } // Client and server errors (4xx and 5xx)
       };
 
       if (usuarioId) {
@@ -284,7 +276,7 @@ export class ActivityLogService {
             select: {
               id: true,
               email: true,
-              nomes: {
+              usuario_nomes: {
                 orderBy: {
                   timestamp: 'desc'
                 },
@@ -298,11 +290,7 @@ export class ActivityLogService {
           sessao_detail: {
             select: {
               id: true,
-              device_type: true,
-              browser_family: true,
-              ip_country: true,
-              ip_region: true,
-              ip_city: true
+              logout_time: true
             }
           }
         }
@@ -321,7 +309,7 @@ export class ActivityLogService {
    * @param days Number of days to analyze (default: 30)
    * @returns Activity statistics
    */
-  static async getUserActivityStats(usuarioId: number, days: number = 30) {
+  static async getUserActivityStats(usuarioId: string, days: number = 30) {
     try {
       const startDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
@@ -333,8 +321,7 @@ export class ActivityLogService {
           }
         },
         select: {
-          action_type: true,
-          resource_type: true,
+          table_name: true,
           http_method: true,
           status_code: true,
           timestamp: true
@@ -344,7 +331,6 @@ export class ActivityLogService {
       // Calculate statistics
       const stats = {
         totalActivities: activities.length,
-        actionTypes: {} as Record<string, number>,
         resourceTypes: {} as Record<string, number>,
         httpMethods: {} as Record<string, number>,
         statusCodes: {} as Record<string, number>,
@@ -355,20 +341,14 @@ export class ActivityLogService {
       };
 
       activities.forEach((activity: {
-        action_type: string | null;
-        resource_type: string | null;
+        table_name: string | null;
         http_method: string | null;
         status_code: number | null;
-        timestamp: Date;
+        timestamp: Date | null;
       }) => {
-        // Count action types
-        if (activity.action_type) {
-          stats.actionTypes[activity.action_type] = (stats.actionTypes[activity.action_type] || 0) + 1;
-        }
-
-        // Count resource types
-        if (activity.resource_type) {
-          stats.resourceTypes[activity.resource_type] = (stats.resourceTypes[activity.resource_type] || 0) + 1;
+        // Count resource types (table names)
+        if (activity.table_name) {
+          stats.resourceTypes[activity.table_name] = (stats.resourceTypes[activity.table_name] || 0) + 1;
         }
 
         // Count HTTP methods
@@ -413,15 +393,10 @@ export class ActivityLogService {
     limit: number = 50
   ) {
     try {
-      const resourceIdNum = parseInt(resourceId);
-      if (isNaN(resourceIdNum)) {
-        throw new Error('Invalid resource ID');
-      }
-
       const activities = await prisma.userActivityLog.findMany({
         where: {
-          resource_type: resourceType,
-          resource_id: resourceIdNum
+          table_name: resourceType,
+          table_id: resourceId
         },
         orderBy: {
           timestamp: 'desc'
@@ -432,7 +407,7 @@ export class ActivityLogService {
             select: {
               id: true,
               email: true,
-              nomes: {
+              usuario_nomes: {
                 orderBy: {
                   timestamp: 'desc'
                 },
@@ -446,9 +421,7 @@ export class ActivityLogService {
           sessao_detail: {
             select: {
               id: true,
-              device_type: true,
-              browser_family: true,
-              ip_country: true
+              logout_time: true
             }
           }
         }
@@ -492,7 +465,7 @@ export class ActivityLogService {
    * @param days Number of days to analyze (default: 7)
    * @returns Activity counts grouped by day
    */
-  static async getActivityTimeline(usuarioId?: number, days: number = 7) {
+  static async getActivityTimeline(usuarioId?: string, days: number = 7) {
     try {
       const startDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
       startDate.setHours(0, 0, 0, 0);
@@ -511,7 +484,8 @@ export class ActivityLogService {
         where,
         select: {
           timestamp: true,
-          action_type: true
+          table_name: true,
+          http_method: true
         },
         orderBy: {
           timestamp: 'asc'
@@ -521,7 +495,9 @@ export class ActivityLogService {
       // Group by day
       const timeline: Record<string, { date: string; count: number; actions: Record<string, number> }> = {};
 
-      activities.forEach((activity: { timestamp: Date; action_type: string | null }) => {
+      activities.forEach((activity: { timestamp: Date | null; table_name: string | null; http_method: string | null }) => {
+        if (!activity.timestamp) return;
+        
         const dateKey = activity.timestamp.toISOString().split('T')[0];
         
         if (!timeline[dateKey]) {
@@ -534,9 +510,11 @@ export class ActivityLogService {
 
         timeline[dateKey].count++;
 
-        if (activity.action_type) {
-          timeline[dateKey].actions[activity.action_type] = 
-            (timeline[dateKey].actions[activity.action_type] || 0) + 1;
+        // Track by table_name or http_method for action grouping
+        const actionKey = activity.table_name || activity.http_method || 'unknown';
+        if (actionKey) {
+          timeline[dateKey].actions[actionKey] = 
+            (timeline[dateKey].actions[actionKey] || 0) + 1;
         }
       });
 

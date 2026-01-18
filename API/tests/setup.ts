@@ -71,8 +71,7 @@ export class TestSetup {
         () => prisma.postImagem.deleteMany().catch(() => {}),
         () => prisma.postDescricao.deleteMany().catch(() => {}),
         () => prisma.postNome.deleteMany().catch(() => {}),
-        () => prisma.postPrecoFinal.deleteMany().catch(() => {}),
-        () => prisma.postPrecoProdutor.deleteMany().catch(() => {}),
+        () => prisma.postPreco.deleteMany().catch(() => {}),
         () => prisma.post.deleteMany().catch(() => {}),
         // Clear grupo tables
         () => prisma.grupoNome.deleteMany().catch(() => {}),
@@ -259,18 +258,10 @@ export class TestSetup {
       }
     });
 
-    await prisma.postPrecoFinal.create({
+    await prisma.postPreco.create({
       data: {
         post_id: basePost.id,
         preco: 10.0,
-        modified_by: testUser.id
-      }
-    });
-
-    await prisma.postPrecoProdutor.create({
-      data: {
-        post_id: basePost.id,
-        preco: 8.0,
         modified_by: testUser.id
       }
     });

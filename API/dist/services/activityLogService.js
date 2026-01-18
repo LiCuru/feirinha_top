@@ -14,13 +14,11 @@ class ActivityLogService {
                 data: {
                     sessao_detail_id: data.sessaoDetailId,
                     usuario_id: data.usuarioId,
-                    action_type: data.actionType,
-                    resource_type: data.resourceType,
-                    resource_id: data.resourceId,
-                    description: data.description,
-                    url_path: data.urlPath,
+                    endpoint: data.urlPath,
                     http_method: data.httpMethod,
                     status_code: data.statusCode,
+                    table_name: data.resourceType,
+                    table_id: data.resourceId,
                     timestamp: new Date()
                 }
             });
@@ -54,7 +52,7 @@ class ActivityLogService {
                         select: {
                             id: true,
                             email: true,
-                            nomes: {
+                            usuario_nomes: {
                                 orderBy: {
                                     timestamp: 'desc'
                                 },
@@ -68,10 +66,7 @@ class ActivityLogService {
                     sessao_detail: {
                         select: {
                             id: true,
-                            device_type: true,
-                            browser_family: true,
-                            ip_country: true,
-                            login_time: true
+                            logout_time: true
                         }
                     }
                 }
@@ -90,10 +85,9 @@ class ActivityLogService {
      */
     static async getActivitiesBySession(sessaoDetailId) {
         try {
-            const sessionDetailIdBigInt = BigInt(sessaoDetailId);
             const activities = await prismaClient_1.prisma.userActivityLog.findMany({
                 where: {
-                    sessao_detail_id: sessionDetailIdBigInt
+                    sessao_detail_id: sessaoDetailId
                 },
                 orderBy: {
                     timestamp: 'asc'
@@ -103,7 +97,7 @@ class ActivityLogService {
                         select: {
                             id: true,
                             email: true,
-                            nomes: {
+                            usuario_nomes: {
                                 orderBy: {
                                     timestamp: 'desc'
                                 },
@@ -138,13 +132,14 @@ class ActivityLogService {
                 where.sessao_detail_id = filters.sessaoDetailId;
             }
             if (filters.actionType) {
-                where.action_type = filters.actionType;
+                // action_type no longer exists, but keep interface for compatibility
+                // Could be used for filtering by table_name if needed
             }
             if (filters.resourceType) {
-                where.resource_type = filters.resourceType;
+                where.table_name = filters.resourceType;
             }
             if (filters.resourceId) {
-                where.resource_id = filters.resourceId;
+                where.table_id = filters.resourceId;
             }
             if (filters.httpMethod) {
                 where.http_method = filters.httpMethod;
@@ -173,7 +168,7 @@ class ActivityLogService {
                         select: {
                             id: true,
                             email: true,
-                            nomes: {
+                            usuario_nomes: {
                                 orderBy: {
                                     timestamp: 'desc'
                                 },
@@ -187,10 +182,7 @@ class ActivityLogService {
                     sessao_detail: {
                         select: {
                             id: true,
-                            device_type: true,
-                            browser_family: true,
-                            ip_country: true,
-                            login_time: true
+                            logout_time: true
                         }
                     }
                 }
@@ -215,11 +207,7 @@ class ActivityLogService {
                 timestamp: {
                     gte: startTime
                 },
-                OR: [
-                    { status_code: { gte: 400 } }, // Client and server errors
-                    { action_type: { contains: 'FAILED' } },
-                    { action_type: { contains: 'UNAUTHORIZED' } }
-                ]
+                status_code: { gte: 400 } // Client and server errors (4xx and 5xx)
             };
             if (usuarioId) {
                 where.usuario_id = usuarioId;
@@ -234,7 +222,7 @@ class ActivityLogService {
                         select: {
                             id: true,
                             email: true,
-                            nomes: {
+                            usuario_nomes: {
                                 orderBy: {
                                     timestamp: 'desc'
                                 },
@@ -248,11 +236,7 @@ class ActivityLogService {
                     sessao_detail: {
                         select: {
                             id: true,
-                            device_type: true,
-                            browser_family: true,
-                            ip_country: true,
-                            ip_region: true,
-                            ip_city: true
+                            logout_time: true
                         }
                     }
                 }
@@ -281,8 +265,7 @@ class ActivityLogService {
                     }
                 },
                 select: {
-                    action_type: true,
-                    resource_type: true,
+                    table_name: true,
                     http_method: true,
                     status_code: true,
                     timestamp: true
@@ -291,7 +274,6 @@ class ActivityLogService {
             // Calculate statistics
             const stats = {
                 totalActivities: activities.length,
-                actionTypes: {},
                 resourceTypes: {},
                 httpMethods: {},
                 statusCodes: {},
@@ -301,13 +283,9 @@ class ActivityLogService {
                 lastActivity: activities.length > 0 ? activities[0].timestamp : null
             };
             activities.forEach((activity) => {
-                // Count action types
-                if (activity.action_type) {
-                    stats.actionTypes[activity.action_type] = (stats.actionTypes[activity.action_type] || 0) + 1;
-                }
-                // Count resource types
-                if (activity.resource_type) {
-                    stats.resourceTypes[activity.resource_type] = (stats.resourceTypes[activity.resource_type] || 0) + 1;
+                // Count resource types (table names)
+                if (activity.table_name) {
+                    stats.resourceTypes[activity.table_name] = (stats.resourceTypes[activity.table_name] || 0) + 1;
                 }
                 // Count HTTP methods
                 if (activity.http_method) {
@@ -343,14 +321,10 @@ class ActivityLogService {
      */
     static async getResourceActivities(resourceType, resourceId, limit = 50) {
         try {
-            const resourceIdNum = parseInt(resourceId);
-            if (isNaN(resourceIdNum)) {
-                throw new Error('Invalid resource ID');
-            }
             const activities = await prismaClient_1.prisma.userActivityLog.findMany({
                 where: {
-                    resource_type: resourceType,
-                    resource_id: resourceIdNum
+                    table_name: resourceType,
+                    table_id: resourceId
                 },
                 orderBy: {
                     timestamp: 'desc'
@@ -361,7 +335,7 @@ class ActivityLogService {
                         select: {
                             id: true,
                             email: true,
-                            nomes: {
+                            usuario_nomes: {
                                 orderBy: {
                                     timestamp: 'desc'
                                 },
@@ -375,9 +349,7 @@ class ActivityLogService {
                     sessao_detail: {
                         select: {
                             id: true,
-                            device_type: true,
-                            browser_family: true,
-                            ip_country: true
+                            logout_time: true
                         }
                     }
                 }
@@ -434,7 +406,8 @@ class ActivityLogService {
                 where,
                 select: {
                     timestamp: true,
-                    action_type: true
+                    table_name: true,
+                    http_method: true
                 },
                 orderBy: {
                     timestamp: 'asc'
@@ -443,6 +416,8 @@ class ActivityLogService {
             // Group by day
             const timeline = {};
             activities.forEach((activity) => {
+                if (!activity.timestamp)
+                    return;
                 const dateKey = activity.timestamp.toISOString().split('T')[0];
                 if (!timeline[dateKey]) {
                     timeline[dateKey] = {
@@ -452,9 +427,11 @@ class ActivityLogService {
                     };
                 }
                 timeline[dateKey].count++;
-                if (activity.action_type) {
-                    timeline[dateKey].actions[activity.action_type] =
-                        (timeline[dateKey].actions[activity.action_type] || 0) + 1;
+                // Track by table_name or http_method for action grouping
+                const actionKey = activity.table_name || activity.http_method || 'unknown';
+                if (actionKey) {
+                    timeline[dateKey].actions[actionKey] =
+                        (timeline[dateKey].actions[actionKey] || 0) + 1;
                 }
             });
             return Object.values(timeline);

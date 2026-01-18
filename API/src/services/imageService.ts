@@ -213,7 +213,8 @@ export class ImageService {
       throw new NotFoundError('Imagem');
     }
 
-    // Optional: Check ownership if userId is provided
+    // TODO: Implement new ownership verification design
+    // For now, basic check on uploaded_by field
     if (userId !== undefined && imagem.uploaded_by !== userId) {
       throw new UnauthorizedError('Você não tem permissão para deletar esta imagem');
     }

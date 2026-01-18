@@ -24,7 +24,7 @@ export function createEmailVerifyToken(userId: string, ttlSeconds = 60 * 60 * 24
   return `${b64url(Buffer.from(String(userId)))}.${b64url(Buffer.from(String(exp)))}.${b64url(sig)}`;
 }
 
-export function verifyEmailVerifyToken(token: string): { valid: boolean; userId?: number; reason?: string } {
+export function verifyEmailVerifyToken(token: string): { valid: boolean; userId?: string; reason?: string } {
   try {
     const parts = token.split('.');
     if (parts.length !== 3) return { valid: false, reason: 'Formato de token inválido' };
@@ -38,10 +38,9 @@ export function verifyEmailVerifyToken(token: string): { valid: boolean; userId?
     if (!Number.isFinite(exp) || Math.floor(Date.now() / 1000) > exp) {
       return { valid: false, reason: 'Token expirado' };
     }
-    // Parse userIdStr as number
-    const userId = parseInt(userIdStr, 10);
-    if (!userId || isNaN(userId)) return { valid: false, reason: 'ID inválido' };
-    return { valid: true, userId };
+    // userIdStr is a UUID string
+    if (!userIdStr || userIdStr.length !== 36) return { valid: false, reason: 'ID inválido' };
+    return { valid: true, userId: userIdStr };
   } catch (e: any) {
     return { valid: false, reason: e.message };
   }

@@ -81,12 +81,7 @@ export const getMyPosts = async (req: Request, res: Response): Promise<void> => 
 export const getPostById = async (req: Request, res: Response): Promise<void> => {
   try {
     const { postId } = req.params;
-    const id = parseInt(postId, 10);
-
-    if (isNaN(id) || id <= 0) {
-      res.status(400).json({ error: 'ID do post inválido' });
-      return;
-    }
+    const id = postId; // Already a string (UUID)
 
     const post = await PostService.getPostById(id);
     res.json(post);
@@ -103,12 +98,7 @@ export const updatePost = async (req: Request, res: Response): Promise<void> => 
   try {
     const { postId } = req.params;
     const { nome, preco_final, preco_produtor, descricao, quantidade, a_venda } = req.body;
-    const id = parseInt(postId, 10);
-
-    if (isNaN(id) || id <= 0) {
-      res.status(400).json({ error: 'ID do post inválido' });
-      return;
-    }
+    const id = postId; // Already a string (UUID)
 
     if (!req.user) {
       res.status(401).json({ error: 'Usuário não autenticado.' });
@@ -140,12 +130,7 @@ export const updatePost = async (req: Request, res: Response): Promise<void> => 
 export const deletePost = async (req: Request, res: Response): Promise<void> => {
   try {
     const { postId } = req.params;
-    const id = parseInt(postId, 10);
-
-    if (isNaN(id) || id <= 0) {
-      res.status(400).json({ error: 'ID do post inválido' });
-      return;
-    }
+    const id = postId; // Already a string (UUID)
 
     if (!req.user) {
       res.status(401).json({ error: 'Usuário não autenticado.' });
@@ -163,17 +148,12 @@ export const deletePost = async (req: Request, res: Response): Promise<void> => 
 /**
  * Check post approval status
  * GET /posts/:postId/approval-status
- * Requires authentication and ownership verification
+
  */
 export const getPostApprovalStatus = async (req: Request, res: Response): Promise<void> => {
   try {
     const { postId } = req.params;
-    const id = parseInt(postId, 10);
-
-    if (isNaN(id) || id <= 0) {
-      res.status(400).json({ error: 'ID do post inválido' });
-      return;
-    }
+    const id = postId; // Already a string (UUID)
 
     if (!req.user) {
       res.status(401).json({ error: 'Usuário não autenticado.' });

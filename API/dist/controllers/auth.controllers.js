@@ -23,15 +23,15 @@ require("../middleware/sessionAuth");
  */
 const register = async (req, res) => {
     try {
-        const { nome, email, senha } = req.body;
-        if (!nome || !email || !senha) {
+        const { email, senha } = req.body;
+        if (!email || !senha) {
             res.status(400).json({
                 error: 'Dados obrigatórios ausentes',
-                details: ['Nome, email e senha são obrigatórios']
+                details: ['Email e senha são obrigatórios']
             });
             return;
         }
-        const user = await userService_1.UserService.createUser({ nome, email, senha });
+        const user = await userService_1.UserService.createUser({ email, senha });
         // Generate verification token and send email
         const token = (0, emailVerification_1.createEmailVerifyToken)(user.id);
         const frontendBase = process.env.FRONTEND_BASE_URL || 'https://esquerdacompra.com';
@@ -79,21 +79,28 @@ const login = async (req, res) => {
             });
             return;
         }
-        // Set secure HTTP-only cookie with session token
-        const isProduction = process.env.NODE_ENV === 'production';
-        res.cookie('session', result.sessionToken, {
-            httpOnly: true, // Prevents JavaScript access (XSS protection)
-            secure: isProduction, // HTTPS only in production
-            sameSite: 'strict', // CSRF protection
-            maxAge: 24 * 60 * 60 * 1000, // 24 hours
-            path: '/'
-        });
-        res.status(200).json({
-            message: 'Login realizado com sucesso',
-            requiresTwoFactor: false,
-            sessionToken: result.sessionToken, // Still send for mobile apps
-            user: result.user
-        });
+        // Check if result has sessionToken (login successful)
+        if ('sessionToken' in result && result.sessionToken) {
+            // Set secure HTTP-only cookie with session token
+            const isProduction = process.env.NODE_ENV === 'production';
+            res.cookie('session', result.sessionToken, {
+                httpOnly: true, // Prevents JavaScript access (XSS protection)
+                secure: isProduction, // HTTPS only in production
+                sameSite: 'strict', // CSRF protection
+                maxAge: 24 * 60 * 60 * 1000, // 24 hours
+                path: '/'
+            });
+            res.status(200).json({
+                message: 'Login realizado com sucesso',
+                requiresTwoFactor: false,
+                sessionToken: result.sessionToken, // Still send for mobile apps
+                user: result.user
+            });
+        }
+        else {
+            // 2FA required
+            res.status(200).json(result);
+        }
     }
     catch (error) {
         (0, errorHandler_1.handleServiceError)(error, res);
@@ -347,7 +354,7 @@ const setup2FA = async (req, res) => {
         // Generate QR code as Data URL
         const qrCodeDataURL = await qrcode_1.default.toDataURL(secret.otpauth_url || '');
         // Log attempt
-        await prismaClient_1.prisma.twoFactorAttempts.create({
+        await prismaClient_1.prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: req.user.id,
                 attempt_type: 'setup',
@@ -394,7 +401,7 @@ const verifySetup2FA = async (req, res) => {
             window: 2 // Allow 2 time steps before/after
         });
         if (!verified) {
-            await prismaClient_1.prisma.twoFactorAttempts.create({
+            await prismaClient_1.prisma.twoFactorAttempt.create({
                 data: {
                     usuario_id: req.user.id,
                     attempt_type: 'verify',
@@ -410,7 +417,7 @@ const verifySetup2FA = async (req, res) => {
             data: { two_factor_enabled: true }
         });
         // Log success
-        await prismaClient_1.prisma.twoFactorAttempts.create({
+        await prismaClient_1.prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: req.user.id,
                 attempt_type: 'verify',
@@ -474,7 +481,7 @@ const verifyLogin2FA = async (req, res) => {
             }
         }
         if (!verified) {
-            await prismaClient_1.prisma.twoFactorAttempts.create({
+            await prismaClient_1.prisma.twoFactorAttempt.create({
                 data: {
                     usuario_id: user.id,
                     attempt_type: 'login',
@@ -485,7 +492,7 @@ const verifyLogin2FA = async (req, res) => {
             return;
         }
         const { sessionToken } = await sessionServiceSecure_1.SecureSessionService.createSession(user.id);
-        await prismaClient_1.prisma.twoFactorAttempts.create({
+        await prismaClient_1.prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: user.id,
                 attempt_type: method === 'backup_code' ? 'recovery' : 'login',
@@ -517,13 +524,20 @@ const disable2FA = async (req, res) => {
         // Verify password
         const user = await prismaClient_1.prisma.usuario.findUnique({
             where: { id: req.user.id },
-            select: { senha: true, two_factor_enabled: true }
+            select: {
+                two_factor_enabled: true,
+                password: {
+                    select: {
+                        senha_hash: true
+                    }
+                }
+            }
         });
-        if (!user) {
+        if (!user || !user.password) {
             res.status(404).json({ error: 'Usuário não encontrado' });
             return;
         }
-        const validPassword = await bcrypt_1.default.compare(providedPassword, user.senha);
+        const validPassword = await bcrypt_1.default.compare(providedPassword, user.password.senha_hash);
         if (!validPassword) {
             res.status(401).json({ error: 'Senha incorreta' });
             return;

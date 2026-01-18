@@ -7,8 +7,11 @@ declare global {
         interface Request {
             user?: {
                 id: string;
-                nome: string;
                 email: string;
+                username_slug?: string | null;
+                email_validado?: boolean;
+                banned?: boolean;
+                deleted_at?: Date | null;
                 role?: string;
             };
             sessionId?: string;

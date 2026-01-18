@@ -39,11 +39,10 @@ function verifyEmailVerifyToken(token) {
         if (!Number.isFinite(exp) || Math.floor(Date.now() / 1000) > exp) {
             return { valid: false, reason: 'Token expirado' };
         }
-        // Parse userIdStr as number
-        const userId = parseInt(userIdStr, 10);
-        if (!userId || isNaN(userId))
+        // userIdStr is a UUID string
+        if (!userIdStr || userIdStr.length !== 36)
             return { valid: false, reason: 'ID inválido' };
-        return { valid: true, userId };
+        return { valid: true, userId: userIdStr };
     }
     catch (e) {
         return { valid: false, reason: e.message };

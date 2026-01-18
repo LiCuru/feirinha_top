@@ -100,7 +100,7 @@ export class SessionService {
     }
 
     // Mark device as suspicious
-    private static async markDeviceAsSuspicious(sessaoId: string, usuarioId: number, newFingerprint: string): Promise<void> {
+    private static async markDeviceAsSuspicious(sessaoId: string, usuarioId: string, newFingerprint: string): Promise<void> {
         // First, create device_detail for the new fingerprint
         const deviceDetail = await prisma.deviceDetail.create({
             data: {

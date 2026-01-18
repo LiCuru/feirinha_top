@@ -11,7 +11,7 @@ interface SetupTwoFactorResult {
 }
 
 interface VerifyTwoFactorOptions {
-    usuarioId: number;
+    usuarioId: string;
     token: string;
     ipCountry?: string;
     ipRegion?: string;
@@ -24,7 +24,7 @@ export class TwoFactorService {
     /**
      * Generate a new TOTP secret and QR code for 2FA setup
      */
-    static async setupTwoFactor(usuarioId: number, email: string): Promise<SetupTwoFactorResult> {
+    static async setupTwoFactor(usuarioId: string, email: string): Promise<SetupTwoFactorResult> {
         // Check if user exists
         const user = await prisma.usuario.findUnique({
             where: { id: usuarioId }
@@ -212,7 +212,7 @@ export class TwoFactorService {
     /**
      * Verify a backup code and remove it after use
      */
-    static async verifyBackupCode(usuarioId: number, code: string): Promise<boolean> {
+    static async verifyBackupCode(usuarioId: string, code: string): Promise<boolean> {
         const user = await prisma.usuario.findUnique({
             where: { id: usuarioId },
             select: {
@@ -266,7 +266,7 @@ export class TwoFactorService {
     /**
      * Disable 2FA for a user
      */
-    static async disableTwoFactor(usuarioId: number): Promise<void> {
+    static async disableTwoFactor(usuarioId: string): Promise<void> {
         const user = await prisma.usuario.findUnique({
             where: { id: usuarioId }
         });
@@ -288,7 +288,7 @@ export class TwoFactorService {
     /**
      * Regenerate backup codes
      */
-    static async regenerateBackupCodes(usuarioId: number): Promise<string[]> {
+    static async regenerateBackupCodes(usuarioId: string): Promise<string[]> {
         const user = await prisma.usuario.findUnique({
             where: { id: usuarioId },
             select: {
@@ -329,7 +329,7 @@ export class TwoFactorService {
     /**
      * Check if user has 2FA enabled
      */
-    static async isTwoFactorEnabled(usuarioId: number): Promise<boolean> {
+    static async isTwoFactorEnabled(usuarioId: string): Promise<boolean> {
         const user = await prisma.usuario.findUnique({
             where: { id: usuarioId },
             select: {
@@ -343,7 +343,7 @@ export class TwoFactorService {
     /**
      * Get 2FA status for user
      */
-    static async getTwoFactorStatus(usuarioId: number): Promise<{
+    static async getTwoFactorStatus(usuarioId: string): Promise<{
         enabled: boolean;
         required: boolean;
         backupCodesRemaining: number;

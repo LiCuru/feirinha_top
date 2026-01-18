@@ -52,10 +52,6 @@ const posts_controllers_1 = require("./controllers/posts.controllers");
 const postTemporal_controllers_1 = require("./controllers/postTemporal.controllers");
 // Import image controllers
 const imagens_controllers_1 = require("./controllers/imagens.controllers");
-// Import cooperativa controllers - DISABLED (table removed)
-// import { createCooperativa, getCooperativaById, updateCooperativa } from './controllers/cooperativa.controllers';
-// Import validation middleware
-const joi_1 = __importDefault(require("joi"));
 const validation_1 = require("./middleware/validation");
 // Import session authentication middleware
 const sessionAuth_1 = require("./middleware/sessionAuth");
@@ -309,7 +305,7 @@ taskRouter.get('/posts', posts_controllers_1.getPosts);
 taskRouter.get('/posts/:postId', (0, validation_1.validateParams)(validation_1.postIdSchema), posts_controllers_1.getPostById);
 taskRouter.put('/posts/:postId', sessionAuth_1.authenticateSession, updatePostLimiter, (0, validation_1.validateParams)(validation_1.postIdSchema), (0, validation_1.validateBody)(validation_1.postUpdateSchema), posts_controllers_1.updatePost);
 taskRouter.delete('/posts/:postId', sessionAuth_1.authenticateSession, deletePostLimiter, (0, validation_1.validateParams)(validation_1.postIdSchema), posts_controllers_1.deletePost);
-// Post approval status route (requires authentication and ownership)
+// Post approval status route (requires authentication)
 taskRouter.get('/posts/:postId/approval-status', sessionAuth_1.authenticateSession, (0, validation_1.validateParams)(validation_1.postIdSchema), posts_controllers_1.getPostApprovalStatus);
 // Post temporal attribute routes
 taskRouter.post('/posts/:postId/nome', sessionAuth_1.authenticateSession, addPostNomeLimiter, (0, validation_1.validateParams)(validation_1.postIdSchema), postTemporal_controllers_1.addPostNome);
@@ -322,30 +318,51 @@ taskRouter.get('/posts/:postId/imagens', (0, validation_1.validateParams)(valida
 taskRouter.post('/imagens', sessionAuth_1.authenticateSession, uploadImageLimiter, imagens_controllers_1.upload.single('file'), imagens_controllers_1.createImagem);
 taskRouter.get('/imagens/user/:userId', (0, validation_1.validateParams)(validation_1.idSchema), imagens_controllers_1.getImagensByUserId);
 taskRouter.delete('/imagens/:id', sessionAuth_1.authenticateSession, deleteImageLimiter, (0, validation_1.validateParams)(validation_1.idSchema), imagens_controllers_1.deleteImagem);
+/* DISABLED - CEP routes need to be refactored for new Endereco schema
+// CEP became 'endereco' in database with new structure:
+// - Endereco table stores address data (includes cep field)
+// - UsuarioEndereco links users to addresses
+// - GrupoEndereco links groups to addresses
+// Need to implement: addEndereco, getEndereco, getMyEnderecos
+
 // CEP routes
-taskRouter.post('/cep', cepLimiter, sessionAuth_1.authenticateSession, (0, validation_1.validateBody)(joi_1.default.object({
-    cep: joi_1.default.string()
-        .length(8)
-        .pattern(/^[0-9]{8}$/)
-        .required()
-        .messages({
-        'string.length': 'CEP deve conter exatamente 8 dígitos',
-        'string.pattern.base': 'CEP deve conter apenas números',
-        'any.required': 'CEP é obrigatório'
-    })
-})), usuarios_controllers_1.addCep);
-taskRouter.get('/cep/:cep', (0, validation_1.validateParams)(joi_1.default.object({
-    cep: joi_1.default.string()
-        .length(8)
-        .pattern(/^[0-9]{8}$/)
-        .required()
-        .messages({
-        'string.length': 'CEP deve conter exatamente 8 dígitos',
-        'string.pattern.base': 'CEP deve conter apenas números',
-        'any.required': 'CEP é obrigatório'
-    })
-})), usuarios_controllers_1.getCep);
-taskRouter.get('/me/ceps', sessionAuth_1.authenticateSession, usuarios_controllers_1.getMyCeps);
+taskRouter.post('/cep',
+    cepLimiter,
+    authenticateSession,
+    validateBody(Joi.object({
+        cep: Joi.string()
+            .length(8)
+            .pattern(/^[0-9]{8}$/)
+            .required()
+            .messages({
+                'string.length': 'CEP deve conter exatamente 8 dígitos',
+                'string.pattern.base': 'CEP deve conter apenas números',
+                'any.required': 'CEP é obrigatório'
+            })
+    })),
+    addCep
+);
+
+taskRouter.get('/cep/:cep',
+    validateParams(Joi.object({
+        cep: Joi.string()
+            .length(8)
+            .pattern(/^[0-9]{8}$/)
+            .required()
+            .messages({
+                'string.length': 'CEP deve conter exatamente 8 dígitos',
+                'string.pattern.base': 'CEP deve conter apenas números',
+                'any.required': 'CEP é obrigatório'
+            })
+    })),
+    getCep
+);
+
+taskRouter.get('/me/ceps',
+    authenticateSession,
+    getMyCeps
+);
+*/
 /* DISABLED - Cooperativa table removed
 // Cooperativa routes
 taskRouter.post('/cooperativas',

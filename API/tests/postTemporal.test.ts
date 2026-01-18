@@ -357,7 +357,7 @@ describe('Post Temporal Attributes Endpoints', () => {
       await request(app)
         .post(`/posts/${testPostId}/imagem`)
         .set('Authorization', `Bearer ${authTokenUser1}`)
-        .send({ imagem_id: 99999 })
+        .send({ imagem_id: '99999999-9999-9999-9999-999999999999' })
         .expect(404);
     });
 

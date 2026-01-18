@@ -176,105 +176,11 @@ describe('User Management Endpoints', () => {
       expect(response.body).toHaveProperty('error');
     });
 
-    describe.skip('Follow endpoints (DISABLED - table removed)', () => {
-      it('should allow an authenticated user to follow another user', async () => {
-        const targetId = testData.users[1].id;
-
-        const response = await request(app)
-          .post(`/usuarios/${targetId}/follow`)
-          .set('Authorization', `Bearer ${authTokenUser1}`)
-          .expect(201);
-
-        expect(response.body).toMatchObject({ created: true });
-
-        const followRecord = await prisma.follow.findUnique({
-          where: {
-            follower_id_followed_id: {
-              follower_id: testData.users[0].id,
-              followed_id: targetId
-            }
-          }
-        });
-
-        expect(followRecord).not.toBeNull();
-      });
-
-      it('should return 401 when trying to follow without authentication', async () => {
-        const targetId = testData.users[1].id;
-
-        const response = await request(app)
-          .post(`/usuarios/${targetId}/follow`)
-          .expect(401);
-
-        expect(response.body).toHaveProperty('error');
-      });
-
-      it('should prevent following oneself', async () => {
-        const response = await request(app)
-          .post(`/usuarios/${testData.users[0].id}/follow`)
-          .set('Authorization', `Bearer ${authTokenUser1}`)
-          .expect(400);
-
-        expect(response.body).toHaveProperty('error');
-      });
-
-      it('should idempotently handle repeated follow attempts', async () => {
-        const targetId = testData.users[1].id;
-
-        await request(app)
-          .post(`/usuarios/${targetId}/follow`)
-          .set('Authorization', `Bearer ${authTokenUser1}`)
-          .expect(201);
-
-        const second = await request(app)
-          .post(`/usuarios/${targetId}/follow`)
-          .set('Authorization', `Bearer ${authTokenUser1}`)
-          .expect(200);
-
-        expect(second.body).toMatchObject({ created: false });
-      });
-
-      it('should allow unfollow after following', async () => {
-        const targetId = testData.users[1].id;
-
-        await request(app)
-          .post(`/usuarios/${targetId}/follow`)
-          .set('Authorization', `Bearer ${authTokenUser1}`)
-          .expect(201);
-
-        const response = await request(app)
-          .delete(`/usuarios/${targetId}/follow`)
-          .set('Authorization', `Bearer ${authTokenUser1}`)
-          .expect(200);
-
-        expect(response.body).toMatchObject({ removed: true });
-
-        const followRecord = await prisma.follow.findUnique({
-          where: {
-            follower_id_followed_id: {
-              follower_id: testData.users[0].id,
-              followed_id: targetId
-            }
-          }
-        });
-
-        expect(followRecord).toBeNull();
-      });
-    });
+    // NOTE: Follow/Mute endpoints removed - tables no longer exist
 
     describe('Block endpoints', () => {
-      it('should block a user and remove existing follow relationships', async () => {
+      it('should block a user', async () => {
         const targetId = testData.users[1].id;
-
-        await request(app)
-          .post(`/usuarios/${targetId}/follow`)
-          .set('Authorization', `Bearer ${authTokenUser1}`)
-          .expect(201);
-
-        await request(app)
-          .post(`/usuarios/${testData.users[0].id}/follow`)
-          .set('Authorization', `Bearer ${authTokenUser2}`)
-          .expect(201);
 
         const response = await request(app)
           .post(`/usuarios/${targetId}/block`)
@@ -282,33 +188,6 @@ describe('User Management Endpoints', () => {
           .expect(201);
 
         expect(response.body).toMatchObject({ created: true });
-
-        const remainingFollows = await prisma.follow.findMany({
-          where: {
-            OR: [
-              { follower_id: testData.users[0].id, followed_id: targetId },
-              { follower_id: targetId, followed_id: testData.users[0].id }
-            ]
-          }
-        });
-
-        expect(remainingFollows).toHaveLength(0);
-      });
-
-      it('should prevent following when a block exists', async () => {
-        const targetId = testData.users[1].id;
-
-        await request(app)
-          .post(`/usuarios/${targetId}/block`)
-          .set('Authorization', `Bearer ${authTokenUser1}`)
-          .expect(201);
-
-        const response = await request(app)
-          .post(`/usuarios/${targetId}/follow`)
-          .set('Authorization', `Bearer ${authTokenUser1}`)
-          .expect(403);
-
-        expect(response.body).toHaveProperty('error');
       });
 
       it('should unblock a user idempotently', async () => {
@@ -335,62 +214,7 @@ describe('User Management Endpoints', () => {
       });
     });
 
-    describe.skip('Mute endpoints (DISABLED - table removed)', () => {
-      it('should allow a user to mute and unmute another user', async () => {
-        const targetId = testData.users[1].id;
-
-        const muteResponse = await request(app)
-          .post(`/usuarios/${targetId}/mute`)
-          .set('Authorization', `Bearer ${authTokenUser1}`)
-          .expect(201);
-
-        expect(muteResponse.body).toMatchObject({ created: true });
-
-        const muteRecord = await prisma.mute.findUnique({
-          where: {
-            muter_id_muted_id: {
-              muter_id: testData.users[0].id,
-              muted_id: targetId
-            }
-          }
-        });
-
-        expect(muteRecord).not.toBeNull();
-
-        const unmuteResponse = await request(app)
-          .delete(`/usuarios/${targetId}/mute`)
-          .set('Authorization', `Bearer ${authTokenUser1}`)
-          .expect(200);
-
-        expect(unmuteResponse.body).toMatchObject({ removed: true });
-
-        const muteAfter = await prisma.mute.findUnique({
-          where: {
-            muter_id_muted_id: {
-              muter_id: testData.users[0].id,
-              muted_id: targetId
-            }
-          }
-        });
-
-        expect(muteAfter).toBeNull();
-      });
-
-      it('should prevent muting a user who blocked you', async () => {
-        // User2 blocks user1
-        await request(app)
-          .post(`/usuarios/${testData.users[0].id}/block`)
-          .set('Authorization', `Bearer ${authTokenUser2}`)
-          .expect(201);
-
-        const response = await request(app)
-          .post(`/usuarios/${testData.users[1].id}/mute`)
-          .set('Authorization', `Bearer ${authTokenUser1}`)
-          .expect(403);
-
-        expect(response.body).toHaveProperty('error');
-      });
-    });
+    // NOTE: Mute endpoints removed - table no longer exists
   });
 
   // NOTE: PUT /usuarios/:id and DELETE /usuarios/:id have been removed

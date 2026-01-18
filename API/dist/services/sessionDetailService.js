@@ -301,7 +301,7 @@ class SessionDetailService {
                     select: {
                         id: true,
                         email: true,
-                        nomes: {
+                        usuario_nomes: {
                             orderBy: {
                                 timestamp: 'desc',
                             },

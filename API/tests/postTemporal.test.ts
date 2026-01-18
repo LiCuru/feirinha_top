@@ -10,7 +10,7 @@ describe('Post Temporal Attributes Endpoints', () => {
   let testData: any;
   let authTokenUser1: string;
   let authTokenUser2: string;
-  let testPostId: number;
+  let testPostId: string;
 
   beforeEach(async () => {
     await TestSetup.clearDatabase();
@@ -72,7 +72,7 @@ describe('Post Temporal Attributes Endpoints', () => {
       expect(response.body).toHaveProperty('message', 'Nome do post atualizado com sucesso');
       expect(response.body.postNome).toHaveProperty('post_id', testPostId);
       expect(response.body.postNome).toHaveProperty('nome', 'Updated Post Name');
-      expect(response.body.postNome).toHaveProperty('modified_by', testData.users[0].id);
+      expect(response.body.postNome).toHaveProperty('named_by', testData.users[0].id);
       expect(response.body.postNome).toHaveProperty('aprovado', true);
       expect(response.body).toHaveProperty('aprovado', true);
     });
@@ -147,7 +147,7 @@ describe('Post Temporal Attributes Endpoints', () => {
       // Verify both records exist in database
       const records = await prisma.postNome.findMany({
         where: { post_id: testPostId },
-        orderBy: { timestamp: 'desc' }
+        orderBy: { named_at: 'desc' }
       });
 
       expect(records).toHaveLength(3); // Initial + 2 updates
@@ -291,7 +291,7 @@ describe('Post Temporal Attributes Endpoints', () => {
       // Verify all price records exist
       const priceHistory = await prisma.postPreco.findMany({
         where: { post_id: testPostId },
-        orderBy: { timestamp: 'desc' }
+        orderBy: { modified_at: 'desc' }
       });
 
       expect(priceHistory).toHaveLength(4); // Initial + 3 updates
@@ -305,7 +305,7 @@ describe('Post Temporal Attributes Endpoints', () => {
   // POST /posts/:id/imagem - Link Image to Post (Temporal)
   // ============================================================================
   describe('POST /posts/:id/imagem', () => {
-    let testImageId: number;
+    let testImageId: string;
 
     beforeEach(async () => {
       // Create a test image
@@ -498,8 +498,8 @@ describe('Post Temporal Attributes Endpoints', () => {
   // GET /posts/:id/imagens - Get Post Images (Temporal History)
   // ============================================================================
   describe('GET /posts/:id/imagens', () => {
-    let testImageId1: number;
-    let testImageId2: number;
+    let testImageId1: string;
+    let testImageId2: string;
 
     beforeEach(async () => {
       // Create test images
@@ -618,7 +618,7 @@ describe('Post Temporal Attributes Endpoints', () => {
   // DELETE /posts/:postId/imagem/:imagemId - Remove Image from Post
   // ============================================================================
   describe('DELETE /posts/:postId/imagem/:imagemId', () => {
-    let testImageId: number;
+    let testImageId: string;
 
     beforeEach(async () => {
       // Create and link an image
@@ -893,10 +893,10 @@ describe('Post Temporal Attributes Endpoints', () => {
     });
 
     it('should maintain history across multiple users modifying same post', async () => {
-      // Make user2 a co-owner by setting usuario_id
+      // Make user2 a co-owner by setting usuario_vendedor_id
       await prisma.post.update({
         where: { id: testPostId },
-        data: { usuario_id: testData.users[1].id }
+        data: { usuario_vendedor_id: testData.users[1].id }
       });
 
       // User 1 updates name
@@ -916,14 +916,14 @@ describe('Post Temporal Attributes Endpoints', () => {
       // Verify both updates are tracked
       const names = await prisma.postNome.findMany({
         where: { post_id: testPostId },
-        orderBy: { timestamp: 'desc' }
+        orderBy: { named_at: 'desc' }
       });
 
       expect(names.length).toBeGreaterThanOrEqual(3);
       expect(names[0].nome).toBe('User 2 Update');
-      expect(names[0].modified_by).toBe(testData.users[1].id);
+      expect(names[0].named_by).toBe(testData.users[1].id);
       expect(names[1].nome).toBe('User 1 Update');
-      expect(names[1].modified_by).toBe(testData.users[0].id);
+      expect(names[1].named_by).toBe(testData.users[0].id);
     });
   });
 });

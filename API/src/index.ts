@@ -9,17 +9,11 @@ import {
     createUsuario,
     getUsuarios,
     getUsuarioById,
-    getUsuarioByUsernameSlug,
+    getUsuarioByUsernameSlug
     // CEP functions not yet implemented - commented out
     // addCep,
     // getCep,
     // getMyCeps,
-    followUsuario,
-    unfollowUsuario,
-    blockUsuario,
-    unblockUsuario,
-    muteUsuario,
-    unmuteUsuario
 } from './controllers/usuarios.controllers';
 
 // Import authentication controllers
@@ -276,11 +270,6 @@ const createPostLimiter = createUserRateLimiter(60 * 1000, 10, 'Máximo 10 posts
 const uploadImageLimiter = createUserRateLimiter(60 * 1000, 20, 'Máximo 20 uploads de imagem por minuto');
 const passwordChangeLimiter = createUserRateLimiter(60 * 60 * 1000, 3, 'Máximo 3 mudanças de senha por hora');
 
-// Social interaction limiters (prevent spam and harassment)
-const followLimiter = createUserRateLimiter(60 * 1000, 20, 'Máximo 20 ações de follow por minuto');
-const blockLimiter = createUserRateLimiter(60 * 1000, 10, 'Máximo 10 ações de bloqueio por minuto');
-const muteLimiter = createUserRateLimiter(60 * 1000, 10, 'Máximo 10 ações de mute por minuto');
-
 // Content management limiters
 const updatePostLimiter = createUserRateLimiter(60 * 1000, 15, 'Máximo 15 atualizações de posts por minuto');
 const deletePostLimiter = createUserRateLimiter(60 * 1000, 10, 'Máximo 10 exclusões de posts por minuto');
@@ -437,42 +426,6 @@ taskRouter.post('/usuarios',
 taskRouter.get('/usuarios', 
     authenticateSession,
     getUsuarios
-);
-taskRouter.post('/usuarios/:id/follow',
-    authenticateSession,
-    followLimiter,
-    validateParams(idSchema),
-    followUsuario
-);
-taskRouter.delete('/usuarios/:id/follow',
-    authenticateSession,
-    followLimiter,
-    validateParams(idSchema),
-    unfollowUsuario
-);
-taskRouter.post('/usuarios/:id/block',
-    authenticateSession,
-    blockLimiter,
-    validateParams(idSchema),
-    blockUsuario
-);
-taskRouter.delete('/usuarios/:id/block',
-    authenticateSession,
-    blockLimiter,
-    validateParams(idSchema),
-    unblockUsuario
-);
-taskRouter.post('/usuarios/:id/mute',
-    authenticateSession,
-    muteLimiter,
-    validateParams(idSchema),
-    muteUsuario
-);
-taskRouter.delete('/usuarios/:id/mute',
-    authenticateSession,
-    muteLimiter,
-    validateParams(idSchema),
-    unmuteUsuario
 );
 
 // Post routes

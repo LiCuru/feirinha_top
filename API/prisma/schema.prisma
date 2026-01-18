@@ -72,7 +72,6 @@ model Usuario {
   usuario_lockout_unlocked_by            UsuarioLockoutHistory[]            @relation("UsuarioLockoutUnlockedBy")
   two_factor_attempts                    TwoFactorAttempt[]
   password_reset_tokens                  PasswordResetToken[]               @relation("PasswordResetTokenUsuario")
-  password_reset_tokens_used_by          PasswordResetToken[]               @relation("PasswordResetTokenUsedBy")
   password_reset_attempts                PasswordResetAttempt[]
   usuario_passwords                      UsuarioPassword[]                  @relation("UsuarioPasswordUsuario")
   post_descricoes_modified               PostDescricao[]                    @relation("PostDescricaoModifiedBy")
@@ -612,11 +611,10 @@ model PasswordResetToken {
   token_hash String    @unique @db.VarChar(128)
   expires_at DateTime  @db.Timestamp(3)
   used_at    DateTime? @db.Timestamp(3)
-  used_by    String?   @db.Uuid
+  revoked    Boolean   @default(false)
   created_at DateTime  @default(now()) @db.Timestamp(3)
 
-  usuario   Usuario  @relation("PasswordResetTokenUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
-  used_user Usuario? @relation("PasswordResetTokenUsedBy", fields: [used_by], references: [id], onDelete: SetNull)
+  usuario Usuario @relation("PasswordResetTokenUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
 
   @@index([usuario_id])
   @@index([expires_at])

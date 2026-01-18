@@ -29,16 +29,12 @@ class PostService {
         if (post.modified_by === userId) {
             return true;
         }
-        // Check grupo vendedor membership (if applicable)
-        if (post.grupo_vendedor_id) {
-            const latestGrupoMembership = await prismaClient_1.prisma.grupoNome.findFirst({
-                where: {
-                    grupo_id: post.grupo_vendedor_id
-                },
-                orderBy: { timestamp: 'desc' }
-            });
-            // Grupo membership logic to be implemented in future redesign
-        }
+        // TODO: Check grupo vendedor membership (if applicable)
+        // User-grupo relationship will be implemented using:
+        // - grupo_usuario_funcionalidade_acesso
+        // - funcionalidade
+        // - acesso
+        // This will provide granular permission checking
         return false;
     }
     /**
@@ -48,15 +44,15 @@ class PostService {
         const [latestNome, latestPreco, latestDescricao] = await Promise.all([
             prismaClient_1.prisma.postNome.findFirst({
                 where: { post_id: postId },
-                orderBy: { timestamp: 'desc' }
+                orderBy: { named_at: 'desc' }
             }),
             prismaClient_1.prisma.postPreco.findFirst({
                 where: { post_id: postId },
-                orderBy: { timestamp: 'desc' }
+                orderBy: { modified_at: 'desc' }
             }),
             prismaClient_1.prisma.postDescricao.findFirst({
                 where: { post_id: postId },
-                orderBy: { timestamp: 'desc' }
+                orderBy: { described_at: 'desc' }
             })
         ]);
         return {
@@ -127,7 +123,7 @@ class PostService {
                 data: {
                     post_id: novoPost.id,
                     nome: sanitizedNome,
-                    modified_by: userId
+                    named_by: userId
                 }
             });
             // Create preco if provided
@@ -146,7 +142,7 @@ class PostService {
                     data: {
                         post_id: novoPost.id,
                         descricao: sanitizedDescricao,
-                        modified_by: userId
+                        described_by: userId
                     }
                 });
             }
@@ -301,7 +297,7 @@ class PostService {
                 data: {
                     post_id: postId,
                     nome: sanitizedNome,
-                    modified_by: userId
+                    named_by: userId
                 }
             }));
         }
@@ -324,7 +320,7 @@ class PostService {
                 data: {
                     post_id: postId,
                     descricao: sanitizedDescricao,
-                    modified_by: userId
+                    described_by: userId
                 }
             }));
         }
@@ -400,15 +396,15 @@ class PostService {
         const [latestNome, latestDescricao, latestPreco, latestImagem] = await Promise.all([
             prismaClient_1.prisma.postNome.findFirst({
                 where: { post_id: postId },
-                orderBy: { timestamp: 'desc' }
+                orderBy: { named_at: 'desc' }
             }),
             prismaClient_1.prisma.postDescricao.findFirst({
                 where: { post_id: postId },
-                orderBy: { timestamp: 'desc' }
+                orderBy: { described_at: 'desc' }
             }),
             prismaClient_1.prisma.postPreco.findFirst({
                 where: { post_id: postId },
-                orderBy: { timestamp: 'desc' }
+                orderBy: { modified_at: 'desc' }
             }),
             prismaClient_1.prisma.postImagem.findFirst({
                 where: { post_id: postId },

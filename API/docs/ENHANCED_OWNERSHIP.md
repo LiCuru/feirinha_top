@@ -5,6 +5,9 @@
 **Type:** Feature Enhancement  
 **Breaking Changes:** None (backward compatible)
 
+**⚠️ DEPRECATION NOTICE (January 2026):**  
+The `grupo_usuario` and `cooperativa_usuario` temporal tables described in this document have been deprecated. The user-grupo relationship is being redesigned to use `grupo_usuario_funcionalidade_acesso`, `funcionalidade`, and `acesso` tables for more granular access control.
+
 ---
 
 ## 📝 Summary

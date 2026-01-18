@@ -112,9 +112,7 @@ describe('Image Moderation with on_display Integration', () => {
       });
 
       expect(updatedImage?.approved).toBe(false);
-      expect(updatedImage?.disapproved_by).toBe(testData.users[0].id);
       expect(updatedImage?.reason_disapproved).toBe('NSFW content detected');
-      expect(updatedImage?.disapproved_at).toBeDefined();
 
       // Verify new temporal records were created with on_display: false
       const post1Latest = await prisma.postImagem.findFirst({
@@ -221,8 +219,6 @@ describe('Image Moderation with on_display Integration', () => {
           imagem_url: 'https://example.com/disapproved-image.jpg',
           uploaded_by: testData.users[0].id,
           approved: false,
-          disapproved_by: testData.users[0].id,
-          disapproved_at: new Date(),
           reason_disapproved: 'Test reason',
           mime_type: 'image/jpeg',
           file_size: BigInt(1024)
@@ -260,10 +256,6 @@ describe('Image Moderation with on_display Integration', () => {
       });
 
       expect(updatedImage?.approved).toBe(true);
-      expect(updatedImage?.approved_by).toBe(testData.users[0].id);
-      expect(updatedImage?.approved_at).toBeDefined();
-      expect(updatedImage?.disapproved_by).toBeNull();
-      expect(updatedImage?.disapproved_at).toBeNull();
       expect(updatedImage?.reason_disapproved).toBeNull();
     });
 

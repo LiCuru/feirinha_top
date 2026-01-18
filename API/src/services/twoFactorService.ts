@@ -70,7 +70,7 @@ export class TwoFactorService {
         });
 
         // Log setup attempt
-        await prisma.twoFactorAttempts.create({
+        await prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: usuarioId,
                 attempt_type: 'setup',
@@ -118,7 +118,7 @@ export class TwoFactorService {
         });
 
         // Log verification attempt
-        await prisma.twoFactorAttempts.create({
+        await prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: usuarioId,
                 attempt_type: 'verify',
@@ -189,7 +189,7 @@ export class TwoFactorService {
         }
 
         // Log login verification attempt
-        await prisma.twoFactorAttempts.create({
+        await prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: usuarioId,
                 attempt_type: 'verify',
@@ -243,7 +243,7 @@ export class TwoFactorService {
                     });
                     
                     // Log backup code usage
-                    await prisma.twoFactorAttempts.create({
+                    await prisma.twoFactorAttempt.create({
                         data: {
                             usuario_id: usuarioId,
                             attempt_type: 'recovery',

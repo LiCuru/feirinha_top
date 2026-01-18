@@ -8,7 +8,7 @@ const prismaClient_1 = require("../prismaClient");
 const crypto_1 = __importDefault(require("crypto"));
 class SessionService {
     // Create a new session
-    static async createSession(userId, deviceFingerprint) {
+    static async createSession(userId, ipAddress, deviceFingerprint, deviceType) {
         // Generate a random session token
         const sessionToken = crypto_1.default.randomBytes(32).toString('hex');
         const now = new Date();
@@ -16,20 +16,23 @@ class SessionService {
         expiresAt.setHours(expiresAt.getHours() + 24); // 24 hours from now
         await prismaClient_1.prisma.sessao.create({
             data: {
-                id: crypto_1.default.randomBytes(16).toString('hex'),
                 usuario_id: userId,
                 token: sessionToken,
                 expires_at: expiresAt,
                 created_at: now,
                 last_used_at: now,
+                ip_address: ipAddress,
+                ip_change_count: 0,
+                trusted_device: false,
                 device_fingerprint: deviceFingerprint,
+                device_type: deviceType,
                 revoked: false
             },
         });
         return sessionToken;
     }
     // Validate and get session
-    static async validateSession(sessionToken, currentFingerprint) {
+    static async validateSession(sessionToken, currentIpAddress, currentFingerprint) {
         const session = await prismaClient_1.prisma.sessao.findUnique({
             where: {
                 token: sessionToken,
@@ -60,11 +63,16 @@ class SessionService {
             await this.deleteSession(sessionToken);
             return null;
         }
+        // Check for IP address change
+        let ipChangeCount = session.ip_change_count || 0;
+        if (currentIpAddress && session.ip_address && currentIpAddress !== session.ip_address) {
+            ipChangeCount++;
+        }
         // Check for fingerprint change - suspicious activity
         if (currentFingerprint && session.device_fingerprint &&
             currentFingerprint !== session.device_fingerprint) {
             // Mark as suspicious and revoke session
-            await this.markDeviceAsSuspicious(session.id, session.usuario_id, currentFingerprint);
+            await this.markDeviceAsSuspicious(session.id, session.usuario_id);
             await this.revokeSession(sessionToken);
             return null;
         }
@@ -78,6 +86,8 @@ class SessionService {
             data: {
                 expires_at: newExpiresAt,
                 last_used_at: new Date(),
+                ip_address: currentIpAddress || session.ip_address,
+                ip_change_count: ipChangeCount,
             },
         });
         return {
@@ -91,18 +101,12 @@ class SessionService {
         };
     }
     // Mark device as suspicious
-    static async markDeviceAsSuspicious(sessaoId, usuarioId, newFingerprint) {
-        // First, create device_detail for the new fingerprint
-        const deviceDetail = await prismaClient_1.prisma.deviceDetail.create({
+    static async markDeviceAsSuspicious(sessaoId, usuarioId) {
+        // Add to suspicious_device_activity table
+        await prismaClient_1.prisma.suspicious_device_activity.create({
             data: {
-                fingerprint_hash: newFingerprint
-            }
-        });
-        // Add to suspicious_device table
-        await prismaClient_1.prisma.suspiciousDevice.create({
-            data: {
-                device_detail_id: deviceDetail.id,
-                sessao_id: sessaoId
+                sessao_id: sessaoId,
+                created_at: new Date()
             }
         });
     }

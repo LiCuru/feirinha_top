@@ -51,7 +51,7 @@ class TwoFactorService {
             }
         });
         // Log setup attempt
-        await prismaClient_1.prisma.twoFactorAttempts.create({
+        await prismaClient_1.prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: usuarioId,
                 attempt_type: 'setup',
@@ -92,7 +92,7 @@ class TwoFactorService {
             window: 2 // Allow 2 time steps before/after for clock skew
         });
         // Log verification attempt
-        await prismaClient_1.prisma.twoFactorAttempts.create({
+        await prismaClient_1.prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: usuarioId,
                 attempt_type: 'verify',
@@ -153,7 +153,7 @@ class TwoFactorService {
             }
         }
         // Log login verification attempt
-        await prismaClient_1.prisma.twoFactorAttempts.create({
+        await prismaClient_1.prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: usuarioId,
                 attempt_type: 'verify',
@@ -198,7 +198,7 @@ class TwoFactorService {
                         }
                     });
                     // Log backup code usage
-                    await prismaClient_1.prisma.twoFactorAttempts.create({
+                    await prismaClient_1.prisma.twoFactorAttempt.create({
                         data: {
                             usuario_id: usuarioId,
                             attempt_type: 'recovery',

@@ -229,10 +229,6 @@ const createPostLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 10,
 // const createCooperativaLimiter = createUserRateLimiter(60 * 60 * 1000, 5, 'Máximo 5 cooperativas criadas por hora');
 const uploadImageLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 20, 'Máximo 20 uploads de imagem por minuto');
 const passwordChangeLimiter = (0, validation_1.createUserRateLimiter)(60 * 60 * 1000, 3, 'Máximo 3 mudanças de senha por hora');
-// Social interaction limiters (prevent spam and harassment)
-const followLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 20, 'Máximo 20 ações de follow por minuto');
-const blockLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 10, 'Máximo 10 ações de bloqueio por minuto');
-const muteLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 10, 'Máximo 10 ações de mute por minuto');
 // Content management limiters
 const updatePostLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 15, 'Máximo 15 atualizações de posts por minuto');
 const deletePostLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 10, 'Máximo 10 exclusões de posts por minuto');
@@ -293,12 +289,6 @@ taskRouter.delete('/auth/sessions/:sessionId', sessionAuth_1.authenticateSession
 // Define routes for task operations using the taskRouter with validation
 taskRouter.post('/usuarios', createUserLimiter, (0, validation_1.validateBody)(validation_1.usuarioSchema), usuarios_controllers_1.createUsuario);
 taskRouter.get('/usuarios', sessionAuth_1.authenticateSession, usuarios_controllers_1.getUsuarios);
-taskRouter.post('/usuarios/:id/follow', sessionAuth_1.authenticateSession, followLimiter, (0, validation_1.validateParams)(validation_1.idSchema), usuarios_controllers_1.followUsuario);
-taskRouter.delete('/usuarios/:id/follow', sessionAuth_1.authenticateSession, followLimiter, (0, validation_1.validateParams)(validation_1.idSchema), usuarios_controllers_1.unfollowUsuario);
-taskRouter.post('/usuarios/:id/block', sessionAuth_1.authenticateSession, blockLimiter, (0, validation_1.validateParams)(validation_1.idSchema), usuarios_controllers_1.blockUsuario);
-taskRouter.delete('/usuarios/:id/block', sessionAuth_1.authenticateSession, blockLimiter, (0, validation_1.validateParams)(validation_1.idSchema), usuarios_controllers_1.unblockUsuario);
-taskRouter.post('/usuarios/:id/mute', sessionAuth_1.authenticateSession, muteLimiter, (0, validation_1.validateParams)(validation_1.idSchema), usuarios_controllers_1.muteUsuario);
-taskRouter.delete('/usuarios/:id/mute', sessionAuth_1.authenticateSession, muteLimiter, (0, validation_1.validateParams)(validation_1.idSchema), usuarios_controllers_1.unmuteUsuario);
 // Post routes
 taskRouter.post('/posts', sessionAuth_1.authenticateSession, createPostLimiter, (0, validation_1.validateBody)(validation_1.postSchema), posts_controllers_1.createPost);
 taskRouter.get('/posts', posts_controllers_1.getPosts);

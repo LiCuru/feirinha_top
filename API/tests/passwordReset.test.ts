@@ -3,7 +3,7 @@ import { prisma } from '../src/prismaClient';
 import { TestSetup } from './setup';
 
 describe('Password Reset Token with Argon2id', () => {
-  let testUserId: number;
+  let testUserId: string;
   let testToken: string;
 
   beforeAll(async () => {

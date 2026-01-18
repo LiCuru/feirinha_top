@@ -6,25 +6,69 @@ import { prisma } from '../src/prismaClient';
 
 describe('Post Approval Status Tests', () => {
   let authTokenUser1: string;
-  let testPostId: number;
+  let testPostId: string;
   let testData: any;
+  let testProduct: any;
 
   beforeEach(async () => {
     await TestSetup.clearDatabase();
     testData = await TestSetup.seedTestData();
     authTokenUser1 = await TestSetup.createTestSession(testData.users[0].id);
-    // Create a test post
-    const postResponse = await request(app)
-      .post('/posts')
-      .set('Authorization', `Bearer ${authTokenUser1}`)
-      .send({
-        nome: 'Test Product',
-        descricao: 'Test description',
-        preco: 100,
-        tipo: 'venda'
-      });
     
-    testPostId = postResponse.body.post.id;
+    // Create a test product tipo first
+    const testTipo = await prisma.produtoTipo.create({
+      data: {
+        tipo: 'Test Type',
+        modified_by: testData.users[0].id,
+        modification_type: 'create'
+      }
+    });
+    
+    // Create a test product
+    testProduct = await prisma.produto.create({
+      data: {
+        usuario_produtor_id: testData.users[0].id,
+        tipo_id: testTipo.id,
+        modified_by: testData.users[0].id
+      }
+    });
+    
+    // Create a test post directly via Prisma
+    const testPost = await prisma.post.create({
+      data: {
+        produto_id: testProduct.id,
+        usuario_vendedor_id: testData.users[0].id,
+        modified_by: testData.users[0].id,
+        modification_type: 'create'
+      }
+    });
+    
+    // Add nome, descricao, preco
+    await prisma.postNome.create({
+      data: {
+        post_id: testPost.id,
+        nome: 'Test Product',
+        named_by: testData.users[0].id
+      }
+    });
+    
+    await prisma.postDescricao.create({
+      data: {
+        post_id: testPost.id,
+        descricao: 'Test description',
+        described_by: testData.users[0].id
+      }
+    });
+    
+    await prisma.postPreco.create({
+      data: {
+        post_id: testPost.id,
+        preco: 100,
+        modified_by: testData.users[0].id
+      }
+    });
+    
+    testPostId = testPost.id;
   });
 
   describe('GET /posts/:postId/approval-status', () => {
@@ -201,9 +245,10 @@ describe('Post Approval Status Tests', () => {
       // Create a minimal post with only nome
       const minimalPost = await prisma.post.create({
         data: {
-          usuario_id: testData.users[0].id,
-          created_by: testData.users[0].id,
-          tipo: 'venda'
+          produto_id: testProduct.id,
+          usuario_vendedor_id: testData.users[0].id,
+          modified_by: testData.users[0].id,
+          modification_type: 'create'
         }
       });
 
@@ -211,8 +256,7 @@ describe('Post Approval Status Tests', () => {
         data: {
           post_id: minimalPost.id,
           nome: 'Minimal Product',
-          modified_by: testData.users[0].id,
-          aprovado: true
+          named_by: testData.users[0].id
         }
       });
 
@@ -273,9 +317,10 @@ describe('Post Approval Status Tests', () => {
       // Create post without price
       const postWithoutPrice = await prisma.post.create({
         data: {
-          usuario_id: testData.users[0].id,
-          created_by: testData.users[0].id,
-          tipo: 'venda'
+          produto_id: testProduct.id,
+          usuario_vendedor_id: testData.users[0].id,
+          modified_by: testData.users[0].id,
+          modification_type: 'create'
         }
       });
 
@@ -284,8 +329,7 @@ describe('Post Approval Status Tests', () => {
         data: {
           post_id: postWithoutPrice.id,
           nome: 'Free Item',
-          modified_by: testData.users[0].id,
-          aprovado: true
+          named_by: testData.users[0].id
         }
       });
 
@@ -294,8 +338,7 @@ describe('Post Approval Status Tests', () => {
         data: {
           post_id: postWithoutPrice.id,
           descricao: 'This item is free',
-          modified_by: testData.users[0].id,
-          aprovado: true
+          described_by: testData.users[0].id
         }
       });
 
@@ -333,60 +376,7 @@ describe('Post Approval Status Tests', () => {
     });
 
     // Cooperativa tests removed - cooperativa functionality no longer exists in schema
-
-    it('should allow grupo member to check post approval status', async () => {
-      // Create a grupo
-      const grupo = await prisma.grupo.create({
-        data: {
-          username_slug: 'test-grupo'
-        }
-      });
-
-      // Add BOTH users as grupo members
-      await prisma.grupoUsuario.create({
-        data: {
-          grupo_id: grupo.id,
-          usuario_id: testData.users[0].id,
-          modified_by: testData.users[0].id,
-          modification_type: 'add'
-        }
-      });
-
-      await prisma.grupoUsuario.create({
-        data: {
-          grupo_id: grupo.id,
-          usuario_id: testData.users[1].id,
-          modified_by: testData.users[0].id,
-          modification_type: 'add'
-        }
-      });
-
-      // Create a post owned by the grupo (created by user1)
-      const postResponse = await request(app)
-        .post('/posts')
-        .set('Authorization', `Bearer ${authTokenUser1}`)
-        .send({
-          nome: 'Grupo Product',
-          descricao: 'Test description',
-          preco: 100,
-          tipo: 'venda',
-          grupo_id: grupo.id
-        });
-
-      const grupoPostId = postResponse.body.post.id;
-
-      // User2 (grupo member) should be able to check approval status
-      const authTokenUser2 = await TestSetup.createTestSession(testData.users[1].id);
-      const response = await request(app)
-        .get(`/posts/${grupoPostId}/approval-status`)
-        .set('Authorization', `Bearer ${authTokenUser2}`)
-        .expect(200);
-
-      expect(response.body).toHaveProperty('post_id', grupoPostId);
-      expect(response.body).toHaveProperty('isApproved');
-    });
-
-
+    // GrupoUsuario tests removed - user-grupo relationship will be remade
 
 
   });

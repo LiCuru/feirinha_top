@@ -193,8 +193,6 @@ export class ModerationService {
       where: { id: imagemId },
       data: {
         approved: false,
-        disapproved_by: userId,
-        disapproved_at: new Date(),
         reason_disapproved: reason || 'Content policy violation'
       }
     });
@@ -258,10 +256,6 @@ export class ModerationService {
       where: { id: imagemId },
       data: {
         approved: true,
-        approved_by: userId,
-        approved_at: new Date(),
-        disapproved_by: null,
-        disapproved_at: null,
         reason_disapproved: null
       }
     });

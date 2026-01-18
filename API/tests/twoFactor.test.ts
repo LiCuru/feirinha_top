@@ -133,7 +133,7 @@ describe('Two-Factor Authentication Endpoints', () => {
       expect(user?.two_factor_enabled).toBe(true);
 
       // Verify attempt was logged
-      const attempts = await prisma.twoFactorAttempts.findMany({
+      const attempts = await prisma.twoFactorAttempt.findMany({
         where: { usuario_id: userId }
       });
 

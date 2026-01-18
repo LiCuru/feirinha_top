@@ -14,7 +14,7 @@ export class PasswordHistoryService {
      */
     static async isPasswordReused(userId: string, newPassword: string): Promise<boolean> {
         // Get the last N passwords for this user
-        const passwordHistory = await prisma.passwordHistory.findMany({
+        const passwordHistory = await prisma.usuarioPassword.findMany({
             where: { usuario_id: userId },
             orderBy: { created_at: 'desc' },
             take: this.HISTORY_LIMIT
@@ -37,7 +37,7 @@ export class PasswordHistoryService {
      * @param passwordHash - bcrypt hash of the password
      */
     static async addToHistory(userId: string, passwordHash: string): Promise<void> {
-        await prisma.passwordHistory.create({
+        await prisma.usuarioPassword.create({
             data: {
                 usuario_id: userId,
                 senha_hash: passwordHash
@@ -54,7 +54,7 @@ export class PasswordHistoryService {
      */
     private static async cleanupOldPasswords(userId: string): Promise<void> {
         // Get all password history for user, ordered by date
-        const allHistory = await prisma.passwordHistory.findMany({
+        const allHistory = await prisma.usuarioPassword.findMany({
             where: { usuario_id: userId },
             orderBy: { created_at: 'desc' },
             select: { id: true }
@@ -64,7 +64,7 @@ export class PasswordHistoryService {
         if (allHistory.length > this.HISTORY_LIMIT) {
             const idsToKeep = allHistory.slice(0, this.HISTORY_LIMIT).map(h => h.id);
             
-            await prisma.passwordHistory.deleteMany({
+            await prisma.usuarioPassword.deleteMany({
                 where: {
                     usuario_id: userId,
                     id: { notIn: idsToKeep }
@@ -88,7 +88,7 @@ export class PasswordHistoryService {
      * @returns Number of stored passwords
      */
     static async getHistoryCount(userId: string): Promise<number> {
-        return await prisma.passwordHistory.count({
+        return await prisma.usuarioPassword.count({
             where: { usuario_id: userId }
         });
     }

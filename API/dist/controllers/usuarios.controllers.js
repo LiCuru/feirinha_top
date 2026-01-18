@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.unmuteUsuario = exports.muteUsuario = exports.unblockUsuario = exports.blockUsuario = exports.unfollowUsuario = exports.followUsuario = exports.getUsuarioByUsernameSlug = exports.getUsuarioById = exports.getUsuarios = exports.createUsuario = void 0;
+exports.getUsuarioByUsernameSlug = exports.getUsuarioById = exports.getUsuarios = exports.createUsuario = void 0;
 const userService_1 = require("../services/userService");
 const errorHandler_1 = require("../utils/errorHandler");
 const requireAuth = (req, res) => {
@@ -190,106 +190,4 @@ export const getMyCeps = async (req: Request, res: Response): Promise<void> => {
     }
 };
 */
-const followUsuario = async (req, res) => {
-    const currentUserId = requireAuth(req, res);
-    if (currentUserId === null)
-        return;
-    try {
-        const targetId = req.params.id; // UUID string
-        const result = await userService_1.UserService.followUsuario(currentUserId, targetId);
-        res.status(result.created ? 201 : 200).json({
-            message: result.created ? 'Usuário seguido com sucesso.' : 'Você já segue este usuário.',
-            created: result.created
-        });
-    }
-    catch (error) {
-        (0, errorHandler_1.handleServiceError)(error, res);
-    }
-};
-exports.followUsuario = followUsuario;
-const unfollowUsuario = async (req, res) => {
-    const currentUserId = requireAuth(req, res);
-    if (currentUserId === null)
-        return;
-    try {
-        const targetId = req.params.id; // UUID string
-        const result = await userService_1.UserService.unfollowUsuario(currentUserId, targetId);
-        res.status(200).json({
-            message: result.removed ? 'Você deixou de seguir este usuário.' : 'Você não seguia este usuário.',
-            removed: result.removed
-        });
-    }
-    catch (error) {
-        (0, errorHandler_1.handleServiceError)(error, res);
-    }
-};
-exports.unfollowUsuario = unfollowUsuario;
-const blockUsuario = async (req, res) => {
-    const currentUserId = requireAuth(req, res);
-    if (currentUserId === null)
-        return;
-    try {
-        const targetId = req.params.id; // UUID string
-        const result = await userService_1.UserService.blockUsuario(currentUserId, targetId);
-        res.status(result.created ? 201 : 200).json({
-            message: result.created ? 'Usuário bloqueado com sucesso.' : 'Usuário já estava bloqueado.',
-            created: result.created
-        });
-    }
-    catch (error) {
-        (0, errorHandler_1.handleServiceError)(error, res);
-    }
-};
-exports.blockUsuario = blockUsuario;
-const unblockUsuario = async (req, res) => {
-    const currentUserId = requireAuth(req, res);
-    if (currentUserId === null)
-        return;
-    try {
-        const targetId = req.params.id; // UUID string
-        const result = await userService_1.UserService.unblockUsuario(currentUserId, targetId);
-        res.status(200).json({
-            message: result.removed ? 'Usuário desbloqueado com sucesso.' : 'Não havia bloqueio para este usuário.',
-            removed: result.removed
-        });
-    }
-    catch (error) {
-        (0, errorHandler_1.handleServiceError)(error, res);
-    }
-};
-exports.unblockUsuario = unblockUsuario;
-const muteUsuario = async (req, res) => {
-    const currentUserId = requireAuth(req, res);
-    if (currentUserId === null)
-        return;
-    try {
-        const targetId = req.params.id; // UUID string
-        const result = await userService_1.UserService.muteUsuario(currentUserId, targetId);
-        res.status(result.created ? 201 : 200).json({
-            message: result.created ? 'Usuário silenciado com sucesso.' : 'Usuário já estava silenciado.',
-            created: result.created
-        });
-    }
-    catch (error) {
-        (0, errorHandler_1.handleServiceError)(error, res);
-    }
-};
-exports.muteUsuario = muteUsuario;
-const unmuteUsuario = async (req, res) => {
-    const currentUserId = requireAuth(req, res);
-    if (currentUserId === null)
-        return;
-    try {
-        const targetId = req.params.id; // UUID string
-        const result = await userService_1.UserService.unmuteUsuario(currentUserId, targetId);
-        res.status(200).json({
-            message: result.removed ? 'Usuário reativado com sucesso.' : 'Usuário não estava silenciado.',
-            removed: result.removed
-        });
-    }
-    catch (error) {
-        (0, errorHandler_1.handleServiceError)(error, res);
-    }
-};
-exports.unmuteUsuario = unmuteUsuario;
 //# sourceMappingURL=usuarios.controllers.js.map

@@ -1,7 +1,7 @@
 import { prisma } from '../prismaClient';
 import { NotFoundError, ValidationError } from '../utils/errorHandler';
 import * as bcrypt from 'bcrypt';
-import { generatePasswordResetToken as generateResetToken } from '../utils/passwordReset';
+import { createPasswordResetToken as generateResetToken } from '../utils/passwordReset';
 
 export interface CreateUserData {
     email: string;
@@ -64,14 +64,7 @@ export class UserService {
                 social_profile_2: true,
                 social_profile_3: true,
                 social_profile_4: true,
-                bio: true,
-                profile_image: true,
-                telefone: true,
-                celular: true,
-                genero: true,
-                data_nascimento: true,
                 created_at: true,
-                updated_at: true,
                 deleted_at: true
             }
         });
@@ -101,14 +94,7 @@ export class UserService {
                 social_profile_2: true,
                 social_profile_3: true,
                 social_profile_4: true,
-                bio: true,
-                profile_image: true,
-                telefone: true,
-                celular: true,
-                genero: true,
-                data_nascimento: true,
-                created_at: true,
-                updated_at: true
+                created_at: true
             }
         });
 
@@ -149,12 +135,6 @@ export class UserService {
                     social_profile_2: userData.social_profile_2,
                     social_profile_3: userData.social_profile_3,
                     social_profile_4: userData.social_profile_4,
-                    bio: userData.bio,
-                    profile_image: userData.profile_image,
-                    telefone: userData.telefone,
-                    celular: userData.celular,
-                    genero: userData.genero,
-                    data_nascimento: userData.data_nascimento,
                     email_validado: false
                 }
             });
@@ -198,8 +178,7 @@ export class UserService {
         const user = await prisma.usuario.update({
             where: { id },
             data: {
-                ...updateData,
-                updated_at: new Date()
+                ...updateData
             },
             select: {
                 id: true,
@@ -213,13 +192,6 @@ export class UserService {
                 social_profile_2: true,
                 social_profile_3: true,
                 social_profile_4: true,
-                bio: true,
-                profile_image: true,
-                telefone: true,
-                celular: true,
-                genero: true,
-                data_nascimento: true,
-                updated_at: true
             }
         });
 
@@ -255,8 +227,7 @@ export class UserService {
         await prisma.usuarioPassword.update({
             where: { id: user.password.id },
             data: {
-                senha_hash: hashedPassword,
-                modified_at: new Date()
+                senha_hash: hashedPassword
             }
         });
 
@@ -347,8 +318,7 @@ export class UserService {
         await prisma.usuarioPassword.update({
             where: { id: user.password.id },
             data: {
-                senha_hash: hashedPassword,
-                modified_at: new Date()
+                senha_hash: hashedPassword
             }
         });
 
@@ -378,12 +348,8 @@ export class UserService {
             throw new ValidationError('Credenciais inválidas');
         }
 
-        // Check if 2FA is enabled
-        const twoFactor = await prisma.twoFactorSecret.findUnique({
-            where: { usuario_id: user.id }
-        });
-
-        if (twoFactor && twoFactor.enabled) {
+        // Check if 2FA is enabled (stored in Usuario table)
+        if (user.two_factor_enabled) {
             return {
                 requiresTwoFactor: true,
                 email: user.email,
@@ -420,14 +386,7 @@ export class UserService {
                 social_profile_2: true,
                 social_profile_3: true,
                 social_profile_4: true,
-                bio: true,
-                profile_image: true,
-                telefone: true,
-                celular: true,
-                genero: true,
-                data_nascimento: true,
-                created_at: true,
-                updated_at: true
+                created_at: true
             }
         });
 
@@ -493,86 +452,6 @@ export class UserService {
     /**
      * Follow a user
      */
-    static async followUsuario(followerId: string, followedId: string) {
-        const follow = await prisma.usuarioSegue.create({
-            data: {
-                usuario_seguidor_id: followerId,
-                usuario_seguido_id: followedId
-            }
-        });
-
-        return { created: true, follow };
-    }
-
-    /**
-     * Unfollow a user
-     */
-    static async unfollowUsuario(followerId: string, followedId: string) {
-        await prisma.usuarioSegue.deleteMany({
-            where: {
-                usuario_seguidor_id: followerId,
-                usuario_seguido_id: followedId
-            }
-        });
-
-        return { removed: true };
-    }
-
-    /**
-     * Block a user
-     */
-    static async blockUsuario(blockerId: string, blockedId: string) {
-        const block = await prisma.usuarioBloqueia.create({
-            data: {
-                usuario_bloqueador_id: blockerId,
-                usuario_bloqueado_id: blockedId
-            }
-        });
-
-        return { created: true, block };
-    }
-
-    /**
-     * Unblock a user
-     */
-    static async unblockUsuario(blockerId: string, blockedId: string) {
-        await prisma.usuarioBloqueia.deleteMany({
-            where: {
-                usuario_bloqueador_id: blockerId,
-                usuario_bloqueado_id: blockedId
-            }
-        });
-
-        return { removed: true };
-    }
-
-    /**
-     * Mute a user
-     */
-    static async muteUsuario(muterId: string, mutedId: string) {
-        const mute = await prisma.usuarioSilencia.create({
-            data: {
-                usuario_silenciador_id: muterId,
-                usuario_silenciado_id: mutedId
-            }
-        });
-
-        return { created: true, mute };
-    }
-
-    /**
-     * Unmute a user
-     */
-    static async unmuteUsuario(muterId: string, mutedId: string) {
-        await prisma.usuarioSilencia.deleteMany({
-            where: {
-                usuario_silenciador_id: muterId,
-                usuario_silenciado_id: mutedId
-            }
-        });
-
-        return { removed: true };
-    }
 
     /**
      * Get all users (paginated)
@@ -587,8 +466,6 @@ export class UserService {
                 username_slug: true,
                 email: true,
                 email_validado: true,
-                bio: true,
-                profile_image: true,
                 created_at: true
             },
             skip,

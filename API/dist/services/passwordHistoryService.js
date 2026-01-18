@@ -16,7 +16,7 @@ class PasswordHistoryService {
      */
     static async isPasswordReused(userId, newPassword) {
         // Get the last N passwords for this user
-        const passwordHistory = await prismaClient_1.prisma.passwordHistory.findMany({
+        const passwordHistory = await prismaClient_1.prisma.usuarioPassword.findMany({
             where: { usuario_id: userId },
             orderBy: { created_at: 'desc' },
             take: this.HISTORY_LIMIT
@@ -36,7 +36,7 @@ class PasswordHistoryService {
      * @param passwordHash - bcrypt hash of the password
      */
     static async addToHistory(userId, passwordHash) {
-        await prismaClient_1.prisma.passwordHistory.create({
+        await prismaClient_1.prisma.usuarioPassword.create({
             data: {
                 usuario_id: userId,
                 senha_hash: passwordHash
@@ -51,7 +51,7 @@ class PasswordHistoryService {
      */
     static async cleanupOldPasswords(userId) {
         // Get all password history for user, ordered by date
-        const allHistory = await prismaClient_1.prisma.passwordHistory.findMany({
+        const allHistory = await prismaClient_1.prisma.usuarioPassword.findMany({
             where: { usuario_id: userId },
             orderBy: { created_at: 'desc' },
             select: { id: true }
@@ -59,7 +59,7 @@ class PasswordHistoryService {
         // If we have more than the limit, delete the oldest ones
         if (allHistory.length > this.HISTORY_LIMIT) {
             const idsToKeep = allHistory.slice(0, this.HISTORY_LIMIT).map(h => h.id);
-            await prismaClient_1.prisma.passwordHistory.deleteMany({
+            await prismaClient_1.prisma.usuarioPassword.deleteMany({
                 where: {
                     usuario_id: userId,
                     id: { notIn: idsToKeep }
@@ -81,7 +81,7 @@ class PasswordHistoryService {
      * @returns Number of stored passwords
      */
     static async getHistoryCount(userId) {
-        return await prismaClient_1.prisma.passwordHistory.count({
+        return await prismaClient_1.prisma.usuarioPassword.count({
             where: { usuario_id: userId }
         });
     }

@@ -59,6 +59,10 @@ Contém instruções para deploy pelo github actions. Mas suspendi os deploys de
 **feirinha_da_esquina/API/docs**
 Contém documentação extensiva dos incrementos do código gerada via IA. Lendo esses arquivos é possível perceber que uma revisão do sistema e uma documentação mais organizada é tarefa de um futuro próximo.
 
+**feirinha_da_esquina/API**
+Contém explicações do andamento dos últimos desenvolvimentos gerados pela IA.
+
+
 
 
 ## Como rodar o projeto

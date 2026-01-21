@@ -26,7 +26,7 @@ Estrutura das pastas:
 
 O arquivo `compose.yaml` é para a configuração do Docker, para que o frontend, o backend e o banco de dados ambos rodem e se comuniquem. :shamrock:.
 
-São 3 contêineres:
+O Docker roda 3 contêineres:
  - um para a API. Chamado de `api`
  - um para o frontend. Chamado de `frontend`
  - um para o banco de dados. Chamado de `database`

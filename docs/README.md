@@ -14,14 +14,14 @@ Este projeto está estruturado como um monorepo contendo a API, o frontend e doc
 ```
 
 
-O Docker roda o front, o back e o banco de dados já comunicando os 3 uns com os outros :shamrock.
+O Docker roda o front, o back e o banco de dados já comunicando os 3 uns com os outros :shamrock:
 
 São 3 contêineres:
  - um para a API
  - um para o frontend
  - um para o banco de dados.
 
-Cada contêiner roda um sistema operacional, que oferece as bases para que cada aplicação rode. Além de rodarem, as aplicações precisam se comunicar entre si. O Docker também faz essa rede, chamada de docker networking. Para rodar o projeto na sua máquina, instale o Docker e siga as intruções desse arquivo e como rodar o projeto.
+Cada contêiner roda um sistema operacional, que oferece as bases para que cada aplicação rode. Além de rodarem, as aplicações precisam se comunicar entre si. O Docker também faz essa rede, chamada de docker networking. Para rodar o projeto no modo dev na sua máquina, instale o Docker e siga as intruções desse arquivo e como rodar o projeto.
 
 **Banco de Dados** - PostgreSQL
 

@@ -41,7 +41,7 @@ Sobre a criação de cada Docker image:
 
 
 
-## Arquitetura do projeto
+## Arquitetura da API
 Repare que a pasta API/src tem a seguinte estrutura:
 
 ```

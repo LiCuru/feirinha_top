@@ -14,7 +14,7 @@ Este projeto está estruturado como um monorepo contendo a API, o frontend e doc
 ```
 
 
-O Docker roda o front, o back e o banco de dados já comunicando os 3 uns com os outros :shamrock:. O arquivo `compose.yaml` é para a configuração do Docker.
+O Docker roda o front, o back e o banco de dados já comunicando os 3 uns com os outros. O arquivo `compose.yaml` é para a configuração do Docker. :shamrock:
 
 São 3 contêineres:
  - um para a API

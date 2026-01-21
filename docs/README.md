@@ -31,6 +31,8 @@ O Docker roda 3 contêineres:
  - um para o frontend. Chamado de `frontend`
  - um para o banco de dados. Chamado de `database`
 
+## Como funciona o Docker e os containers
+
 Cada container roda um sistema operacional, que oferece as bases para que cada aplicação rode. Além de rodarem, as aplicações precisam se comunicar entre si. O Docker também faz essa rede, chamada de docker networking. Para rodar o projeto no modo dev na sua máquina, instale o Docker e siga as [intruções de como rodar o projeto](#como-rodar-o-projeto).
 
 Sobre a criação de cada container:

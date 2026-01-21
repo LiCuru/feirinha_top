@@ -21,7 +21,7 @@ São 3 contêineres:
  - um para o frontend
  - um para o banco de dados.
 
-Cada contêiner roda um sistema operacional, que oferece as bases para que cada aplicação rode. Além de rodarem, as aplicações precisam se comunicar entre si. O Docker também faz essa rede, chamada de docker networking. Para rodar o projeto no modo dev na sua máquina, instale o Docker e siga as intruções desse arquivo e como rodar o projeto.
+Cada contêiner roda um sistema operacional, que oferece as bases para que cada aplicação rode. Além de rodarem, as aplicações precisam se comunicar entre si. O Docker também faz essa rede, chamada de docker networking. Para rodar o projeto no modo dev na sua máquina, instale o Docker e siga as [intruções de como rodar o projeto](#como-rodar-o-projeto).
 
 **Banco de Dados** - PostgreSQL
 
@@ -58,6 +58,7 @@ Contém documentação extensiva dos incrementos do código gerada via IA. Lendo
 
 
 ## Como rodar o projeto
+<a name="como-rodar-o-projeto"></a>
 
 
 ### Passo 1

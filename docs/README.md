@@ -1,10 +1,11 @@
 ## Bem Vind@ ao projeto Feirinha da Esquina !
 
-**Última Atualização**: 01 JAN 2026
+**Última Atualização**: 21 JAN 2026
 
-Este projeto está estruturado como um monorepo contendo a API, o frontend e docs (documentação). O arquivo `compose.yaml` é para o Docker.
+Este projeto está estruturado como um monorepo contendo a API, o frontend e docs (documentação).
 
-O Docker roda o front, o back e o banco de dados já comunicando os 3 uns com os outros :shamrock:
+
+## Estrutura das pastas e do projeto
 
 ```
 |- 📁 feirinha_da_esquina
@@ -14,11 +15,34 @@ O Docker roda o front, o back e o banco de dados já comunicando os 3 uns com os
   |-------- 📁 docs
 ```
 
+
 **Banco de Dados** - PostgreSQL
 
 **API** - node.js com typescript
 
 **frontend** - Vuejs com typescript
+
+## Docker e os containers
+
+O arquivo `compose.yaml` é para a configuração do Docker, para que o frontend, o backend e o banco de dados ambos rodem e se comuniquem. :shamrock:.
+
+Neste projeto, o Docker roda 3 contêineres:
+ - um para a API. Chamado de `api`
+ - um para o frontend. Chamado de `frontend`
+ - um para o banco de dados. Chamado de `database`
+
+## Como funciona o Docker e os containers
+
+Cada container roda um sistema operacional, que oferece as bases para que cada aplicação rode. Além de rodarem, as aplicações precisam se comunicar entre si. O Docker também faz essa rede, chamada de docker networking.
+
+Sobre a criação de cada Docker image:
+- Em cada uma das pastas `API` e  `frontend`, existe o arquivo `Dockerfile`. O Dockerfile configura a geração da **imagem** do container, chamada de Docker image. A Docker image contém todas bibliotecas, dependências, and arquivos para rodar no container. 
+- para o banco de dados, a imagem já veio pré pronta, e não foi necessário construir um Dockerfile.
+
+
+
+## Arquitetura do projeto
+Para entender a arquitetura do projeto, acesse o arquivo [/API/ARCHITECTURE_EXPLAINED.md](https://github.com/LiCuru/feirinha_da_esquina/blob/main/API/ARCHITECTURE_EXPLAINED.md)
 
 ## Estado atual do desenvolvimento do repo
 
@@ -30,7 +54,7 @@ Recentemente, nos últimos meses, foquei no desenvolvimento de muitas funcionali
 
 **Últimas semanas** (31 DEZ 2025)
 
-Mais recentemente, nas últimas semanas, fiz muitas alterações no banco de dados e a API não atualizou de acordo ainda.
+Mais recentemente, nas últimas semanas, fiz muitas alterações na estrutura das tabelas banco de dados. A API ainda não está comunicando com a nova estrutura das tabelas, isso exige mudanças na estrutura de gerenciamento de sessão e autenticação de usuário. (21 JAN 2026)
 
 ## Documentação
 **Banco de dados**
@@ -39,16 +63,21 @@ O diagrama do banco de dados pode ser consultado em https://dbdiagram.io/d/68e72
 
 
 **feirinha_da_esquina/docs**
-Contém instruções para deploy pelo github actions.
+Contém instruções para deploy pelo github actions. Mas suspendi os deploys devido ao custo e ao fato de estar refazendo o sistema de autenticação e login. Não tem deploy nem para testes e nem para produção no momento.
 
 
 
 **feirinha_da_esquina/API/docs**
 Contém documentação extensiva dos incrementos do código gerada via IA. Lendo esses arquivos é possível perceber que uma revisão do sistema e uma documentação mais organizada é tarefa de um futuro próximo.
 
+**feirinha_da_esquina/API**
+Contém explicações do andamento dos últimos desenvolvimentos gerados pela IA.
+
+
 
 
 ## Como rodar o projeto
+<a name="como-rodar-o-projeto"></a>
 
 
 ### Passo 1

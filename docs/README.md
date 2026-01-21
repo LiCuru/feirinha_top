@@ -1,6 +1,6 @@
 ## Bem Vind@ ao projeto Feirinha da Esquina !
 
-**Última Atualização**: 01 JAN 2026
+**Última Atualização**: 21 JAN 2026
 
 Este projeto está estruturado como um monorepo contendo a API, o frontend e docs (documentação).
 

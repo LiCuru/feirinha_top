@@ -14,7 +14,7 @@ Este projeto está estruturado como um monorepo contendo a API, o frontend e doc
 ```
 
 
-O Docker roda o front, o back e o banco de dados já comunicando os 3 uns com os outros. O arquivo `compose.yaml` é para a configuração do Docker. :shamrock:
+O Docker roda o front, o back e o banco de dados já comunicando os 3 uns com os outros. O arquivo `compose.yaml` é para a configuração do Docker, para que o frontend, o backend e o banco de dados ambos rodem e se comuniquem. :shamrock:
 
 São 3 contêineres:
  - um para a API
@@ -22,6 +22,10 @@ São 3 contêineres:
  - um para o banco de dados.
 
 Cada contêiner roda um sistema operacional, que oferece as bases para que cada aplicação rode. Além de rodarem, as aplicações precisam se comunicar entre si. O Docker também faz essa rede, chamada de docker networking. Para rodar o projeto no modo dev na sua máquina, instale o Docker e siga as [intruções de como rodar o projeto](#como-rodar-o-projeto).
+
+Neste projeto:
+- Em cada uma das pastas `API` e  `frontend`, existe o arquivo `Dockerfile`. Cada arquivo Dockerfile configura o container com o sistema operacional e as dependências da aplicação. Essa configuração do Dockerfile gera a **imagem** do container, que contém todos as bibliotecas, dependências, and arquivos para que o container rode.  
+- para o banco de dados, a imagem já veio pré pronta, e não foi necessário construir um Dockerfile.
 
 **Banco de Dados** - PostgreSQL
 

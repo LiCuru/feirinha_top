@@ -52,7 +52,7 @@ O diagrama do banco de dados pode ser consultado em https://dbdiagram.io/d/68e72
 
 
 **feirinha_da_esquina/docs**
-Contém instruções para deploy pelo github actions.
+Contém instruções para deploy pelo github actions. Mas suspendi os deploys devido ao custo e ao fato de estar refazendo o sistema de autenticação e login. Não tem deploy nem para testes e nem para produção no momento.
 
 
 

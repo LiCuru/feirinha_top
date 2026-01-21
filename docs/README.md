@@ -5,13 +5,6 @@
 Este projeto está estruturado como um monorepo contendo a API, o frontend e docs (documentação).
 
 
-**Banco de Dados** - PostgreSQL
-
-**API** - node.js com typescript
-
-**frontend** - Vuejs com typescript
-
-
 Estrutura das pastas:
 
 ```
@@ -23,6 +16,11 @@ Estrutura das pastas:
 ```
 
 
+**Banco de Dados** - PostgreSQL
+
+**API** - node.js com typescript
+
+**frontend** - Vuejs com typescript
 
 
 

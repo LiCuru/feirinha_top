@@ -22,7 +22,6 @@ Este projeto está estruturado como um monorepo contendo a API, o frontend e doc
 
 **frontend** - Vuejs com typescript
 
-
 ## Docker e os containers
 
 O arquivo `compose.yaml` é para a configuração do Docker, para que o frontend, o backend e o banco de dados ambos rodem e se comuniquem. :shamrock:.
@@ -40,6 +39,10 @@ Sobre a criação de cada Docker image:
 - Em cada uma das pastas `API` e  `frontend`, existe o arquivo `Dockerfile`. O Dockerfile configura a geração da **imagem** do container, chamada de Docker image. A Docker image contém todas bibliotecas, dependências, and arquivos para rodar no container. 
 - para o banco de dados, a imagem já veio pré pronta, e não foi necessário construir um Dockerfile.
 
+
+
+## Arquitetura do projeto
+Para entender a arquitetura do projeto, acesse o arquivo [/API/ARCHITECTURE_EXPLAINED.md](https://github.com/LiCuru/feirinha_da_esquina/blob/main/API/ARCHITECTURE_EXPLAINED.md)
 
 ## Estado atual do desenvolvimento do repo
 

@@ -14,7 +14,8 @@ Este projeto está estruturado como um monorepo contendo a API, o frontend e doc
 ```
 
 
-O Docker roda o front, o back e o banco de dados já comunicando os 3 uns com os outros :shamrock .  São 3 contêineres:
+O Docker roda o front, o back e o banco de dados já comunicando os 3 uns com os outros :shamrock
+São 3 contêineres:
  - um para a API
  - um para o frontend
  - um para o banco de dados.

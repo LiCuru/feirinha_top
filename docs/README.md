@@ -23,6 +23,7 @@ Estrutura das pastas:
 **frontend** - Vuejs com typescript
 
 
+## Docker e os containers
 
 O arquivo `compose.yaml` é para a configuração do Docker, para que o frontend, o backend e o banco de dados ambos rodem e se comuniquem. :shamrock:.
 

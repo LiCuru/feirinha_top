@@ -42,7 +42,22 @@ Sobre a criação de cada Docker image:
 
 
 ## Arquitetura do projeto
-Para entender a arquitetura do projeto, acesse o arquivo [/API/ARCHITECTURE_EXPLAINED.md](https://github.com/LiCuru/feirinha_da_esquina/blob/main/API/ARCHITECTURE_EXPLAINED.md)
+Repare que a pasta API/src tem a seguinte estrutura:
+
+```
+|- 📁 API/src
+  |-------- 📁 controllers
+  |-------- 📁 generated
+  |-------- 📁 middleware
+  |-------- 📁 services
+  |-------- 📁 types
+  |-------- 📁 utils
+```
+
+As pastas `API/src/middleware` , `API/src/services` a `API/src/controllers` refletem a arquitetura de middleware, services e controllers.
+Para entender essa arquitetura, acesse o arquivo [/API/ARCHITECTURE_EXPLAINED.md](https://github.com/LiCuru/feirinha_da_esquina/blob/main/API/ARCHITECTURE_EXPLAINED.md) que explica bem como que essa arquitetura funciona.
+
+A pasta `API/src/generated` é o arquivo 
 
 ## Estado atual do desenvolvimento do repo
 

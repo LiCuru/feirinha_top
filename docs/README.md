@@ -37,7 +37,7 @@ Neste projeto, o Docker roda 3 contêineres:
 Cada container roda um sistema operacional, que oferece as bases para que cada aplicação rode. Além de rodarem, as aplicações precisam se comunicar entre si. O Docker também faz essa rede, chamada de docker networking.
 
 Sobre a criação de cada Docker image:
-- Em cada uma das pastas `API` e  `frontend`, existe o arquivo `Dockerfile`. O Dockerfile configura a geração da **imagem** do container, que contém todos as bibliotecas, dependências, and arquivos para rodar no container. 
+- Em cada uma das pastas `API` e  `frontend`, existe o arquivo `Dockerfile`. O Dockerfile configura a geração da **imagem** do container, que contém todas bibliotecas, dependências, and arquivos para rodar no container. 
 - para o banco de dados, a imagem já veio pré pronta, e não foi necessário construir um Dockerfile.
 
 

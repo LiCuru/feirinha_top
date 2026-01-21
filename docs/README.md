@@ -33,7 +33,7 @@ O Docker roda 3 contêineres:
 
 Cada container roda um sistema operacional, que oferece as bases para que cada aplicação rode. Além de rodarem, as aplicações precisam se comunicar entre si. O Docker também faz essa rede, chamada de docker networking. Para rodar o projeto no modo dev na sua máquina, instale o Docker e siga as [intruções de como rodar o projeto](#como-rodar-o-projeto).
 
-Sobre a criação dos contêineres:
+Sobre a criação de cada container:
 - Em cada uma das pastas `API` e  `frontend`, existe o arquivo `Dockerfile`. Essa configuração do Dockerfile é utilizado para gerar a **imagem** do container, que contém todos as bibliotecas, dependências, and arquivos para que o container rode.  
 - para o banco de dados, a imagem já veio pré pronta, e não foi necessário construir um Dockerfile.
 

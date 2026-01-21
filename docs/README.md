@@ -5,6 +5,15 @@
 Este projeto está estruturado como um monorepo contendo a API, o frontend e docs (documentação).
 
 
+**Banco de Dados** - PostgreSQL
+
+**API** - node.js com typescript
+
+**frontend** - Vuejs com typescript
+
+
+Estrutura das pastas:
+
 ```
 |- 📁 feirinha_da_esquina
   |-------- ⚓ compose.yaml
@@ -12,6 +21,9 @@ Este projeto está estruturado como um monorepo contendo a API, o frontend e doc
   |-------- 📁 frontend
   |-------- 📁 docs
 ```
+
+
+
 
 
 O arquivo `compose.yaml` é para a configuração do Docker, para que o frontend, o backend e o banco de dados ambos rodem e se comuniquem. :shamrock:.
@@ -27,11 +39,6 @@ Neste projeto:
 - Em cada uma das pastas `API` e  `frontend`, existe o arquivo `Dockerfile`. Essa configuração do Dockerfile é utilizado para gerar a **imagem** do container, que contém todos as bibliotecas, dependências, and arquivos para que o container rode.  
 - para o banco de dados, a imagem já veio pré pronta, e não foi necessário construir um Dockerfile.
 
-**Banco de Dados** - PostgreSQL
-
-**API** - node.js com typescript
-
-**frontend** - Vuejs com typescript
 
 ## Estado atual do desenvolvimento do repo
 

@@ -1,3 +1,4 @@
+
 // tests/postApproval.test.ts
 import request from 'supertest';
 import { app } from './test-app';
@@ -377,7 +378,5 @@ describe('Post Approval Status Tests', () => {
 
     // Cooperativa tests removed - cooperativa functionality no longer exists in schema
     // GrupoUsuario tests removed - user-grupo relationship will be remade
-
-
   });
 });

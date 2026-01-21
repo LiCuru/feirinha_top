@@ -1,3 +1,4 @@
+
 // tests/twoFactor.test.ts
 import request from 'supertest';
 import { app } from './test-app';
@@ -157,7 +158,7 @@ describe('Two-Factor Authentication Endpoints', () => {
       expect(user?.two_factor_enabled).toBe(false);
 
       // Verify failed attempt was logged
-      const attempts = await prisma.twoFactorAttempts.findMany({
+      const attempts = await prisma.twoFactorAttempt.findMany({
         where: { usuario_id: userId, successful: false }
       });
 
@@ -302,7 +303,7 @@ describe('Two-Factor Authentication Endpoints', () => {
       expect(storedCodes.length).toBe(9); // One code used
 
       // Verify attempt was logged as recovery
-      const attempts = await prisma.twoFactorAttempts.findMany({
+      const attempts = await prisma.twoFactorAttempt.findMany({
         where: { 
           usuario_id: userId,
           attempt_type: 'recovery'
@@ -587,7 +588,7 @@ describe('Two-Factor Authentication Endpoints', () => {
         .expect(200);
 
       // Check setup attempt was logged
-      let attempts = await prisma.twoFactorAttempts.findMany({
+      let attempts = await prisma.twoFactorAttempt.findMany({
         where: { usuario_id: userId }
       });
 
@@ -608,7 +609,7 @@ describe('Two-Factor Authentication Endpoints', () => {
         .expect(200);
 
       // Check verify attempt was logged
-      attempts = await prisma.twoFactorAttempts.findMany({
+      attempts = await prisma.twoFactorAttempt.findMany({
         where: { usuario_id: userId }
       });
 
@@ -628,7 +629,7 @@ describe('Two-Factor Authentication Endpoints', () => {
         .expect(401);
 
       // Check failed attempt was logged
-      attempts = await prisma.twoFactorAttempts.findMany({
+      attempts = await prisma.twoFactorAttempt.findMany({
         where: { 
           usuario_id: userId,
           successful: false

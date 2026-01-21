@@ -39,7 +39,6 @@ import { createImagem, deleteImagem, upload, getImagensByUserId } from './contro
 // import { createCooperativa, getCooperativaById, updateCooperativa } from './controllers/cooperativa.controllers';
 
 // Import validation middleware
-import Joi from 'joi';
 import { 
     validateBody, 
     validateParams, 

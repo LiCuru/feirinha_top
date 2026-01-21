@@ -24,8 +24,7 @@ export const createPost = async (req: Request, res: Response): Promise<void> => 
 
     const post = await PostService.createPost({
       nome,
-      preco_final,
-      preco_produtor,
+      preco: preco_produtor, // Using preco_produtor as the base price
       descricao,
       produto_id,
       unidade_id,
@@ -107,8 +106,7 @@ export const updatePost = async (req: Request, res: Response): Promise<void> => 
 
     const post = await PostService.updatePost(id, req.user.id, {
       nome,
-      preco_final,
-      preco_produtor,
+      preco: preco_produtor, // Using preco_produtor as the base price
       descricao,
       quantidade,
       a_venda

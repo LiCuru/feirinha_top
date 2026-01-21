@@ -15,9 +15,9 @@ export interface CreatePostData {
   preco?: number | null;
   descricao?: string;
   produto_id: string;
-  unidade_id?: number;
+  unidade_id?: string; // UUID
   userId: string;
-  grupo_vendedor_id?: number | null;
+  grupo_vendedor_id?: string | null; // UUID
   quantidade?: number;
 }
 
@@ -580,7 +580,8 @@ export class PostService {
       details: {
         hasNome,
         hasDescricao,
-        hasPreco,
+        hasPrecoFinal: hasPreco, // Map to expected interface
+        hasPrecoProdutor: hasPreco, // Map to expected interface
         hasImagem,
         imagemAprovada
       },

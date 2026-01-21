@@ -128,12 +128,12 @@ export const sanitizeEmail = (email: string): string => {
 };
 
 export const sanitizeNumeric = (input: any): string | null => {
-    if (typeof input === 'number') return input;
+    if (typeof input === 'number') return input.toString();
     if (typeof input === 'string') {
         // Replace comma with dot for decimal numbers
         const normalized = input.replace(/,/, '.');
         const parsed = parseFloat(normalized);
-        return isNaN(parsed) ? null : parsed;
+        return isNaN(parsed) ? null : parsed.toString();
     }
     return null;
 };

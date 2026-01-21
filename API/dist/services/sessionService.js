@@ -102,12 +102,13 @@ class SessionService {
     }
     // Mark device as suspicious
     static async markDeviceAsSuspicious(sessaoId, usuarioId) {
-        // Add to suspicious_device_activity table
-        await prismaClient_1.prisma.suspicious_device_activity.create({
-            data: {
-                sessao_id: sessaoId,
-                created_at: new Date()
-            }
+        // TODO: Re-implement when suspicious_device_activity table is added
+        // Table was removed from schema
+        console.log(`⚠️ Suspicious device detected for session ${sessaoId}`);
+        // For now, just revoke the session
+        await prismaClient_1.prisma.sessao.update({
+            where: { id: sessaoId },
+            data: { revoked: true }
         });
     }
     // Revoke a session

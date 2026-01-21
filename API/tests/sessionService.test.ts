@@ -1,3 +1,4 @@
+
 // tests/sessionService.test.ts
 import { SessionService } from '../src/services/sessionService';
 import { TestSetup } from './setup';
@@ -45,8 +46,6 @@ describe('SessionService', () => {
       expect(hoursDiff).toBeLessThan(24.1);
     });
   });
-
-
   describe('validateSession', () => {
     it('should update last_used_at when validating a session', async () => {
       const userId: string = testData.users[0].id;

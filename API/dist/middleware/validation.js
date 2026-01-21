@@ -113,12 +113,12 @@ const sanitizeEmail = (email) => {
 exports.sanitizeEmail = sanitizeEmail;
 const sanitizeNumeric = (input) => {
     if (typeof input === 'number')
-        return input;
+        return input.toString();
     if (typeof input === 'string') {
         // Replace comma with dot for decimal numbers
         const normalized = input.replace(/,/, '.');
         const parsed = parseFloat(normalized);
-        return isNaN(parsed) ? null : parsed;
+        return isNaN(parsed) ? null : parsed.toString();
     }
     return null;
 };

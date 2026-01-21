@@ -1,3 +1,4 @@
+
 // tests/security-integration.test.ts
 /**
  * Integration tests for all security features
@@ -20,7 +21,7 @@ import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
 
 describe('Security Integration Tests', () => {
   let testData: any;
-  let testUserId: number;
+  let testUserId: string; // UUID
   let testEmail: string;
 
   beforeEach(async () => {
@@ -251,13 +252,13 @@ describe('Security Integration Tests', () => {
       // Check if device detail was created
       const deviceDetail = await prisma.sessaoDetail.findFirst({
         where: { usuario_id: testUserId },
-        orderBy: { login_time: 'desc' }
+        orderBy: { id: 'desc' } // Use id instead of login_time
       });
 
       expect(deviceDetail).toBeTruthy();
       console.log('✅ Device tracking active');
-      console.log(`   Browser: ${deviceDetail?.browser_family}`);
-      console.log(`   OS: ${deviceDetail?.operating_system}`);
+      // Note: browser_family, operating_system fields removed from schema
+      console.log(`   Device tracked: ${deviceDetail?.id}`);
     });
 
     it('should NOT expire session due to inactivity (e-commerce optimization)', async () => {

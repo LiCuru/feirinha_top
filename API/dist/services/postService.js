@@ -439,7 +439,8 @@ class PostService {
             details: {
                 hasNome,
                 hasDescricao,
-                hasPreco,
+                hasPrecoFinal: hasPreco, // Map to expected interface
+                hasPrecoProdutor: hasPreco, // Map to expected interface
                 hasImagem,
                 imagemAprovada
             },

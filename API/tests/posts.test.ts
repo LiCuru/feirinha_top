@@ -1,3 +1,4 @@
+
 // tests/posts.test.ts
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference
 /// <reference types="jest" />
@@ -357,6 +358,4 @@ describe('Post Management Endpoints', () => {
         .expect(401);
     });
   });
-
-
 });

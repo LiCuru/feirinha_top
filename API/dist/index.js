@@ -52,6 +52,9 @@ const posts_controllers_1 = require("./controllers/posts.controllers");
 const postTemporal_controllers_1 = require("./controllers/postTemporal.controllers");
 // Import image controllers
 const imagens_controllers_1 = require("./controllers/imagens.controllers");
+// Import cooperativa controllers - DISABLED (table removed)
+// import { createCooperativa, getCooperativaById, updateCooperativa } from './controllers/cooperativa.controllers';
+// Import validation middleware
 const validation_1 = require("./middleware/validation");
 // Import session authentication middleware
 const sessionAuth_1 = require("./middleware/sessionAuth");

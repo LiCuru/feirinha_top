@@ -16,6 +16,7 @@ declare global {
             };
             sessionId?: string;
             sessionToken?: string;
+            sessionDetailId?: string;
         }
     }
 }
@@ -154,3 +155,6 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
         next();
     }
 };
+
+// Export AuthenticatedRequest type for use in other middleware
+export type AuthenticatedRequest = Request;

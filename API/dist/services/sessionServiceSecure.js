@@ -158,8 +158,8 @@ class SecureSessionService {
             await prismaClient_1.prisma.sessaoDetail.create({
                 data: {
                     usuario_id: userId,
-                    sessao_id: sessionId,
-                    login_time: new Date()
+                    sessao_id: sessionId
+                    // login_time removed from schema - using default timestamp instead
                 }
             });
         }
@@ -308,13 +308,17 @@ class SecureSessionService {
                     if (currentIP || currentUA) {
                         const sessionDetail = await prismaClient_1.prisma.sessaoDetail.findFirst({
                             where: { usuario_id: candidate.usuario_id },
-                            orderBy: { login_time: 'desc' }
+                            orderBy: { id: 'desc' } // Use id instead of login_time
                         });
                         if (sessionDetail) {
+                            // IP address checking disabled - field moved to device_detail table
+                            // TODO: Re-implement with proper device_detail relationship
+                            /*
                             if (currentIP && sessionDetail.ip_address !== currentIP) {
                                 console.warn(`[Security] Session ${candidate.id} accessed from different IP (detail): ${sessionDetail.ip_address} -> ${currentIP}`);
                                 suspicious = true;
                             }
+                            */
                             // Browser family check (simplified - would need device_detail for full implementation)
                             // Full browser detection requires additional schema fields
                         }

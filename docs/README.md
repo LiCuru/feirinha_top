@@ -5,7 +5,7 @@
 Este projeto está estruturado como um monorepo contendo a API, o frontend e docs (documentação).
 
 
-Estrutura das pastas:
+## Estrutura das pastas e do projeto
 
 ```
 |- 📁 feirinha_da_esquina

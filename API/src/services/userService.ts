@@ -1,7 +1,8 @@
 import { prisma } from '../prismaClient';
-import { NotFoundError, ValidationError } from '../utils/errorHandler';
+import { NotFoundError, ValidationError, EmailNotVerifiedError } from '../middleware/errorHandler';
 import * as bcrypt from 'bcrypt';
 import { createPasswordResetToken as generateResetToken, verifyAndConsumeToken } from './passwordResetService';
+import { SecureSessionService } from './sessionServiceSecure';
 
 export interface CreateUserData {
     email: string;
@@ -347,6 +348,11 @@ export class UserService {
             throw new ValidationError('Credenciais inválidas');
         }
 
+        // Check if email is verified
+        if (!user.email_validado) {
+            throw new EmailNotVerifiedError();
+        }
+
         // Check if 2FA is enabled (stored in Usuario table)
         if (user.two_factor_enabled) {
             return {
@@ -356,8 +362,12 @@ export class UserService {
             };
         }
 
+        // Create session
+        const { sessionToken } = await SecureSessionService.createSession(user.id, deviceInfo);
+
         return {
             requiresTwoFactor: false,
+            sessionToken,
             user: {
                 id: user.id,
                 email: user.email,

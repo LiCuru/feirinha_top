@@ -35,9 +35,10 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.UserService = void 0;
 const prismaClient_1 = require("../prismaClient");
-const errorHandler_1 = require("../utils/errorHandler");
+const errorHandler_1 = require("../middleware/errorHandler");
 const bcrypt = __importStar(require("bcrypt"));
 const passwordResetService_1 = require("./passwordResetService");
+const sessionServiceSecure_1 = require("./sessionServiceSecure");
 class UserService {
     /**
      * Get user by ID
@@ -295,6 +296,10 @@ class UserService {
         if (!valid) {
             throw new errorHandler_1.ValidationError('Credenciais inválidas');
         }
+        // Check if email is verified
+        if (!user.email_validado) {
+            throw new errorHandler_1.EmailNotVerifiedError();
+        }
         // Check if 2FA is enabled (stored in Usuario table)
         if (user.two_factor_enabled) {
             return {
@@ -303,8 +308,11 @@ class UserService {
                 userId: user.id
             };
         }
+        // Create session
+        const { sessionToken } = await sessionServiceSecure_1.SecureSessionService.createSession(user.id, deviceInfo);
         return {
             requiresTwoFactor: false,
+            sessionToken,
             user: {
                 id: user.id,
                 email: user.email,

@@ -4,7 +4,7 @@ import request from 'supertest';
 import { app } from './test-app';
 import { TestSetup } from './setup';
 import { prisma } from '../src/prismaClient';
-import { createEmailVerifyToken } from '../src/utils/emailVerification';
+import { createEmailVerifyToken } from '../src/services/emailVerificationService';
 import { SecureSessionService } from '../src/services/sessionServiceSecure';
 import { createUserWithPassword } from './helpers/testHelpers';
 import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';

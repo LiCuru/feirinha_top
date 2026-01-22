@@ -1,0 +1,529 @@
+import { prisma } from '../prismaClient';
+
+/**
+ * Activity Log Service
+ * Handles logging and retrieval of user activities for audit trails,
+ * security monitoring, and analytics.
+ */
+
+export interface ActivityLogInput {
+  sessaoDetailId?: string | null;
+  usuarioId: string;
+  actionType?: string;
+  resourceType?: string;
+  resourceId?: string | null;
+  description?: string;
+  urlPath?: string;
+  httpMethod?: string;
+  statusCode?: number | null;
+}
+
+export interface ActivityLogFilters {
+  usuarioId?: string;
+  sessaoDetailId?: string;
+  actionType?: string;
+  resourceType?: string;
+  resourceId?: string;
+  startDate?: Date;
+  endDate?: Date;
+  httpMethod?: string;
+  statusCode?: number;
+  limit?: number;
+  offset?: number;
+}
+
+export class ActivityLogService {
+  /**
+   * Log a user activity
+   * @param data Activity data to log
+   * @returns Created activity log entry
+   */
+  static async logActivity(data: ActivityLogInput) {
+    try {
+      const activityLog = await prisma.userActivityLog.create({
+        data: {
+          sessao_detail_id: data.sessaoDetailId,
+          usuario_id: data.usuarioId,
+          endpoint: data.urlPath,
+          http_method: data.httpMethod,
+          status_code: data.statusCode,
+          table_name: data.resourceType,
+          table_id: data.resourceId,
+          timestamp: new Date()
+        }
+      });
+
+      return activityLog;
+    } catch (error) {
+      console.error('[ActivityLogService] Error logging activity:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get activities by user ID
+   * @param usuarioId User ID
+   * @param limit Maximum number of records (default: 100)
+   * @param offset Number of records to skip (default: 0)
+   * @returns List of activity logs for the user
+   */
+  static async getActivitiesByUser(
+    usuarioId: string,
+    limit: number = 100,
+    offset: number = 0
+  ) {
+    try {
+      const activities = await prisma.userActivityLog.findMany({
+        where: {
+          usuario_id: usuarioId
+        },
+        orderBy: {
+          timestamp: 'desc'
+        },
+        take: limit,
+        skip: offset,
+        include: {
+          usuario: {
+            select: {
+              id: true,
+              email: true,
+              usuario_nomes: {
+                orderBy: {
+                  timestamp: 'desc'
+                },
+                take: 1,
+                select: {
+                  nome: true
+                }
+              }
+            }
+          },
+          sessao_detail: {
+            select: {
+              id: true,
+              logout_time: true
+              
+              
+              
+              
+            }
+          }
+        }
+      });
+
+      return activities;
+    } catch (error) {
+      console.error('[ActivityLogService] Error getting activities by user:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get activities by session detail ID
+   * @param sessaoDetailId Session detail ID
+   * @returns List of activity logs for the session
+   */
+  static async getActivitiesBySession(sessaoDetailId: string) {
+    try {
+      const activities = await prisma.userActivityLog.findMany({
+        where: {
+          sessao_detail_id: sessaoDetailId
+        },
+        orderBy: {
+          timestamp: 'asc'
+        },
+        include: {
+          usuario: {
+            select: {
+              id: true,
+              email: true,
+              usuario_nomes: {
+                orderBy: {
+                  timestamp: 'desc'
+                },
+                take: 1,
+                select: {
+                  nome: true
+                }
+              }
+            }
+          }
+        }
+      });
+
+      return activities;
+    } catch (error) {
+      console.error('[ActivityLogService] Error getting activities by session:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get activities with advanced filtering
+   * @param filters Filter criteria
+   * @returns Filtered list of activity logs
+   */
+  static async getActivitiesWithFilters(filters: ActivityLogFilters) {
+    try {
+      const where: any = {};
+
+      if (filters.usuarioId) {
+        where.usuario_id = filters.usuarioId;
+      }
+
+      if (filters.sessaoDetailId) {
+        where.sessao_detail_id = filters.sessaoDetailId;
+      }
+
+      if (filters.actionType) {
+        // action_type no longer exists, but keep interface for compatibility
+        // Could be used for filtering by table_name if needed
+      }
+
+      if (filters.resourceType) {
+        where.table_name = filters.resourceType;
+      }
+
+      if (filters.resourceId) {
+        where.table_id = filters.resourceId;
+      }
+
+      if (filters.httpMethod) {
+        where.http_method = filters.httpMethod;
+      }
+
+      if (filters.statusCode) {
+        where.status_code = filters.statusCode;
+      }
+
+      if (filters.startDate || filters.endDate) {
+        where.timestamp = {};
+        if (filters.startDate) {
+          where.timestamp.gte = filters.startDate;
+        }
+        if (filters.endDate) {
+          where.timestamp.lte = filters.endDate;
+        }
+      }
+
+      const activities = await prisma.userActivityLog.findMany({
+        where,
+        orderBy: {
+          timestamp: 'desc'
+        },
+        take: filters.limit || 100,
+        skip: filters.offset || 0,
+        include: {
+          usuario: {
+            select: {
+              id: true,
+              email: true,
+              usuario_nomes: {
+                orderBy: {
+                  timestamp: 'desc'
+                },
+                take: 1,
+                select: {
+                  nome: true
+                }
+              }
+            }
+          },
+          sessao_detail: {
+            select: {
+              id: true,
+              logout_time: true
+            }
+          }
+        }
+      });
+
+      return activities;
+    } catch (error) {
+      console.error('[ActivityLogService] Error getting activities with filters:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get suspicious activities (e.g., multiple failed requests, unusual patterns)
+   * @param usuarioId Optional user ID to filter by
+   * @param hours Number of hours to look back (default: 24)
+   * @returns List of potentially suspicious activities
+   */
+  static async getSuspiciousActivities(usuarioId?: string, hours: number = 24) {
+    try {
+      const startTime = new Date(Date.now() - hours * 60 * 60 * 1000);
+
+      const where: any = {
+        timestamp: {
+          gte: startTime
+        },
+        status_code: { gte: 400 } // Client and server errors (4xx and 5xx)
+      };
+
+      if (usuarioId) {
+        where.usuario_id = usuarioId;
+      }
+
+      const suspiciousActivities = await prisma.userActivityLog.findMany({
+        where,
+        orderBy: {
+          timestamp: 'desc'
+        },
+        include: {
+          usuario: {
+            select: {
+              id: true,
+              email: true,
+              usuario_nomes: {
+                orderBy: {
+                  timestamp: 'desc'
+                },
+                take: 1,
+                select: {
+                  nome: true
+                }
+              }
+            }
+          },
+          sessao_detail: {
+            select: {
+              id: true,
+              logout_time: true
+            }
+          }
+        }
+      });
+
+      return suspiciousActivities;
+    } catch (error) {
+      console.error('[ActivityLogService] Error getting suspicious activities:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get activity statistics for a user
+   * @param usuarioId User ID
+   * @param days Number of days to analyze (default: 30)
+   * @returns Activity statistics
+   */
+  static async getUserActivityStats(usuarioId: string, days: number = 30) {
+    try {
+      const startDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+      const activities = await prisma.userActivityLog.findMany({
+        where: {
+          usuario_id: usuarioId,
+          timestamp: {
+            gte: startDate
+          }
+        },
+        select: {
+          table_name: true,
+          http_method: true,
+          status_code: true,
+          timestamp: true
+        }
+      });
+
+      // Calculate statistics
+      const stats = {
+        totalActivities: activities.length,
+        resourceTypes: {} as Record<string, number>,
+        httpMethods: {} as Record<string, number>,
+        statusCodes: {} as Record<string, number>,
+        successRate: 0,
+        errorCount: 0,
+        firstActivity: activities.length > 0 ? activities[activities.length - 1].timestamp : null,
+        lastActivity: activities.length > 0 ? activities[0].timestamp : null
+      };
+
+      activities.forEach((activity: {
+        table_name: string | null;
+        http_method: string | null;
+        status_code: number | null;
+        timestamp: Date | null;
+      }) => {
+        // Count resource types (table names)
+        if (activity.table_name) {
+          stats.resourceTypes[activity.table_name] = (stats.resourceTypes[activity.table_name] || 0) + 1;
+        }
+
+        // Count HTTP methods
+        if (activity.http_method) {
+          stats.httpMethods[activity.http_method] = (stats.httpMethods[activity.http_method] || 0) + 1;
+        }
+
+        // Count status codes
+        if (activity.status_code) {
+          const statusCode = activity.status_code.toString();
+          stats.statusCodes[statusCode] = (stats.statusCodes[statusCode] || 0) + 1;
+
+          // Count errors (4xx and 5xx)
+          if (activity.status_code >= 400) {
+            stats.errorCount++;
+          }
+        }
+      });
+
+      // Calculate success rate
+      if (stats.totalActivities > 0) {
+        stats.successRate = ((stats.totalActivities - stats.errorCount) / stats.totalActivities) * 100;
+      }
+
+      return stats;
+    } catch (error) {
+      console.error('[ActivityLogService] Error getting user activity stats:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get recent activities for a specific resource
+   * @param resourceType Resource type (e.g., 'post', 'usuario', 'imagem')
+   * @param resourceId Resource ID
+   * @param limit Maximum number of records (default: 50)
+   * @returns List of activities for the resource
+   */
+  static async getResourceActivities(
+    resourceType: string,
+    resourceId: string,
+    limit: number = 50
+  ) {
+    try {
+      const activities = await prisma.userActivityLog.findMany({
+        where: {
+          table_name: resourceType,
+          table_id: resourceId
+        },
+        orderBy: {
+          timestamp: 'desc'
+        },
+        take: limit,
+        include: {
+          usuario: {
+            select: {
+              id: true,
+              email: true,
+              usuario_nomes: {
+                orderBy: {
+                  timestamp: 'desc'
+                },
+                take: 1,
+                select: {
+                  nome: true
+                }
+              }
+            }
+          },
+          sessao_detail: {
+            select: {
+              id: true,
+              logout_time: true
+            }
+          }
+        }
+      });
+
+      return activities;
+    } catch (error) {
+      console.error('[ActivityLogService] Error getting resource activities:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Delete old activity logs (data retention/cleanup)
+   * @param daysToKeep Number of days to keep logs (default: 90)
+   * @returns Number of deleted records
+   */
+  static async cleanupOldLogs(daysToKeep: number = 90) {
+    try {
+      const cutoffDate = new Date(Date.now() - daysToKeep * 24 * 60 * 60 * 1000);
+
+      const result = await prisma.userActivityLog.deleteMany({
+        where: {
+          timestamp: {
+            lt: cutoffDate
+          }
+        }
+      });
+
+      console.log(`[ActivityLogService] Deleted ${result.count} old activity logs`);
+      return result.count;
+    } catch (error) {
+      console.error('[ActivityLogService] Error cleaning up old logs:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get activity count by time period
+   * @param usuarioId Optional user ID to filter by
+   * @param days Number of days to analyze (default: 7)
+   * @returns Activity counts grouped by day
+   */
+  static async getActivityTimeline(usuarioId?: string, days: number = 7) {
+    try {
+      const startDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      startDate.setHours(0, 0, 0, 0);
+
+      const where: any = {
+        timestamp: {
+          gte: startDate
+        }
+      };
+
+      if (usuarioId) {
+        where.usuario_id = usuarioId;
+      }
+
+      const activities = await prisma.userActivityLog.findMany({
+        where,
+        select: {
+          timestamp: true,
+          table_name: true,
+          http_method: true
+        },
+        orderBy: {
+          timestamp: 'asc'
+        }
+      });
+
+      // Group by day
+      const timeline: Record<string, { date: string; count: number; actions: Record<string, number> }> = {};
+
+      activities.forEach((activity: { timestamp: Date | null; table_name: string | null; http_method: string | null }) => {
+        if (!activity.timestamp) return;
+        
+        const dateKey = activity.timestamp.toISOString().split('T')[0];
+        
+        if (!timeline[dateKey]) {
+          timeline[dateKey] = {
+            date: dateKey,
+            count: 0,
+            actions: {}
+          };
+        }
+
+        timeline[dateKey].count++;
+
+        // Track by table_name or http_method for action grouping
+        const actionKey = activity.table_name || activity.http_method || 'unknown';
+        if (actionKey) {
+          timeline[dateKey].actions[actionKey] = 
+            (timeline[dateKey].actions[actionKey] || 0) + 1;
+        }
+      });
+
+      return Object.values(timeline);
+    } catch (error) {
+      console.error('[ActivityLogService] Error getting activity timeline:', error);
+      throw error;
+    }
+  }
+}
+
+export default ActivityLogService;

@@ -2,7 +2,7 @@
 import { prisma } from './testPrismaClient';
 import { beforeAll, afterAll } from '@jest/globals';
 import bcrypt from 'bcrypt';
-import { SessionService } from '../src/services/sessionService';
+import { SecureSessionService } from '../src/services/sessionServiceSecure';
 
 // We previously attempted to run `prisma db push --force-reset` from here, but that
 // relied on the CLI reading .env (pointing at the docker host) and failed. Instead
@@ -280,9 +280,9 @@ export class TestSetup {
   }
 
   static async createTestSession(userId: string) {
-    // Use SessionService to create properly hashed session
-    const { token } = await SessionService.createSession({ userId });
-    return token;
+    // Use SecureSessionService to create properly hashed session (Argon2id)
+    const { sessionToken } = await SecureSessionService.createSession(userId);
+    return sessionToken;
   }
 }
 

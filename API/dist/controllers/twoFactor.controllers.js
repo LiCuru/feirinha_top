@@ -2,7 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verify2FALogin = exports.verifySetup2FA = exports.setup2FA = void 0;
 const twoFactorService_1 = require("../services/twoFactorService");
-const errorHandler_1 = require("../utils/errorHandler");
+const errorHandler_1 = require("../middleware/errorHandler");
 const prismaClient_1 = require("../prismaClient");
 /**
  * Setup 2FA - Generate secret and QR code

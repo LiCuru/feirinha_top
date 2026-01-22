@@ -1,7 +1,7 @@
 // src/controllers/postTemporal.controllers.ts
 import { Request, Response } from 'express';
 import { prisma } from '../prismaClient';
-import { handleServiceError, ValidationError, NotFoundError, ForbiddenError } from '../utils/errorHandler';
+import { handleServiceError, ValidationError, NotFoundError, ForbiddenError } from '../middleware/errorHandler';
 import { sanitizeString, sanitizeNumeric } from '../middleware/validation';
 import { moderatePostName, moderatePostDescription } from '../services/contentModerationService';
 import '../middleware/sessionAuth';

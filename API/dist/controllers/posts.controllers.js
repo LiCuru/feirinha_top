@@ -2,7 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getPostApprovalStatus = exports.deletePost = exports.updatePost = exports.getPostById = exports.getMyPosts = exports.getPosts = exports.createPost = void 0;
 const postService_1 = require("../services/postService");
-const errorHandler_1 = require("../utils/errorHandler");
+const errorHandler_1 = require("../middleware/errorHandler");
 // Import to ensure type declarations are loaded
 require("../middleware/sessionAuth");
 /**

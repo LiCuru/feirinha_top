@@ -1,7 +1,7 @@
 // Two-Factor Authentication controller
 import { Request, Response } from 'express';
 import { TwoFactorService } from '../services/twoFactorService';
-import { handleServiceError } from '../utils/errorHandler';
+import { handleServiceError } from '../middleware/errorHandler';
 import { prisma } from '../prismaClient';
 
 /**

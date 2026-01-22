@@ -2,7 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getUsuarioByUsernameSlug = exports.getUsuarioById = exports.getUsuarios = exports.createUsuario = void 0;
 const userService_1 = require("../services/userService");
-const errorHandler_1 = require("../utils/errorHandler");
+const errorHandler_1 = require("../middleware/errorHandler");
 const requireAuth = (req, res) => {
     if (!req.user) {
         res.status(401).json({ error: 'Não autenticado' });

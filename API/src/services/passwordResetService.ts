@@ -1,5 +1,5 @@
-import crypto from 'crypto';
-import argon2 from 'argon2';
+import * as crypto from 'crypto';
+import * as argon2 from 'argon2';
 import { prisma } from '../prismaClient';
 
 // Password Reset Token Security:

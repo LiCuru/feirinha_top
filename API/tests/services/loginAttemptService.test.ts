@@ -1,0 +1,350 @@
+import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import { prisma } from '../../src/prismaClient';
+import { LoginAttemptService } from '../../src/services/loginAttemptService';
+
+describe('LoginAttemptService', () => {
+  let testUserId: string;
+  let testDeviceId: string;
+
+  beforeEach(async () => {
+    const user = await prisma.usuario.create({
+      data: {
+        email: `test-login-${Date.now()}@example.com`,
+        email_validado: true
+      }
+    });
+    testUserId = user.id;
+
+    const device = await prisma.deviceDetail.create({
+      data: {
+        fingerprint_hash: `test-hash-${Date.now()}`,
+        ip_address: '192.168.1.1'
+      }
+    });
+    testDeviceId = device.id;
+  });
+
+  afterEach(async () => {
+    await prisma.loginAttempt.deleteMany({
+      where: { usuario_id: testUserId }
+    });
+    await prisma.usuarioLockout.deleteMany({
+      where: { usuario_id: testUserId }
+    });
+    await prisma.deviceDetail.delete({ where: { id: testDeviceId } });
+    await prisma.usuario.delete({ where: { id: testUserId } });
+  });
+
+  describe('recordLoginAttempt', () => {
+    it('should record a successful login attempt', async () => {
+      const attempt = await LoginAttemptService.recordLoginAttempt({
+        usuario_id: testUserId,
+        device_detail_id: testDeviceId,
+        success: true
+      });
+
+      expect(attempt).toBeDefined();
+      expect(attempt.success).toBe(true);
+      expect(attempt.usuario_id).toBe(testUserId);
+      expect(attempt.device_detail_id).toBe(testDeviceId);
+      expect(attempt.failure_reason).toBeNull();
+    });
+
+    it('should record a failed login attempt with reason', async () => {
+      const attempt = await LoginAttemptService.recordLoginAttempt({
+        usuario_id: testUserId,
+        device_detail_id: testDeviceId,
+        success: false,
+        failure_reason: 'invalid_password'
+      });
+
+      expect(attempt.success).toBe(false);
+      expect(attempt.failure_reason).toBe('invalid_password');
+    });
+
+    it('should record attempt without device detail', async () => {
+      const attempt = await LoginAttemptService.recordLoginAttempt({
+        usuario_id: testUserId,
+        success: false,
+        failure_reason: 'account_locked'
+      });
+
+      expect(attempt).toBeDefined();
+      expect(attempt.device_detail_id).toBeNull();
+    });
+  });
+
+  describe('getFailedAttemptCount', () => {
+    it('should count failed attempts within time window', async () => {
+      await LoginAttemptService.recordLoginAttempt({
+        usuario_id: testUserId,
+        success: false,
+        failure_reason: 'invalid_password'
+      });
+      await LoginAttemptService.recordLoginAttempt({
+        usuario_id: testUserId,
+        success: false,
+        failure_reason: 'invalid_password'
+      });
+      await LoginAttemptService.recordLoginAttempt({
+        usuario_id: testUserId,
+        success: true
+      });
+
+      const count = await LoginAttemptService.getFailedAttemptCount(
+        testUserId,
+        15
+      );
+
+      expect(count).toBe(2);
+    });
+
+    it('should return 0 when no failed attempts', async () => {
+      await LoginAttemptService.recordLoginAttempt({
+        usuario_id: testUserId,
+        success: true
+      });
+
+      const count = await LoginAttemptService.getFailedAttemptCount(testUserId);
+
+      expect(count).toBe(0);
+    });
+
+    it('should respect time window', async () => {
+      const oldAttempt = await prisma.loginAttempt.create({
+        data: {
+          usuario_id: testUserId,
+          success: false,
+          failure_reason: 'old_attempt',
+          attempt_time: new Date(Date.now() - 30 * 60 * 1000)
+        }
+      });
+
+      const count = await LoginAttemptService.getFailedAttemptCount(
+        testUserId,
+        15
+      );
+
+      expect(count).toBe(0);
+    });
+  });
+
+  describe('getRecentAttempts', () => {
+    it('should return recent attempts with device details', async () => {
+      await LoginAttemptService.recordLoginAttempt({
+        usuario_id: testUserId,
+        device_detail_id: testDeviceId,
+        success: true
+      });
+      await LoginAttemptService.recordLoginAttempt({
+        usuario_id: testUserId,
+        device_detail_id: testDeviceId,
+        success: false,
+        failure_reason: 'test'
+      });
+
+      const attempts = await LoginAttemptService.getRecentAttempts(
+        testUserId,
+        10
+      );
+
+      expect(attempts).toHaveLength(2);
+      expect(attempts[0].device_detail).toBeDefined();
+      expect(attempts[0].attempt_time).toBeDefined();
+    });
+
+    it('should limit number of results', async () => {
+      for (let i = 0; i < 5; i++) {
+        await LoginAttemptService.recordLoginAttempt({
+          usuario_id: testUserId,
+          success: i % 2 === 0
+        });
+      }
+
+      const attempts = await LoginAttemptService.getRecentAttempts(
+        testUserId,
+        3
+      );
+
+      expect(attempts).toHaveLength(3);
+    });
+  });
+
+  describe('checkLockoutStatus', () => {
+    it('should return not locked when no active lockout', async () => {
+      const status = await LoginAttemptService.checkLockoutStatus(testUserId);
+
+      expect(status.isLocked).toBe(false);
+      expect(status.lockoutUntil).toBeUndefined();
+    });
+
+    it('should return locked when active lockout exists', async () => {
+      const lockoutUntil = new Date(Date.now() + 30 * 60 * 1000);
+      await prisma.usuarioLockout.create({
+        data: {
+          usuario_id: testUserId,
+          lockout_until: lockoutUntil,
+          failed_attempts_count: 5
+        }
+      });
+
+      const status = await LoginAttemptService.checkLockoutStatus(testUserId);
+
+      expect(status.isLocked).toBe(true);
+      expect(status.lockoutUntil).toBeDefined();
+      expect(status.failedAttempts).toBe(5);
+    });
+
+    it('should return not locked when lockout has expired', async () => {
+      await prisma.usuarioLockout.create({
+        data: {
+          usuario_id: testUserId,
+          lockout_until: new Date(Date.now() - 1000),
+          failed_attempts_count: 5
+        }
+      });
+
+      const status = await LoginAttemptService.checkLockoutStatus(testUserId);
+
+      expect(status.isLocked).toBe(false);
+    });
+  });
+
+  describe('lockAccount', () => {
+    it('should create a lockout record', async () => {
+      const lockout = await LoginAttemptService.lockAccount(
+        testUserId,
+        30,
+        5,
+        testDeviceId
+      );
+
+      expect(lockout).toBeDefined();
+      expect(lockout.usuario_id).toBe(testUserId);
+      expect(lockout.failed_attempts_count).toBe(5);
+      expect(lockout.device_detail_id).toBe(testDeviceId);
+      expect(lockout.lockout_until.getTime()).toBeGreaterThan(Date.now());
+    });
+
+    it('should lock for specified duration', async () => {
+      const durationMinutes = 60;
+      const lockout = await LoginAttemptService.lockAccount(
+        testUserId,
+        durationMinutes,
+        3
+      );
+
+      const expectedTime = Date.now() + durationMinutes * 60 * 1000;
+      const actualTime = lockout.lockout_until.getTime();
+
+      expect(Math.abs(actualTime - expectedTime)).toBeLessThan(5000);
+    });
+  });
+
+  describe('unlockAccount', () => {
+    it('should unlock an active lockout', async () => {
+      await LoginAttemptService.lockAccount(testUserId, 30, 5);
+
+      await LoginAttemptService.unlockAccount(testUserId);
+
+      const status = await LoginAttemptService.checkLockoutStatus(testUserId);
+      expect(status.isLocked).toBe(false);
+    });
+
+    it('should handle unlocking when no lockout exists', async () => {
+      await expect(
+        LoginAttemptService.unlockAccount(testUserId)
+      ).resolves.not.toThrow();
+    });
+  });
+
+  describe('shouldLockAccount', () => {
+    it('should recommend locking after threshold reached', async () => {
+      for (let i = 0; i < 5; i++) {
+        await LoginAttemptService.recordLoginAttempt({
+          usuario_id: testUserId,
+          success: false,
+          failure_reason: 'invalid_password'
+        });
+      }
+
+      const result = await LoginAttemptService.shouldLockAccount(
+        testUserId,
+        5,
+        15
+      );
+
+      expect(result.shouldLock).toBe(true);
+      expect(result.failedAttempts).toBe(5);
+    });
+
+    it('should not recommend locking below threshold', async () => {
+      for (let i = 0; i < 3; i++) {
+        await LoginAttemptService.recordLoginAttempt({
+          usuario_id: testUserId,
+          success: false,
+          failure_reason: 'invalid_password'
+        });
+      }
+
+      const result = await LoginAttemptService.shouldLockAccount(
+        testUserId,
+        5,
+        15
+      );
+
+      expect(result.shouldLock).toBe(false);
+      expect(result.failedAttempts).toBe(3);
+    });
+
+    it('should not recommend locking when already locked', async () => {
+      await LoginAttemptService.lockAccount(testUserId, 30, 5);
+
+      const result = await LoginAttemptService.shouldLockAccount(testUserId);
+
+      expect(result.shouldLock).toBe(false);
+    });
+  });
+
+  describe('cleanupOldAttempts', () => {
+    it('should delete old login attempts', async () => {
+      await prisma.loginAttempt.create({
+        data: {
+          usuario_id: testUserId,
+          success: false,
+          attempt_time: new Date(Date.now() - 100 * 24 * 60 * 60 * 1000)
+        }
+      });
+      await prisma.loginAttempt.create({
+        data: {
+          usuario_id: testUserId,
+          success: true,
+          attempt_time: new Date()
+        }
+      });
+
+      const deletedCount = await LoginAttemptService.cleanupOldAttempts(90);
+
+      expect(deletedCount).toBeGreaterThanOrEqual(1);
+
+      const remaining = await prisma.loginAttempt.count({
+        where: { usuario_id: testUserId }
+      });
+      expect(remaining).toBe(1);
+    });
+
+    it('should not delete recent attempts', async () => {
+      await LoginAttemptService.recordLoginAttempt({
+        usuario_id: testUserId,
+        success: true
+      });
+
+      const deletedCount = await LoginAttemptService.cleanupOldAttempts(90);
+
+      const remaining = await prisma.loginAttempt.count({
+        where: { usuario_id: testUserId }
+      });
+      expect(remaining).toBe(1);
+    });
+  });
+});

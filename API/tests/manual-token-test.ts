@@ -1,5 +1,5 @@
 // Quick verification script for password reset token functionality
-import { createPasswordResetToken, verifyPasswordResetToken, markTokenAsUsed } from '../src/utils/passwordReset';
+import { createPasswordResetToken, verifyPasswordResetToken, markTokenAsUsed } from '../src/services/passwordResetService';
 import { prisma } from '../src/prismaClient';
 import bcrypt from 'bcrypt';
 

@@ -1,4 +1,4 @@
-import { createPasswordResetToken, verifyPasswordResetToken, verifyAndConsumeToken, markTokenAsUsed } from '../src/utils/passwordReset';
+import { createPasswordResetToken, verifyPasswordResetToken, verifyAndConsumeToken, markTokenAsUsed } from '../src/services/passwordResetService';
 import { prisma } from '../src/prismaClient';
 import { TestSetup } from './setup';
 

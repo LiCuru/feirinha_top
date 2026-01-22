@@ -2,7 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getPostImagens = exports.removePostImagem = exports.addPostImagem = exports.addPostPreco = exports.addPostDescricao = exports.addPostNome = void 0;
 const prismaClient_1 = require("../prismaClient");
-const errorHandler_1 = require("../utils/errorHandler");
+const errorHandler_1 = require("../middleware/errorHandler");
 const validation_1 = require("../middleware/validation");
 require("../middleware/sessionAuth");
 /**

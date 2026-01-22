@@ -37,7 +37,7 @@ exports.UserService = void 0;
 const prismaClient_1 = require("../prismaClient");
 const errorHandler_1 = require("../utils/errorHandler");
 const bcrypt = __importStar(require("bcrypt"));
-const passwordReset_1 = require("../utils/passwordReset");
+const passwordResetService_1 = require("./passwordResetService");
 class UserService {
     /**
      * Get user by ID
@@ -242,7 +242,7 @@ class UserService {
                 message: 'Se o email existir, um link de recuperação será enviado'
             };
         }
-        const token = await (0, passwordReset_1.createPasswordResetToken)(user.id);
+        const token = await (0, passwordResetService_1.createPasswordResetToken)(user.id);
         // TODO: Send email with token
         console.log(`Password reset token for ${email}: ${token}`);
         return {
@@ -254,8 +254,7 @@ class UserService {
      * Reset password with token
      */
     static async resetPassword(token, newPassword) {
-        const { verifyAndConsumeToken } = require('../utils/passwordReset');
-        const result = await verifyAndConsumeToken(token);
+        const result = await (0, passwordResetService_1.verifyAndConsumeToken)(token);
         if (!result.valid || !result.userId) {
             throw new errorHandler_1.ValidationError('Token inválido ou expirado');
         }

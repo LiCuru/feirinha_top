@@ -444,7 +444,7 @@ describe('Authentication Endpoints', () => {
       const user = testData.users[0];
       // craft a valid token by calling the public request API to avoid peeking into token internals
       // we cannot extract token from email easily here; simulate by generating directly via service util
-      const { createPasswordResetToken } = await import('../src/utils/passwordReset');
+      const { createPasswordResetToken } = await import('../src/services/passwordResetService');
       const token = await createPasswordResetToken(user.id, 3600);
       const res = await request(app)
         .post('/auth/reset-password')
@@ -455,7 +455,7 @@ describe('Authentication Endpoints', () => {
 
     it('should reset password successfully with valid token and strong password', async () => {
       const user = testData.users[0];
-      const { createPasswordResetToken } = await import('../src/utils/passwordReset');
+      const { createPasswordResetToken } = await import('../src/services/passwordResetService');
       const token = await createPasswordResetToken(user.id, 3600);
 
       const response = await request(app)
@@ -479,7 +479,7 @@ describe('Authentication Endpoints', () => {
 
     it('should reject reuse of already-used token', async () => {
       const user = testData.users[0];
-      const { createPasswordResetToken } = await import('../src/utils/passwordReset');
+      const { createPasswordResetToken } = await import('../src/services/passwordResetService');
       const token = await createPasswordResetToken(user.id, 3600);
 
       // First use - should succeed
@@ -500,7 +500,7 @@ describe('Authentication Endpoints', () => {
 
     it('should reject expired token (TTL)', async () => {
       const user = testData.users[0];
-      const { createPasswordResetToken } = await import('../src/utils/passwordReset');
+      const { createPasswordResetToken } = await import('../src/services/passwordResetService');
       // Create token that expires in -1 second (already expired)
       const token = await createPasswordResetToken(user.id, -1);
 
@@ -515,7 +515,7 @@ describe('Authentication Endpoints', () => {
 
     it('should reject password reuse on reset', async () => {
       const user = testData.users[0];
-      const { createPasswordResetToken } = await import('../src/utils/passwordReset');
+      const { createPasswordResetToken } = await import('../src/services/passwordResetService');
       
       // First reset with a new password
       const token1 = await createPasswordResetToken(user.id, 3600);
@@ -537,7 +537,7 @@ describe('Authentication Endpoints', () => {
 
     it('should reject reusing recent password on reset', async () => {
       const user = testData.users[0];
-      const { createPasswordResetToken } = await import('../src/utils/passwordReset');
+      const { createPasswordResetToken } = await import('../src/services/passwordResetService');
       
       // First reset
       const token1 = await createPasswordResetToken(user.id, 3600);

@@ -1,155 +1,156 @@
 "use strict";
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SessionService = void 0;
 const prismaClient_1 = require("../prismaClient");
-const crypto_1 = __importDefault(require("crypto"));
+const crypto_1 = require("crypto");
 class SessionService {
-    // Create a new session
-    static async createSession(userId, ipAddress, deviceFingerprint, deviceType) {
-        // Generate a random session token
-        const sessionToken = crypto_1.default.randomBytes(32).toString('hex');
-        const now = new Date();
-        const expiresAt = new Date();
-        expiresAt.setHours(expiresAt.getHours() + 24); // 24 hours from now
-        await prismaClient_1.prisma.sessao.create({
-            data: {
-                usuario_id: userId,
-                token: sessionToken,
-                expires_at: expiresAt,
-                created_at: now,
-                last_used_at: now,
-                ip_address: ipAddress,
-                ip_change_count: 0,
-                trusted_device: false,
-                device_fingerprint: deviceFingerprint,
-                device_type: deviceType,
-                revoked: false
-            },
-        });
-        return sessionToken;
+    static generateToken() {
+        return (0, crypto_1.randomBytes)(32).toString('hex');
     }
-    // Validate and get session
-    static async validateSession(sessionToken, currentIpAddress, currentFingerprint) {
-        const session = await prismaClient_1.prisma.sessao.findUnique({
+    static hashToken(token) {
+        return (0, crypto_1.createHash)('sha256').update(token).digest('hex');
+    }
+    static async createSession(data) {
+        const token = this.generateToken();
+        const expiresAt = new Date(Date.now() + (data.expiresInHours || 24) * 60 * 60 * 1000);
+        const session = await prismaClient_1.prisma.sessao.create({
+            data: {
+                usuario_id: data.userId,
+                token: this.hashToken(token),
+                expires_at: expiresAt,
+                ip_address: data.ip_address,
+                device_type: data.device_type,
+                device_fingerprint: data.device_fingerprint,
+                trusted_device: data.trusted_device || false,
+                last_used_at: new Date()
+            }
+        });
+        if (data.deviceDetailId) {
+            await prismaClient_1.prisma.sessaoDetail.create({
+                data: {
+                    usuario_id: data.userId,
+                    sessao_id: session.id,
+                    device_detail_id: data.deviceDetailId
+                }
+            });
+        }
+        return {
+            session,
+            token
+        };
+    }
+    static async validateSession(token) {
+        const tokenHash = this.hashToken(token);
+        const session = await prismaClient_1.prisma.sessao.findFirst({
             where: {
-                token: sessionToken,
+                token: tokenHash,
+                revoked: false,
+                expires_at: {
+                    gt: new Date()
+                }
             },
             include: {
                 usuario: {
-                    include: {
-                        usuario_nomes: {
-                            orderBy: {
-                                timestamp: 'desc'
-                            },
-                            take: 1
-                        }
+                    select: {
+                        id: true,
+                        email: true,
+                        email_validado: true,
+                        banned: true,
+                        deleted_at: true
                     }
-                },
-            },
+                }
+            }
         });
         if (!session) {
             return null;
         }
-        // Check if session is revoked
-        if (session.revoked) {
+        if (session.usuario.banned || session.usuario.deleted_at) {
             return null;
         }
-        // Check if session has expired
-        if (session.expires_at < new Date()) {
-            // Delete expired session
-            await this.deleteSession(sessionToken);
-            return null;
-        }
-        // Check for IP address change
-        let ipChangeCount = session.ip_change_count || 0;
-        if (currentIpAddress && session.ip_address && currentIpAddress !== session.ip_address) {
-            ipChangeCount++;
-        }
-        // Check for fingerprint change - suspicious activity
-        if (currentFingerprint && session.device_fingerprint &&
-            currentFingerprint !== session.device_fingerprint) {
-            // Mark as suspicious and revoke session
-            await this.markDeviceAsSuspicious(session.id, session.usuario_id);
-            await this.revokeSession(sessionToken);
-            return null;
-        }
-        // Extend session expiration (sliding session)
-        const newExpiresAt = new Date();
-        newExpiresAt.setHours(newExpiresAt.getHours() + 24);
-        await prismaClient_1.prisma.sessao.update({
-            where: {
-                token: sessionToken,
-            },
-            data: {
-                expires_at: newExpiresAt,
-                last_used_at: new Date(),
-                ip_address: currentIpAddress || session.ip_address,
-                ip_change_count: ipChangeCount,
-            },
-        });
-        return {
-            id: session.id,
-            usuario: {
-                id: session.usuario.id,
-                email: session.usuario.email,
-                nome: session.usuario.usuario_nomes[0]?.nome || 'Nome não encontrado'
-            },
-            expiresAt: newExpiresAt,
-        };
+        await this.updateSessionActivity(session.id);
+        return session;
     }
-    // Mark device as suspicious
-    static async markDeviceAsSuspicious(sessaoId, usuarioId) {
-        // TODO: Re-implement when suspicious_device_activity table is added
-        // Table was removed from schema
-        console.log(`⚠️ Suspicious device detected for session ${sessaoId}`);
-        // For now, just revoke the session
-        await prismaClient_1.prisma.sessao.update({
-            where: { id: sessaoId },
+    static async updateSessionActivity(sessionId, newIpAddress) {
+        const updateData = {
+            last_used_at: new Date()
+        };
+        if (newIpAddress) {
+            const session = await prismaClient_1.prisma.sessao.findUnique({
+                where: { id: sessionId },
+                select: { ip_address: true, ip_change_count: true }
+            });
+            if (session && session.ip_address !== newIpAddress) {
+                updateData.ip_change_count = (session.ip_change_count || 0) + 1;
+            }
+        }
+        return await prismaClient_1.prisma.sessao.update({
+            where: { id: sessionId },
+            data: updateData
+        });
+    }
+    static async revokeSession(sessionId) {
+        return await prismaClient_1.prisma.sessao.update({
+            where: { id: sessionId },
             data: { revoked: true }
         });
     }
-    // Revoke a session
-    static async revokeSession(sessionToken) {
-        await prismaClient_1.prisma.sessao.update({
-            where: {
-                token: sessionToken,
-            },
-            data: {
-                revoked: true
-            }
-        }).catch(() => {
-            // Ignore errors if session doesn't exist
+    static async revokeSessionByToken(token) {
+        const tokenHash = this.hashToken(token);
+        return await prismaClient_1.prisma.sessao.updateMany({
+            where: { token: tokenHash },
+            data: { revoked: true }
         });
     }
-    // Delete a specific session (logout)
-    static async deleteSession(sessionToken) {
-        await prismaClient_1.prisma.sessao.delete({
-            where: {
-                token: sessionToken,
-            },
-        }).catch(() => {
-            // Ignore errors if session doesn't exist
-        });
-    }
-    // Delete all sessions for a user (logout from all devices)
-    static async deleteAllUserSessions(userId) {
-        await prismaClient_1.prisma.sessao.deleteMany({
+    static async revokeAllUserSessions(userId) {
+        return await prismaClient_1.prisma.sessao.updateMany({
             where: {
                 usuario_id: userId,
+                revoked: false
             },
+            data: { revoked: true }
         });
     }
-    // Clean up expired sessions (should be run periodically)
-    static async cleanupExpiredSessions() {
-        await prismaClient_1.prisma.sessao.deleteMany({
+    static async getActiveSessions(userId) {
+        return await prismaClient_1.prisma.sessao.findMany({
             where: {
+                usuario_id: userId,
+                revoked: false,
                 expires_at: {
-                    lt: new Date(),
-                },
+                    gt: new Date()
+                }
             },
+            orderBy: { last_used_at: 'desc' }
+        });
+    }
+    static async cleanupExpiredSessions() {
+        const result = await prismaClient_1.prisma.sessao.deleteMany({
+            where: {
+                OR: [
+                    { expires_at: { lt: new Date() } },
+                    { revoked: true }
+                ]
+            }
+        });
+        return result.count;
+    }
+    static async logoutSession(sessionId) {
+        await prismaClient_1.prisma.sessaoDetail.updateMany({
+            where: { sessao_id: sessionId },
+            data: { logout_time: new Date() }
+        });
+        return await this.revokeSession(sessionId);
+    }
+    static async extendSession(sessionId, hoursToAdd = 24) {
+        const session = await prismaClient_1.prisma.sessao.findUnique({
+            where: { id: sessionId }
+        });
+        if (!session || session.revoked) {
+            return null;
+        }
+        const newExpiresAt = new Date(Date.now() + hoursToAdd * 60 * 60 * 1000);
+        return await prismaClient_1.prisma.sessao.update({
+            where: { id: sessionId },
+            data: { expires_at: newExpiresAt }
         });
     }
 }

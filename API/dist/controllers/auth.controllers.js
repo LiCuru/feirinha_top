@@ -6,9 +6,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.verifySetup2FA = exports.setup2FA = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.login = exports.register = void 0;
 const userService_1 = require("../services/userService");
 const sessionServiceSecure_1 = require("../services/sessionServiceSecure");
-const errorHandler_1 = require("../utils/errorHandler");
-const emailVerification_1 = require("../utils/emailVerification");
-const passwordReset_1 = require("../utils/passwordReset");
+const errorHandler_1 = require("../middleware/errorHandler");
+const emailVerificationService_1 = require("../services/emailVerificationService");
+const passwordResetService_1 = require("../services/passwordResetService");
 const emailService_1 = require("../services/emailService");
 const prismaClient_1 = require("../prismaClient");
 // Import 2FA libraries
@@ -33,7 +33,7 @@ const register = async (req, res) => {
         }
         const user = await userService_1.UserService.createUser({ email, senha });
         // Generate verification token and send email
-        const token = (0, emailVerification_1.createEmailVerifyToken)(user.id);
+        const token = (0, emailVerificationService_1.createEmailVerifyToken)(user.id);
         const frontendBase = process.env.FRONTEND_BASE_URL || 'https://esquerdacompra.com';
         const verifyUrl = `${frontendBase}#/verify-email?token=${encodeURIComponent(token)}`;
         await (0, emailService_1.sendVerificationEmail)(user.email, verifyUrl);
@@ -207,7 +207,7 @@ const verifyEmail = async (req, res) => {
             res.status(400).json({ error: 'Token é obrigatório' });
             return;
         }
-        const result = (0, emailVerification_1.verifyEmailVerifyToken)(token);
+        const result = (0, emailVerificationService_1.verifyEmailVerifyToken)(token);
         if (!result.valid || !result.userId) {
             res.status(400).json({
                 error: 'Token inválido ou expirado',
@@ -283,7 +283,7 @@ const resetPassword = async (req, res) => {
             return;
         }
         // Verify and consume token (marks as used to prevent reuse)
-        const { valid, userId, reason } = await (0, passwordReset_1.verifyAndConsumeToken)(token);
+        const { valid, userId, reason } = await (0, passwordResetService_1.verifyAndConsumeToken)(token);
         if (!valid || !userId) {
             res.status(400).json({ error: `Token inválido: ${reason || 'desconhecido'}` });
             return;

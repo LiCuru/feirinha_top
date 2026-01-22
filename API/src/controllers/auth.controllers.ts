@@ -2,9 +2,9 @@
 import { Request, Response } from 'express';
 import { UserService } from '../services/userService';
 import { SecureSessionService } from '../services/sessionServiceSecure';
-import { handleServiceError } from '../utils/errorHandler';
-import { createEmailVerifyToken, verifyEmailVerifyToken } from '../utils/emailVerification';
-import { verifyPasswordResetToken, verifyAndConsumeToken } from '../utils/passwordReset';
+import { handleServiceError } from '../middleware/errorHandler';
+import { createEmailVerifyToken, verifyEmailVerifyToken } from '../services/emailVerificationService';
+import { verifyPasswordResetToken, verifyAndConsumeToken } from '../services/passwordResetService';
 import { sendVerificationEmail } from '../services/emailService';
 import { prisma } from '../prismaClient';
 // Import 2FA libraries

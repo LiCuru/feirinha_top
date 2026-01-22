@@ -1,7 +1,7 @@
 // User management controller - handles user CRUD operations
 import { Request, Response } from 'express';
 import { UserService } from '../services/userService';
-import { handleServiceError } from '../utils/errorHandler';
+import { handleServiceError } from '../middleware/errorHandler';
 // import { addCepIfNotExists, getCepByCep, getCepsByUsuario } from '../services/cepService'; // DISABLED - CEP table removed
 import { sanitizeString } from '../middleware/validation';
 import { prisma } from '../prismaClient';

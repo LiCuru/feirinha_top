@@ -5,7 +5,7 @@ import {
   ValidationError,
   NotFoundError,
   UnauthorizedError
-} from '../utils/errorHandler';
+} from '../middleware/errorHandler';
 import { SpacesService } from './spacesService';
 import { ModerationService } from './moderationService';
 

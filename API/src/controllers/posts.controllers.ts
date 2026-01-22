@@ -1,7 +1,7 @@
 // src/controllers/posts.controllers.ts
 import { Request, Response } from 'express';
 import { PostService } from '../services/postService';
-import { handleServiceError } from '../utils/errorHandler';
+import { handleServiceError } from '../middleware/errorHandler';
 // Import to ensure type declarations are loaded
 import '../middleware/sessionAuth';
 

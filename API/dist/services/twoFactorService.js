@@ -8,7 +8,7 @@ const speakeasy_1 = __importDefault(require("speakeasy"));
 const qrcode_1 = __importDefault(require("qrcode"));
 const bcrypt_1 = __importDefault(require("bcrypt"));
 const prismaClient_1 = require("../prismaClient");
-const errorHandler_1 = require("../utils/errorHandler");
+const errorHandler_1 = require("../middleware/errorHandler");
 class TwoFactorService {
     /**
      * Generate a new TOTP secret and QR code for 2FA setup

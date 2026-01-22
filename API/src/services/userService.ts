@@ -1,7 +1,7 @@
 import { prisma } from '../prismaClient';
 import { NotFoundError, ValidationError } from '../utils/errorHandler';
 import * as bcrypt from 'bcrypt';
-import { createPasswordResetToken as generateResetToken } from '../utils/passwordReset';
+import { createPasswordResetToken as generateResetToken, verifyAndConsumeToken } from './passwordResetService';
 
 export interface CreateUserData {
     email: string;
@@ -295,7 +295,6 @@ export class UserService {
      * Reset password with token
      */
     static async resetPassword(token: string, newPassword: string) {
-        const { verifyAndConsumeToken } = require('../utils/passwordReset');
         const result = await verifyAndConsumeToken(token);
 
         if (!result.valid || !result.userId) {

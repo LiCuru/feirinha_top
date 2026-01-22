@@ -70,6 +70,8 @@ model Usuario {
   user_security_profile                  UserSecurityProfile?
   usuario_lockout_history                UsuarioLockoutHistory[]            @relation("UsuarioLockoutUsuario")
   usuario_lockout_unlocked_by            UsuarioLockoutHistory[]            @relation("UsuarioLockoutUnlockedBy")
+  usuario_lockouts                       UsuarioLockout[]                   @relation("UsuarioActiveLockout")
+  usuario_blacklisted_devices            UsuarioBlacklistedDevice[]         @relation("UsuarioBlacklistedDevices")
   two_factor_attempts                    TwoFactorAttempt[]
   password_reset_tokens                  PasswordResetToken[]               @relation("PasswordResetTokenUsuario")
   password_reset_attempts                PasswordResetAttempt[]
@@ -270,17 +272,22 @@ model DeviceDetail {
   MAC_address        String?  @db.VarChar(17)
   user_agent         String?  @db.Text
   device_type        String?  @db.VarChar(50)
-  timezone           String?  @db.VarChar(50)
   screen_resolution  String?  @db.VarChar(20)
   screen_color_depth Int?
   pixel_ratio        Decimal? @db.Decimal(3, 2)
   fingerprint_hash   String?  @db.VarChar(64)
+  installed_fonts_hash String? @db.VarChar(64)
+  webgl_renderer     String?  @db.Text
   created_at         DateTime @default(now()) @db.Timestamp(3)
 
-  sessao_details       SessaoDetail[]
-  suspicious_devices   SuspiciousDevice[]
-  user_activity_logs   UserActivityLog[]
+  sessao_details              SessaoDetail[]
+  suspicious_devices          SuspiciousDevice[]
+  user_activity_logs          UserActivityLog[]
+  login_attempts              LoginAttempt[]
+  usuario_blacklisted_devices UsuarioBlacklistedDevice[]
+  usuario_lockouts            UsuarioLockout[]
 
+  @@index([fingerprint_hash])
   @@map("device_detail")
 }
 
@@ -531,26 +538,23 @@ model GrupoDescricao {
 // =============================================================================
 
 model LoginAttempt {
-  id                   String   @id @default(uuid()) @db.Uuid
-  usuario_id           String   @db.Uuid
-  ip_address           String?  @db.VarChar(45)
-  ip_country           String?  @db.VarChar(100)
-  ip_region            String?  @db.VarChar(100)
-  ip_city              String?  @db.VarChar(100)
-  user_agent           String?  @db.Text
-  login_successful     Boolean
-  failure_reason       String?  @db.VarChar(255)
-  created_at           DateTime @default(now()) @db.Timestamp(3)
-  two_factor_completed Boolean? @default(false)
+  id                   String        @id @default(uuid()) @db.Uuid
+  usuario_id           String        @db.Uuid
+  device_detail_id     String?       @db.Uuid
+  success              Boolean       @map("success")
+  attempt_time         DateTime      @default(now()) @db.Timestamp(3)
+  failure_reason       String?       @db.VarChar(255)
 
   usuario                       Usuario               @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail                 DeviceDetail?         @relation(fields: [device_detail_id], references: [id], onDelete: SetNull)
   user_security_profile_success UserSecurityProfile[] @relation("UserSecurityLastSuccessLogin")
   user_security_profile_failed  UserSecurityProfile[] @relation("UserSecurityLastFailedLogin")
   sessao_details                SessaoDetail[]
 
   @@index([usuario_id])
-  @@index([created_at])
-  @@index([login_successful])
+  @@index([attempt_time])
+  @@index([success])
+  @@index([device_detail_id])
   @@map("login_attempt")
 }
 
@@ -584,6 +588,39 @@ model UsuarioLockoutHistory {
 
   @@index([usuario_id])
   @@map("usuario_lockout_history")
+}
+
+// Active lockout table for current service use
+model UsuarioLockout {
+  id                    String    @id @default(uuid()) @db.Uuid
+  usuario_id            String    @db.Uuid
+  device_detail_id      String?   @db.Uuid
+  locked_at             DateTime  @default(now()) @db.Timestamp(3)
+  lockout_until         DateTime  @db.Timestamp(3)
+  failed_attempts_count Int?
+
+  usuario       Usuario       @relation("UsuarioActiveLockout", fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: SetNull)
+
+  @@index([usuario_id])
+  @@index([lockout_until])
+  @@map("usuario_lockout")
+}
+
+// Device blacklist per user
+model UsuarioBlacklistedDevice {
+  id               String   @id @default(uuid()) @db.Uuid
+  usuario_id       String   @db.Uuid
+  device_detail_id String   @db.Uuid
+  timestamp        DateTime @default(now()) @db.Timestamp(3)
+
+  usuario       Usuario      @relation("UsuarioBlacklistedDevices", fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Cascade)
+
+  @@unique([usuario_id, device_detail_id])
+  @@index([usuario_id])
+  @@index([device_detail_id])
+  @@map("usuario_blacklisted_device")
 }
 
 model TwoFactorAttempt {

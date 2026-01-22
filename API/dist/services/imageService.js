@@ -3,7 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.ImageService = void 0;
 // src/services/imageService.ts
 const prismaClient_1 = require("../prismaClient");
-const errorHandler_1 = require("../utils/errorHandler");
+const errorHandler_1 = require("../middleware/errorHandler");
 const spacesService_1 = require("./spacesService");
 const moderationService_1 = require("./moderationService");
 // File signature validation - Magic numbers for image files

@@ -4,7 +4,7 @@ exports.SpacesService = void 0;
 // src/services/spacesService.ts
 const client_s3_1 = require("@aws-sdk/client-s3");
 const s3_request_presigner_1 = require("@aws-sdk/s3-request-presigner");
-const errorHandler_1 = require("../utils/errorHandler");
+const errorHandler_1 = require("../middleware/errorHandler");
 // DigitalOcean Spaces configuration
 const spacesEndpoint = process.env.SPACES_ENDPOINT || 'nyc3.digitaloceanspaces.com';
 const spacesRegion = process.env.SPACES_REGION || 'nyc3';

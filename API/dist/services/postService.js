@@ -4,7 +4,7 @@ exports.PostService = void 0;
 // src/services/postService.ts
 const prismaClient_1 = require("../prismaClient");
 const validation_1 = require("../middleware/validation");
-const errorHandler_1 = require("../utils/errorHandler");
+const errorHandler_1 = require("../middleware/errorHandler");
 const contentModerationService_1 = require("./contentModerationService");
 class PostService {
     /**

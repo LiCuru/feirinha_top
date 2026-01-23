@@ -356,30 +356,6 @@ taskRouter.get('/me/ceps',
     getMyCeps
 );
 */
-/* DISABLED - Cooperativa table removed
-// Cooperativa routes
-taskRouter.post('/cooperativas',
-    authenticateSession,
-    requireAdmin,
-    createCooperativaLimiter,
-    upload.single('cooperativa_imagem'),
-    validateBody(cooperativaSchema),
-    createCooperativa
-);
-
-taskRouter.get('/cooperativas/:id',
-    validateParams(idSchema),
-    getCooperativaById
-);
-
-taskRouter.put('/cooperativas/:id',
-    authenticateSession,
-    validateParams(idSchema),
-    upload.single('cooperativa_imagem'),
-    validateBody(cooperativaUpdateSchema),
-    updateCooperativa
-);
-*/
 // Error handling middleware for multer
 exports.app.use((error, req, res, next) => {
     if (error instanceof multer_1.default.MulterError) {

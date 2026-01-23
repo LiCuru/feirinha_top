@@ -2,10 +2,20 @@
 
 **Última Atualização**: 21 JAN 2026
 
-Este projeto está estruturado como um monorepo contendo a API, o frontend e docs (documentação).
+## Como contribuir
+Vá em Projects aqui neste repositório mesmo:
+
+<img width="126" height="43" alt="projects-github" src="https://github.com/user-attachments/assets/f7496240-7474-4907-9037-9e5e07a5e883" />
+
+e acesse o projeto Feirinha da Esquina.
+
+Lá você ficará sabendo o que está sendo trabalhado atualmente, e o contexto do que precisa ser feito.
 
 
 ## Estrutura das pastas e do projeto
+
+Este projeto está estruturado como um monorepo contendo a API, o frontend e docs (documentação).
+
 
 ```
 |- 📁 feirinha_da_esquina

@@ -57,7 +57,11 @@ Repare que a pasta API/src tem a seguinte estrutura:
 As pastas `API/src/middleware` , `API/src/services` a `API/src/controllers` refletem a arquitetura de middleware, services e controllers.
 Para entender essa arquitetura, acesse o arquivo [/API/ARCHITECTURE_EXPLAINED.md](https://github.com/LiCuru/feirinha_da_esquina/blob/main/API/ARCHITECTURE_EXPLAINED.md) que explica bem como que essa arquitetura funciona.
 
-A pasta `API/src/generated` é o arquivo 
+A pasta `API/src/generated` é uma pasta gerada automaticamente pelo Prisma ORM
+
+A pasta `API/src/types` contém uma declaração de tipo no typescript utilizada pelo Sight Engine. O Sight Engine é um serviço utilizado para monitorar via IA as imagens uploaded no sistema, evitando uploads de imagens ofensivas.
+
+A pasta `API/src/utils` será eliminada via fatoração (22 JAN 2026). Um código utilizado na API deve estar ou na pasta controllers, ou na middleware, ou na services.
 
 ## Estado atual do desenvolvimento do repo
 

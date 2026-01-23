@@ -73,7 +73,7 @@ Recentemente, nos últimos meses, foquei no desenvolvimento de muitas funcionali
 
 **Últimas semanas** (31 DEZ 2025)
 
-Mais recentemente, nas últimas semanas, fiz muitas alterações na estrutura das tabelas banco de dados. A API ainda não está comunicando com a nova estrutura das tabelas, isso exige mudanças na estrutura de gerenciamento de sessão e autenticação de usuário. (21 JAN 2026)
+Mais recentemente, nas últimas semanas, fiz muitas alterações na estrutura das tabelas banco de dados. A API ainda não foi completamente atualizada desde então. (22 JAN 2026)
 
 ## Documentação
 **Banco de dados**

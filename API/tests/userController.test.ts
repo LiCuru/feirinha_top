@@ -30,7 +30,9 @@ describe('Basic API Integration', () => {
   });
 
   it('should have proper CORS headers', async () => {
-    const response = await request(app).get('/usuarios');
+    const response = await request(app)
+      .get('/usuarios')
+      .set('Origin', 'http://localhost:5173'); // Need to send Origin to get CORS headers
     expect(response.headers).toHaveProperty('access-control-allow-origin');
   });
 

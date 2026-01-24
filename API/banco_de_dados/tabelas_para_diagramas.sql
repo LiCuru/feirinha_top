@@ -4,7 +4,7 @@
 
 Table usuario [headercolor: #4B82B0] {
   id uuid [pk]
-  username_slug varchar(100) [unique]
+  username_slug varchar(100) [unique, note: 'URL-safe: lowercase a-z, 0-9, hyphens only. Min 2 chars']
   cpf varchar(14)
   email varchar(100) [not null, unique]
   email_validado boolean [default: false]
@@ -37,7 +37,7 @@ Table sessao [headercolor: #126E7A] {
   ip_address varchar(45)
   ip_change_count int [default: 0]
   trusted_device boolean [default: false]
-  device_fingerprint text
+  device_detail_id uuid [ref: > device_detail.id]
   device_type varchar(20)
   revoked boolean [default: false]
 }
@@ -127,7 +127,6 @@ Table flag_reason [headercolor: #4D470F] {
 Table device_detail [headercolor: #126E7A] {
   id uuid [pk]
   fingerprint_hash varchar(128)
-  ip_address varchar(45)
   MAC_address varchar(17)
   user_agent text
   device_type varchar(50)
@@ -166,6 +165,7 @@ Table user_activity_log [headercolor: #126E7A] {
   sessao_detail_id uuid
   usuario_id uuid
   device_detail_id uuid
+  ip_address varchar(45) [note: 'IP address where action was performed']
   timestamp timestamp(3) [default: `CURRENT_TIMESTAMP`]
   http_method varchar(10)
   endpoint varchar(255)

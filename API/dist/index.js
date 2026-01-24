@@ -291,7 +291,9 @@ taskRouter.delete('/auth/sessions/:sessionId', sessionAuth_1.authenticateSession
 // User routes
 // Define routes for task operations using the taskRouter with validation
 taskRouter.post('/usuarios', createUserLimiter, (0, validation_1.validateBody)(validation_1.usuarioSchema), usuarios_controllers_1.createUsuario);
-taskRouter.get('/usuarios', sessionAuth_1.authenticateSession, usuarios_controllers_1.getUsuarios);
+taskRouter.get('/usuarios', usuarios_controllers_1.getUsuarios);
+taskRouter.get('/usuarios/:id', (0, validation_1.validateParams)(validation_1.uuidSchema), usuarios_controllers_1.getUsuarioById);
+taskRouter.get('/usuarios/username/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), usuarios_controllers_1.getUsuarioByUsernameSlug);
 // Post routes
 taskRouter.post('/posts', sessionAuth_1.authenticateSession, createPostLimiter, (0, validation_1.validateBody)(validation_1.postSchema), posts_controllers_1.createPost);
 taskRouter.get('/posts', posts_controllers_1.getPosts);

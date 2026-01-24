@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.createRateLimiter = exports.createHybridRateLimiter = exports.createUserRateLimiter = exports.createIPRateLimiter = exports.sanitizeBody = exports.validateParams = exports.validateBody = exports.registerSchema = exports.passwordResetSchema = exports.passwordResetRequestSchema = exports.changePasswordSchema = exports.loginSchema = exports.usernameSlugSchema = exports.postIdSchema = exports.userIdSchema = exports.idSchema = exports.cooperativaUpdateSchema = exports.cooperativaSchema = exports.postUpdateSchema = exports.postSchema = exports.usuarioUpdateSchema = exports.usuarioSchema = exports.sanitizePhoneE164 = exports.PHONE_E164_REGEX = exports.sanitizeNumeric = exports.sanitizeEmail = exports.validateImageFile = exports.imageUploadSchema = exports.sanitizePrice = exports.sanitizePostName = exports.sanitizeName = exports.sanitizeString = void 0;
+exports.createRateLimiter = exports.createHybridRateLimiter = exports.createUserRateLimiter = exports.createIPRateLimiter = exports.sanitizeBody = exports.validateParams = exports.validateBody = exports.registerSchema = exports.passwordResetSchema = exports.passwordResetRequestSchema = exports.changePasswordSchema = exports.loginSchema = exports.usernameSlugSchema = exports.postIdSchema = exports.userIdSchema = exports.uuidSchema = exports.idSchema = exports.cooperativaUpdateSchema = exports.cooperativaSchema = exports.postUpdateSchema = exports.postSchema = exports.usuarioUpdateSchema = exports.usuarioSchema = exports.sanitizePhoneE164 = exports.PHONE_E164_REGEX = exports.sanitizeNumeric = exports.sanitizeEmail = exports.validateImageFile = exports.imageUploadSchema = exports.sanitizePrice = exports.sanitizePostName = exports.sanitizeSlug = exports.sanitizeName = exports.sanitizeString = void 0;
 const joi_1 = __importDefault(require("joi"));
 const validator_1 = __importDefault(require("validator"));
 // Simple HTML sanitization function (without DOMPurify for server-side simplicity)
@@ -37,6 +37,26 @@ const sanitizeName = (input) => {
     return validator_1.default.trim(whitelisted);
 };
 exports.sanitizeName = sanitizeName;
+const sanitizeSlug = (input) => {
+    if (typeof input !== 'string')
+        return '';
+    // Convert to lowercase
+    let slug = input.toLowerCase();
+    // Remove accents and special characters
+    slug = slug
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, ''); // Remove diacritics
+    // Replace spaces and underscores with hyphens
+    slug = slug.replace(/[\s_]+/g, '-');
+    // Keep only URL-safe characters: a-z, 0-9, and hyphens
+    slug = slug.replace(/[^a-z0-9-]/g, '');
+    // Remove consecutive hyphens
+    slug = slug.replace(/-+/g, '-');
+    // Remove leading/trailing hyphens
+    slug = slug.replace(/^-+|-+$/g, '');
+    return slug;
+};
+exports.sanitizeSlug = sanitizeSlug;
 const sanitizePostName = (input) => {
     if (typeof input !== 'string')
         return '';
@@ -148,6 +168,7 @@ const sanitizePhoneE164 = (input) => {
 exports.sanitizePhoneE164 = sanitizePhoneE164;
 // Character whitelists
 const NOME_WHITELIST = /^[a-zA-ZÀ-ÿŀ-ſƀ-ɏ\s'-]+$/; // Letters, spaces, apostrophes, hyphens
+const USERNAME_SLUG_WHITELIST = /^[a-z0-9-]+$/; // URL-safe: lowercase letters, numbers, hyphens only
 const PRODUTO_NOME_WHITELIST = /^[a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-.()&]+$/; // Letters, numbers, spaces, common punctuation
 const PRECO_WHITELIST = /^[0-9]+([,.][0-9]{1,2})?$/; // Numbers with optional decimal (comma or dot)
 // Validation schemas
@@ -461,6 +482,15 @@ exports.idSchema = joi_1.default.object({
         'number.positive': 'ID deve ser positivo'
     })
 });
+exports.uuidSchema = joi_1.default.object({
+    id: joi_1.default.string()
+        .guid({ version: ['uuidv4'] })
+        .required()
+        .messages({
+        'string.guid': 'ID deve ser um UUID válido',
+        'any.required': 'ID é obrigatório'
+    })
+});
 exports.userIdSchema = joi_1.default.object({
     userId: joi_1.default.number()
         .integer()
@@ -473,14 +503,12 @@ exports.userIdSchema = joi_1.default.object({
     })
 });
 exports.postIdSchema = joi_1.default.object({
-    postId: joi_1.default.number()
-        .integer()
-        .positive()
+    postId: joi_1.default.string()
+        .uuid()
         .required()
         .messages({
-        'number.base': 'ID do post deve ser um número',
-        'number.integer': 'ID do post deve ser um número inteiro',
-        'number.positive': 'ID do post deve ser positivo'
+        'string.guid': 'ID do post deve ser um UUID válido',
+        'any.required': 'ID do post é obrigatório'
     })
 });
 exports.usernameSlugSchema = joi_1.default.object({
@@ -680,6 +708,10 @@ const sanitizeBody = (req, res, next) => {
                 }
                 else if (key === 'senha' || key === 'senhaAtual' || key === 'novaSenha' || key === 'token') {
                     // Don't sanitize password fields - they will be validated and hashed
+                    req.body[key] = req.body[key].trim();
+                }
+                else if (key === 'website') {
+                    // Only trim website URLs, don't strip characters
                     req.body[key] = req.body[key].trim();
                 }
                 else {

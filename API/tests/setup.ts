@@ -104,6 +104,7 @@ export class TestSetup {
     const testUser = await prisma.usuario.create({
       data: {
         email: 'test@example.com',
+        username_slug: 'test-user',
         email_validado: true,
         banned: false
       }
@@ -135,6 +136,7 @@ export class TestSetup {
     const testUser2 = await prisma.usuario.create({
       data: {
         email: 'test2@example.com',
+        username_slug: 'test-user-2',
         email_validado: true,
         banned: false
       }
@@ -176,7 +178,7 @@ export class TestSetup {
       social_profile_4: testUser.social_profile_4,
       banned: testUser.banned,
       created_at: testUser.created_at,
-      nome: 'Test User'
+      nome: 'test-user' // URL-safe slug
     };
     
     const testUser2WithName = {
@@ -192,7 +194,7 @@ export class TestSetup {
       social_profile_4: testUser2.social_profile_4,
       banned: testUser2.banned,
       created_at: testUser2.created_at,
-      nome: 'Test User 2'
+      nome: 'test-user-2' // URL-safe slug
     };
 
     // Create product-related data for Posts

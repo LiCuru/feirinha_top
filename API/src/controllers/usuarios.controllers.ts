@@ -3,7 +3,7 @@ import { Request, Response } from 'express';
 import { UserService } from '../services/userService';
 import { handleServiceError } from '../middleware/errorHandler';
 // import { addCepIfNotExists, getCepByCep, getCepsByUsuario } from '../services/cepService'; // DISABLED - CEP table removed
-import { sanitizeString } from '../middleware/validation';
+import { sanitizeString, sanitizeSlug } from '../middleware/validation';
 import { prisma } from '../prismaClient';
 
 const requireAuth = (req: Request, res: Response): string | null => {
@@ -19,11 +19,24 @@ const requireAuth = (req: Request, res: Response): string | null => {
  */
 export const createUsuario = async (req: Request, res: Response): Promise<void> => {
     try {
-        const { email, senha, whatsapp, website, social_profile_1, social_profile_2, social_profile_3, social_profile_4 } = req.body;
+        const { email, senha, nome, whatsapp, website, social_profile_1, social_profile_2, social_profile_3, social_profile_4 } = req.body;
+
+        // Convert nome to URL-safe slug
+        const username_slug = sanitizeSlug(nome);
+        
+        // Validate that slug is not empty after sanitization
+        if (!username_slug || username_slug.length < 2) {
+            res.status(400).json({
+                error: 'Nome inválido para criar username',
+                details: ['Nome deve conter pelo menos 2 caracteres alfanuméricos']
+            });
+            return;
+        }
 
         const user = await UserService.createUser({
             email,
             senha,
+            username_slug,
             whatsapp,
             website,
             social_profile_1,
@@ -34,7 +47,10 @@ export const createUsuario = async (req: Request, res: Response): Promise<void> 
 
         res.status(201).json({
             message: 'Usuario criado com sucesso',
-            usuario: user
+            usuario: {
+                ...user,
+                nome: user.username_slug // Map back for response
+            }
         });
     } catch (error) {
         handleServiceError(error, res);
@@ -59,7 +75,16 @@ export const getUsuarios = async (req: Request, res: Response): Promise<void> =>
         };
 
         const usuarios = await UserService.getAllUsers();
-        res.status(200).json(usuarios);
+        
+        // Map to return only safe public fields with nome instead of username_slug
+        const publicUsuarios = usuarios.map(user => ({
+            nome: user.username_slug || user.email.split('@')[0], // Fallback to email prefix if no username
+            username_slug: user.username_slug,
+            email_validado: user.email_validado,
+            created_at: user.created_at
+        }));
+        
+        res.status(200).json(publicUsuarios);
     } catch (error) {
         handleServiceError(error, res);
     }
@@ -71,8 +96,16 @@ export const getUsuarios = async (req: Request, res: Response): Promise<void> =>
 export const getUsuarioById = async (req: Request, res: Response): Promise<void> => {
     try {
         const { id } = req.params;
+        
         const usuario = await UserService.getUsuarioById(id);
-        res.status(200).json(usuario);
+        
+        // Map username_slug to nome for response
+        const response = {
+            ...usuario,
+            nome: usuario.username_slug || usuario.email.split('@')[0]
+        };
+        
+        res.status(200).json(response);
     } catch (error) {
         handleServiceError(error, res);
     }
@@ -189,7 +222,6 @@ export const getMyCeps = async (req: Request, res: Response): Promise<void> => {
     } catch (error) {
         handleServiceError(error, res);
     }
-};
 */
 
 

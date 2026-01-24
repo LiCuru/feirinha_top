@@ -11,7 +11,8 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 -- usuario
 CREATE TABLE usuario (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    username_slug VARCHAR(100) UNIQUE,
+    username_slug VARCHAR(100) UNIQUE 
+        CHECK (username_slug IS NULL OR (username_slug ~ '^[a-z0-9-]+$' AND LENGTH(username_slug) >= 2)),
     cpf VARCHAR(14),
     email VARCHAR(100) NOT NULL UNIQUE,
     email_validado BOOLEAN DEFAULT FALSE,
@@ -34,6 +35,8 @@ CREATE TABLE usuario (
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+COMMENT ON COLUMN usuario.username_slug IS 'URL-safe username slug: lowercase letters, numbers, and hyphens only. Min length 2 characters.';
+
 -- sessao
 CREATE TABLE sessao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -45,7 +48,7 @@ CREATE TABLE sessao (
     ip_address VARCHAR(45),
     ip_change_count INTEGER DEFAULT 0,
     trusted_device BOOLEAN DEFAULT FALSE,
-    device_fingerprint TEXT,
+    device_detail_id UUID,
     device_type VARCHAR(20),
     revoked BOOLEAN DEFAULT FALSE
 );
@@ -145,7 +148,6 @@ CREATE TABLE flag_reason (
 CREATE TABLE device_detail (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     fingerprint_hash VARCHAR(128),
-    ip_address VARCHAR(45),
     MAC_address VARCHAR(17),
     user_agent TEXT,
     device_type VARCHAR(50),
@@ -187,6 +189,7 @@ CREATE TABLE user_activity_log (
     sessao_detail_id UUID,
     usuario_id UUID,
     device_detail_id UUID,
+    ip_address VARCHAR(45),
     timestamp TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
     http_method VARCHAR(10),
     endpoint VARCHAR(255),
@@ -601,6 +604,12 @@ ADD CONSTRAINT fk_sessao_usuario_id
     FOREIGN KEY (usuario_id)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
+
+ALTER TABLE sessao
+ADD CONSTRAINT fk_sessao_device_detail_id
+    FOREIGN KEY (device_detail_id)
+    REFERENCES device_detail(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE tag
 ADD CONSTRAINT fk_tag_created_by

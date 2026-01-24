@@ -134,6 +134,28 @@ class SecureSessionService {
         const deviceType = deviceInfo?.deviceType || detectDeviceType(deviceInfo?.userAgent);
         // Generate session ID (UUID)
         const sessionId = crypto_1.default.randomUUID();
+        // Store device details first if provided
+        let deviceDetailId = null;
+        if (deviceInfo) {
+            // Create device detail record
+            const deviceDetail = await prismaClient_1.prisma.deviceDetail.create({
+                data: {
+                    fingerprint_hash: deviceFingerprint || 'unknown',
+                    user_agent: deviceInfo.userAgent || null,
+                    device_type: deviceType || null,
+                    screen_resolution: deviceInfo.screenResolution || null
+                }
+            });
+            deviceDetailId = deviceDetail.id;
+            // Create session detail with device reference
+            await prismaClient_1.prisma.sessaoDetail.create({
+                data: {
+                    usuario_id: userId,
+                    sessao_id: sessionId,
+                    device_detail_id: deviceDetail.id
+                }
+            });
+        }
         // Create session with hybrid tracking
         const expiresAt = new Date(Date.now() + SESSION_EXPIRATION);
         const session = await prismaClient_1.prisma.sessao.create({
@@ -147,40 +169,11 @@ class SecureSessionService {
                 ip_address: deviceInfo?.ip || null,
                 ip_change_count: 0,
                 trusted_device: false,
-                // Device fingerprinting (hybrid approach)
-                device_fingerprint: deviceFingerprint,
+                // Link to device detail
+                device_detail_id: deviceDetailId,
                 device_type: deviceType
             }
         });
-        // Store device details if provided
-        if (deviceInfo) {
-            // Create device detail record
-            const deviceDetail = await prismaClient_1.prisma.deviceDetail.create({
-                data: {
-                    device_fingerprint: deviceFingerprint || 'unknown',
-                    user_agent: deviceInfo.userAgent || null,
-                    browser: deviceInfo.browser || null,
-                    browser_version: deviceInfo.browserVersion || null,
-                    os: deviceInfo.os || null,
-                    os_version: deviceInfo.osVersion || null,
-                    device_type: deviceType || null,
-                    device_vendor: deviceInfo.deviceVendor || null,
-                    device_model: deviceInfo.deviceModel || null,
-                    screen_resolution: deviceInfo.screenResolution || null,
-                    timezone: deviceInfo.timezone || null,
-                    language: deviceInfo.language || null,
-                    platform: deviceInfo.platform || null,
-                }
-            });
-            // Create session detail with device reference
-            await prismaClient_1.prisma.sessaoDetail.create({
-                data: {
-                    usuario_id: userId,
-                    sessao_id: sessionId,
-                    device_detail_id: deviceDetail.id
-                }
-            });
-        }
         console.log(`[Session] Created ${deviceType} session for user ${userId} with fingerprint: ${deviceFingerprint?.substring(0, 8)}...`);
         return {
             sessionToken, // Return plain token to client (never stored)
@@ -206,6 +199,12 @@ class SecureSessionService {
                             username_slug: true,
                             banned: true,
                             deleted_at: true
+                        }
+                    },
+                    device_detail: {
+                        select: {
+                            id: true,
+                            fingerprint_hash: true
                         }
                     }
                 }
@@ -257,7 +256,8 @@ class SecureSessionService {
                     );
                     if (candidate.device_type === 'mobile') {
                         // MOBILE STRATEGY: Check device fingerprint, ignore IP changes
-                        if (!currentFingerprint || !candidate.device_fingerprint) {
+                        const storedFingerprint = candidate.device_detail?.fingerprint_hash;
+                        if (!currentFingerprint || !storedFingerprint) {
                             // Missing fingerprint - STRICT: require re-authentication
                             console.warn(`[Security] Missing device fingerprint for mobile session ${candidate.id}`);
                             return {
@@ -266,7 +266,7 @@ class SecureSessionService {
                                 reason: 'Informações de dispositivo ausentes. Por favor, faça login novamente.'
                             };
                         }
-                        if (currentFingerprint !== candidate.device_fingerprint) {
+                        if (currentFingerprint !== storedFingerprint) {
                             // Device changed - HIGH RISK
                             console.warn(`[Security] Mobile device fingerprint mismatch for session ${candidate.id}`);
                             return {
@@ -288,11 +288,12 @@ class SecureSessionService {
                     else {
                         // DESKTOP/TABLET STRATEGY: Check IP, monitor fingerprint
                         // STRICT: Require fingerprint for desktop too
-                        if (!currentFingerprint || !candidate.device_fingerprint) {
+                        const storedFingerprint = candidate.device_detail?.fingerprint_hash;
+                        if (!currentFingerprint || !storedFingerprint) {
                             console.warn(`[Security] Missing device fingerprint for desktop session ${candidate.id}`);
                             suspicious = true;
                         }
-                        else if (currentFingerprint !== candidate.device_fingerprint) {
+                        else if (currentFingerprint !== storedFingerprint) {
                             // Fingerprint changed - HIGH RISK for desktop
                             console.warn(`[Security] Desktop device fingerprint changed for session ${candidate.id}`);
                             return {

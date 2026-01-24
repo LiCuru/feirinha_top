@@ -218,7 +218,7 @@ describe('Authentication Endpoints', () => {
       });
 
       // Assert initially unverified
-      let raw = await prisma.$queryRawUnsafe<any[]>(`SELECT email_validado FROM "usuario" WHERE id = $1`, user.id);
+      let raw = await prisma.$queryRawUnsafe<any[]>(`SELECT email_validado FROM "usuario" WHERE id = $1::uuid`, user.id);
       // raw can vary by driver; accept falsy
       expect(raw && raw[0] && (raw[0].email_validado === false || raw[0].email_validado === null)).toBeTruthy();
 
@@ -228,7 +228,7 @@ describe('Authentication Endpoints', () => {
         .expect(200);
       expect(res.body).toHaveProperty('message');
 
-      raw = await prisma.$queryRawUnsafe<any[]>(`SELECT email_validado FROM "usuario" WHERE id = $1`, user.id);
+      raw = await prisma.$queryRawUnsafe<any[]>(`SELECT email_validado FROM "usuario" WHERE id = $1::uuid`, user.id);
       expect(raw && raw[0] && raw[0].email_validado === true).toBe(true);
     });
 
@@ -415,7 +415,7 @@ describe('Authentication Endpoints', () => {
         })
         .expect(200);
 
-      expect(response.body).toHaveProperty('message', 'Se o email existir, você receberá instruções de recuperação');
+      expect(response.body).toHaveProperty('message', 'Se o email existir, um link de recuperação será enviado');
     });
 
     it('should accept password reset request for non-existing email', async () => {
@@ -426,7 +426,7 @@ describe('Authentication Endpoints', () => {
         })
         .expect(200);
 
-      expect(response.body).toHaveProperty('message', 'Se o email existir, você receberá instruções de recuperação');
+      expect(response.body).toHaveProperty('message', 'Se o email existir, um link de recuperação será enviado');
     });
   });
 

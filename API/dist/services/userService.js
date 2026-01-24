@@ -63,7 +63,7 @@ class UserService {
             }
         });
         if (!usuario) {
-            throw new errorHandler_1.NotFoundError('Usuário não encontrado');
+            throw new errorHandler_1.NotFoundError('Usuário');
         }
         return usuario;
     }
@@ -102,7 +102,7 @@ class UserService {
             where: { email: userData.email }
         });
         if (existingUser) {
-            throw new errorHandler_1.ValidationError('Email já está em uso');
+            throw new errorHandler_1.ConflictError('Email já está em uso.');
         }
         // Hash password
         const hashedPassword = await bcrypt.hash(userData.senha, 10);
@@ -182,7 +182,13 @@ class UserService {
         const user = await prismaClient_1.prisma.usuario.findUnique({
             where: { id: userId },
             include: {
-                password: true
+                password: true,
+                usuario_passwords: {
+                    orderBy: {
+                        created_at: 'desc'
+                    },
+                    take: 5 // Check last 5 passwords
+                }
             }
         });
         if (!user || !user.password) {
@@ -193,13 +199,27 @@ class UserService {
         if (!valid) {
             throw new errorHandler_1.ValidationError('Senha atual incorreta');
         }
+        // Check if new password matches any recent passwords
+        for (const oldPassword of user.usuario_passwords) {
+            const matches = await bcrypt.compare(passwordData.novaSenha, oldPassword.senha_hash);
+            if (matches) {
+                throw new errorHandler_1.ValidationError('Esta senha já foi utilizada recentemente. Por favor, escolha uma senha diferente.');
+            }
+        }
         // Hash new password
         const hashedPassword = await bcrypt.hash(passwordData.novaSenha, 10);
-        // Update password
-        await prismaClient_1.prisma.usuarioPassword.update({
-            where: { id: user.password.id },
+        // Create new password record (maintains history)
+        const newPasswordRecord = await prismaClient_1.prisma.usuarioPassword.create({
             data: {
+                usuario_id: userId,
                 senha_hash: hashedPassword
+            }
+        });
+        // Update user to point to new password
+        await prismaClient_1.prisma.usuario.update({
+            where: { id: userId },
+            data: {
+                password_id: newPasswordRecord.id
             }
         });
         return {
@@ -254,25 +274,43 @@ class UserService {
     /**
      * Reset password with token
      */
-    static async resetPassword(token, newPassword) {
-        const result = await (0, passwordResetService_1.verifyAndConsumeToken)(token);
-        if (!result.valid || !result.userId) {
-            throw new errorHandler_1.ValidationError('Token inválido ou expirado');
-        }
+    static async resetPassword(userId, newPassword) {
         const user = await prismaClient_1.prisma.usuario.findUnique({
-            where: { id: result.userId },
-            include: { password: true }
+            where: { id: userId },
+            include: {
+                password: true,
+                usuario_passwords: {
+                    orderBy: {
+                        created_at: 'desc'
+                    },
+                    take: 5 // Check last 5 passwords
+                }
+            }
         });
         if (!user || !user.password) {
             throw new errorHandler_1.NotFoundError('Usuário não encontrado');
         }
+        // Check if new password matches any recent passwords
+        for (const oldPassword of user.usuario_passwords) {
+            const matches = await bcrypt.compare(newPassword, oldPassword.senha_hash);
+            if (matches) {
+                throw new errorHandler_1.ValidationError('Esta senha já foi utilizada recentemente. Por favor, escolha uma senha diferente.');
+            }
+        }
         // Hash new password
         const hashedPassword = await bcrypt.hash(newPassword, 10);
-        // Update password
-        await prismaClient_1.prisma.usuarioPassword.update({
-            where: { id: user.password.id },
+        // Create new password record (maintains history)
+        const newPasswordRecord = await prismaClient_1.prisma.usuarioPassword.create({
             data: {
+                usuario_id: userId,
                 senha_hash: hashedPassword
+            }
+        });
+        // Update user to point to new password
+        await prismaClient_1.prisma.usuario.update({
+            where: { id: userId },
+            data: {
+                password_id: newPasswordRecord.id
             }
         });
         return {
@@ -290,11 +328,15 @@ class UserService {
             }
         });
         if (!user || !user.password) {
-            throw new errorHandler_1.ValidationError('Credenciais inválidas');
+            throw new errorHandler_1.UnauthorizedError('Credenciais inválidas.');
+        }
+        // Check if user is deleted (soft delete)
+        if (user.deleted_at) {
+            throw new errorHandler_1.UnauthorizedError('Conta desativada ou deletada.');
         }
         const valid = await bcrypt.compare(senha, user.password.senha_hash);
         if (!valid) {
-            throw new errorHandler_1.ValidationError('Credenciais inválidas');
+            throw new errorHandler_1.UnauthorizedError('Credenciais inválidas.');
         }
         // Check if email is verified
         if (!user.email_validado) {

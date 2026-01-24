@@ -6,7 +6,6 @@ export interface SessionData {
   deviceDetailId?: string;
   ip_address?: string;
   device_type?: string;
-  device_fingerprint?: string;
   trusted_device?: boolean;
   expiresInHours?: number;
 }
@@ -33,7 +32,7 @@ export class SessionService {
         expires_at: expiresAt,
         ip_address: data.ip_address,
         device_type: data.device_type,
-        device_fingerprint: data.device_fingerprint,
+        device_detail_id: data.deviceDetailId,
         trusted_device: data.trusted_device || false,
         last_used_at: new Date()
       }

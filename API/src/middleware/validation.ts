@@ -38,6 +38,32 @@ export const sanitizeName = (input: string): string => {
     return validator.trim(whitelisted);
 };
 
+export const sanitizeSlug = (input: string): string => {
+    if (typeof input !== 'string') return '';
+    
+    // Convert to lowercase
+    let slug = input.toLowerCase();
+    
+    // Remove accents and special characters
+    slug = slug
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, ''); // Remove diacritics
+    
+    // Replace spaces and underscores with hyphens
+    slug = slug.replace(/[\s_]+/g, '-');
+    
+    // Keep only URL-safe characters: a-z, 0-9, and hyphens
+    slug = slug.replace(/[^a-z0-9-]/g, '');
+    
+    // Remove consecutive hyphens
+    slug = slug.replace(/-+/g, '-');
+    
+    // Remove leading/trailing hyphens
+    slug = slug.replace(/^-+|-+$/g, '');
+    
+    return slug;
+};
+
 export const sanitizePostName = (input: string): string => {
     if (typeof input !== 'string') return '';
     
@@ -163,6 +189,7 @@ export const sanitizePhoneE164 = (input: string): string => {
 
 // Character whitelists
 const NOME_WHITELIST = /^[a-zA-ZÀ-ÿŀ-ſƀ-ɏ\s'-]+$/; // Letters, spaces, apostrophes, hyphens
+const USERNAME_SLUG_WHITELIST = /^[a-z0-9-]+$/; // URL-safe: lowercase letters, numbers, hyphens only
 const PRODUTO_NOME_WHITELIST = /^[a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-.()&]+$/; // Letters, numbers, spaces, common punctuation
 const PRECO_WHITELIST = /^[0-9]+([,.][0-9]{1,2})?$/; // Numbers with optional decimal (comma or dot)
 
@@ -490,6 +517,16 @@ export const idSchema = Joi.object({
         })
 });
 
+export const uuidSchema = Joi.object({
+    id: Joi.string()
+        .guid({ version: ['uuidv4'] })
+        .required()
+        .messages({
+            'string.guid': 'ID deve ser um UUID válido',
+            'any.required': 'ID é obrigatório'
+        })
+});
+
 export const userIdSchema = Joi.object({
     userId: Joi.number()
         .integer()
@@ -503,14 +540,12 @@ export const userIdSchema = Joi.object({
 });
 
 export const postIdSchema = Joi.object({
-    postId: Joi.number()
-        .integer()
-        .positive()
+    postId: Joi.string()
+        .uuid()
         .required()
         .messages({
-            'number.base': 'ID do post deve ser um número',
-            'number.integer': 'ID do post deve ser um número inteiro',
-            'number.positive': 'ID do post deve ser positivo'
+            'string.guid': 'ID do post deve ser um UUID válido',
+            'any.required': 'ID do post é obrigatório'
         })
 });
 
@@ -723,6 +758,9 @@ export const sanitizeBody = (req: Request, res: Response, next: NextFunction): v
                     req.body[key] = sanitizePrice(req.body[key]);
                 } else if (key === 'senha' || key === 'senhaAtual' || key === 'novaSenha' || key === 'token') {
                     // Don't sanitize password fields - they will be validated and hashed
+                    req.body[key] = req.body[key].trim();
+                } else if (key === 'website') {
+                    // Only trim website URLs, don't strip characters
                     req.body[key] = req.body[key].trim();
                 } else {
                     req.body[key] = sanitizeString(req.body[key]);

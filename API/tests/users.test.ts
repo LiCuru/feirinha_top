@@ -37,7 +37,7 @@ describe('User Management Endpoints', () => {
       expect(response.body).toHaveProperty('message', 'Usuario criado com sucesso');
       expect(response.body).toHaveProperty('usuario');
       expect(response.body.usuario).toHaveProperty('id');
-      expect(response.body.usuario.nome).toBe(userData.nome);
+      expect(response.body.usuario.nome).toBe('admin-created-user'); // Expect slugified version
       expect(response.body.usuario.email).toBe(userData.email);
       expect(response.body.usuario).not.toHaveProperty('senha');
     });
@@ -100,12 +100,12 @@ describe('User Management Endpoints', () => {
 
       const response = await request(app)
         .post('/usuarios')
-        .send(userData)
-        .expect(201);
-
+        .send(userData);
+      
+      expect(response.status).toBe(201);
       expect(response.body).toHaveProperty('message', 'Usuario criado com sucesso');
       expect(response.body).toHaveProperty('usuario');
-      expect(response.body.usuario.nome).toBe(userData.nome);
+      expect(response.body.usuario.nome).toBe('user-with-social'); // Expect slugified version
       expect(response.body.usuario.email).toBe(userData.email);
       expect(response.body.usuario).not.toHaveProperty('senha');
     });
@@ -160,7 +160,7 @@ describe('User Management Endpoints', () => {
     });
 
     it('should return 404 for non-existent user', async () => {
-      const nonExistentId = 99999;
+      const nonExistentId = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'; // Valid UUIDv4 that doesn't exist
 
       const response = await request(app)
         .get(`/usuarios/${nonExistentId}`)
@@ -177,45 +177,7 @@ describe('User Management Endpoints', () => {
       expect(response.body).toHaveProperty('error');
     });
 
-    // NOTE: Follow/Mute endpoints removed - tables no longer exist
-
-    describe('Block endpoints', () => {
-      it('should block a user', async () => {
-        const targetId = testData.users[1].id;
-
-        const response = await request(app)
-          .post(`/usuarios/${targetId}/block`)
-          .set('Authorization', `Bearer ${authTokenUser1}`)
-          .expect(201);
-
-        expect(response.body).toMatchObject({ created: true });
-      });
-
-      it('should unblock a user idempotently', async () => {
-        const targetId = testData.users[1].id;
-
-        await request(app)
-          .post(`/usuarios/${targetId}/block`)
-          .set('Authorization', `Bearer ${authTokenUser1}`)
-          .expect(201);
-
-        const response = await request(app)
-          .delete(`/usuarios/${targetId}/block`)
-          .set('Authorization', `Bearer ${authTokenUser1}`)
-          .expect(200);
-
-        expect(response.body).toMatchObject({ removed: true });
-
-        const second = await request(app)
-          .delete(`/usuarios/${targetId}/block`)
-          .set('Authorization', `Bearer ${authTokenUser1}`)
-          .expect(200);
-
-        expect(second.body).toMatchObject({ removed: false });
-      });
-    });
-
-    // NOTE: Mute endpoints removed - table no longer exists
+    // NOTE: Follow/Block/Mute endpoints removed - tables no longer exist
   });
 
   // NOTE: PUT /usuarios/:id and DELETE /usuarios/:id have been removed

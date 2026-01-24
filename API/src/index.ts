@@ -55,6 +55,7 @@ import {
     // cooperativaSchema, // DISABLED - table removed
     // cooperativaUpdateSchema, // DISABLED - table removed
     idSchema,
+    uuidSchema,
     postIdSchema,
     usernameSlugSchema,
     createIPRateLimiter,
@@ -423,8 +424,15 @@ taskRouter.post('/usuarios',
     createUsuario
 );
 taskRouter.get('/usuarios', 
-    authenticateSession,
     getUsuarios
+);
+taskRouter.get('/usuarios/:id',
+    validateParams(uuidSchema),
+    getUsuarioById
+);
+taskRouter.get('/usuarios/username/:username_slug',
+    validateParams(usernameSlugSchema),
+    getUsuarioByUsernameSlug
 );
 
 // Post routes

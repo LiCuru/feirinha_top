@@ -19,7 +19,7 @@ describe('DeviceDetailService', () => {
   afterEach(async () => {
     if (testDeviceId) {
       await prisma.usuarioBlacklistedDevice.deleteMany({
-        where: { device_fingerprint: testDeviceId }
+        where: { device_detail_id: testDeviceId }
       });
       await prisma.sessaoDetail.deleteMany({
         where: { device_detail_id: testDeviceId }
@@ -50,12 +50,11 @@ describe('DeviceDetailService', () => {
       testDeviceId = device.id;
 
       expect(device).toBeDefined();
-      expect(device.device_fingerprint).toBe(
+      expect(device.fingerprint_hash).toBe(
         DeviceDetailService.hashFingerprint(fingerprintData)
       );
       expect(device.user_agent).toBe(metadata.user_agent);
       expect(device.device_type).toBe(metadata.device_type);
-      expect(device.screen_resolution).toBe(metadata.screen_resolution);
     });
 
     it('should return existing device if fingerprint already exists', async () => {

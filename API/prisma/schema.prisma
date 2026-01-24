@@ -84,6 +84,8 @@ model Usuario {
   fornece_grupo            GrupoOuUsuarioFornece[]            @relation("ForneceUsuario")
   fornece_modificado       GrupoOuUsuarioFornece[]            @relation("ForneceModificador")
   enderecos_modificados    Endereco[]
+  blocked_users            UsuarioBlocked[]                   @relation("BlockerRelation")
+  blocked_by_users         UsuarioBlocked[]                   @relation("BlockedRelation")
 
   @@map("usuario")
 }
@@ -114,21 +116,22 @@ model UsuarioNome {
 }
 
 model Sessao {
-  id                 String    @id @default(uuid()) @db.Uuid
-  usuario_id         String    @db.Uuid
-  token              String    @unique @db.VarChar(255)
-  expires_at         DateTime  @db.Timestamp(3)
-  created_at         DateTime  @default(now()) @db.Timestamp(3)
-  last_used_at       DateTime? @db.Timestamp(3)
-  ip_address         String?   @db.VarChar(45)
-  ip_change_count    Int       @default(0)
-  trusted_device     Boolean   @default(false)
-  device_fingerprint String?   @db.Text
-  device_type        String?   @db.VarChar(20)
-  revoked            Boolean   @default(false)
+  id                String       @id @default(uuid()) @db.Uuid
+  usuario_id        String       @db.Uuid
+  token             String       @unique @db.VarChar(255)
+  expires_at        DateTime     @db.Timestamp(3)
+  created_at        DateTime     @default(now()) @db.Timestamp(3)
+  last_used_at      DateTime?    @db.Timestamp(3)
+  ip_address        String?      @db.VarChar(45)
+  ip_change_count   Int          @default(0)
+  trusted_device    Boolean      @default(false)
+  device_detail_id  String?      @db.Uuid
+  device_type       String?      @db.VarChar(20)
+  revoked           Boolean      @default(false)
 
   // Relations
-  usuario        Usuario        @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  usuario        Usuario       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail  DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: SetNull)
 
   @@map("sessao")
 }
@@ -152,7 +155,6 @@ model SessaoDetail {
 model DeviceDetail {
   id                    String   @id @default(uuid()) @db.Uuid
   fingerprint_hash      String?  @db.VarChar(128)
-  ip_address            String?  @db.VarChar(45)
   mac_address           String?  @db.VarChar(17)
   user_agent            String?  @db.Text
   device_type           String?  @db.VarChar(50)
@@ -167,6 +169,7 @@ model DeviceDetail {
   two_factor_attempts        TwoFactorAttempt[]
   suspicious_device_activity SuspiciousDeviceActivity[]
   sessao_details             SessaoDetail[]
+  sessoes                    Sessao[]
 
   @@map("device_detail")
 }
@@ -229,11 +232,11 @@ model TwoFactorAttempt {
 model PasswordResetToken {
   id         String    @id @default(uuid()) @db.Uuid
   usuario_id String    @db.Uuid
-  token      String    @unique @db.VarChar(255)
+  token      String    @unique @db.VarChar(128)
   expires_at DateTime  @db.Timestamp(3)
-  created_at DateTime  @default(now()) @db.Timestamp(3)
   used_at    DateTime? @db.Timestamp(3)
-  ip_address String?   @db.VarChar(45)
+  revoked    Boolean   @default(false)
+  created_at DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
   usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
@@ -258,13 +261,16 @@ model PasswordResetAttempt {
 
 model UserActivityLog {
   id               String   @id @default(uuid()) @db.Uuid
-  usuario_id       String   @db.Uuid
   sessao_detail_id String?  @db.Uuid
-  activity_type    String   @db.VarChar(50)
-  description      String?  @db.Text
+  usuario_id       String   @db.Uuid
+  device_detail_id String?  @db.Uuid
   ip_address       String?  @db.VarChar(45)
-  user_agent       String?  @db.Text
-  created_at       DateTime @default(now()) @db.Timestamp(3)
+  timestamp        DateTime @default(now()) @db.Timestamp(3)
+  http_method      String?  @db.VarChar(10)
+  endpoint         String?  @db.VarChar(255)
+  status_code      Int?
+  table_name       String?  @db.VarChar(100)
+  table_id         String?  @db.VarChar(50)
 
   // Relations
   usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
@@ -901,6 +907,20 @@ model UsuarioCommission {
   usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
 
   @@map("usuario_commission")
+}
+
+// User blocking (for blocking other users)
+model UsuarioBlocked {
+  blocker_id String   @db.Uuid
+  blocked_id String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamp(3)
+
+  // Relations
+  blocker Usuario @relation("BlockerRelation", fields: [blocker_id], references: [id], onDelete: Cascade)
+  blocked Usuario @relation("BlockedRelation", fields: [blocked_id], references: [id], onDelete: Cascade)
+
+  @@id([blocker_id, blocked_id])
+  @@map("usuario_blocked")
 }
 
 model GrupoOuUsuarioFornece {

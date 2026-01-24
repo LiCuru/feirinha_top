@@ -133,31 +133,32 @@ function findForbiddenWords(text) {
 }
 function moderateContent(text) {
     if (!text || typeof text !== 'string' || text.trim() === '') {
-        return { flagged: !true };
+        return { approved: true, flagged: false };
     }
     const hasForbiddenContent = containsForbiddenContent(text);
     if (hasForbiddenContent) {
         const foundWords = findForbiddenWords(text);
         return {
-            flagged: !false,
+            approved: false,
+            flagged: true,
             reason: 'Conteúdo contém palavras proibidas',
             foundWords
         };
     }
-    return { flagged: !true };
+    return { approved: true, flagged: false };
 }
 /**
  * Moderate post name
  */
 function moderatePostName(nome) {
     const result = moderateContent(nome);
-    return result.flagged;
+    return result.approved;
 }
 /**
  * Moderate post description
  */
 function moderatePostDescription(descricao) {
     const result = moderateContent(descricao);
-    return result.flagged;
+    return result.approved;
 }
 //# sourceMappingURL=contentModerationService.js.map

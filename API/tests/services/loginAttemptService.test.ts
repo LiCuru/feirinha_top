@@ -39,21 +39,20 @@ describe('LoginAttemptService', () => {
     it('should record a successful login attempt', async () => {
       const attempt = await LoginAttemptService.recordLoginAttempt({
         usuario_id: testUserId,
-        device_detail_id: testDeviceId,
+        email: 'test@example.com',
         success: true
       });
 
       expect(attempt).toBeDefined();
       expect(attempt.success).toBe(true);
       expect(attempt.usuario_id).toBe(testUserId);
-      expect(attempt.device_detail_id).toBe(testDeviceId);
       expect(attempt.failure_reason).toBeNull();
     });
 
     it('should record a failed login attempt with reason', async () => {
       const attempt = await LoginAttemptService.recordLoginAttempt({
         usuario_id: testUserId,
-        device_detail_id: testDeviceId,
+        email: 'test@example.com',
         success: false,
         failure_reason: 'invalid_password'
       });
@@ -65,12 +64,12 @@ describe('LoginAttemptService', () => {
     it('should record attempt without device detail', async () => {
       const attempt = await LoginAttemptService.recordLoginAttempt({
         usuario_id: testUserId,
+        email: 'test@example.com',
         success: false,
         failure_reason: 'account_locked'
       });
 
       expect(attempt).toBeDefined();
-      expect(attempt.device_detail_id).toBeNull();
     });
   });
 
@@ -78,16 +77,19 @@ describe('LoginAttemptService', () => {
     it('should count failed attempts within time window', async () => {
       await LoginAttemptService.recordLoginAttempt({
         usuario_id: testUserId,
+        email: 'test@example.com',
         success: false,
         failure_reason: 'invalid_password'
       });
       await LoginAttemptService.recordLoginAttempt({
         usuario_id: testUserId,
+        email: 'test@example.com',
         success: false,
         failure_reason: 'invalid_password'
       });
       await LoginAttemptService.recordLoginAttempt({
         usuario_id: testUserId,
+        email: 'test@example.com',
         success: true
       });
 
@@ -102,6 +104,7 @@ describe('LoginAttemptService', () => {
     it('should return 0 when no failed attempts', async () => {
       await LoginAttemptService.recordLoginAttempt({
         usuario_id: testUserId,
+        email: 'test@example.com',
         success: true
       });
 
@@ -114,6 +117,7 @@ describe('LoginAttemptService', () => {
       const oldAttempt = await prisma.loginAttempt.create({
         data: {
           usuario_id: testUserId,
+          email: 'test@example.com',
           success: false,
           failure_reason: 'old_attempt',
           attempt_time: new Date(Date.now() - 30 * 60 * 1000)
@@ -133,12 +137,12 @@ describe('LoginAttemptService', () => {
     it('should return recent attempts with device details', async () => {
       await LoginAttemptService.recordLoginAttempt({
         usuario_id: testUserId,
-        device_detail_id: testDeviceId,
+        email: 'test@example.com',
         success: true
       });
       await LoginAttemptService.recordLoginAttempt({
         usuario_id: testUserId,
-        device_detail_id: testDeviceId,
+        email: 'test@example.com',
         success: false,
         failure_reason: 'test'
       });
@@ -149,7 +153,6 @@ describe('LoginAttemptService', () => {
       );
 
       expect(attempts).toHaveLength(2);
-      expect(attempts[0].device_detail).toBeDefined();
       expect(attempts[0].attempt_time).toBeDefined();
     });
 
@@ -157,6 +160,7 @@ describe('LoginAttemptService', () => {
       for (let i = 0; i < 5; i++) {
         await LoginAttemptService.recordLoginAttempt({
           usuario_id: testUserId,
+          email: 'test@example.com',
           success: i % 2 === 0
         });
       }
@@ -183,7 +187,7 @@ describe('LoginAttemptService', () => {
       await prisma.usuarioLockout.create({
         data: {
           usuario_id: testUserId,
-          lockout_until: lockoutUntil,
+          locked_until: lockoutUntil,
           failed_attempts_count: 5
         }
       });
@@ -192,14 +196,13 @@ describe('LoginAttemptService', () => {
 
       expect(status.isLocked).toBe(true);
       expect(status.lockoutUntil).toBeDefined();
-      expect(status.failedAttempts).toBe(5);
     });
 
     it('should return not locked when lockout has expired', async () => {
       await prisma.usuarioLockout.create({
         data: {
           usuario_id: testUserId,
-          lockout_until: new Date(Date.now() - 1000),
+          locked_until: new Date(Date.now() - 1000),
           failed_attempts_count: 5
         }
       });
@@ -223,7 +226,7 @@ describe('LoginAttemptService', () => {
       expect(lockout.usuario_id).toBe(testUserId);
       expect(lockout.failed_attempts_count).toBe(5);
       expect(lockout.device_detail_id).toBe(testDeviceId);
-      expect(lockout.lockout_until.getTime()).toBeGreaterThan(Date.now());
+      expect(lockout.locked_until.getTime()).toBeGreaterThan(Date.now());
     });
 
     it('should lock for specified duration', async () => {
@@ -235,7 +238,7 @@ describe('LoginAttemptService', () => {
       );
 
       const expectedTime = Date.now() + durationMinutes * 60 * 1000;
-      const actualTime = lockout.lockout_until.getTime();
+      const actualTime = lockout.locked_until.getTime();
 
       expect(Math.abs(actualTime - expectedTime)).toBeLessThan(5000);
     });
@@ -263,6 +266,7 @@ describe('LoginAttemptService', () => {
       for (let i = 0; i < 5; i++) {
         await LoginAttemptService.recordLoginAttempt({
           usuario_id: testUserId,
+          email: 'test@example.com',
           success: false,
           failure_reason: 'invalid_password'
         });
@@ -282,6 +286,7 @@ describe('LoginAttemptService', () => {
       for (let i = 0; i < 3; i++) {
         await LoginAttemptService.recordLoginAttempt({
           usuario_id: testUserId,
+          email: 'test@example.com',
           success: false,
           failure_reason: 'invalid_password'
         });
@@ -311,6 +316,7 @@ describe('LoginAttemptService', () => {
       await prisma.loginAttempt.create({
         data: {
           usuario_id: testUserId,
+          email: 'test@example.com',
           success: false,
           attempt_time: new Date(Date.now() - 100 * 24 * 60 * 60 * 1000)
         }
@@ -318,6 +324,7 @@ describe('LoginAttemptService', () => {
       await prisma.loginAttempt.create({
         data: {
           usuario_id: testUserId,
+          email: 'test@example.com',
           success: true,
           attempt_time: new Date()
         }
@@ -336,6 +343,7 @@ describe('LoginAttemptService', () => {
     it('should not delete recent attempts', async () => {
       await LoginAttemptService.recordLoginAttempt({
         usuario_id: testUserId,
+        email: 'test@example.com',
         success: true
       });
 

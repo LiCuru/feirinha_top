@@ -170,10 +170,7 @@ export class SessionService {
   }
 
   static async logoutSession(sessionId: string) {
-    await prisma.sessaoDetail.updateMany({
-      where: { sessao_id: sessionId },
-    });
-
+    // Revoke the session
     return await this.revokeSession(sessionId);
   }
 

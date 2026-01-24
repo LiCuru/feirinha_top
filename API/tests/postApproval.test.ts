@@ -30,6 +30,7 @@ describe('Post Approval Status Tests', () => {
       data: {
         usuario_produtor_id: testData.users[0].id,
         tipo_id: testTipo.id,
+        especie_id: testData.especie.id,
         modified_by: testData.users[0].id
       }
     });
@@ -39,6 +40,8 @@ describe('Post Approval Status Tests', () => {
       data: {
         produto_id: testProduct.id,
         usuario_vendedor_id: testData.users[0].id,
+        quantidade: 100,
+        unidade_id: testData.postUnidade.id,
         modified_by: testData.users[0].id,
         modification_type: 'create'
       }
@@ -248,6 +251,8 @@ describe('Post Approval Status Tests', () => {
         data: {
           produto_id: testProduct.id,
           usuario_vendedor_id: testData.users[0].id,
+          quantidade: 100,
+          unidade_id: testData.postUnidade.id,
           modified_by: testData.users[0].id,
           modification_type: 'create'
         }
@@ -320,6 +325,8 @@ describe('Post Approval Status Tests', () => {
         data: {
           produto_id: testProduct.id,
           usuario_vendedor_id: testData.users[0].id,
+          quantidade: 100,
+          unidade_id: testData.postUnidade.id,
           modified_by: testData.users[0].id,
           modification_type: 'create'
         }

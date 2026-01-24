@@ -112,6 +112,7 @@ class PostService {
                     grupo_vendedor_id: grupo_vendedor_id || null,
                     quantidade,
                     modified_by: userId,
+                    modification_type: 'INSERT',
                     a_venda: true,
                     reprovado: false,
                     flagged: false
@@ -247,8 +248,7 @@ class PostService {
                 post_imagens: {
                     include: {
                         imagem: true
-                    },
-                    orderBy: { timestamp: 'desc' }
+                    }
                 }
             }
         });
@@ -407,7 +407,6 @@ class PostService {
             }),
             prismaClient_1.prisma.postImagem.findFirst({
                 where: { post_id: postId },
-                orderBy: { timestamp: 'desc' },
                 include: {
                     imagem: true
                 }
@@ -418,7 +417,7 @@ class PostService {
         const hasDescricao = !!latestDescricao;
         const hasPreco = !!latestPreco;
         const hasImagem = !!latestImagem;
-        const imagemAprovada = latestImagem?.imagem?.flagged ?? false;
+        const imagemAprovada = latestImagem?.imagem?.approved ?? false;
         // Determine what's missing (preco is optional, not required)
         const missing = [];
         if (!hasNome)

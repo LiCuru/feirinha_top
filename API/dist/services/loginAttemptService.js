@@ -7,9 +7,10 @@ class LoginAttemptService {
         return await prismaClient_1.prisma.loginAttempt.create({
             data: {
                 usuario_id: data.usuario_id,
-                device_detail_id: data.device_detail_id,
+                email: data.email,
                 success: data.success,
-                failure_reason: data.failure_reason
+                failure_reason: data.failure_reason,
+                device_detail_id: data.device_detail_id
             }
         });
     }
@@ -19,7 +20,7 @@ class LoginAttemptService {
             where: {
                 usuario_id: userId,
                 success: false,
-                attempted_at: {
+                attempt_time: {
                     gte: cutoffTime
                 }
             }
@@ -29,11 +30,8 @@ class LoginAttemptService {
     static async getRecentAttempts(userId, limit = 10) {
         return await prismaClient_1.prisma.loginAttempt.findMany({
             where: { usuario_id: userId },
-            orderBy: { attempted_at: 'desc' },
-            take: limit,
-            include: {
-                device_detail: true
-            }
+            orderBy: { attempt_time: 'desc' },
+            take: limit
         });
     }
     static async checkLockoutStatus(userId) {
@@ -49,20 +47,19 @@ class LoginAttemptService {
         if (activeLockout) {
             return {
                 isLocked: true,
-                lockoutUntil: activeLockout.lockout_until,
-                failedAttempts: activeLockout.failed_attempts_count
+                lockoutUntil: activeLockout.locked_until
             };
         }
         return { isLocked: false };
     }
-    static async lockAccount(userId, durationMinutes, failedAttempts, deviceId) {
+    static async lockAccount(userId, durationMinutes, failedAttempts, deviceDetailId) {
         const lockoutUntil = new Date(Date.now() + durationMinutes * 60 * 1000);
         return await prismaClient_1.prisma.usuarioLockout.create({
             data: {
                 usuario_id: userId,
                 locked_until: lockoutUntil,
                 failed_attempts_count: failedAttempts,
-                device_detail_id: deviceId
+                device_detail_id: deviceDetailId
             }
         });
     }
@@ -94,7 +91,7 @@ class LoginAttemptService {
         const cutoffDate = new Date(Date.now() - daysToKeep * 24 * 60 * 60 * 1000);
         const result = await prismaClient_1.prisma.loginAttempt.deleteMany({
             where: {
-                attempted_at: {
+                attempt_time: {
                     lt: cutoffDate
                 }
             }

@@ -236,15 +236,15 @@ const addPostImagem = async (req, res) => {
             data: {
                 post_id: postId,
                 imagem_id: imagem_id,
+                modified_by: req.user.id,
                 on_display: true
             },
             include: {
                 imagem: {
                     select: {
                         id: true,
-                        url: true,
-                        uploaded_at: true,
-                        flagged: true
+                        imagem_url: true,
+                        uploaded_at: true
                     }
                 }
             }
@@ -360,9 +360,8 @@ const getPostImagens = async (req, res) => {
                 imagem: {
                     select: {
                         id: true,
-                        url: true,
-                        uploaded_at: true,
-                        flagged: true,
+                        imagem_url: true,
+                        uploaded_at: true
                     }
                 }
             },
@@ -374,9 +373,8 @@ const getPostImagens = async (req, res) => {
             post_id: postId,
             imagens: postImagens.map(pi => ({
                 imagem_id: pi.imagem_id,
-                url: pi.imagem.url,
-                flagged: pi.imagem.flagged,
-                uploaded_at: pi.imagem.uploaded_at,
+                url: pi.imagem?.imagem_url,
+                uploaded_at: pi.imagem?.uploaded_at,
                 on_display: pi.on_display
             }))
         });

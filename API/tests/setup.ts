@@ -200,8 +200,18 @@ export class TestSetup {
     const produtoTipo = await prisma.produtoTipo.create({
       data: {
         tipo: 'Vegetal',
-        modified_by: testUser.id,
-        modification_type: 'CREATE'
+        modification_type: 'create',
+        modified_by: testUser.id
+      }
+    });
+
+    // Create especie (required for Produto)
+    const especie = await prisma.especie.create({
+      data: {
+        nome_cientifico: 'Solanum lycopersicum',
+        genero: 'Solanum',
+        familia: 'Solanaceae',
+        variedade: 'Tomate'
       }
     });
 
@@ -210,6 +220,7 @@ export class TestSetup {
       data: {
         usuario_produtor_id: testUser.id,
         tipo_id: produtoTipo.id,
+        especie_id: especie.id,
         modified_by: testUser.id
       }
     });
@@ -237,8 +248,8 @@ export class TestSetup {
         unidade_id: postUnidade.id,
         usuario_vendedor_id: testUser.id,
         quantidade: 100,
-        modified_by: testUser.id,
-        modification_type: 'CREATE'
+        modification_type: 'create',
+        modified_by: testUser.id
       }
     });
 
@@ -274,6 +285,7 @@ export class TestSetup {
     returnValue.posts = [basePost];
     returnValue.produto = produto;
     returnValue.produtoTipo = produtoTipo;
+    returnValue.especie = especie;
     returnValue.postUnidade = postUnidade;
     
     return returnValue;

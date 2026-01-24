@@ -268,15 +268,15 @@ export const addPostImagem = async (req: Request, res: Response): Promise<void> 
       data: {
         post_id: postId,
         imagem_id: imagem_id,
+        modified_by: req.user.id,
         on_display: true
       },
       include: {
         imagem: {
           select: {
             id: true,
-            url: true,
-            uploaded_at: true,
-            flagged: true
+            imagem_url: true,
+            uploaded_at: true
           }
         }
       }
@@ -404,9 +404,8 @@ export const getPostImagens = async (req: Request, res: Response): Promise<void>
         imagem: {
           select: {
             id: true,
-            url: true,
-            uploaded_at: true,
-            flagged: true,
+            imagem_url: true,
+            uploaded_at: true
           }
         }
       },
@@ -419,9 +418,8 @@ export const getPostImagens = async (req: Request, res: Response): Promise<void>
       post_id: postId,
       imagens: postImagens.map(pi => ({
         imagem_id: pi.imagem_id,
-        url: pi.imagem.url,
-        flagged: pi.imagem.flagged,
-        uploaded_at: pi.imagem.uploaded_at,
+        url: pi.imagem?.imagem_url,
+        uploaded_at: pi.imagem?.uploaded_at,
         on_display: pi.on_display
       }))
     });

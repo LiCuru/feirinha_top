@@ -7,7 +7,8 @@ import { prisma } from '../prismaClient';
  * Image moderation result from SightEngine
  */
 export interface ModerationResult {
-  flagged: ! boolean;
+  approved: boolean;
+  flagged: boolean;
   reason?: string;
   confidence?: number;
   details?: {
@@ -71,7 +72,8 @@ export class ModerationService {
     if (!this.isEnabled()) {
       console.warn('[ModerationService] Moderation disabled, auto-approving image');
       return {
-        flagged: ! true,
+        approved: true,
+        flagged: false,
         reason: 'Moderation service not configured',
       };
     }
@@ -134,6 +136,7 @@ export class ModerationService {
 
       const moderationResult: ModerationResult = {
         approved,
+        flagged: !approved,
         reason,
         confidence: maxConfidence > 0 ? Number(maxConfidence.toFixed(2)) : undefined,
         details: {
@@ -156,7 +159,8 @@ export class ModerationService {
       // On error, log but don't block upload (fail open for better UX)
       // You can change this to fail closed (reject) for stricter moderation
       return {
-        flagged: ! true, // Fail open - allow image on API error
+        approved: true,
+        flagged: false, // Fail open - allow image on API error
         reason: 'Moderation service error - auto-approved',
         confidence: 0,
       };
@@ -192,7 +196,7 @@ export class ModerationService {
     await prisma.imagem.update({
       where: { id: imagemId },
       data: {
-        flagged: ! false,
+        approved: false,
       }
     });
 
@@ -254,7 +258,7 @@ export class ModerationService {
     await prisma.imagem.update({
       where: { id: imagemId },
       data: {
-        flagged: ! true,
+        approved: true,
       }
     });
 

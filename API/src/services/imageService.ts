@@ -19,7 +19,7 @@ export interface CreateImageData {
 export interface ImageData {
   id: string;
   uploaded_by: string; // UUID
-  url: string;
+  imagem_url: string;
   uploaded_at: Date;
   file_size: bigint | null;
   mime_type: string | null;
@@ -149,11 +149,10 @@ export class ImageService {
     // Create image record in database with moderation data
     const novaImagem = await prisma.imagem.create({
       data: {
-        url: imageUrl,
+        imagem_url: imageUrl,
         uploaded_by: userId,
         file_size: file.size,
         mime_type: file.mimetype,
-        flagged: ! moderationResult.flagged,
         ai_confidence: moderationResult.confidence,
       }
     });
@@ -177,8 +176,10 @@ export class ImageService {
       select: {
         id: true,
         uploaded_by: true,
-        url: true,
+        imagem_url: true,
         uploaded_at: true,
+        file_size: true,
+        mime_type: true
         },
       orderBy: {
         uploaded_at: 'desc'
@@ -201,7 +202,7 @@ export class ImageService {
     const imagem = await prisma.imagem.findUnique({
       where: { id: imageId },
       select: { 
-        url: true,
+        imagem_url: true,
         uploaded_by: true
       }
     });
@@ -246,8 +247,10 @@ export class ImageService {
       select: {
         id: true,
         uploaded_by: true,
-        url: true,
+        imagem_url: true,
         uploaded_at: true,
+        file_size: true,
+        mime_type: true
         }
     });
 

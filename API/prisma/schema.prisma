@@ -9,6 +9,7 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 // =============================================================================
@@ -51,15 +52,12 @@ model Usuario {
   tags_criadas             Tag[]                              @relation("TagCriador")
   tags_banidas             Tag[]                              @relation("TagBanidor")
   grupos_criados           Grupo[]
-  login_attempts           LoginAttempt[]
-  usuario_lockouts         UsuarioLockout[]
   usuario_blacklisted      UsuarioBlacklistedDevice[]
   two_factor_attempts      TwoFactorAttempt[]
   password_reset_tokens    PasswordResetToken[]
   password_reset_attempts  PasswordResetAttempt[]
   user_activity_logs       UserActivityLog[]
   weekly_security_profiles WeeklyUserSecurityProfile[]
-  sessao_details           SessaoDetail[]
   posts_vendedor           Post[]                             @relation("PostVendedor")
   posts_fornecedor         Post[]                             @relation("PostFornecedor")
   post_nomes               PostNome[]
@@ -72,9 +70,9 @@ model Usuario {
   compras_conferidas       Compra[]                           @relation("CompraConferidor")
   compras_entregues        Compra[]                           @relation("CompraEntregador")
   produtos_produtor        Produto[]                          @relation("ProdutoProdutor")
-  produto_nomes            ProdutoNome[]
-  produto_descricoes       ProdutoDescricao[]
-  produto_imagens          ProdutoImagem[]
+  produto_nomes            ProdutoNome[]                      @relation("ProdutoNomeNamedBy")
+  produto_descricoes       ProdutoDescricao[]                 @relation("ProdutoDescricaoDescribedBy")
+  produto_imagens          ProdutoImagem[]                    @relation("ProdutoImagemLinkedBy")
   produto_tipos            ProdutoTipo[]
   produto_categorias       ProdutoCategoria[]
   grupo_nomes              GrupoNome[]
@@ -107,7 +105,7 @@ model UsuarioNome {
   id         String   @id @default(uuid()) @db.Uuid
   usuario_id String   @db.Uuid
   nome       String   @db.VarChar(255)
-  named_at   DateTime @default(now()) @db.Timestamp(3)
+  timestamp  DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
   usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
@@ -131,47 +129,44 @@ model Sessao {
 
   // Relations
   usuario        Usuario        @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  sessao_details SessaoDetail[]
 
   @@map("sessao")
 }
 
 model SessaoDetail {
-  id               String   @id @default(uuid()) @db.Uuid
-  usuario_id       String   @db.Uuid
-  sessao_id        String   @db.Uuid
-  device_detail_id String   @db.Uuid
-  created_at       DateTime @default(now()) @db.Timestamp(3)
+  id                     String    @id @default(uuid()) @db.Uuid
+  usuario_id             String?   @db.Uuid
+  sessao_id              String?   @db.Uuid
+  device_detail_id       String?   @db.Uuid
+  logout_time            DateTime? @db.Timestamp(3)
+  two_factor_attempt_id  String?   @db.Uuid
+  login_attempt_id       String?   @db.Uuid
+  created_at             DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
-  usuario       Usuario      @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  sessao        Sessao       @relation(fields: [sessao_id], references: [id], onDelete: Cascade)
-  device_detail DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Cascade)
+  device_detail DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: SetNull)
 
   @@map("sessao_detail")
 }
 
 model DeviceDetail {
-  id                 String   @id @default(uuid()) @db.Uuid
-  device_fingerprint String   @db.Text
-  user_agent         String?  @db.Text
-  browser            String?  @db.VarChar(100)
-  browser_version    String?  @db.VarChar(50)
-  os                 String?  @db.VarChar(100)
-  os_version         String?  @db.VarChar(50)
-  device_type        String?  @db.VarChar(20)
-  device_vendor      String?  @db.VarChar(100)
-  device_model       String?  @db.VarChar(100)
-  screen_resolution  String?  @db.VarChar(20)
-  timezone           String?  @db.VarChar(50)
-  language           String?  @db.VarChar(10)
-  platform           String?  @db.VarChar(50)
-  created_at         DateTime @default(now()) @db.Timestamp(3)
+  id                    String   @id @default(uuid()) @db.Uuid
+  fingerprint_hash      String?  @db.VarChar(128)
+  ip_address            String?  @db.VarChar(45)
+  mac_address           String?  @db.VarChar(17)
+  user_agent            String?  @db.Text
+  device_type           String?  @db.VarChar(50)
+  screen_resolution     String?  @db.VarChar(20)
+  screen_color_depth    Int?
+  pixel_ratio           Decimal? @db.Decimal(3, 2)
+  installed_fonts_hash  String?  @db.VarChar(64)
+  webgl_renderer        String?  @db.Text
+  created_at            DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
-  sessao_details             SessaoDetail[]
   two_factor_attempts        TwoFactorAttempt[]
   suspicious_device_activity SuspiciousDeviceActivity[]
+  sessao_details             SessaoDetail[]
 
   @@map("device_detail")
 }
@@ -181,45 +176,33 @@ model DeviceDetail {
 // =============================================================================
 
 model LoginAttempt {
-  id             String   @id @default(uuid()) @db.Uuid
-  usuario_id     String?  @db.Uuid
-  email          String   @db.VarChar(100)
-  success        Boolean
-  ip_address     String?  @db.VarChar(45)
-  user_agent     String?  @db.Text
-  failure_reason String?  @db.VarChar(255)
-  attempted_at   DateTime @default(now()) @db.Timestamp(3)
-
-  // Relations
-  usuario Usuario? @relation(fields: [usuario_id], references: [id], onDelete: SetNull)
+  id                String    @id @default(uuid()) @db.Uuid
+  usuario_id        String    @db.Uuid
+  device_detail_id  String?   @db.Uuid
+  email             String?   @db.VarChar(255)
+  success           Boolean
+  attempt_time      DateTime  @default(now()) @db.Timestamp(3)
+  failure_reason    String?   @db.VarChar(255)
 
   @@map("login_attempt")
 }
 
 model UsuarioLockout {
-  id               String    @id @default(uuid()) @db.Uuid
-  usuario_id       String    @db.Uuid
-  locked_at        DateTime  @default(now()) @db.Timestamp(3)
-  locked_until     DateTime  @db.Timestamp(3)
-  reason           String?   @db.Text
-  unlock_token     String?   @unique @db.VarChar(255)
-  unlock_token_exp DateTime? @db.Timestamp(3)
-  unlocked_at      DateTime? @db.Timestamp(3)
-  unlocked_by      String?   @db.Uuid
-  auto_unlock      Boolean   @default(false)
-
-  // Relations
-  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  id                    String   @id @default(uuid()) @db.Uuid
+  usuario_id            String   @db.Uuid
+  locked_at             DateTime @default(now()) @db.Timestamp(3)
+  locked_until          DateTime @db.Timestamp(3)
+  failed_attempts_count Int?
+  device_detail_id      String?  @db.Uuid
 
   @@map("usuario_lockout")
 }
 
 model UsuarioBlacklistedDevice {
-  id                 String   @id @default(uuid()) @db.Uuid
-  usuario_id         String   @db.Uuid
-  device_fingerprint String   @db.Text
-  reason             String?  @db.Text
-  blacklisted_at     DateTime @default(now()) @db.Timestamp(3)
+  id               String   @id @default(uuid()) @db.Uuid
+  usuario_id       String   @db.Uuid
+  device_detail_id String   @db.Uuid
+  timestamp        DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
   usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
@@ -346,16 +329,18 @@ model Grupo {
   posts_vendedor        Post[]                             @relation("PostGrupoVendedor")
   posts_fornecedor      Post[]                             @relation("PostGrupoFornecedor")
   fornece               GrupoOuUsuarioFornece[]            @relation("ForneceGrupo")
+  produtos_produtor     Produto[]                          @relation("ProdutoGrupoProdutor")
 
   @@map("grupo")
 }
 
 model GrupoNome {
-  id       String   @id @default(uuid()) @db.Uuid
-  grupo_id String   @db.Uuid
-  nome     String   @db.VarChar(255)
-  named_by String   @db.Uuid
-  named_at DateTime @default(now()) @db.Timestamp(3)
+  id                String   @id @default(uuid()) @db.Uuid
+  grupo_id          String   @db.Uuid
+  nome              String   @db.VarChar(255)
+  modification_type String   @db.VarChar(20)
+  named_by          String   @db.Uuid
+  named_at          DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
   grupo   Grupo   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
@@ -365,11 +350,12 @@ model GrupoNome {
 }
 
 model GrupoDescricao {
-  id           String   @id @default(uuid()) @db.Uuid
-  grupo_id     String   @db.Uuid
-  descricao    String   @db.Text
-  described_by String   @db.Uuid
-  described_at DateTime @default(now()) @db.Timestamp(3)
+  id                String   @id @default(uuid()) @db.Uuid
+  grupo_id          String   @db.Uuid
+  descricao         String   @db.Text
+  modification_type String   @db.VarChar(20)
+  described_by      String   @db.Uuid
+  described_at      DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
   grupo   Grupo   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
@@ -398,18 +384,22 @@ model GrupoCommission {
 model Produto {
   id                  String    @id @default(uuid()) @db.Uuid
   usuario_produtor_id String?   @db.Uuid
-  produto_tipo_id     String    @db.Uuid
-  categoria_id        String?   @db.Uuid
-  especie_id          String    @db.Uuid
-  modified_by         String?   @db.Uuid
-  modified_at         DateTime? @db.Timestamp(3)
-  created_at          DateTime  @default(now()) @db.Timestamp(3)
+  grupo_produtor_id   String?   @db.Uuid
+  tipo_id             String    @db.Uuid
+  especie_id          String?   @db.Uuid
+  certificado         Boolean?
+  nao_certificado     Boolean?
+  ingrediente_nao_organico Boolean?
+  validade_estimada_dias Int?
+  modified_by         String    @db.Uuid
+  modified_at         DateTime  @default(now()) @db.Timestamp(3)
+  deleted             Boolean   @default(false)
 
   // Relations
   usuario_produtor   Usuario?                @relation("ProdutoProdutor", fields: [usuario_produtor_id], references: [id], onDelete: SetNull)
-  produto_tipo       ProdutoTipo             @relation(fields: [produto_tipo_id], references: [id], onDelete: Cascade)
-  categoria          ProdutoCategoria?       @relation(fields: [categoria_id], references: [id], onDelete: SetNull)
-  especie            Especie                 @relation(fields: [especie_id], references: [id], onDelete: Cascade)
+  grupo_produtor     Grupo?                  @relation("ProdutoGrupoProdutor", fields: [grupo_produtor_id], references: [id], onDelete: SetNull)
+  produto_tipo       ProdutoTipo             @relation(fields: [tipo_id], references: [id], onDelete: Cascade)
+  especie            Especie?                @relation(fields: [especie_id], references: [id], onDelete: Cascade)
   produto_nomes      ProdutoNome[]
   produto_descricoes ProdutoDescricao[]
   produto_imagens    ProdutoImagem[]
@@ -420,10 +410,11 @@ model Produto {
 }
 
 model ProdutoTipo {
-  id          String    @id @default(uuid()) @db.Uuid
-  tipo        String    @unique @db.VarChar(100)
-  modified_by String?   @db.Uuid
-  modified_at DateTime? @db.Timestamp(3)
+  id                String    @id @default(uuid()) @db.Uuid
+  tipo              String    @unique @db.VarChar(100)
+  modification_type String    @db.VarChar(20)
+  modified_by       String?   @db.Uuid
+  modified_at       DateTime? @db.Timestamp(3)
 
   // Relations
   produtos Produto[]
@@ -433,21 +424,26 @@ model ProdutoTipo {
 }
 
 model ProdutoCategoria {
-  id          String    @id @default(uuid()) @db.Uuid
-  categoria   String    @unique @db.VarChar(100)
-  modified_by String?   @db.Uuid
-  modified_at DateTime? @db.Timestamp(3)
+  id                String    @id @default(uuid()) @db.Uuid
+  categoria         String    @unique @db.VarChar(100)
+  produto_id        String?   @db.Uuid
+  modification_type String    @db.VarChar(20)
+  modified_by       String    @db.Uuid
+  modified_at       DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
-  produtos Produto[]
-  usuario  Usuario?  @relation(fields: [modified_by], references: [id], onDelete: SetNull)
+  usuario Usuario @relation(fields: [modified_by], references: [id], onDelete: SetNull)
 
   @@map("produto_categoria")
 }
 
 model Especie {
-  id      String @id @default(uuid()) @db.Uuid
-  especie String @unique @db.VarChar(100)
+  id               String   @id @default(uuid()) @db.Uuid
+  nome_cientifico  String?  @db.VarChar(255)
+  genero           String?  @db.VarChar(100)
+  familia          String?  @db.VarChar(100)
+  variedade        String?  @db.VarChar(255)
+  especie_crioula  Boolean  @default(false)
 
   // Relations
   produtos Produto[]
@@ -456,15 +452,15 @@ model Especie {
 }
 
 model ProdutoNome {
-  id          String   @id @default(uuid()) @db.Uuid
-  produto_id  String   @db.Uuid
-  nome        String   @db.VarChar(255)
-  modified_by String   @db.Uuid
-  modified_at DateTime @default(now()) @db.Timestamp(3)
+  id         String   @id @default(uuid()) @db.Uuid
+  produto_id String   @db.Uuid
+  nome       String   @db.VarChar(255)
+  named_by   String   @db.Uuid
+  named_at   DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
   produto Produto @relation(fields: [produto_id], references: [id], onDelete: Cascade)
-  usuario Usuario @relation(fields: [modified_by], references: [id], onDelete: Cascade)
+  usuario Usuario @relation("ProdutoNomeNamedBy", fields: [named_by], references: [id], onDelete: Cascade)
 
   @@map("produto_nome")
 }
@@ -478,7 +474,7 @@ model ProdutoDescricao {
 
   // Relations
   produto Produto @relation(fields: [produto_id], references: [id], onDelete: Cascade)
-  usuario Usuario @relation(fields: [described_by], references: [id], onDelete: Cascade)
+  usuario Usuario @relation("ProdutoDescricaoDescribedBy", fields: [described_by], references: [id], onDelete: Cascade)
 
   @@map("produto_descricao")
 }
@@ -494,7 +490,7 @@ model ProdutoImagem {
   // Relations
   produto Produto @relation(fields: [produto_id], references: [id], onDelete: Cascade)
   imagem  Imagem  @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
-  usuario Usuario @relation(fields: [linked_by], references: [id], onDelete: Cascade)
+  usuario Usuario @relation("ProdutoImagemLinkedBy", fields: [linked_by], references: [id], onDelete: Cascade)
 
   @@map("produto_imagem")
 }
@@ -510,15 +506,15 @@ model Post {
   grupo_vendedor_id     String?   @db.Uuid
   usuario_fornecedor_id String?   @db.Uuid
   grupo_fornecedor_id   String?   @db.Uuid
-  quantidade            Decimal   @db.Decimal(10, 2)
-  unidade_id            String    @db.Uuid
-  a_venda               Boolean   @default(false)
+  quantidade            Int       @default(0)
+  unidade_id            String?   @db.Uuid
+  a_venda               Boolean   @default(true)
   reprovado             Boolean   @default(false)
   flagged               Boolean   @default(false)
   flag_reason_id        String?   @db.Uuid
-  modified_by           String?   @db.Uuid
-  modified_at           DateTime? @db.Timestamp(3)
-  created_at            DateTime  @default(now()) @db.Timestamp(3)
+  modification_type     String    @db.VarChar(20)
+  modified_by           String    @db.Uuid
+  modified_at           DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
   produto            Produto         @relation(fields: [produto_id], references: [id], onDelete: Cascade)
@@ -526,7 +522,7 @@ model Post {
   grupo_vendedor     Grupo?          @relation("PostGrupoVendedor", fields: [grupo_vendedor_id], references: [id], onDelete: SetNull)
   usuario_fornecedor Usuario?        @relation("PostFornecedor", fields: [usuario_fornecedor_id], references: [id], onDelete: SetNull)
   grupo_fornecedor   Grupo?          @relation("PostGrupoFornecedor", fields: [grupo_fornecedor_id], references: [id], onDelete: SetNull)
-  unidade            PostUnidade     @relation(fields: [unidade_id], references: [id], onDelete: Cascade)
+  unidade            PostUnidade?    @relation(fields: [unidade_id], references: [id], onDelete: Cascade)
   flag_reason        FlagReason?     @relation(fields: [flag_reason_id], references: [id], onDelete: SetNull)
   post_nomes         PostNome[]
   post_descricoes    PostDescricao[]
@@ -591,10 +587,12 @@ model PostPreco {
 }
 
 model PostImagem {
-  id         String  @id @default(uuid()) @db.Uuid
-  post_id    String  @db.Uuid
-  imagem_id  String  @db.Uuid
-  on_display Boolean @default(true)
+  id          String   @id @default(uuid()) @db.Uuid
+  post_id     String   @db.Uuid
+  imagem_id   String   @db.Uuid
+  modified_by String   @db.Uuid
+  timestamp   DateTime @default(now()) @db.Timestamp(3)
+  on_display  Boolean  @default(false)
 
   // Relations
   post   Post   @relation(fields: [post_id], references: [id], onDelete: Cascade)
@@ -715,13 +713,16 @@ model PagamentoPix {
 // =============================================================================
 
 model Imagem {
-  id             String   @id @default(uuid()) @db.Uuid
-  url            String   @db.Text
-  s3_key         String?  @db.Text
-  flagged        Boolean  @default(false)
-  flag_reason_id String?  @db.Uuid
-  uploaded_by    String   @db.Uuid
-  uploaded_at    DateTime @default(now()) @db.Timestamp(3)
+  id               String   @id @default(uuid()) @db.Uuid
+  imagem_url       String   @db.VarChar(255)
+  uploaded_by      String   @db.Uuid
+  uploaded_at      DateTime @default(now()) @db.Timestamp(3)
+  file_size        BigInt?
+  mime_type        String?  @db.VarChar(100)
+  auto_description String?  @db.Text
+  ai_confidence    Decimal? @db.Decimal(3, 2)
+  approved         Boolean  @default(false)
+  deleted          Boolean  @default(false)
 
   // Relations
   uploader        Usuario         @relation(fields: [uploaded_by], references: [id], onDelete: Cascade)
@@ -748,12 +749,13 @@ model UsuarioImagem {
 }
 
 model GrupoImagem {
-  id         String   @id @default(uuid()) @db.Uuid
-  grupo_id   String   @db.Uuid
-  imagem_id  String   @db.Uuid
-  is_profile Boolean  @default(false)
-  linked_by  String   @db.Uuid
-  linked_at  DateTime @default(now()) @db.Timestamp(3)
+  id                String   @id @default(uuid()) @db.Uuid
+  grupo_id          String   @db.Uuid
+  imagem_id         String   @db.Uuid
+  is_profile        Boolean  @default(false)
+  modification_type String   @db.VarChar(20)
+  linked_by         String   @db.Uuid
+  linked_at         DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
   grupo   Grupo   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
@@ -791,11 +793,12 @@ model Endereco {
 }
 
 model UsuarioEndereco {
-  id          String   @id @default(uuid()) @db.Uuid
-  usuario_id  String   @db.Uuid
-  endereco_id String   @db.Uuid
-  tipo        String   @db.VarChar(50)
-  created_at  DateTime @default(now()) @db.Timestamp(3)
+  id                String   @id @default(uuid()) @db.Uuid
+  usuario_id        String   @db.Uuid
+  endereco_id       String   @db.Uuid
+  tipo              String   @db.VarChar(50)
+  modification_type String   @db.VarChar(20)
+  created_at        DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
   usuario  Usuario  @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
@@ -805,12 +808,13 @@ model UsuarioEndereco {
 }
 
 model GrupoEndereco {
-  id          String   @id @default(uuid()) @db.Uuid
-  grupo_id    String   @db.Uuid
-  endereco_id String   @db.Uuid
-  tipo        String   @db.VarChar(50)
-  linked_by   String   @db.Uuid
-  linked_at   DateTime @default(now()) @db.Timestamp(3)
+  id                String   @id @default(uuid()) @db.Uuid
+  grupo_id          String   @db.Uuid
+  endereco_id       String   @db.Uuid
+  tipo              String   @db.VarChar(50)
+  modification_type String   @db.VarChar(20)
+  linked_by         String   @db.Uuid
+  linked_at         DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
   grupo    Grupo    @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
@@ -851,6 +855,7 @@ model UsuarioFuncionalidadeAcesso {
   usuario_id        String    @db.Uuid
   funcionalidade_id String    @db.Uuid
   acesso_id         String    @db.Uuid
+  modification_type String    @db.VarChar(20)
   modified_by       String?   @db.Uuid
   modified_at       DateTime? @db.Timestamp(3)
 
@@ -868,6 +873,7 @@ model GrupoUsuarioFuncionalidadeAcesso {
   usuario_id        String    @db.Uuid
   funcionalidade_id String    @db.Uuid
   acesso_id         String    @db.Uuid
+  modification_type String    @db.VarChar(20)
   modified_by       String?   @db.Uuid
   modified_at       DateTime? @db.Timestamp(3)
 
@@ -902,6 +908,7 @@ model GrupoOuUsuarioFornece {
   grupo_fornecedor_id   String?   @db.Uuid
   usuario_fornecedor_id String?   @db.Uuid
   produto_id            String    @db.Uuid
+  modification_type     String    @db.VarChar(20)
   modified_by           String?   @db.Uuid
   modified_at           DateTime? @db.Timestamp(3)
 

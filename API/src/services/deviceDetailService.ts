@@ -3,7 +3,7 @@ import { createHash } from 'crypto';
 
 export interface DeviceMetadata {
   ip_address?: string;
-  MAC_address?: string;
+  mac_address?: string;
   user_agent?: string;
   device_type?: string;
   screen_resolution?: string;
@@ -25,7 +25,7 @@ export class DeviceDetailService {
     const fingerprintHash = this.hashFingerprint(fingerprintData);
 
     const existingDevice = await prisma.deviceDetail.findFirst({
-      where: { device_fingerprint: fingerprintHash }
+      where: { fingerprint_hash: fingerprintHash }
     });
 
     if (existingDevice) {
@@ -34,14 +34,14 @@ export class DeviceDetailService {
 
     return await prisma.deviceDetail.create({
       data: {
-        device_fingerprint: fingerprintHash,
+        fingerprint_hash: fingerprintHash,
         ip_address: metadata.ip_address,
-        MAC_address: metadata.MAC_address,
+        mac_address: metadata.mac_address,
         user_agent: metadata.user_agent,
         device_type: metadata.device_type,
         screen_resolution: metadata.screen_resolution,
         screen_color_depth: metadata.screen_color_depth,
-        pixel_ratio: metadata.pixel_ratio ? Number(metadata.pixel_ratio) : null,
+        pixel_ratio: metadata.pixel_ratio,
         installed_fonts_hash: metadata.installed_fonts_hash,
         webgl_renderer: metadata.webgl_renderer
       }
@@ -57,20 +57,25 @@ export class DeviceDetailService {
   static async getDeviceByFingerprint(fingerprintData: string) {
     const fingerprintHash = this.hashFingerprint(fingerprintData);
     return await prisma.deviceDetail.findFirst({
-      where: { device_fingerprint: fingerprintHash }
+      where: { fingerprint_hash: fingerprintHash }
     });
   }
 
   static async getDevicesByUser(userId: string) {
     const sessions = await prisma.sessaoDetail.findMany({
       where: { usuario_id: userId },
-      include: { device_detail: true },
-      distinct: ['device_detail_id']
+      include: { device_detail: true }
     });
 
-    return sessions
-      .map(s => s.device_detail)
-      .filter((device): device is NonNullable<typeof device> => device !== null);
+    // Get unique devices
+    const deviceMap = new Map();
+    sessions.forEach(s => {
+      if (s.device_detail && !deviceMap.has(s.device_detail.id)) {
+        deviceMap.set(s.device_detail.id, s.device_detail);
+      }
+    });
+
+    return Array.from(deviceMap.values());
   }
 
   static async isDeviceBlacklisted(userId: string, deviceId: string): Promise<boolean> {

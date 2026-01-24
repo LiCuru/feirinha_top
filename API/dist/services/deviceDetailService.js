@@ -10,21 +10,21 @@ class DeviceDetailService {
     static async createOrUpdateDevice(fingerprintData, metadata) {
         const fingerprintHash = this.hashFingerprint(fingerprintData);
         const existingDevice = await prismaClient_1.prisma.deviceDetail.findFirst({
-            where: { device_fingerprint: fingerprintHash }
+            where: { fingerprint_hash: fingerprintHash }
         });
         if (existingDevice) {
             return existingDevice;
         }
         return await prismaClient_1.prisma.deviceDetail.create({
             data: {
-                device_fingerprint: fingerprintHash,
+                fingerprint_hash: fingerprintHash,
                 ip_address: metadata.ip_address,
-                MAC_address: metadata.MAC_address,
+                mac_address: metadata.mac_address,
                 user_agent: metadata.user_agent,
                 device_type: metadata.device_type,
                 screen_resolution: metadata.screen_resolution,
                 screen_color_depth: metadata.screen_color_depth,
-                pixel_ratio: metadata.pixel_ratio ? Number(metadata.pixel_ratio) : null,
+                pixel_ratio: metadata.pixel_ratio,
                 installed_fonts_hash: metadata.installed_fonts_hash,
                 webgl_renderer: metadata.webgl_renderer
             }
@@ -38,18 +38,22 @@ class DeviceDetailService {
     static async getDeviceByFingerprint(fingerprintData) {
         const fingerprintHash = this.hashFingerprint(fingerprintData);
         return await prismaClient_1.prisma.deviceDetail.findFirst({
-            where: { device_fingerprint: fingerprintHash }
+            where: { fingerprint_hash: fingerprintHash }
         });
     }
     static async getDevicesByUser(userId) {
         const sessions = await prismaClient_1.prisma.sessaoDetail.findMany({
             where: { usuario_id: userId },
-            include: { device_detail: true },
-            distinct: ['device_detail_id']
+            include: { device_detail: true }
         });
-        return sessions
-            .map(s => s.device_detail)
-            .filter((device) => device !== null);
+        // Get unique devices
+        const deviceMap = new Map();
+        sessions.forEach(s => {
+            if (s.device_detail && !deviceMap.has(s.device_detail.id)) {
+                deviceMap.set(s.device_detail.id, s.device_detail);
+            }
+        });
+        return Array.from(deviceMap.values());
     }
     static async isDeviceBlacklisted(userId, deviceId) {
         const blacklisted = await prismaClient_1.prisma.usuarioBlacklistedDevice.findFirst({

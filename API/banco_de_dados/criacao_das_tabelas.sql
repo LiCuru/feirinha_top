@@ -165,7 +165,8 @@ CREATE TABLE sessao_detail (
     device_detail_id UUID,
     logout_time TIMESTAMP(3),
     two_factor_attempt_id UUID,
-    login_attempt_id UUID
+    login_attempt_id UUID,
+    created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
 );
 
 -- suspicious_device_activity
@@ -297,6 +298,7 @@ CREATE TABLE post (
 
 -- usuario_nome
 CREATE TABLE usuario_nome (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     nome VARCHAR(255) NOT NULL
@@ -325,6 +327,7 @@ CREATE TABLE login_attempt (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     device_detail_id UUID,
+    email VARCHAR(255),
     success BOOLEAN NOT NULL,
     attempt_time TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     failure_reason VARCHAR(255)
@@ -358,7 +361,7 @@ CREATE TABLE usuario_lockout (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     locked_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    lockout_until TIMESTAMP(3) NOT NULL,
+    locked_until TIMESTAMP(3) NOT NULL,
     failed_attempts_count INTEGER,
     device_detail_id UUID
 );
@@ -385,7 +388,7 @@ CREATE TABLE two_factor_attempt (
 CREATE TABLE password_reset_token (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
-    token_hash VARCHAR(128) NOT NULL UNIQUE,
+    token VARCHAR(128) NOT NULL UNIQUE,
     expires_at TIMESTAMP(3) NOT NULL,
     used_at TIMESTAMP(3),
     revoked BOOLEAN DEFAULT FALSE,

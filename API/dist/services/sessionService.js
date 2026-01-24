@@ -134,9 +134,7 @@ class SessionService {
         return result.count;
     }
     static async logoutSession(sessionId) {
-        await prismaClient_1.prisma.sessaoDetail.updateMany({
-            where: { sessao_id: sessionId },
-        });
+        // Revoke the session
         return await this.revokeSession(sessionId);
     }
     static async extendSession(sessionId, hoursToAdd = 24) {

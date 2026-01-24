@@ -55,8 +55,7 @@ class TwoFactorService {
             data: {
                 usuario_id: usuarioId,
                 attempt_type: 'setup',
-                success: true,
-                created_at: new Date()
+                success: true
             }
         });
         return {
@@ -96,10 +95,7 @@ class TwoFactorService {
             data: {
                 usuario_id: usuarioId,
                 attempt_type: 'verify',
-                ip_city: ipCity,
-                user_agent: userAgent,
-                success: verified,
-                created_at: new Date()
+                success: verified
             }
         });
         if (!verified) {
@@ -155,10 +151,7 @@ class TwoFactorService {
             data: {
                 usuario_id: usuarioId,
                 attempt_type: 'verify',
-                ip_city: ipCity,
-                user_agent: userAgent,
-                success: successful,
-                created_at: new Date()
+                success: successful
             }
         });
         if (!successful) {
@@ -198,8 +191,7 @@ class TwoFactorService {
                         data: {
                             usuario_id: usuarioId,
                             attempt_type: 'recovery',
-                            success: true,
-                            created_at: new Date()
+                            success: true
                         }
                     });
                     return true;

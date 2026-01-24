@@ -41,13 +41,9 @@ if (!runningInDocker && process.env.DATABASE_URL?.includes('database:5432')) {
 }
 
 // Create test-specific Prisma client
+// Note: Prisma 7 uses DATABASE_URL env var directly, no datasources config needed
 export const prisma = new PrismaClient({
-    log: ['query', 'info', 'warn', 'error'],
-    datasources: {
-        db: {
-            url: process.env.DATABASE_URL
-        }
-    }
+    log: ['query', 'info', 'warn', 'error']
 });
 
 // Handle graceful shutdown

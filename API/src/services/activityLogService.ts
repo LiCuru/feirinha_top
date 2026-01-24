@@ -4,6 +4,9 @@ import { prisma } from '../prismaClient';
  * Activity Log Service
  * Handles logging and retrieval of user activities for audit trails,
  * security monitoring, and analytics.
+ * 
+ * Note: This service uses a minimal schema. Fields like table_name, http_method, 
+ * status_code, and resource tracking are not supported by the current database schema.
  */
 
 export interface ActivityLogInput {
@@ -22,12 +25,8 @@ export interface ActivityLogFilters {
   usuarioId?: string;
   sessaoDetailId?: string;
   actionType?: string;
-  resourceType?: string;
-  resourceId?: string;
   startDate?: Date;
   endDate?: Date;
-  httpMethod?: string;
-  statusCode?: number;
   limit?: number;
   offset?: number;
 }
@@ -96,22 +95,13 @@ export class ActivityLogService {
               email: true,
               usuario_nomes: {
                 orderBy: {
-          created_at: 'desc'
+                  timestamp: 'desc'
                 },
                 take: 1,
                 select: {
                   nome: true
                 }
               }
-            }
-          },
-          sessao_detail: {
-            select: {
-              id: true,
-              
-              
-              
-              
             }
           }
         }
@@ -145,7 +135,7 @@ export class ActivityLogService {
               email: true,
               usuario_nomes: {
                 orderBy: {
-          created_at: 'desc'
+                  timestamp: 'desc'
                 },
                 take: 1,
                 select: {
@@ -182,33 +172,16 @@ export class ActivityLogService {
       }
 
       if (filters.actionType) {
-        // action_type no longer exists, but keep interface for compatibility
-        // Could be used for filtering by table_name if needed
-      }
-
-      if (filters.resourceType) {
-        where.table_name = filters.resourceType;
-      }
-
-      if (filters.resourceId) {
-        where.table_id = filters.resourceId;
-      }
-
-      if (filters.httpMethod) {
-        where.http_method = filters.httpMethod;
-      }
-
-      if (filters.statusCode) {
-        where.status_code = filters.statusCode;
+        where.activity_type = filters.actionType;
       }
 
       if (filters.startDate || filters.endDate) {
-        where.timestamp = {};
+        where.created_at = {};
         if (filters.startDate) {
-          where.timestamp.gte = filters.startDate;
+          where.created_at.gte = filters.startDate;
         }
         if (filters.endDate) {
-          where.timestamp.lte = filters.endDate;
+          where.created_at.lte = filters.endDate;
         }
       }
 
@@ -226,18 +199,13 @@ export class ActivityLogService {
               email: true,
               usuario_nomes: {
                 orderBy: {
-          created_at: 'desc'
+                  timestamp: 'desc'
                 },
                 take: 1,
                 select: {
                   nome: true
                 }
               }
-            }
-          },
-          sessao_detail: {
-            select: {
-              id: true,
             }
           }
         }
@@ -251,62 +219,8 @@ export class ActivityLogService {
   }
 
   /**
-   * Get suspicious activities (e.g., multiple failed requests, unusual patterns)
-   * @param usuarioId Optional user ID to filter by
-   * @param hours Number of hours to look back (default: 24)
-   * @returns List of potentially suspicious activities
-   */
-  static async getSuspiciousActivities(usuarioId?: string, hours: number = 24) {
-    try {
-      const startTime = new Date(Date.now() - hours * 60 * 60 * 1000);
-
-      const where: any = {
-        
-        status_code: { gte: 400 } // Client and server errors (4xx and 5xx)
-      };
-
-      if (usuarioId) {
-        where.usuario_id = usuarioId;
-      }
-
-      const suspiciousActivities = await prisma.userActivityLog.findMany({
-        where,
-        orderBy: {
-          created_at: 'desc'
-        },
-        include: {
-          usuario: {
-            select: {
-              id: true,
-              email: true,
-              usuario_nomes: {
-                orderBy: {
-          created_at: 'desc'
-                },
-                take: 1,
-                select: {
-                  nome: true
-                }
-              }
-            }
-          },
-          sessao_detail: {
-            select: {
-              id: true,
-            }
-          }
-        }
-      });
-
-      return suspiciousActivities;
-    } catch (error) {
-      console.error('[ActivityLogService] Error getting suspicious activities:', error);
-      throw error;
-    }
-  }
-
-  /**
    * Get activity statistics for a user
+   * Note: Limited functionality due to minimal schema
    * @param usuarioId User ID
    * @param days Number of days to analyze (default: 30)
    * @returns Activity statistics
@@ -318,60 +232,28 @@ export class ActivityLogService {
       const activities = await prisma.userActivityLog.findMany({
         where: {
           usuario_id: usuarioId,
-          
+          created_at: { gte: startDate }
         },
         select: {
-          table_name: true,
-          http_method: true,
-          status_code: true,
-          timestamp: true
+          activity_type: true,
+          created_at: true
         }
       });
 
       // Calculate statistics
       const stats = {
         totalActivities: activities.length,
-        resourceTypes: {} as Record<string, number>,
-        httpMethods: {} as Record<string, number>,
-        statusCodes: {} as Record<string, number>,
-        successRate: 0,
-        errorCount: 0,
-        firstActivity: activities.length > 0 ? activities[activities.length - 1].timestamp : null,
-        lastActivity: activities.length > 0 ? activities[0].timestamp : null
+        activityTypes: {} as Record<string, number>,
+        firstActivity: activities.length > 0 ? activities[activities.length - 1].created_at : null,
+        lastActivity: activities.length > 0 ? activities[0].created_at : null
       };
 
-      activities.forEach((activity: {
-        table_name: string | null;
-        http_method: string | null;
-        status_code: number | null;
-        timestamp: Date | null;
-      }) => {
-        // Count resource types (table names)
-        if (activity.table_name) {
-          stats.resourceTypes[activity.table_name] = (stats.resourceTypes[activity.table_name] || 0) + 1;
-        }
-
-        // Count HTTP methods
-        if (activity.http_method) {
-          stats.httpMethods[activity.http_method] = (stats.httpMethods[activity.http_method] || 0) + 1;
-        }
-
-        // Count status codes
-        if (activity.status_code) {
-          const statusCode = activity.status_code.toString();
-          stats.statusCodes[statusCode] = (stats.statusCodes[statusCode] || 0) + 1;
-
-          // Count errors (4xx and 5xx)
-          if (activity.status_code >= 400) {
-            stats.errorCount++;
-          }
+      activities.forEach((activity) => {
+        if (activity.activity_type) {
+          stats.activityTypes[activity.activity_type] = 
+            (stats.activityTypes[activity.activity_type] || 0) + 1;
         }
       });
-
-      // Calculate success rate
-      if (stats.totalActivities > 0) {
-        stats.successRate = ((stats.totalActivities - stats.errorCount) / stats.totalActivities) * 100;
-      }
 
       return stats;
     } catch (error) {
@@ -381,56 +263,15 @@ export class ActivityLogService {
   }
 
   /**
-   * Get recent activities for a specific resource
-   * @param resourceType Resource type (e.g., 'post', 'usuario', 'imagem')
-   * @param resourceId Resource ID
-   * @param limit Maximum number of records (default: 50)
-   * @returns List of activities for the resource
+   * @deprecated Resource tracking is not supported by the current database schema
    */
   static async getResourceActivities(
     resourceType: string,
     resourceId: string,
     limit: number = 50
   ) {
-    try {
-      const activities = await prisma.userActivityLog.findMany({
-        where: {
-          table_name: resourceType,
-          table_id: resourceId
-        },
-        orderBy: {
-          created_at: 'desc'
-        },
-        take: limit,
-        include: {
-          usuario: {
-            select: {
-              id: true,
-              email: true,
-              usuario_nomes: {
-                orderBy: {
-          created_at: 'desc'
-                },
-                take: 1,
-                select: {
-                  nome: true
-                }
-              }
-            }
-          },
-          sessao_detail: {
-            select: {
-              id: true,
-            }
-          }
-        }
-      });
-
-      return activities;
-    } catch (error) {
-      console.error('[ActivityLogService] Error getting resource activities:', error);
-      throw error;
-    }
+    console.warn('[ActivityLogService] getResourceActivities is deprecated - resource tracking not supported');
+    return [];
   }
 
   /**
@@ -444,7 +285,7 @@ export class ActivityLogService {
 
       const result = await prisma.userActivityLog.deleteMany({
         where: {
-          
+          created_at: { lt: cutoffDate }
         }
       });
 
@@ -468,7 +309,7 @@ export class ActivityLogService {
       startDate.setHours(0, 0, 0, 0);
 
       const where: any = {
-        
+        created_at: { gte: startDate }
       };
 
       if (usuarioId) {
@@ -478,9 +319,8 @@ export class ActivityLogService {
       const activities = await prisma.userActivityLog.findMany({
         where,
         select: {
-          timestamp: true,
-          table_name: true,
-          http_method: true
+          created_at: true,
+          activity_type: true
         },
         orderBy: {
           created_at: 'asc'
@@ -490,10 +330,8 @@ export class ActivityLogService {
       // Group by day
       const timeline: Record<string, { date: string; count: number; actions: Record<string, number> }> = {};
 
-      activities.forEach((activity: { timestamp: Date | null; table_name: string | null; http_method: string | null }) => {
-        if (!activity.timestamp) return;
-        
-        const dateKey = activity.timestamp.toISOString().split('T')[0];
+      activities.forEach((activity) => {
+        const dateKey = activity.created_at.toISOString().split('T')[0];
         
         if (!timeline[dateKey]) {
           timeline[dateKey] = {
@@ -505,12 +343,9 @@ export class ActivityLogService {
 
         timeline[dateKey].count++;
 
-        // Track by table_name or http_method for action grouping
-        const actionKey = activity.table_name || activity.http_method || 'unknown';
-        if (actionKey) {
-          timeline[dateKey].actions[actionKey] = 
-            (timeline[dateKey].actions[actionKey] || 0) + 1;
-        }
+        const actionKey = activity.activity_type || 'unknown';
+        timeline[dateKey].actions[actionKey] = 
+          (timeline[dateKey].actions[actionKey] || 0) + 1;
       });
 
       return Object.values(timeline);

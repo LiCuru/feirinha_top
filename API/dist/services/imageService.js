@@ -107,11 +107,10 @@ class ImageService {
         // Create image record in database with moderation data
         const novaImagem = await prismaClient_1.prisma.imagem.create({
             data: {
-                url: imageUrl,
+                imagem_url: imageUrl,
                 uploaded_by: userId,
                 file_size: file.size,
                 mime_type: file.mimetype,
-                flagged: !moderationResult.flagged,
                 ai_confidence: moderationResult.confidence,
             }
         });
@@ -132,8 +131,10 @@ class ImageService {
             select: {
                 id: true,
                 uploaded_by: true,
-                url: true,
+                imagem_url: true,
                 uploaded_at: true,
+                file_size: true,
+                mime_type: true
             },
             orderBy: {
                 uploaded_at: 'desc'
@@ -153,7 +154,7 @@ class ImageService {
         const imagem = await prismaClient_1.prisma.imagem.findUnique({
             where: { id: imageId },
             select: {
-                url: true,
+                imagem_url: true,
                 uploaded_by: true
             }
         });
@@ -190,8 +191,10 @@ class ImageService {
             select: {
                 id: true,
                 uploaded_by: true,
-                url: true,
+                imagem_url: true,
                 uploaded_at: true,
+                file_size: true,
+                mime_type: true
             }
         });
         if (!imagem) {

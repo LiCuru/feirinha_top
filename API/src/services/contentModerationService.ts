@@ -149,14 +149,15 @@ export function findForbiddenWords(text: string): string[] {
  * Moderate content and return whether it should be approved
  */
 export interface ModerationResult {
-  flagged: ! boolean;
+  approved: boolean;
+  flagged: boolean;
   reason?: string;
   foundWords?: string[];
 }
 
 export function moderateContent(text: string): ModerationResult {
   if (!text || typeof text !== 'string' || text.trim() === '') {
-    return { flagged: ! true };
+    return { approved: true, flagged: false };
   }
 
   const hasForbiddenContent = containsForbiddenContent(text);
@@ -164,13 +165,14 @@ export function moderateContent(text: string): ModerationResult {
   if (hasForbiddenContent) {
     const foundWords = findForbiddenWords(text);
     return {
-      flagged: ! false,
+      approved: false,
+      flagged: true,
       reason: 'Conteúdo contém palavras proibidas',
       foundWords
     };
   }
 
-  return { flagged: ! true };
+  return { approved: true, flagged: false };
 }
 
 /**
@@ -178,7 +180,7 @@ export function moderateContent(text: string): ModerationResult {
  */
 export function moderatePostName(nome: string): boolean {
   const result = moderateContent(nome);
-  return result.flagged;
+  return result.approved;
 }
 
 /**
@@ -186,5 +188,5 @@ export function moderatePostName(nome: string): boolean {
  */
 export function moderatePostDescription(descricao: string): boolean {
   const result = moderateContent(descricao);
-  return result.flagged;
+  return result.approved;
 }

@@ -19,7 +19,7 @@ describe('DeviceDetailService', () => {
   afterEach(async () => {
     if (testDeviceId) {
       await prisma.usuarioBlacklistedDevice.deleteMany({
-        where: { device_detail_id: testDeviceId }
+        where: { device_fingerprint: testDeviceId }
       });
       await prisma.sessaoDetail.deleteMany({
         where: { device_detail_id: testDeviceId }
@@ -37,12 +37,9 @@ describe('DeviceDetailService', () => {
     it('should create a new device with fingerprint', async () => {
       const fingerprintData = 'test-fingerprint-unique-123';
       const metadata = {
-        ip_address: '192.168.1.1',
         user_agent: 'Mozilla/5.0',
         device_type: 'desktop',
-        screen_resolution: '1920x1080',
-        screen_color_depth: 24,
-        pixel_ratio: 1.5
+        screen_resolution: '1920x1080'
       };
 
       const device = await DeviceDetailService.createOrUpdateDevice(
@@ -53,20 +50,17 @@ describe('DeviceDetailService', () => {
       testDeviceId = device.id;
 
       expect(device).toBeDefined();
-      expect(device.fingerprint_hash).toBe(
+      expect(device.device_fingerprint).toBe(
         DeviceDetailService.hashFingerprint(fingerprintData)
       );
-      expect(device.ip_address).toBe(metadata.ip_address);
       expect(device.user_agent).toBe(metadata.user_agent);
       expect(device.device_type).toBe(metadata.device_type);
       expect(device.screen_resolution).toBe(metadata.screen_resolution);
-      expect(device.screen_color_depth).toBe(metadata.screen_color_depth);
     });
 
     it('should return existing device if fingerprint already exists', async () => {
       const fingerprintData = 'duplicate-fingerprint';
       const metadata = {
-        ip_address: '192.168.1.1',
         user_agent: 'Test Agent'
       };
 
@@ -76,26 +70,25 @@ describe('DeviceDetailService', () => {
       );
       const device2 = await DeviceDetailService.createOrUpdateDevice(
         fingerprintData,
-        { ip_address: '192.168.1.2' }
+        { user_agent: 'Different Agent' }
       );
 
       testDeviceId = device1.id;
 
       expect(device1.id).toBe(device2.id);
-      expect(device2.ip_address).toBe('192.168.1.1');
+      expect(device2.user_agent).toBe('Test Agent');
     });
 
     it('should handle minimal metadata', async () => {
       const fingerprintData = 'minimal-fingerprint';
       const device = await DeviceDetailService.createOrUpdateDevice(
         fingerprintData,
-        { ip_address: '10.0.0.1' }
+        {}
       );
 
       testDeviceId = device.id;
 
       expect(device).toBeDefined();
-      expect(device.ip_address).toBe('10.0.0.1');
       expect(device.user_agent).toBeNull();
     });
   });
@@ -104,7 +97,7 @@ describe('DeviceDetailService', () => {
     it('should retrieve device by ID', async () => {
       const created = await DeviceDetailService.createOrUpdateDevice(
         'test-id-fingerprint',
-        { ip_address: '192.168.1.100' }
+        {}
       );
       testDeviceId = created.id;
 
@@ -128,7 +121,7 @@ describe('DeviceDetailService', () => {
       const fingerprintData = 'unique-fingerprint-search';
       const created = await DeviceDetailService.createOrUpdateDevice(
         fingerprintData,
-        { ip_address: '192.168.2.1' }
+        {}
       );
       testDeviceId = created.id;
 
@@ -153,7 +146,7 @@ describe('DeviceDetailService', () => {
     it('should return devices associated with user sessions', async () => {
       const device = await DeviceDetailService.createOrUpdateDevice(
         'user-device-fingerprint',
-        { ip_address: '192.168.3.1' }
+        {}
       );
       testDeviceId = device.id;
 
@@ -192,7 +185,7 @@ describe('DeviceDetailService', () => {
     beforeEach(async () => {
       const device = await DeviceDetailService.createOrUpdateDevice(
         `blacklist-test-${Date.now()}`,
-        { ip_address: '192.168.4.1' }
+        {}
       );
       testDeviceId = device.id;
     });

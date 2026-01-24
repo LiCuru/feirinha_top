@@ -148,7 +148,7 @@ async function verifyPasswordResetToken(token) {
         }
         // Check each candidate using timing-safe Argon2 verification
         for (const candidate of candidates) {
-            const matches = await verifyToken(candidate.token_hash, token);
+            const matches = await verifyToken(candidate.token, token);
             if (matches) {
                 return {
                     valid: true,

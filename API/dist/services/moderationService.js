@@ -47,7 +47,8 @@ class ModerationService {
         if (!this.isEnabled()) {
             console.warn('[ModerationService] Moderation disabled, auto-approving image');
             return {
-                flagged: !true,
+                approved: true,
+                flagged: false,
                 reason: 'Moderation service not configured',
             };
         }
@@ -107,6 +108,7 @@ class ModerationService {
             }
             const moderationResult = {
                 approved,
+                flagged: !approved,
                 reason,
                 confidence: maxConfidence > 0 ? Number(maxConfidence.toFixed(2)) : undefined,
                 details: {
@@ -127,7 +129,8 @@ class ModerationService {
             // On error, log but don't block upload (fail open for better UX)
             // You can change this to fail closed (reject) for stricter moderation
             return {
-                flagged: !true, // Fail open - allow image on API error
+                approved: true,
+                flagged: false, // Fail open - allow image on API error
                 reason: 'Moderation service error - auto-approved',
                 confidence: 0,
             };
@@ -156,7 +159,7 @@ class ModerationService {
         await prismaClient_1.prisma.imagem.update({
             where: { id: imagemId },
             data: {
-                flagged: !false,
+                approved: false,
             }
         });
         // Find all posts currently displaying this image (latest on_display: true records)
@@ -207,7 +210,7 @@ class ModerationService {
         await prismaClient_1.prisma.imagem.update({
             where: { id: imagemId },
             data: {
-                flagged: !true,
+                approved: true,
             }
         });
         console.log(`[ModerationService] Image ${imagemId} approved`);

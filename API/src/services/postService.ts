@@ -40,7 +40,7 @@ interface PostWithValues {
   produto_id: string;
   quantidade: number;
   a_venda: boolean;
-  modified_at: Date;
+  modified_at: Date | null;
   nome: string;
   preco: string | null;
   descricao: string;
@@ -183,6 +183,7 @@ export class PostService {
           grupo_vendedor_id: grupo_vendedor_id || null,
           quantidade,
           modified_by: userId,
+          modification_type: 'INSERT',
           a_venda: true,
           reprovado: false,
           flagged: false
@@ -335,8 +336,7 @@ export class PostService {
         post_imagens: {
           include: {
             imagem: true
-          },
-          orderBy: { timestamp: 'desc' }
+          }
         }
       }
     });
@@ -547,7 +547,6 @@ export class PostService {
       }),
       prisma.postImagem.findFirst({
         where: { post_id: postId },
-        orderBy: { timestamp: 'desc' },
         include: {
           imagem: true
         }
@@ -559,7 +558,7 @@ export class PostService {
     const hasDescricao = !!latestDescricao;
     const hasPreco = !!latestPreco;
     const hasImagem = !!latestImagem;
-    const imagemAprovada = latestImagem?.imagem?.flagged ?? false;
+    const imagemAprovada = latestImagem?.imagem?.approved ?? false;
 
     // Determine what's missing (preco is optional, not required)
     const missing: string[] = [];

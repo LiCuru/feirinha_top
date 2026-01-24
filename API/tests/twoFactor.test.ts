@@ -140,7 +140,7 @@ describe('Two-Factor Authentication Endpoints', () => {
 
       expect(attempts.length).toBeGreaterThan(0);
       const verifyAttempt = attempts.find(a => a.attempt_type === 'verify');
-      expect(verifyAttempt?.successful).toBe(true);
+      expect(verifyAttempt?.success).toBe(true);
     });
 
     it('should reject invalid TOTP token', async () => {
@@ -159,7 +159,7 @@ describe('Two-Factor Authentication Endpoints', () => {
 
       // Verify failed attempt was logged
       const attempts = await prisma.twoFactorAttempt.findMany({
-        where: { usuario_id: userId, successful: false }
+        where: { usuario_id: userId, success: false }
       });
 
       expect(attempts.length).toBeGreaterThan(0);
@@ -311,7 +311,7 @@ describe('Two-Factor Authentication Endpoints', () => {
       });
 
       expect(attempts.length).toBeGreaterThan(0);
-      expect(attempts[0].successful).toBe(true);
+      expect(attempts[0].success).toBe(true);
     });
 
     it('should reject invalid 2FA token during login', async () => {
@@ -594,7 +594,7 @@ describe('Two-Factor Authentication Endpoints', () => {
 
       expect(attempts.length).toBeGreaterThan(0);
       expect(attempts[0].attempt_type).toBe('setup');
-      expect(attempts[0].successful).toBe(true);
+      expect(attempts[0].success).toBe(true);
 
       // Try valid verification
       const validToken = speakeasy.totp({
@@ -615,7 +615,7 @@ describe('Two-Factor Authentication Endpoints', () => {
 
       const verifyAttempts = attempts.filter(a => a.attempt_type === 'verify');
       expect(verifyAttempts.length).toBeGreaterThan(0);
-      expect(verifyAttempts[0].successful).toBe(true);
+      expect(verifyAttempts[0].success).toBe(true);
 
       // Try invalid verification
       await request(app)
@@ -632,7 +632,7 @@ describe('Two-Factor Authentication Endpoints', () => {
       attempts = await prisma.twoFactorAttempt.findMany({
         where: { 
           usuario_id: userId,
-          successful: false
+          success: false
         }
       });
 

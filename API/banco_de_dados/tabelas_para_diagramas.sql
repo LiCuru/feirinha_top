@@ -147,6 +147,7 @@ Table sessao_detail [headercolor: #126E7A] {
   logout_time timestamp(3)
   two_factor_attempt_id uuid
   login_attempt_id uuid
+  created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
 }
 
 Table suspicious_device_activity [headercolor: #126E7A] {
@@ -266,6 +267,7 @@ Table post [headercolor: #4D470F] {
 }
 
 Table usuario_nome [headercolor: #4B82B0] {
+  id uuid [pk]
   usuario_id uuid [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   nome varchar(255) [not null]
@@ -291,6 +293,7 @@ Table login_attempt [headercolor: #126E7A] {
   id uuid [pk]
   usuario_id uuid [not null]
   device_detail_id uuid
+  email varchar(255)
   success boolean [not null]
   attempt_time timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   failure_reason varchar(255)
@@ -322,7 +325,7 @@ Table usuario_lockout [headercolor: #126E7A] {
   id uuid [pk]
   usuario_id uuid [not null]
   locked_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  lockout_until timestamp(3) [not null]
+  locked_until timestamp(3) [not null]
   failed_attempts_count int
   device_detail_id uuid
 }
@@ -346,7 +349,7 @@ Table two_factor_attempt [headercolor: #126E7A] {
 Table password_reset_token [headercolor: #126E7A] {
   id uuid [pk]
   usuario_id uuid [not null]
-  token_hash varchar(128) [not null, unique]
+  token varchar(128) [not null, unique]
   expires_at timestamp(3) [not null]
   used_at timestamp(3)
   revoked boolean [default: false]

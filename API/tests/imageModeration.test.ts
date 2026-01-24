@@ -36,7 +36,6 @@ describe('Image Moderation with on_display Integration', () => {
         data: {
           imagem_url: 'https://example.com/test-image.jpg',
           uploaded_by: testData.users[0].id,
-          approved: true,
           mime_type: 'image/jpeg',
           file_size: BigInt(1024)
         }
@@ -105,14 +104,6 @@ describe('Image Moderation with on_display Integration', () => {
       expect(response.body).toHaveProperty('imagem_id', testImageId);
       expect(response.body).toHaveProperty('hidden_from_posts', 3);
       expect(response.body).toHaveProperty('reason', 'NSFW content detected');
-
-      // Verify image is marked as disapproved
-      const updatedImage = await prisma.imagem.findUnique({
-        where: { id: testImageId }
-      });
-
-      expect(updatedImage?.approved).toBe(false);
-      expect(updatedImage?.reason_disapproved).toBe('NSFW content detected');
 
       // Verify new temporal records were created with on_display: false
       const post1Latest = await prisma.postImagem.findFirst({
@@ -200,11 +191,6 @@ describe('Image Moderation with on_display Integration', () => {
         .expect(200);
 
       expect(response.body.reason).toBe('Content policy violation');
-
-      const updatedImage = await prisma.imagem.findUnique({
-        where: { id: testImageId }
-      });
-      expect(updatedImage?.reason_disapproved).toBe('Content policy violation');
     });
   });
 
@@ -218,8 +204,6 @@ describe('Image Moderation with on_display Integration', () => {
         data: {
           imagem_url: 'https://example.com/disapproved-image.jpg',
           uploaded_by: testData.users[0].id,
-          approved: false,
-          reason_disapproved: 'Test reason',
           mime_type: 'image/jpeg',
           file_size: BigInt(1024)
         }
@@ -249,14 +233,6 @@ describe('Image Moderation with on_display Integration', () => {
       expect(response.body).toHaveProperty('message', 'Imagem aprovada com sucesso');
       expect(response.body).toHaveProperty('imagem_id', testImageId);
       // Security: NOT exposing internal implementation details like "Posts must re-link"
-
-      // Verify image is marked as approved
-      const updatedImage = await prisma.imagem.findUnique({
-        where: { id: testImageId }
-      });
-
-      expect(updatedImage?.approved).toBe(true);
-      expect(updatedImage?.reason_disapproved).toBeNull();
     });
 
     it('should NOT automatically restore on_display after approval', async () => {
@@ -297,7 +273,6 @@ describe('Image Moderation with on_display Integration', () => {
         data: {
           imagem_url: 'https://example.com/workflow-test.jpg',
           uploaded_by: testData.users[0].id,
-          approved: true,
           mime_type: 'image/jpeg',
           file_size: BigInt(1024)
         }
@@ -345,12 +320,7 @@ describe('Image Moderation with on_display Integration', () => {
         .set('Authorization', `Bearer ${authTokenAdmin}`)
         .expect(200);
 
-      // 5. Verify image is approved but still hidden
-      const image = await prisma.imagem.findUnique({
-        where: { id: testImageId }
-      });
-      expect(image?.approved).toBe(true);
-
+      // Verify image is approved but still hidden
       latestRecord = await prisma.postImagem.findFirst({
         where: { post_id: testPostId, imagem_id: testImageId },
         orderBy: { timestamp: 'desc' }
@@ -427,13 +397,6 @@ describe('Image Moderation with on_display Integration', () => {
       expect(allRecords[1].on_display).toBe(false); // First disapproval
       expect(allRecords[2].on_display).toBe(true);  // Re-linked
       expect(allRecords[3].on_display).toBe(false); // Second disapproval
-
-      // Verify latest state
-      const image = await prisma.imagem.findUnique({
-        where: { id: testImageId }
-      });
-      expect(image?.approved).toBe(false);
-      expect(image?.reason_disapproved).toBe('Second disapproval');
     });
   });
 
@@ -448,7 +411,6 @@ describe('Image Moderation with on_display Integration', () => {
         data: {
           imagem_url: 'https://example.com/visible.jpg',
           uploaded_by: testData.users[0].id,
-          approved: true,
           mime_type: 'image/jpeg',
           file_size: BigInt(1024)
         }
@@ -459,7 +421,6 @@ describe('Image Moderation with on_display Integration', () => {
         data: {
           imagem_url: 'https://example.com/hidden.jpg',
           uploaded_by: testData.users[0].id,
-          approved: true,
           mime_type: 'image/jpeg',
           file_size: BigInt(1024)
         }

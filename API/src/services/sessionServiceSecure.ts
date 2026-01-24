@@ -131,6 +131,14 @@ export class SecureSessionService {
             screenColorDepth?: number;
             pixelRatio?: number;
             macAddress?: string;
+            browser?: string;
+            browserVersion?: string;
+            os?: string;
+            osVersion?: string;
+            deviceVendor?: string;
+            deviceModel?: string;
+            language?: string;
+            platform?: string;
         }
     ): Promise<{ sessionToken: string; sessionId: string }> {
         // Check concurrent session limit

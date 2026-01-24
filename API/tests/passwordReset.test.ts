@@ -35,8 +35,8 @@ describe('Password Reset Token with Argon2id', () => {
       });
 
       expect(dbToken).toBeDefined();
-      expect(dbToken?.token_hash).toMatch(/^\$argon2id\$/); // Argon2id hash format
-      console.log(`✅ Argon2id hash stored: ${dbToken?.token_hash.substring(0, 30)}...`);
+      expect(dbToken?.token).toMatch(/^\$argon2id\$/); // Argon2id hash format
+      console.log(`✅ Argon2id hash stored: ${dbToken?.token.substring(0, 30)}...`);
     });
 
     it('should set expiration to 1 hour from now', async () => {
@@ -165,7 +165,7 @@ describe('Password Reset Token with Argon2id', () => {
         orderBy: { created_at: 'desc' }
       });
 
-      expect(dbToken?.token_hash).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=4\$/);
+      expect(dbToken?.token).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=4\$/);
       console.log('✅ Argon2id hash format verified:');
       console.log(`   - Type: argon2id`);
       console.log(`   - Version: 19`);

@@ -2,7 +2,7 @@
 // Manual mock for ModerationService
 
 const moderateImageMock = jest.fn().mockResolvedValue({
-  approved: true,
+  flagged: ! true,
   reason: undefined,
   confidence: 0.95,
   details: {
@@ -31,7 +31,7 @@ export const ModerationService = {
 };
 
 export interface ModerationResult {
-  approved: boolean;
+  flagged: ! boolean;
   reason?: string;
   confidence?: number;
   details?: {

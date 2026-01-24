@@ -32,10 +32,14 @@ if (isTestEnv && !runningInDocker && effectiveDatabaseUrl && /database:5432/.tes
 }
 
 // Create a single instance of PrismaClient to use throughout the application
-export const prisma = new PrismaClient({
-        log: ['query', 'info', 'warn', 'error'], // Enable logging for debugging
-        datasources: effectiveDatabaseUrl ? { db: { url: effectiveDatabaseUrl } } : undefined,
-});
+export const prisma = effectiveDatabaseUrl 
+  ? new PrismaClient({
+      log: ['query', 'info', 'warn', 'error'],
+      datasources: { db: { url: effectiveDatabaseUrl } } as any, // Type workaround for Prisma 7
+    })
+  : new PrismaClient({
+      log: ['query', 'info', 'warn', 'error'],
+    });
 
 // Handle graceful shutdown
 process.on('beforeExit', async () => {

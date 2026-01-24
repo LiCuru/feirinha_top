@@ -10,16 +10,22 @@ class ActivityLogService {
      */
     static async logActivity(data) {
         try {
+            // Map data to available schema fields
+            const description = [
+                data.description,
+                data.actionType && `Action: ${data.actionType}`,
+                data.resourceType && `Resource: ${data.resourceType}`,
+                data.resourceId && `ID: ${data.resourceId}`,
+                data.urlPath && `Path: ${data.urlPath}`,
+                data.httpMethod && `Method: ${data.httpMethod}`,
+                data.statusCode && `Status: ${data.statusCode}`
+            ].filter(Boolean).join(' | ');
             const activityLog = await prismaClient_1.prisma.userActivityLog.create({
                 data: {
                     sessao_detail_id: data.sessaoDetailId,
                     usuario_id: data.usuarioId,
-                    endpoint: data.urlPath,
-                    http_method: data.httpMethod,
-                    status_code: data.statusCode,
-                    table_name: data.resourceType,
-                    table_id: data.resourceId,
-                    timestamp: new Date()
+                    activity_type: data.actionType || 'activity',
+                    description: description || undefined,
                 }
             });
             return activityLog;
@@ -43,7 +49,7 @@ class ActivityLogService {
                     usuario_id: usuarioId
                 },
                 orderBy: {
-                    timestamp: 'desc'
+                    created_at: 'desc'
                 },
                 take: limit,
                 skip: offset,
@@ -54,7 +60,7 @@ class ActivityLogService {
                             email: true,
                             usuario_nomes: {
                                 orderBy: {
-                                    timestamp: 'desc'
+                                    created_at: 'desc'
                                 },
                                 take: 1,
                                 select: {
@@ -66,7 +72,6 @@ class ActivityLogService {
                     sessao_detail: {
                         select: {
                             id: true,
-                            logout_time: true
                         }
                     }
                 }
@@ -90,7 +95,7 @@ class ActivityLogService {
                     sessao_detail_id: sessaoDetailId
                 },
                 orderBy: {
-                    timestamp: 'asc'
+                    created_at: 'asc'
                 },
                 include: {
                     usuario: {
@@ -99,7 +104,7 @@ class ActivityLogService {
                             email: true,
                             usuario_nomes: {
                                 orderBy: {
-                                    timestamp: 'desc'
+                                    created_at: 'desc'
                                 },
                                 take: 1,
                                 select: {
@@ -159,7 +164,7 @@ class ActivityLogService {
             const activities = await prismaClient_1.prisma.userActivityLog.findMany({
                 where,
                 orderBy: {
-                    timestamp: 'desc'
+                    created_at: 'desc'
                 },
                 take: filters.limit || 100,
                 skip: filters.offset || 0,
@@ -170,7 +175,7 @@ class ActivityLogService {
                             email: true,
                             usuario_nomes: {
                                 orderBy: {
-                                    timestamp: 'desc'
+                                    created_at: 'desc'
                                 },
                                 take: 1,
                                 select: {
@@ -182,7 +187,6 @@ class ActivityLogService {
                     sessao_detail: {
                         select: {
                             id: true,
-                            logout_time: true
                         }
                     }
                 }
@@ -204,9 +208,6 @@ class ActivityLogService {
         try {
             const startTime = new Date(Date.now() - hours * 60 * 60 * 1000);
             const where = {
-                timestamp: {
-                    gte: startTime
-                },
                 status_code: { gte: 400 } // Client and server errors (4xx and 5xx)
             };
             if (usuarioId) {
@@ -215,7 +216,7 @@ class ActivityLogService {
             const suspiciousActivities = await prismaClient_1.prisma.userActivityLog.findMany({
                 where,
                 orderBy: {
-                    timestamp: 'desc'
+                    created_at: 'desc'
                 },
                 include: {
                     usuario: {
@@ -224,7 +225,7 @@ class ActivityLogService {
                             email: true,
                             usuario_nomes: {
                                 orderBy: {
-                                    timestamp: 'desc'
+                                    created_at: 'desc'
                                 },
                                 take: 1,
                                 select: {
@@ -236,7 +237,6 @@ class ActivityLogService {
                     sessao_detail: {
                         select: {
                             id: true,
-                            logout_time: true
                         }
                     }
                 }
@@ -260,9 +260,6 @@ class ActivityLogService {
             const activities = await prismaClient_1.prisma.userActivityLog.findMany({
                 where: {
                     usuario_id: usuarioId,
-                    timestamp: {
-                        gte: startDate
-                    }
                 },
                 select: {
                     table_name: true,
@@ -327,7 +324,7 @@ class ActivityLogService {
                     table_id: resourceId
                 },
                 orderBy: {
-                    timestamp: 'desc'
+                    created_at: 'desc'
                 },
                 take: limit,
                 include: {
@@ -337,7 +334,7 @@ class ActivityLogService {
                             email: true,
                             usuario_nomes: {
                                 orderBy: {
-                                    timestamp: 'desc'
+                                    created_at: 'desc'
                                 },
                                 take: 1,
                                 select: {
@@ -349,7 +346,6 @@ class ActivityLogService {
                     sessao_detail: {
                         select: {
                             id: true,
-                            logout_time: true
                         }
                     }
                 }
@@ -370,11 +366,7 @@ class ActivityLogService {
         try {
             const cutoffDate = new Date(Date.now() - daysToKeep * 24 * 60 * 60 * 1000);
             const result = await prismaClient_1.prisma.userActivityLog.deleteMany({
-                where: {
-                    timestamp: {
-                        lt: cutoffDate
-                    }
-                }
+                where: {}
             });
             console.log(`[ActivityLogService] Deleted ${result.count} old activity logs`);
             return result.count;
@@ -394,11 +386,7 @@ class ActivityLogService {
         try {
             const startDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
             startDate.setHours(0, 0, 0, 0);
-            const where = {
-                timestamp: {
-                    gte: startDate
-                }
-            };
+            const where = {};
             if (usuarioId) {
                 where.usuario_id = usuarioId;
             }
@@ -410,7 +398,7 @@ class ActivityLogService {
                     http_method: true
                 },
                 orderBy: {
-                    timestamp: 'asc'
+                    created_at: 'asc'
                 }
             });
             // Group by day

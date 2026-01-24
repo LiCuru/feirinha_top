@@ -113,7 +113,7 @@ async function createPasswordResetToken(userId, ttlSeconds = 60 * 60) {
     await prismaClient_1.prisma.passwordResetToken.create({
         data: {
             usuario_id: userId,
-            token_hash: tokenHash,
+            token: tokenHash,
             expires_at: expiresAt,
         }
     });
@@ -139,7 +139,7 @@ async function verifyPasswordResetToken(token) {
             select: {
                 id: true,
                 usuario_id: true,
-                token_hash: true,
+                token: true,
                 expires_at: true
             }
         });

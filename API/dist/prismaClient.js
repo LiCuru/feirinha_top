@@ -34,10 +34,14 @@ if (isTestEnv && !runningInDocker && effectiveDatabaseUrl && /database:5432/.tes
     effectiveDatabaseUrl = rewritten;
 }
 // Create a single instance of PrismaClient to use throughout the application
-exports.prisma = new client_1.PrismaClient({
-    log: ['query', 'info', 'warn', 'error'], // Enable logging for debugging
-    datasources: effectiveDatabaseUrl ? { db: { url: effectiveDatabaseUrl } } : undefined,
-});
+exports.prisma = effectiveDatabaseUrl
+    ? new client_1.PrismaClient({
+        log: ['query', 'info', 'warn', 'error'],
+        datasources: { db: { url: effectiveDatabaseUrl } }, // Type workaround for Prisma 7
+    })
+    : new client_1.PrismaClient({
+        log: ['query', 'info', 'warn', 'error'],
+    });
 // Handle graceful shutdown
 process.on('beforeExit', async () => {
     await exports.prisma.$disconnect();

@@ -87,7 +87,7 @@ class ImageService {
         const moderationResult = await moderationService_1.ModerationService.moderateImage(file.buffer, file.mimetype);
         console.log('[ImageService] Moderation result:', moderationResult);
         // If moderation rejected the image, throw error
-        if (!moderationResult.approved) {
+        if (!moderationResult.flagged) {
             throw new errorHandler_1.ValidationError(`Imagem rejeitada: ${moderationResult.reason || 'Conteúdo inapropriado detectado'}`);
         }
         // Generate secure filename
@@ -107,13 +107,12 @@ class ImageService {
         // Create image record in database with moderation data
         const novaImagem = await prismaClient_1.prisma.imagem.create({
             data: {
-                imagem_url: imageUrl,
+                url: imageUrl,
                 uploaded_by: userId,
                 file_size: file.size,
                 mime_type: file.mimetype,
-                approved: moderationResult.approved,
+                flagged: !moderationResult.flagged,
                 ai_confidence: moderationResult.confidence,
-                reason_disapproved: moderationResult.approved ? null : moderationResult.reason
             }
         });
         return novaImagem;
@@ -133,10 +132,8 @@ class ImageService {
             select: {
                 id: true,
                 uploaded_by: true,
-                imagem_url: true,
+                url: true,
                 uploaded_at: true,
-                file_size: true,
-                mime_type: true
             },
             orderBy: {
                 uploaded_at: 'desc'
@@ -156,7 +153,7 @@ class ImageService {
         const imagem = await prismaClient_1.prisma.imagem.findUnique({
             where: { id: imageId },
             select: {
-                imagem_url: true,
+                url: true,
                 uploaded_by: true
             }
         });
@@ -193,10 +190,8 @@ class ImageService {
             select: {
                 id: true,
                 uploaded_by: true,
-                imagem_url: true,
+                url: true,
                 uploaded_at: true,
-                file_size: true,
-                mime_type: true
             }
         });
         if (!imagem) {

@@ -29,7 +29,7 @@ export class LoginAttemptService {
       where: {
         usuario_id: userId,
         success: false,
-        attempt_time: {
+        attempted_at: {
           gte: cutoffTime
         }
       }
@@ -41,7 +41,7 @@ export class LoginAttemptService {
   static async getRecentAttempts(userId: string, limit: number = 10) {
     return await prisma.loginAttempt.findMany({
       where: { usuario_id: userId },
-      orderBy: { attempt_time: 'desc' },
+      orderBy: { attempted_at: 'desc' },
       take: limit,
       include: {
         device_detail: true
@@ -53,7 +53,7 @@ export class LoginAttemptService {
     const activeLockout = await prisma.usuarioLockout.findFirst({
       where: {
         usuario_id: userId,
-        lockout_until: {
+        locked_until: {
           gt: new Date()
         }
       },
@@ -82,7 +82,7 @@ export class LoginAttemptService {
     return await prisma.usuarioLockout.create({
       data: {
         usuario_id: userId,
-        lockout_until: lockoutUntil,
+        locked_until: lockoutUntil,
         failed_attempts_count: failedAttempts,
         device_detail_id: deviceId
       }
@@ -93,12 +93,12 @@ export class LoginAttemptService {
     await prisma.usuarioLockout.updateMany({
       where: {
         usuario_id: userId,
-        lockout_until: {
+        locked_until: {
           gt: new Date()
         }
       },
       data: {
-        lockout_until: new Date()
+        locked_until: new Date()
       }
     });
   }
@@ -127,7 +127,7 @@ export class LoginAttemptService {
 
     const result = await prisma.loginAttempt.deleteMany({
       where: {
-        attempt_time: {
+        attempted_at: {
           lt: cutoffDate
         }
       }

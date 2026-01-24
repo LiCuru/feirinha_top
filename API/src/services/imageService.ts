@@ -19,7 +19,7 @@ export interface CreateImageData {
 export interface ImageData {
   id: string;
   uploaded_by: string; // UUID
-  imagem_url: string;
+  url: string;
   uploaded_at: Date;
   file_size: bigint | null;
   mime_type: string | null;
@@ -121,7 +121,7 @@ export class ImageService {
     console.log('[ImageService] Moderation result:', moderationResult);
 
     // If moderation rejected the image, throw error
-    if (!moderationResult.approved) {
+    if (!moderationResult.flagged) {
       throw new ValidationError(
         `Imagem rejeitada: ${moderationResult.reason || 'Conteúdo inapropriado detectado'}`
       );
@@ -149,13 +149,12 @@ export class ImageService {
     // Create image record in database with moderation data
     const novaImagem = await prisma.imagem.create({
       data: {
-        imagem_url: imageUrl,
+        url: imageUrl,
         uploaded_by: userId,
         file_size: file.size,
         mime_type: file.mimetype,
-        approved: moderationResult.approved,
+        flagged: ! moderationResult.flagged,
         ai_confidence: moderationResult.confidence,
-        reason_disapproved: moderationResult.approved ? null : moderationResult.reason
       }
     });
 
@@ -178,11 +177,9 @@ export class ImageService {
       select: {
         id: true,
         uploaded_by: true,
-        imagem_url: true,
+        url: true,
         uploaded_at: true,
-        file_size: true,
-        mime_type: true
-      },
+        },
       orderBy: {
         uploaded_at: 'desc'
       }
@@ -204,7 +201,7 @@ export class ImageService {
     const imagem = await prisma.imagem.findUnique({
       where: { id: imageId },
       select: { 
-        imagem_url: true,
+        url: true,
         uploaded_by: true
       }
     });
@@ -249,11 +246,9 @@ export class ImageService {
       select: {
         id: true,
         uploaded_by: true,
-        imagem_url: true,
+        url: true,
         uploaded_at: true,
-        file_size: true,
-        mime_type: true
-      }
+        }
     });
 
     if (!imagem) {

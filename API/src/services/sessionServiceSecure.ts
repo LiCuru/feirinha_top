@@ -198,12 +198,31 @@ export class SecureSessionService {
 
         // Store device details if provided
         if (deviceInfo) {
-            // Note: Device detail storage simplified - full implementation requires additional schema updates
+            // Create device detail record
+            const deviceDetail = await prisma.deviceDetail.create({
+                data: {
+                    device_fingerprint: deviceFingerprint || 'unknown',
+                    user_agent: deviceInfo.userAgent || null,
+                    browser: deviceInfo.browser || null,
+                    browser_version: deviceInfo.browserVersion || null,
+                    os: deviceInfo.os || null,
+                    os_version: deviceInfo.osVersion || null,
+                    device_type: deviceType || null,
+                    device_vendor: deviceInfo.deviceVendor || null,
+                    device_model: deviceInfo.deviceModel || null,
+                    screen_resolution: deviceInfo.screenResolution || null,
+                    timezone: deviceInfo.timezone || null,
+                    language: deviceInfo.language || null,
+                    platform: deviceInfo.platform || null,
+                }
+            });
+
+            // Create session detail with device reference
             await prisma.sessaoDetail.create({
                 data: {
                     usuario_id: userId,
-                    sessao_id: sessionId
-                    // login_time removed from schema - using default timestamp instead
+                    sessao_id: sessionId,
+                    device_detail_id: deviceDetail.id
                 }
             });
         }

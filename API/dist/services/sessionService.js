@@ -136,7 +136,6 @@ class SessionService {
     static async logoutSession(sessionId) {
         await prismaClient_1.prisma.sessaoDetail.updateMany({
             where: { sessao_id: sessionId },
-            data: { logout_time: new Date() }
         });
         return await this.revokeSession(sessionId);
     }

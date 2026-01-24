@@ -112,7 +112,6 @@ class PostService {
                     grupo_vendedor_id: grupo_vendedor_id || null,
                     quantidade,
                     modified_by: userId,
-                    modification_type: 'CREATE',
                     a_venda: true,
                     reprovado: false,
                     flagged: false
@@ -419,7 +418,7 @@ class PostService {
         const hasDescricao = !!latestDescricao;
         const hasPreco = !!latestPreco;
         const hasImagem = !!latestImagem;
-        const imagemAprovada = latestImagem?.imagem?.approved ?? false;
+        const imagemAprovada = latestImagem?.imagem?.flagged ?? false;
         // Determine what's missing (preco is optional, not required)
         const missing = [];
         if (!hasNome)

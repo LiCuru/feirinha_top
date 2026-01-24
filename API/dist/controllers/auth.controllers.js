@@ -358,7 +358,7 @@ const setup2FA = async (req, res) => {
             data: {
                 usuario_id: req.user.id,
                 attempt_type: 'setup',
-                successful: true
+                success: true
             }
         });
         res.status(200).json({
@@ -405,7 +405,7 @@ const verifySetup2FA = async (req, res) => {
                 data: {
                     usuario_id: req.user.id,
                     attempt_type: 'verify',
-                    successful: false
+                    success: false
                 }
             });
             res.status(401).json({ error: 'Token inválido' });
@@ -421,7 +421,7 @@ const verifySetup2FA = async (req, res) => {
             data: {
                 usuario_id: req.user.id,
                 attempt_type: 'verify',
-                successful: true
+                success: true
             }
         });
         res.status(200).json({
@@ -485,7 +485,7 @@ const verifyLogin2FA = async (req, res) => {
                 data: {
                     usuario_id: user.id,
                     attempt_type: 'login',
-                    successful: false
+                    success: false
                 }
             });
             res.status(401).json({ error: 'Token inválido' });
@@ -496,7 +496,7 @@ const verifyLogin2FA = async (req, res) => {
             data: {
                 usuario_id: user.id,
                 attempt_type: method === 'backup_code' ? 'recovery' : 'login',
-                successful: true
+                success: true
             }
         });
         res.status(200).json({

@@ -10,14 +10,14 @@ class DeviceDetailService {
     static async createOrUpdateDevice(fingerprintData, metadata) {
         const fingerprintHash = this.hashFingerprint(fingerprintData);
         const existingDevice = await prismaClient_1.prisma.deviceDetail.findFirst({
-            where: { fingerprint_hash: fingerprintHash }
+            where: { device_fingerprint: fingerprintHash }
         });
         if (existingDevice) {
             return existingDevice;
         }
         return await prismaClient_1.prisma.deviceDetail.create({
             data: {
-                fingerprint_hash: fingerprintHash,
+                device_fingerprint: fingerprintHash,
                 ip_address: metadata.ip_address,
                 MAC_address: metadata.MAC_address,
                 user_agent: metadata.user_agent,
@@ -38,7 +38,7 @@ class DeviceDetailService {
     static async getDeviceByFingerprint(fingerprintData) {
         const fingerprintHash = this.hashFingerprint(fingerprintData);
         return await prismaClient_1.prisma.deviceDetail.findFirst({
-            where: { fingerprint_hash: fingerprintHash }
+            where: { device_fingerprint: fingerprintHash }
         });
     }
     static async getDevicesByUser(userId) {

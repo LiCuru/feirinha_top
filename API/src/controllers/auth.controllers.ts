@@ -390,7 +390,7 @@ export const setup2FA = async (req: Request, res: Response): Promise<void> => {
             data: {
                 usuario_id: req.user.id,
                 attempt_type: 'setup',
-                successful: true
+                success: true
             }
         });
 
@@ -442,7 +442,7 @@ export const verifySetup2FA = async (req: Request, res: Response): Promise<void>
                 data: {
                     usuario_id: req.user.id,
                     attempt_type: 'verify',
-                    successful: false
+                    success: false
                 }
             });
 
@@ -461,7 +461,7 @@ export const verifySetup2FA = async (req: Request, res: Response): Promise<void>
             data: {
                 usuario_id: req.user.id,
                 attempt_type: 'verify',
-                successful: true
+                success: true
             }
         });
 
@@ -535,7 +535,7 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
                 data: {
                     usuario_id: user.id,
                     attempt_type: 'login',
-                    successful: false
+                    success: false
                 }
             });
 
@@ -549,7 +549,7 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
             data: {
                 usuario_id: user.id,
                 attempt_type: method === 'backup_code' ? 'recovery' : 'login',
-                successful: true
+                success: true
             }
         });
 

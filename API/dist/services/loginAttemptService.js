@@ -19,7 +19,7 @@ class LoginAttemptService {
             where: {
                 usuario_id: userId,
                 success: false,
-                attempt_time: {
+                attempted_at: {
                     gte: cutoffTime
                 }
             }
@@ -29,7 +29,7 @@ class LoginAttemptService {
     static async getRecentAttempts(userId, limit = 10) {
         return await prismaClient_1.prisma.loginAttempt.findMany({
             where: { usuario_id: userId },
-            orderBy: { attempt_time: 'desc' },
+            orderBy: { attempted_at: 'desc' },
             take: limit,
             include: {
                 device_detail: true
@@ -40,7 +40,7 @@ class LoginAttemptService {
         const activeLockout = await prismaClient_1.prisma.usuarioLockout.findFirst({
             where: {
                 usuario_id: userId,
-                lockout_until: {
+                locked_until: {
                     gt: new Date()
                 }
             },
@@ -60,7 +60,7 @@ class LoginAttemptService {
         return await prismaClient_1.prisma.usuarioLockout.create({
             data: {
                 usuario_id: userId,
-                lockout_until: lockoutUntil,
+                locked_until: lockoutUntil,
                 failed_attempts_count: failedAttempts,
                 device_detail_id: deviceId
             }
@@ -70,12 +70,12 @@ class LoginAttemptService {
         await prismaClient_1.prisma.usuarioLockout.updateMany({
             where: {
                 usuario_id: userId,
-                lockout_until: {
+                locked_until: {
                     gt: new Date()
                 }
             },
             data: {
-                lockout_until: new Date()
+                locked_until: new Date()
             }
         });
     }
@@ -94,7 +94,7 @@ class LoginAttemptService {
         const cutoffDate = new Date(Date.now() - daysToKeep * 24 * 60 * 60 * 1000);
         const result = await prismaClient_1.prisma.loginAttempt.deleteMany({
             where: {
-                attempt_time: {
+                attempted_at: {
                     lt: cutoffDate
                 }
             }

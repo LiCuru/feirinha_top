@@ -74,7 +74,7 @@ export class TwoFactorService {
             data: {
                 usuario_id: usuarioId,
                 attempt_type: 'setup',
-                successful: true,
+                success: true,
                 created_at: new Date()
             }
         });
@@ -122,11 +122,9 @@ export class TwoFactorService {
             data: {
                 usuario_id: usuarioId,
                 attempt_type: 'verify',
-                ip_country: ipCountry,
-                ip_region: ipRegion,
                 ip_city: ipCity,
                 user_agent: userAgent,
-                successful: verified,
+                success: verified,
                 created_at: new Date()
             }
         });
@@ -193,11 +191,9 @@ export class TwoFactorService {
             data: {
                 usuario_id: usuarioId,
                 attempt_type: 'verify',
-                ip_country: ipCountry,
-                ip_region: ipRegion,
                 ip_city: ipCity,
                 user_agent: userAgent,
-                successful: successful,
+                success: successful,
                 created_at: new Date()
             }
         });
@@ -247,7 +243,7 @@ export class TwoFactorService {
                         data: {
                             usuario_id: usuarioId,
                             attempt_type: 'recovery',
-                            successful: true,
+                            success: true,
                             created_at: new Date()
                         }
                     });

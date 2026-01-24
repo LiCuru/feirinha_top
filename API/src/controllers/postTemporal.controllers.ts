@@ -268,15 +268,15 @@ export const addPostImagem = async (req: Request, res: Response): Promise<void> 
       data: {
         post_id: postId,
         imagem_id: imagem_id,
-        modified_by: req.user.id
+        on_display: true
       },
       include: {
         imagem: {
           select: {
             id: true,
-            imagem_url: true,
+            url: true,
             uploaded_at: true,
-            approved: true
+            flagged: true
           }
         }
       }
@@ -366,7 +366,6 @@ export const removePostImagem = async (req: Request, res: Response): Promise<voi
       message: 'Imagem removida com sucesso (soft delete)',
       imagem: {
         id: updatedImagem.id,
-        deleted: updatedImagem.deleted
       },
       note: 'O histórico do vínculo e a imagem são mantidos para auditoria'
     });
@@ -405,23 +404,14 @@ export const getPostImagens = async (req: Request, res: Response): Promise<void>
         imagem: {
           select: {
             id: true,
-            imagem_url: true,
+            url: true,
             uploaded_at: true,
-            approved: true,
-            mime_type: true,
-            file_size: true
-          }
-        },
-        modified_user: {
-          select: {
-            id: true,
-            email: true,
-            username_slug: true
+            flagged: true,
           }
         }
       },
       orderBy: {
-        timestamp: 'desc'
+        id: 'desc'
       }
     });
 
@@ -429,16 +419,10 @@ export const getPostImagens = async (req: Request, res: Response): Promise<void>
       post_id: postId,
       imagens: postImagens.map(pi => ({
         imagem_id: pi.imagem_id,
-        imagem_url: pi.imagem.imagem_url,
-        approved: pi.imagem.approved,
-        mime_type: pi.imagem.mime_type,
-        file_size: pi.imagem.file_size?.toString(),
-        linked_at: pi.timestamp,
-        linked_by: {
-          id: pi.modified_user.id,
-          username_slug: pi.modified_user.username_slug || 'usuario',
-          email: pi.modified_user.email
-        }
+        url: pi.imagem.url,
+        flagged: pi.imagem.flagged,
+        uploaded_at: pi.imagem.uploaded_at,
+        on_display: pi.on_display
       }))
     });
   } catch (error) {

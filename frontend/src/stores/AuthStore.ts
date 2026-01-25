@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed, readonly } from 'vue'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
+import { collectDeviceInfo } from '../utils/deviceInfo'
 
 export interface User {
   id: number;
@@ -38,12 +39,14 @@ export const useAuthStore = defineStore('auth', () => {
     error.value = null;
     
     try {
+      const deviceInfo = await collectDeviceInfo();
+      
       const response = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ email, senha }),
+        body: JSON.stringify({ email, senha, deviceInfo }),
       });
 
   // Use a typed structure with optional known fields to avoid 'any'
@@ -191,11 +194,15 @@ export const useAuthStore = defineStore('auth', () => {
     isLoading.value = true;
     
     try {
+      const deviceInfo = collectDeviceInfo();
+      
       const response = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/me`, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`,
+          'X-Screen-Resolution': deviceInfo.screen_resolution || '',
+          'X-Timezone': deviceInfo.timezone || '',
         },
       });
 

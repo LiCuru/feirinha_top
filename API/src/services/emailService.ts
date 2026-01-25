@@ -22,8 +22,8 @@ export async function sendVerificationEmail(to: string, verifyUrl: string) {
     console.warn('[email] SMTP not configured or EMAIL_VERIFY_DISABLED=true; skipping email send. Verify URL:', verifyUrl);
     return;
   }
-  const from = process.env.SMTP_FROM || 'no-reply@esquerdacompra.com';
-  const subject = 'Verifique seu email - Esquerda Compra';
+  const from = process.env.SMTP_FROM || 'no-reply@feirinhadaesquina.com';
+  const subject = 'Verifique seu email - Feirinha Da Esquina';
   const text = `Olá!
 
 Para concluir seu cadastro, por favor verifique seu email clicando no link abaixo:
@@ -42,7 +42,7 @@ Equipe Esquerda Compra`;
   <p>Ou copie e cole este link no seu navegador:</p>
   <p><a href="${verifyUrl}">${verifyUrl}</a></p>
   <p>Se você não solicitou este cadastro, ignore esta mensagem.</p>
-  <p>Obrigado,<br/>Equipe Esquerda Compra</p>
+  <p>Obrigado,<br/>Equipe Feirinha Da Esquina</p>
   `;
 
   await transporter.sendMail({ from, to, subject, text, html });

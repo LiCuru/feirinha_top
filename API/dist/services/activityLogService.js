@@ -10,22 +10,17 @@ class ActivityLogService {
      */
     static async logActivity(data) {
         try {
-            // Map data to available schema fields
-            const description = [
-                data.description,
-                data.actionType && `Action: ${data.actionType}`,
-                data.resourceType && `Resource: ${data.resourceType}`,
-                data.resourceId && `ID: ${data.resourceId}`,
-                data.urlPath && `Path: ${data.urlPath}`,
-                data.httpMethod && `Method: ${data.httpMethod}`,
-                data.statusCode && `Status: ${data.statusCode}`
-            ].filter(Boolean).join(' | ');
             const activityLog = await prismaClient_1.prisma.userActivityLog.create({
                 data: {
                     sessao_detail_id: data.sessaoDetailId,
                     usuario_id: data.usuarioId,
-                    activity_type: data.actionType || 'activity',
-                    description: description || undefined,
+                    device_detail_id: data.deviceDetailId,
+                    ip_address: data.ipAddress,
+                    http_method: data.httpMethod,
+                    endpoint: data.endpoint,
+                    status_code: data.statusCode,
+                    table_name: data.tableName,
+                    table_id: data.tableId,
                 }
             });
             return activityLog;
@@ -49,7 +44,7 @@ class ActivityLogService {
                     usuario_id: usuarioId
                 },
                 orderBy: {
-                    created_at: 'desc'
+                    timestamp: 'desc'
                 },
                 take: limit,
                 skip: offset,
@@ -90,7 +85,7 @@ class ActivityLogService {
                     sessao_detail_id: sessaoDetailId
                 },
                 orderBy: {
-                    created_at: 'asc'
+                    timestamp: 'asc'
                 },
                 include: {
                     usuario: {
@@ -131,22 +126,25 @@ class ActivityLogService {
             if (filters.sessaoDetailId) {
                 where.sessao_detail_id = filters.sessaoDetailId;
             }
-            if (filters.actionType) {
-                where.activity_type = filters.actionType;
+            if (filters.httpMethod) {
+                where.http_method = filters.httpMethod;
+            }
+            if (filters.endpoint) {
+                where.endpoint = filters.endpoint;
             }
             if (filters.startDate || filters.endDate) {
-                where.created_at = {};
+                where.timestamp = {};
                 if (filters.startDate) {
-                    where.created_at.gte = filters.startDate;
+                    where.timestamp.gte = filters.startDate;
                 }
                 if (filters.endDate) {
-                    where.created_at.lte = filters.endDate;
+                    where.timestamp.lte = filters.endDate;
                 }
             }
             const activities = await prismaClient_1.prisma.userActivityLog.findMany({
                 where,
                 orderBy: {
-                    created_at: 'desc'
+                    timestamp: 'desc'
                 },
                 take: filters.limit || 100,
                 skip: filters.offset || 0,
@@ -177,7 +175,6 @@ class ActivityLogService {
     }
     /**
      * Get activity statistics for a user
-     * Note: Limited functionality due to minimal schema
      * @param usuarioId User ID
      * @param days Number of days to analyze (default: 30)
      * @returns Activity statistics
@@ -188,24 +185,33 @@ class ActivityLogService {
             const activities = await prismaClient_1.prisma.userActivityLog.findMany({
                 where: {
                     usuario_id: usuarioId,
-                    created_at: { gte: startDate }
+                    timestamp: { gte: startDate }
                 },
                 select: {
-                    activity_type: true,
-                    created_at: true
+                    http_method: true,
+                    endpoint: true,
+                    timestamp: true
+                },
+                orderBy: {
+                    timestamp: 'desc'
                 }
             });
             // Calculate statistics
             const stats = {
                 totalActivities: activities.length,
-                activityTypes: {},
-                firstActivity: activities.length > 0 ? activities[activities.length - 1].created_at : null,
-                lastActivity: activities.length > 0 ? activities[0].created_at : null
+                methodCounts: {},
+                endpointCounts: {},
+                firstActivity: activities.length > 0 ? activities[activities.length - 1].timestamp : null,
+                lastActivity: activities.length > 0 ? activities[0].timestamp : null
             };
             activities.forEach((activity) => {
-                if (activity.activity_type) {
-                    stats.activityTypes[activity.activity_type] =
-                        (stats.activityTypes[activity.activity_type] || 0) + 1;
+                if (activity.http_method) {
+                    stats.methodCounts[activity.http_method] =
+                        (stats.methodCounts[activity.http_method] || 0) + 1;
+                }
+                if (activity.endpoint) {
+                    stats.endpointCounts[activity.endpoint] =
+                        (stats.endpointCounts[activity.endpoint] || 0) + 1;
                 }
             });
             return stats;
@@ -232,7 +238,7 @@ class ActivityLogService {
             const cutoffDate = new Date(Date.now() - daysToKeep * 24 * 60 * 60 * 1000);
             const result = await prismaClient_1.prisma.userActivityLog.deleteMany({
                 where: {
-                    created_at: { lt: cutoffDate }
+                    timestamp: { lt: cutoffDate }
                 }
             });
             console.log(`[ActivityLogService] Deleted ${result.count} old activity logs`);
@@ -254,7 +260,7 @@ class ActivityLogService {
             const startDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
             startDate.setHours(0, 0, 0, 0);
             const where = {
-                created_at: { gte: startDate }
+                timestamp: { gte: startDate }
             };
             if (usuarioId) {
                 where.usuario_id = usuarioId;
@@ -262,28 +268,29 @@ class ActivityLogService {
             const activities = await prismaClient_1.prisma.userActivityLog.findMany({
                 where,
                 select: {
-                    created_at: true,
-                    activity_type: true
+                    timestamp: true,
+                    http_method: true,
+                    endpoint: true
                 },
                 orderBy: {
-                    created_at: 'asc'
+                    timestamp: 'asc'
                 }
             });
             // Group by day
             const timeline = {};
             activities.forEach((activity) => {
-                const dateKey = activity.created_at.toISOString().split('T')[0];
+                const dateKey = activity.timestamp.toISOString().split('T')[0];
                 if (!timeline[dateKey]) {
                     timeline[dateKey] = {
                         date: dateKey,
                         count: 0,
-                        actions: {}
+                        methods: {}
                     };
                 }
                 timeline[dateKey].count++;
-                const actionKey = activity.activity_type || 'unknown';
-                timeline[dateKey].actions[actionKey] =
-                    (timeline[dateKey].actions[actionKey] || 0) + 1;
+                const methodKey = activity.http_method || 'unknown';
+                timeline[dateKey].methods[methodKey] =
+                    (timeline[dateKey].methods[methodKey] || 0) + 1;
             });
             return Object.values(timeline);
         }

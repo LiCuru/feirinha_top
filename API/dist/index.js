@@ -46,6 +46,8 @@ const cookie_parser_1 = __importDefault(require("cookie-parser")); // Import coo
 const usuarios_controllers_1 = require("./controllers/usuarios.controllers");
 // Import authentication controllers
 const auth_controllers_1 = require("./controllers/auth.controllers");
+// Import 2FA specific controllers
+const twoFactor_controllers_1 = require("./controllers/twoFactor.controllers");
 // Import post controllers
 const posts_controllers_1 = require("./controllers/posts.controllers");
 // Import post temporal controllers
@@ -58,6 +60,8 @@ const imagens_controllers_1 = require("./controllers/imagens.controllers");
 const validation_1 = require("./middleware/validation");
 // Import session authentication middleware
 const sessionAuth_1 = require("./middleware/sessionAuth");
+// Import device verification middleware
+const deviceVerification_1 = require("./middleware/deviceVerification");
 // Import session cleanup service
 const sessionCleanupService_1 = require("./services/sessionCleanupService");
 const passwordResetTokenCleanupService_1 = require("./services/passwordResetTokenCleanupService");
@@ -219,6 +223,9 @@ exports.app.use((0, cookie_parser_1.default)());
 // Create rate limiters for different endpoints
 // Apply global sanitization middleware
 exports.app.use(validation_1.sanitizeBody);
+// Apply device verification for all authenticated requests (runs after authenticateSession in routes)
+// This middleware checks if the device characteristics match the session's stored device
+exports.app.use(deviceVerification_1.verifyDevice);
 // Create rate limiters for different endpoints
 // IP-based limiters for public/unauthenticated endpoints (prevent brute force, account enumeration)
 const registerLimiter = (0, validation_1.createIPRateLimiter)(15 * 60 * 1000, 5, 'Máximo 5 registros por IP a cada 15 minutos');
@@ -253,6 +260,8 @@ const verify2FASetupLimiter = (0, validation_1.createHybridRateLimiter)(60 * 60 
 const disable2FALimiter = (0, validation_1.createHybridRateLimiter)(60 * 60 * 1000, 3, 10, 'Máximo 3 desativações de 2FA por usuário a cada hora', 'Máximo 10 desativações de 2FA por IP a cada hora');
 const regenerateBackupCodesLimiter = (0, validation_1.createHybridRateLimiter)(60 * 60 * 1000, 3, 10, 'Máximo 3 regenerações de códigos de backup por usuário a cada hora', 'Máximo 10 regenerações por IP a cada hora');
 const trustDeviceLimiter = (0, validation_1.createHybridRateLimiter)(60 * 60 * 1000, 5, 15, 'Máximo 5 dispositivos confiáveis por usuário a cada hora', 'Máximo 15 dispositivos confiáveis por IP a cada hora');
+const request2FARecoveryLimiter = (0, validation_1.createIPRateLimiter)(60 * 60 * 1000, 3, 'Máximo 3 solicitações de recuperação 2FA por IP a cada hora');
+const verify2FARecoveryLimiter = (0, validation_1.createIPRateLimiter)(60 * 60 * 1000, 5, 'Máximo 5 tentativas de verificação de recuperação 2FA por IP a cada hora');
 // User registration (public endpoint)
 taskRouter.post('/register', registerLimiter, (0, validation_1.validateBody)(validation_1.registerSchema), auth_controllers_1.register);
 // Authentication routes (no authentication required)
@@ -282,6 +291,12 @@ taskRouter.post('/auth/2fa/disable', sessionAuth_1.authenticateSession, disable2
 taskRouter.post('/auth/2fa/regenerate-backup-codes', sessionAuth_1.authenticateSession, regenerateBackupCodesLimiter, auth_controllers_1.regenerateBackupCodes);
 // Get 2FA status (requires authentication)
 taskRouter.get('/auth/2fa/status', sessionAuth_1.authenticateSession, auth_controllers_1.get2FAStatus);
+// Request 2FA account recovery (no authentication - user is locked out)
+taskRouter.post('/auth/2fa/request-recovery', request2FARecoveryLimiter, twoFactor_controllers_1.request2FARecovery);
+// Verify 2FA recovery token and disable 2FA (no authentication - user is locked out)
+taskRouter.post('/auth/2fa/verify-recovery', verify2FARecoveryLimiter, twoFactor_controllers_1.verify2FARecovery);
+// Get 2FA recovery status (requires authentication)
+taskRouter.get('/auth/2fa/recovery-status', sessionAuth_1.authenticateSession, twoFactor_controllers_1.get2FARecoveryStatus);
 // ADAPTIVE IP BINDING: Trust current device (requires authentication)
 taskRouter.post('/auth/trust-device', sessionAuth_1.authenticateSession, trustDeviceLimiter, auth_controllers_1.trustDevice);
 // ADAPTIVE IP BINDING: Get security info for user's sessions (requires authentication)

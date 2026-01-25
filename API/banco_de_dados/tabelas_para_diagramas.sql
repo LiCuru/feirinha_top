@@ -24,6 +24,8 @@ Table usuario [headercolor: #4B82B0] {
   two_factor_secret varchar(32)
   two_factor_backup_codes text
   two_factor_required boolean [default: false]
+  two_factor_recovery_token varchar(64)
+  two_factor_recovery_expires timestamp(3)
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
@@ -344,6 +346,21 @@ Table two_factor_attempt [headercolor: #126E7A] {
   attempt_type varchar(20) [not null]
   success boolean [not null]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  failure_reason varchar(255)
+}
+
+Table two_factor_recovery [headercolor: #126E7A] {
+  id uuid [pk]
+  usuario_id uuid [not null]
+  token_hash varchar(255) [not null]
+  status varchar(20) [not null, default: 'pending']
+  expires_at timestamp(3) [not null]
+  completed_at timestamp(3)
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  
+  indexes {
+    (usuario_id, status) [name: 'idx_two_factor_recovery_usuario_status']
+  }
 }
 
 Table password_reset_token [headercolor: #126E7A] {
@@ -598,6 +615,7 @@ Ref: usuario_blacklisted_device.usuario_id > usuario.id
 Ref: usuario_blacklisted_device.device_detail_id > device_detail.id
 Ref: two_factor_attempt.usuario_id > usuario.id
 Ref: two_factor_attempt.device_detail_id > device_detail.id
+Ref: two_factor_recovery.usuario_id > usuario.id
 Ref: password_reset_token.usuario_id > usuario.id
 Ref: password_reset_attempt.usuario_id > usuario.id
 Ref: password_reset_attempt.device_detail_asking_id > device_detail.id

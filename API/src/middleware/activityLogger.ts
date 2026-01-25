@@ -37,19 +37,16 @@ export const activityLogger = (req: AuthenticatedRequest, res: Response, next: N
     // Log the activity asynchronously (don't block the response)
     setImmediate(() => {
       try {
-        const actionType = determineActionType(req.method, req.path, res.statusCode);
-        const resourceInfo = extractResourceInfo(req.path, req.method);
-
         ActivityLogService.logActivity({
           sessaoDetailId: req.sessionDetailId || null,
           usuarioId: req.user!.id,
-          actionType,
-          resourceType: resourceInfo.resourceType || undefined,
-          resourceId: resourceInfo.resourceId || undefined,
-          description: generateDescription(req.method, req.path, res.statusCode, responseBody),
-          urlPath: req.path,
+          deviceDetailId: null,
+          ipAddress: req.ip || req.socket.remoteAddress || null,
           httpMethod: req.method,
-          statusCode: res.statusCode
+          endpoint: req.path,
+          statusCode: res.statusCode,
+          tableName: extractResourceInfo(req.path, req.method).resourceType || null,
+          tableId: extractResourceInfo(req.path, req.method).resourceId || null,
         }).catch((error) => {
           console.error('[ActivityLogger] Failed to log activity:', error);
         });
@@ -212,23 +209,23 @@ export const selectiveActivityLogger = (
  */
 export async function logBusinessActivity(
   usuarioId: string,
-  actionType: string,
-  resourceType: string,
+  httpMethod: string,
+  endpoint: string,
+  resourceType?: string,
   resourceId?: string,
-  description?: string,
   sessaoDetailId?: string
 ) {
   try {
     await ActivityLogService.logActivity({
       sessaoDetailId: sessaoDetailId || null,
       usuarioId,
-      actionType,
-      resourceType,
-      resourceId: resourceId || null,
-      description: description || `${actionType} on ${resourceType}`,
-      urlPath: undefined,
-      httpMethod: undefined,
-      statusCode: null
+      deviceDetailId: null,
+      ipAddress: null,
+      httpMethod,
+      endpoint,
+      statusCode: null,
+      tableName: resourceType || null,
+      tableId: resourceId || null,
     });
   } catch (error) {
     console.error('[logBusinessActivity] Failed to log business activity:', error);

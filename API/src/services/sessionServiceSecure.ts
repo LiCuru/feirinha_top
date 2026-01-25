@@ -188,13 +188,25 @@ export class SecureSessionService {
         // Store device details first if provided
         let deviceDetailId: string | null = null;
         if (deviceInfo) {
-            // Create device detail record
+            // Create device detail record with all characteristics
             const deviceDetail = await prisma.deviceDetail.create({
                 data: {
                     fingerprint_hash: deviceFingerprint || 'unknown',
                     user_agent: deviceInfo.userAgent || null,
                     device_type: deviceType || null,
-                    screen_resolution: deviceInfo.screenResolution || null
+                    device_vendor: deviceInfo.deviceVendor || null,
+                    device_model: deviceInfo.deviceModel || null,
+                    browser: deviceInfo.browser || null,
+                    browser_version: deviceInfo.browserVersion || null,
+                    os: deviceInfo.os || null,
+                    os_version: deviceInfo.osVersion || null,
+                    screen_resolution: deviceInfo.screenResolution || null,
+                    screen_color_depth: deviceInfo.screenColorDepth || null,
+                    pixel_ratio: deviceInfo.pixelRatio || null,
+                    timezone: deviceInfo.timezone || null,
+                    language: deviceInfo.language || null,
+                    platform: deviceInfo.platform || null,
+                    mac_address: deviceInfo.macAddress || null
                 }
             });
             deviceDetailId = deviceDetail.id;
@@ -271,7 +283,11 @@ export class SecureSessionService {
                     device_detail: {
                         select: {
                             id: true,
-                            fingerprint_hash: true
+                            fingerprint_hash: true,
+                            user_agent: true,
+                            device_type: true,
+                            browser: true,
+                            os: true
                         }
                     }
                 }
@@ -408,25 +424,18 @@ export class SecureSessionService {
                         }
                     }
 
-                    // Legacy check for sessao_detail (backward compatibility)
-                    if (currentIP || currentUA) {
-                        const sessionDetail = await prisma.sessaoDetail.findFirst({
-                            where: { usuario_id: candidate.usuario_id },
-                            orderBy: { id: 'desc' } // Use id instead of login_time
-                        });
-
-                        if (sessionDetail) {
-                            // IP address checking disabled - field moved to device_detail table
-                            // TODO: Re-implement with proper device_detail relationship
-                            /*
-                            if (currentIP && sessionDetail.ip_address !== currentIP) {
-                                console.warn(`[Security] Session ${candidate.id} accessed from different IP (detail): ${sessionDetail.ip_address} -> ${currentIP}`);
-                                suspicious = true;
-                            }
-                            */
-                            
-                            // Browser family check (simplified - would need device_detail for full implementation)
-                            // Full browser detection requires additional schema fields
+                    // Check device detail for browser/OS changes if available
+                    if (candidate.device_detail && currentUA) {
+                        // Parse user agent to extract browser info (simplified check)
+                        const currentBrowser = currentUA.toLowerCase().includes('chrome') ? 'Chrome' :
+                                              currentUA.toLowerCase().includes('firefox') ? 'Firefox' :
+                                              currentUA.toLowerCase().includes('safari') ? 'Safari' :
+                                              currentUA.toLowerCase().includes('edge') ? 'Edge' : 'Unknown';
+                        
+                        if (candidate.device_detail.browser && 
+                            candidate.device_detail.browser !== currentBrowser) {
+                            console.warn(`[Security] Browser change detected for session ${candidate.id}: ${candidate.device_detail.browser} -> ${currentBrowser}`);
+                            suspicious = true;
                         }
                     }
 

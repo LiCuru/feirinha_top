@@ -1,4 +1,4 @@
-import { SessionService } from './sessionService';
+import { SecureSessionService } from './sessionServiceSecure';
 
 export class SessionCleanupService {
     private cleanupInterval: NodeJS.Timeout | null = null;
@@ -29,7 +29,7 @@ export class SessionCleanupService {
     async cleanupExpiredSessions() {
         try {
             console.log('🧹 Cleaning up expired sessions...');
-            await SessionService.cleanupExpiredSessions();
+            await SecureSessionService.cleanupExpiredSessions();
             console.log('✅ Expired sessions cleaned up successfully');
         } catch (error) {
             const msg = (error as any)?.message || '';

@@ -36,18 +36,16 @@ const activityLogger = (req, res, next) => {
         // Log the activity asynchronously (don't block the response)
         setImmediate(() => {
             try {
-                const actionType = determineActionType(req.method, req.path, res.statusCode);
-                const resourceInfo = extractResourceInfo(req.path, req.method);
                 activityLogService_1.default.logActivity({
                     sessaoDetailId: req.sessionDetailId || null,
                     usuarioId: req.user.id,
-                    actionType,
-                    resourceType: resourceInfo.resourceType || undefined,
-                    resourceId: resourceInfo.resourceId || undefined,
-                    description: generateDescription(req.method, req.path, res.statusCode, responseBody),
-                    urlPath: req.path,
+                    deviceDetailId: null,
+                    ipAddress: req.ip || req.socket.remoteAddress || null,
                     httpMethod: req.method,
-                    statusCode: res.statusCode
+                    endpoint: req.path,
+                    statusCode: res.statusCode,
+                    tableName: extractResourceInfo(req.path, req.method).resourceType || null,
+                    tableId: extractResourceInfo(req.path, req.method).resourceId || null,
                 }).catch((error) => {
                     console.error('[ActivityLogger] Failed to log activity:', error);
                 });
@@ -181,18 +179,18 @@ exports.selectiveActivityLogger = selectiveActivityLogger;
  * Manual activity logger for specific business logic events
  * Use this in controllers for important actions that need custom descriptions
  */
-async function logBusinessActivity(usuarioId, actionType, resourceType, resourceId, description, sessaoDetailId) {
+async function logBusinessActivity(usuarioId, httpMethod, endpoint, resourceType, resourceId, sessaoDetailId) {
     try {
         await activityLogService_1.default.logActivity({
             sessaoDetailId: sessaoDetailId || null,
             usuarioId,
-            actionType,
-            resourceType,
-            resourceId: resourceId || null,
-            description: description || `${actionType} on ${resourceType}`,
-            urlPath: undefined,
-            httpMethod: undefined,
-            statusCode: null
+            deviceDetailId: null,
+            ipAddress: null,
+            httpMethod,
+            endpoint,
+            statusCode: null,
+            tableName: resourceType || null,
+            tableId: resourceId || null,
         });
     }
     catch (error) {

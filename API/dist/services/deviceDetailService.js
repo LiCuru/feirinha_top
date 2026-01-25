@@ -18,7 +18,6 @@ class DeviceDetailService {
         return await prismaClient_1.prisma.deviceDetail.create({
             data: {
                 fingerprint_hash: fingerprintHash,
-                ip_address: metadata.ip_address,
                 mac_address: metadata.mac_address,
                 user_agent: metadata.user_agent,
                 device_type: metadata.device_type,

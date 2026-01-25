@@ -1,7 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.sessionCleanupService = exports.SessionCleanupService = void 0;
-const sessionService_1 = require("./sessionService");
+const sessionServiceSecure_1 = require("./sessionServiceSecure");
 class SessionCleanupService {
     constructor() {
         this.cleanupInterval = null;
@@ -28,7 +28,7 @@ class SessionCleanupService {
     async cleanupExpiredSessions() {
         try {
             console.log('🧹 Cleaning up expired sessions...');
-            await sessionService_1.SessionService.cleanupExpiredSessions();
+            await sessionServiceSecure_1.SecureSessionService.cleanupExpiredSessions();
             console.log('✅ Expired sessions cleaned up successfully');
         }
         catch (error) {

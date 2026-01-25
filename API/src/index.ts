@@ -19,6 +19,9 @@ import {
 // Import authentication controllers
 import { register, login, logout, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, requestPasswordReset, resetPassword, deleteMyAccount, setup2FA, verifySetup2FA, verifyLogin2FA, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession } from './controllers/auth.controllers';
 
+// Import 2FA specific controllers
+import { request2FARecovery, verify2FARecovery, get2FARecoveryStatus } from './controllers/twoFactor.controllers';
+
 // Import post controllers
 import { createPost, getPosts, getPostById, updatePost, deletePost, getPostApprovalStatus } from './controllers/posts.controllers';
 
@@ -67,6 +70,9 @@ import { authenticateSession, optionalAuth } from './middleware/sessionAuth';
 
 // Import admin authorization middleware
 import { requireAdmin } from './middleware/adminAuth';
+
+// Import device verification middleware
+import { verifyDevice } from './middleware/deviceVerification';
 
 
 // Import session cleanup service
@@ -255,6 +261,10 @@ app.use(cookieParser());
 // Apply global sanitization middleware
 app.use(sanitizeBody);
 
+// Apply device verification for all authenticated requests (runs after authenticateSession in routes)
+// This middleware checks if the device characteristics match the session's stored device
+app.use(verifyDevice);
+
 // Create rate limiters for different endpoints
 // IP-based limiters for public/unauthenticated endpoints (prevent brute force, account enumeration)
 const registerLimiter = createIPRateLimiter(15 * 60 * 1000, 5, 'Máximo 5 registros por IP a cada 15 minutos');
@@ -294,6 +304,8 @@ const verify2FASetupLimiter = createHybridRateLimiter(60 * 60 * 1000, 10, 20, 'M
 const disable2FALimiter = createHybridRateLimiter(60 * 60 * 1000, 3, 10, 'Máximo 3 desativações de 2FA por usuário a cada hora', 'Máximo 10 desativações de 2FA por IP a cada hora');
 const regenerateBackupCodesLimiter = createHybridRateLimiter(60 * 60 * 1000, 3, 10, 'Máximo 3 regenerações de códigos de backup por usuário a cada hora', 'Máximo 10 regenerações por IP a cada hora');
 const trustDeviceLimiter = createHybridRateLimiter(60 * 60 * 1000, 5, 15, 'Máximo 5 dispositivos confiáveis por usuário a cada hora', 'Máximo 15 dispositivos confiáveis por IP a cada hora');
+const request2FARecoveryLimiter = createIPRateLimiter(60 * 60 * 1000, 3, 'Máximo 3 solicitações de recuperação 2FA por IP a cada hora');
+const verify2FARecoveryLimiter = createIPRateLimiter(60 * 60 * 1000, 5, 'Máximo 5 tentativas de verificação de recuperação 2FA por IP a cada hora');
 
 // User registration (public endpoint)
 taskRouter.post('/register', 
@@ -393,6 +405,24 @@ taskRouter.post('/auth/2fa/regenerate-backup-codes',
 taskRouter.get('/auth/2fa/status',
     authenticateSession,
     get2FAStatus
+);
+
+// Request 2FA account recovery (no authentication - user is locked out)
+taskRouter.post('/auth/2fa/request-recovery',
+    request2FARecoveryLimiter,
+    request2FARecovery
+);
+
+// Verify 2FA recovery token and disable 2FA (no authentication - user is locked out)
+taskRouter.post('/auth/2fa/verify-recovery',
+    verify2FARecoveryLimiter,
+    verify2FARecovery
+);
+
+// Get 2FA recovery status (requires authentication)
+taskRouter.get('/auth/2fa/recovery-status',
+    authenticateSession,
+    get2FARecoveryStatus
 );
 
 // ADAPTIVE IP BINDING: Trust current device (requires authentication)

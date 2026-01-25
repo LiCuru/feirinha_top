@@ -377,4 +377,217 @@ export class TwoFactorService {
         }
         return code;
     }
+
+    /**
+     * Request 2FA account recovery - Generates a secure recovery token
+     * User must provide email - we'll send a recovery link
+     * This is used when user loses both TOTP device and backup codes
+     * 
+     * Security measures:
+     * - Token is cryptographically random (32 bytes)
+     * - Token is hashed with Argon2id before storage
+     * - Token expires in 1 hour
+     * - One-time use only
+     * - Logged for audit trail
+     */
+    static async requestTwoFactorRecovery(email: string): Promise<void> {
+        const user = await prisma.usuario.findUnique({
+            where: { email },
+            select: {
+                id: true,
+                email: true,
+                two_factor_enabled: true
+            }
+        });
+
+        // Always return success message (don't reveal if email exists - security)
+        // But only process if user exists and has 2FA enabled
+        if (!user || !user.two_factor_enabled) {
+            return; // Silent fail - no error to prevent user enumeration
+        }
+
+        // Import password reset service for token generation
+        const { createPasswordResetToken } = require('./passwordResetService');
+        
+        // Generate secure recovery token (reuses password reset token infrastructure)
+        // This is cryptographically secure: random 32 bytes, Argon2id hashed
+        const recoveryToken = await createPasswordResetToken(user.id, 60 * 60); // 1 hour expiry
+
+        // Store recovery request in separate table for audit
+        await prisma.twoFactorRecovery.create({
+            data: {
+                usuario_id: user.id,
+                token_hash: recoveryToken, // Note: This gets re-hashed in passwordResetToken table
+                expires_at: new Date(Date.now() + 60 * 60 * 1000),
+                status: 'pending'
+            }
+        });
+
+        // Log recovery request
+        await prisma.twoFactorAttempt.create({
+            data: {
+                usuario_id: user.id,
+                attempt_type: 'recovery_request',
+                success: true
+            }
+        });
+
+        // TODO: Send recovery email with token
+        // Email should contain link: https://esquerdacompra.com/2fa-recovery?token={recoveryToken}
+        // For now, we just generate and store the token
+        console.log(`2FA Recovery requested for ${email}`);
+        console.log(`Recovery token: ${recoveryToken}`);
+    }
+
+    /**
+     * Verify 2FA recovery token and disable 2FA
+     * User must also provide current password as additional security layer
+     * 
+     * This will:
+     * - Verify recovery token validity
+     * - Verify user's password
+     * - Disable 2FA completely
+     * - Clear TOTP secret and backup codes
+     * - Invalidate all sessions (force re-login)
+     * - Log recovery for audit
+     */
+    static async verifyTwoFactorRecovery(token: string, senha: string): Promise<{
+        success: boolean;
+        message: string;
+    }> {
+        // Verify token using password reset service infrastructure
+        const { verifyPasswordResetToken } = require('./passwordResetService');
+        const tokenVerification = await verifyPasswordResetToken(token);
+
+        if (!tokenVerification.valid || !tokenVerification.userId) {
+            throw new UnauthorizedError('Token de recuperação inválido ou expirado');
+        }
+
+        const userId = tokenVerification.userId;
+
+        // Get user and verify they have 2FA enabled
+        const user = await prisma.usuario.findUnique({
+            where: { id: userId },
+            select: {
+                id: true,
+                email: true,
+                two_factor_enabled: true,
+                password: {
+                    select: {
+                        senha_hash: true
+                    }
+                }
+            }
+        });
+
+        if (!user || !user.two_factor_enabled) {
+            throw new ValidationError('2FA não está habilitado para este usuário');
+        }
+
+        // Verify password as additional security measure
+        if (!user.password?.senha_hash) {
+            throw new ValidationError('Usuário não possui senha configurada');
+        }
+
+        const passwordValid = await bcrypt.compare(senha, user.password.senha_hash);
+        if (!passwordValid) {
+            // Log failed attempt
+            await prisma.twoFactorAttempt.create({
+                data: {
+                    usuario_id: userId,
+                    attempt_type: 'recovery_verify',
+                    success: false
+                }
+            });
+            throw new UnauthorizedError('Senha incorreta');
+        }
+
+        // All verifications passed - disable 2FA
+        await prisma.$transaction(async (tx) => {
+            // Disable 2FA and clear secrets
+            await tx.usuario.update({
+                where: { id: userId },
+                data: {
+                    two_factor_enabled: false,
+                    two_factor_secret: null,
+                    two_factor_backup_codes: null,
+                    two_factor_required: false
+                }
+            });
+
+            // Mark recovery as completed
+            await tx.twoFactorRecovery.updateMany({
+                where: {
+                    usuario_id: userId,
+                    status: 'pending'
+                },
+                data: {
+                    status: 'completed',
+                    completed_at: new Date()
+                }
+            });
+
+            // Mark password reset token as used (to prevent reuse)
+            const { verifyAndConsumeToken } = require('./passwordResetService');
+            // We don't actually change the password, but we mark token as used
+            await tx.passwordResetToken.updateMany({
+                where: {
+                    usuario_id: userId,
+                    used_at: null
+                },
+                data: {
+                    used_at: new Date()
+                }
+            });
+
+            // Invalidate all active sessions (force re-login for security)
+            await tx.sessao.updateMany({
+                where: {
+                    usuario_id: userId,
+                    revoked: false
+                },
+                data: {
+                    revoked: true
+                }
+            });
+
+            // Log successful recovery
+            await tx.twoFactorAttempt.create({
+                data: {
+                    usuario_id: userId,
+                    attempt_type: 'recovery_verify',
+                    success: true
+                }
+            });
+        });
+
+        return {
+            success: true,
+            message: '2FA foi desativado com sucesso. Por segurança, todas as sessões ativas foram encerradas. Faça login novamente.'
+        };
+    }
+
+    /**
+     * Check recovery status for a user
+     */
+    static async getRecoveryStatus(userId: string): Promise<{
+        hasPendingRecovery: boolean;
+        pendingRecoveryExpiry?: Date;
+    }> {
+        const pendingRecovery = await prisma.twoFactorRecovery.findFirst({
+            where: {
+                usuario_id: userId,
+                status: 'pending',
+                expires_at: { gt: new Date() }
+            },
+            select: {
+                expires_at: true
+            }
+        });
+
+        return {
+            hasPendingRecovery: !!pendingRecovery,
+            pendingRecoveryExpiry: pendingRecovery?.expires_at
+        };
+    }
 }

@@ -34,11 +34,13 @@ model Usuario {
   is_vendedor             Boolean   @default(false)
   banned                  Boolean   @default(false)
   deleted_at              DateTime? @db.Timestamp(3)
-  two_factor_enabled      Boolean   @default(false)
-  two_factor_secret       String?   @db.VarChar(32)
-  two_factor_backup_codes String?   @db.Text
-  two_factor_required     Boolean   @default(false)
-  created_at              DateTime  @default(now()) @db.Timestamp(3)
+  two_factor_enabled         Boolean   @default(false)
+  two_factor_secret          String?   @db.VarChar(32)
+  two_factor_backup_codes    String?   @db.Text
+  two_factor_required        Boolean   @default(false)
+  two_factor_recovery_token  String?   @db.VarChar(64)
+  two_factor_recovery_expires DateTime? @db.Timestamp(3)
+  created_at                 DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
   password                 UsuarioPassword?                   @relation("UsuarioToPassword", fields: [password_id], references: [id])
@@ -54,6 +56,7 @@ model Usuario {
   grupos_criados           Grupo[]
   usuario_blacklisted      UsuarioBlacklistedDevice[]
   two_factor_attempts      TwoFactorAttempt[]
+  two_factor_recoveries    TwoFactorRecovery[]
   password_reset_tokens    PasswordResetToken[]
   password_reset_attempts  PasswordResetAttempt[]
   user_activity_logs       UserActivityLog[]
@@ -219,7 +222,7 @@ model TwoFactorAttempt {
   device_detail_id String?  @db.Uuid
   attempt_type     String   @db.VarChar(20)
   success          Boolean
-  attempted_at     DateTime @default(now()) @db.Timestamp(3)
+  created_at       DateTime @default(now()) @db.Timestamp(3)
   failure_reason   String?  @db.VarChar(255)
 
   // Relations
@@ -227,6 +230,22 @@ model TwoFactorAttempt {
   device_detail DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: SetNull)
 
   @@map("two_factor_attempt")
+}
+
+model TwoFactorRecovery {
+  id           String    @id @default(uuid()) @db.Uuid
+  usuario_id   String    @db.Uuid
+  token_hash   String    @db.VarChar(255)
+  status       String    @default("pending") @db.VarChar(20)
+  expires_at   DateTime  @db.Timestamp(3)
+  completed_at DateTime? @db.Timestamp(3)
+  created_at   DateTime  @default(now()) @db.Timestamp(3)
+
+  // Relations
+  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+
+  @@index([usuario_id, status])
+  @@map("two_factor_recovery")
 }
 
 model PasswordResetToken {

@@ -32,6 +32,8 @@ CREATE TABLE usuario (
     two_factor_secret VARCHAR(32),
     two_factor_backup_codes TEXT,
     two_factor_required BOOLEAN DEFAULT FALSE,
+    two_factor_recovery_token VARCHAR(64),
+    two_factor_recovery_expires TIMESTAMP(3),
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -384,6 +386,18 @@ CREATE TABLE two_factor_attempt (
     device_detail_id UUID,
     attempt_type VARCHAR(20) NOT NULL,
     success BOOLEAN NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    failure_reason VARCHAR(255)
+);
+
+-- two_factor_recovery
+CREATE TABLE two_factor_recovery (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    token_hash VARCHAR(255) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    expires_at TIMESTAMP(3) NOT NULL,
+    completed_at TIMESTAMP(3),
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -1012,6 +1026,14 @@ ADD CONSTRAINT fk_two_factor_attempt_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
     ON DELETE CASCADE;
+
+ALTER TABLE two_factor_recovery
+ADD CONSTRAINT fk_two_factor_recovery_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+CREATE INDEX idx_two_factor_recovery_usuario_status ON two_factor_recovery(usuario_id, status);
 
 ALTER TABLE password_reset_token
 ADD CONSTRAINT fk_password_reset_token_usuario_id

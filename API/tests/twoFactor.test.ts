@@ -663,4 +663,273 @@ describe('Two-Factor Authentication Endpoints', () => {
         .expect(200);
     });
   });
+
+  describe('Account Recovery Flow', () => {
+    let secret: string;
+    let backupCodes: string[];
+
+    beforeEach(async () => {
+      // Setup and enable 2FA
+      const setupResponse = await request(app)
+        .post('/auth/2fa/setup')
+        .set('Authorization', `Bearer ${userSessionToken}`)
+        .expect(200);
+
+      secret = setupResponse.body.secret;
+      backupCodes = setupResponse.body.backupCodes;
+
+      const token = speakeasy.totp({
+        secret: secret,
+        encoding: 'base32'
+      });
+
+      await request(app)
+        .post('/auth/2fa/verify-setup')
+        .set('Authorization', `Bearer ${userSessionToken}`)
+        .send({ token })
+        .expect(200);
+    });
+
+    it('should initiate account recovery request', async () => {
+      const response = await request(app)
+        .post('/auth/2fa/request-recovery')
+        .send({ email: userEmail })
+        .expect(200);
+
+      expect(response.body.message).toContain('link de recuperação foi enviado');
+      
+      // Verify recovery record was created
+      const recovery = await prisma.twoFactorRecovery.findFirst({
+        where: { usuario_id: userId },
+        orderBy: { created_at: 'desc' }
+      });
+
+      expect(recovery).toBeTruthy();
+      expect(recovery?.status).toBe('pending');
+      expect(recovery?.expires_at.getTime()).toBeGreaterThan(Date.now());
+      
+      // Verify password reset token was created (recovery uses same infrastructure)
+      const resetToken = await prisma.passwordResetToken.findFirst({
+        where: { usuario_id: userId },
+        orderBy: { expires_at: 'desc' }
+      });
+      
+      expect(resetToken).toBeTruthy();
+      expect(resetToken?.expires_at.getTime()).toBeGreaterThan(Date.now());
+    });
+
+    it('should verify account recovery and disable 2FA', async () => {
+      // Step 1: Request recovery
+      await request(app)
+        .post('/auth/2fa/request-recovery')
+        .send({ email: userEmail })
+        .expect(200);
+
+      // Get recovery token (plain token is stored in two_factor_recovery.token_hash)
+      const recovery = await prisma.twoFactorRecovery.findFirst({
+        where: { usuario_id: userId },
+        orderBy: { created_at: 'desc' }
+      });
+
+      expect(recovery).toBeTruthy();
+      const recoveryToken = recovery!.token_hash; // Despite the name, this contains the plain token
+
+      // Step 2: Verify recovery with password
+      const response = await request(app)
+        .post('/auth/2fa/verify-recovery')
+        .send({
+          senha: 'TestPass123@',
+          token: recoveryToken
+        })
+        .expect(200);
+
+      expect(response.body.message).toContain('2FA foi desativado');
+
+      // Verify 2FA is disabled
+      const updatedUser = await prisma.usuario.findUnique({
+        where: { id: userId }
+      });
+
+      expect(updatedUser?.two_factor_enabled).toBe(false);
+      expect(updatedUser?.two_factor_secret).toBeNull();
+      expect(updatedUser?.two_factor_backup_codes).toBeNull();
+
+      // Verify recovery attempt was logged
+      const attempts = await prisma.twoFactorAttempt.findMany({
+        where: {
+          usuario_id: userId,
+          attempt_type: 'recovery_verify',
+          success: true
+        }
+      });
+
+      expect(attempts.length).toBeGreaterThan(0);
+    });
+
+    it('should reject recovery with invalid token', async () => {
+      await request(app)
+        .post('/auth/2fa/verify-recovery')
+        .send({
+          senha: 'TestPass123@',
+          token: 'invalid-token-12345678901234567890123456789012' // Must be 32 chars
+        })
+        .expect(401);
+    });
+
+    it('should reject recovery with wrong password', async () => {
+      // Request recovery
+      await request(app)
+        .post('/auth/2fa/request-recovery')
+        .send({ email: userEmail })
+        .expect(200);
+
+      const resetToken = await prisma.passwordResetToken.findFirst({
+        where: { usuario_id: userId },
+        orderBy: { expires_at: 'desc' }
+      });
+
+      await request(app)
+        .post('/auth/2fa/verify-recovery')
+        .send({
+          senha: 'WrongPassword123@',
+          token: resetToken?.token
+        })
+        .expect(401); // UnauthorizedError for wrong password
+    });
+
+    it('should reject expired recovery token', async () => {
+      // Request recovery
+      await request(app)
+        .post('/auth/2fa/request-recovery')
+        .send({ email: userEmail })
+        .expect(200);
+
+      const resetToken = await prisma.passwordResetToken.findFirst({
+        where: { usuario_id: userId },
+        orderBy: { expires_at: 'desc' }
+      });
+
+      // Manually expire the token
+      await prisma.passwordResetToken.update({
+        where: { id: resetToken!.id },
+        data: {
+          expires_at: new Date(Date.now() - 1000) // Expired 1 second ago
+        }
+      });
+
+      await request(app)
+        .post('/auth/2fa/verify-recovery')
+        .send({
+          senha: 'TestPass123@',
+          token: resetToken?.token
+        })
+        .expect(401);
+    });
+
+    it('should only allow one active recovery request', async () => {
+      // First request
+      const response1 = await request(app)
+        .post('/auth/2fa/request-recovery')
+        .send({ email: userEmail })
+        .expect(200);
+
+      const resetToken1 = await prisma.passwordResetToken.findFirst({
+        where: { usuario_id: userId },
+        orderBy: { expires_at: 'desc' }
+      });
+      const firstToken = resetToken1?.token;
+
+      // Second request (should replace first)
+      const response2 = await request(app)
+        .post('/auth/2fa/request-recovery')
+        .send({ email: userEmail })
+        .expect(200);
+
+      const resetToken2 = await prisma.passwordResetToken.findFirst({
+        where: { usuario_id: userId },
+        orderBy: { expires_at: 'desc' }
+      });
+      const secondToken = resetToken2?.token;
+
+      // Tokens should be different
+      expect(firstToken).not.toBe(secondToken);
+
+      // First token should not work (it gets invalidated when new one is created)
+      await request(app)
+        .post('/auth/2fa/verify-recovery')
+        .send({
+          senha: 'TestPass123@',
+          token: firstToken
+        })
+        .expect(401);
+    });
+
+    it('should require email for recovery request', async () => {
+      await request(app)
+        .post('/auth/2fa/request-recovery')
+        .send({})
+        .expect(400);
+    });
+
+    it('should require all fields for recovery verification', async () => {
+      await request(app)
+        .post('/auth/2fa/verify-recovery')
+        .send({})
+        .expect(400);
+
+      await request(app)
+        .post('/auth/2fa/verify-recovery')
+        .send({ senha: 'TestPass123@' })
+        .expect(400);
+
+      await request(app)
+        .post('/auth/2fa/verify-recovery')
+        .send({ token: 'some-token' })
+        .expect(400);
+    });
+
+    it('should not allow recovery request for non-existent user', async () => {
+      // Should return 200 to prevent user enumeration
+      const response = await request(app)
+        .post('/auth/2fa/request-recovery')
+        .send({ email: 'nonexistent@example.com' })
+        .expect(200);
+
+      expect(response.body.message).toContain('link de recuperação foi enviado');
+    });
+
+    it('should log failed recovery attempts', async () => {
+      // Request recovery
+      await request(app)
+        .post('/auth/2fa/request-recovery')
+        .send({ email: userEmail })
+        .expect(200);
+
+      // Get token from two_factor_recovery table (contains plain token)
+      const recovery = await prisma.twoFactorRecovery.findFirst({
+        where: { usuario_id: userId },
+        orderBy: { created_at: 'desc' }
+      });
+
+      // Try with wrong password
+      await request(app)
+        .post('/auth/2fa/verify-recovery')
+        .send({
+          senha: 'WrongPassword123@',
+          token: recovery?.token_hash
+        })
+        .expect(401); // UnauthorizedError for wrong password
+
+      // Check failed attempt was logged
+      const attempts = await prisma.twoFactorAttempt.findMany({
+        where: {
+          usuario_id: userId,
+          attempt_type: 'recovery_verify',
+          success: false
+        }
+      });
+
+      expect(attempts.length).toBeGreaterThan(0);
+    });
+  });
 });

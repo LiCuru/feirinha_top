@@ -60,15 +60,18 @@ const login = async (req, res) => {
             });
             return;
         }
-        // Extract device info from request
+        // Extract device info from request body (sent by frontend) and headers
+        const clientDeviceInfo = req.body.deviceInfo || {};
         const deviceInfo = {
             ip: req.ip || req.socket.remoteAddress,
-            userAgent: req.headers['user-agent'],
-            browser: req.headers['user-agent']?.split(' ').slice(-1)[0] || 'Unknown',
-            os: req.headers['user-agent']?.includes('Windows') ? 'Windows' :
-                req.headers['user-agent']?.includes('Mac') ? 'Mac' :
-                    req.headers['user-agent']?.includes('Linux') ? 'Linux' : 'Unknown',
-            device: req.headers['user-agent']?.includes('Mobile') ? 'Mobile' : 'Desktop'
+            userAgent: clientDeviceInfo.user_agent || req.headers['user-agent'],
+            deviceType: clientDeviceInfo.device_type,
+            screenResolution: clientDeviceInfo.screen_resolution,
+            screenColorDepth: clientDeviceInfo.screen_color_depth,
+            pixelRatio: clientDeviceInfo.pixel_ratio,
+            macAddress: clientDeviceInfo.MAC_address,
+            installedFontsHash: clientDeviceInfo.installed_fonts_hash,
+            webglRenderer: clientDeviceInfo.webgl_renderer
         };
         const result = await userService_1.UserService.login(email, senha, deviceInfo);
         if (result.requiresTwoFactor) {
@@ -144,7 +147,7 @@ const logoutAll = async (req, res) => {
             res.status(401).json({ error: 'Usuário não autenticado' });
             return;
         }
-        await sessionServiceSecure_1.SecureSessionService.deleteAllUserSessions(req.user.id);
+        await sessionServiceSecure_1.SecureSessionService.deleteAllUserSessions(String(req.user.id));
         // Clear the session cookie on current device
         res.clearCookie('session', {
             httpOnly: true,
@@ -188,7 +191,7 @@ const getUserProfile = async (req, res) => {
             res.status(401).json({ error: 'Usuário não autenticado' });
             return;
         }
-        const profile = await userService_1.UserService.getUserProfile(req.user.id);
+        const profile = await userService_1.UserService.getUserProfile(String(req.user.id));
         res.status(200).json({ user: profile });
     }
     catch (error) {
@@ -244,7 +247,7 @@ const changePassword = async (req, res) => {
             });
             return;
         }
-        const result = await userService_1.UserService.changePassword(req.user.id, { senhaAtual, novaSenha });
+        const result = await userService_1.UserService.changePassword(String(req.user.id), { senhaAtual, novaSenha });
         res.status(200).json(result);
     }
     catch (error) {
@@ -307,9 +310,9 @@ const deleteMyAccount = async (req, res) => {
             res.status(401).json({ error: 'Não autenticado' });
             return;
         }
-        const usuario = await userService_1.UserService.deleteUser(req.user.id);
+        const usuario = await userService_1.UserService.deleteUser(String(req.user.id));
         // Invalidate all user sessions after account deletion
-        await sessionServiceSecure_1.SecureSessionService.deleteAllUserSessions(req.user.id);
+        await sessionServiceSecure_1.SecureSessionService.deleteAllUserSessions(String(req.user.id));
         res.status(200).json({
             message: 'Sua conta foi desativada com sucesso',
             usuario
@@ -356,7 +359,7 @@ const setup2FA = async (req, res) => {
         // Log attempt
         await prismaClient_1.prisma.twoFactorAttempt.create({
             data: {
-                usuario_id: req.user.id,
+                usuario_id: String(req.user.id),
                 attempt_type: 'setup',
                 success: true
             }
@@ -403,7 +406,7 @@ const verifySetup2FA = async (req, res) => {
         if (!verified) {
             await prismaClient_1.prisma.twoFactorAttempt.create({
                 data: {
-                    usuario_id: req.user.id,
+                    usuario_id: String(req.user.id),
                     attempt_type: 'verify',
                     success: false
                 }
@@ -419,7 +422,7 @@ const verifySetup2FA = async (req, res) => {
         // Log success
         await prismaClient_1.prisma.twoFactorAttempt.create({
             data: {
-                usuario_id: req.user.id,
+                usuario_id: String(req.user.id),
                 attempt_type: 'verify',
                 success: true
             }
@@ -483,7 +486,7 @@ const verifyLogin2FA = async (req, res) => {
         if (!verified) {
             await prismaClient_1.prisma.twoFactorAttempt.create({
                 data: {
-                    usuario_id: user.id,
+                    usuario_id: String(user.id),
                     attempt_type: 'login',
                     success: false
                 }
@@ -494,7 +497,7 @@ const verifyLogin2FA = async (req, res) => {
         const { sessionToken } = await sessionServiceSecure_1.SecureSessionService.createSession(user.id);
         await prismaClient_1.prisma.twoFactorAttempt.create({
             data: {
-                usuario_id: user.id,
+                usuario_id: String(user.id),
                 attempt_type: method === 'backup_code' ? 'recovery' : 'login',
                 success: true
             }
@@ -526,18 +529,21 @@ const disable2FA = async (req, res) => {
             where: { id: req.user.id },
             select: {
                 two_factor_enabled: true,
-                password: {
-                    select: {
-                        senha_hash: true
-                    }
-                }
+                password_id: true
             }
         });
-        if (!user || !user.password) {
+        if (!user || !user.password_id) {
             res.status(404).json({ error: 'Usuário não encontrado' });
             return;
         }
-        const validPassword = await bcrypt_1.default.compare(providedPassword, user.password.senha_hash);
+        const passwordRecord = await prismaClient_1.prisma.usuarioPassword.findUnique({
+            where: { id: user.password_id }
+        });
+        if (!passwordRecord) {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+        const validPassword = await bcrypt_1.default.compare(providedPassword, passwordRecord.senha_hash);
         if (!validPassword) {
             res.status(401).json({ error: 'Senha incorreta' });
             return;
@@ -662,7 +668,7 @@ const getSecurityInfo = async (req, res) => {
             res.status(401).json({ error: 'Não autenticado' });
             return;
         }
-        const sessions = await sessionServiceSecure_1.SecureSessionService.getSecurityInfo(req.user.id);
+        const sessions = await sessionServiceSecure_1.SecureSessionService.getSecurityInfo(String(req.user.id));
         // Mask IP addresses for privacy (show only first 2 octets for IPv4)
         const maskedSessions = sessions.map(session => ({
             ...session,
@@ -703,7 +709,7 @@ const revokeSession = async (req, res) => {
             });
             return;
         }
-        const success = await sessionServiceSecure_1.SecureSessionService.revokeSession(sessionId, req.user.id);
+        const success = await sessionServiceSecure_1.SecureSessionService.revokeSession(sessionId, String(req.user.id));
         if (!success) {
             res.status(404).json({ error: 'Sessão não encontrada ou já expirada' });
             return;

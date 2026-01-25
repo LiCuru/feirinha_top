@@ -11,7 +11,7 @@ const requireAuth = (req: Request, res: Response): string | null => {
         res.status(401).json({ error: 'Não autenticado' });
         return null;
     }
-    return req.user.id;
+    return req.user!.id;
 };
 
 /**
@@ -148,7 +148,7 @@ export const addCep = async (req: Request, res: Response): Promise<void> => {
         const sanitizedCep = sanitizeString(cep);
         const result = await addCepIfNotExists({
             cep: sanitizedCep,
-            created_by: req.user.id
+            created_by: String(req.user!.id)
         });
 
         if (!result.success) {
@@ -212,7 +212,7 @@ export const getMyCeps = async (req: Request, res: Response): Promise<void> => {
             return;
         }
 
-        const ceps = await getCepsByUsuario(req.user.id);
+        const ceps = await getCepsByUsuario(req.user!.id);
 
         res.status(200).json({
             message: 'CEPs do usuário recuperados com sucesso',

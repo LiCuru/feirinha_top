@@ -2,7 +2,7 @@
   "name": "ecde-api",
   "version": "1.0.0",
   "description": "ECDE API with CEP integration",
-  "main": "dist/src/index.js",
+  "main": "dist/index.js",
   "dependencies": {
     "@aws-sdk/client-s3": "^3.917.0",
     "@aws-sdk/s3-request-presigner": "^3.917.0",
@@ -42,12 +42,12 @@
     "validator": "^13.15.15"
   },
   "scripts": {
-    "dev": "concurrently \"tsc --watch\" \"nodemon dist/src/index.js\"",
-    "dev:watch": "concurrently \"tsc --watch --sourceMap --inlineSources\" \"nodemon dist/src/index.js\"",
+    "dev": "concurrently \"tsc --watch\" \"nodemon\"",
+    "dev:watch": "concurrently \"tsc --watch --sourceMap --inlineSources\" \"nodemon\"",
     "build:dev": "tsc --sourceMap --inlineSources",
     "build:watch": "tsc --watch --sourceMap --inlineSources",
     "build": "tsc",
-    "start": "node dist/src/index.js",
+    "start": "node dist/index.js",
     "dev:tsnode": "nodemon --watch src --ext ts,js --exec ts-node src/index.ts",
     "prod-install": "npm install",
     "ci-prod": "npm ci",

@@ -50,7 +50,6 @@ class UserService {
                 id: true,
                 username_slug: true,
                 email: true,
-                cpf: true,
                 email_validado: true,
                 whatsapp: true,
                 website: true,
@@ -77,7 +76,6 @@ class UserService {
                 id: true,
                 username_slug: true,
                 email: true,
-                cpf: true,
                 email_validado: true,
                 whatsapp: true,
                 website: true,
@@ -163,7 +161,6 @@ class UserService {
                 id: true,
                 username_slug: true,
                 email: true,
-                cpf: true,
                 email_validado: true,
                 whatsapp: true,
                 website: true,
@@ -182,7 +179,6 @@ class UserService {
         const user = await prismaClient_1.prisma.usuario.findUnique({
             where: { id: userId },
             include: {
-                password: true,
                 usuario_passwords: {
                     orderBy: {
                         created_at: 'desc'
@@ -191,11 +187,11 @@ class UserService {
                 }
             }
         });
-        if (!user || !user.password) {
+        if (!user || !user.usuario_passwords[0]?.senha_hash) {
             throw new errorHandler_1.NotFoundError('Usuário não encontrado');
         }
         // Verify current password
-        const valid = await bcrypt.compare(passwordData.senhaAtual, user.password.senha_hash);
+        const valid = await bcrypt.compare(passwordData.senhaAtual, user.usuario_passwords[0]?.senha_hash);
         if (!valid) {
             throw new errorHandler_1.ValidationError('Senha atual incorreta');
         }
@@ -232,14 +228,24 @@ class UserService {
     static async verifyCredentials(email, senha) {
         const user = await prismaClient_1.prisma.usuario.findUnique({
             where: { email },
-            include: {
-                password: true
+            select: {
+                id: true,
+                email: true,
+                username_slug: true,
+                email_validado: true,
+                password_id: true
             }
         });
-        if (!user || !user.password) {
+        if (!user || !user.password_id) {
             return null;
         }
-        const valid = await bcrypt.compare(senha, user.password.senha_hash);
+        const password = await prismaClient_1.prisma.usuarioPassword.findUnique({
+            where: { id: user.password_id }
+        });
+        if (!password) {
+            return null;
+        }
+        const valid = await bcrypt.compare(senha, password.senha_hash);
         if (!valid) {
             return null;
         }
@@ -278,7 +284,6 @@ class UserService {
         const user = await prismaClient_1.prisma.usuario.findUnique({
             where: { id: userId },
             include: {
-                password: true,
                 usuario_passwords: {
                     orderBy: {
                         created_at: 'desc'
@@ -287,7 +292,7 @@ class UserService {
                 }
             }
         });
-        if (!user || !user.password) {
+        if (!user || !user.usuario_passwords[0]?.senha_hash) {
             throw new errorHandler_1.NotFoundError('Usuário não encontrado');
         }
         // Check if new password matches any recent passwords
@@ -323,18 +328,30 @@ class UserService {
     static async login(email, senha, deviceInfo) {
         const user = await prismaClient_1.prisma.usuario.findUnique({
             where: { email },
-            include: {
-                password: true
+            select: {
+                id: true,
+                email: true,
+                username_slug: true,
+                email_validado: true,
+                deleted_at: true,
+                two_factor_enabled: true,
+                password_id: true
             }
         });
-        if (!user || !user.password) {
+        if (!user || !user.password_id) {
+            throw new errorHandler_1.UnauthorizedError('Credenciais inválidas.');
+        }
+        const password = await prismaClient_1.prisma.usuarioPassword.findUnique({
+            where: { id: user.password_id }
+        });
+        if (!password) {
             throw new errorHandler_1.UnauthorizedError('Credenciais inválidas.');
         }
         // Check if user is deleted (soft delete)
         if (user.deleted_at) {
             throw new errorHandler_1.UnauthorizedError('Conta desativada ou deletada.');
         }
-        const valid = await bcrypt.compare(senha, user.password.senha_hash);
+        const valid = await bcrypt.compare(senha, password.senha_hash);
         if (!valid) {
             throw new errorHandler_1.UnauthorizedError('Credenciais inválidas.');
         }
@@ -373,7 +390,6 @@ class UserService {
                 id: true,
                 email: true,
                 username_slug: true,
-                cpf: true,
                 email_validado: true,
                 whatsapp: true,
                 website: true,

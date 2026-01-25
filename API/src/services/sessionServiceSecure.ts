@@ -44,37 +44,39 @@ function applyPepper(token: string): string {
 }
 
 // Generate device fingerprint from device characteristics
-// Based on device_detail table: SHA256(user_agent + device_type + timezone + screen_resolution + screen_color_depth + pixel_ratio [+ MAC_address if available])
-// Note: MAC_address only included when available (e.g., from native apps), not from web browsers
+// Based on device_detail table columns: fingerprint_hash, MAC_address, user_agent, device_type, 
+// screen_resolution, screen_color_depth, pixel_ratio, installed_fonts_hash, webgl_renderer
 function generateDeviceFingerprint(
     userAgent?: string,
     deviceType?: string,
-    timezone?: string,
     screenResolution?: string,
     screenColorDepth?: number,
     pixelRatio?: number,
-    macAddress?: string
+    macAddress?: string,
+    installedFontsHash?: string,
+    webglRenderer?: string
 ): string | null {
     if (!userAgent) return null;
     
     // Combine device characteristics exactly as specified in device_detail table
-    // EXCLUDES ip_address (changes frequently)
-    // MAC_address only included if provided (native apps can collect it, browsers cannot)
+    // EXCLUDES MAC_address from hash (stored separately in its own column)
     const characteristics = [
         userAgent,
         deviceType || '',
-        timezone || '',
         screenResolution || '',
         screenColorDepth?.toString() || '',
         pixelRatio?.toString() || ''
     ];
     
-    // Only include MAC address if available (e.g., from native app)
-    if (macAddress) {
-        characteristics.push(macAddress);
+    // Include optional fingerprinting data
+    if (installedFontsHash) {
+        characteristics.push(installedFontsHash);
+    }
+    if (webglRenderer) {
+        characteristics.push(webglRenderer);
     }
     
-    // Generate SHA256 hash (matches fingerprint_hash VARCHAR(64) in SQL)
+    // Generate SHA256 hash (matches fingerprint_hash VARCHAR(128) in SQL)
     return crypto.createHash('sha256').update(characteristics.join('|')).digest('hex');
 }
 
@@ -126,19 +128,12 @@ export class SecureSessionService {
             ip?: string;
             userAgent?: string;
             deviceType?: string;
-            timezone?: string;
             screenResolution?: string;
             screenColorDepth?: number;
             pixelRatio?: number;
             macAddress?: string;
-            browser?: string;
-            browserVersion?: string;
-            os?: string;
-            osVersion?: string;
-            deviceVendor?: string;
-            deviceModel?: string;
-            language?: string;
-            platform?: string;
+            installedFontsHash?: string;
+            webglRenderer?: string;
         }
     ): Promise<{ sessionToken: string; sessionId: string }> {
         // Check concurrent session limit
@@ -168,19 +163,20 @@ export class SecureSessionService {
         // Hash token for database storage
         const tokenHash = await hashSessionToken(sessionToken);
         
+        // Detect device type if not provided
+        const deviceType = deviceInfo?.deviceType || detectDeviceType(deviceInfo?.userAgent);
+        
         // Generate device fingerprint matching device_detail table schema
         const deviceFingerprint = generateDeviceFingerprint(
             deviceInfo?.userAgent,
-            deviceInfo?.deviceType || detectDeviceType(deviceInfo?.userAgent),
-            deviceInfo?.timezone,
+            deviceType,
             deviceInfo?.screenResolution,
             deviceInfo?.screenColorDepth,
             deviceInfo?.pixelRatio,
-            deviceInfo?.macAddress
+            deviceInfo?.macAddress,
+            deviceInfo?.installedFontsHash,
+            deviceInfo?.webglRenderer
         );
-        
-        // Detect device type if not provided
-        const deviceType = deviceInfo?.deviceType || detectDeviceType(deviceInfo?.userAgent);
         
         // Generate session ID (UUID)
         const sessionId = crypto.randomUUID();
@@ -188,25 +184,18 @@ export class SecureSessionService {
         // Store device details first if provided
         let deviceDetailId: string | null = null;
         if (deviceInfo) {
-            // Create device detail record with all characteristics
+            // Create device detail record with all characteristics from device_detail table
             const deviceDetail = await prisma.deviceDetail.create({
                 data: {
                     fingerprint_hash: deviceFingerprint || 'unknown',
+                    mac_address: deviceInfo.macAddress || null,
                     user_agent: deviceInfo.userAgent || null,
                     device_type: deviceType || null,
-                    device_vendor: deviceInfo.deviceVendor || null,
-                    device_model: deviceInfo.deviceModel || null,
-                    browser: deviceInfo.browser || null,
-                    browser_version: deviceInfo.browserVersion || null,
-                    os: deviceInfo.os || null,
-                    os_version: deviceInfo.osVersion || null,
                     screen_resolution: deviceInfo.screenResolution || null,
                     screen_color_depth: deviceInfo.screenColorDepth || null,
-                    pixel_ratio: deviceInfo.pixelRatio || null,
-                    timezone: deviceInfo.timezone || null,
-                    language: deviceInfo.language || null,
-                    platform: deviceInfo.platform || null,
-                    mac_address: deviceInfo.macAddress || null
+                    pixel_ratio: deviceInfo.pixelRatio ? new Prisma.Decimal(deviceInfo.pixelRatio) : null,
+                    installed_fonts_hash: deviceInfo.installedFontsHash || null,
+                    webgl_renderer: deviceInfo.webglRenderer || null
                 }
             });
             deviceDetailId = deviceDetail.id;
@@ -286,8 +275,10 @@ export class SecureSessionService {
                             fingerprint_hash: true,
                             user_agent: true,
                             device_type: true,
-                            browser: true,
-                            os: true
+                            screen_resolution: true,
+                            screen_color_depth: true,
+                            pixel_ratio: true,
+                            webgl_renderer: true
                         }
                     }
                 }
@@ -426,15 +417,10 @@ export class SecureSessionService {
 
                     // Check device detail for browser/OS changes if available
                     if (candidate.device_detail && currentUA) {
-                        // Parse user agent to extract browser info (simplified check)
-                        const currentBrowser = currentUA.toLowerCase().includes('chrome') ? 'Chrome' :
-                                              currentUA.toLowerCase().includes('firefox') ? 'Firefox' :
-                                              currentUA.toLowerCase().includes('safari') ? 'Safari' :
-                                              currentUA.toLowerCase().includes('edge') ? 'Edge' : 'Unknown';
-                        
-                        if (candidate.device_detail.browser && 
-                            candidate.device_detail.browser !== currentBrowser) {
-                            console.warn(`[Security] Browser change detected for session ${candidate.id}: ${candidate.device_detail.browser} -> ${currentBrowser}`);
+                        // Check if user agent has changed significantly
+                        if (candidate.device_detail.user_agent && 
+                            candidate.device_detail.user_agent !== currentUA) {
+                            console.warn(`[Security] User agent change detected for session ${candidate.id}`);
                             suspicious = true;
                         }
                     }

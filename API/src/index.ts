@@ -68,12 +68,11 @@ import {
 // Import session authentication middleware
 import { authenticateSession, optionalAuth } from './middleware/sessionAuth';
 
-// Import admin authorization middleware
-import { requireAdmin } from './middleware/adminAuth';
-
 // Import device verification middleware
 import { verifyDevice } from './middleware/deviceVerification';
 
+// Import admin authorization middleware
+import { requireAdmin } from './middleware/adminAuth';
 
 // Import session cleanup service
 import { sessionCleanupService } from './services/sessionCleanupService';
@@ -261,9 +260,8 @@ app.use(cookieParser());
 // Apply global sanitization middleware
 app.use(sanitizeBody);
 
-// Apply device verification for all authenticated requests (runs after authenticateSession in routes)
+// Device verification middleware is applied per-route after authenticateSession
 // This middleware checks if the device characteristics match the session's stored device
-app.use(verifyDevice);
 
 // Create rate limiters for different endpoints
 // IP-based limiters for public/unauthenticated endpoints (prevent brute force, account enumeration)
@@ -347,20 +345,24 @@ taskRouter.post('/auth/logout-all',
 );
 taskRouter.get('/auth/me', 
     authenticateSession,
+    verifyDevice,
     getCurrentUser
 );
 taskRouter.get('/auth/profile',
     authenticateSession,
+    verifyDevice,
     getUserProfile
 );
 taskRouter.put('/auth/change-password',
     authenticateSession,
+    verifyDevice,
     passwordChangeLimiter,
     validateBody(changePasswordSchema),
     changePassword
 );
 taskRouter.delete('/auth/me',
     authenticateSession,
+    verifyDevice,
     deleteAccountLimiter,
     deleteMyAccount
 );

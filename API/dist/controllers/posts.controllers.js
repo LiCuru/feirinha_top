@@ -64,7 +64,7 @@ const getMyPosts = async (req, res) => {
             res.status(401).json({ error: 'Usuário não autenticado.' });
             return;
         }
-        const posts = await postService_1.PostService.getMyPosts(req.user.id);
+        const posts = await postService_1.PostService.getMyPosts(String(req.user.id));
         res.json(posts);
     }
     catch (error) {
@@ -101,7 +101,7 @@ const updatePost = async (req, res) => {
             res.status(401).json({ error: 'Usuário não autenticado.' });
             return;
         }
-        const post = await postService_1.PostService.updatePost(id, req.user.id, {
+        const post = await postService_1.PostService.updatePost(id, String(req.user.id), {
             nome,
             preco: preco_produtor, // Using preco_produtor as the base price
             descricao,
@@ -130,7 +130,7 @@ const deletePost = async (req, res) => {
             res.status(401).json({ error: 'Usuário não autenticado.' });
             return;
         }
-        await postService_1.PostService.deletePost(id, req.user.id);
+        await postService_1.PostService.deletePost(id, String(req.user.id));
         res.json({ message: 'Post deletado com sucesso' });
     }
     catch (error) {
@@ -151,7 +151,7 @@ const getPostApprovalStatus = async (req, res) => {
             res.status(401).json({ error: 'Usuário não autenticado.' });
             return;
         }
-        const status = await postService_1.PostService.checkPostApprovalStatus(id, req.user.id);
+        const status = await postService_1.PostService.checkPostApprovalStatus(id, String(req.user.id));
         res.json({
             post_id: id,
             ...status

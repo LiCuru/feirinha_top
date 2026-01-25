@@ -223,9 +223,8 @@ exports.app.use((0, cookie_parser_1.default)());
 // Create rate limiters for different endpoints
 // Apply global sanitization middleware
 exports.app.use(validation_1.sanitizeBody);
-// Apply device verification for all authenticated requests (runs after authenticateSession in routes)
+// Device verification middleware is applied per-route after authenticateSession
 // This middleware checks if the device characteristics match the session's stored device
-exports.app.use(deviceVerification_1.verifyDevice);
 // Create rate limiters for different endpoints
 // IP-based limiters for public/unauthenticated endpoints (prevent brute force, account enumeration)
 const registerLimiter = (0, validation_1.createIPRateLimiter)(15 * 60 * 1000, 5, 'Máximo 5 registros por IP a cada 15 minutos');
@@ -274,10 +273,10 @@ taskRouter.post('/auth/reset-password', (0, validation_1.validateBody)(validatio
 // Protected authentication routes (authentication required)
 taskRouter.post('/auth/logout', sessionAuth_1.authenticateSession, logoutLimiter, auth_controllers_1.logout);
 taskRouter.post('/auth/logout-all', sessionAuth_1.authenticateSession, logoutAllLimiter, auth_controllers_1.logoutAll);
-taskRouter.get('/auth/me', sessionAuth_1.authenticateSession, auth_controllers_1.getCurrentUser);
-taskRouter.get('/auth/profile', sessionAuth_1.authenticateSession, auth_controllers_1.getUserProfile);
-taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
-taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);
+taskRouter.get('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, auth_controllers_1.getCurrentUser);
+taskRouter.get('/auth/profile', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, auth_controllers_1.getUserProfile);
+taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
+taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);
 // Two-Factor Authentication routes
 // Setup 2FA (requires authentication)
 taskRouter.post('/auth/2fa/setup', sessionAuth_1.authenticateSession, setup2FALimiter, auth_controllers_1.setup2FA);

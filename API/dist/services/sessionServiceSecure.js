@@ -7,6 +7,7 @@ exports.SecureSessionService = void 0;
 const prismaClient_1 = require("../prismaClient");
 const crypto_1 = __importDefault(require("crypto"));
 const argon2_1 = __importDefault(require("argon2"));
+const client_1 = require("@prisma/client");
 /**
  * Secure Session Service with Argon2id Token Hashing and Hybrid Device Validation
  *
@@ -44,27 +45,28 @@ function applyPepper(token) {
     return crypto_1.default.createHmac('sha256', pepper).update(token).digest('hex');
 }
 // Generate device fingerprint from device characteristics
-// Based on device_detail table: SHA256(user_agent + device_type + timezone + screen_resolution + screen_color_depth + pixel_ratio [+ MAC_address if available])
-// Note: MAC_address only included when available (e.g., from native apps), not from web browsers
-function generateDeviceFingerprint(userAgent, deviceType, timezone, screenResolution, screenColorDepth, pixelRatio, macAddress) {
+// Based on device_detail table columns: fingerprint_hash, MAC_address, user_agent, device_type, 
+// screen_resolution, screen_color_depth, pixel_ratio, installed_fonts_hash, webgl_renderer
+function generateDeviceFingerprint(userAgent, deviceType, screenResolution, screenColorDepth, pixelRatio, macAddress, installedFontsHash, webglRenderer) {
     if (!userAgent)
         return null;
     // Combine device characteristics exactly as specified in device_detail table
-    // EXCLUDES ip_address (changes frequently)
-    // MAC_address only included if provided (native apps can collect it, browsers cannot)
+    // EXCLUDES MAC_address from hash (stored separately in its own column)
     const characteristics = [
         userAgent,
         deviceType || '',
-        timezone || '',
         screenResolution || '',
         screenColorDepth?.toString() || '',
         pixelRatio?.toString() || ''
     ];
-    // Only include MAC address if available (e.g., from native app)
-    if (macAddress) {
-        characteristics.push(macAddress);
+    // Include optional fingerprinting data
+    if (installedFontsHash) {
+        characteristics.push(installedFontsHash);
     }
-    // Generate SHA256 hash (matches fingerprint_hash VARCHAR(64) in SQL)
+    if (webglRenderer) {
+        characteristics.push(webglRenderer);
+    }
+    // Generate SHA256 hash (matches fingerprint_hash VARCHAR(128) in SQL)
     return crypto_1.default.createHash('sha256').update(characteristics.join('|')).digest('hex');
 }
 // Detect device type from user agent
@@ -128,34 +130,27 @@ class SecureSessionService {
         const sessionToken = crypto_1.default.randomBytes(32).toString('base64url');
         // Hash token for database storage
         const tokenHash = await hashSessionToken(sessionToken);
-        // Generate device fingerprint matching device_detail table schema
-        const deviceFingerprint = generateDeviceFingerprint(deviceInfo?.userAgent, deviceInfo?.deviceType || detectDeviceType(deviceInfo?.userAgent), deviceInfo?.timezone, deviceInfo?.screenResolution, deviceInfo?.screenColorDepth, deviceInfo?.pixelRatio, deviceInfo?.macAddress);
         // Detect device type if not provided
         const deviceType = deviceInfo?.deviceType || detectDeviceType(deviceInfo?.userAgent);
+        // Generate device fingerprint matching device_detail table schema
+        const deviceFingerprint = generateDeviceFingerprint(deviceInfo?.userAgent, deviceType, deviceInfo?.screenResolution, deviceInfo?.screenColorDepth, deviceInfo?.pixelRatio, deviceInfo?.macAddress, deviceInfo?.installedFontsHash, deviceInfo?.webglRenderer);
         // Generate session ID (UUID)
         const sessionId = crypto_1.default.randomUUID();
         // Store device details first if provided
         let deviceDetailId = null;
         if (deviceInfo) {
-            // Create device detail record with all characteristics
+            // Create device detail record with all characteristics from device_detail table
             const deviceDetail = await prismaClient_1.prisma.deviceDetail.create({
                 data: {
                     fingerprint_hash: deviceFingerprint || 'unknown',
+                    mac_address: deviceInfo.macAddress || null,
                     user_agent: deviceInfo.userAgent || null,
                     device_type: deviceType || null,
-                    device_vendor: deviceInfo.deviceVendor || null,
-                    device_model: deviceInfo.deviceModel || null,
-                    browser: deviceInfo.browser || null,
-                    browser_version: deviceInfo.browserVersion || null,
-                    os: deviceInfo.os || null,
-                    os_version: deviceInfo.osVersion || null,
                     screen_resolution: deviceInfo.screenResolution || null,
                     screen_color_depth: deviceInfo.screenColorDepth || null,
-                    pixel_ratio: deviceInfo.pixelRatio || null,
-                    timezone: deviceInfo.timezone || null,
-                    language: deviceInfo.language || null,
-                    platform: deviceInfo.platform || null,
-                    mac_address: deviceInfo.macAddress || null
+                    pixel_ratio: deviceInfo.pixelRatio ? new client_1.Prisma.Decimal(deviceInfo.pixelRatio) : null,
+                    installed_fonts_hash: deviceInfo.installedFontsHash || null,
+                    webgl_renderer: deviceInfo.webglRenderer || null
                 }
             });
             deviceDetailId = deviceDetail.id;
@@ -219,8 +214,10 @@ class SecureSessionService {
                             fingerprint_hash: true,
                             user_agent: true,
                             device_type: true,
-                            browser: true,
-                            os: true
+                            screen_resolution: true,
+                            screen_color_depth: true,
+                            pixel_ratio: true,
+                            webgl_renderer: true
                         }
                     }
                 }
@@ -341,14 +338,10 @@ class SecureSessionService {
                     }
                     // Check device detail for browser/OS changes if available
                     if (candidate.device_detail && currentUA) {
-                        // Parse user agent to extract browser info (simplified check)
-                        const currentBrowser = currentUA.toLowerCase().includes('chrome') ? 'Chrome' :
-                            currentUA.toLowerCase().includes('firefox') ? 'Firefox' :
-                                currentUA.toLowerCase().includes('safari') ? 'Safari' :
-                                    currentUA.toLowerCase().includes('edge') ? 'Edge' : 'Unknown';
-                        if (candidate.device_detail.browser &&
-                            candidate.device_detail.browser !== currentBrowser) {
-                            console.warn(`[Security] Browser change detected for session ${candidate.id}: ${candidate.device_detail.browser} -> ${currentBrowser}`);
+                        // Check if user agent has changed significantly
+                        if (candidate.device_detail.user_agent &&
+                            candidate.device_detail.user_agent !== currentUA) {
+                            console.warn(`[Security] User agent change detected for session ${candidate.id}`);
                             suspicious = true;
                         }
                     }

@@ -57,8 +57,7 @@ export class UserService {
                 id: true,
                 username_slug: true,
                 email: true,
-                cpf: true,
-                email_validado: true,
+                                email_validado: true,
                 whatsapp: true,
                 website: true,
                 social_profile_1: true,
@@ -87,8 +86,7 @@ export class UserService {
                 id: true,
                 username_slug: true,
                 email: true,
-                cpf: true,
-                email_validado: true,
+                                email_validado: true,
                 whatsapp: true,
                 website: true,
                 social_profile_1: true,
@@ -185,8 +183,7 @@ export class UserService {
                 id: true,
                 username_slug: true,
                 email: true,
-                cpf: true,
-                email_validado: true,
+                                email_validado: true,
                 whatsapp: true,
                 website: true,
                 social_profile_1: true,
@@ -206,8 +203,7 @@ export class UserService {
         const user = await prisma.usuario.findUnique({
             where: { id: userId },
             include: {
-                password: true,
-                usuario_passwords: {
+                                usuario_passwords: {
                     orderBy: {
                         created_at: 'desc'
                     },
@@ -216,12 +212,12 @@ export class UserService {
             }
         });
 
-        if (!user || !user.password) {
+        if (!user || !user.usuario_passwords[0]?.senha_hash) {
             throw new NotFoundError('Usuário não encontrado');
         }
 
         // Verify current password
-        const valid = await bcrypt.compare(passwordData.senhaAtual, user.password.senha_hash);
+        const valid = await bcrypt.compare(passwordData.senhaAtual, user.usuario_passwords[0]?.senha_hash);
 
         if (!valid) {
             throw new ValidationError('Senha atual incorreta');
@@ -265,16 +261,28 @@ export class UserService {
     static async verifyCredentials(email: string, senha: string) {
         const user = await prisma.usuario.findUnique({
             where: { email },
-            include: {
-                password: true
+            select: {
+                id: true,
+                email: true,
+                username_slug: true,
+                email_validado: true,
+                password_id: true
             }
         });
 
-        if (!user || !user.password) {
+        if (!user || !user.password_id) {
             return null;
         }
 
-        const valid = await bcrypt.compare(senha, user.password.senha_hash);
+        const password = await prisma.usuarioPassword.findUnique({
+            where: { id: user.password_id }
+        });
+
+        if (!password) {
+            return null;
+        }
+
+        const valid = await bcrypt.compare(senha, password.senha_hash);
 
         if (!valid) {
             return null;
@@ -320,9 +328,8 @@ export class UserService {
     static async resetPassword(userId: string, newPassword: string) {
         const user = await prisma.usuario.findUnique({
             where: { id: userId },
-            include: { 
-                password: true,
-                usuario_passwords: {
+            include: {
+                                usuario_passwords: {
                     orderBy: {
                         created_at: 'desc'
                     },
@@ -331,7 +338,7 @@ export class UserService {
             }
         });
 
-        if (!user || !user.password) {
+        if (!user || !user.usuario_passwords[0]?.senha_hash) {
             throw new NotFoundError('Usuário não encontrado');
         }
 
@@ -373,12 +380,26 @@ export class UserService {
     static async login(email: string, senha: string, deviceInfo?: any) {
         const user = await prisma.usuario.findUnique({
             where: { email },
-            include: {
-                password: true
+            select: {
+                id: true,
+                email: true,
+                username_slug: true,
+                email_validado: true,
+                deleted_at: true,
+                two_factor_enabled: true,
+                password_id: true
             }
         });
 
-        if (!user || !user.password) {
+        if (!user || !user.password_id) {
+            throw new UnauthorizedError('Credenciais inválidas.');
+        }
+
+        const password = await prisma.usuarioPassword.findUnique({
+            where: { id: user.password_id }
+        });
+
+        if (!password) {
             throw new UnauthorizedError('Credenciais inválidas.');
         }
 
@@ -387,7 +408,7 @@ export class UserService {
             throw new UnauthorizedError('Conta desativada ou deletada.');
         }
 
-        const valid = await bcrypt.compare(senha, user.password.senha_hash);
+        const valid = await bcrypt.compare(senha, password.senha_hash);
 
         if (!valid) {
             throw new UnauthorizedError('Credenciais inválidas.');
@@ -432,8 +453,7 @@ export class UserService {
                 id: true,
                 email: true,
                 username_slug: true,
-                cpf: true,
-                email_validado: true,
+                                email_validado: true,
                 whatsapp: true,
                 website: true,
                 social_profile_1: true,

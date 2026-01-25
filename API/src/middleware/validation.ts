@@ -600,7 +600,17 @@ export const loginSchema = Joi.object({
         .messages({
             'string.empty': 'Senha é obrigatória',
             'string.max': 'Senha deve ter no máximo 128 caracteres'
-        })
+        }),
+    deviceInfo: Joi.object({
+        user_agent: Joi.string().max(500).optional(),
+        device_type: Joi.string().max(100).optional(),
+        screen_resolution: Joi.string().max(50).optional(),
+        screen_color_depth: Joi.number().integer().optional(),
+        pixel_ratio: Joi.number().optional(),
+        MAC_address: Joi.string().max(100).optional(),
+        installed_fonts_hash: Joi.string().max(128).optional(),
+        webgl_renderer: Joi.string().max(255).optional()
+    }).optional()
 });
 
 // New validation schemas for user management
@@ -829,7 +839,7 @@ export const createUserRateLimiter = (windowMs: number, max: number, message: st
             return;
         }
         
-        const userKey = `user:${req.user.id}`;
+        const userKey = `user:${req.user!.id}`;
         const now = Date.now();
         
         const userData = requests.get(userKey);
@@ -889,7 +899,7 @@ export const createHybridRateLimiter = (
         
         // Check user limit (if authenticated)
         if (req.user) {
-            const userKey = `user:${req.user.id}`;
+            const userKey = `user:${req.user!.id}`;
             const userData = userRequests.get(userKey);
             
             if (!userData || now > userData.resetTime) {

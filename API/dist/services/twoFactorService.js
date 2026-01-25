@@ -457,11 +457,8 @@ class TwoFactorService {
             await tx.sessao.updateMany({
                 where: {
                     usuario_id: userId,
-                    revoked: false
                 },
-                data: {
-                    revoked: true
-                }
+                data: {}
             });
             // Log successful recovery
             await tx.twoFactorAttempt.create({

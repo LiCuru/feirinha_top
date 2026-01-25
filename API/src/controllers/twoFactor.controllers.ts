@@ -16,7 +16,7 @@ export const setup2FA = async (req: Request, res: Response): Promise<void> => {
             return;
         }
 
-        const usuarioId = req.user.id;
+        const usuarioId = req.user!.id;
         const email = req.user.email;
 
         const result = await TwoFactorService.setupTwoFactor(usuarioId, email);
@@ -51,7 +51,7 @@ export const verifySetup2FA = async (req: Request, res: Response): Promise<void>
             return;
         }
 
-        const usuarioId = req.user.id;
+        const usuarioId = req.user!.id;
         const ipCountry = req.headers['cf-ipcountry'] as string;
         const ipRegion = req.headers['cf-region'] as string;
         const ipCity = req.headers['cf-ipcity'] as string;
@@ -147,7 +147,7 @@ export const disable2FA = async (req: Request, res: Response): Promise<void> => 
             return;
         }
 
-        const usuarioId = req.user.id;
+        const usuarioId = req.user!.id;
 
         // TODO: Verify password first (implement in UserService)
         // const UserService = require('../services/userService').UserService;
@@ -175,7 +175,7 @@ export const regenerateBackupCodes = async (req: Request, res: Response): Promis
             return;
         }
 
-        const usuarioId = req.user.id;
+        const usuarioId = req.user!.id;
 
         const backupCodes = await TwoFactorService.regenerateBackupCodes(usuarioId);
 
@@ -200,7 +200,7 @@ export const get2FAStatus = async (req: Request, res: Response): Promise<void> =
             return;
         }
 
-        const usuarioId = req.user.id;
+        const usuarioId = req.user!.id;
 
         const status = await TwoFactorService.getTwoFactorStatus(usuarioId);
 
@@ -281,7 +281,7 @@ export const get2FARecoveryStatus = async (req: Request, res: Response): Promise
             return;
         }
 
-        const usuarioId = req.user.id;
+        const usuarioId = req.user!.id;
         const status = await TwoFactorService.getRecoveryStatus(usuarioId);
 
         res.status(200).json(status);

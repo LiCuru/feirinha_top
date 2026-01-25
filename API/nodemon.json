@@ -2,6 +2,7 @@
   "ignore": ["**/*.test.ts", "**/*.spec.ts", "node_modules"],
   "watch": ["src/**/*.ts", "dist/**/*.js"],
   "ext": "ts,js",
+  "exec": "node dist/index.js",
   "env": {
     "NODE_ENV": "development"
   },

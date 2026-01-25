@@ -154,7 +154,7 @@ const disapproveImagem = async (req, res) => {
         }
         const id = req.params.id; // Already a string (UUID)
         const { reason } = req.body;
-        const result = await imageService_1.ImageService.disapproveImage(id, req.user.id, reason);
+        const result = await imageService_1.ImageService.disapproveImage(id, String(req.user.id), reason);
         res.status(200).json({
             message: 'Imagem reprovada com sucesso',
             imagem_id: id,
@@ -179,7 +179,7 @@ const approveImagem = async (req, res) => {
             return;
         }
         const id = req.params.id; // Already a string (UUID)
-        await imageService_1.ImageService.approveImage(id, req.user.id);
+        await imageService_1.ImageService.approveImage(id, String(req.user.id));
         res.status(200).json({
             message: 'Imagem aprovada com sucesso',
             imagem_id: id,

@@ -555,7 +555,17 @@ exports.loginSchema = joi_1.default.object({
         .messages({
         'string.empty': 'Senha é obrigatória',
         'string.max': 'Senha deve ter no máximo 128 caracteres'
-    })
+    }),
+    deviceInfo: joi_1.default.object({
+        user_agent: joi_1.default.string().max(500).optional(),
+        device_type: joi_1.default.string().max(100).optional(),
+        screen_resolution: joi_1.default.string().max(50).optional(),
+        screen_color_depth: joi_1.default.number().integer().optional(),
+        pixel_ratio: joi_1.default.number().optional(),
+        MAC_address: joi_1.default.string().max(100).optional(),
+        installed_fonts_hash: joi_1.default.string().max(128).optional(),
+        webgl_renderer: joi_1.default.string().max(255).optional()
+    }).optional()
 });
 // New validation schemas for user management
 exports.changePasswordSchema = joi_1.default.object({

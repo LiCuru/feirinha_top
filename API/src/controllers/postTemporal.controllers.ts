@@ -55,7 +55,7 @@ export const addPostNome = async (req: Request, res: Response): Promise<void> =>
       data: {
         post_id: postId,
         nome: sanitizedNome,
-        named_by: req.user.id
+        named_by: req.user!.id
       }
     });
 
@@ -117,7 +117,7 @@ export const addPostDescricao = async (req: Request, res: Response): Promise<voi
       data: {
         post_id: postId,
         descricao: sanitizedDescricao,
-        described_by: req.user.id
+        described_by: req.user!.id
       }
     });
 
@@ -187,7 +187,7 @@ export const addPostPreco = async (req: Request, res: Response): Promise<void> =
       data: {
         post_id: postId,
         preco: sanitizedPreco,
-        modified_by: req.user.id
+        modified_by: String(req.user!.id)
       }
     });
 
@@ -255,7 +255,7 @@ export const addPostImagem = async (req: Request, res: Response): Promise<void> 
     }
 
     // Check if image belongs to user
-    if (imagem.uploaded_by !== req.user.id) {
+    if (imagem.uploaded_by !== req.user!.id) {
       res.status(403).json({
         error: 'Sem permissão',
         details: ['Você só pode vincular imagens que você enviou']
@@ -268,7 +268,7 @@ export const addPostImagem = async (req: Request, res: Response): Promise<void> 
       data: {
         post_id: postId,
         imagem_id: imagem_id,
-        modified_by: req.user.id,
+        modified_by: String(req.user!.id),
         on_display: true
       },
       include: {

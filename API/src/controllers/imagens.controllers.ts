@@ -103,7 +103,7 @@ export const createImagem = async (req: Request, res: Response): Promise<void> =
 
     const novaImagem = await ImageService.createImage({
       file: req.file,
-      userId: req.user.id,
+      userId: req.user!.id,
       baseUrl: process.env.ENDERECO_DE_REDE_DA_API
     });
 
@@ -170,7 +170,7 @@ export const disapproveImagem = async (req: Request, res: Response): Promise<voi
     const id = req.params.id; // Already a string (UUID)
     const { reason } = req.body;
 
-    const result = await ImageService.disapproveImage(id, req.user.id, reason);
+    const result = await ImageService.disapproveImage(id, String(req.user!.id), reason);
 
     res.status(200).json({ 
       message: 'Imagem reprovada com sucesso',
@@ -197,7 +197,7 @@ export const approveImagem = async (req: Request, res: Response): Promise<void> 
 
     const id = req.params.id; // Already a string (UUID)
 
-    await ImageService.approveImage(id, req.user.id);
+    await ImageService.approveImage(id, String(req.user!.id));
 
     res.status(200).json({ 
       message: 'Imagem aprovada com sucesso',

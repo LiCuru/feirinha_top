@@ -21,7 +21,7 @@ export const requireAdmin = async (req: AuthenticatedRequest, res: Response, nex
 
         // Get user from database
         const user = await prisma.usuario.findUnique({
-            where: { id: req.user.id },
+            where: { id: req.user!.id },
             select: { 
                 id: true,
                 banned: true, 

@@ -164,7 +164,7 @@ const addPostPreco = async (req, res) => {
             data: {
                 post_id: postId,
                 preco: sanitizedPreco,
-                modified_by: req.user.id
+                modified_by: String(req.user.id)
             }
         });
         res.status(201).json({
@@ -236,7 +236,7 @@ const addPostImagem = async (req, res) => {
             data: {
                 post_id: postId,
                 imagem_id: imagem_id,
-                modified_by: req.user.id,
+                modified_by: String(req.user.id),
                 on_display: true
             },
             include: {

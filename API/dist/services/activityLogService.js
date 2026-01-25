@@ -270,7 +270,6 @@ class ActivityLogService {
                 select: {
                     timestamp: true,
                     http_method: true,
-                    endpoint: true
                 },
                 orderBy: {
                     timestamp: 'asc'

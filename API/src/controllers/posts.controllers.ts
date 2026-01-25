@@ -28,7 +28,7 @@ export const createPost = async (req: Request, res: Response): Promise<void> => 
       descricao,
       produto_id,
       unidade_id,
-      userId: req.user.id,
+      userId: req.user!.id,
       grupo_vendedor_id,
       quantidade
     });
@@ -66,7 +66,7 @@ export const getMyPosts = async (req: Request, res: Response): Promise<void> => 
       return;
     }
 
-    const posts = await PostService.getMyPosts(req.user.id);
+    const posts = await PostService.getMyPosts(String(req.user!.id));
     res.json(posts);
   } catch (error) {
     handleServiceError(error, res);
@@ -104,7 +104,7 @@ export const updatePost = async (req: Request, res: Response): Promise<void> => 
       return;
     }
 
-    const post = await PostService.updatePost(id, req.user.id, {
+    const post = await PostService.updatePost(id, String(req.user!.id), {
       nome,
       preco: preco_produtor, // Using preco_produtor as the base price
       descricao,
@@ -135,7 +135,7 @@ export const deletePost = async (req: Request, res: Response): Promise<void> => 
       return;
     }
 
-    await PostService.deletePost(id, req.user.id);
+    await PostService.deletePost(id, String(req.user!.id));
 
     res.json({ message: 'Post deletado com sucesso' });
   } catch (error) {
@@ -158,7 +158,7 @@ export const getPostApprovalStatus = async (req: Request, res: Response): Promis
       return;
     }
 
-    const status = await PostService.checkPostApprovalStatus(id, req.user.id);
+    const status = await PostService.checkPostApprovalStatus(id, String(req.user!.id));
 
     res.json({
       post_id: id,

@@ -63,15 +63,18 @@ export const login = async (req: Request, res: Response): Promise<void> => {
             return;
         }
 
-        // Extract device info from request
+        // Extract device info from request body (sent by frontend) and headers
+        const clientDeviceInfo = req.body.deviceInfo || {};
         const deviceInfo = {
             ip: req.ip || req.socket.remoteAddress,
-            userAgent: req.headers['user-agent'],
-            browser: req.headers['user-agent']?.split(' ').slice(-1)[0] || 'Unknown',
-            os: req.headers['user-agent']?.includes('Windows') ? 'Windows' :
-                req.headers['user-agent']?.includes('Mac') ? 'Mac' :
-                req.headers['user-agent']?.includes('Linux') ? 'Linux' : 'Unknown',
-            device: req.headers['user-agent']?.includes('Mobile') ? 'Mobile' : 'Desktop'
+            userAgent: clientDeviceInfo.user_agent || req.headers['user-agent'],
+            deviceType: clientDeviceInfo.device_type,
+            screenResolution: clientDeviceInfo.screen_resolution,
+            screenColorDepth: clientDeviceInfo.screen_color_depth,
+            pixelRatio: clientDeviceInfo.pixel_ratio,
+            macAddress: clientDeviceInfo.MAC_address,
+            installedFontsHash: clientDeviceInfo.installed_fonts_hash,
+            webglRenderer: clientDeviceInfo.webgl_renderer
         };
 
         const result = await UserService.login(email, senha, deviceInfo);
@@ -152,7 +155,7 @@ export const logoutAll = async (req: Request, res: Response): Promise<void> => {
             return;
         }
 
-        await SecureSessionService.deleteAllUserSessions(req.user.id);
+        await SecureSessionService.deleteAllUserSessions(String(req.user!.id));
 
         // Clear the session cookie on current device
         res.clearCookie('session', {
@@ -198,7 +201,7 @@ export const getUserProfile = async (req: Request, res: Response): Promise<void>
             return;
         }
 
-        const profile = await UserService.getUserProfile(req.user.id);
+        const profile = await UserService.getUserProfile(String(req.user!.id));
 
         res.status(200).json({ user: profile });
     } catch (error) {
@@ -260,7 +263,7 @@ export const changePassword = async (req: Request, res: Response): Promise<void>
             return;
         }
 
-        const result = await UserService.changePassword(req.user.id, { senhaAtual, novaSenha });
+        const result = await UserService.changePassword(String(req.user!.id), { senhaAtual, novaSenha });
 
         res.status(200).json(result);
     } catch (error) {
@@ -329,10 +332,10 @@ export const deleteMyAccount = async (req: Request, res: Response): Promise<void
             return;
         }
 
-        const usuario = await UserService.deleteUser(req.user.id);
+        const usuario = await UserService.deleteUser(String(req.user!.id));
 
         // Invalidate all user sessions after account deletion
-        await SecureSessionService.deleteAllUserSessions(req.user.id);
+        await SecureSessionService.deleteAllUserSessions(String(req.user!.id));
 
         res.status(200).json({
             message: 'Sua conta foi desativada com sucesso',
@@ -374,7 +377,7 @@ export const setup2FA = async (req: Request, res: Response): Promise<void> => {
 
         // Store secret and hashed backup codes (not enabled yet)
         await prisma.usuario.update({
-            where: { id: req.user.id },
+            where: { id: req.user!.id },
             data: {
                 two_factor_secret: secret.base32,
                 two_factor_backup_codes: JSON.stringify(hashedCodes),
@@ -388,7 +391,7 @@ export const setup2FA = async (req: Request, res: Response): Promise<void> => {
         // Log attempt
         await prisma.twoFactorAttempt.create({
             data: {
-                usuario_id: req.user.id,
+                usuario_id: String(req.user!.id),
                 attempt_type: 'setup',
                 success: true
             }
@@ -420,7 +423,7 @@ export const verifySetup2FA = async (req: Request, res: Response): Promise<void>
 
         // Get user's secret
         const user = await prisma.usuario.findUnique({
-            where: { id: req.user.id },
+            where: { id: req.user!.id },
             select: { two_factor_secret: true, two_factor_enabled: true }
         });
 
@@ -440,7 +443,7 @@ export const verifySetup2FA = async (req: Request, res: Response): Promise<void>
         if (!verified) {
             await prisma.twoFactorAttempt.create({
                 data: {
-                    usuario_id: req.user.id,
+                    usuario_id: String(req.user!.id),
                     attempt_type: 'verify',
                     success: false
                 }
@@ -452,14 +455,14 @@ export const verifySetup2FA = async (req: Request, res: Response): Promise<void>
 
         // Enable 2FA
         await prisma.usuario.update({
-            where: { id: req.user.id },
+            where: { id: req.user!.id },
             data: { two_factor_enabled: true }
         });
 
         // Log success
         await prisma.twoFactorAttempt.create({
             data: {
-                usuario_id: req.user.id,
+                usuario_id: String(req.user!.id),
                 attempt_type: 'verify',
                 success: true
             }
@@ -533,7 +536,7 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
         if (!verified) {
             await prisma.twoFactorAttempt.create({
                 data: {
-                    usuario_id: user.id,
+                    usuario_id: String(user.id),
                     attempt_type: 'login',
                     success: false
                 }
@@ -547,7 +550,7 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
 
         await prisma.twoFactorAttempt.create({
             data: {
-                usuario_id: user.id,
+                usuario_id: String(user.id),
                 attempt_type: method === 'backup_code' ? 'recovery' : 'login',
                 success: true
             }
@@ -579,23 +582,28 @@ export const disable2FA = async (req: Request, res: Response): Promise<void> => 
 
         // Verify password
         const user = await prisma.usuario.findUnique({
-            where: { id: req.user.id },
+            where: { id: req.user!.id },
             select: { 
                 two_factor_enabled: true,
-                password: {
-                    select: {
-                        senha_hash: true
-                    }
-                }
+                password_id: true
             }
         });
 
-        if (!user || !user.password) {
+        if (!user || !user.password_id) {
             res.status(404).json({ error: 'Usuário não encontrado' });
             return;
         }
 
-        const validPassword = await bcrypt.compare(providedPassword, user.password.senha_hash);
+        const passwordRecord = await prisma.usuarioPassword.findUnique({
+            where: { id: user.password_id }
+        });
+
+        if (!passwordRecord) {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+
+        const validPassword = await bcrypt.compare(providedPassword, passwordRecord.senha_hash);
         if (!validPassword) {
             res.status(401).json({ error: 'Senha incorreta' });
             return;
@@ -603,7 +611,7 @@ export const disable2FA = async (req: Request, res: Response): Promise<void> => 
 
         // Disable 2FA
         await prisma.usuario.update({
-            where: { id: req.user.id },
+            where: { id: req.user!.id },
             data: {
                 two_factor_enabled: false,
                 two_factor_secret: null,
@@ -627,7 +635,7 @@ export const regenerateBackupCodes = async (req: Request, res: Response): Promis
         }
 
         const user = await prisma.usuario.findUnique({
-            where: { id: req.user.id },
+            where: { id: req.user!.id },
             select: { two_factor_enabled: true }
         });
 
@@ -650,7 +658,7 @@ export const regenerateBackupCodes = async (req: Request, res: Response): Promis
 
         // Update user
         await prisma.usuario.update({
-            where: { id: req.user.id },
+            where: { id: req.user!.id },
             data: { two_factor_backup_codes: JSON.stringify(hashedCodes) }
         });
 
@@ -671,7 +679,7 @@ export const get2FAStatus = async (req: Request, res: Response): Promise<void> =
         }
 
         const user = await prisma.usuario.findUnique({
-            where: { id: req.user.id },
+            where: { id: req.user!.id },
             select: {
                 two_factor_enabled: true,
                 two_factor_required: true,
@@ -733,7 +741,7 @@ export const getSecurityInfo = async (req: Request, res: Response): Promise<void
             return;
         }
 
-        const sessions = await SecureSessionService.getSecurityInfo(req.user.id);
+        const sessions = await SecureSessionService.getSecurityInfo(String(req.user!.id));
 
         // Mask IP addresses for privacy (show only first 2 octets for IPv4)
         const maskedSessions = sessions.map(session => ({
@@ -779,7 +787,7 @@ export const revokeSession = async (req: Request, res: Response): Promise<void> 
             return;
         }
 
-        const success = await SecureSessionService.revokeSession(sessionId, req.user.id);
+        const success = await SecureSessionService.revokeSession(sessionId, String(req.user!.id));
 
         if (!success) {
             res.status(404).json({ error: 'Sessão não encontrada ou já expirada' });

@@ -409,9 +409,9 @@ Table post_nome [headercolor: #4D470F] {
 Table post_preco [headercolor: #4D470F] {
   id uuid [pk]
   post_id uuid [not null]
-  preco decimal(14,4) [not null]
-  modified_by uuid [not null]
-  modified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  preco_unitario decimal(14,4) [not null]
+  priced_by uuid [not null, ref: > usuario.id]
+  priced_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 Table post_tag [headercolor: #4D470F] {
@@ -625,8 +625,6 @@ Ref: "post_descricao"."post_id" > "post"."id" [color: #E4A62E]
 Ref: post_descricao.described_by > usuario.id
 Ref: "post_nome"."post_id" > "post"."id" [color: #E4A62E]
 Ref: post_nome.named_by > usuario.id
-Ref: "post_preco"."post_id" > "post"."id" [color: #E4A62E]
-Ref: post_preco.modified_by > usuario.id
 Ref: "post_tag"."post_id" > "post"."id" [color: #E4A62E]
 Ref: "post_tag"."tag_id" > "tag"."id" [color: #E4A62E]
 Ref: post_tag.tagged_by > usuario.id
@@ -669,3 +667,4 @@ Ref: compra_produto.compra_id > compra.id
 Ref: "compra_produto"."post_id" > "post"."id" [color: #E4A62E]
 Ref: compra_produto.produto_id > produto.id
 Ref: pagamento_pix.compra_id > compra.id
+Ref: "post_preco"."post_id" > "post"."id" [color: #f1c40f]

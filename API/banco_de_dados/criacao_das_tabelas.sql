@@ -453,9 +453,9 @@ CREATE TABLE post_nome (
 CREATE TABLE post_preco (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     post_id UUID NOT NULL,
-    preco DECIMAL(14,4) NOT NULL,
-    modified_by UUID NOT NULL,
-    modified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    preco_unitario DECIMAL(14,4) NOT NULL,
+    priced_by UUID NOT NULL,
+    priced_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- post_tag
@@ -1096,8 +1096,8 @@ ADD CONSTRAINT fk_post_preco_post_id
     ON DELETE CASCADE;
 
 ALTER TABLE post_preco
-ADD CONSTRAINT fk_post_preco_modified_by
-    FOREIGN KEY (modified_by)
+ADD CONSTRAINT fk_post_preco_priced_by
+    FOREIGN KEY (priced_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 

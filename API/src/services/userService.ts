@@ -313,8 +313,22 @@ export class UserService {
 
         const token = await generateResetToken(user.id);
 
-        // TODO: Send email with token
-        console.log(`Password reset token for ${email}: ${token}`);
+        // Send password reset email
+        const frontendBaseUrl = (process.env.FRONTEND_BASE_URL || 'http://localhost:5173').replace(/\/$/, '');
+        const resetUrl = `${frontendBaseUrl}/reset-password?token=${token}`;
+        
+        try {
+            const { sendPasswordResetEmail } = await import('./emailService');
+            await sendPasswordResetEmail(email, resetUrl);
+            console.log(`✅ Password reset email sent to ${email}`);
+        } catch (error) {
+            console.error(`❌ Failed to send password reset email to ${email}:`, error);
+            // Log the token in development mode even if email fails
+            if (process.env.NODE_ENV === 'development') {
+                console.log(`Password reset token for ${email}: ${token}`);
+                console.log(`Reset URL: ${resetUrl}`);
+            }
+        }
 
         return {
             message: 'Se o email existir, um link de recuperação será enviado',

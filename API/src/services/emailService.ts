@@ -54,7 +54,7 @@ export async function sendPasswordResetEmail(to: string, resetUrl: string) {
     return;
   }
   const from = process.env.SMTP_FROM || 'no-reply@esquerdacompra.com';
-  const subject = 'Redefinição de senha - Esquerda Compra';
+  const subject = 'Redefinição de senha - Feirinha da Esquina';
   const text = `Olá!
 
 Recebemos uma solicitação para redefinir sua senha. Se foi você, clique no link abaixo para continuar:
@@ -64,7 +64,7 @@ ${resetUrl}
 Se você não solicitou a redefinição, ignore este email.
 
 Obrigado,
-Equipe Esquerda Compra`;
+Equipe Feirinha da Esquina`;
 
   const html = `
   <p>Olá!</p>
@@ -73,7 +73,7 @@ Equipe Esquerda Compra`;
   <p>Ou copie e cole este link no seu navegador:</p>
   <p><a href="${resetUrl}">${resetUrl}</a></p>
   <p>Se você não solicitou a redefinição, ignore este email.</p>
-  <p>Obrigado,<br/>Equipe Esquerda Compra</p>
+  <p>Obrigado,<br/>Equipe Feirinha da Esquina</p>
   `;
 
   await transporter.sendMail({ from, to, subject, text, html });

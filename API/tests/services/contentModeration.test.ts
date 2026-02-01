@@ -6,7 +6,7 @@ import {
   moderateContent,
   moderatePostName,
   moderatePostDescription
-} from '../src/services/contentModerationService';
+} from '../../src/services/contentModerationService';
 
 describe('Content Moderation Service', () => {
   describe('Basic Forbidden Words Detection', () => {
@@ -173,8 +173,8 @@ describe('Content Moderation Service', () => {
     });
 
     it('should handle empty or null input', () => {
-      expect(moderateContent('')).toEqual({ approved: true });
-      expect(moderateContent('   ')).toEqual({ approved: true });
+      expect(moderateContent('')).toEqual({ approved: true, flagged: false });
+      expect(moderateContent('   ')).toEqual({ approved: true, flagged: false });
     });
   });
 

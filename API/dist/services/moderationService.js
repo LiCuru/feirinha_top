@@ -166,7 +166,7 @@ class ModerationService {
         const postImageLinks = await prismaClient_1.prisma.$queryRaw `
       SELECT DISTINCT ON (post_id) post_id, imagem_id
       FROM post_imagem
-      WHERE imagem_id = ${imagemId}
+      WHERE imagem_id = ${imagemId}::uuid
       ORDER BY post_id, timestamp DESC
     `;
         // Filter only those that are currently visible (on_display: true)

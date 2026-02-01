@@ -18,7 +18,7 @@ describe('LoginAttemptService', () => {
     const device = await prisma.deviceDetail.create({
       data: {
         fingerprint_hash: `test-hash-${Date.now()}`,
-        ip_address: '192.168.1.1'
+        device_type: 'desktop'
       }
     });
     testDeviceId = device.id;

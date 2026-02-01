@@ -204,7 +204,7 @@ export class ModerationService {
     const postImageLinks = await prisma.$queryRaw<Array<{ post_id: string, imagem_id: string }>>`
       SELECT DISTINCT ON (post_id) post_id, imagem_id
       FROM post_imagem
-      WHERE imagem_id = ${imagemId}
+      WHERE imagem_id = ${imagemId}::uuid
       ORDER BY post_id, timestamp DESC
     `;
 

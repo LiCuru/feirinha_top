@@ -274,8 +274,8 @@ export class TestSetup {
     await prisma.postPreco.create({
       data: {
         post_id: basePost.id,
-        preco: 10.0,
-        modified_by: testUser.id
+        preco_unitario: 10.0,
+        priced_by: testUser.id
       }
     });
 

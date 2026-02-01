@@ -35,7 +35,7 @@ model Usuario {
   banned                  Boolean   @default(false)
   deleted_at              DateTime? @db.Timestamp(3)
   two_factor_enabled         Boolean   @default(false)
-  two_factor_secret          String?   @db.VarChar(32)
+  two_factor_secret          String?   @db.VarChar(64)
   two_factor_backup_codes    String?   @db.Text
   two_factor_required        Boolean   @default(false)
   two_factor_recovery_token  String?   @db.VarChar(64)
@@ -80,13 +80,14 @@ model Usuario {
   produto_categorias       ProdutoCategoria[]
   grupo_nomes              GrupoNome[]
   grupo_descricoes         GrupoDescricao[]
-  grupo_enderecos          GrupoEndereco[]
   grupo_imagens            GrupoImagem[]
   grupo_funcionalidades    GrupoUsuarioFuncionalidadeAcesso[]
   imagens_uploaded         Imagem[]
   fornece_grupo            GrupoOuUsuarioFornece[]            @relation("ForneceUsuario")
   fornece_modificado       GrupoOuUsuarioFornece[]            @relation("ForneceModificador")
   enderecos_modificados    Endereco[]
+  usuario_endereco_modifier UsuarioEndereco[]                 @relation("UsuarioEnderecoModifier")
+  grupo_endereco_modifier   GrupoEndereco[]                   @relation("GrupoEnderecoModifier")
   blocked_users            UsuarioBlocked[]                   @relation("BlockerRelation")
   blocked_by_users         UsuarioBlocked[]                   @relation("BlockedRelation")
 
@@ -598,15 +599,15 @@ model PostDescricao {
 }
 
 model PostPreco {
-  id          String   @id @default(uuid()) @db.Uuid
-  post_id     String   @db.Uuid
-  preco       Decimal  @db.Decimal(10, 2)
-  modified_by String   @db.Uuid
-  modified_at DateTime @default(now()) @db.Timestamp(3)
+  id             String   @id @default(uuid()) @db.Uuid
+  post_id        String   @db.Uuid
+  preco_unitario Decimal  @db.Decimal(14, 4)
+  priced_by      String   @db.Uuid
+  priced_at      DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
   post    Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
-  usuario Usuario @relation(fields: [modified_by], references: [id], onDelete: Cascade)
+  usuario Usuario @relation(fields: [priced_by], references: [id], onDelete: Cascade)
 
   @@map("post_preco")
 }
@@ -796,23 +797,25 @@ model GrupoImagem {
 
 model Endereco {
   id          String    @id @default(uuid()) @db.Uuid
-  cep         String?   @db.VarChar(10)
+  cep         String    @db.VarChar(10)
   logradouro  String?   @db.VarChar(255)
-  numero      String?   @db.VarChar(20)
   complemento String?   @db.VarChar(255)
-  bairro      String?   @db.VarChar(100)
-  cidade      String?   @db.VarChar(100)
-  estado      String?   @db.VarChar(2)
-  pais        String?   @db.VarChar(100)
+  bairro      String?   @db.VarChar(255)
+  localidade  String?   @db.VarChar(255)
+  uf          String?   @db.VarChar(2)
+  estado      String?   @db.VarChar(255)
+  regiao      String?   @db.VarChar(255)
+  ibge_code   String?   @db.VarChar(10)
+  nome        String?   @db.VarChar(255)
   latitude    Decimal?  @db.Decimal(10, 8)
   longitude   Decimal?  @db.Decimal(11, 8)
-  modified_by String?   @db.Uuid
-  modified_at DateTime? @db.Timestamp(3)
+  created_by  String    @db.Uuid
+  timestamp   DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
-  usuario           Usuario?          @relation(fields: [modified_by], references: [id], onDelete: SetNull)
-  usuario_enderecos UsuarioEndereco[]
-  grupo_enderecos   GrupoEndereco[]
+  usuario           Usuario           @relation(fields: [created_by], references: [id], onDelete: Cascade)
+  usuarioEndereco   UsuarioEndereco[]
+  grupoEndereco     GrupoEndereco[]
 
   @@map("endereco")
 }
@@ -821,13 +824,14 @@ model UsuarioEndereco {
   id                String   @id @default(uuid()) @db.Uuid
   usuario_id        String   @db.Uuid
   endereco_id       String   @db.Uuid
-  tipo              String   @db.VarChar(50)
+  modified_by       String   @db.Uuid
   modification_type String   @db.VarChar(20)
-  created_at        DateTime @default(now()) @db.Timestamp(3)
+  timestamp         DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
   usuario  Usuario  @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
   endereco Endereco @relation(fields: [endereco_id], references: [id], onDelete: Cascade)
+  modifier Usuario  @relation("UsuarioEnderecoModifier", fields: [modified_by], references: [id], onDelete: Cascade)
 
   @@map("usuario_endereco")
 }
@@ -836,15 +840,14 @@ model GrupoEndereco {
   id                String   @id @default(uuid()) @db.Uuid
   grupo_id          String   @db.Uuid
   endereco_id       String   @db.Uuid
-  tipo              String   @db.VarChar(50)
+  modified_by       String   @db.Uuid
   modification_type String   @db.VarChar(20)
-  linked_by         String   @db.Uuid
-  linked_at         DateTime @default(now()) @db.Timestamp(3)
+  timestamp         DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
   grupo    Grupo    @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
   endereco Endereco @relation(fields: [endereco_id], references: [id], onDelete: Cascade)
-  usuario  Usuario  @relation(fields: [linked_by], references: [id], onDelete: Cascade)
+  modifier Usuario  @relation("GrupoEnderecoModifier", fields: [modified_by], references: [id], onDelete: Cascade)
 
   @@map("grupo_endereco")
 }

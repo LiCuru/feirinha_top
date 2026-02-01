@@ -1,6 +1,6 @@
-import { createPasswordResetToken, verifyPasswordResetToken, verifyAndConsumeToken, markTokenAsUsed } from '../src/services/passwordResetService';
-import { prisma } from '../src/prismaClient';
-import { TestSetup } from './setup';
+import { createPasswordResetToken, verifyPasswordResetToken, verifyAndConsumeToken, markTokenAsUsed } from '../../src/services/passwordResetService';
+import { prisma } from '../../src/prismaClient';
+import { TestSetup } from '../setup';
 
 describe('Password Reset Token with Argon2id', () => {
   let testUserId: string;

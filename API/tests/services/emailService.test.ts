@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from '@jest/globals';
-import { createEmailVerifyToken, verifyEmailVerifyToken } from '../src/services/emailVerificationService';
-import { createPasswordResetToken, verifyPasswordResetToken, verifyAndConsumeToken } from '../src/services/passwordResetService';
-import { TestSetup } from './setup';
-import { prisma } from '../src/prismaClient';
+import { createEmailVerifyToken, verifyEmailVerifyToken } from '../../src/services/emailVerificationService';
+import { createPasswordResetToken, verifyPasswordResetToken, verifyAndConsumeToken } from '../../src/services/passwordResetService';
+import { TestSetup } from '../setup';
+import { prisma } from '../../src/prismaClient';
 
 describe('Email Services', () => {
   let testUserId: string;
@@ -148,7 +148,7 @@ describe('Email Services', () => {
   describe('Email Verification Integration', () => {
     it('should verify user email after token validation', async () => {
       // Create unverified user
-      const { createUserWithPassword } = await import('./helpers/testHelpers');
+      const { createUserWithPassword } = await import('../helpers/testHelpers');
       const user = await createUserWithPassword({
         email: 'integration-test@example.com',
         senha: 'TestPass123@'

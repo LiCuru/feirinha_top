@@ -21,7 +21,7 @@ Table usuario [headercolor: #4B82B0] {
   banned boolean [not null, default: false]
   deleted_at timestamp(3)
   two_factor_enabled boolean [default: false]
-  two_factor_secret varchar(32)
+  two_factor_secret varchar(64)
   two_factor_backup_codes text
   two_factor_required boolean [default: false]
   two_factor_recovery_token varchar(64)
@@ -117,6 +117,8 @@ Table endereco [headercolor: #011B4E] {
   regiao varchar(255)
   ibge_code varchar(10)
   nome varchar(255)
+  latitude decimal(10,8)
+  longitude decimal(11,8)
   created_by uuid [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }

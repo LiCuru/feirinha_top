@@ -186,8 +186,8 @@ export const addPostPreco = async (req: Request, res: Response): Promise<void> =
     const postPreco = await prisma.postPreco.create({
       data: {
         post_id: postId,
-        preco: sanitizedPreco,
-        modified_by: String(req.user!.id)
+        preco_unitario: sanitizedPreco,
+        priced_by: String(req.user!.id)
       }
     });
 

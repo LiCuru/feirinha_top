@@ -1,5 +1,5 @@
-import ActivityLogService from '../src/services/activityLogService';
-import { prisma } from '../src/prismaClient';
+import ActivityLogService from '../../src/services/activityLogService';
+import { prisma } from '../../src/prismaClient';
 
 describe('Activity Log Service', () => {
   let testUserId: string;

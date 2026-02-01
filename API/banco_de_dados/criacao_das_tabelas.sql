@@ -29,7 +29,7 @@ CREATE TABLE usuario (
     banned BOOLEAN NOT NULL DEFAULT FALSE,
     deleted_at TIMESTAMP(3),
     two_factor_enabled BOOLEAN DEFAULT FALSE,
-    two_factor_secret VARCHAR(32),
+    two_factor_secret VARCHAR(64),
     two_factor_backup_codes TEXT,
     two_factor_required BOOLEAN DEFAULT FALSE,
     two_factor_recovery_token VARCHAR(64),
@@ -136,6 +136,8 @@ CREATE TABLE endereco (
     regiao VARCHAR(255),
     ibge_code VARCHAR(10),
     nome VARCHAR(255),
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
     created_by UUID NOT NULL,
     timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

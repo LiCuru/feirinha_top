@@ -98,7 +98,7 @@ export class PostService {
       }),
       prisma.postPreco.findFirst({
         where: { post_id: postId },
-        orderBy: { modified_at: 'desc' }
+        orderBy: { priced_at: 'desc' }
       }),
       prisma.postDescricao.findFirst({
         where: { post_id: postId },
@@ -108,7 +108,7 @@ export class PostService {
 
     return {
       nome: latestNome?.nome || '',
-      preco: latestPreco?.preco ? latestPreco.preco.toString() : null,
+      preco: latestPreco?.preco_unitario ? latestPreco.preco_unitario.toString() : null,
       descricao: latestDescricao?.descricao || ''
     };
   }
@@ -204,8 +204,8 @@ export class PostService {
         await tx.postPreco.create({
           data: {
             post_id: novoPost.id,
-            preco: sanitizedPreco,
-            modified_by: userId
+            preco_unitario: sanitizedPreco,
+            priced_by: userId
           }
         });
       }
@@ -412,8 +412,8 @@ export class PostService {
           prisma.postPreco.create({
             data: {
               post_id: postId,
-              preco: sanitizedPreco,
-              modified_by: userId
+              preco_unitario: sanitizedPreco,
+              priced_by: userId
             }
           })
         );
@@ -543,7 +543,7 @@ export class PostService {
       }),
       prisma.postPreco.findFirst({
         where: { post_id: postId },
-        orderBy: { modified_at: 'desc' }
+        orderBy: { priced_at: 'desc' }
       }),
       prisma.postImagem.findFirst({
         where: { post_id: postId },

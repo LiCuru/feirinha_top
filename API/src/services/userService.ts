@@ -138,18 +138,12 @@ export class UserService {
                 }
             });
 
-            // Create password record
-            const password = await tx.usuarioPassword.create({
+            // Create password record (linked via usuario_id, latest by timestamp is used)
+            await tx.usuarioPassword.create({
                 data: {
                     usuario_id: newUser.id,
                     senha_hash: hashedPassword
                 }
-            });
-
-            // Link password to user
-            await tx.usuario.update({
-                where: { id: newUser.id },
-                data: { password_id: password.id }
             });
 
             return newUser;
@@ -234,19 +228,11 @@ export class UserService {
         // Hash new password
         const hashedPassword = await bcrypt.hash(passwordData.novaSenha, 10);
 
-        // Create new password record (maintains history)
-        const newPasswordRecord = await prisma.usuarioPassword.create({
+        // Create new password record (maintains history, latest by timestamp is used)
+        await prisma.usuarioPassword.create({
             data: {
                 usuario_id: userId,
                 senha_hash: hashedPassword
-            }
-        });
-
-        // Update user to point to new password
-        await prisma.usuario.update({
-            where: { id: userId },
-            data: {
-                password_id: newPasswordRecord.id
             }
         });
 
@@ -265,17 +251,18 @@ export class UserService {
                 id: true,
                 email: true,
                 username_slug: true,
-                email_validado: true,
-                password_id: true
+                email_validado: true
             }
         });
 
-        if (!user || !user.password_id) {
+        if (!user) {
             return null;
         }
 
-        const password = await prisma.usuarioPassword.findUnique({
-            where: { id: user.password_id }
+        // Get the latest password by timestamp
+        const password = await prisma.usuarioPassword.findFirst({
+            where: { usuario_id: user.id },
+            orderBy: { created_at: 'desc' }
         });
 
         if (!password) {
@@ -367,19 +354,11 @@ export class UserService {
         // Hash new password
         const hashedPassword = await bcrypt.hash(newPassword, 10);
 
-        // Create new password record (maintains history)
-        const newPasswordRecord = await prisma.usuarioPassword.create({
+        // Create new password record (maintains history, latest by timestamp is used)
+        await prisma.usuarioPassword.create({
             data: {
                 usuario_id: userId,
                 senha_hash: hashedPassword
-            }
-        });
-
-        // Update user to point to new password
-        await prisma.usuario.update({
-            where: { id: userId },
-            data: {
-                password_id: newPasswordRecord.id
             }
         });
 
@@ -400,17 +379,18 @@ export class UserService {
                 username_slug: true,
                 email_validado: true,
                 deleted_at: true,
-                two_factor_enabled: true,
-                password_id: true
+                two_factor_enabled: true
             }
         });
 
-        if (!user || !user.password_id) {
+        if (!user) {
             throw new UnauthorizedError('Credenciais inválidas.');
         }
 
-        const password = await prisma.usuarioPassword.findUnique({
-            where: { id: user.password_id }
+        // Get the latest password by timestamp
+        const password = await prisma.usuarioPassword.findFirst({
+            where: { usuario_id: user.id },
+            orderBy: { created_at: 'desc' }
         });
 
         if (!password) {

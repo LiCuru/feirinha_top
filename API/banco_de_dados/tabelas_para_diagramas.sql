@@ -8,7 +8,6 @@ Table usuario [headercolor: #4B82B0] {
   cpf varchar(14)
   email varchar(100) [not null, unique]
   email_validado boolean [default: false]
-  password_id uuid
   whatsapp varchar(255)
   website varchar(255)
   social_profile_1 varchar(255)
@@ -548,7 +547,6 @@ Table pagamento_pix [headercolor: #990D0D] {
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
 }
 
-Ref: usuario.password_id > usuario_password.id
 Ref: sessao.usuario_id > usuario.id
 Ref: tag.created_by > usuario.id
 Ref: tag.banned_by > usuario.id

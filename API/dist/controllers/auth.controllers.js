@@ -528,16 +528,18 @@ const disable2FA = async (req, res) => {
         const user = await prismaClient_1.prisma.usuario.findUnique({
             where: { id: req.user.id },
             select: {
-                two_factor_enabled: true,
-                password_id: true
+                id: true,
+                two_factor_enabled: true
             }
         });
-        if (!user || !user.password_id) {
+        if (!user) {
             res.status(404).json({ error: 'Usuário não encontrado' });
             return;
         }
-        const passwordRecord = await prismaClient_1.prisma.usuarioPassword.findUnique({
-            where: { id: user.password_id }
+        // Get the latest password by timestamp
+        const passwordRecord = await prismaClient_1.prisma.usuarioPassword.findFirst({
+            where: { usuario_id: user.id },
+            orderBy: { created_at: 'desc' }
         });
         if (!passwordRecord) {
             res.status(404).json({ error: 'Usuário não encontrado' });

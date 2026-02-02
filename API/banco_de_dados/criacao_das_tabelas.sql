@@ -16,7 +16,6 @@ CREATE TABLE usuario (
     cpf VARCHAR(14),
     email VARCHAR(100) NOT NULL UNIQUE,
     email_validado BOOLEAN DEFAULT FALSE,
-    password_id UUID,
     whatsapp VARCHAR(255),
     website VARCHAR(255),
     social_profile_1 VARCHAR(255),
@@ -608,12 +607,6 @@ CREATE TABLE pagamento_pix (
 -- =============================================================================
 -- FOREIGN KEY CONSTRAINTS
 -- =============================================================================
-
-ALTER TABLE usuario
-ADD CONSTRAINT fk_usuario_password_id
-    FOREIGN KEY (password_id)
-    REFERENCES usuario_password(id)
-    ON DELETE CASCADE;
 
 ALTER TABLE sessao
 ADD CONSTRAINT fk_sessao_usuario_id

@@ -49,6 +49,7 @@ export function generateDeviceFingerprint(userAgent: string | undefined): string
 /**
  * Create a user with password using the new schema
  * Password is stored in separate usuario_password table
+ * The latest password by timestamp is always used for authentication
  */
 export async function createUserWithPassword(data: {
   email: string;
@@ -69,19 +70,13 @@ export async function createUserWithPassword(data: {
     }
   });
 
-  // Step 2: Create password in separate table
+  // Step 2: Create password in separate table (latest by timestamp is used)
   const senhaHash = await bcrypt.hash(data.senha, 10);
-  const password = await prisma.usuarioPassword.create({
+  await prisma.usuarioPassword.create({
     data: {
       usuario_id: user.id,
       senha_hash: senhaHash
     }
-  });
-
-  // Step 3: Link password to user
-  await prisma.usuario.update({
-    where: { id: user.id },
-    data: { password_id: password.id }
   });
 
   return user;
@@ -89,31 +84,25 @@ export async function createUserWithPassword(data: {
 
 /**
  * Update user password using the new schema
+ * Creates a new password record (latest by timestamp is used for authentication)
  */
 export async function updateUserPassword(usuarioId: string, newPassword: string) {
   const user = await prisma.usuario.findUnique({
-    where: { id: usuarioId },
-    select: { password_id: true }
+    where: { id: usuarioId }
   });
 
-  if (!user || !user.password_id) {
-    throw new Error('User or password not found');
+  if (!user) {
+    throw new Error('User not found');
   }
 
   const senhaHash = await bcrypt.hash(newPassword, 10);
 
-  // Create new password record
+  // Create new password record (latest by timestamp is used)
   const newPasswordRecord = await prisma.usuarioPassword.create({
     data: {
       usuario_id: usuarioId,
       senha_hash: senhaHash
     }
-  });
-
-  // Update user to point to new password
-  await prisma.usuario.update({
-    where: { id: usuarioId },
-    data: { password_id: newPasswordRecord.id }
   });
 
   return newPasswordRecord;

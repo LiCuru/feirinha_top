@@ -110,18 +110,12 @@ export class TestSetup {
       }
     });
     
-    // Create password entry in UsuarioPassword table
-    const testUserPassword = await prisma.usuarioPassword.create({
+    // Create password entry in UsuarioPassword table (latest by timestamp is used)
+    await prisma.usuarioPassword.create({
       data: {
         usuario_id: testUser.id,
         senha_hash: hashedPassword
       }
-    });
-
-    // Link password to user
-    await prisma.usuario.update({
-      where: { id: testUser.id },
-      data: { password_id: testUserPassword.id }
     });
     
     // Create name entry in temporal table
@@ -142,18 +136,12 @@ export class TestSetup {
       }
     });
     
-    // Create password entry for test user 2
-    const testUser2Password = await prisma.usuarioPassword.create({
+    // Create password entry for test user 2 (latest by timestamp is used)
+    await prisma.usuarioPassword.create({
       data: {
         usuario_id: testUser2.id,
         senha_hash: hashedPassword
       }
-    });
-
-    // Link password to user 2
-    await prisma.usuario.update({
-      where: { id: testUser2.id },
-      data: { password_id: testUser2Password.id }
     });
     
     // Create name entry in temporal table for second user

@@ -26,18 +26,12 @@ async function runTests() {
     }
   });
   
-  // Create the password in the separate password table and link it
-  const userPassword = await prisma.usuarioPassword.create({
+  // Create the password in the separate password table (latest by timestamp is used)
+  await prisma.usuarioPassword.create({
     data: {
       usuario_id: testUser.id,
       senha_hash: await bcrypt.hash('TestPass123@', 12)
     }
-  });
-  
-  // Update the user to link to the password
-  await prisma.usuario.update({
-    where: { id: testUser.id },
-    data: { password_id: userPassword.id }
   });
   
   console.log(`  Created user ID: ${testUser.id}\n`);
@@ -74,11 +68,6 @@ async function runTests() {
   // Cleanup
   console.log('\nCleanup: Removing test data...');
   await prisma.passwordResetToken.deleteMany({ where: { usuario_id: testUser.id } });
-  // Clear password reference before deleting user (to avoid foreign key constraint)
-  await prisma.usuario.update({ 
-    where: { id: testUser.id }, 
-    data: { password_id: null } 
-  });
   await prisma.usuarioNome.deleteMany({ where: { usuario_id: testUser.id } });
   await prisma.usuarioPassword.deleteMany({ where: { usuario_id: testUser.id } });
   await prisma.usuario.delete({ where: { id: testUser.id } });

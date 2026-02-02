@@ -348,18 +348,17 @@ describe('Authentication Endpoints', () => {
 
       expect(response.body).toHaveProperty('message', 'Senha alterada com sucesso');
 
-      // Verify password was changed - check password table
-      const updatedUser = await prisma.usuario.findUnique({
-        where: { id: testUser.id },
-        include: { password: true }
+      // Verify password was changed - check latest password in password table
+      const latestPassword = await prisma.usuarioPassword.findFirst({
+        where: { usuario_id: testUser.id },
+        orderBy: { created_at: 'desc' }
       });
       
-      expect(updatedUser).not.toBeNull();
-      expect(updatedUser!.password).not.toBeNull();
+      expect(latestPassword).not.toBeNull();
       
-      // The password should be different from the old one
+      // The password should be the new one
       const bcrypt = require('bcrypt');
-      const passwordValid = await bcrypt.compare('NewPass456@', updatedUser!.password!.senha_hash);
+      const passwordValid = await bcrypt.compare('NewPass456@', latestPassword!.senha_hash);
       expect(passwordValid).toBe(true);
     });
 

@@ -325,8 +325,8 @@ taskRouter.delete('/posts/:postId/imagem/:imagemId', sessionAuth_1.authenticateS
 taskRouter.get('/posts/:postId/imagens', (0, validation_1.validateParams)(validation_1.postIdSchema), postTemporal_controllers_1.getPostImagens);
 // Legacy route retained but now requires auth and same-user check
 taskRouter.post('/imagens', sessionAuth_1.authenticateSession, uploadImageLimiter, imagens_controllers_1.upload.single('file'), imagens_controllers_1.createImagem);
-taskRouter.get('/imagens/user/:userId', (0, validation_1.validateParams)(validation_1.idSchema), imagens_controllers_1.getImagensByUserId);
-taskRouter.delete('/imagens/:id', sessionAuth_1.authenticateSession, deleteImageLimiter, (0, validation_1.validateParams)(validation_1.idSchema), imagens_controllers_1.deleteImagem);
+taskRouter.get('/imagens/user/:userId', (0, validation_1.validateParams)(validation_1.userIdSchema), imagens_controllers_1.getImagensByUserId);
+taskRouter.delete('/imagens/:id', sessionAuth_1.authenticateSession, deleteImageLimiter, (0, validation_1.validateParams)(validation_1.uuidSchema), imagens_controllers_1.deleteImagem);
 /* DISABLED - CEP routes need to be refactored for new Endereco schema
 // CEP became 'endereco' in database with new structure:
 // - Endereco table stores address data (includes cep field)

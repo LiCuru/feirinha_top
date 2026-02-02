@@ -121,7 +121,7 @@ export class ImageService {
     console.log('[ImageService] Moderation result:', moderationResult);
 
     // If moderation rejected the image, throw error
-    if (!moderationResult.flagged) {
+    if (!moderationResult.approved || moderationResult.flagged) {
       throw new ValidationError(
         `Imagem rejeitada: ${moderationResult.reason || 'Conteúdo inapropriado detectado'}`
       );

@@ -59,6 +59,7 @@ import {
     // cooperativaUpdateSchema, // DISABLED - table removed
     idSchema,
     uuidSchema,
+    userIdSchema,
     postIdSchema,
     usernameSlugSchema,
     createIPRateLimiter,
@@ -550,13 +551,13 @@ taskRouter.post('/imagens',
     createImagem
 );
 taskRouter.get('/imagens/user/:userId',
-    validateParams(idSchema),
+    validateParams(userIdSchema),
     getImagensByUserId
 );
 taskRouter.delete('/imagens/:id',
     authenticateSession,
     deleteImageLimiter,
-    validateParams(idSchema),
+    validateParams(uuidSchema),
     deleteImagem
 );
 

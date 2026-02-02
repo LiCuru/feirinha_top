@@ -69,6 +69,14 @@ import { prisma } from '../src/prismaClient';
 import path from 'path';
 import fs from 'fs';
 
+// Test device info for authenticated requests
+const TEST_DEVICE_INFO = JSON.stringify({
+  fingerprint: 'test-fingerprint-123',
+  user_agent: 'Mozilla/5.0 (Test)',
+  screen_resolution: '1920x1080',
+  timezone: 'UTC'
+});
+
 describe('Image Management Endpoints', () => {
   let testData: any;
   let authToken: string; // session token for authenticated user
@@ -94,6 +102,7 @@ describe('Image Management Endpoints', () => {
   ]);
 
   beforeAll(async () => {
+    // Environment variables are loaded from .env.test
     // Create a fake test image file
     fs.writeFileSync(testImagePath, testImageBuffer);
   });
@@ -124,7 +133,13 @@ describe('Image Management Endpoints', () => {
       const response = await request(app)
         .post('/imagens')
         .set('Authorization', `Bearer ${authToken}`)
-        .attach('imagem', testImagePath);
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .attach('file', testImagePath);
+
+      if (response.status !== 201) {
+        console.log('Upload failed with status:', response.status);
+        console.log('Error body:', JSON.stringify(response.body, null, 2));
+      }
 
       expect(response.status).toBe(201);
       expect(response.body).toHaveProperty('message', 'Imagem criada com sucesso');
@@ -137,7 +152,7 @@ describe('Image Management Endpoints', () => {
     it('should require authentication for image upload', async () => {
       const response = await request(app)
         .post('/imagens')
-        .attach('imagem', testImagePath);
+        .attach('file', testImagePath);
 
       expect(response.status).toBe(401);
     });
@@ -145,7 +160,8 @@ describe('Image Management Endpoints', () => {
     it('should reject upload without image file', async () => {
       const response = await request(app)
         .post('/imagens')
-        .set('Authorization', `Bearer ${authToken}`);
+        .set('Authorization', `Bearer ${authToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO);
 
       expect(response.status).toBe(400);
     });
@@ -154,7 +170,8 @@ describe('Image Management Endpoints', () => {
       const response = await request(app)
         .post('/imagens')
         .set('Authorization', `Bearer ${authToken}`)
-        .attach('imagem', testImagePath);
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .attach('file', testImagePath);
 
       // Verify upload was successful
       expect(response.status).toBe(201);
@@ -203,7 +220,7 @@ describe('Image Management Endpoints', () => {
     });
 
     it('should handle non-existent user ID', async () => {
-      const nonExistentUserId = 99999;
+      const nonExistentUserId = 'a1b2c3d4-e5f6-4a5b-8c9d-0e1f2a3b4c5d'; // Valid UUID but non-existent
 
       const response = await request(app)
         .get(`/imagens/user/${nonExistentUserId}`)
@@ -229,8 +246,15 @@ describe('Image Management Endpoints', () => {
       const response = await request(app)
         .delete(`/imagens/${image.id}`)
         .set('Authorization', `Bearer ${authToken}`)
-        .expect(200);
+        .set('x-device-info', TEST_DEVICE_INFO);
 
+      if (response.status !== 200) {
+        console.log('Delete failed with status:', response.status);
+        console.log('Error body:', JSON.stringify(response.body, null, 2));
+        console.log('Image ID:', image.id);
+      }
+
+      expect(response.status).toBe(200);
       expect(response.body).toHaveProperty('message', 'Imagem deletada com sucesso');
 
       // Verify image is deleted from database
@@ -241,10 +265,12 @@ describe('Image Management Endpoints', () => {
     });
 
     it('should return 404 for non-existent image', async () => {
-      const nonExistentImageId = 99999;
+      const nonExistentImageId = 'a1b2c3d4-e5f6-4a5b-8c9d-0e1f2a3b4c5d'; // Valid UUID but non-existent
 
       const response = await request(app)
         .delete(`/imagens/${nonExistentImageId}`)
+        .set('Authorization', `Bearer ${authToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .expect(404);
 
       expect(response.body).toHaveProperty('error', 'Imagem não encontrado.');
@@ -253,6 +279,8 @@ describe('Image Management Endpoints', () => {
     it('should return 400 for invalid image ID', async () => {
       const response = await request(app)
         .delete('/imagens/invalid-id')
+        .set('Authorization', `Bearer ${authToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .expect(400);
 
       expect(response.body).toHaveProperty('error');
@@ -271,7 +299,8 @@ describe('Image Management Endpoints', () => {
 
       const response = await request(app)
         .delete(`/imagens/${image.id}`)
-        .set('Authorization', `Bearer ${authToken}`);
+        .set('Authorization', `Bearer ${authToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO);
 
       // Verify delete was successful
       expect(response.status).toBe(200);
@@ -283,7 +312,7 @@ describe('Image Management Endpoints', () => {
     it('should require authentication for image upload', async () => {
       const response = await request(app)
         .post('/imagens')
-        .attach('imagem', testImagePath)
+        .attach('file', testImagePath)
         .expect(401);
 
       expect(response.body).toHaveProperty('error');

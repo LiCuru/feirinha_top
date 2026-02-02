@@ -528,14 +528,12 @@ export const uuidSchema = Joi.object({
 });
 
 export const userIdSchema = Joi.object({
-    userId: Joi.number()
-        .integer()
-        .positive()
+    userId: Joi.string()
+        .guid({ version: ['uuidv4'] })
         .required()
         .messages({
-            'number.base': 'ID do usuário deve ser um número',
-            'number.integer': 'ID do usuário deve ser um número inteiro',
-            'number.positive': 'ID do usuário deve ser positivo'
+            'string.guid': 'ID do usuário deve ser um UUID válido',
+            'any.required': 'ID do usuário é obrigatório'
         })
 });
 

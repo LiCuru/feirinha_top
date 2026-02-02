@@ -492,14 +492,12 @@ exports.uuidSchema = joi_1.default.object({
     })
 });
 exports.userIdSchema = joi_1.default.object({
-    userId: joi_1.default.number()
-        .integer()
-        .positive()
+    userId: joi_1.default.string()
+        .guid({ version: ['uuidv4'] })
         .required()
         .messages({
-        'number.base': 'ID do usuário deve ser um número',
-        'number.integer': 'ID do usuário deve ser um número inteiro',
-        'number.positive': 'ID do usuário deve ser positivo'
+        'string.guid': 'ID do usuário deve ser um UUID válido',
+        'any.required': 'ID do usuário é obrigatório'
     })
 });
 exports.postIdSchema = joi_1.default.object({

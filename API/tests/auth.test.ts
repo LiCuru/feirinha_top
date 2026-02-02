@@ -1,4 +1,3 @@
-
 // tests/auth.test.ts
 import request from 'supertest';
 import { app } from './test-app';
@@ -8,6 +7,14 @@ import { createEmailVerifyToken } from '../src/services/emailVerificationService
 import { SecureSessionService } from '../src/services/sessionServiceSecure';
 import { createUserWithPassword } from './helpers/testHelpers';
 import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
+
+// Test device info for authenticated requests
+const TEST_DEVICE_INFO = JSON.stringify({
+  fingerprint: 'test-fingerprint-123',
+  user_agent: 'Mozilla/5.0 (Test)',
+  screen_resolution: '1920x1080',
+  timezone: 'UTC'
+});
 
 describe('Authentication Endpoints', () => {
   let testData: any;
@@ -247,6 +254,7 @@ describe('Authentication Endpoints', () => {
       const response = await request(app)
         .get('/auth/me')
         .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
       expect(response.body).toHaveProperty('user');
@@ -331,6 +339,7 @@ describe('Authentication Endpoints', () => {
       const response = await request(app)
         .put('/auth/change-password')
         .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .send({
           senhaAtual: currentPassword,
           novaSenha: 'NewPass456@'
@@ -360,6 +369,7 @@ describe('Authentication Endpoints', () => {
       const response = await request(app)
         .put('/auth/change-password')
         .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .send({
           senhaAtual: 'WrongPassword123@',
           novaSenha: 'NewPass456@'
@@ -378,6 +388,7 @@ describe('Authentication Endpoints', () => {
       await request(app)
         .put('/auth/change-password')
         .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .send({
           senhaAtual: 'TestPass123@',
           novaSenha: 'NewPass456@'
@@ -395,6 +406,7 @@ describe('Authentication Endpoints', () => {
       const response = await request(app)
         .put('/auth/change-password')
         .set('Authorization', `Bearer ${newSessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .send({
           senhaAtual: 'NewPass456@',
           novaSenha: 'TestPass123@'
@@ -566,6 +578,7 @@ describe('Authentication Endpoints', () => {
       const response = await request(app)
         .delete('/auth/me')
         .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
       expect(response.body).toHaveProperty('message', 'Sua conta foi desativada com sucesso');
@@ -588,6 +601,7 @@ describe('Authentication Endpoints', () => {
       await request(app)
         .delete('/auth/me')
         .set('Authorization', `Bearer ${sessionToken1}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
       // Verify all sessions are deleted
@@ -632,6 +646,7 @@ describe('Authentication Endpoints', () => {
       await request(app)
         .delete('/auth/me')
         .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
       // Verify post still exists (soft delete doesn't cascade)
@@ -650,6 +665,7 @@ describe('Authentication Endpoints', () => {
       await request(app)
         .delete('/auth/me')
         .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
       // Try to login with deleted account

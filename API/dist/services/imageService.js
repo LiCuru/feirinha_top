@@ -87,7 +87,7 @@ class ImageService {
         const moderationResult = await moderationService_1.ModerationService.moderateImage(file.buffer, file.mimetype);
         console.log('[ImageService] Moderation result:', moderationResult);
         // If moderation rejected the image, throw error
-        if (!moderationResult.flagged) {
+        if (!moderationResult.approved || moderationResult.flagged) {
             throw new errorHandler_1.ValidationError(`Imagem rejeitada: ${moderationResult.reason || 'Conteúdo inapropriado detectado'}`);
         }
         // Generate secure filename

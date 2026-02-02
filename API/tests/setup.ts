@@ -295,7 +295,11 @@ export class TestSetup {
 
   static async createTestSession(userId: string) {
     // Use SecureSessionService to create properly hashed session (Argon2id)
-    const { sessionToken } = await SecureSessionService.createSession(userId);
+    const { sessionToken } = await SecureSessionService.createSession(userId, {
+      ip: '127.0.0.1',
+      deviceType: 'test',
+      userAgent: 'Test Agent'
+    });
     return sessionToken;
   }
 }

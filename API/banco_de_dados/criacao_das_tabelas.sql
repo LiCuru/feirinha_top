@@ -24,8 +24,8 @@ CREATE TABLE usuario (
     social_profile_4 VARCHAR(255),
     pix_key VARCHAR(255),
     pix_key_type VARCHAR(20),
-    is_vendedor BOOLEAN DEFAULT FALSE,
     banned BOOLEAN NOT NULL DEFAULT FALSE,
+    banned_by UUID,
     deleted_at TIMESTAMP(3),
     two_factor_enabled BOOLEAN DEFAULT FALSE,
     two_factor_secret VARCHAR(64),
@@ -37,6 +37,14 @@ CREATE TABLE usuario (
 );
 
 COMMENT ON COLUMN usuario.username_slug IS 'URL-safe username slug: lowercase letters, numbers, and hyphens only. Min length 2 characters.';
+
+-- usuario_is_vendedor
+CREATE TABLE usuario_is_vendedor (
+    usuario_id UUID NOT NULL,
+    is_vendedor BOOLEAN NOT NULL,
+    created_by UUID NOT NULL,
+    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 
 -- sessao
 CREATE TABLE sessao (
@@ -238,7 +246,6 @@ CREATE TABLE produto (
     tipo_id UUID NOT NULL,
     especie_id UUID,
     certificado BOOLEAN,
-    nao_certificado BOOLEAN,
     ingrediente_nao_organico BOOLEAN,
     validade_estimada_dias INTEGER,
     modified_by UUID NOT NULL,
@@ -607,6 +614,24 @@ CREATE TABLE pagamento_pix (
 -- =============================================================================
 -- FOREIGN KEY CONSTRAINTS
 -- =============================================================================
+
+ALTER TABLE usuario
+ADD CONSTRAINT fk_usuario_banned_by
+    FOREIGN KEY (banned_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE usuario_is_vendedor
+ADD CONSTRAINT fk_usuario_is_vendedor_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE usuario_is_vendedor
+ADD CONSTRAINT fk_usuario_is_vendedor_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
 
 ALTER TABLE sessao
 ADD CONSTRAINT fk_sessao_usuario_id

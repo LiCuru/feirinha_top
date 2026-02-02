@@ -16,8 +16,8 @@ Table usuario [headercolor: #4B82B0] {
   social_profile_4 varchar(255)
   pix_key varchar(255)
   pix_key_type varchar(20)
-  is_vendedor boolean [default: false]
   banned boolean [not null, default: false]
+  banned_by uuid
   deleted_at timestamp(3)
   two_factor_enabled boolean [default: false]
   two_factor_secret varchar(64)
@@ -26,6 +26,13 @@ Table usuario [headercolor: #4B82B0] {
   two_factor_recovery_token varchar(64)
   two_factor_recovery_expires timestamp(3)
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table usuario_is_vendedor [headercolor: #4B82B0] {
+  usuario_id uuid [not null]
+  is_vendedor boolean [not null]
+  created_by uuid [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 Table sessao [headercolor: #126E7A] {
@@ -210,7 +217,6 @@ Table produto [headercolor: #2E7D32] {
   tipo_id uuid [not null]
   especie_id uuid
   certificado boolean
-  nao_certificado boolean
   ingrediente_nao_organico boolean
   validade_estimada_dias int
   modified_by uuid [not null]
@@ -547,6 +553,9 @@ Table pagamento_pix [headercolor: #990D0D] {
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
 }
 
+Ref: usuario.banned_by > usuario.id
+Ref: usuario_is_vendedor.usuario_id > usuario.id
+Ref: usuario_is_vendedor.created_by > usuario.id
 Ref: sessao.usuario_id > usuario.id
 Ref: tag.created_by > usuario.id
 Ref: tag.banned_by > usuario.id

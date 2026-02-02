@@ -130,6 +130,10 @@ Acesse o banco de dados no container `database`:
 
 `docker exec -it database psql -U ecde_user -d ecde_db`
 
+Quando ele pedir a senha do banco de dados, use a senha que você criou em:
+
+`API/secrets/db-password.txt`
+
 Rode o script SQL do arquivo:
 
 `API/banco_de_dados/criacao_das_tabelas.sql`

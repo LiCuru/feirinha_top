@@ -14,6 +14,8 @@ CREATE TABLE usuario (
     username_slug VARCHAR(100) UNIQUE 
         CHECK (username_slug IS NULL OR (username_slug ~ '^[a-z0-9-]+$' AND LENGTH(username_slug) >= 2)),
     cpf VARCHAR(14),
+    genero VARCHAR(20),
+    data_de_nascimento DATE,
     email VARCHAR(100) NOT NULL UNIQUE,
     email_validado BOOLEAN DEFAULT FALSE,
     whatsapp VARCHAR(255),

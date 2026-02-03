@@ -6,6 +6,8 @@ Table usuario [headercolor: #4B82B0] {
   id uuid [pk]
   username_slug varchar(100) [unique, note: 'URL-safe: lowercase a-z, 0-9, hyphens only. Min 2 chars']
   cpf varchar(14)
+  genero varchar(20)
+  data_de_nascimento date
   email varchar(100) [not null, unique]
   email_validado boolean [default: false]
   whatsapp varchar(255)

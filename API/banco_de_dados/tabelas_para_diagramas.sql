@@ -478,9 +478,10 @@ Table grupo_usuario_funcionalidade_acesso [headercolor: #440F0B] {
   usuario_id uuid [not null]
   funcionalidade_id uuid [not null]
   acesso_id uuid [not null]
-  modified_by uuid [not null]
-  modification_type varchar(20) [not null]
-  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  granted_by uuid [not null]
+  granted_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_by uuid
+  deleted_at timestamp(3)
 }
 
 Table usuario_funcionalidade_acesso [headercolor: #4B82B0] {
@@ -488,9 +489,10 @@ Table usuario_funcionalidade_acesso [headercolor: #4B82B0] {
   usuario_id uuid [not null]
   funcionalidade_id uuid [not null]
   acesso_id uuid [not null]
-  modified_by uuid [not null]
-  modification_type varchar(20) [not null]
-  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  granted_by uuid [not null]
+  granted_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_by uuid
+  deleted_at timestamp(3)
 }
 
 Table grupo_ou_usuario_fornece [headercolor: #440F0B] {
@@ -652,15 +654,17 @@ Ref: post_imagem.modified_by > usuario.id
 Ref: grupo_imagem.grupo_id > grupo.id
 Ref: grupo_imagem.imagem_id > imagem.id
 Ref: grupo_imagem.modified_by > usuario.id
-Ref: grupo_usuario_funcionalidade_acesso.grupo_id > grupo.id
-Ref: grupo_usuario_funcionalidade_acesso.usuario_id > usuario.id
-Ref: grupo_usuario_funcionalidade_acesso.funcionalidade_id > funcionalidade.id
-Ref: grupo_usuario_funcionalidade_acesso.acesso_id > acesso.id
-Ref: grupo_usuario_funcionalidade_acesso.modified_by > usuario.id
-Ref: usuario_funcionalidade_acesso.usuario_id > usuario.id
-Ref: usuario_funcionalidade_acesso.funcionalidade_id > funcionalidade.id
-Ref: usuario_funcionalidade_acesso.acesso_id > acesso.id
-Ref: usuario_funcionalidade_acesso.modified_by > usuario.id
+Ref: "grupo_usuario_funcionalidade_acesso"."grupo_id" > "grupo"."id"
+Ref: "grupo_usuario_funcionalidade_acesso"."usuario_id" > "usuario"."id"
+Ref: "grupo_usuario_funcionalidade_acesso"."funcionalidade_id" > "funcionalidade"."id" [color: #e84393]
+Ref: "grupo_usuario_funcionalidade_acesso"."acesso_id" > "acesso"."id" [color: #e84393]
+Ref: "grupo_usuario_funcionalidade_acesso"."granted_by" > "usuario"."id"
+Ref: "grupo_usuario_funcionalidade_acesso"."deleted_by" > "usuario"."id"
+Ref: "usuario_funcionalidade_acesso"."usuario_id" > "usuario"."id"
+Ref: "usuario_funcionalidade_acesso"."funcionalidade_id" > "funcionalidade"."id" [color: #e84393]
+Ref: "usuario_funcionalidade_acesso"."acesso_id" > "acesso"."id" [color: #e84393]
+Ref: "usuario_funcionalidade_acesso"."granted_by" > "usuario"."id"
+Ref: "usuario_funcionalidade_acesso"."deleted_by" > "usuario"."id"
 Ref: grupo_ou_usuario_fornece.grupo_vendedor_id > grupo.id
 Ref: grupo_ou_usuario_fornece.grupo_fornecedor_id > grupo.id
 Ref: grupo_ou_usuario_fornece.usuario_fornecedor_id > usuario.id

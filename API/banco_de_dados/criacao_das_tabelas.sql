@@ -530,9 +530,10 @@ CREATE TABLE grupo_usuario_funcionalidade_acesso (
     usuario_id UUID NOT NULL,
     funcionalidade_id UUID NOT NULL,
     acesso_id UUID NOT NULL,
-    modified_by UUID NOT NULL,
-    modification_type VARCHAR(20) NOT NULL,
-    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    granted_by UUID NOT NULL,
+    granted_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
 );
 
 -- usuario_funcionalidade_acesso
@@ -541,9 +542,10 @@ CREATE TABLE usuario_funcionalidade_acesso (
     usuario_id UUID NOT NULL,
     funcionalidade_id UUID NOT NULL,
     acesso_id UUID NOT NULL,
-    modified_by UUID NOT NULL,
-    modification_type VARCHAR(20) NOT NULL,
-    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    granted_by UUID NOT NULL,
+    granted_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
 );
 
 -- grupo_ou_usuario_fornece
@@ -1254,10 +1256,16 @@ ADD CONSTRAINT fk_grupo_usuario_funcionalidade_acesso_acesso_id
     ON DELETE CASCADE;
 
 ALTER TABLE grupo_usuario_funcionalidade_acesso
-ADD CONSTRAINT fk_grupo_usuario_funcionalidade_acesso_modified_by
-    FOREIGN KEY (modified_by)
+ADD CONSTRAINT fk_grupo_usuario_funcionalidade_acesso_granted_by
+    FOREIGN KEY (granted_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
+
+ALTER TABLE grupo_usuario_funcionalidade_acesso
+ADD CONSTRAINT fk_grupo_usuario_funcionalidade_acesso_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE usuario_funcionalidade_acesso
 ADD CONSTRAINT fk_usuario_funcionalidade_acesso_usuario_id
@@ -1278,10 +1286,16 @@ ADD CONSTRAINT fk_usuario_funcionalidade_acesso_acesso_id
     ON DELETE CASCADE;
 
 ALTER TABLE usuario_funcionalidade_acesso
-ADD CONSTRAINT fk_usuario_funcionalidade_acesso_modified_by
-    FOREIGN KEY (modified_by)
+ADD CONSTRAINT fk_usuario_funcionalidade_acesso_granted_by
+    FOREIGN KEY (granted_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
+
+ALTER TABLE usuario_funcionalidade_acesso
+ADD CONSTRAINT fk_usuario_funcionalidade_acesso_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE grupo_ou_usuario_fornece
 ADD CONSTRAINT fk_grupo_ou_usuario_fornece_grupo_vendedor_id

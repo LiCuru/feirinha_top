@@ -437,7 +437,7 @@ CREATE TABLE usuario_password (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     senha_hash VARCHAR(128) NOT NULL,
-    ip_address VARCHAR(45),
+    device_detail_id UUID,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -1088,6 +1088,12 @@ ADD CONSTRAINT fk_usuario_password_usuario_id
     FOREIGN KEY (usuario_id)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
+
+ALTER TABLE usuario_password
+ADD CONSTRAINT fk_usuario_password_device_detail_id
+    FOREIGN KEY (device_detail_id)
+    REFERENCES device_detail(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE post_descricao
 ADD CONSTRAINT fk_post_descricao_post_id

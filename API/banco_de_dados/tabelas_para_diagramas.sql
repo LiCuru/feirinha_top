@@ -395,7 +395,7 @@ Table usuario_password [headercolor: #4B82B0] {
   id uuid [pk]
   usuario_id uuid [not null]
   senha_hash varchar(128) [not null]
-  ip_address varchar(45)
+  device_detail_id uuid
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
@@ -634,6 +634,7 @@ Ref: password_reset_attempt.usuario_id > usuario.id
 Ref: password_reset_attempt.device_detail_asking_id > device_detail.id
 Ref: password_reset_attempt.device_detail_confirmation_id > device_detail.id
 Ref: usuario_password.usuario_id > usuario.id
+Ref: usuario_password.device_detail_id > device_detail.id
 Ref: "post_descricao"."post_id" > "post"."id" [color: #E4A62E]
 Ref: post_descricao.described_by > usuario.id
 Ref: "post_nome"."post_id" > "post"."id" [color: #E4A62E]

@@ -471,12 +471,7 @@ export class TwoFactorService {
             select: {
                 id: true,
                 email: true,
-                two_factor_enabled: true,
-                password: {
-                    select: {
-                        senha_hash: true
-                    }
-                }
+                two_factor_enabled: true
             }
         });
 
@@ -484,12 +479,16 @@ export class TwoFactorService {
             throw new ValidationError('2FA não está habilitado para este usuário');
         }
 
-        // Verify password as additional security measure
-        if (!user.password?.senha_hash) {
+        // Get the latest password using PasswordService
+        const { PasswordService } = require('./passwordService');
+        const latestPassword = await PasswordService.getLatestPassword(userId);
+        
+        if (!latestPassword?.senha_hash) {
             throw new ValidationError('Usuário não possui senha configurada');
         }
 
-        const passwordValid = await bcrypt.compare(senha, user.password.senha_hash);
+        // Verify password as additional security measure
+        const passwordValid = await PasswordService.verifyPassword(senha, latestPassword.senha_hash);
         if (!passwordValid) {
             // Log failed attempt
             await prisma.twoFactorAttempt.create({

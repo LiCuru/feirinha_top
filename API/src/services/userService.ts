@@ -1,8 +1,7 @@
 import { prisma } from '../prismaClient';
 import { NotFoundError, ValidationError, EmailNotVerifiedError, ConflictError, UnauthorizedError } from '../middleware/errorHandler';
-import * as bcrypt from 'bcrypt';
-import { createPasswordResetToken as generateResetToken, verifyAndConsumeToken } from './passwordResetService';
 import { SecureSessionService } from './sessionServiceSecure';
+import { PasswordService, UpdatePasswordData } from './passwordService';
 
 export interface CreateUserData {
     email: string;
@@ -38,11 +37,6 @@ export interface UpdateUserData {
     celular?: string;
     genero?: string;
     data_nascimento?: Date;
-}
-
-export interface UpdatePasswordData {
-    senhaAtual: string;
-    novaSenha: string;
 }
 
 export class UserService {
@@ -118,7 +112,7 @@ export class UserService {
         }
 
         // Hash password
-        const hashedPassword = await bcrypt.hash(userData.senha, 10);
+        const hashedPassword = await PasswordService.hashPassword(userData.senha);
 
         // Create user and password in transaction
         const user = await prisma.$transaction(async (tx) => {
@@ -194,177 +188,28 @@ export class UserService {
      * Update user password
      */
     static async updatePassword(userId: string, passwordData: UpdatePasswordData) {
-        const user = await prisma.usuario.findUnique({
-            where: { id: userId },
-            include: {
-                                usuario_passwords: {
-                    orderBy: {
-                        created_at: 'desc'
-                    },
-                    take: 5 // Check last 5 passwords
-                }
-            }
-        });
-
-        if (!user || !user.usuario_passwords[0]?.senha_hash) {
-            throw new NotFoundError('Usuário não encontrado');
-        }
-
-        // Verify current password
-        const valid = await bcrypt.compare(passwordData.senhaAtual, user.usuario_passwords[0]?.senha_hash);
-
-        if (!valid) {
-            throw new ValidationError('Senha atual incorreta');
-        }
-
-        // Check if new password matches any recent passwords
-        for (const oldPassword of user.usuario_passwords) {
-            const matches = await bcrypt.compare(passwordData.novaSenha, oldPassword.senha_hash);
-            if (matches) {
-                throw new ValidationError('Esta senha já foi utilizada recentemente. Por favor, escolha uma senha diferente.');
-            }
-        }
-
-        // Hash new password
-        const hashedPassword = await bcrypt.hash(passwordData.novaSenha, 10);
-
-        // Create new password record (maintains history, latest by timestamp is used)
-        await prisma.usuarioPassword.create({
-            data: {
-                usuario_id: userId,
-                senha_hash: hashedPassword
-            }
-        });
-
-        return {
-            message: 'Senha alterada com sucesso'
-        };
+        return PasswordService.updatePassword(userId, passwordData);
     }
 
     /**
      * Verify user credentials
      */
     static async verifyCredentials(email: string, senha: string) {
-        const user = await prisma.usuario.findUnique({
-            where: { email },
-            select: {
-                id: true,
-                email: true,
-                username_slug: true,
-                email_validado: true
-            }
-        });
-
-        if (!user) {
-            return null;
-        }
-
-        // Get the latest password by timestamp
-        const password = await prisma.usuarioPassword.findFirst({
-            where: { usuario_id: user.id },
-            orderBy: { created_at: 'desc' }
-        });
-
-        if (!password) {
-            return null;
-        }
-
-        const valid = await bcrypt.compare(senha, password.senha_hash);
-
-        if (!valid) {
-            return null;
-        }
-
-        return {
-            id: user.id,
-            email: user.email,
-            username_slug: user.username_slug,
-            email_validado: user.email_validado
-        };
+        return PasswordService.verifyCredentials(email, senha);
     }
 
     /**
      * Request password reset
      */
     static async requestPasswordReset(email: string) {
-        const user = await prisma.usuario.findUnique({
-            where: { email }
-        });
-
-        if (!user) {
-            // Return success even if user not found (security best practice)
-            return {
-                message: 'Se o email existir, um link de recuperação será enviado'
-            };
-        }
-
-        const token = await generateResetToken(user.id);
-
-        // Send password reset email
-        const frontendBaseUrl = (process.env.FRONTEND_BASE_URL || 'http://localhost:5173').replace(/\/$/, '');
-        const resetUrl = `${frontendBaseUrl}/reset-password?token=${token}`;
-        
-        try {
-            const { sendPasswordResetEmail } = await import('./emailService');
-            await sendPasswordResetEmail(email, resetUrl);
-            console.log(`✅ Password reset email sent to ${email}`);
-        } catch (error) {
-            console.error(`❌ Failed to send password reset email to ${email}:`, error);
-            // Log the token in development mode even if email fails
-            if (process.env.NODE_ENV === 'development') {
-                console.log(`Password reset token for ${email}: ${token}`);
-                console.log(`Reset URL: ${resetUrl}`);
-            }
-        }
-
-        return {
-            message: 'Se o email existir, um link de recuperação será enviado',
-            ...(process.env.NODE_ENV === 'development' && { token })
-        };
+        return PasswordService.requestPasswordReset(email);
     }
 
     /**
      * Reset password with token
      */
     static async resetPassword(userId: string, newPassword: string) {
-        const user = await prisma.usuario.findUnique({
-            where: { id: userId },
-            include: {
-                                usuario_passwords: {
-                    orderBy: {
-                        created_at: 'desc'
-                    },
-                    take: 5 // Check last 5 passwords
-                }
-            }
-        });
-
-        if (!user || !user.usuario_passwords[0]?.senha_hash) {
-            throw new NotFoundError('Usuário não encontrado');
-        }
-
-        // Check if new password matches any recent passwords
-        for (const oldPassword of user.usuario_passwords) {
-            const matches = await bcrypt.compare(newPassword, oldPassword.senha_hash);
-            if (matches) {
-                throw new ValidationError('Esta senha já foi utilizada recentemente. Por favor, escolha uma senha diferente.');
-            }
-        }
-
-        // Hash new password
-        const hashedPassword = await bcrypt.hash(newPassword, 10);
-
-        // Create new password record (maintains history, latest by timestamp is used)
-        await prisma.usuarioPassword.create({
-            data: {
-                usuario_id: userId,
-                senha_hash: hashedPassword
-            }
-        });
-
-        return {
-            message: 'Senha redefinida com sucesso'
-        };
+        return PasswordService.resetPassword(userId, newPassword);
     }
 
     /**
@@ -388,10 +233,7 @@ export class UserService {
         }
 
         // Get the latest password by timestamp
-        const password = await prisma.usuarioPassword.findFirst({
-            where: { usuario_id: user.id },
-            orderBy: { created_at: 'desc' }
-        });
+        const password = await PasswordService.getLatestPassword(user.id);
 
         if (!password) {
             throw new UnauthorizedError('Credenciais inválidas.');
@@ -402,7 +244,7 @@ export class UserService {
             throw new UnauthorizedError('Conta desativada ou deletada.');
         }
 
-        const valid = await bcrypt.compare(senha, password.senha_hash);
+        const valid = await PasswordService.verifyPassword(senha, password.senha_hash);
 
         if (!valid) {
             throw new UnauthorizedError('Credenciais inválidas.');
@@ -487,14 +329,14 @@ export class UserService {
      * Change user password
      */
     static async changePassword(userId: string, passwordData: { senhaAtual: string; novaSenha: string }) {
-        return UserService.updatePassword(userId, passwordData);
+        return PasswordService.changePassword(userId, passwordData);
     }
 
     /**
      * Generate password reset token
      */
     static async generatePasswordResetToken(email: string) {
-        return UserService.requestPasswordReset(email);
+        return PasswordService.generatePasswordResetToken(email);
     }
 
     /**

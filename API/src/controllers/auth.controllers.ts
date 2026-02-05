@@ -1,10 +1,11 @@
 // Authentication controller - handles all authentication and authorization operations
 import { Request, Response } from 'express';
 import { UserService } from '../services/userService';
+import { PasswordService } from '../services/passwordService';
 import { SecureSessionService } from '../services/sessionServiceSecure';
 import { handleServiceError } from '../middleware/errorHandler';
 import { createEmailVerifyToken, verifyEmailVerifyToken } from '../services/emailVerificationService';
-import { verifyPasswordResetToken, verifyAndConsumeToken } from '../services/passwordResetService';
+import { verifyAndConsumeToken } from '../services/passwordResetService';
 import { sendVerificationEmail } from '../services/emailService';
 import { prisma } from '../prismaClient';
 // Import 2FA libraries
@@ -263,7 +264,7 @@ export const changePassword = async (req: Request, res: Response): Promise<void>
             return;
         }
 
-        const result = await UserService.changePassword(String(req.user!.id), { senhaAtual, novaSenha });
+        const result = await PasswordService.changePassword(String(req.user!.id), { senhaAtual, novaSenha });
 
         res.status(200).json(result);
     } catch (error) {
@@ -284,7 +285,7 @@ export const requestPasswordReset = async (req: Request, res: Response): Promise
             return;
         }
 
-        const result = await UserService.generatePasswordResetToken(email);
+        const result = await PasswordService.generatePasswordResetToken(email);
 
         res.status(200).json(result);
     } catch (error) {
@@ -312,7 +313,7 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
             return;
         }
 
-        await UserService.resetPassword(userId, novaSenha);
+        await PasswordService.resetPassword(userId, novaSenha);
 
         res.status(200).json({ message: 'Senha redefinida com sucesso' });
     } catch (error) {
@@ -580,32 +581,15 @@ export const disable2FA = async (req: Request, res: Response): Promise<void> => 
             return;
         }
 
-        // Verify password
-        const user = await prisma.usuario.findUnique({
-            where: { id: req.user!.id },
-            select: { 
-                id: true,
-                two_factor_enabled: true
-            }
-        });
-
-        if (!user) {
-            res.status(404).json({ error: 'Usuário não encontrado' });
-            return;
-        }
-
-        // Get the latest password by timestamp
-        const passwordRecord = await prisma.usuarioPassword.findFirst({
-            where: { usuario_id: user.id },
-            orderBy: { created_at: 'desc' }
-        });
+        // Verify password using PasswordService
+        const passwordRecord = await PasswordService.getLatestPassword(String(req.user!.id));
 
         if (!passwordRecord) {
             res.status(404).json({ error: 'Usuário não encontrado' });
             return;
         }
 
-        const validPassword = await bcrypt.compare(providedPassword, passwordRecord.senha_hash);
+        const validPassword = await PasswordService.verifyPassword(providedPassword, passwordRecord.senha_hash);
         if (!validPassword) {
             res.status(401).json({ error: 'Senha incorreta' });
             return;

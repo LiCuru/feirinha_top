@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.verifySetup2FA = exports.setup2FA = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.login = exports.register = void 0;
 const userService_1 = require("../services/userService");
+const passwordService_1 = require("../services/passwordService");
 const sessionServiceSecure_1 = require("../services/sessionServiceSecure");
 const errorHandler_1 = require("../middleware/errorHandler");
 const emailVerificationService_1 = require("../services/emailVerificationService");
@@ -247,7 +248,7 @@ const changePassword = async (req, res) => {
             });
             return;
         }
-        const result = await userService_1.UserService.changePassword(String(req.user.id), { senhaAtual, novaSenha });
+        const result = await passwordService_1.PasswordService.changePassword(String(req.user.id), { senhaAtual, novaSenha });
         res.status(200).json(result);
     }
     catch (error) {
@@ -266,7 +267,7 @@ const requestPasswordReset = async (req, res) => {
             res.status(400).json({ error: 'Email é obrigatório' });
             return;
         }
-        const result = await userService_1.UserService.generatePasswordResetToken(email);
+        const result = await passwordService_1.PasswordService.generatePasswordResetToken(email);
         res.status(200).json(result);
     }
     catch (error) {
@@ -291,7 +292,7 @@ const resetPassword = async (req, res) => {
             res.status(400).json({ error: `Token inválido: ${reason || 'desconhecido'}` });
             return;
         }
-        await userService_1.UserService.resetPassword(userId, novaSenha);
+        await passwordService_1.PasswordService.resetPassword(userId, novaSenha);
         res.status(200).json({ message: 'Senha redefinida com sucesso' });
     }
     catch (error) {
@@ -524,28 +525,13 @@ const disable2FA = async (req, res) => {
             res.status(400).json({ error: 'Senha é obrigatória para desativar 2FA' });
             return;
         }
-        // Verify password
-        const user = await prismaClient_1.prisma.usuario.findUnique({
-            where: { id: req.user.id },
-            select: {
-                id: true,
-                two_factor_enabled: true
-            }
-        });
-        if (!user) {
-            res.status(404).json({ error: 'Usuário não encontrado' });
-            return;
-        }
-        // Get the latest password by timestamp
-        const passwordRecord = await prismaClient_1.prisma.usuarioPassword.findFirst({
-            where: { usuario_id: user.id },
-            orderBy: { created_at: 'desc' }
-        });
+        // Verify password using PasswordService
+        const passwordRecord = await passwordService_1.PasswordService.getLatestPassword(String(req.user.id));
         if (!passwordRecord) {
             res.status(404).json({ error: 'Usuário não encontrado' });
             return;
         }
-        const validPassword = await bcrypt_1.default.compare(providedPassword, passwordRecord.senha_hash);
+        const validPassword = await passwordService_1.PasswordService.verifyPassword(providedPassword, passwordRecord.senha_hash);
         if (!validPassword) {
             res.status(401).json({ error: 'Senha incorreta' });
             return;

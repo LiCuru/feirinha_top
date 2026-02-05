@@ -38,6 +38,7 @@ const prismaClient_1 = require("../prismaClient");
 const errorHandler_1 = require("../middleware/errorHandler");
 const bcrypt = __importStar(require("bcrypt"));
 const passwordResetService_1 = require("./passwordResetService");
+const deviceDetailService_1 = require("./deviceDetailService");
 class PasswordService {
     /**
      * Hash a password
@@ -53,16 +54,27 @@ class PasswordService {
     }
     /**
      * Create a new password record for a user
+     * @param userId - The user ID
+     * @param password - The plain text password to hash
+     * @param deviceDetailId - Optional: existing device_detail ID to link
+     * @param deviceFingerprintHash - Optional: fingerprint hash to find existing device
      */
-    static async createPassword(userId, password, deviceDetailId) {
+    static async createPassword(userId, password, deviceDetailId, deviceFingerprintHash) {
         const hashedPassword = await this.hashPassword(password);
         const data = {
             usuario_id: userId,
             senha_hash: hashedPassword
         };
-        // Only add device_detail_id if provided (and schema supports it)
+        // If deviceDetailId is provided, use it directly
         if (deviceDetailId) {
             data.device_detail_id = deviceDetailId;
+        }
+        // Otherwise, if fingerprint hash is provided, look up existing device
+        else if (deviceFingerprintHash) {
+            const device = await deviceDetailService_1.DeviceDetailService.findByHash(deviceFingerprintHash);
+            if (device) {
+                data.device_detail_id = device.id;
+            }
         }
         return prismaClient_1.prisma.usuarioPassword.create({ data });
     }

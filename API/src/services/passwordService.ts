@@ -2,6 +2,7 @@ import { prisma } from '../prismaClient';
 import { NotFoundError, ValidationError } from '../middleware/errorHandler';
 import * as bcrypt from 'bcrypt';
 import { createPasswordResetToken as generateResetToken } from './passwordResetService';
+import { DeviceDetailService } from './deviceDetailService';
 
 export interface UpdatePasswordData {
     senhaAtual: string;
@@ -28,8 +29,17 @@ export class PasswordService {
 
     /**
      * Create a new password record for a user
+     * @param userId - The user ID
+     * @param password - The plain text password to hash
+     * @param deviceDetailId - Optional: existing device_detail ID to link
+     * @param deviceFingerprintHash - Optional: fingerprint hash to find existing device
      */
-    static async createPassword(userId: string, password: string, deviceDetailId?: string) {
+    static async createPassword(
+        userId: string, 
+        password: string, 
+        deviceDetailId?: string,
+        deviceFingerprintHash?: string
+    ) {
         const hashedPassword = await this.hashPassword(password);
         
         const data: any = {
@@ -37,9 +47,16 @@ export class PasswordService {
             senha_hash: hashedPassword
         };
         
-        // Only add device_detail_id if provided (and schema supports it)
+        // If deviceDetailId is provided, use it directly
         if (deviceDetailId) {
             data.device_detail_id = deviceDetailId;
+        } 
+        // Otherwise, if fingerprint hash is provided, look up existing device
+        else if (deviceFingerprintHash) {
+            const device = await DeviceDetailService.findByHash(deviceFingerprintHash);
+            if (device) {
+                data.device_detail_id = device.id;
+            }
         }
         
         return prisma.usuarioPassword.create({ data });

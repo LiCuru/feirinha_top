@@ -2,6 +2,7 @@ import { prisma } from '../prismaClient';
 import crypto from 'crypto';
 import argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
+import { DeviceDetailService } from './deviceDetailService';
 
 /**
  * Secure Session Service with Argon2id Token Hashing and Hybrid Device Validation
@@ -184,20 +185,20 @@ export class SecureSessionService {
         // Store device details first if provided
         let deviceDetailId: string | null = null;
         if (deviceInfo) {
-            // Create device detail record with all characteristics from device_detail table
-            const deviceDetail = await prisma.deviceDetail.create({
-                data: {
-                    fingerprint_hash: deviceFingerprint || 'unknown',
-                    mac_address: deviceInfo.macAddress || null,
-                    user_agent: deviceInfo.userAgent || null,
-                    device_type: deviceType || null,
-                    screen_resolution: deviceInfo.screenResolution || null,
-                    screen_color_depth: deviceInfo.screenColorDepth || null,
-                    pixel_ratio: deviceInfo.pixelRatio ? new Prisma.Decimal(deviceInfo.pixelRatio) : null,
-                    installed_fonts_hash: deviceInfo.installedFontsHash || null,
-                    webgl_renderer: deviceInfo.webglRenderer || null
+            // Find existing device by fingerprint hash, or create new one
+            const deviceDetail = await DeviceDetailService.findOrCreateByHash(
+                deviceFingerprint || 'unknown',
+                {
+                    mac_address: deviceInfo.macAddress || undefined,
+                    user_agent: deviceInfo.userAgent || undefined,
+                    device_type: deviceType || undefined,
+                    screen_resolution: deviceInfo.screenResolution || undefined,
+                    screen_color_depth: deviceInfo.screenColorDepth || undefined,
+                    pixel_ratio: deviceInfo.pixelRatio || undefined,
+                    installed_fonts_hash: deviceInfo.installedFontsHash || undefined,
+                    webgl_renderer: deviceInfo.webglRenderer || undefined
                 }
-            });
+            );
             deviceDetailId = deviceDetail.id;
 
             // Create session detail with device reference

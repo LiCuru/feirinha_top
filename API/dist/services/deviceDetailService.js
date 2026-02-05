@@ -7,14 +7,26 @@ class DeviceDetailService {
     static hashFingerprint(fingerprintData) {
         return (0, crypto_1.createHash)('sha256').update(fingerprintData).digest('hex');
     }
+    /**
+     * Find or create device using raw fingerprint data (will be hashed)
+     */
     static async createOrUpdateDevice(fingerprintData, metadata) {
         const fingerprintHash = this.hashFingerprint(fingerprintData);
+        return this.findOrCreateByHash(fingerprintHash, metadata);
+    }
+    /**
+     * Find or create device using pre-computed fingerprint hash
+     * This is useful when the caller already has the hash (e.g., sessionServiceSecure)
+     */
+    static async findOrCreateByHash(fingerprintHash, metadata) {
+        // First, try to find existing device by hash
         const existingDevice = await prismaClient_1.prisma.deviceDetail.findFirst({
             where: { fingerprint_hash: fingerprintHash }
         });
         if (existingDevice) {
             return existingDevice;
         }
+        // Create new device if not found
         return await prismaClient_1.prisma.deviceDetail.create({
             data: {
                 fingerprint_hash: fingerprintHash,
@@ -27,6 +39,14 @@ class DeviceDetailService {
                 installed_fonts_hash: metadata.installed_fonts_hash,
                 webgl_renderer: metadata.webgl_renderer
             }
+        });
+    }
+    /**
+     * Find device by pre-computed hash (returns null if not found)
+     */
+    static async findByHash(fingerprintHash) {
+        return await prismaClient_1.prisma.deviceDetail.findFirst({
+            where: { fingerprint_hash: fingerprintHash }
         });
     }
     static async getDeviceById(deviceId) {

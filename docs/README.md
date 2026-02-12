@@ -102,9 +102,23 @@ git clone git@github.com:LiCuru/feirinha_da_esquina.git
 
 ### Passo 2 - Criação do aquivo secret
 
-Depois de clonar, você vai precisar criar um arquivo `feirinha_da_esquina/API/secrets/db-password.txt`.
+Entre na pasta feirinha_da_esquina:
 
-Dentro desse arquivo, coloque a senha do banco de dados.
+`cd feirinha_da_esquina/API`
+
+Crie a pasta `secrets`:
+
+`mkdir secrets`
+
+Entre na pasta secrets:
+
+`cd secrets`
+
+Crie o arquivo `db-password.txt`:
+
+`touch db-password.txt`
+
+Crie a senha do banco de dados dentro do arquivo e salve.
 
 (O arquivo `feirinha_da_esquina/API/secrets/db-password.txt` é solicitado pelo docker no final do arquivo `compose.yaml`)
 

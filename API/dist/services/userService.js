@@ -24,13 +24,22 @@ class UserService {
                 social_profile_3: true,
                 social_profile_4: true,
                 created_at: true,
-                deleted_at: true
+                deleted_at: true,
+                // Include the latest name from temporal table
+                usuario_nomes: {
+                    orderBy: { timestamp: 'desc' },
+                    take: 1,
+                    select: { nome: true }
+                }
             }
         });
         if (!usuario) {
             throw new errorHandler_1.NotFoundError('Usuário');
         }
-        return usuario;
+        // Extract the latest nome from the temporal table
+        const { usuario_nomes, ...rest } = usuario;
+        const nome = usuario_nomes[0]?.nome || null;
+        return { ...rest, nome };
     }
     /**
      * Get user by username slug

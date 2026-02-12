@@ -94,12 +94,7 @@ const getUsuarioById = async (req, res) => {
     try {
         const { id } = req.params;
         const usuario = await userService_1.UserService.getUsuarioById(id);
-        // Map username_slug to nome for response
-        const response = {
-            ...usuario,
-            nome: usuario.username_slug || usuario.email.split('@')[0]
-        };
-        res.status(200).json(response);
+        res.status(200).json(usuario);
     }
     catch (error) {
         (0, errorHandler_1.handleServiceError)(error, res);

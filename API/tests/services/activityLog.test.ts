@@ -383,43 +383,7 @@ describe('Activity Log Service', () => {
     });
   });
 
-  describe.skip('getSuspiciousActivities (not implemented)', () => {
-    beforeEach(async () => {
-      await ActivityLogService.logActivity({
-        usuarioId: testUserId,
-        statusCode: 401
-      });
-
-      await ActivityLogService.logActivity({
-        usuarioId: testUserId,
-        statusCode: 403
-      });
-
-      await ActivityLogService.logActivity({
-        usuarioId: testUserId,
-        httpMethod: 'GET',
-        statusCode: 500
-      });
-
-      await ActivityLogService.logActivity({
-        usuarioId: testUserId,
-        httpMethod: 'GET',
-        statusCode: 200
-      });
-    });
-
-    it.skip('should detect activities with error status codes', async () => {
-      // Method not implemented yet
-      // const suspicious = await ActivityLogService.getSuspiciousActivities(undefined, 24);
-      expect(true).toBe(true);
-    });
-
-    it.skip('should filter suspicious activities by user', async () => {
-      // Method not implemented yet
-      // const suspicious = await ActivityLogService.getSuspiciousActivities(testUserId, 24);
-      expect(true).toBe(true);
-    });
-  });
+  // Note: getSuspiciousActivities tests removed - method not implemented
 
   describe('getUserActivityStats', () => {
     beforeEach(async () => {
@@ -491,52 +455,7 @@ describe('Activity Log Service', () => {
     });
   });
 
-  describe.skip('getResourceActivities (deprecated)', () => {
-    const testResourceId = '12345-test-resource-uuid';
-
-    beforeEach(async () => {
-      await ActivityLogService.logActivity({
-        usuarioId: testUserId,
-        httpMethod: 'POST',
-        endpoint: 'post',
-        tableId: testResourceId,
-        
-      });
-
-      await ActivityLogService.logActivity({
-        usuarioId: testUserId2,
-        httpMethod: 'GET',
-        endpoint: 'post',
-        tableId: testResourceId,
-        
-      });
-
-      await ActivityLogService.logActivity({
-        usuarioId: testUserId,
-        httpMethod: 'PUT',
-        endpoint: 'post',
-        tableId: testResourceId,
-        
-      });
-
-      await ActivityLogService.logActivity({
-        usuarioId: testUserId,
-        httpMethod: 'GET',
-        endpoint: 'imagem',
-        tableId: '999-other-resource'
-      });
-    });
-
-    it.skip('should get all activities for a specific resource', async () => {
-      // Method deprecated
-      expect(true).toBe(true);
-    });
-
-    it.skip('should include user information', async () => {
-      // Method deprecated
-      expect(true).toBe(true);
-    });
-  });
+  // Note: getResourceActivities tests removed - method deprecated
 
   describe('getActivityTimeline', () => {
     beforeEach(async () => {

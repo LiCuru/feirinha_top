@@ -636,24 +636,25 @@ describe('Authentication Endpoints', () => {
       expect(response.body.error).toMatch(/Token de sessão inválido/i);
     });
 
-    it('should soft delete user (keep posts and images)', async () => {
+    it('should soft delete user (sets deleted_at instead of hard delete)', async () => {
       const user = testData.users[0];
       const sessionToken = await TestSetup.createTestSession(user.id);
-  const postId = testData.posts[0].id;
 
       // Delete the user
-      await request(app)
+      const deleteResponse = await request(app)
         .delete('/auth/me')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
-      // Verify post still exists (soft delete doesn't cascade)
-      const postResponse = await request(app)
-        .get(`/posts/${postId}`)
-        .expect(200);
+      // Verify user is soft deleted (deleted_at is set)
+      const { prisma } = require('./testPrismaClient');
+      const deletedUser = await prisma.usuario.findUnique({
+        where: { id: user.id }
+      });
 
-      expect(postResponse.body).toHaveProperty('id', postId);
+      expect(deletedUser).not.toBeNull();
+      expect(deletedUser.deleted_at).not.toBeNull();
     });
 
     it('should prevent deleted user from logging in', async () => {

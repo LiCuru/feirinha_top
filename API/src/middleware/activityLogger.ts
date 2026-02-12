@@ -118,8 +118,7 @@ function extractResourceInfo(path: string, method: string): {
     'imagem', 'imagens', 'images',
     'tag', 'tags',
     'comentario', 'comentarios', 'comments',
-    'grupo', 'grupos', 'groups',
-    'cooperativa', 'cooperativas'
+    'grupo', 'grupos', 'groups'
   ];
 
   let resourceType: string | null = null;

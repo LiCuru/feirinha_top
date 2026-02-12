@@ -48,14 +48,8 @@ const usuarios_controllers_1 = require("./controllers/usuarios.controllers");
 const auth_controllers_1 = require("./controllers/auth.controllers");
 // Import 2FA specific controllers
 const twoFactor_controllers_1 = require("./controllers/twoFactor.controllers");
-// Import post controllers
-const posts_controllers_1 = require("./controllers/posts.controllers");
-// Import post temporal controllers
-const postTemporal_controllers_1 = require("./controllers/postTemporal.controllers");
 // Import image controllers
 const imagens_controllers_1 = require("./controllers/imagens.controllers");
-// Import cooperativa controllers - DISABLED (table removed)
-// import { createCooperativa, getCooperativaById, updateCooperativa } from './controllers/cooperativa.controllers';
 // Import validation middleware
 const validation_1 = require("./middleware/validation");
 // Import session authentication middleware
@@ -233,21 +227,10 @@ const passwordResetRequestLimiter = (0, validation_1.createIPRateLimiter)(60 * 6
 const cepLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 20, 'Máximo 20 consultas de CEP por IP por minuto');
 // User-based limiters for authenticated endpoints (fair per-user limits)
 const createUserLimiter = (0, validation_1.createUserRateLimiter)(15 * 60 * 1000, 5, 'Máximo 5 usuários criados por conta a cada 15 minutos');
-const createPostLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 10, 'Máximo 10 posts criados por minuto');
-// DISABLED - Cooperativa table removed
-// const createCooperativaLimiter = createUserRateLimiter(60 * 60 * 1000, 5, 'Máximo 5 cooperativas criadas por hora');
 const uploadImageLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 20, 'Máximo 20 uploads de imagem por minuto');
 const passwordChangeLimiter = (0, validation_1.createUserRateLimiter)(60 * 60 * 1000, 3, 'Máximo 3 mudanças de senha por hora');
 // Content management limiters
-const updatePostLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 15, 'Máximo 15 atualizações de posts por minuto');
-const deletePostLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 10, 'Máximo 10 exclusões de posts por minuto');
 const deleteImageLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 20, 'Máximo 20 exclusões de imagens por minuto');
-// Post temporal attribute limiters
-const addPostNomeLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 15, 'Máximo 15 atualizações de nome por minuto');
-const addPostDescricaoLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 15, 'Máximo 15 atualizações de descrição por minuto');
-const addPostPrecoLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 15, 'Máximo 15 atualizações de preço por minuto');
-const addPostImagemLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 20, 'Máximo 20 vínculos de imagem por minuto');
-const removePostImagemLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 15, 'Máximo 15 remoções de imagem por minuto');
 // Account management limiters
 const logoutLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 10, 'Máximo 10 logouts por minuto');
 const logoutAllLimiter = (0, validation_1.createUserRateLimiter)(5 * 60 * 1000, 3, 'Máximo 3 logouts de todas as sessões a cada 5 minutos');
@@ -308,22 +291,7 @@ taskRouter.post('/usuarios', createUserLimiter, (0, validation_1.validateBody)(v
 taskRouter.get('/usuarios', usuarios_controllers_1.getUsuarios);
 taskRouter.get('/usuarios/:id', (0, validation_1.validateParams)(validation_1.uuidSchema), usuarios_controllers_1.getUsuarioById);
 taskRouter.get('/usuarios/username/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), usuarios_controllers_1.getUsuarioByUsernameSlug);
-// Post routes
-taskRouter.post('/posts', sessionAuth_1.authenticateSession, createPostLimiter, (0, validation_1.validateBody)(validation_1.postSchema), posts_controllers_1.createPost);
-taskRouter.get('/posts', posts_controllers_1.getPosts);
-taskRouter.get('/posts/:postId', (0, validation_1.validateParams)(validation_1.postIdSchema), posts_controllers_1.getPostById);
-taskRouter.put('/posts/:postId', sessionAuth_1.authenticateSession, updatePostLimiter, (0, validation_1.validateParams)(validation_1.postIdSchema), (0, validation_1.validateBody)(validation_1.postUpdateSchema), posts_controllers_1.updatePost);
-taskRouter.delete('/posts/:postId', sessionAuth_1.authenticateSession, deletePostLimiter, (0, validation_1.validateParams)(validation_1.postIdSchema), posts_controllers_1.deletePost);
-// Post approval status route (requires authentication)
-taskRouter.get('/posts/:postId/approval-status', sessionAuth_1.authenticateSession, (0, validation_1.validateParams)(validation_1.postIdSchema), posts_controllers_1.getPostApprovalStatus);
-// Post temporal attribute routes
-taskRouter.post('/posts/:postId/nome', sessionAuth_1.authenticateSession, addPostNomeLimiter, (0, validation_1.validateParams)(validation_1.postIdSchema), postTemporal_controllers_1.addPostNome);
-taskRouter.post('/posts/:postId/descricao', sessionAuth_1.authenticateSession, addPostDescricaoLimiter, (0, validation_1.validateParams)(validation_1.postIdSchema), postTemporal_controllers_1.addPostDescricao);
-taskRouter.post('/posts/:postId/preco', sessionAuth_1.authenticateSession, addPostPrecoLimiter, (0, validation_1.validateParams)(validation_1.postIdSchema), postTemporal_controllers_1.addPostPreco);
-taskRouter.post('/posts/:postId/imagem', sessionAuth_1.authenticateSession, addPostImagemLimiter, (0, validation_1.validateParams)(validation_1.postIdSchema), postTemporal_controllers_1.addPostImagem);
-taskRouter.delete('/posts/:postId/imagem/:imagemId', sessionAuth_1.authenticateSession, removePostImagemLimiter, postTemporal_controllers_1.removePostImagem);
-taskRouter.get('/posts/:postId/imagens', (0, validation_1.validateParams)(validation_1.postIdSchema), postTemporal_controllers_1.getPostImagens);
-// Legacy route retained but now requires auth and same-user check
+// Image routes
 taskRouter.post('/imagens', sessionAuth_1.authenticateSession, uploadImageLimiter, imagens_controllers_1.upload.single('file'), imagens_controllers_1.createImagem);
 taskRouter.get('/imagens/user/:userId', (0, validation_1.validateParams)(validation_1.userIdSchema), imagens_controllers_1.getImagensByUserId);
 taskRouter.delete('/imagens/:id', sessionAuth_1.authenticateSession, deleteImageLimiter, (0, validation_1.validateParams)(validation_1.uuidSchema), imagens_controllers_1.deleteImagem);

@@ -99,13 +99,7 @@ export const getUsuarioById = async (req: Request, res: Response): Promise<void>
         
         const usuario = await UserService.getUsuarioById(id);
         
-        // Map username_slug to nome for response
-        const response = {
-            ...usuario,
-            nome: usuario.username_slug || usuario.email.split('@')[0]
-        };
-        
-        res.status(200).json(response);
+        res.status(200).json(usuario);
     } catch (error) {
         handleServiceError(error, res);
     }

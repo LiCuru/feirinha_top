@@ -96,44 +96,19 @@ describe('Error Handling and Edge Cases', () => {
       expect(rateLimitedResponses.length).toBeGreaterThan(0);
     }, 10000);
 
-    it('should apply rate limiting to follow actions', async () => {
-      const targetUserId = testData.users[1].id;
-      const responses = [];
-      
-      // Make requests sequentially to ensure rate limiter sees them all
-      for (let i = 0; i < 21; i++) {
-        const response = await request(app)
-          .post(`/usuarios/${targetUserId}/follow`)
-          .set(authHeaderUser1)
-          .set('x-device-info', TEST_DEVICE_INFO);
-        responses.push(response);
-      }
-      
-      // Follow endpoint may not exist, so check for 404 or 429
-      const rateLimitedResponses = responses.filter(res => res.status === 429);
-      const notFoundResponses = responses.filter(res => res.status === 404);
-      // Either rate limited OR endpoint not found is acceptable
-      expect(rateLimitedResponses.length + notFoundResponses.length).toBeGreaterThan(0);
-    }, 15000);
-
-    it('should apply rate limiting to post creation', async () => {
+    it('should apply rate limiting to 2FA setup attempts', async () => {
       const responses = [];
       
       // Make requests sequentially to ensure rate limiter sees them all
       for (let i = 0; i < 11; i++) {
         const response = await request(app)
-          .post('/posts')
+          .post('/auth/2fa/setup')
           .set(authHeaderUser1)
-          .set('x-device-info', TEST_DEVICE_INFO)
-          .send({
-            nome: `Test Post ${i}`,
-            descricao: 'Test description',
-            preco: 100
-          });
+          .set('x-device-info', TEST_DEVICE_INFO);
         responses.push(response);
       }
       
-      // Should see 429 after 10 posts
+      // Should see 429 after limit is exceeded
       const rateLimitedResponses = responses.filter(res => res.status === 429);
       expect(rateLimitedResponses.length).toBeGreaterThan(0);
     }, 15000);
@@ -190,64 +165,7 @@ describe('Error Handling and Edge Cases', () => {
       expect(response.body).toHaveProperty('error');
     });
 
-    it('should handle decimal precision in product prices', async () => {
-      const productData = {
-        nome: 'Precision Test Product',
-        descricao: 'Test description',
-        preco: 123.46, // Using valid precision
-        tipo: 'produto'
-      };
-
-      const response = await request(app)
-        .post('/posts')
-        .set(authHeaderUser1)
-        .set('x-device-info', TEST_DEVICE_INFO)
-        .send(productData);
-
-      // Should succeed or fail with validation error
-      expect([200, 201, 400]).toContain(response.status);
-      if (response.status === 201 && response.body.post?.preco) {
-        expect(response.body.post.preco).toMatch(/^\d+\.\d+$/);
-      }
-    });
-
-    it('should handle zero and very small prices', async () => {
-      const productData = {
-        nome: 'Small Price Product',
-        descricao: 'Test description',
-        preco: 0.01,
-        tipo: 'produto'
-      };
-
-      const response = await request(app)
-        .post('/posts')
-        .set(authHeaderUser1)
-        .set('x-device-info', TEST_DEVICE_INFO)
-        .send(productData);
-
-      // Should succeed or fail with validation error
-      expect([200, 201, 400]).toContain(response.status);
-      if (response.status === 201 && response.body.post?.preco) {
-        expect(parseFloat(response.body.post.preco)).toBeGreaterThan(0);
-      }
-    });
-
-    it('should reject negative prices', async () => {
-      const productData = {
-        nome: 'Negative Price Product',
-        preco: -10.50,
-        tipo: 'produto'
-      };
-
-      const response = await request(app)
-        .post('/posts')
-        .set(authHeaderUser1)
-        .set('x-device-info', TEST_DEVICE_INFO)
-        .send(productData)
-        .expect(400);
-
-      expect(response.body).toHaveProperty('error');
-    });
+    // Note: Product price tests removed - posts feature being redone
   });
 
   describe('Content-Type Handling', () => {
@@ -307,22 +225,7 @@ describe('Error Handling and Edge Cases', () => {
       expect([400, 401, 409]).toContain(response.status);
     });
 
-    // With authenticated creation removing explicit usuario_id, a foreign key violation via body is no longer possible.
-    // Instead, ensure unauthenticated request is rejected prior to creation.
-    it('should reject product creation when not authenticated (simulating missing user context)', async () => {
-      const productData = {
-        nome: 'Invalid User Product',
-        preco: 99.99,
-        tipo: 'produto'
-      };
-
-      const response = await request(app)
-        .post('/posts')
-        .send(productData)
-        .expect(401);
-
-      expect(response.body).toHaveProperty('error');
-    });
+    // Note: Product creation test removed - posts feature being redone
   });
 
   describe('Authentication Edge Cases', () => {

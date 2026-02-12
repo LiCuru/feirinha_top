@@ -23,12 +23,6 @@ describe('Basic API Integration', () => {
     expect(response.body.length).toBeGreaterThan(0);
   });
 
-  it('GET /posts should return a list of posts', async () => {
-    const response = await request(app).get('/posts');
-    expect(response.status).toBe(200);
-    expect(Array.isArray(response.body)).toBe(true);
-  });
-
   it('should have proper CORS headers', async () => {
     const response = await request(app)
       .get('/usuarios')

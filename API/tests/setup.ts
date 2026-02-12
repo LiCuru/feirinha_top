@@ -61,37 +61,68 @@ export class TestSetup {
   
   static async clearDatabase() {
     try {
-      // Try to delete tables that exist, ignore errors for tables that don't exist
-      const clearOperations = [
-        () => prisma.usuarioNome.deleteMany().catch(() => {}),
-        () => prisma.imagem.deleteMany().catch(() => {}),
-        () => prisma.passwordResetToken.deleteMany().catch(() => {}),
-        () => prisma.sessao.deleteMany().catch(() => {}),
-        // Clear post tables (in reverse order of dependencies)
-        () => prisma.postImagem.deleteMany().catch(() => {}),
-        () => prisma.postDescricao.deleteMany().catch(() => {}),
-        () => prisma.postNome.deleteMany().catch(() => {}),
-        () => prisma.postPreco.deleteMany().catch(() => {}),
-        () => prisma.post.deleteMany().catch(() => {}),
-        // Clear grupo tables
-        () => prisma.grupoNome.deleteMany().catch(() => {}),
-        () => prisma.grupoDescricao.deleteMany().catch(() => {}),
-        () => prisma.grupo.deleteMany().catch(() => {}),
-        // Clear produto tables
-        () => prisma.produtoNome.deleteMany().catch(() => {}),
-        () => prisma.produtoImagem.deleteMany().catch(() => {}),
-        () => prisma.produto.deleteMany().catch(() => {}),
-        // Clear users last
-        () => prisma.usuario.deleteMany().catch(() => {}),
-      ];
-
-      // Execute clear operations sequentially to avoid deadlocks between related tables
-      for (const op of clearOperations) {
-        await op();
-      }
+      // Use raw SQL with TRUNCATE CASCADE to handle FK constraints properly
+      // This is more reliable than deleteMany for clearing test data
+      await prisma.$executeRawUnsafe(`
+        DO $$ 
+        DECLARE
+          tables_to_truncate TEXT[] := ARRAY[
+            'sessao_detail', 'sessao', 'device_detail',
+            'usuario_password', 'password_reset_token',
+            'usuario_nome', 'imagem',
+            'post_imagem', 'post_descricao', 'post_nome', 'post_preco', 'post',
+            'post_unidade',
+            'grupo_nome', 'grupo_descricao', 'grupo',
+            'produto_nome', 'produto_imagem', 'produto',
+            'produto_tipo', 'especie',
+            'usuario'
+          ];
+          tbl TEXT;
+        BEGIN
+          FOREACH tbl IN ARRAY tables_to_truncate
+          LOOP
+            BEGIN
+              EXECUTE format('TRUNCATE TABLE %I CASCADE', tbl);
+            EXCEPTION WHEN undefined_table THEN
+              -- Table doesn't exist, skip it
+            END;
+          END LOOP;
+        END $$;
+      `);
     } catch (error: any) {
-      console.error('Error clearing database:', error);
-      // For debugging purposes, still continue
+      // Fallback to deleteMany if raw SQL fails
+      console.error('TRUNCATE failed, falling back to deleteMany:', error.message);
+      try {
+        const clearOperations = [
+          () => prisma.sessaoDetail.deleteMany().catch(() => {}),
+          () => prisma.sessao.deleteMany().catch(() => {}),
+          () => prisma.deviceDetail.deleteMany().catch(() => {}),
+          () => prisma.usuarioPassword.deleteMany().catch(() => {}),
+          () => prisma.passwordResetToken.deleteMany().catch(() => {}),
+          () => prisma.usuarioNome.deleteMany().catch(() => {}),
+          () => prisma.imagem.deleteMany().catch(() => {}),
+          () => prisma.postImagem.deleteMany().catch(() => {}),
+          () => prisma.postDescricao.deleteMany().catch(() => {}),
+          () => prisma.postNome.deleteMany().catch(() => {}),
+          () => prisma.postPreco.deleteMany().catch(() => {}),
+          () => prisma.post.deleteMany().catch(() => {}),
+          () => prisma.postUnidade.deleteMany().catch(() => {}),
+          () => prisma.grupoNome.deleteMany().catch(() => {}),
+          () => prisma.grupoDescricao.deleteMany().catch(() => {}),
+          () => prisma.grupo.deleteMany().catch(() => {}),
+          () => prisma.produtoNome.deleteMany().catch(() => {}),
+          () => prisma.produtoImagem.deleteMany().catch(() => {}),
+          () => prisma.produto.deleteMany().catch(() => {}),
+          () => prisma.produtoTipo.deleteMany().catch(() => {}),
+          () => prisma.especie.deleteMany().catch(() => {}),
+          () => prisma.usuario.deleteMany().catch(() => {}),
+        ];
+        for (const op of clearOperations) {
+          await op();
+        }
+      } catch (fallbackError) {
+        console.error('Fallback cleanup also failed:', fallbackError);
+      }
     }
   }
 
@@ -153,6 +184,7 @@ export class TestSetup {
     });
 
     // Create user objects with names for testing (with senha for backward compatibility)
+    // Note: API now returns actual nome from usuario_nome temporal table
     const testUserWithName = {
       id: testUser.id,
       email: testUser.email,
@@ -166,7 +198,8 @@ export class TestSetup {
       social_profile_4: testUser.social_profile_4,
       banned: testUser.banned,
       created_at: testUser.created_at,
-      nome: 'test-user' // URL-safe slug
+      nome: 'Test User', // Actual name from usuario_nome table
+      username_slug: 'test-user'
     };
     
     const testUser2WithName = {
@@ -182,101 +215,18 @@ export class TestSetup {
       social_profile_4: testUser2.social_profile_4,
       banned: testUser2.banned,
       created_at: testUser2.created_at,
-      nome: 'test-user-2' // URL-safe slug
+      nome: 'Test User 2', // Actual name from usuario_nome table
+      username_slug: 'test-user-2'
     };
 
-    // Create product-related data for Posts
-    // Create ProdutoTipo
-    const produtoTipo = await prisma.produtoTipo.create({
-      data: {
-        tipo: 'Vegetal',
-        modification_type: 'create',
-        modified_by: testUser.id
-      }
-    });
-
-    // Create especie (required for Produto)
-    const especie = await prisma.especie.create({
-      data: {
-        nome_cientifico: 'Solanum lycopersicum',
-        genero: 'Solanum',
-        familia: 'Solanaceae',
-        variedade: 'Tomate'
-      }
-    });
-
-    // Create Produto
-    const produto = await prisma.produto.create({
-      data: {
-        usuario_produtor_id: testUser.id,
-        tipo_id: produtoTipo.id,
-        especie_id: especie.id,
-        modified_by: testUser.id
-      }
-    });
-
-    // Create ProdutoNome
-    await prisma.produtoNome.create({
-      data: {
-        produto_id: produto.id,
-        nome: 'Tomate Orgânico',
-        named_by: testUser.id
-      }
-    });
-
-    // Create PostUnidade
-    const postUnidade = await prisma.postUnidade.create({
-      data: {
-        unidade: 'kg'
-      }
-    });
-
-    // Create base post with new schema
-    const basePost = await prisma.post.create({
-      data: {
-        produto_id: produto.id,
-        unidade_id: postUnidade.id,
-        usuario_vendedor_id: testUser.id,
-        quantidade: 100,
-        modification_type: 'create',
-        modified_by: testUser.id
-      }
-    });
-
-    await prisma.postNome.create({
-      data: {
-        post_id: basePost.id,
-        nome: 'Produto Teste',
-        named_by: testUser.id
-      }
-    });
-
-    await prisma.postDescricao.create({
-      data: {
-        post_id: basePost.id,
-        descricao: 'Descrição de teste',
-        described_by: testUser.id
-      }
-    });
-
-    await prisma.postPreco.create({
-      data: {
-        post_id: basePost.id,
-        preco_unitario: 10.0,
-        priced_by: testUser.id
-      }
-    });
+    // Note: Post-related test data creation removed as posts feature is being redone
 
     // Return with explicit usuario and usuario2 keys
     const returnValue: any = {};
     returnValue.usuario = testUserWithName;
     returnValue.usuario2 = testUser2WithName;
     returnValue.users = [testUserWithName, testUser2WithName];
-    returnValue.posts = [basePost];
-    returnValue.produto = produto;
-    returnValue.produtoTipo = produtoTipo;
-    returnValue.especie = especie;
-    returnValue.postUnidade = postUnidade;
+    returnValue.posts = []; // Empty for now, posts feature being redone
     
     return returnValue;
   }

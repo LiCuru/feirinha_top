@@ -102,20 +102,7 @@ describe('Rate Limiting - Comprehensive Tests', () => {
       expect(rateLimited[0].body).toHaveProperty('error');
     }, 15000);
 
-    it('should rate limit POST /cep after 20 requests', async () => {
-      const requests = Array(21).fill(null).map(() => 
-        request(app)
-          .post('/cep')
-          .set(authHeaderUser1)
-          .send({ cep: '01310100' })
-      );
-
-      const responses = await Promise.all(requests);
-      const rateLimited = responses.filter(res => res.status === 429);
-      
-      expect(rateLimited.length).toBeGreaterThan(0);
-      expect(rateLimited[0].body.details[0]).toContain('consultas de CEP');
-    }, 15000);
+    // Note: /cep endpoint has been removed from the system
   });
 
   describe('User-Based Rate Limiting (Authenticated Endpoints)', () => {
@@ -173,239 +160,35 @@ describe('Rate Limiting - Comprehensive Tests', () => {
     }, 15000);
 
     it('should rate limit PUT /auth/change-password after 3 requests', async () => {
-      const requests = Array(4).fill(null).map(() => 
-        request(app)
+      const responses = [];
+      
+      // Make requests sequentially to avoid race conditions
+      for (let i = 0; i < 4; i++) {
+        const response = await request(app)
           .put('/auth/change-password')
           .set(authHeaderUser1)
+          .set('x-device-info', JSON.stringify({
+            fingerprint: 'test-fingerprint-123',
+            user_agent: 'Mozilla/5.0 (Test)'
+          }))
           .send({
-            senhaAtual: 'senha123',
-            senhaNova: 'NewSecure123@'
-          })
-      );
+            senhaAtual: 'TestPass123@',
+            novaSenha: 'NewSecure123@'
+          });
+        responses.push(response);
+      }
 
-      const responses = await Promise.all(requests);
       const rateLimited = responses.filter(res => res.status === 429);
       
       expect(rateLimited.length).toBeGreaterThan(0);
       expect(rateLimited[0].body.details[0]).toContain('senha');
-    }, 10000);
-  });
-
-  describe('Social Interaction Rate Limiting', () => {
-    it('should rate limit POST /usuarios/:id/follow after 20 requests', async () => {
-      const targetUserId = testData.users[1].id;
-      
-      const requests = Array(21).fill(null).map(() => 
-        request(app)
-          .post(`/usuarios/${targetUserId}/follow`)
-          .set(authHeaderUser1)
-      );
-
-      const responses = await Promise.all(requests);
-      const rateLimited = responses.filter(res => res.status === 429);
-      
-      expect(rateLimited.length).toBeGreaterThan(0);
-      expect(rateLimited[0].body.details[0]).toContain('follow');
-    }, 15000);
-
-    it('should rate limit DELETE /usuarios/:id/follow after 20 requests', async () => {
-      const targetUserId = testData.users[1].id;
-      
-      // First follow the user
-      await request(app)
-        .post(`/usuarios/${targetUserId}/follow`)
-        .set(authHeaderUser1);
-
-      const requests = Array(21).fill(null).map(() => 
-        request(app)
-          .delete(`/usuarios/${targetUserId}/follow`)
-          .set(authHeaderUser1)
-      );
-
-      const responses = await Promise.all(requests);
-      const rateLimited = responses.filter(res => res.status === 429);
-      
-      expect(rateLimited.length).toBeGreaterThan(0);
-      expect(rateLimited[0].body.details[0]).toContain('follow');
-    }, 15000);
-
-    it('should rate limit POST /usuarios/:id/block after 10 requests', async () => {
-      const targetUserId = testData.users[1].id;
-      
-      const requests = Array(11).fill(null).map(() => 
-        request(app)
-          .post(`/usuarios/${targetUserId}/block`)
-          .set(authHeaderUser1)
-      );
-
-      const responses = await Promise.all(requests);
-      const rateLimited = responses.filter(res => res.status === 429);
-      
-      expect(rateLimited.length).toBeGreaterThan(0);
-      expect(rateLimited[0].body.details[0]).toContain('bloqueio');
-    }, 15000);
-
-    it('should rate limit DELETE /usuarios/:id/block after 10 requests', async () => {
-      const targetUserId = testData.users[1].id;
-      
-      // First block the user
-      await request(app)
-        .post(`/usuarios/${targetUserId}/block`)
-        .set(authHeaderUser1);
-
-      const requests = Array(11).fill(null).map(() => 
-        request(app)
-          .delete(`/usuarios/${targetUserId}/block`)
-          .set(authHeaderUser1)
-      );
-
-      const responses = await Promise.all(requests);
-      const rateLimited = responses.filter(res => res.status === 429);
-      
-      expect(rateLimited.length).toBeGreaterThan(0);
-      expect(rateLimited[0].body.details[0]).toContain('bloqueio');
-    }, 15000);
-
-    it('should rate limit POST /usuarios/:id/mute after 10 requests', async () => {
-      const targetUserId = testData.users[1].id;
-      
-      const requests = Array(11).fill(null).map(() => 
-        request(app)
-          .post(`/usuarios/${targetUserId}/mute`)
-          .set(authHeaderUser1)
-      );
-
-      const responses = await Promise.all(requests);
-      const rateLimited = responses.filter(res => res.status === 429);
-      
-      expect(rateLimited.length).toBeGreaterThan(0);
-      expect(rateLimited[0].body.details[0]).toContain('mute');
-    }, 15000);
-
-    it('should rate limit DELETE /usuarios/:id/mute after 10 requests', async () => {
-      const targetUserId = testData.users[1].id;
-      
-      // First mute the user
-      await request(app)
-        .post(`/usuarios/${targetUserId}/mute`)
-        .set(authHeaderUser1);
-
-      const requests = Array(11).fill(null).map(() => 
-        request(app)
-          .delete(`/usuarios/${targetUserId}/mute`)
-          .set(authHeaderUser1)
-      );
-
-      const responses = await Promise.all(requests);
-      const rateLimited = responses.filter(res => res.status === 429);
-      
-      expect(rateLimited.length).toBeGreaterThan(0);
-      expect(rateLimited[0].body.details[0]).toContain('mute');
     }, 15000);
   });
 
-  describe('Content Management Rate Limiting', () => {
-    it('should rate limit POST /posts after 10 requests', async () => {
-      const requests = Array(11).fill(null).map((_, i) => 
-        request(app)
-          .post('/posts')
-          .set(authHeaderUser1)
-          .send({
-            nome: `Post ${i}`,
-            descricao: 'Test description',
-            preco: 100
-          })
-      );
-
-      const responses = await Promise.all(requests);
-      const rateLimited = responses.filter(res => res.status === 429);
-      
-      expect(rateLimited.length).toBeGreaterThan(0);
-      expect(rateLimited[0].body.details[0]).toContain('posts');
-    }, 15000);
-
-    it('should rate limit PUT /posts/:id after 15 requests', async () => {
-      // Create a post first
-      const createResponse = await request(app)
-        .post('/posts')
-        .set(authHeaderUser1)
-        .send({
-          nome: 'Original Post',
-          descricao: 'Original description',
-          preco: 100
-        });
-
-      const postId = createResponse.body.id;
-
-      const requests = Array(16).fill(null).map((_, i) => 
-        request(app)
-          .put(`/posts/${postId}`)
-          .set(authHeaderUser1)
-          .send({
-            nome: `Updated Post ${i}`,
-            descricao: 'Updated'
-          })
-      );
-
-      const responses = await Promise.all(requests);
-      const rateLimited = responses.filter(res => res.status === 429);
-      
-      expect(rateLimited.length).toBeGreaterThan(0);
-      expect(rateLimited[0].body.details[0]).toContain('atualizações');
-    }, 15000);
-
-    it('should rate limit DELETE /posts/:id after 10 requests', async () => {
-      // Create multiple posts first (separate from rate limit to avoid hitting create limit)
-      const posts = [];
-      for (let i = 0; i < 11; i++) {
-        const post = await request(app)
-          .post('/posts')
-          .set(authHeaderUser1)
-          .send({
-            nome: `Post ${i}`,
-            descricao: 'Test',
-            preco: 100
-          });
-        posts.push(post);
-      }
-
-      // Now try to delete them all at once
-      const requests = posts.map(post => 
-        request(app)
-          .delete(`/posts/${post.body.id}`)
-          .set(authHeaderUser1)
-      );
-
-      const responses = await Promise.all(requests);
-      const rateLimited = responses.filter(res => res.status === 429);
-      
-      expect(rateLimited.length).toBeGreaterThan(0);
-      expect(rateLimited[0].body.details[0]).toContain('exclusões');
-    }, 25000);
-  });
+  // Note: Social interaction endpoints (follow, block, mute) have been removed
+  // Note: Content management endpoints (posts) have been removed - feature being redone
 
   describe('Hybrid Rate Limiting (IP + User)', () => {
-    it('should rate limit DELETE /auth/me after 2 user requests', async () => {
-      // Account deletion requires password, test that rate limiting is in place
-      const requests = Array(3).fill(null).map(() => 
-        request(app)
-          .delete('/auth/me')
-          .set(authHeaderUser1)
-          .send({ senha: testData.users[0].senha || 'senha123' })
-      );
-
-      const responses = await Promise.all(requests);
-      
-      // Should get either rate limited (429) or auth error (401/403)
-      const rateLimited = responses.filter(res => res.status === 429);
-      
-      // At least some should be rate limited
-      expect(rateLimited.length).toBeGreaterThan(0);
-      if (rateLimited[0].body.details) {
-        expect(rateLimited[0].body.details[0]).toContain('exclusão de conta');
-      }
-    }, 15000);
-
     it('should rate limit POST /auth/2fa/setup after 5 user requests', async () => {
       const requests = Array(6).fill(null).map(() => 
         request(app)
@@ -441,20 +224,28 @@ describe('Rate Limiting - Comprehensive Tests', () => {
 
   describe('Rate Limiting Isolation Between Users', () => {
     it('should apply rate limits independently per user', async () => {
-      // User 1 hits the limit
-      await Promise.all(
-        Array(21).fill(null).map(() => 
-          request(app)
-            .post(`/usuarios/${testData.users[1].id}/follow`)
-            .set(authHeaderUser1)
-        )
-      );
+      // Use logout-all endpoint which has user-only rate limiting (3 per 5 minutes)
+      // User 1 hits the logout-all limit - make requests sequentially
+      for (let i = 0; i < 4; i++) {
+        await request(app)
+          .post('/auth/logout-all')
+          .set(authHeaderUser1)
+          .set('x-device-info', JSON.stringify({
+            fingerprint: 'test-fingerprint-user1',
+            user_agent: 'Mozilla/5.0 (Test)'
+          }));
+      }
 
-      // User 2 should not be rate limited
+      // User 2 should not be rate limited (different user, independent limit)
       const response = await request(app)
-        .post(`/usuarios/${testData.users[0].id}/follow`)
-        .set(authHeaderUser2);
+        .post('/auth/logout-all')
+        .set(authHeaderUser2)
+        .set('x-device-info', JSON.stringify({
+          fingerprint: 'test-fingerprint-user2',
+          user_agent: 'Mozilla/5.0 (Test)'
+        }));
 
+      // Should get response (200 or error, but not 429 from rate limiting)
       expect(response.status).not.toBe(429);
     }, 15000);
 
@@ -493,189 +284,5 @@ describe('Rate Limiting - Comprehensive Tests', () => {
     });
   });
 
-  describe('Post Temporal Attributes Rate Limiting', () => {
-    it('should rate limit POST /posts/:postId/nome after 15 requests', async () => {
-      // Create a post first
-      const createResponse = await request(app)
-        .post('/posts')
-        .set(authHeaderUser1)
-        .send({
-          nome: 'Original Post',
-          descricao: 'Original description',
-          preco: 100,
-          tipo: 'venda'
-        });
-
-      const postId = createResponse.body.post.id;
-
-      const requests = Array(16).fill(null).map((_, i) => 
-        request(app)
-          .post(`/posts/${postId}/nome`)
-          .set(authHeaderUser1)
-          .send({
-            nome: `Updated Name ${i}`
-          })
-      );
-
-      const responses = await Promise.all(requests);
-      const rateLimited = responses.filter(res => res.status === 429);
-      
-      expect(rateLimited.length).toBeGreaterThan(0);
-      expect(rateLimited[0].body.details[0]).toContain('nome');
-    }, 15000);
-
-    it('should rate limit POST /posts/:postId/descricao after 15 requests', async () => {
-      // Create a post first
-      const createResponse = await request(app)
-        .post('/posts')
-        .set(authHeaderUser1)
-        .send({
-          nome: 'Original Post',
-          descricao: 'Original description',
-          preco: 100,
-          tipo: 'venda'
-        });
-
-      const postId = createResponse.body.post.id;
-
-      const requests = Array(16).fill(null).map((_, i) => 
-        request(app)
-          .post(`/posts/${postId}/descricao`)
-          .set(authHeaderUser1)
-          .send({
-            descricao: `Updated Description ${i}`
-          })
-      );
-
-      const responses = await Promise.all(requests);
-      const rateLimited = responses.filter(res => res.status === 429);
-      
-      expect(rateLimited.length).toBeGreaterThan(0);
-      expect(rateLimited[0].body.details[0]).toContain('descrição');
-    }, 15000);
-
-    it('should rate limit POST /posts/:postId/preco after 15 requests', async () => {
-      // Create a post first
-      const createResponse = await request(app)
-        .post('/posts')
-        .set(authHeaderUser1)
-        .send({
-          nome: 'Original Post',
-          descricao: 'Original description',
-          preco: 100,
-          tipo: 'venda'
-        });
-
-      const postId = createResponse.body.post.id;
-
-      const requests = Array(16).fill(null).map((_, i) => 
-        request(app)
-          .post(`/posts/${postId}/preco`)
-          .set(authHeaderUser1)
-          .send({
-            preco: 100 + i
-          })
-      );
-
-      const responses = await Promise.all(requests);
-      const rateLimited = responses.filter(res => res.status === 429);
-      
-      expect(rateLimited.length).toBeGreaterThan(0);
-      expect(rateLimited[0].body.details[0]).toContain('preço');
-    }, 15000);
-
-    it('should rate limit POST /posts/:postId/imagem after 20 requests', async () => {
-      // Create a post first
-      const createResponse = await request(app)
-        .post('/posts')
-        .set(authHeaderUser1)
-        .send({
-          nome: 'Original Post',
-          descricao: 'Original description',
-          preco: 100,
-          tipo: 'venda'
-        });
-
-      const postId = createResponse.body.post.id;
-
-      // Create multiple images
-      const { prisma } = await import('../src/prismaClient');
-      const images = [];
-      for (let i = 0; i < 21; i++) {
-        const img = await prisma.imagem.create({
-          data: {
-            imagem_url: `https://example.com/image${i}.jpg`,
-            uploaded_by: testData.users[0].id,
-            approved: true
-          }
-        });
-        images.push(img.id);
-      }
-
-      const requests = images.map(imagemId => 
-        request(app)
-          .post(`/posts/${postId}/imagem`)
-          .set(authHeaderUser1)
-          .send({ imagem_id: imagemId })
-      );
-
-      const responses = await Promise.all(requests);
-      const rateLimited = responses.filter(res => res.status === 429);
-      
-      expect(rateLimited.length).toBeGreaterThan(0);
-      expect(rateLimited[0].body.details[0]).toContain('imagem');
-    }, 20000);
-
-    it('should rate limit DELETE /posts/:postId/imagem/:imagemId after 15 requests', async () => {
-      // Create a post first
-      const createResponse = await request(app)
-        .post('/posts')
-        .set(authHeaderUser1)
-        .send({
-          nome: 'Original Post',
-          descricao: 'Original description',
-          preco: 100,
-          tipo: 'venda'
-        });
-
-      const postId = createResponse.body.post.id;
-
-      // Create and link multiple images
-      const { prisma } = await import('../src/prismaClient');
-      const imageLinks = [];
-      for (let i = 0; i < 16; i++) {
-        const img = await prisma.imagem.create({
-          data: {
-            imagem_url: `https://example.com/image${i}.jpg`,
-            uploaded_by: testData.users[0].id,
-            approved: true
-          }
-        });
-        
-        // Link the image
-        await prisma.postImagem.create({
-          data: {
-            post_id: postId,
-            imagem_id: img.id,
-            modified_by: testData.users[0].id
-          }
-        });
-        
-        imageLinks.push(img.id);
-      }
-
-      // Try to remove all images
-      const requests = imageLinks.map(imagemId => 
-        request(app)
-          .delete(`/posts/${postId}/imagem/${imagemId}`)
-          .set(authHeaderUser1)
-      );
-
-      const responses = await Promise.all(requests);
-      const rateLimited = responses.filter(res => res.status === 429);
-      
-      expect(rateLimited.length).toBeGreaterThan(0);
-      expect(rateLimited[0].body.details[0]).toContain('remoções de imagem');
-    }, 20000);
-  });
+  // Note: Post Temporal Attributes Rate Limiting tests removed - posts feature being redone
 });

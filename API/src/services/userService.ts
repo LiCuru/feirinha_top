@@ -51,7 +51,7 @@ export class UserService {
                 id: true,
                 username_slug: true,
                 email: true,
-                                email_validado: true,
+                email_validado: true,
                 whatsapp: true,
                 website: true,
                 social_profile_1: true,
@@ -59,7 +59,13 @@ export class UserService {
                 social_profile_3: true,
                 social_profile_4: true,
                 created_at: true,
-                deleted_at: true
+                deleted_at: true,
+                // Include the latest name from temporal table
+                usuario_nomes: {
+                    orderBy: { timestamp: 'desc' },
+                    take: 1,
+                    select: { nome: true }
+                }
             }
         });
 
@@ -67,7 +73,11 @@ export class UserService {
             throw new NotFoundError('Usuário');
         }
 
-        return usuario;
+        // Extract the latest nome from the temporal table
+        const { usuario_nomes, ...rest } = usuario;
+        const nome = usuario_nomes[0]?.nome || null;
+
+        return { ...rest, nome };
     }
 
     /**

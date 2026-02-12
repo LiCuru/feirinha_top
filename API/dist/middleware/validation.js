@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.createRateLimiter = exports.createHybridRateLimiter = exports.createUserRateLimiter = exports.createIPRateLimiter = exports.sanitizeBody = exports.validateParams = exports.validateBody = exports.registerSchema = exports.passwordResetSchema = exports.passwordResetRequestSchema = exports.changePasswordSchema = exports.loginSchema = exports.usernameSlugSchema = exports.postIdSchema = exports.userIdSchema = exports.uuidSchema = exports.idSchema = exports.cooperativaUpdateSchema = exports.cooperativaSchema = exports.postUpdateSchema = exports.postSchema = exports.usuarioUpdateSchema = exports.usuarioSchema = exports.sanitizePhoneE164 = exports.PHONE_E164_REGEX = exports.sanitizeNumeric = exports.sanitizeEmail = exports.validateImageFile = exports.imageUploadSchema = exports.sanitizePrice = exports.sanitizePostName = exports.sanitizeSlug = exports.sanitizeName = exports.sanitizeString = void 0;
+exports.createRateLimiter = exports.createHybridRateLimiter = exports.createUserRateLimiter = exports.createIPRateLimiter = exports.sanitizeBody = exports.validateParams = exports.validateBody = exports.registerSchema = exports.passwordResetSchema = exports.passwordResetRequestSchema = exports.changePasswordSchema = exports.loginSchema = exports.usernameSlugSchema = exports.postIdSchema = exports.userIdSchema = exports.uuidSchema = exports.idSchema = exports.usuarioUpdateSchema = exports.usuarioSchema = exports.sanitizePhoneE164 = exports.PHONE_E164_REGEX = exports.sanitizeNumeric = exports.sanitizeEmail = exports.validateImageFile = exports.imageUploadSchema = exports.sanitizePrice = exports.sanitizeSlug = exports.sanitizePostName = exports.sanitizeName = exports.sanitizeString = exports.sanitizeText = void 0;
 const joi_1 = __importDefault(require("joi"));
 const validator_1 = __importDefault(require("validator"));
 // Simple HTML sanitization function (without DOMPurify for server-side simplicity)
@@ -14,29 +14,44 @@ const sanitizeHtml = (input) => {
         .replace(/javascript:/gi, '') // Remove javascript: protocol
         .replace(/on\w+\s*=/gi, ''); // Remove event handlers
 };
-// Sanitization functions
-const sanitizeString = (input) => {
+// Character patterns for different text types (characters to REMOVE)
+const TEXT_PATTERNS = {
+    // Names: only letters, spaces, apostrophes, hyphens
+    name: /[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ\s'-]/g,
+    // General text: letters, numbers, spaces, common punctuation
+    general: /[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-.()&]/g,
+    // Description: same as general but allows more punctuation for longer text
+    description: /[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-.()&,;:!?]/g
+};
+/**
+ * Unified text sanitization function
+ * - Removes HTML/XSS attacks
+ * - Applies character whitelist based on text type
+ * - Trims whitespace
+ *
+ * @param input - The string to sanitize
+ * @param type - The type of text ('general' | 'name' | 'description')
+ * @returns Sanitized string
+ */
+const sanitizeText = (input, type = 'general') => {
     if (typeof input !== 'string')
         return '';
-    // Remove HTML tags and potential XSS
+    // Step 1: Remove HTML tags and potential XSS (always applied)
     const cleaned = sanitizeHtml(input);
-    // Remove characters that are not in our basic whitelist (letters, numbers, spaces, basic punctuation)
-    const whitelisted = cleaned.replace(/[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-.()&]/g, '');
-    // Trim whitespace
+    // Step 2: Apply character whitelist based on text type
+    const pattern = TEXT_PATTERNS[type] || TEXT_PATTERNS.general;
+    const whitelisted = cleaned.replace(pattern, '');
+    // Step 3: Trim whitespace
     return validator_1.default.trim(whitelisted);
 };
+exports.sanitizeText = sanitizeText;
+// Legacy aliases for backward compatibility
+const sanitizeString = (input) => (0, exports.sanitizeText)(input, 'general');
 exports.sanitizeString = sanitizeString;
-const sanitizeName = (input) => {
-    if (typeof input !== 'string')
-        return '';
-    // Remove HTML tags and potential XSS
-    const cleaned = sanitizeHtml(input);
-    // Keep only characters allowed for names
-    const whitelisted = cleaned.replace(/[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ\s'-]/g, '');
-    // Trim whitespace
-    return validator_1.default.trim(whitelisted);
-};
+const sanitizeName = (input) => (0, exports.sanitizeText)(input, 'name');
 exports.sanitizeName = sanitizeName;
+const sanitizePostName = (input) => (0, exports.sanitizeText)(input, 'general');
+exports.sanitizePostName = sanitizePostName;
 const sanitizeSlug = (input) => {
     if (typeof input !== 'string')
         return '';
@@ -57,17 +72,6 @@ const sanitizeSlug = (input) => {
     return slug;
 };
 exports.sanitizeSlug = sanitizeSlug;
-const sanitizePostName = (input) => {
-    if (typeof input !== 'string')
-        return '';
-    // Remove HTML tags and potential XSS
-    const cleaned = sanitizeHtml(input);
-    // Keep only characters allowed for post names
-    const whitelisted = cleaned.replace(/[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-.()&]/g, '');
-    // Trim whitespace
-    return validator_1.default.trim(whitelisted);
-};
-exports.sanitizePostName = sanitizePostName;
 const sanitizePrice = (input) => {
     if (typeof input !== 'string')
         return '';
@@ -166,11 +170,8 @@ const sanitizePhoneE164 = (input) => {
     return s;
 };
 exports.sanitizePhoneE164 = sanitizePhoneE164;
-// Character whitelists
+// Character whitelists for Joi validation
 const NOME_WHITELIST = /^[a-zA-ZÀ-ÿŀ-ſƀ-ɏ\s'-]+$/; // Letters, spaces, apostrophes, hyphens
-const USERNAME_SLUG_WHITELIST = /^[a-z0-9-]+$/; // URL-safe: lowercase letters, numbers, hyphens only
-const PRODUTO_NOME_WHITELIST = /^[a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-.()&]+$/; // Letters, numbers, spaces, common punctuation
-const PRECO_WHITELIST = /^[0-9]+([,.][0-9]{1,2})?$/; // Numbers with optional decimal (comma or dot)
 // Validation schemas
 exports.usuarioSchema = joi_1.default.object({
     nome: joi_1.default.string()
@@ -334,141 +335,6 @@ exports.usuarioUpdateSchema = joi_1.default.object({
         .messages({
         'string.max': 'Social profile 4 deve ter no máximo 255 caracteres'
     })
-});
-// Post schemas
-exports.postSchema = joi_1.default.object({
-    nome: joi_1.default.string()
-        .trim()
-        .min(2)
-        .max(200)
-        .pattern(PRODUTO_NOME_WHITELIST)
-        .required()
-        .messages({
-        'string.empty': 'Nome do post é obrigatório',
-        'string.min': 'Nome do post deve ter pelo menos 2 caracteres',
-        'string.max': 'Nome do post deve ter no máximo 200 caracteres',
-        'string.pattern.base': 'Nome do post deve conter apenas letras, números, espaços e caracteres: \'-().&'
-    }),
-    preco: joi_1.default.alternatives()
-        .try(joi_1.default.number().positive().precision(2).max(999999.99), joi_1.default.string().pattern(PRECO_WHITELIST))
-        .optional()
-        .messages({
-        'alternatives.match': 'Preço deve ser um número positivo com até 2 casas decimais (ex: 123,45 ou 123.45)',
-        'number.positive': 'Preço deve ser um valor positivo',
-        'number.max': 'Preço deve ser menor que 1.000.000,00',
-        'string.pattern.base': 'Preço deve conter apenas números e vírgula ou ponto para decimais (ex: 123,45)'
-    }),
-    descricao: joi_1.default.string()
-        .trim()
-        .max(1000)
-        .optional()
-        .messages({
-        'string.max': 'Descrição deve ter no máximo 1000 caracteres'
-    }),
-    tipo: joi_1.default.string()
-        .trim()
-        .min(2)
-        .max(100)
-        .required()
-        .messages({
-        'string.empty': 'Tipo do post é obrigatório',
-        'string.min': 'Tipo deve ter pelo menos 2 caracteres',
-        'string.max': 'Tipo deve ter no máximo 100 caracteres'
-    }),
-    cooperativa_id: joi_1.default.number()
-        .integer()
-        .positive()
-        .optional()
-        .messages({
-        'number.base': 'ID da cooperativa deve ser um número',
-        'number.integer': 'ID da cooperativa deve ser um número inteiro',
-        'number.positive': 'ID da cooperativa deve ser positivo'
-    }),
-    grupo_id: joi_1.default.number()
-        .integer()
-        .positive()
-        .optional()
-        .messages({
-        'number.base': 'ID do grupo deve ser um número',
-        'number.integer': 'ID do grupo deve ser um número inteiro',
-        'number.positive': 'ID do grupo deve ser positivo'
-    })
-});
-exports.postUpdateSchema = joi_1.default.object({
-    nome: joi_1.default.string()
-        .trim()
-        .min(2)
-        .max(200)
-        .pattern(PRODUTO_NOME_WHITELIST)
-        .optional()
-        .messages({
-        'string.min': 'Nome do post deve ter pelo menos 2 caracteres',
-        'string.max': 'Nome do post deve ter no máximo 200 caracteres',
-        'string.pattern.base': 'Nome do post deve conter apenas letras, números, espaços e caracteres: \'-().&'
-    }),
-    preco: joi_1.default.alternatives()
-        .try(joi_1.default.number().positive().precision(2).max(999999.99), joi_1.default.string().pattern(PRECO_WHITELIST))
-        .optional()
-        .messages({
-        'alternatives.match': 'Preço deve ser um número positivo com até 2 casas decimais (ex: 123,45 ou 123.45)',
-        'number.positive': 'Preço deve ser um valor positivo',
-        'number.max': 'Preço deve ser menor que 1.000.000,00',
-        'string.pattern.base': 'Preço deve conter apenas números e vírgula ou ponto para decimais (ex: 123,45)'
-    }),
-    descricao: joi_1.default.string()
-        .trim()
-        .max(1000)
-        .optional()
-        .messages({
-        'string.max': 'Descrição deve ter no máximo 1000 caracteres'
-    })
-});
-// Cooperativa validation schema
-exports.cooperativaSchema = joi_1.default.object({
-    cooperativa_nome: joi_1.default.string()
-        .trim()
-        .min(2)
-        .max(200)
-        .pattern(PRODUTO_NOME_WHITELIST)
-        .required()
-        .messages({
-        'string.empty': 'Nome da cooperativa é obrigatório',
-        'string.min': 'Nome da cooperativa deve ter pelo menos 2 caracteres',
-        'string.max': 'Nome da cooperativa deve ter no máximo 200 caracteres',
-        'string.pattern.base': 'Nome da cooperativa deve conter apenas letras, números, espaços e caracteres: \'-().&'
-    }),
-    cooperativa_descricao: joi_1.default.string()
-        .trim()
-        .max(1000)
-        .optional()
-        .allow('')
-        .messages({
-        'string.max': 'Descrição da cooperativa deve ter no máximo 1000 caracteres'
-    })
-});
-exports.cooperativaUpdateSchema = joi_1.default.object({
-    cooperativa_nome: joi_1.default.string()
-        .trim()
-        .min(2)
-        .max(200)
-        .pattern(PRODUTO_NOME_WHITELIST)
-        .optional()
-        .messages({
-        'string.min': 'Nome da cooperativa deve ter pelo menos 2 caracteres',
-        'string.max': 'Nome da cooperativa deve ter no máximo 200 caracteres',
-        'string.pattern.base': 'Nome da cooperativa deve conter apenas letras, números, espaços e caracteres: \'-().&'
-    }),
-    cooperativa_descricao: joi_1.default.string()
-        .trim()
-        .max(1000)
-        .allow('')
-        .optional()
-        .messages({
-        'string.max': 'Descrição da cooperativa deve ter no máximo 1000 caracteres'
-    }),
-    cooperativa_imagem: joi_1.default.any().optional()
-}).min(1).messages({
-    'object.min': 'Pelo menos um campo deve ser fornecido para atualização'
 });
 // ID validation schema
 exports.idSchema = joi_1.default.object({
@@ -696,34 +562,40 @@ const validateParams = (schema) => {
     };
 };
 exports.validateParams = validateParams;
+// Field-to-text-type mapping for consistent sanitization
+const FIELD_TEXT_TYPES = {
+    // Name fields use 'name' type (stricter - only letters, spaces, apostrophes, hyphens)
+    nome: 'name',
+    // Description fields use 'description' type (allows more punctuation)
+    descricao: 'description',
+    // All other text fields use 'general' type
+};
+// Fields that should NOT be sanitized (passwords, tokens, URLs)
+const SKIP_SANITIZATION_FIELDS = new Set([
+    'senha', 'senhaAtual', 'novaSenha', 'token',
+    'website', 'social_profile_1', 'social_profile_2', 'social_profile_3', 'social_profile_4'
+]);
 // Additional sanitization middleware
 const sanitizeBody = (req, res, next) => {
     if (req.body) {
-        // Sanitize string fields with specific functions
         Object.keys(req.body).forEach(key => {
             if (typeof req.body[key] === 'string') {
+                // Special handling for email
                 if (key === 'email') {
                     req.body[key] = (0, exports.sanitizeEmail)(req.body[key]);
                 }
-                else if (key === 'nome' && req.url.includes('usuarios')) {
-                    req.body[key] = (0, exports.sanitizeName)(req.body[key]);
-                }
-                else if (key === 'nome' && req.url.includes('posts')) {
-                    req.body[key] = (0, exports.sanitizePostName)(req.body[key]);
-                }
+                // Special handling for price
                 else if (key === 'preco') {
                     req.body[key] = (0, exports.sanitizePrice)(req.body[key]);
                 }
-                else if (key === 'senha' || key === 'senhaAtual' || key === 'novaSenha' || key === 'token') {
-                    // Don't sanitize password fields - they will be validated and hashed
+                // Skip sanitization for sensitive fields (passwords, tokens, URLs) - just trim
+                else if (SKIP_SANITIZATION_FIELDS.has(key)) {
                     req.body[key] = req.body[key].trim();
                 }
-                else if (key === 'website') {
-                    // Only trim website URLs, don't strip characters
-                    req.body[key] = req.body[key].trim();
-                }
+                // Use unified sanitizeText with appropriate type
                 else {
-                    req.body[key] = (0, exports.sanitizeString)(req.body[key]);
+                    const textType = FIELD_TEXT_TYPES[key] || 'general';
+                    req.body[key] = (0, exports.sanitizeText)(req.body[key], textType);
                 }
             }
         });

@@ -22,24 +22,8 @@ import { register, login, logout, logoutAll, getCurrentUser, getUserProfile, ver
 // Import 2FA specific controllers
 import { request2FARecovery, verify2FARecovery, get2FARecoveryStatus } from './controllers/twoFactor.controllers';
 
-// Import post controllers
-import { createPost, getPosts, getPostById, updatePost, deletePost, getPostApprovalStatus } from './controllers/posts.controllers';
-
-// Import post temporal controllers
-import { 
-    addPostNome, 
-    addPostDescricao, 
-    addPostPreco, 
-    addPostImagem, 
-    removePostImagem,
-    getPostImagens 
-} from './controllers/postTemporal.controllers';
-
 // Import image controllers
 import { createImagem, deleteImagem, upload, getImagensByUserId } from './controllers/imagens.controllers';
-
-// Import cooperativa controllers - DISABLED (table removed)
-// import { createCooperativa, getCooperativaById, updateCooperativa } from './controllers/cooperativa.controllers';
 
 // Import validation middleware
 import { 
@@ -53,14 +37,9 @@ import {
     changePasswordSchema,
     passwordResetRequestSchema,
     passwordResetSchema,
-    postSchema,
-    postUpdateSchema,
-    // cooperativaSchema, // DISABLED - table removed
-    // cooperativaUpdateSchema, // DISABLED - table removed
     idSchema,
     uuidSchema,
     userIdSchema,
-    postIdSchema,
     usernameSlugSchema,
     createIPRateLimiter,
     createUserRateLimiter,
@@ -273,23 +252,11 @@ const cepLimiter = createIPRateLimiter(60 * 1000, 20, 'Máximo 20 consultas de C
 
 // User-based limiters for authenticated endpoints (fair per-user limits)
 const createUserLimiter = createUserRateLimiter(15 * 60 * 1000, 5, 'Máximo 5 usuários criados por conta a cada 15 minutos');
-const createPostLimiter = createUserRateLimiter(60 * 1000, 10, 'Máximo 10 posts criados por minuto');
-// DISABLED - Cooperativa table removed
-// const createCooperativaLimiter = createUserRateLimiter(60 * 60 * 1000, 5, 'Máximo 5 cooperativas criadas por hora');
 const uploadImageLimiter = createUserRateLimiter(60 * 1000, 20, 'Máximo 20 uploads de imagem por minuto');
 const passwordChangeLimiter = createUserRateLimiter(60 * 60 * 1000, 3, 'Máximo 3 mudanças de senha por hora');
 
 // Content management limiters
-const updatePostLimiter = createUserRateLimiter(60 * 1000, 15, 'Máximo 15 atualizações de posts por minuto');
-const deletePostLimiter = createUserRateLimiter(60 * 1000, 10, 'Máximo 10 exclusões de posts por minuto');
 const deleteImageLimiter = createUserRateLimiter(60 * 1000, 20, 'Máximo 20 exclusões de imagens por minuto');
-
-// Post temporal attribute limiters
-const addPostNomeLimiter = createUserRateLimiter(60 * 1000, 15, 'Máximo 15 atualizações de nome por minuto');
-const addPostDescricaoLimiter = createUserRateLimiter(60 * 1000, 15, 'Máximo 15 atualizações de descrição por minuto');
-const addPostPrecoLimiter = createUserRateLimiter(60 * 1000, 15, 'Máximo 15 atualizações de preço por minuto');
-const addPostImagemLimiter = createUserRateLimiter(60 * 1000, 20, 'Máximo 20 vínculos de imagem por minuto');
-const removePostImagemLimiter = createUserRateLimiter(60 * 1000, 15, 'Máximo 15 remoções de imagem por minuto');
 
 // Account management limiters
 const logoutLimiter = createUserRateLimiter(60 * 1000, 10, 'Máximo 10 logouts por minuto');
@@ -468,81 +435,7 @@ taskRouter.get('/usuarios/username/:username_slug',
     getUsuarioByUsernameSlug
 );
 
-// Post routes
-taskRouter.post('/posts',
-    authenticateSession,
-    createPostLimiter,
-    validateBody(postSchema),
-    createPost
-);
-taskRouter.get('/posts', getPosts);
-taskRouter.get('/posts/:postId',
-    validateParams(postIdSchema),
-    getPostById
-);
-taskRouter.put('/posts/:postId',
-    authenticateSession,
-    updatePostLimiter,
-    validateParams(postIdSchema),
-    validateBody(postUpdateSchema),
-    updatePost
-);
-
-taskRouter.delete('/posts/:postId',
-    authenticateSession,
-    deletePostLimiter,
-    validateParams(postIdSchema),
-    deletePost
-);
-
-// Post approval status route (requires authentication)
-taskRouter.get('/posts/:postId/approval-status',
-    authenticateSession,
-    validateParams(postIdSchema),
-    getPostApprovalStatus
-);
-
-// Post temporal attribute routes
-taskRouter.post('/posts/:postId/nome',
-    authenticateSession,
-    addPostNomeLimiter,
-    validateParams(postIdSchema),
-    addPostNome
-);
-
-taskRouter.post('/posts/:postId/descricao',
-    authenticateSession,
-    addPostDescricaoLimiter,
-    validateParams(postIdSchema),
-    addPostDescricao
-);
-
-taskRouter.post('/posts/:postId/preco',
-    authenticateSession,
-    addPostPrecoLimiter,
-    validateParams(postIdSchema),
-    addPostPreco
-);
-
-taskRouter.post('/posts/:postId/imagem',
-    authenticateSession,
-    addPostImagemLimiter,
-    validateParams(postIdSchema),
-    addPostImagem
-);
-
-taskRouter.delete('/posts/:postId/imagem/:imagemId',
-    authenticateSession,
-    removePostImagemLimiter,
-    removePostImagem
-);
-
-taskRouter.get('/posts/:postId/imagens',
-    validateParams(postIdSchema),
-    getPostImagens
-);
-
-// Legacy route retained but now requires auth and same-user check
+// Image routes
 
 taskRouter.post('/imagens', 
     authenticateSession,

@@ -109,8 +109,7 @@ function extractResourceInfo(path, method) {
         'imagem', 'imagens', 'images',
         'tag', 'tags',
         'comentario', 'comentarios', 'comments',
-        'grupo', 'grupos', 'groups',
-        'cooperativa', 'cooperativas'
+        'grupo', 'grupos', 'groups'
     ];
     let resourceType = null;
     let resourceId = null;

@@ -5,6 +5,7 @@ import { TwoFactorService } from '../../src/services/twoFactorService';
 describe('TwoFactorService', () => {
   let testUserId: string;
   let testEmail: string;
+  let testDeviceDetailId: string | null = null;
 
   beforeEach(async () => {
     testEmail = `test-2fa-${Date.now()}@example.com`;
@@ -15,11 +16,25 @@ describe('TwoFactorService', () => {
       }
     });
     testUserId = user.id;
+
+    // Create a test device detail for audit trail tests
+    const device = await prisma.deviceDetail.create({
+      data: {
+        fingerprint_hash: `test-2fa-device-${Date.now()}`,
+        device_type: 'desktop',
+        user_agent: 'Mozilla/5.0 (Test 2FA)'
+      }
+    });
+    testDeviceDetailId = device.id;
   });
 
   afterEach(async () => {
     await prisma.twoFactorRecovery.deleteMany({ where: { usuario_id: testUserId } });
     await prisma.twoFactorAttempt.deleteMany({ where: { usuario_id: testUserId } });
+    if (testDeviceDetailId) {
+      await prisma.deviceDetail.delete({ where: { id: testDeviceDetailId } }).catch(() => {});
+      testDeviceDetailId = null;
+    }
     await prisma.usuario.delete({ where: { id: testUserId } }).catch(() => {});
   });
 
@@ -42,6 +57,22 @@ describe('TwoFactorService', () => {
       const uniqueCodes = new Set(result.backupCodes);
       expect(uniqueCodes.size).toBe(result.backupCodes.length);
     });
+
+    it('should return attemptId for audit trail', async () => {
+      const result = await TwoFactorService.setupTwoFactor(testUserId, testEmail, testDeviceDetailId ?? undefined);
+
+      expect(result.attemptId).toBeDefined();
+      expect(typeof result.attemptId).toBe('string');
+
+      // Verify the attempt was recorded
+      const attempt = await prisma.twoFactorAttempt.findUnique({
+        where: { id: result.attemptId }
+      });
+      expect(attempt).not.toBeNull();
+      expect(attempt!.attempt_type).toBe('setup');
+      expect(attempt!.success).toBe(true);
+      expect(attempt!.device_detail_id).toBe(testDeviceDetailId);
+    });
   });
 
   describe('isTwoFactorEnabled', () => {
@@ -58,6 +89,49 @@ describe('TwoFactorService', () => {
       expect(status).toBeDefined();
       expect(status.enabled).toBe(false);
       expect(status.backupCodesRemaining).toBe(0);
+    });
+  });
+
+  describe('Audit Trail - Two Factor Attempts', () => {
+    it('should record device_detail_id in two_factor_attempt', async () => {
+      const result = await TwoFactorService.setupTwoFactor(testUserId, testEmail, testDeviceDetailId ?? undefined);
+
+      const attempt = await prisma.twoFactorAttempt.findUnique({
+        where: { id: result.attemptId }
+      });
+
+      expect(attempt).not.toBeNull();
+      expect(attempt!.device_detail_id).toBe(testDeviceDetailId);
+    });
+
+    it('should record failure_reason when 2FA verification fails', async () => {
+      // Setup 2FA first
+      await TwoFactorService.setupTwoFactor(testUserId, testEmail, testDeviceDetailId ?? undefined);
+
+      // Try to verify with invalid code (this will fail)
+      try {
+        await TwoFactorService.verifyAndEnableTwoFactor({
+          usuarioId: testUserId,
+          token: '000000', // Invalid code
+          deviceDetailId: testDeviceDetailId ?? undefined
+        });
+      } catch (error) {
+        // Expected to fail
+      }
+
+      // Find the failed attempt
+      const failedAttempt = await prisma.twoFactorAttempt.findFirst({
+        where: {
+          usuario_id: testUserId,
+          attempt_type: 'verify',
+          success: false
+        },
+        orderBy: { created_at: 'desc' }
+      });
+
+      expect(failedAttempt).not.toBeNull();
+      expect(failedAttempt!.failure_reason).toBeDefined();
+      expect(failedAttempt!.failure_reason).toBe('Invalid TOTP token');
     });
   });
 });

@@ -7,6 +7,8 @@ exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.
 const userService_1 = require("../services/userService");
 const passwordService_1 = require("../services/passwordService");
 const sessionServiceSecure_1 = require("../services/sessionServiceSecure");
+const deviceDetailService_1 = require("../services/deviceDetailService");
+const loginAttemptService_1 = require("../services/loginAttemptService");
 const errorHandler_1 = require("../middleware/errorHandler");
 const emailVerificationService_1 = require("../services/emailVerificationService");
 const passwordResetService_1 = require("../services/passwordResetService");
@@ -18,6 +20,66 @@ const qrcode_1 = __importDefault(require("qrcode"));
 const bcrypt_1 = __importDefault(require("bcrypt"));
 // Import to ensure Request type extension is available
 require("../middleware/sessionAuth");
+/**
+ * Helper to extract device info from request and get/create device_detail record
+ */
+async function getDeviceDetailFromRequest(req) {
+    // Try to get device info from x-device-info header first
+    const deviceInfoHeader = req.headers['x-device-info'];
+    let deviceInfo = null;
+    if (deviceInfoHeader) {
+        try {
+            const parsed = JSON.parse(deviceInfoHeader);
+            deviceInfo = {
+                fingerprint: parsed.fingerprint || parsed.fingerprint_hash,
+                userAgent: parsed.user_agent || req.headers['user-agent'],
+                deviceType: parsed.device_type,
+                screenResolution: parsed.screen_resolution,
+                screenColorDepth: parsed.screen_color_depth,
+                pixelRatio: parsed.pixel_ratio,
+                macAddress: parsed.mac_address || parsed.MAC_address,
+                installedFontsHash: parsed.installed_fonts_hash,
+                webglRenderer: parsed.webgl_renderer,
+                ip: req.ip || req.socket.remoteAddress
+            };
+        }
+        catch (e) {
+            // Failed to parse header
+        }
+    }
+    // Fallback to body if header not available
+    if (!deviceInfo && req.body?.deviceInfo) {
+        const bodyInfo = req.body.deviceInfo;
+        deviceInfo = {
+            fingerprint: bodyInfo.fingerprint || bodyInfo.fingerprint_hash,
+            userAgent: bodyInfo.user_agent || req.headers['user-agent'],
+            deviceType: bodyInfo.device_type,
+            screenResolution: bodyInfo.screen_resolution,
+            screenColorDepth: bodyInfo.screen_color_depth,
+            pixelRatio: bodyInfo.pixel_ratio,
+            macAddress: bodyInfo.mac_address || bodyInfo.MAC_address,
+            installedFontsHash: bodyInfo.installed_fonts_hash,
+            webglRenderer: bodyInfo.webgl_renderer,
+            ip: req.ip || req.socket.remoteAddress
+        };
+    }
+    // Get or create device detail if we have device info
+    let deviceDetailId = null;
+    if (deviceInfo?.userAgent || deviceInfo?.fingerprint) {
+        const deviceDetail = await deviceDetailService_1.DeviceDetailService.findOrCreateByHash(deviceInfo.fingerprint || 'unknown', {
+            user_agent: deviceInfo.userAgent,
+            device_type: deviceInfo.deviceType,
+            screen_resolution: deviceInfo.screenResolution,
+            screen_color_depth: deviceInfo.screenColorDepth,
+            pixel_ratio: deviceInfo.pixelRatio,
+            mac_address: deviceInfo.macAddress,
+            installed_fonts_hash: deviceInfo.installedFontsHash,
+            webgl_renderer: deviceInfo.webglRenderer
+        });
+        deviceDetailId = deviceDetail.id;
+    }
+    return { deviceDetailId, deviceInfo };
+}
 /**
  * Register a new user (public endpoint)
  * POST /register
@@ -333,6 +395,8 @@ const setup2FA = async (req, res) => {
             res.status(401).json({ error: 'Não autenticado' });
             return;
         }
+        // Get device detail for audit trail
+        const { deviceDetailId } = await getDeviceDetailFromRequest(req);
         // Generate secret
         const secret = speakeasy_1.default.generateSecret({
             name: `ECDE (${req.user.email})`,
@@ -357,10 +421,11 @@ const setup2FA = async (req, res) => {
         });
         // Generate QR code as Data URL
         const qrCodeDataURL = await qrcode_1.default.toDataURL(secret.otpauth_url || '');
-        // Log attempt
+        // Log attempt with device detail
         await prismaClient_1.prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: String(req.user.id),
+                device_detail_id: deviceDetailId,
                 attempt_type: 'setup',
                 success: true
             }
@@ -388,6 +453,8 @@ const verifySetup2FA = async (req, res) => {
             res.status(400).json({ error: 'Token é obrigatório' });
             return;
         }
+        // Get device detail for audit trail
+        const { deviceDetailId } = await getDeviceDetailFromRequest(req);
         // Get user's secret
         const user = await prismaClient_1.prisma.usuario.findUnique({
             where: { id: req.user.id },
@@ -408,8 +475,10 @@ const verifySetup2FA = async (req, res) => {
             await prismaClient_1.prisma.twoFactorAttempt.create({
                 data: {
                     usuario_id: String(req.user.id),
+                    device_detail_id: deviceDetailId,
                     attempt_type: 'verify',
-                    success: false
+                    success: false,
+                    failure_reason: 'Invalid TOTP token'
                 }
             });
             res.status(401).json({ error: 'Token inválido' });
@@ -420,10 +489,11 @@ const verifySetup2FA = async (req, res) => {
             where: { id: req.user.id },
             data: { two_factor_enabled: true }
         });
-        // Log success
+        // Log success with device detail
         await prismaClient_1.prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: String(req.user.id),
+                device_detail_id: deviceDetailId,
                 attempt_type: 'verify',
                 success: true
             }
@@ -445,6 +515,8 @@ const verifyLogin2FA = async (req, res) => {
             return;
         }
         const normalizedEmail = String(email).trim().toLowerCase();
+        // Get device detail for audit trail
+        const { deviceDetailId, deviceInfo } = await getDeviceDetailFromRequest(req);
         const user = await prismaClient_1.prisma.usuario.findUnique({
             where: { email: normalizedEmail },
             select: {
@@ -485,23 +557,39 @@ const verifyLogin2FA = async (req, res) => {
             }
         }
         if (!verified) {
+            // Record failed 2FA attempt with device detail
             await prismaClient_1.prisma.twoFactorAttempt.create({
                 data: {
                     usuario_id: String(user.id),
+                    device_detail_id: deviceDetailId,
                     attempt_type: 'login',
-                    success: false
+                    success: false,
+                    failure_reason: 'Invalid 2FA token'
                 }
             });
             res.status(401).json({ error: 'Token inválido' });
             return;
         }
-        const { sessionToken } = await sessionServiceSecure_1.SecureSessionService.createSession(user.id);
-        await prismaClient_1.prisma.twoFactorAttempt.create({
+        // Record successful login attempt (2FA completion counts as login success)
+        const loginAttempt = await loginAttemptService_1.LoginAttemptService.recordLoginAttempt({
+            usuario_id: user.id,
+            email: normalizedEmail,
+            success: true,
+            device_detail_id: deviceDetailId || undefined
+        });
+        // Record successful 2FA attempt with device detail
+        const twoFactorAttempt = await prismaClient_1.prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: String(user.id),
-                attempt_type: method === 'backup_code' ? 'recovery' : 'login',
+                device_detail_id: deviceDetailId,
+                attempt_type: method === 'backup_code' ? 'backup_code_login' : 'login',
                 success: true
             }
+        });
+        // Create session with full audit trail (login attempt + 2FA attempt)
+        const { sessionToken } = await sessionServiceSecure_1.SecureSessionService.createSession(user.id, deviceInfo, {
+            loginAttemptId: loginAttempt.id,
+            twoFactorAttemptId: twoFactorAttempt.id
         });
         res.status(200).json({
             message: '2FA verificado com sucesso',

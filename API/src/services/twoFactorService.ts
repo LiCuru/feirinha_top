@@ -13,10 +13,21 @@ interface SetupTwoFactorResult {
 interface VerifyTwoFactorOptions {
     usuarioId: string;
     token: string;
+    deviceDetailId?: string;
     ipCountry?: string;
     ipRegion?: string;
     ipCity?: string;
     userAgent?: string;
+}
+
+export interface TwoFactorAttemptResult {
+    id: string;
+    usuario_id: string;
+    device_detail_id: string | null;
+    attempt_type: string;
+    success: boolean;
+    created_at: Date;
+    failure_reason: string | null;
 }
 
 export class TwoFactorService {
@@ -24,7 +35,11 @@ export class TwoFactorService {
     /**
      * Generate a new TOTP secret and QR code for 2FA setup
      */
-    static async setupTwoFactor(usuarioId: string, email: string): Promise<SetupTwoFactorResult> {
+    static async setupTwoFactor(
+        usuarioId: string, 
+        email: string,
+        deviceDetailId?: string
+    ): Promise<SetupTwoFactorResult & { attemptId: string }> {
         // Check if user exists
         const user = await prisma.usuario.findUnique({
             where: { id: usuarioId }
@@ -69,10 +84,11 @@ export class TwoFactorService {
             }
         });
 
-        // Log setup attempt
-        await prisma.twoFactorAttempt.create({
+        // Log setup attempt with device detail
+        const attempt = await prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: usuarioId,
+                device_detail_id: deviceDetailId || null,
                 attempt_type: 'setup',
                 success: true
             }
@@ -81,15 +97,17 @@ export class TwoFactorService {
         return {
             secret: secret.base32,
             qrCodeUrl,
-            backupCodes
+            backupCodes,
+            attemptId: attempt.id
         };
     }
 
     /**
      * Verify TOTP token and enable 2FA
+     * Returns the attempt ID for linking to sessao_detail
      */
-    static async verifyAndEnableTwoFactor(options: VerifyTwoFactorOptions): Promise<void> {
-        const { usuarioId, token, ipCountry, ipRegion, ipCity, userAgent } = options;
+    static async verifyAndEnableTwoFactor(options: VerifyTwoFactorOptions): Promise<{ attemptId: string }> {
+        const { usuarioId, token, deviceDetailId } = options;
 
         const user = await prisma.usuario.findUnique({
             where: { id: usuarioId },
@@ -116,12 +134,14 @@ export class TwoFactorService {
             window: 2 // Allow 2 time steps before/after for clock skew
         });
 
-        // Log verification attempt
-        await prisma.twoFactorAttempt.create({
+        // Log verification attempt with device detail
+        const attempt = await prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: usuarioId,
+                device_detail_id: deviceDetailId || null,
                 attempt_type: 'verify',
-                success: verified
+                success: verified,
+                failure_reason: verified ? null : 'Invalid TOTP token'
             }
         });
 
@@ -136,13 +156,20 @@ export class TwoFactorService {
                 two_factor_enabled: true
             }
         });
+
+        return { attemptId: attempt.id };
     }
 
     /**
      * Verify TOTP token during login
+     * Returns the attempt ID for linking to sessao_detail
      */
-    static async verifyTwoFactorLogin(options: VerifyTwoFactorOptions): Promise<boolean> {
-        const { usuarioId, token, ipCountry, ipRegion, ipCity, userAgent } = options;
+    static async verifyTwoFactorLogin(options: VerifyTwoFactorOptions): Promise<{ 
+        success: boolean; 
+        attemptId: string;
+        method: 'totp' | 'backup_code';
+    }> {
+        const { usuarioId, token, deviceDetailId } = options;
 
         const user = await prisma.usuario.findUnique({
             where: { id: usuarioId },
@@ -170,24 +197,26 @@ export class TwoFactorService {
             window: 2
         });
 
-        let method = 'totp';
+        let method: 'totp' | 'backup_code' = 'totp';
         let successful = verified;
 
         // If TOTP fails, try backup codes
         if (!verified) {
-            const backupCodeVerified = await this.verifyBackupCode(usuarioId, token);
+            const backupCodeVerified = await this.verifyBackupCode(usuarioId, token, deviceDetailId);
             successful = backupCodeVerified;
             if (backupCodeVerified) {
                 method = 'backup_code';
             }
         }
 
-        // Log login verification attempt
-        await prisma.twoFactorAttempt.create({
+        // Log login verification attempt with device detail
+        const attempt = await prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: usuarioId,
-                attempt_type: 'verify',
-                success: successful
+                device_detail_id: deviceDetailId || null,
+                attempt_type: method === 'backup_code' ? 'backup_code_login' : 'login',
+                success: successful,
+                failure_reason: successful ? null : 'Invalid 2FA token'
             }
         });
 
@@ -195,13 +224,21 @@ export class TwoFactorService {
             throw new UnauthorizedError('Código 2FA inválido');
         }
 
-        return successful;
+        return { 
+            success: successful, 
+            attemptId: attempt.id,
+            method 
+        };
     }
 
     /**
      * Verify a backup code and remove it after use
      */
-    static async verifyBackupCode(usuarioId: string, code: string): Promise<boolean> {
+    static async verifyBackupCode(
+        usuarioId: string, 
+        code: string,
+        deviceDetailId?: string
+    ): Promise<boolean> {
         const user = await prisma.usuario.findUnique({
             where: { id: usuarioId },
             select: {
@@ -231,11 +268,12 @@ export class TwoFactorService {
                         }
                     });
                     
-                    // Log backup code usage
+                    // Log backup code usage with device detail
                     await prisma.twoFactorAttempt.create({
                         data: {
                             usuario_id: usuarioId,
-                            attempt_type: 'recovery',
+                            device_detail_id: deviceDetailId || null,
+                            attempt_type: 'backup_code_used',
                             success: true
                         }
                     });
@@ -423,10 +461,11 @@ export class TwoFactorService {
             }
         });
 
-        // Log recovery request
+        // Log recovery request (no device info available for recovery requests)
         await prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: user.id,
+                device_detail_id: null,
                 attempt_type: 'recovery_request',
                 success: true
             }
@@ -494,8 +533,10 @@ export class TwoFactorService {
             await prisma.twoFactorAttempt.create({
                 data: {
                     usuario_id: userId,
+                    device_detail_id: null,
                     attempt_type: 'recovery_verify',
-                    success: false
+                    success: false,
+                    failure_reason: 'Invalid password'
                 }
             });
             throw new UnauthorizedError('Senha incorreta');
@@ -552,6 +593,7 @@ export class TwoFactorService {
             await tx.twoFactorAttempt.create({
                 data: {
                     usuario_id: userId,
+                    device_detail_id: null,
                     attempt_type: 'recovery_verify',
                     success: true
                 }

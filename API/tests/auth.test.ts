@@ -13,6 +13,9 @@ const TEST_DEVICE_INFO = JSON.stringify({
   fingerprint: 'test-fingerprint-123',
   user_agent: 'Mozilla/5.0 (Test)',
   screen_resolution: '1920x1080',
+  screen_color_depth: 24,
+  pixel_ratio: 1,
+  device_type: 'desktop',
   timezone: 'UTC'
 });
 
@@ -171,7 +174,7 @@ describe('Authentication Endpoints', () => {
       expect(res.body.error).toMatch(/Email não verificado/);
     });
 
-    it('should reject login with invalid email', async () => {
+    it('should reject login with nonexistent email', async () => {
       const response = await request(app)
         .post('/auth/login')
         .send({
@@ -679,6 +682,241 @@ describe('Authentication Endpoints', () => {
 
       expect(loginResponse.body).toHaveProperty('error');
       expect(loginResponse.body.error).toMatch(/desativada|inválidas|deletado/i);
+    });
+  });
+
+  describe('Audit Trail - Login Attempts', () => {
+    it('should create login_attempt record on successful login', async () => {
+      const testUser = testData.users[0];
+      const plainPassword = 'TestPass123@';
+
+      // Perform login
+      await request(app)
+        .post('/auth/login')
+        .send({
+          email: testUser.email,
+          senha: plainPassword
+        })
+        .expect(200);
+
+      // Check login_attempt was created
+      const loginAttempts = await prisma.loginAttempt.findMany({
+        where: { usuario_id: testUser.id },
+        orderBy: { attempt_time: 'desc' }
+      });
+
+      expect(loginAttempts.length).toBeGreaterThan(0);
+      expect(loginAttempts[0].success).toBe(true);
+      expect(loginAttempts[0].email).toBe(testUser.email);
+    });
+
+    it('should create login_attempt record on failed login', async () => {
+      const testUser = testData.users[0];
+
+      // Perform failed login
+      await request(app)
+        .post('/auth/login')
+        .send({
+          email: testUser.email,
+          senha: 'WrongPassword123@'
+        })
+        .expect(401);
+
+      // Check login_attempt was created with failure
+      const loginAttempts = await prisma.loginAttempt.findMany({
+        where: { 
+          usuario_id: testUser.id,
+          success: false
+        },
+        orderBy: { attempt_time: 'desc' }
+      });
+
+      expect(loginAttempts.length).toBeGreaterThan(0);
+      expect(loginAttempts[0].success).toBe(false);
+      expect(loginAttempts[0].failure_reason).toBe('Invalid password');
+    });
+
+    it('should link login_attempt_id to sessao_detail on successful login', async () => {
+      const testUser = testData.users[0];
+      const plainPassword = 'TestPass123@';
+
+      // Perform login with device info
+      await request(app)
+        .post('/auth/login')
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({
+          email: testUser.email,
+          senha: plainPassword,
+          deviceInfo: {
+            user_agent: 'Mozilla/5.0 (Test)',
+            fingerprint: 'test-fingerprint-login-audit'
+          }
+        })
+        .expect(200);
+
+      // Get the latest login attempt
+      const loginAttempt = await prisma.loginAttempt.findFirst({
+        where: { usuario_id: testUser.id, success: true },
+        orderBy: { attempt_time: 'desc' }
+      });
+
+      expect(loginAttempt).not.toBeNull();
+
+      // Get the session detail and verify login_attempt_id is linked
+      const sessaoDetail = await prisma.sessaoDetail.findFirst({
+        where: { 
+          usuario_id: testUser.id,
+          login_attempt_id: loginAttempt!.id
+        }
+      });
+
+      expect(sessaoDetail).not.toBeNull();
+      expect(sessaoDetail!.login_attempt_id).toBe(loginAttempt!.id);
+    });
+  });
+
+  describe('Audit Trail - Logout', () => {
+    it('should set logout_time in sessao_detail when logging out', async () => {
+      const user = testData.users[0];
+      
+      // Create session with device info to ensure sessao_detail is created
+      const { sessionToken, sessionId } = await SecureSessionService.createSession(
+        user.id,
+        {
+          userAgent: 'Mozilla/5.0 (Test)',
+          ip: '127.0.0.1'
+        }
+      );
+
+      // Verify sessao_detail exists
+      const sessaoDetailBefore = await prisma.sessaoDetail.findFirst({
+        where: { sessao_id: sessionId }
+      });
+      expect(sessaoDetailBefore).not.toBeNull();
+      expect(sessaoDetailBefore!.logout_time).toBeNull();
+
+      // Perform logout
+      await request(app)
+        .post('/auth/logout')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .expect(200);
+
+      // Verify logout_time was set
+      const sessaoDetailAfter = await prisma.sessaoDetail.findFirst({
+        where: { sessao_id: sessionId }
+      });
+      expect(sessaoDetailAfter).not.toBeNull();
+      expect(sessaoDetailAfter!.logout_time).not.toBeNull();
+    });
+
+    it('should set logout_time for all sessions on logout-all', async () => {
+      const user = testData.users[0];
+      
+      // Create multiple sessions
+      const session1 = await SecureSessionService.createSession(
+        user.id,
+        { userAgent: 'Mozilla/5.0 (Test 1)', ip: '127.0.0.1' }
+      );
+      const session2 = await SecureSessionService.createSession(
+        user.id,
+        { userAgent: 'Mozilla/5.0 (Test 2)', ip: '127.0.0.1' }
+      );
+
+      // Verify sessao_details exist with null logout_time
+      const detailsBefore = await prisma.sessaoDetail.findMany({
+        where: { 
+          sessao_id: { in: [session1.sessionId, session2.sessionId] }
+        }
+      });
+      expect(detailsBefore.length).toBe(2);
+      expect(detailsBefore.every(d => d.logout_time === null)).toBe(true);
+
+      // Perform logout-all
+      await request(app)
+        .post('/auth/logout-all')
+        .set('Authorization', `Bearer ${session1.sessionToken}`)
+        .expect(200);
+
+      // Verify logout_time was set for all sessions
+      const detailsAfter = await prisma.sessaoDetail.findMany({
+        where: { 
+          sessao_id: { in: [session1.sessionId, session2.sessionId] }
+        }
+      });
+      expect(detailsAfter.length).toBe(2);
+      expect(detailsAfter.every(d => d.logout_time !== null)).toBe(true);
+    });
+  });
+
+  describe('Audit Trail - Device Detail', () => {
+    it('should create device_detail record with login info', async () => {
+      const testUser = testData.users[0];
+      const plainPassword = 'TestPass123@';
+      const uniqueUserAgent = `Mozilla/5.0 (Test Device Detail ${Date.now()})`;
+
+      // Perform login with device info
+      await request(app)
+        .post('/auth/login')
+        .send({
+          email: testUser.email,
+          senha: plainPassword,
+          deviceInfo: {
+            user_agent: uniqueUserAgent,
+            device_type: 'desktop',
+            screen_resolution: '1920x1080'
+          }
+        })
+        .expect(200);
+
+      // Find device_detail by the user agent we used (since fingerprint is auto-generated)
+      const deviceDetail = await prisma.deviceDetail.findFirst({
+        where: { user_agent: uniqueUserAgent },
+        orderBy: { created_at: 'desc' }
+      });
+
+      expect(deviceDetail).not.toBeNull();
+      expect(deviceDetail!.user_agent).toBe(uniqueUserAgent);
+      expect(deviceDetail!.device_type).toBe('desktop');
+    });
+
+    it('should link device_detail to login_attempt', async () => {
+      const testUser = testData.users[0];
+      const plainPassword = 'TestPass123@';
+      const uniqueUserAgent = `Mozilla/5.0 (Link Test ${Date.now()})`;
+
+      // Perform login with device info
+      await request(app)
+        .post('/auth/login')
+        .send({
+          email: testUser.email,
+          senha: plainPassword,
+          deviceInfo: {
+            user_agent: uniqueUserAgent
+          }
+        })
+        .expect(200);
+
+      // Get the latest login attempt for this user
+      const loginAttempt = await prisma.loginAttempt.findFirst({
+        where: { 
+          usuario_id: testUser.id,
+          success: true
+        },
+        orderBy: { attempt_time: 'desc' }
+      });
+
+      expect(loginAttempt).not.toBeNull();
+      
+      // Verify device_detail_id is linked
+      expect(loginAttempt!.device_detail_id).not.toBeNull();
+
+      // Verify the device detail exists and has correct info
+      const deviceDetail = await prisma.deviceDetail.findUnique({
+        where: { id: loginAttempt!.device_detail_id! }
+      });
+
+      expect(deviceDetail).not.toBeNull();
+      expect(deviceDetail!.user_agent).toBe(uniqueUserAgent);
     });
   });
 });

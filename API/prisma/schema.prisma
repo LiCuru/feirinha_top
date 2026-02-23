@@ -45,7 +45,8 @@ model Usuario {
 
   // Relations
   usuario_passwords        UsuarioPassword[]
-  sessoes                  Sessao[]
+  sessoes                  Sessao[]                           @relation("UserSessions")
+  revoked_sessions         Sessao[]                           @relation("RevokedSessions")
   usuario_nomes            UsuarioNome[]
   usuario_enderecos        UsuarioEndereco[]
   usuario_imagens          UsuarioImagem[]
@@ -57,7 +58,8 @@ model Usuario {
   usuario_blacklisted      UsuarioBlacklistedDevice[]
   two_factor_attempts      TwoFactorAttempt[]
   two_factor_recoveries    TwoFactorRecovery[]
-  password_reset_tokens    PasswordResetToken[]
+  password_reset_tokens    PasswordResetToken[]               @relation("UserPasswordResetTokens")
+  revoked_password_tokens  PasswordResetToken[]               @relation("RevokedPasswordResetTokens")
   password_reset_attempts  PasswordResetAttempt[]
   user_activity_logs       UserActivityLog[]
   weekly_security_profiles WeeklyUserSecurityProfile[]
@@ -88,6 +90,9 @@ model Usuario {
   enderecos_modificados    Endereco[]
   usuario_endereco_modifier UsuarioEndereco[]                 @relation("UsuarioEnderecoModifier")
   grupo_endereco_modifier   GrupoEndereco[]                   @relation("GrupoEnderecoModifier")
+  sessao_details           SessaoDetail[]
+  login_attempts           LoginAttempt[]
+  usuario_lockouts         UsuarioLockout[]
   blocked_users            UsuarioBlocked[]                   @relation("BlockerRelation")
   blocked_by_users         UsuarioBlocked[]                   @relation("BlockedRelation")
 
@@ -103,7 +108,7 @@ model UsuarioPassword {
 
   // Relations
   usuario       Usuario       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  device_detail DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: SetNull)
+  device_detail DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
 
   @@map("usuario_password")
 }
@@ -133,10 +138,14 @@ model Sessao {
   device_detail_id  String?      @db.Uuid
   device_type       String?      @db.VarChar(20)
   revoked           Boolean      @default(false)
+  revoked_by        String?      @db.Uuid
+  revoked_at        DateTime?    @db.Timestamp(3)
 
   // Relations
-  usuario        Usuario       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  device_detail  DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: SetNull)
+  usuario        Usuario       @relation("UserSessions", fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail  DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  revoker        Usuario?      @relation("RevokedSessions", fields: [revoked_by], references: [id], onDelete: Restrict)
+  sessao_details SessaoDetail[]
 
   @@map("sessao")
 }
@@ -152,7 +161,12 @@ model SessaoDetail {
   created_at             DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
-  device_detail DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: SetNull)
+  usuario            Usuario?          @relation(fields: [usuario_id], references: [id], onDelete: SetNull)
+  sessao             Sessao?           @relation(fields: [sessao_id], references: [id], onDelete: SetNull)
+  device_detail      DeviceDetail?     @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  two_factor_attempt TwoFactorAttempt? @relation(fields: [two_factor_attempt_id], references: [id], onDelete: Restrict)
+  login_attempt      LoginAttempt?     @relation(fields: [login_attempt_id], references: [id], onDelete: Restrict)
+  user_activity_logs UserActivityLog[]
 
   @@map("sessao_detail")
 }
@@ -176,6 +190,10 @@ model DeviceDetail {
   sessao_details             SessaoDetail[]
   sessoes                    Sessao[]
   usuario_passwords          UsuarioPassword[]
+  login_attempts             LoginAttempt[]
+  usuario_lockouts           UsuarioLockout[]
+  usuario_blacklisted        UsuarioBlacklistedDevice[]
+  user_activity_logs         UserActivityLog[]
 
   @@map("device_detail")
 }
@@ -193,6 +211,11 @@ model LoginAttempt {
   attempt_time      DateTime  @default(now()) @db.Timestamp(3)
   failure_reason    String?   @db.VarChar(255)
 
+  // Relations
+  usuario        Usuario       @relation(fields: [usuario_id], references: [id], onDelete: Restrict)
+  device_detail  DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  sessao_details SessaoDetail[]
+
   @@map("login_attempt")
 }
 
@@ -204,6 +227,10 @@ model UsuarioLockout {
   failed_attempts_count Int?
   device_detail_id      String?  @db.Uuid
 
+  // Relations
+  usuario       Usuario       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+
   @@map("usuario_lockout")
 }
 
@@ -214,7 +241,8 @@ model UsuarioBlacklistedDevice {
   timestamp        DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
-  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  usuario       Usuario      @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
 
   @@map("usuario_blacklisted_device")
 }
@@ -229,8 +257,9 @@ model TwoFactorAttempt {
   failure_reason   String?  @db.VarChar(255)
 
   // Relations
-  usuario       Usuario       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  device_detail DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: SetNull)
+  usuario        Usuario        @relation(fields: [usuario_id], references: [id], onDelete: Restrict)
+  device_detail  DeviceDetail?  @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  sessao_details SessaoDetail[]
 
   @@map("two_factor_attempt")
 }
@@ -258,10 +287,13 @@ model PasswordResetToken {
   expires_at DateTime  @db.Timestamp(3)
   used_at    DateTime? @db.Timestamp(3)
   revoked    Boolean   @default(false)
+  revoked_by String?   @db.Uuid
+  revoked_at DateTime? @db.Timestamp(3)
   created_at DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
-  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  usuario Usuario @relation("UserPasswordResetTokens", fields: [usuario_id], references: [id], onDelete: Cascade)
+  revoker Usuario? @relation("RevokedPasswordResetTokens", fields: [revoked_by], references: [id], onDelete: Restrict)
 
   @@map("password_reset_token")
 }
@@ -295,7 +327,9 @@ model UserActivityLog {
   table_id         String?  @db.VarChar(50)
 
   // Relations
-  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  sessao_detail SessaoDetail? @relation(fields: [sessao_detail_id], references: [id], onDelete: Cascade)
+  usuario       Usuario       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
 
   @@map("user_activity_log")
 }
@@ -327,7 +361,7 @@ model SuspiciousDeviceActivity {
   detected_at      DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
-  device_detail DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Cascade)
+  device_detail DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
 
   @@map("suspicious_device_activity")
 }

@@ -8,8 +8,22 @@ export interface LoginAttemptData {
   device_detail_id?: string;
 }
 
+export interface LoginAttemptResult {
+  id: string;
+  usuario_id: string;
+  email: string | null;
+  success: boolean;
+  attempt_time: Date;
+  failure_reason: string | null;
+  device_detail_id: string | null;
+}
+
 export class LoginAttemptService {
-  static async recordLoginAttempt(data: LoginAttemptData) {
+  /**
+   * Record a login attempt and return the created record with ID
+   * The ID can be used to link to sessao_detail for audit trail
+   */
+  static async recordLoginAttempt(data: LoginAttemptData): Promise<LoginAttemptResult> {
     return await prisma.loginAttempt.create({
       data: {
         usuario_id: data.usuario_id,

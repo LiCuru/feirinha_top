@@ -3,6 +3,10 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.LoginAttemptService = void 0;
 const prismaClient_1 = require("../prismaClient");
 class LoginAttemptService {
+    /**
+     * Record a login attempt and return the created record with ID
+     * The ID can be used to link to sessao_detail for audit trail
+     */
     static async recordLoginAttempt(data) {
         return await prismaClient_1.prisma.loginAttempt.create({
             data: {

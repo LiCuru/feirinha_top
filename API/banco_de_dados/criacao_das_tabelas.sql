@@ -61,7 +61,9 @@ CREATE TABLE sessao (
     trusted_device BOOLEAN DEFAULT FALSE,
     device_detail_id UUID,
     device_type VARCHAR(20),
-    revoked BOOLEAN DEFAULT FALSE
+    revoked BOOLEAN DEFAULT FALSE,
+    revoked_by UUID,
+    revoked_at TIMESTAMP(3)
 );
 
 -- tag
@@ -419,6 +421,8 @@ CREATE TABLE password_reset_token (
     expires_at TIMESTAMP(3) NOT NULL,
     used_at TIMESTAMP(3),
     revoked BOOLEAN DEFAULT FALSE,
+    revoked_by UUID,
+    revoked_at TIMESTAMP(3),
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -647,7 +651,13 @@ ALTER TABLE sessao
 ADD CONSTRAINT fk_sessao_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
-    ON DELETE SET NULL;
+    ON DELETE RESTRICT;
+
+ALTER TABLE sessao
+ADD CONSTRAINT fk_sessao_revoked_by
+    FOREIGN KEY (revoked_by)
+    REFERENCES usuario(id)
+    ON DELETE RESTRICT;
 
 ALTER TABLE tag
 ADD CONSTRAINT fk_tag_created_by
@@ -707,31 +717,37 @@ ALTER TABLE sessao_detail
 ADD CONSTRAINT fk_sessao_detail_usuario_id
     FOREIGN KEY (usuario_id)
     REFERENCES usuario(id)
-    ON DELETE CASCADE;
+    ON DELETE SET NULL;
+
+ALTER TABLE sessao_detail
+ADD CONSTRAINT fk_sessao_detail_sessao_id
+    FOREIGN KEY (sessao_id)
+    REFERENCES sessao(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE sessao_detail
 ADD CONSTRAINT fk_sessao_detail_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE sessao_detail
 ADD CONSTRAINT fk_sessao_detail_two_factor_attempt_id
     FOREIGN KEY (two_factor_attempt_id)
     REFERENCES two_factor_attempt(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE sessao_detail
 ADD CONSTRAINT fk_sessao_detail_login_attempt_id
     FOREIGN KEY (login_attempt_id)
     REFERENCES login_attempt(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE suspicious_device_activity
 ADD CONSTRAINT fk_suspicious_device_activity_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE suspicious_device_activity
 ADD CONSTRAINT fk_suspicious_device_activity_sessao_id
@@ -743,13 +759,13 @@ ALTER TABLE suspicious_device_activity
 ADD CONSTRAINT fk_suspicious_device_activity_login_attempt_id
     FOREIGN KEY (login_attempt_id)
     REFERENCES login_attempt(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE suspicious_device_activity
 ADD CONSTRAINT fk_suspicious_device_activity_two_factor_attempt_id
     FOREIGN KEY (two_factor_attempt_id)
     REFERENCES two_factor_attempt(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE suspicious_device_activity
 ADD CONSTRAINT fk_suspicious_device_activity_password_reset_attempt_id
@@ -779,7 +795,7 @@ ALTER TABLE user_activity_log
 ADD CONSTRAINT fk_user_activity_log_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE produto_tipo
 ADD CONSTRAINT fk_produto_tipo_modified_by
@@ -953,13 +969,13 @@ ALTER TABLE login_attempt
 ADD CONSTRAINT fk_login_attempt_usuario_id
     FOREIGN KEY (usuario_id)
     REFERENCES usuario(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE login_attempt
 ADD CONSTRAINT fk_login_attempt_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE weekly_user_security_profile
 ADD CONSTRAINT fk_weekly_security_usuario
@@ -971,25 +987,25 @@ ALTER TABLE weekly_user_security_profile
 ADD CONSTRAINT fk_weekly_security_last_success_login
     FOREIGN KEY (last_successful_login_id)
     REFERENCES login_attempt(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE weekly_user_security_profile
 ADD CONSTRAINT fk_weekly_security_last_failed_login
     FOREIGN KEY (last_failed_login_id)
     REFERENCES login_attempt(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE weekly_user_security_profile
 ADD CONSTRAINT fk_weekly_security_last_success_2fa
     FOREIGN KEY (last_successful_two_factor_attempt_id)
     REFERENCES two_factor_attempt(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE weekly_user_security_profile
 ADD CONSTRAINT fk_weekly_security_last_failed_2fa
     FOREIGN KEY (last_failed_two_factor_attempt_id)
     REFERENCES two_factor_attempt(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE weekly_user_security_profile
 ADD CONSTRAINT fk_weekly_security_last_success_pwd_reset
@@ -1025,7 +1041,7 @@ ALTER TABLE usuario_lockout
 ADD CONSTRAINT fk_usuario_lockout_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE usuario_blacklisted_device
 ADD CONSTRAINT fk_usuario_blacklisted_device_usuario_id
@@ -1037,19 +1053,19 @@ ALTER TABLE usuario_blacklisted_device
 ADD CONSTRAINT fk_usuario_blacklisted_device_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE two_factor_attempt
 ADD CONSTRAINT fk_two_factor_attempt_usuario_id
     FOREIGN KEY (usuario_id)
     REFERENCES usuario(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE two_factor_attempt
 ADD CONSTRAINT fk_two_factor_attempt_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE two_factor_recovery
 ADD CONSTRAINT fk_two_factor_recovery_usuario_id
@@ -1065,6 +1081,12 @@ ADD CONSTRAINT fk_password_reset_token_usuario_id
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
+ALTER TABLE password_reset_token
+ADD CONSTRAINT fk_password_reset_token_revoked_by
+    FOREIGN KEY (revoked_by)
+    REFERENCES usuario(id)
+    ON DELETE RESTRICT;
+
 ALTER TABLE password_reset_attempt
 ADD CONSTRAINT fk_password_reset_attempt_usuario_id
     FOREIGN KEY (usuario_id)
@@ -1075,13 +1097,13 @@ ALTER TABLE password_reset_attempt
 ADD CONSTRAINT fk_password_reset_attempt_device_detail_asking_id
     FOREIGN KEY (device_detail_asking_id)
     REFERENCES device_detail(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE password_reset_attempt
 ADD CONSTRAINT fk_password_reset_attempt_device_detail_confirmation_id
     FOREIGN KEY (device_detail_confirmation_id)
     REFERENCES device_detail(id)
-    ON DELETE CASCADE;
+    ON DELETE RESTRICT;
 
 ALTER TABLE usuario_password
 ADD CONSTRAINT fk_usuario_password_usuario_id
@@ -1093,7 +1115,7 @@ ALTER TABLE usuario_password
 ADD CONSTRAINT fk_usuario_password_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
-    ON DELETE SET NULL;
+    ON DELETE RESTRICT;
 
 ALTER TABLE post_descricao
 ADD CONSTRAINT fk_post_descricao_post_id

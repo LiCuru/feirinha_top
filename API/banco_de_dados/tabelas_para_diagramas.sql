@@ -50,6 +50,8 @@ Table sessao [headercolor: #126E7A] {
   device_detail_id uuid [ref: > device_detail.id]
   device_type varchar(20)
   revoked boolean [default: false]
+  revoked_by uuid [ref: > usuario.id]
+  revoked_at timestamp(3)
 }
 
 Table tag [headercolor: #4D470F] {
@@ -379,6 +381,8 @@ Table password_reset_token [headercolor: #126E7A] {
   expires_at timestamp(3) [not null]
   used_at timestamp(3)
   revoked boolean [default: false]
+  revoked_by uuid [ref: > usuario.id]
+  revoked_at timestamp(3)
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
@@ -571,6 +575,7 @@ Ref: grupo_commission.created_by > usuario.id
 Ref: imagem.uploaded_by > usuario.id
 Ref: endereco.created_by > usuario.id
 Ref: sessao_detail.usuario_id > usuario.id
+Ref: sessao_detail.sessao_id > sessao.id
 Ref: sessao_detail.device_detail_id > device_detail.id
 Ref: sessao_detail.two_factor_attempt_id > two_factor_attempt.id
 Ref: sessao_detail.login_attempt_id > login_attempt.id

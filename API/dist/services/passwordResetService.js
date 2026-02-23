@@ -37,6 +37,9 @@ exports.createPasswordResetToken = createPasswordResetToken;
 exports.verifyPasswordResetToken = verifyPasswordResetToken;
 exports.markTokenAsUsed = markTokenAsUsed;
 exports.verifyAndConsumeToken = verifyAndConsumeToken;
+exports.revokePasswordResetToken = revokePasswordResetToken;
+exports.revokeAllUserPasswordResetTokens = revokeAllUserPasswordResetTokens;
+exports.getPasswordResetTokenStatus = getPasswordResetTokenStatus;
 const crypto = __importStar(require("crypto"));
 const argon2 = __importStar(require("argon2"));
 const prismaClient_1 = require("../prismaClient");
@@ -130,11 +133,12 @@ async function verifyPasswordResetToken(token) {
         if (!token || token.length < 40 || token.length > 50) {
             return { valid: false, reason: 'Formato de token inválido' };
         }
-        // Get all valid (non-expired, non-used) tokens
+        // Get all valid (non-expired, non-used, non-revoked) tokens
         const candidates = await prismaClient_1.prisma.passwordResetToken.findMany({
             where: {
                 expires_at: { gt: new Date() },
-                used_at: null
+                used_at: null,
+                revoked: false
             },
             select: {
                 id: true,
@@ -185,5 +189,115 @@ async function verifyAndConsumeToken(token) {
         return { valid: true, userId: result.userId };
     }
     return { valid: false, reason: result.reason };
+}
+/**
+ * Revoke a specific password reset token
+ * @param tokenId - The database ID of the token to revoke
+ * @param revokerUserId - The user performing the revocation (admin or user)
+ */
+async function revokePasswordResetToken(tokenId, revokerUserId) {
+    try {
+        const token = await prismaClient_1.prisma.passwordResetToken.findFirst({
+            where: {
+                id: tokenId,
+                revoked: false,
+                used_at: null
+            }
+        });
+        if (!token) {
+            return false;
+        }
+        await prismaClient_1.prisma.passwordResetToken.update({
+            where: { id: tokenId },
+            data: {
+                revoked: true,
+                revoked_by: revokerUserId,
+                revoked_at: new Date()
+            }
+        });
+        console.log(`[PasswordReset] Token ${tokenId} revoked by user ${revokerUserId}`);
+        return true;
+    }
+    catch (error) {
+        console.error('[PasswordReset] Error revoking token:', error);
+        return false;
+    }
+}
+/**
+ * Revoke all pending password reset tokens for a user
+ * Useful when user successfully resets password or for security concerns
+ * @param userId - The user whose tokens to revoke
+ * @param revokerUserId - The user performing the revocation
+ */
+async function revokeAllUserPasswordResetTokens(userId, revokerUserId) {
+    try {
+        const now = new Date();
+        const result = await prismaClient_1.prisma.passwordResetToken.updateMany({
+            where: {
+                usuario_id: userId,
+                revoked: false,
+                used_at: null,
+                expires_at: { gt: now }
+            },
+            data: {
+                revoked: true,
+                revoked_by: revokerUserId,
+                revoked_at: now
+            }
+        });
+        if (result.count > 0) {
+            console.log(`[PasswordReset] Revoked ${result.count} tokens for user ${userId} by ${revokerUserId}`);
+        }
+        return result.count;
+    }
+    catch (error) {
+        console.error('[PasswordReset] Error revoking user tokens:', error);
+        return 0;
+    }
+}
+/**
+ * Get token status for audit purposes
+ * @param tokenId - The database ID of the token
+ */
+async function getPasswordResetTokenStatus(tokenId) {
+    const token = await prismaClient_1.prisma.passwordResetToken.findUnique({
+        where: { id: tokenId },
+        select: {
+            id: true,
+            usuario_id: true,
+            expires_at: true,
+            used_at: true,
+            revoked: true,
+            revoked_by: true,
+            revoked_at: true,
+            created_at: true
+        }
+    });
+    if (!token) {
+        return { exists: false };
+    }
+    let status;
+    if (token.used_at) {
+        status = 'used';
+    }
+    else if (token.revoked) {
+        status = 'revoked';
+    }
+    else if (token.expires_at < new Date()) {
+        status = 'expired';
+    }
+    else {
+        status = 'valid';
+    }
+    return {
+        exists: true,
+        status,
+        userId: token.usuario_id,
+        createdAt: token.created_at,
+        expiresAt: token.expires_at,
+        usedAt: token.used_at || undefined,
+        revokedAt: token.revoked_at || undefined,
+        revokedBy: token.revoked_by || undefined
+    };
 }
 //# sourceMappingURL=passwordResetService.js.map

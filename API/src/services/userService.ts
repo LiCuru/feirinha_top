@@ -2,6 +2,8 @@ import { prisma } from '../prismaClient';
 import { NotFoundError, ValidationError, EmailNotVerifiedError, ConflictError, UnauthorizedError } from '../middleware/errorHandler';
 import { SecureSessionService } from './sessionServiceSecure';
 import { PasswordService, UpdatePasswordData } from './passwordService';
+import { LoginAttemptService } from './loginAttemptService';
+import { DeviceDetailService } from './deviceDetailService';
 
 export interface CreateUserData {
     email: string;
@@ -224,8 +226,28 @@ export class UserService {
 
     /**
      * Login user with credentials
+     * Records login attempts and links them to session details for audit trail
      */
     static async login(email: string, senha: string, deviceInfo?: any) {
+        // Get or create device detail for tracking
+        let deviceDetailId: string | null = null;
+        if (deviceInfo?.userAgent) {
+            const deviceDetail = await DeviceDetailService.findOrCreateByHash(
+                deviceInfo.fingerprint || 'unknown',
+                {
+                    user_agent: deviceInfo.userAgent,
+                    device_type: deviceInfo.deviceType,
+                    screen_resolution: deviceInfo.screenResolution,
+                    screen_color_depth: deviceInfo.screenColorDepth,
+                    pixel_ratio: deviceInfo.pixelRatio,
+                    mac_address: deviceInfo.macAddress,
+                    installed_fonts_hash: deviceInfo.installedFontsHash,
+                    webgl_renderer: deviceInfo.webglRenderer
+                }
+            );
+            deviceDetailId = deviceDetail.id;
+        }
+
         const user = await prisma.usuario.findUnique({
             where: { email },
             select: {
@@ -239,6 +261,8 @@ export class UserService {
         });
 
         if (!user) {
+            // Can't record login attempt for unknown user due to foreign key constraint
+            // Rate limiting at the IP/endpoint level handles brute force protection
             throw new UnauthorizedError('Credenciais inválidas.');
         }
 
@@ -246,36 +270,79 @@ export class UserService {
         const password = await PasswordService.getLatestPassword(user.id);
 
         if (!password) {
+            await LoginAttemptService.recordLoginAttempt({
+                usuario_id: user.id,
+                email,
+                success: false,
+                failure_reason: 'No password set',
+                device_detail_id: deviceDetailId || undefined
+            });
             throw new UnauthorizedError('Credenciais inválidas.');
         }
 
         // Check if user is deleted (soft delete)
         if (user.deleted_at) {
+            await LoginAttemptService.recordLoginAttempt({
+                usuario_id: user.id,
+                email,
+                success: false,
+                failure_reason: 'Account deleted',
+                device_detail_id: deviceDetailId || undefined
+            });
             throw new UnauthorizedError('Conta desativada ou deletada.');
         }
 
         const valid = await PasswordService.verifyPassword(senha, password.senha_hash);
 
         if (!valid) {
+            await LoginAttemptService.recordLoginAttempt({
+                usuario_id: user.id,
+                email,
+                success: false,
+                failure_reason: 'Invalid password',
+                device_detail_id: deviceDetailId || undefined
+            });
             throw new UnauthorizedError('Credenciais inválidas.');
         }
 
         // Check if email is verified
         if (!user.email_validado) {
+            await LoginAttemptService.recordLoginAttempt({
+                usuario_id: user.id,
+                email,
+                success: false,
+                failure_reason: 'Email not verified',
+                device_detail_id: deviceDetailId || undefined
+            });
             throw new EmailNotVerifiedError();
         }
 
         // Check if 2FA is enabled (stored in Usuario table)
         if (user.two_factor_enabled) {
+            // Don't record as successful yet - 2FA still required
+            // Return device detail ID so it can be used in 2FA verification
             return {
                 requiresTwoFactor: true,
                 email: user.email,
-                userId: user.id
+                userId: user.id,
+                deviceDetailId
             };
         }
 
-        // Create session
-        const { sessionToken } = await SecureSessionService.createSession(user.id, deviceInfo);
+        // Record successful login attempt
+        const loginAttempt = await LoginAttemptService.recordLoginAttempt({
+            usuario_id: user.id,
+            email,
+            success: true,
+            device_detail_id: deviceDetailId || undefined
+        });
+
+        // Create session with audit trail
+        const { sessionToken } = await SecureSessionService.createSession(
+            user.id, 
+            deviceInfo,
+            { loginAttemptId: loginAttempt.id }
+        );
 
         return {
             requiresTwoFactor: false,

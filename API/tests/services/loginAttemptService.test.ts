@@ -71,6 +71,40 @@ describe('LoginAttemptService', () => {
 
       expect(attempt).toBeDefined();
     });
+
+    it('should return the attempt id for audit trail linkage', async () => {
+      const attempt = await LoginAttemptService.recordLoginAttempt({
+        usuario_id: testUserId,
+        email: 'test@example.com',
+        success: true
+      });
+
+      expect(attempt.id).toBeDefined();
+      expect(typeof attempt.id).toBe('string');
+
+      // Verify the attempt can be found by ID
+      const found = await prisma.loginAttempt.findUnique({
+        where: { id: attempt.id }
+      });
+      expect(found).not.toBeNull();
+    });
+
+    it('should record attempt with device_detail_id', async () => {
+      const attempt = await LoginAttemptService.recordLoginAttempt({
+        usuario_id: testUserId,
+        email: 'test@example.com',
+        success: true,
+        device_detail_id: testDeviceId
+      });
+
+      expect(attempt.device_detail_id).toBe(testDeviceId);
+
+      // Verify in database
+      const found = await prisma.loginAttempt.findUnique({
+        where: { id: attempt.id }
+      });
+      expect(found!.device_detail_id).toBe(testDeviceId);
+    });
   });
 
   describe('getFailedAttemptCount', () => {

@@ -122,6 +122,9 @@ async function verifySessionToken(hash: string, token: string): Promise<boolean>
 export class SecureSessionService {
     /**
      * Create a new session with hashed token, device fingerprinting, and IP tracking
+     * @param userId - The user's ID
+     * @param deviceInfo - Device information for fingerprinting
+     * @param auditInfo - Audit trail information (login attempt ID, 2FA attempt ID)
      */
     static async createSession(
         userId: string,
@@ -135,8 +138,12 @@ export class SecureSessionService {
             macAddress?: string;
             installedFontsHash?: string;
             webglRenderer?: string;
+        },
+        auditInfo?: {
+            loginAttemptId?: string;
+            twoFactorAttemptId?: string;
         }
-    ): Promise<{ sessionToken: string; sessionId: string }> {
+    ): Promise<{ sessionToken: string; sessionId: string; deviceDetailId: string | null }> {
         // Check concurrent session limit
         const activeSessions = await prisma.sessao.count({
             where: {
@@ -201,12 +208,14 @@ export class SecureSessionService {
             );
             deviceDetailId = deviceDetail.id;
 
-            // Create session detail with device reference
+            // Create session detail with device reference and audit trail
             await prisma.sessaoDetail.create({
                 data: {
                     usuario_id: userId,
                     sessao_id: sessionId,
-                    device_detail_id: deviceDetail.id
+                    device_detail_id: deviceDetail.id,
+                    login_attempt_id: auditInfo?.loginAttemptId || null,
+                    two_factor_attempt_id: auditInfo?.twoFactorAttemptId || null
                 }
             });
         }
@@ -234,7 +243,8 @@ export class SecureSessionService {
 
         return {
             sessionToken,  // Return plain token to client (never stored)
-            sessionId: session.id
+            sessionId: session.id,
+            deviceDetailId
         };
     }
 
@@ -254,10 +264,11 @@ export class SecureSessionService {
         requiresReauth?: boolean;
     }> {
         try {
-            // Get all non-expired sessions
+            // Get all non-expired, non-revoked sessions
             const candidates = await prisma.sessao.findMany({
                 where: {
-                    expires_at: { gt: new Date() }
+                    expires_at: { gt: new Date() },
+                    revoked: false
                 },
                 include: {
                     usuario: {
@@ -449,7 +460,7 @@ export class SecureSessionService {
     }
 
     /**
-     * Delete a specific session
+     * Delete a specific session and record logout time in sessao_detail
      */
     static async deleteSession(token: string): Promise<boolean> {
         // Find session by token (need to check all candidates)
@@ -458,6 +469,16 @@ export class SecureSessionService {
         for (const session of sessions) {
             const matches = await verifySessionToken(session.token, token);
             if (matches) {
+                // Update logout_time in sessao_detail before deleting
+                // Only set logout_time if not already set (preserve original logout time)
+                await prisma.sessaoDetail.updateMany({
+                    where: { 
+                        sessao_id: session.id,
+                        logout_time: null
+                    },
+                    data: { logout_time: new Date() }
+                });
+                
                 await prisma.sessao.delete({ where: { id: session.id } });
                 return true;
             }
@@ -467,9 +488,30 @@ export class SecureSessionService {
     }
 
     /**
-     * Delete all sessions for a user
+     * Delete all sessions for a user and record logout time in sessao_detail
      */
     static async deleteAllUserSessions(userId: string): Promise<number> {
+        // Get all session IDs for this user
+        const sessions = await prisma.sessao.findMany({
+            where: { usuario_id: userId },
+            select: { id: true }
+        });
+        
+        const sessionIds = sessions.map(s => s.id);
+        
+        // Update logout_time in sessao_detail for sessions that don't have one yet
+        // This preserves the original logout time for sessions that were already logged out
+        if (sessionIds.length > 0) {
+            await prisma.sessaoDetail.updateMany({
+                where: { 
+                    sessao_id: { in: sessionIds },
+                    logout_time: null
+                },
+                data: { logout_time: new Date() }
+            });
+        }
+        
+        // Delete all sessions
         const result = await prisma.sessao.deleteMany({
             where: { usuario_id: userId }
         });
@@ -645,22 +687,182 @@ export class SecureSessionService {
     }
 
     /**
-     * ADAPTIVE IP BINDING: Revoke specific session
+     * Revoke a specific session (user revoking their own session)
+     * Marks the session as revoked instead of deleting, preserving audit trail
      */
     static async revokeSession(sessionId: string, userId: string): Promise<boolean> {
         try {
-            const result = await prisma.sessao.deleteMany({
+            // Verify session belongs to user and is not already revoked
+            const session = await prisma.sessao.findFirst({
                 where: {
                     id: sessionId,
-                    usuario_id: userId // Ensure user owns this session
+                    usuario_id: userId,
+                    revoked: false
                 }
             });
             
-            return result.count > 0;
+            if (!session) {
+                return false;
+            }
+            
+            const now = new Date();
+            
+            // Update logout_time in sessao_detail only if not already set
+            await prisma.sessaoDetail.updateMany({
+                where: { 
+                    sessao_id: sessionId,
+                    logout_time: null
+                },
+                data: { logout_time: now }
+            });
+            
+            // Mark session as revoked (user revoking their own session)
+            await prisma.sessao.update({
+                where: { id: sessionId },
+                data: {
+                    revoked: true,
+                    revoked_by: userId,
+                    revoked_at: now
+                }
+            });
+            
+            console.log(`[Session] User ${userId} revoked their own session ${sessionId}`);
+            return true;
         } catch (error) {
             console.error('[Session] Error revoking session:', error);
             return false;
         }
+    }
+
+    /**
+     * Admin revoke a specific session
+     * Allows an admin to revoke any user's session with audit trail
+     */
+    static async adminRevokeSession(sessionId: string, adminUserId: string): Promise<boolean> {
+        try {
+            // Find the session (regardless of owner)
+            const session = await prisma.sessao.findFirst({
+                where: {
+                    id: sessionId,
+                    revoked: false
+                }
+            });
+            
+            if (!session) {
+                return false;
+            }
+            
+            const now = new Date();
+            
+            // Update logout_time in sessao_detail only if not already set
+            await prisma.sessaoDetail.updateMany({
+                where: { 
+                    sessao_id: sessionId,
+                    logout_time: null
+                },
+                data: { logout_time: now }
+            });
+            
+            // Mark session as revoked by admin
+            await prisma.sessao.update({
+                where: { id: sessionId },
+                data: {
+                    revoked: true,
+                    revoked_by: adminUserId,
+                    revoked_at: now
+                }
+            });
+            
+            console.log(`[Session] Admin ${adminUserId} revoked session ${sessionId} for user ${session.usuario_id}`);
+            return true;
+        } catch (error) {
+            console.error('[Session] Error admin revoking session:', error);
+            return false;
+        }
+    }
+
+    /**
+     * Revoke all sessions for a user (e.g., on password change, security concern)
+     * @param userId - The user whose sessions to revoke
+     * @param revokerUserId - The user performing the revocation (could be same user or admin)
+     * @param excludeSessionId - Optional session ID to exclude (e.g., current session)
+     */
+    static async revokeAllUserSessions(
+        userId: string, 
+        revokerUserId: string,
+        excludeSessionId?: string
+    ): Promise<number> {
+        try {
+            const now = new Date();
+            
+            // Find all non-revoked sessions for this user
+            const whereClause: any = {
+                usuario_id: userId,
+                revoked: false
+            };
+            
+            if (excludeSessionId) {
+                whereClause.id = { not: excludeSessionId };
+            }
+            
+            const sessions = await prisma.sessao.findMany({
+                where: whereClause,
+                select: { id: true }
+            });
+            
+            if (sessions.length === 0) {
+                return 0;
+            }
+            
+            const sessionIds = sessions.map(s => s.id);
+            
+            // Update logout_time in sessao_detail for sessions that don't have one yet
+            await prisma.sessaoDetail.updateMany({
+                where: { 
+                    sessao_id: { in: sessionIds },
+                    logout_time: null
+                },
+                data: { logout_time: now }
+            });
+            
+            // Mark all sessions as revoked
+            const result = await prisma.sessao.updateMany({
+                where: { id: { in: sessionIds } },
+                data: {
+                    revoked: true,
+                    revoked_by: revokerUserId,
+                    revoked_at: now
+                }
+            });
+            
+            console.log(`[Session] User ${revokerUserId} revoked ${result.count} sessions for user ${userId}`);
+            return result.count;
+        } catch (error) {
+            console.error('[Session] Error revoking all user sessions:', error);
+            return 0;
+        }
+    }
+
+    /**
+     * Get revoked sessions for a user (for audit/security review)
+     */
+    static async getRevokedSessions(userId: string, limit: number = 20) {
+        return await prisma.sessao.findMany({
+            where: {
+                usuario_id: userId,
+                revoked: true
+            },
+            select: {
+                id: true,
+                device_type: true,
+                ip_address: true,
+                created_at: true,
+                revoked_at: true,
+                revoked_by: true
+            },
+            orderBy: { revoked_at: 'desc' },
+            take: limit
+        });
     }
 }
 

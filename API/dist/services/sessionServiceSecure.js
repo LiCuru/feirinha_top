@@ -44,29 +44,29 @@ function applyPepper(token) {
     }
     return crypto_1.default.createHmac('sha256', pepper).update(token).digest('hex');
 }
-// Generate device fingerprint from device characteristics
-// Based on device_detail table columns: fingerprint_hash, MAC_address, user_agent, device_type, 
-// screen_resolution, screen_color_depth, pixel_ratio, installed_fonts_hash, webgl_renderer
-function generateDeviceFingerprint(userAgent, deviceType, screenResolution, screenColorDepth, pixelRatio, macAddress, installedFontsHash, webglRenderer) {
-    if (!userAgent)
+// Generate device fingerprint from a DeviceInfo object.
+// Covers all device_detail columns: user_agent, device_type, screen_resolution,
+// screen_color_depth, pixel_ratio, installed_fonts_hash, webgl_renderer, mac_address.
+// Optional fields (mac_address, installed_fonts_hash, webgl_renderer) are only included
+// when non-null so that absence vs presence is meaningful.
+// Used by both createSession and validateSession — the single source of truth for
+// what goes into the hash, preventing argument-mapping drift between the two call sites.
+function generateDeviceFingerprint(fields) {
+    if (!fields.userAgent)
         return null;
-    // Combine device characteristics exactly as specified in device_detail table
-    // EXCLUDES MAC_address from hash (stored separately in its own column)
     const characteristics = [
-        userAgent,
-        deviceType || '',
-        screenResolution || '',
-        screenColorDepth?.toString() || '',
-        pixelRatio?.toString() || ''
+        fields.userAgent,
+        fields.deviceType ?? '',
+        fields.screenResolution ?? '',
+        fields.screenColorDepth != null ? fields.screenColorDepth.toString() : '',
+        fields.pixelRatio != null ? fields.pixelRatio.toString() : ''
     ];
-    // Include optional fingerprinting data
-    if (installedFontsHash) {
-        characteristics.push(installedFontsHash);
-    }
-    if (webglRenderer) {
-        characteristics.push(webglRenderer);
-    }
-    // Generate SHA256 hash (matches fingerprint_hash VARCHAR(128) in SQL)
+    if (fields.macAddress)
+        characteristics.push(fields.macAddress);
+    if (fields.installedFontsHash)
+        characteristics.push(fields.installedFontsHash);
+    if (fields.webglRenderer)
+        characteristics.push(fields.webglRenderer);
     return crypto_1.default.createHash('sha256').update(characteristics.join('|')).digest('hex');
 }
 // Detect device type from user agent
@@ -111,6 +111,10 @@ class SecureSessionService {
      * @param auditInfo - Audit trail information (login attempt ID, 2FA attempt ID)
      */
     static async createSession(userId, deviceInfo, auditInfo) {
+        // Device info is mandatory — a session must always be bound to a device
+        if (!deviceInfo?.userAgent) {
+            throw new Error('Device info with userAgent is required to create a session');
+        }
         // Check concurrent session limit
         const activeSessions = await prismaClient_1.prisma.sessao.count({
             where: {
@@ -133,39 +137,20 @@ class SecureSessionService {
         const sessionToken = crypto_1.default.randomBytes(32).toString('base64url');
         // Hash token for database storage
         const tokenHash = await hashSessionToken(sessionToken);
-        // Detect device type if not provided
-        const deviceType = deviceInfo?.deviceType || detectDeviceType(deviceInfo?.userAgent);
-        // Generate device fingerprint matching device_detail table schema
-        const deviceFingerprint = generateDeviceFingerprint(deviceInfo?.userAgent, deviceType, deviceInfo?.screenResolution, deviceInfo?.screenColorDepth, deviceInfo?.pixelRatio, deviceInfo?.macAddress, deviceInfo?.installedFontsHash, deviceInfo?.webglRenderer);
+        // Detect device type if not provided, then normalise into a single object
+        // so the same reference is used for both the fingerprint and the DB record.
+        const resolvedDeviceInfo = {
+            ...deviceInfo,
+            deviceType: deviceInfo.deviceType || detectDeviceType(deviceInfo.userAgent),
+        };
+        // Generate device fingerprint — same function used at validation time
+        const deviceFingerprint = generateDeviceFingerprint(resolvedDeviceInfo);
         // Generate session ID (UUID)
         const sessionId = crypto_1.default.randomUUID();
-        // Store device details first if provided
-        let deviceDetailId = null;
-        if (deviceInfo) {
-            // Find existing device by fingerprint hash, or create new one
-            const deviceDetail = await deviceDetailService_1.DeviceDetailService.findOrCreateByHash(deviceFingerprint || 'unknown', {
-                mac_address: deviceInfo.macAddress || undefined,
-                user_agent: deviceInfo.userAgent || undefined,
-                device_type: deviceType || undefined,
-                screen_resolution: deviceInfo.screenResolution || undefined,
-                screen_color_depth: deviceInfo.screenColorDepth || undefined,
-                pixel_ratio: deviceInfo.pixelRatio || undefined,
-                installed_fonts_hash: deviceInfo.installedFontsHash || undefined,
-                webgl_renderer: deviceInfo.webglRenderer || undefined
-            });
-            deviceDetailId = deviceDetail.id;
-            // Create session detail with device reference and audit trail
-            await prismaClient_1.prisma.sessaoDetail.create({
-                data: {
-                    usuario_id: userId,
-                    sessao_id: sessionId,
-                    device_detail_id: deviceDetail.id,
-                    login_attempt_id: auditInfo?.loginAttemptId || null,
-                    two_factor_attempt_id: auditInfo?.twoFactorAttemptId || null
-                }
-            });
-        }
-        // Create session with hybrid tracking
+        // Store device details — same DeviceInfo object, no second mapping needed
+        const deviceDetail = await deviceDetailService_1.DeviceDetailService.findOrCreate(deviceFingerprint || deviceInfo.userAgent, resolvedDeviceInfo);
+        const deviceDetailId = deviceDetail.id;
+        // Create session first (sessao_detail has FK to sessao)
         const expiresAt = new Date(Date.now() + SESSION_EXPIRATION);
         const session = await prismaClient_1.prisma.sessao.create({
             data: {
@@ -174,16 +159,24 @@ class SecureSessionService {
                 token: tokenHash,
                 expires_at: expiresAt,
                 last_used_at: new Date(),
-                // Adaptive IP Binding fields
-                ip_address: deviceInfo?.ip || null,
+                ip_address: deviceInfo.ip || null,
                 ip_change_count: 0,
                 trusted_device: false,
-                // Link to device detail
                 device_detail_id: deviceDetailId,
-                device_type: deviceType
+                device_type: resolvedDeviceInfo.deviceType
             }
         });
-        console.log(`[Session] Created ${deviceType} session for user ${userId} with fingerprint: ${deviceFingerprint?.substring(0, 8)}...`);
+        // Create session detail audit record — device_detail_id is always present now
+        await prismaClient_1.prisma.sessaoDetail.create({
+            data: {
+                usuario_id: userId,
+                sessao_id: sessionId,
+                device_detail_id: deviceDetailId,
+                login_attempt_id: auditInfo?.loginAttemptId || null,
+                two_factor_attempt_id: auditInfo?.twoFactorAttemptId || null
+            }
+        });
+        console.log(`[Session] Created ${resolvedDeviceInfo.deviceType} session for user ${userId} with fingerprint: ${deviceFingerprint?.substring(0, 8)}...`);
         return {
             sessionToken, // Return plain token to client (never stored)
             sessionId: session.id,
@@ -191,9 +184,20 @@ class SecureSessionService {
         };
     }
     /**
-     * Validate session token and check for suspicious activity with adaptive IP binding
+     * Validate session token and check for suspicious activity with adaptive IP binding.
+     *
+     * Fingerprint matching strategy:
+     *   At creation the fingerprint is built from the full set of client-supplied fields
+     *   (UA + deviceType + screenResolution + screenColorDepth + pixelRatio +
+     *    installedFontsHash + webglRenderer) and stored in device_detail.fingerprint_hash.
+     *
+     *   At validation time the client must re-send the same device fields (via the
+     *   x-device-info header).  We recompute the fingerprint from those incoming fields
+     *   using the exact same function as creation and compare it directly against
+     *   stored.fingerprint_hash.  This is a true full-field device binding — not just
+     *   a UA comparison.
      */
-    static async validateSession(token, currentIP, currentUA) {
+    static async validateSession(token, currentDeviceInfo) {
         try {
             // Get all non-expired, non-revoked sessions
             const candidates = await prismaClient_1.prisma.sessao.findMany({
@@ -215,13 +219,7 @@ class SecureSessionService {
                     device_detail: {
                         select: {
                             id: true,
-                            fingerprint_hash: true,
-                            user_agent: true,
-                            device_type: true,
-                            screen_resolution: true,
-                            screen_color_depth: true,
-                            pixel_ratio: true,
-                            webgl_renderer: true
+                            fingerprint_hash: true
                         }
                     }
                 }
@@ -261,41 +259,56 @@ class SecureSessionService {
                             suspicious: false
                         };
                     }
-                    // HYBRID VALIDATION: Strategy based on device type
+                    // All non-trusted sessions must have a linked device_detail.
+                    // A missing device_detail means the session was created without device
+                    // info — reject unconditionally regardless of device type.
+                    if (!candidate.device_detail) {
+                        console.warn(`[Security] Session ${candidate.id} has no device_detail — rejecting`);
+                        return {
+                            valid: false,
+                            requiresReauth: true,
+                            reason: 'Informações de dispositivo ausentes. Por favor, faça login novamente.'
+                        };
+                    }
+                    const storedFingerprint = candidate.device_detail.fingerprint_hash;
+                    // Compute the fingerprint from the full device info the client sent
+                    // on this request — same function, same field set as creation.
+                    // This is a true full-field comparison against the stored hash.
+                    const incomingFingerprint = generateDeviceFingerprint(currentDeviceInfo);
+                    if (!incomingFingerprint || !storedFingerprint) {
+                        console.warn(`[Security] Missing fingerprint data for session ${candidate.id} — revoking`);
+                        await this.revokeSessionById(candidate.id, 'missing_fingerprint', null);
+                        return {
+                            valid: false,
+                            requiresReauth: true,
+                            reason: 'Informações de dispositivo ausentes. Por favor, faça login novamente.'
+                        };
+                    }
+                    if (incomingFingerprint !== storedFingerprint) {
+                        console.warn(`[Security] Device fingerprint mismatch for session ${candidate.id} — revoking`);
+                        // Register the intruding device so its ID can be stored in sessao_detail
+                        let suspiciousDeviceId = null;
+                        try {
+                            const suspiciousDevice = await deviceDetailService_1.DeviceDetailService.findOrCreate(incomingFingerprint, currentDeviceInfo);
+                            suspiciousDeviceId = suspiciousDevice.id;
+                        }
+                        catch {
+                            // Non-fatal: proceed with revocation even if device registration fails
+                        }
+                        await this.revokeSessionById(candidate.id, 'fingerprint_mismatch', suspiciousDeviceId);
+                        return {
+                            valid: false,
+                            requiresReauth: true,
+                            reason: 'Dispositivo não reconhecido. Por favor, faça login novamente.'
+                        };
+                    }
+                    // HYBRID VALIDATION: IP strategy based on device type
                     let suspicious = false;
-                    let requiresReauth = false;
-                    // Generate current device fingerprint
-                    const currentFingerprint = generateDeviceFingerprint(currentUA, detectDeviceType(currentUA), undefined, // timezone
-                    undefined, // screenResolution
-                    undefined, // screenColorDepth
-                    undefined, // pixelRatio
-                    undefined // macAddress
-                    );
+                    const currentIP = currentDeviceInfo.ip;
                     if (candidate.device_type === 'mobile') {
-                        // MOBILE STRATEGY: Check device fingerprint, ignore IP changes
-                        const storedFingerprint = candidate.device_detail?.fingerprint_hash;
-                        if (!currentFingerprint || !storedFingerprint) {
-                            // Missing fingerprint - STRICT: require re-authentication
-                            console.warn(`[Security] Missing device fingerprint for mobile session ${candidate.id}`);
-                            return {
-                                valid: false,
-                                requiresReauth: true,
-                                reason: 'Informações de dispositivo ausentes. Por favor, faça login novamente.'
-                            };
-                        }
-                        if (currentFingerprint !== storedFingerprint) {
-                            // Device changed - HIGH RISK
-                            console.warn(`[Security] Mobile device fingerprint mismatch for session ${candidate.id}`);
-                            return {
-                                valid: false,
-                                requiresReauth: true,
-                                reason: 'Dispositivo não reconhecido. Por favor, faça login novamente.'
-                            };
-                        }
-                        // IP change is normal for mobile - no action needed
+                        // IP change is normal for mobile — update silently
                         if (currentIP && candidate.ip_address !== currentIP) {
                             console.log(`[Session] Mobile IP change for session ${candidate.id}: ${candidate.ip_address} -> ${currentIP} (normal)`);
-                            // Update IP silently without incrementing change count
                             await prismaClient_1.prisma.sessao.update({
                                 where: { id: candidate.id },
                                 data: { ip_address: currentIP }
@@ -303,28 +316,12 @@ class SecureSessionService {
                         }
                     }
                     else {
-                        // DESKTOP/TABLET STRATEGY: Check IP, monitor fingerprint
-                        // STRICT: Require fingerprint for desktop too
-                        const storedFingerprint = candidate.device_detail?.fingerprint_hash;
-                        if (!currentFingerprint || !storedFingerprint) {
-                            console.warn(`[Security] Missing device fingerprint for desktop session ${candidate.id}`);
-                            suspicious = true;
-                        }
-                        else if (currentFingerprint !== storedFingerprint) {
-                            // Fingerprint changed - HIGH RISK for desktop
-                            console.warn(`[Security] Desktop device fingerprint changed for session ${candidate.id}`);
-                            return {
-                                valid: false,
-                                requiresReauth: true,
-                                reason: 'Dispositivo não reconhecido. Por favor, faça login novamente.'
-                            };
-                        }
+                        // DESKTOP/TABLET: score IP changes
                         if (currentIP && candidate.ip_address && candidate.ip_address !== currentIP) {
-                            // IP changed - calculate anomaly score
                             const anomalyScore = await this.detectAnomalies(candidate);
                             if (anomalyScore > 70) {
-                                // High risk - require re-authentication
-                                console.warn(`[Security] High risk IP change detected for desktop session ${candidate.id}. Score: ${anomalyScore}`);
+                                console.warn(`[Security] High risk IP change for desktop session ${candidate.id}. Score: ${anomalyScore} — revoking`);
+                                await this.revokeSessionById(candidate.id, 'ip_anomaly', null);
                                 return {
                                     valid: false,
                                     requiresReauth: true,
@@ -332,21 +329,10 @@ class SecureSessionService {
                                 };
                             }
                             if (anomalyScore > 40) {
-                                // Medium risk - allow but flag as suspicious
                                 console.warn(`[Security] Suspicious IP change for desktop session ${candidate.id}. Score: ${anomalyScore}`);
                                 suspicious = true;
                             }
-                            // Adaptive behavior: Update to new IP
                             await this.updateSessionIP(candidate.id, currentIP);
-                        }
-                    }
-                    // Check device detail for browser/OS changes if available
-                    if (candidate.device_detail && currentUA) {
-                        // Check if user agent has changed significantly
-                        if (candidate.device_detail.user_agent &&
-                            candidate.device_detail.user_agent !== currentUA) {
-                            console.warn(`[Security] User agent change detected for session ${candidate.id}`);
-                            suspicious = true;
                         }
                     }
                     // Update last_used_at
@@ -475,6 +461,41 @@ class SecureSessionService {
             timeCost: 2, // 2 iterations
             parallelism: 2 // 2 threads
         });
+    }
+    /**
+     * Revoke a session immediately due to a security event detected during validation.
+     * Writes all revocation columns in both sessao and sessao_detail for a full audit trail.
+     * @param sessionId      - The session being revoked
+     * @param reason         - Short machine-readable reason string (≤100 chars)
+     * @param suspiciousDeviceId - device_detail.id of the intruding device (null when not applicable)
+     */
+    static async revokeSessionById(sessionId, reason, suspiciousDeviceId = null) {
+        try {
+            const now = new Date();
+            await prismaClient_1.prisma.sessaoDetail.updateMany({
+                where: { sessao_id: sessionId, logout_time: null },
+                data: {
+                    logout_time: now,
+                    revoked: true,
+                    revoked_at: now,
+                    revoked_reason: reason,
+                    ...(suspiciousDeviceId ? { suspicious_device_id: suspiciousDeviceId } : {})
+                }
+            });
+            await prismaClient_1.prisma.sessao.update({
+                where: { id: sessionId },
+                data: {
+                    revoked: true,
+                    revoked_by: null,
+                    revoked_at: now,
+                    revoked_reason: reason
+                }
+            });
+            console.warn(`[Security] Session ${sessionId} revoked — reason: ${reason}${suspiciousDeviceId ? ` — suspicious device: ${suspiciousDeviceId}` : ''}`);
+        }
+        catch (error) {
+            console.error(`[Security] Failed to revoke session ${sessionId}:`, error);
+        }
     }
     /**
      * ADAPTIVE IP BINDING: Update session IP address (adaptive behavior)

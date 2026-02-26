@@ -221,7 +221,7 @@ class TwoFactorService {
     /**
      * Disable 2FA for a user
      */
-    static async disableTwoFactor(usuarioId) {
+    static async disableTwoFactor(usuarioId, deviceDetailId) {
         const user = await prismaClient_1.prisma.usuario.findUnique({
             where: { id: usuarioId }
         });
@@ -234,6 +234,14 @@ class TwoFactorService {
                 two_factor_enabled: false,
                 two_factor_secret: null,
                 two_factor_backup_codes: null
+            }
+        });
+        await prismaClient_1.prisma.twoFactorAttempt.create({
+            data: {
+                usuario_id: usuarioId,
+                device_detail_id: deviceDetailId || null,
+                attempt_type: 'disable',
+                success: true
             }
         });
     }

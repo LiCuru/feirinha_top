@@ -3,7 +3,7 @@ import { Request, Response } from 'express';
 import { UserService } from '../services/userService';
 import { PasswordService } from '../services/passwordService';
 import { SecureSessionService } from '../services/sessionServiceSecure';
-import { DeviceDetailService } from '../services/deviceDetailService';
+import { DeviceDetailService, DeviceInfo } from '../services/deviceDetailService';
 import { LoginAttemptService } from '../services/loginAttemptService';
 import { handleServiceError } from '../middleware/errorHandler';
 import { createEmailVerifyToken, verifyEmailVerifyToken } from '../services/emailVerificationService';
@@ -20,67 +20,54 @@ import '../middleware/sessionAuth';
 /**
  * Helper to extract device info from request and get/create device_detail record
  */
-async function getDeviceDetailFromRequest(req: Request): Promise<{ deviceDetailId: string | null; deviceInfo: any }> {
-    // Try to get device info from x-device-info header first
+async function getDeviceDetailFromRequest(req: Request): Promise<{ deviceDetailId: string | null; deviceInfo: DeviceInfo | null }> {
     const deviceInfoHeader = req.headers['x-device-info'];
-    let deviceInfo: any = null;
-    
+    let fingerprint: string | null = null;
+    let deviceInfo: DeviceInfo | null = null;
+
     if (deviceInfoHeader) {
         try {
             const parsed = JSON.parse(deviceInfoHeader as string);
+            fingerprint = parsed.fingerprint || parsed.fingerprint_hash || null;
             deviceInfo = {
-                fingerprint: parsed.fingerprint || parsed.fingerprint_hash,
-                userAgent: parsed.user_agent || req.headers['user-agent'],
-                deviceType: parsed.device_type,
-                screenResolution: parsed.screen_resolution,
-                screenColorDepth: parsed.screen_color_depth,
-                pixelRatio: parsed.pixel_ratio,
-                macAddress: parsed.mac_address || parsed.MAC_address,
-                installedFontsHash: parsed.installed_fonts_hash,
-                webglRenderer: parsed.webgl_renderer,
-                ip: req.ip || req.socket.remoteAddress
+                userAgent:          parsed.user_agent          || req.headers['user-agent'] || null,
+                deviceType:         parsed.device_type         || null,
+                screenResolution:   parsed.screen_resolution   || null,
+                screenColorDepth:   parsed.screen_color_depth  ?? null,
+                pixelRatio:         parsed.pixel_ratio         ?? null,
+                macAddress:         parsed.mac_address         || parsed.MAC_address || null,
+                installedFontsHash: parsed.installed_fonts_hash || null,
+                webglRenderer:      parsed.webgl_renderer       || null,
             };
         } catch (e) {
             // Failed to parse header
         }
     }
-    
-    // Fallback to body if header not available
+
     if (!deviceInfo && req.body?.deviceInfo) {
-        const bodyInfo = req.body.deviceInfo;
+        const b = req.body.deviceInfo;
+        fingerprint = b.fingerprint || b.fingerprint_hash || null;
         deviceInfo = {
-            fingerprint: bodyInfo.fingerprint || bodyInfo.fingerprint_hash,
-            userAgent: bodyInfo.user_agent || req.headers['user-agent'],
-            deviceType: bodyInfo.device_type,
-            screenResolution: bodyInfo.screen_resolution,
-            screenColorDepth: bodyInfo.screen_color_depth,
-            pixelRatio: bodyInfo.pixel_ratio,
-            macAddress: bodyInfo.mac_address || bodyInfo.MAC_address,
-            installedFontsHash: bodyInfo.installed_fonts_hash,
-            webglRenderer: bodyInfo.webgl_renderer,
-            ip: req.ip || req.socket.remoteAddress
+            userAgent:          b.user_agent          || req.headers['user-agent'] || null,
+            deviceType:         b.device_type         || null,
+            screenResolution:   b.screen_resolution   || null,
+            screenColorDepth:   b.screen_color_depth  ?? null,
+            pixelRatio:         b.pixel_ratio         ?? null,
+            macAddress:         b.mac_address         || b.MAC_address || null,
+            installedFontsHash: b.installed_fonts_hash || null,
+            webglRenderer:      b.webgl_renderer       || null,
         };
     }
-    
-    // Get or create device detail if we have device info
+
     let deviceDetailId: string | null = null;
-    if (deviceInfo?.userAgent || deviceInfo?.fingerprint) {
-        const deviceDetail = await DeviceDetailService.findOrCreateByHash(
-            deviceInfo.fingerprint || 'unknown',
-            {
-                user_agent: deviceInfo.userAgent,
-                device_type: deviceInfo.deviceType,
-                screen_resolution: deviceInfo.screenResolution,
-                screen_color_depth: deviceInfo.screenColorDepth,
-                pixel_ratio: deviceInfo.pixelRatio,
-                mac_address: deviceInfo.macAddress,
-                installed_fonts_hash: deviceInfo.installedFontsHash,
-                webgl_renderer: deviceInfo.webglRenderer
-            }
+    if (deviceInfo?.userAgent) {
+        const deviceDetail = await DeviceDetailService.findOrCreate(
+            fingerprint || 'unknown',
+            deviceInfo
         );
         deviceDetailId = deviceDetail.id;
     }
-    
+
     return { deviceDetailId, deviceInfo };
 }
 
@@ -650,6 +637,11 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
             }
         });
 
+        if (!deviceInfo?.userAgent) {
+            res.status(400).json({ error: 'Informações de dispositivo são obrigatórias' });
+            return;
+        }
+
         // Create session with full audit trail (login attempt + 2FA attempt)
         const { sessionToken } = await SecureSessionService.createSession(
             user.id,
@@ -692,8 +684,21 @@ export const disable2FA = async (req: Request, res: Response): Promise<void> => 
             return;
         }
 
+        // Get device detail for audit trail
+        const { deviceDetailId } = await getDeviceDetailFromRequest(req);
+
         const validPassword = await PasswordService.verifyPassword(providedPassword, passwordRecord.senha_hash);
         if (!validPassword) {
+            await prisma.twoFactorAttempt.create({
+                data: {
+                    usuario_id: String(req.user!.id),
+                    device_detail_id: deviceDetailId,
+                    attempt_type: 'disable',
+                    success: false,
+                    failure_reason: 'Invalid password'
+                }
+            });
+
             res.status(401).json({ error: 'Senha incorreta' });
             return;
         }
@@ -705,6 +710,15 @@ export const disable2FA = async (req: Request, res: Response): Promise<void> => 
                 two_factor_enabled: false,
                 two_factor_secret: null,
                 two_factor_backup_codes: null
+            }
+        });
+
+        await prisma.twoFactorAttempt.create({
+            data: {
+                usuario_id: String(req.user!.id),
+                device_detail_id: deviceDetailId,
+                attempt_type: 'disable',
+                success: true
             }
         });
 

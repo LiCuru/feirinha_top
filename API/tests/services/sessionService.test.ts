@@ -2,6 +2,27 @@ import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import { prisma } from '../../src/prismaClient';
 import { SecureSessionService } from '../../src/services/sessionServiceSecure';
 
+const DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+const MOBILE_UA  = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+
+const desktopDevice = {
+  ip: '192.168.1.100',
+  userAgent: DESKTOP_UA,
+  deviceType: 'desktop' as const,
+  screenResolution: '1920x1080',
+  screenColorDepth: 24,
+  pixelRatio: 1
+};
+
+const mobileDevice = {
+  ip: '10.0.0.1',
+  userAgent: MOBILE_UA,
+  deviceType: 'mobile' as const,
+  screenResolution: '390x844',
+  screenColorDepth: 32,
+  pixelRatio: 3
+};
+
 describe('SecureSessionService', () => {
   let testUserId: string;
   let testSessionToken: string;
@@ -33,10 +54,7 @@ describe('SecureSessionService', () => {
 
   describe('createSession', () => {
     it('should create a new session with token', async () => {
-      const result = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.100',
-        deviceType: 'desktop'
-      });
+      const result = await SecureSessionService.createSession(testUserId, desktopDevice);
 
       testSessionToken = result.sessionToken;
 
@@ -46,32 +64,163 @@ describe('SecureSessionService', () => {
       expect(typeof result.sessionToken).toBe('string');
       expect(result.sessionToken.length).toBeGreaterThan(0);
     });
+
+    it('should throw when userAgent is missing', async () => {
+      await expect(
+        SecureSessionService.createSession(testUserId, { ip: '192.168.1.100', deviceType: 'desktop' })
+      ).rejects.toThrow('Device info with userAgent is required');
+    });
   });
 
   describe('validateSession', () => {
-    it('should validate a valid session', async () => {
-      const createResult = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.100',
-        deviceType: 'desktop'
-      });
+    it('should accept the exact same device used at creation (desktop)', async () => {
+      const device = {
+        ip: '10.20.30.40',
+        userAgent: DESKTOP_UA,
+        deviceType: 'desktop' as const,
+        screenResolution: '2560x1440',
+        screenColorDepth: 30,
+        pixelRatio: 2,
+        installedFontsHash: 'abc123fonthash',
+        webglRenderer: 'ANGLE (Intel, UHD 630)'
+      };
 
+      const createResult = await SecureSessionService.createSession(testUserId, device);
       testSessionToken = createResult.sessionToken;
 
       const validationResult = await SecureSessionService.validateSession(
         testSessionToken,
-        '192.168.1.100'
+        device // exact same DeviceInfo as creation
       );
 
-      expect(validationResult).toBeDefined();
       expect(validationResult.valid).toBe(true);
-      expect(validationResult.user).toBeDefined();
-      expect(validationResult.user.id).toBe(testUserId);
+      expect(validationResult.suspicious).toBe(false);
+      expect(validationResult.session?.device_detail_id).toBe(createResult.deviceDetailId);
+    });
+
+    it('should accept the exact same device used at creation (mobile, different IP)', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, mobileDevice);
+      testSessionToken = createResult.sessionToken;
+
+      // Mobile: IP change is normal — fingerprint still matches
+      const validationResult = await SecureSessionService.validateSession(
+        testSessionToken,
+        { ...mobileDevice, ip: '10.20.30.99' } // different IP, same everything else
+      );
+
+      expect(validationResult.valid).toBe(true);
+      expect(validationResult.suspicious).toBe(false);
+      expect(validationResult.session?.device_detail_id).toBe(createResult.deviceDetailId);
+    });
+
+    it('should reject and revoke when UA changes (device change)', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+
+      const validationResult = await SecureSessionService.validateSession(
+        testSessionToken,
+        { ...desktopDevice, userAgent: MOBILE_UA }
+      );
+
+      expect(validationResult.valid).toBe(false);
+      expect(validationResult.requiresReauth).toBe(true);
+
+      const session = await prisma.sessao.findUnique({ where: { id: createResult.sessionId } });
+      expect(session!.revoked).toBe(true);
+    });
+
+    it('should reject and revoke when screenResolution changes (different hardware)', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+
+      const validationResult = await SecureSessionService.validateSession(
+        testSessionToken,
+        { ...desktopDevice, screenResolution: '1280x720' }
+      );
+
+      expect(validationResult.valid).toBe(false);
+      expect(validationResult.requiresReauth).toBe(true);
+
+      const session = await prisma.sessao.findUnique({ where: { id: createResult.sessionId } });
+      expect(session!.revoked).toBe(true);
+    });
+
+    it('should reject and revoke when pixelRatio changes (different hardware)', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+
+      const validationResult = await SecureSessionService.validateSession(
+        testSessionToken,
+        { ...desktopDevice, pixelRatio: 2 }
+      );
+
+      expect(validationResult.valid).toBe(false);
+      expect(validationResult.requiresReauth).toBe(true);
+
+      const session = await prisma.sessao.findUnique({ where: { id: createResult.sessionId } });
+      expect(session!.revoked).toBe(true);
+    });
+
+    it('should reject and revoke when webglRenderer changes (different GPU)', async () => {
+      const richDevice = { ...desktopDevice, webglRenderer: 'NVIDIA GeForce RTX 4090' };
+
+      const createResult = await SecureSessionService.createSession(testUserId, richDevice);
+      testSessionToken = createResult.sessionToken;
+
+      const validationResult = await SecureSessionService.validateSession(
+        testSessionToken,
+        { ...richDevice, webglRenderer: 'AMD Radeon RX 7900' }
+      );
+
+      expect(validationResult.valid).toBe(false);
+      expect(validationResult.requiresReauth).toBe(true);
+
+      const session = await prisma.sessao.findUnique({ where: { id: createResult.sessionId } });
+      expect(session!.revoked).toBe(true);
+    });
+
+    it('should reject and revoke a stolen token even when attacker spoofs the same UA', async () => {
+      const originalDevice = {
+        ip: '10.0.0.1',
+        userAgent: DESKTOP_UA,
+        deviceType: 'desktop' as const,
+        screenResolution: '3840x2160',
+        screenColorDepth: 30,
+        pixelRatio: 2,
+        installedFontsHash: 'original-fonts-hash',
+        webglRenderer: 'NVIDIA GeForce RTX 4090'
+      };
+
+      const createResult = await SecureSessionService.createSession(testUserId, originalDevice);
+      testSessionToken = createResult.sessionToken;
+
+      const validationResult = await SecureSessionService.validateSession(
+        testSessionToken,
+        {
+          ip: '99.99.99.99',
+          userAgent: DESKTOP_UA,          // spoofed — same UA
+          deviceType: 'desktop' as const,
+          screenResolution: '1920x1080',  // different
+          screenColorDepth: 24,           // different
+          pixelRatio: 1,                  // different
+          installedFontsHash: 'attacker-fonts',
+          webglRenderer: 'Intel HD 4000'  // different
+        }
+      );
+
+      expect(validationResult.valid).toBe(false);
+      expect(validationResult.requiresReauth).toBe(true);
+
+      // Session must be revoked — not just rejected
+      const session = await prisma.sessao.findUnique({ where: { id: createResult.sessionId } });
+      expect(session!.revoked).toBe(true);
+      expect(session!.revoked_at).not.toBeNull();
     });
 
     it('should reject invalid token', async () => {
       const validationResult = await SecureSessionService.validateSession(
         'invalid-token-12345',
-        '192.168.1.100'
+        desktopDevice
       );
 
       expect(validationResult.valid).toBe(false);
@@ -80,11 +229,7 @@ describe('SecureSessionService', () => {
 
   describe('deleteSession', () => {
     it('should delete a session', async () => {
-      const createResult = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.100',
-        deviceType: 'desktop'
-      });
-
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = createResult.sessionToken;
 
       const deleted = await SecureSessionService.deleteSession(testSessionToken);
@@ -92,7 +237,7 @@ describe('SecureSessionService', () => {
 
       const validationResult = await SecureSessionService.validateSession(
         testSessionToken,
-        '192.168.1.100'
+        desktopDevice
       );
       expect(validationResult.valid).toBe(false);
     });
@@ -100,15 +245,8 @@ describe('SecureSessionService', () => {
 
   describe('deleteAllUserSessions', () => {
     it('should delete all sessions for a user', async () => {
-      const session1 = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.100',
-        deviceType: 'desktop'
-      });
-
-      const session2 = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.101',
-        deviceType: 'mobile'
-      });
+      const session1 = await SecureSessionService.createSession(testUserId, desktopDevice);
+      const session2 = await SecureSessionService.createSession(testUserId, mobileDevice);
 
       testSessionToken = session1.sessionToken;
 
@@ -124,11 +262,7 @@ describe('SecureSessionService', () => {
 
   describe('getUserSessions', () => {
     it('should get all sessions for a user', async () => {
-      const session1 = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.100',
-        deviceType: 'desktop'
-      });
-
+      const session1 = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = session1.sessionToken;
 
       const sessions = await SecureSessionService.getUserSessions(testUserId);
@@ -139,16 +273,13 @@ describe('SecureSessionService', () => {
 
   describe('rotateToken', () => {
     it('should rotate session token', async () => {
-      const createResult = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.100',
-        deviceType: 'desktop'
-      });
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
 
       const oldToken = createResult.sessionToken;
       testSessionToken = oldToken;
 
       const newToken = await SecureSessionService.rotateToken(oldToken);
-      
+
       expect(newToken).toBeDefined();
       expect(newToken).not.toBe(oldToken);
 
@@ -157,13 +288,13 @@ describe('SecureSessionService', () => {
 
         const oldValidation = await SecureSessionService.validateSession(
           oldToken,
-          '192.168.1.100'
+          desktopDevice
         );
         expect(oldValidation.valid).toBe(false);
 
         const newValidation = await SecureSessionService.validateSession(
           newToken,
-          '192.168.1.100'
+          desktopDevice
         );
         expect(newValidation.valid).toBe(true);
       }
@@ -172,11 +303,7 @@ describe('SecureSessionService', () => {
 
   describe('trustDevice', () => {
     it('should mark device as trusted', async () => {
-      const createResult = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.100',
-        deviceType: 'desktop'
-      });
-
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = createResult.sessionToken;
 
       await SecureSessionService.trustDevice(createResult.sessionId);
@@ -186,6 +313,20 @@ describe('SecureSessionService', () => {
       });
 
       expect(updatedSession?.trusted_device).toBe(true);
+    });
+
+    it('should skip device checks for trusted sessions even with a completely different device', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+
+      await SecureSessionService.trustDevice(createResult.sessionId);
+
+      const validationResult = await SecureSessionService.validateSession(
+        testSessionToken,
+        mobileDevice // totally different device — trusted skips fingerprint check
+      );
+
+      expect(validationResult.valid).toBe(true);
     });
   });
 
@@ -212,7 +353,6 @@ describe('SecureSessionService', () => {
 
   describe('Audit Trail - Session Details', () => {
     it('should create sessaoDetail with login_attempt_id when auditInfo provided', async () => {
-      // Create a login attempt first
       const loginAttempt = await prisma.loginAttempt.create({
         data: {
           usuario_id: testUserId,
@@ -224,7 +364,7 @@ describe('SecureSessionService', () => {
 
       const result = await SecureSessionService.createSession(
         testUserId,
-        { ip: '192.168.1.100', deviceType: 'desktop' },
+        desktopDevice,
         { loginAttemptId: loginAttempt.id }
       );
 
@@ -249,7 +389,7 @@ describe('SecureSessionService', () => {
 
       const result = await SecureSessionService.createSession(
         testUserId,
-        { ip: '192.168.1.100', deviceType: 'desktop' },
+        desktopDevice,
         { twoFactorAttemptId: twoFactorAttempt.id }
       );
 
@@ -262,121 +402,112 @@ describe('SecureSessionService', () => {
       expect(sessaoDetail).not.toBeNull();
       expect(sessaoDetail!.two_factor_attempt_id).toBe(twoFactorAttempt.id);
 
-      // Cleanup
       await prisma.twoFactorAttempt.delete({ where: { id: twoFactorAttempt.id } }).catch(() => {});
     });
 
-    it('should return deviceDetailId when session created with device info', async () => {
-      const result = await SecureSessionService.createSession(
-        testUserId,
-        {
-          ip: '192.168.1.100',
-          deviceType: 'desktop',
-          userAgent: 'Mozilla/5.0 (Test)',
-          screenResolution: '1920x1080'
-        }
-      );
+    it('should always record deviceDetailId in sessaoDetail', async () => {
+      const result = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = result.sessionToken;
 
+      expect(result.deviceDetailId).toBeDefined();
+
+      const sessaoDetail = await prisma.sessaoDetail.findFirst({
+        where: { sessao_id: result.sessionId }
+      });
+
+      expect(sessaoDetail).not.toBeNull();
+      expect(sessaoDetail!.device_detail_id).toBe(result.deviceDetailId);
+    });
+
+    it('should return deviceDetailId when session created with device info', async () => {
+      const result = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = result.sessionToken;
 
       expect(result.deviceDetailId).not.toBeNull();
 
-      // Verify device_detail exists
       const deviceDetail = await prisma.deviceDetail.findUnique({
-        where: { id: result.deviceDetailId! }
+        where: { id: result.deviceDetailId }
       });
       expect(deviceDetail).not.toBeNull();
     });
 
     it('should set logout_time in sessaoDetail when session deleted', async () => {
-      const result = await SecureSessionService.createSession(
-        testUserId,
-        { ip: '192.168.1.100', deviceType: 'desktop' }
-      );
+      const result = await SecureSessionService.createSession(testUserId, desktopDevice);
 
       const sessionId = result.sessionId;
       testSessionToken = result.sessionToken;
 
-      // Verify logout_time is null before deletion
       const detailBefore = await prisma.sessaoDetail.findFirst({
         where: { sessao_id: sessionId }
       });
       expect(detailBefore).not.toBeNull();
       expect(detailBefore!.logout_time).toBeNull();
 
-      // Delete session
       await SecureSessionService.deleteSession(result.sessionToken);
 
-      // Verify logout_time is set after deletion
-      const detailAfter = await prisma.sessaoDetail.findFirst({
-        where: { sessao_id: sessionId }
+      const detailAfter = await prisma.sessaoDetail.findUnique({
+        where: { id: detailBefore!.id }
       });
       expect(detailAfter).not.toBeNull();
       expect(detailAfter!.logout_time).not.toBeNull();
+      expect(detailAfter!.sessao_id).toBeNull();
     });
 
     it('should set logout_time for all sessaoDetails when deleteAllUserSessions called', async () => {
-      const session1 = await SecureSessionService.createSession(
-        testUserId,
-        { ip: '192.168.1.100', deviceType: 'desktop' }
-      );
-      const session2 = await SecureSessionService.createSession(
-        testUserId,
-        { ip: '192.168.1.101', deviceType: 'mobile' }
-      );
+      const session1 = await SecureSessionService.createSession(testUserId, desktopDevice);
+      const session2 = await SecureSessionService.createSession(testUserId, mobileDevice);
 
       testSessionToken = session1.sessionToken;
 
-      // Verify logout_time is null before deletion
       const detailsBefore = await prisma.sessaoDetail.findMany({
         where: { sessao_id: { in: [session1.sessionId, session2.sessionId] } }
       });
       expect(detailsBefore.length).toBe(2);
       expect(detailsBefore.every(d => d.logout_time === null)).toBe(true);
 
-      // Delete all sessions
+      const detailIds = detailsBefore.map(d => d.id);
+
       await SecureSessionService.deleteAllUserSessions(testUserId);
 
-      // Verify logout_time is set for all
       const detailsAfter = await prisma.sessaoDetail.findMany({
-        where: { sessao_id: { in: [session1.sessionId, session2.sessionId] } }
+        where: { id: { in: detailIds } }
       });
       expect(detailsAfter.length).toBe(2);
       expect(detailsAfter.every(d => d.logout_time !== null)).toBe(true);
+      expect(detailsAfter.every(d => d.sessao_id === null)).toBe(true);
     });
 
     it('should preserve existing logout_time when deleting sessions', async () => {
-      const session1 = await SecureSessionService.createSession(
-        testUserId,
-        { ip: '192.168.1.100', deviceType: 'desktop' }
-      );
-      const session2 = await SecureSessionService.createSession(
-        testUserId,
-        { ip: '192.168.1.101', deviceType: 'mobile' }
-      );
+      const session1 = await SecureSessionService.createSession(testUserId, desktopDevice);
+      const session2 = await SecureSessionService.createSession(testUserId, mobileDevice);
 
       testSessionToken = session1.sessionToken;
 
-      // Manually set logout_time for session1 (simulating it was already logged out)
-      const originalLogoutTime = new Date(Date.now() - 60000); // 1 minute ago
+      const detailForSession1 = await prisma.sessaoDetail.findFirst({
+        where: { sessao_id: session1.sessionId }
+      });
+      const detailForSession2 = await prisma.sessaoDetail.findFirst({
+        where: { sessao_id: session2.sessionId }
+      });
+      expect(detailForSession1).not.toBeNull();
+      expect(detailForSession2).not.toBeNull();
+
+      const originalLogoutTime = new Date(Date.now() - 60000);
       await prisma.sessaoDetail.updateMany({
         where: { sessao_id: session1.sessionId },
         data: { logout_time: originalLogoutTime }
       });
 
-      // Delete all sessions
       await SecureSessionService.deleteAllUserSessions(testUserId);
 
-      // Verify session1's logout_time is preserved (not overwritten)
-      const detail1 = await prisma.sessaoDetail.findFirst({
-        where: { sessao_id: session1.sessionId }
+      const detail1 = await prisma.sessaoDetail.findUnique({
+        where: { id: detailForSession1!.id }
       });
       expect(detail1).not.toBeNull();
       expect(detail1!.logout_time!.getTime()).toBe(originalLogoutTime.getTime());
 
-      // Verify session2's logout_time is set (it was null before)
-      const detail2 = await prisma.sessaoDetail.findFirst({
-        where: { sessao_id: session2.sessionId }
+      const detail2 = await prisma.sessaoDetail.findUnique({
+        where: { id: detailForSession2!.id }
       });
       expect(detail2).not.toBeNull();
       expect(detail2!.logout_time).not.toBeNull();
@@ -386,18 +517,12 @@ describe('SecureSessionService', () => {
 
   describe('Session Revocation', () => {
     it('should revoke a session and mark it with revoked_by and revoked_at', async () => {
-      const createResult = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.100',
-        deviceType: 'desktop'
-      });
-
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = createResult.sessionToken;
 
-      // Revoke the session
       const revoked = await SecureSessionService.revokeSession(createResult.sessionId, testUserId);
       expect(revoked).toBe(true);
 
-      // Verify the session is marked as revoked
       const session = await prisma.sessao.findUnique({
         where: { id: createResult.sessionId }
       });
@@ -409,37 +534,25 @@ describe('SecureSessionService', () => {
     });
 
     it('should not validate a revoked session', async () => {
-      const createResult = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.100',
-        deviceType: 'desktop'
-      });
-
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = createResult.sessionToken;
 
-      // Revoke the session
       await SecureSessionService.revokeSession(createResult.sessionId, testUserId);
 
-      // Try to validate the revoked session
       const validationResult = await SecureSessionService.validateSession(
         createResult.sessionToken,
-        '192.168.1.100'
+        desktopDevice
       );
 
       expect(validationResult.valid).toBe(false);
     });
 
     it('should set logout_time in sessao_detail when revoking', async () => {
-      const createResult = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.100',
-        deviceType: 'desktop'
-      });
-
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = createResult.sessionToken;
 
-      // Revoke the session
       await SecureSessionService.revokeSession(createResult.sessionId, testUserId);
 
-      // Verify logout_time is set
       const detail = await prisma.sessaoDetail.findFirst({
         where: { sessao_id: createResult.sessionId }
       });
@@ -449,14 +562,9 @@ describe('SecureSessionService', () => {
     });
 
     it('should not revoke an already revoked session', async () => {
-      const createResult = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.100',
-        deviceType: 'desktop'
-      });
-
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = createResult.sessionToken;
 
-      // Revoke twice
       const firstRevoke = await SecureSessionService.revokeSession(createResult.sessionId, testUserId);
       const secondRevoke = await SecureSessionService.revokeSession(createResult.sessionId, testUserId);
 
@@ -465,22 +573,14 @@ describe('SecureSessionService', () => {
     });
 
     it('should revoke all user sessions with revokeAllUserSessions', async () => {
-      const session1 = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.100',
-        deviceType: 'desktop'
-      });
-      const session2 = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.101',
-        deviceType: 'mobile'
-      });
+      const session1 = await SecureSessionService.createSession(testUserId, desktopDevice);
+      const session2 = await SecureSessionService.createSession(testUserId, mobileDevice);
 
       testSessionToken = session1.sessionToken;
 
-      // Revoke all sessions
       const revokedCount = await SecureSessionService.revokeAllUserSessions(testUserId, testUserId);
       expect(revokedCount).toBe(2);
 
-      // Verify both sessions are revoked
       const sessions = await prisma.sessao.findMany({
         where: { usuario_id: testUserId }
       });
@@ -494,26 +594,18 @@ describe('SecureSessionService', () => {
     });
 
     it('should exclude specified session when revoking all', async () => {
-      const session1 = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.100',
-        deviceType: 'desktop'
-      });
-      const session2 = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.101',
-        deviceType: 'mobile'
-      });
+      const session1 = await SecureSessionService.createSession(testUserId, desktopDevice);
+      const session2 = await SecureSessionService.createSession(testUserId, mobileDevice);
 
       testSessionToken = session1.sessionToken;
 
-      // Revoke all except session1
       const revokedCount = await SecureSessionService.revokeAllUserSessions(
-        testUserId, 
-        testUserId, 
+        testUserId,
+        testUserId,
         session1.sessionId
       );
       expect(revokedCount).toBe(1);
 
-      // Verify session1 is not revoked, session2 is revoked
       const sess1 = await prisma.sessao.findUnique({ where: { id: session1.sessionId } });
       const sess2 = await prisma.sessao.findUnique({ where: { id: session2.sessionId } });
 
@@ -522,7 +614,6 @@ describe('SecureSessionService', () => {
     });
 
     it('should allow admin to revoke any session', async () => {
-      // Create admin user
       const adminUser = await prisma.usuario.create({
         data: {
           email: `admin-${Date.now()}@example.com`,
@@ -530,18 +621,12 @@ describe('SecureSessionService', () => {
         }
       });
 
-      const createResult = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.100',
-        deviceType: 'desktop'
-      });
-
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = createResult.sessionToken;
 
-      // Admin revokes user's session
       const revoked = await SecureSessionService.adminRevokeSession(createResult.sessionId, adminUser.id);
       expect(revoked).toBe(true);
 
-      // Verify session is revoked by admin
       const session = await prisma.sessao.findUnique({
         where: { id: createResult.sessionId }
       });
@@ -549,24 +634,17 @@ describe('SecureSessionService', () => {
       expect(session!.revoked).toBe(true);
       expect(session!.revoked_by).toBe(adminUser.id);
 
-      // Cleanup: delete session first (due to revoked_by FK constraint), then admin user
       await prisma.sessaoDetail.deleteMany({ where: { sessao_id: createResult.sessionId } });
       await prisma.sessao.delete({ where: { id: createResult.sessionId } });
       await prisma.usuario.delete({ where: { id: adminUser.id } });
     });
 
     it('should return revoked sessions for audit', async () => {
-      const session = await SecureSessionService.createSession(testUserId, {
-        ip: '192.168.1.100',
-        deviceType: 'desktop'
-      });
-
+      const session = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = session.sessionToken;
 
-      // Revoke the session
       await SecureSessionService.revokeSession(session.sessionId, testUserId);
 
-      // Get revoked sessions
       const revokedSessions = await SecureSessionService.getRevokedSessions(testUserId);
 
       expect(revokedSessions.length).toBeGreaterThan(0);

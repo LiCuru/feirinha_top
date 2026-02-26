@@ -685,6 +685,137 @@ describe('Authentication Endpoints', () => {
     });
   });
 
+  describe('POST /auth/2fa/disable', () => {
+    it('should disable 2FA and record successful attempt', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+
+      // Manually enable 2FA on the user
+      await prisma.usuario.update({
+        where: { id: testUser.id },
+        data: {
+          two_factor_enabled: true,
+          two_factor_secret: 'JBSWY3DPEHPK3PXP',
+          two_factor_backup_codes: '[]'
+        }
+      });
+
+      const response = await request(app)
+        .post('/auth/2fa/disable')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ senha: 'TestPass123@' })
+        .expect(200);
+
+      expect(response.body).toHaveProperty('message', '2FA desativado com sucesso');
+
+      // Verify 2FA is disabled
+      const user = await prisma.usuario.findUnique({ where: { id: testUser.id } });
+      expect(user!.two_factor_enabled).toBe(false);
+      expect(user!.two_factor_secret).toBeNull();
+
+      // Verify a successful disable attempt was recorded
+      const attempt = await prisma.twoFactorAttempt.findFirst({
+        where: {
+          usuario_id: testUser.id,
+          attempt_type: 'disable',
+          success: true
+        },
+        orderBy: { created_at: 'desc' }
+      });
+      expect(attempt).not.toBeNull();
+    });
+
+    it('should record failed disable attempt with wrong password', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+
+      await prisma.usuario.update({
+        where: { id: testUser.id },
+        data: {
+          two_factor_enabled: true,
+          two_factor_secret: 'JBSWY3DPEHPK3PXP',
+          two_factor_backup_codes: '[]'
+        }
+      });
+
+      await request(app)
+        .post('/auth/2fa/disable')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ senha: 'WrongPassword123@' })
+        .expect(401);
+
+      // Verify 2FA is still enabled
+      const user = await prisma.usuario.findUnique({ where: { id: testUser.id } });
+      expect(user!.two_factor_enabled).toBe(true);
+
+      // Verify a failed disable attempt was recorded with failure reason
+      const attempt = await prisma.twoFactorAttempt.findFirst({
+        where: {
+          usuario_id: testUser.id,
+          attempt_type: 'disable',
+          success: false
+        },
+        orderBy: { created_at: 'desc' }
+      });
+      expect(attempt).not.toBeNull();
+      expect(attempt!.failure_reason).toBe('Invalid password');
+    });
+
+    it('should include device_detail_id in the disable attempt', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+
+      await prisma.usuario.update({
+        where: { id: testUser.id },
+        data: {
+          two_factor_enabled: true,
+          two_factor_secret: 'JBSWY3DPEHPK3PXP',
+          two_factor_backup_codes: '[]'
+        }
+      });
+
+      await request(app)
+        .post('/auth/2fa/disable')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ senha: 'TestPass123@' })
+        .expect(200);
+
+      const attempt = await prisma.twoFactorAttempt.findFirst({
+        where: {
+          usuario_id: testUser.id,
+          attempt_type: 'disable',
+          success: true
+        },
+        orderBy: { created_at: 'desc' }
+      });
+      expect(attempt).not.toBeNull();
+      expect(attempt!.device_detail_id).not.toBeNull();
+    });
+
+    it('should reject disable without password', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+
+      const response = await request(app)
+        .post('/auth/2fa/disable')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .send({})
+        .expect(400);
+
+      expect(response.body).toHaveProperty('error', 'Senha é obrigatória para desativar 2FA');
+    });
+
+    it('should reject disable without authentication', async () => {
+      await request(app)
+        .post('/auth/2fa/disable')
+        .send({ senha: 'TestPass123@' })
+        .expect(401);
+    });
+  });
+
   describe('Audit Trail - Login Attempts', () => {
     it('should create login_attempt record on successful login', async () => {
       const testUser = testData.users[0];
@@ -788,25 +919,26 @@ describe('Authentication Endpoints', () => {
         }
       );
 
-      // Verify sessao_detail exists
+      // Verify sessao_detail exists and save its id
       const sessaoDetailBefore = await prisma.sessaoDetail.findFirst({
         where: { sessao_id: sessionId }
       });
       expect(sessaoDetailBefore).not.toBeNull();
       expect(sessaoDetailBefore!.logout_time).toBeNull();
 
-      // Perform logout
+      // Perform logout (deletes sessao, which SET NULLs sessao_detail.sessao_id)
       await request(app)
         .post('/auth/logout')
         .set('Authorization', `Bearer ${sessionToken}`)
         .expect(200);
 
-      // Verify logout_time was set
-      const sessaoDetailAfter = await prisma.sessaoDetail.findFirst({
-        where: { sessao_id: sessionId }
+      // Look up by the sessao_detail's own id (sessao_id is now NULL after session deletion)
+      const sessaoDetailAfter = await prisma.sessaoDetail.findUnique({
+        where: { id: sessaoDetailBefore!.id }
       });
       expect(sessaoDetailAfter).not.toBeNull();
       expect(sessaoDetailAfter!.logout_time).not.toBeNull();
+      expect(sessaoDetailAfter!.sessao_id).toBeNull();
     });
 
     it('should set logout_time for all sessions on logout-all', async () => {
@@ -822,7 +954,7 @@ describe('Authentication Endpoints', () => {
         { userAgent: 'Mozilla/5.0 (Test 2)', ip: '127.0.0.1' }
       );
 
-      // Verify sessao_details exist with null logout_time
+      // Verify sessao_details exist with null logout_time and save their ids
       const detailsBefore = await prisma.sessaoDetail.findMany({
         where: { 
           sessao_id: { in: [session1.sessionId, session2.sessionId] }
@@ -831,20 +963,21 @@ describe('Authentication Endpoints', () => {
       expect(detailsBefore.length).toBe(2);
       expect(detailsBefore.every(d => d.logout_time === null)).toBe(true);
 
-      // Perform logout-all
+      const detailIds = detailsBefore.map(d => d.id);
+
+      // Perform logout-all (deletes sessoes, which SET NULLs sessao_detail.sessao_id)
       await request(app)
         .post('/auth/logout-all')
         .set('Authorization', `Bearer ${session1.sessionToken}`)
         .expect(200);
 
-      // Verify logout_time was set for all sessions
+      // Look up by the sessao_detail's own ids (sessao_id is now NULL)
       const detailsAfter = await prisma.sessaoDetail.findMany({
-        where: { 
-          sessao_id: { in: [session1.sessionId, session2.sessionId] }
-        }
+        where: { id: { in: detailIds } }
       });
       expect(detailsAfter.length).toBe(2);
       expect(detailsAfter.every(d => d.logout_time !== null)).toBe(true);
+      expect(detailsAfter.every(d => d.sessao_id === null)).toBe(true);
     });
   });
 

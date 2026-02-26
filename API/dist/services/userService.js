@@ -176,16 +176,7 @@ class UserService {
         // Get or create device detail for tracking
         let deviceDetailId = null;
         if (deviceInfo?.userAgent) {
-            const deviceDetail = await deviceDetailService_1.DeviceDetailService.findOrCreateByHash(deviceInfo.fingerprint || 'unknown', {
-                user_agent: deviceInfo.userAgent,
-                device_type: deviceInfo.deviceType,
-                screen_resolution: deviceInfo.screenResolution,
-                screen_color_depth: deviceInfo.screenColorDepth,
-                pixel_ratio: deviceInfo.pixelRatio,
-                mac_address: deviceInfo.macAddress,
-                installed_fonts_hash: deviceInfo.installedFontsHash,
-                webgl_renderer: deviceInfo.webglRenderer
-            });
+            const deviceDetail = await deviceDetailService_1.DeviceDetailService.findOrCreate(deviceInfo.fingerprint || 'unknown', deviceInfo);
             deviceDetailId = deviceDetail.id;
         }
         const user = await prismaClient_1.prisma.usuario.findUnique({
@@ -267,6 +258,9 @@ class UserService {
             success: true,
             device_detail_id: deviceDetailId || undefined
         });
+        if (!deviceInfo?.userAgent) {
+            throw new Error('Device info with userAgent is required to create a session');
+        }
         // Create session with audit trail
         const { sessionToken } = await sessionServiceSecure_1.SecureSessionService.createSession(user.id, deviceInfo, { loginAttemptId: loginAttempt.id });
         return {

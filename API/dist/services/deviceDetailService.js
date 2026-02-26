@@ -3,30 +3,59 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.DeviceDetailService = void 0;
 const prismaClient_1 = require("../prismaClient");
 const crypto_1 = require("crypto");
+function toMetadata(info) {
+    return {
+        user_agent: info.userAgent ?? undefined,
+        device_type: info.deviceType ?? undefined,
+        screen_resolution: info.screenResolution ?? undefined,
+        screen_color_depth: info.screenColorDepth ?? undefined,
+        pixel_ratio: info.pixelRatio ?? undefined,
+        mac_address: info.macAddress ?? undefined,
+        installed_fonts_hash: info.installedFontsHash ?? undefined,
+        webgl_renderer: info.webglRenderer ?? undefined,
+    };
+}
 class DeviceDetailService {
     static hashFingerprint(fingerprintData) {
         return (0, crypto_1.createHash)('sha256').update(fingerprintData).digest('hex');
     }
     /**
-     * Find or create device using raw fingerprint data (will be hashed)
+     * Find or create a device_detail record from a pre-computed fingerprint hash
+     * and a DeviceInfo object.  This is the single entry point used by all callers
+     * (session creation, login, 2FA) — the camelCase → snake_case mapping lives
+     * here and nowhere else.
      */
-    static async createOrUpdateDevice(fingerprintData, metadata) {
-        const fingerprintHash = this.hashFingerprint(fingerprintData);
-        return this.findOrCreateByHash(fingerprintHash, metadata);
-    }
-    /**
-     * Find or create device using pre-computed fingerprint hash
-     * This is useful when the caller already has the hash (e.g., sessionServiceSecure)
-     */
-    static async findOrCreateByHash(fingerprintHash, metadata) {
-        // First, try to find existing device by hash
-        const existingDevice = await prismaClient_1.prisma.deviceDetail.findFirst({
+    static async findOrCreate(fingerprintHash, info) {
+        const existing = await prismaClient_1.prisma.deviceDetail.findFirst({
             where: { fingerprint_hash: fingerprintHash }
         });
-        if (existingDevice) {
-            return existingDevice;
-        }
-        // Create new device if not found
+        if (existing)
+            return existing;
+        const meta = toMetadata(info);
+        return await prismaClient_1.prisma.deviceDetail.create({
+            data: {
+                fingerprint_hash: fingerprintHash,
+                mac_address: meta.mac_address,
+                user_agent: meta.user_agent,
+                device_type: meta.device_type,
+                screen_resolution: meta.screen_resolution,
+                screen_color_depth: meta.screen_color_depth,
+                pixel_ratio: meta.pixel_ratio,
+                installed_fonts_hash: meta.installed_fonts_hash,
+                webgl_renderer: meta.webgl_renderer,
+            }
+        });
+    }
+    /**
+     * @deprecated Use findOrCreate(fingerprintHash, DeviceInfo) instead.
+     * Kept for backwards compatibility with callers that still pass raw snake_case metadata.
+     */
+    static async findOrCreateByHash(fingerprintHash, metadata) {
+        const existing = await prismaClient_1.prisma.deviceDetail.findFirst({
+            where: { fingerprint_hash: fingerprintHash }
+        });
+        if (existing)
+            return existing;
         return await prismaClient_1.prisma.deviceDetail.create({
             data: {
                 fingerprint_hash: fingerprintHash,
@@ -37,9 +66,16 @@ class DeviceDetailService {
                 screen_color_depth: metadata.screen_color_depth,
                 pixel_ratio: metadata.pixel_ratio,
                 installed_fonts_hash: metadata.installed_fonts_hash,
-                webgl_renderer: metadata.webgl_renderer
+                webgl_renderer: metadata.webgl_renderer,
             }
         });
+    }
+    /**
+     * Find or create device using raw fingerprint data (will be hashed)
+     */
+    static async createOrUpdateDevice(fingerprintData, metadata) {
+        const fingerprintHash = this.hashFingerprint(fingerprintData);
+        return this.findOrCreateByHash(fingerprintHash, metadata);
     }
     /**
      * Find device by pre-computed hash (returns null if not found)

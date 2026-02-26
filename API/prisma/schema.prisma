@@ -140,6 +140,7 @@ model Sessao {
   revoked           Boolean      @default(false)
   revoked_by        String?      @db.Uuid
   revoked_at        DateTime?    @db.Timestamp(3)
+  revoked_reason    String?      @db.VarChar(100)
 
   // Relations
   usuario        Usuario       @relation("UserSessions", fields: [usuario_id], references: [id], onDelete: Cascade)
@@ -159,11 +160,17 @@ model SessaoDetail {
   two_factor_attempt_id  String?   @db.Uuid
   login_attempt_id       String?   @db.Uuid
   created_at             DateTime  @default(now()) @db.Timestamp(3)
+  revoked                Boolean   @default(false)
+  revoked_by             String?   @db.Uuid
+  revoked_at             DateTime? @db.Timestamp(3)
+  revoked_reason         String?   @db.VarChar(100)
+  suspicious_device_id   String?   @db.Uuid
 
   // Relations
   usuario            Usuario?          @relation(fields: [usuario_id], references: [id], onDelete: SetNull)
   sessao             Sessao?           @relation(fields: [sessao_id], references: [id], onDelete: SetNull)
-  device_detail      DeviceDetail?     @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  device_detail      DeviceDetail?     @relation("SessaoDetailDevice", fields: [device_detail_id], references: [id], onDelete: Restrict)
+  suspicious_device  DeviceDetail?     @relation("SessaoDetailSuspiciousDevice", fields: [suspicious_device_id], references: [id], onDelete: Restrict)
   two_factor_attempt TwoFactorAttempt? @relation(fields: [two_factor_attempt_id], references: [id], onDelete: Restrict)
   login_attempt      LoginAttempt?     @relation(fields: [login_attempt_id], references: [id], onDelete: Restrict)
   user_activity_logs UserActivityLog[]
@@ -187,7 +194,8 @@ model DeviceDetail {
   // Relations
   two_factor_attempts        TwoFactorAttempt[]
   suspicious_device_activity SuspiciousDeviceActivity[]
-  sessao_details             SessaoDetail[]
+  sessao_details             SessaoDetail[]             @relation("SessaoDetailDevice")
+  sessao_details_suspicious  SessaoDetail[]             @relation("SessaoDetailSuspiciousDevice")
   sessoes                    Sessao[]
   usuario_passwords          UsuarioPassword[]
   login_attempts             LoginAttempt[]

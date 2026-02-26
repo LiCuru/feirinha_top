@@ -52,6 +52,7 @@ Table sessao [headercolor: #126E7A] {
   revoked boolean [default: false]
   revoked_by uuid [ref: > usuario.id]
   revoked_at timestamp(3)
+  revoked_reason varchar(100)
 }
 
 Table tag [headercolor: #4D470F] {
@@ -161,6 +162,11 @@ Table sessao_detail [headercolor: #126E7A] {
   two_factor_attempt_id uuid
   login_attempt_id uuid
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
+  revoked boolean [default: false]
+  revoked_by uuid [ref: > usuario.id]
+  revoked_at timestamp(3)
+  revoked_reason varchar(100)
+  suspicious_device_id uuid [ref: > device_detail.id]
 }
 
 Table suspicious_device_activity [headercolor: #126E7A] {
@@ -579,6 +585,8 @@ Ref: sessao_detail.sessao_id > sessao.id
 Ref: sessao_detail.device_detail_id > device_detail.id
 Ref: sessao_detail.two_factor_attempt_id > two_factor_attempt.id
 Ref: sessao_detail.login_attempt_id > login_attempt.id
+Ref: sessao_detail.revoked_by > usuario.id
+Ref: sessao_detail.suspicious_device_id > device_detail.id
 Ref: suspicious_device_activity.device_detail_id > device_detail.id
 Ref: suspicious_device_activity.sessao_id > sessao.id
 Ref: suspicious_device_activity.login_attempt_id > login_attempt.id

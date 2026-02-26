@@ -3,7 +3,7 @@ import { NotFoundError, ValidationError, EmailNotVerifiedError, ConflictError, U
 import { SecureSessionService } from './sessionServiceSecure';
 import { PasswordService, UpdatePasswordData } from './passwordService';
 import { LoginAttemptService } from './loginAttemptService';
-import { DeviceDetailService } from './deviceDetailService';
+import { DeviceDetailService, DeviceInfo } from './deviceDetailService';
 
 export interface CreateUserData {
     email: string;
@@ -228,22 +228,13 @@ export class UserService {
      * Login user with credentials
      * Records login attempts and links them to session details for audit trail
      */
-    static async login(email: string, senha: string, deviceInfo?: any) {
+    static async login(email: string, senha: string, deviceInfo?: DeviceInfo & { ip?: string; fingerprint?: string }) {
         // Get or create device detail for tracking
         let deviceDetailId: string | null = null;
         if (deviceInfo?.userAgent) {
-            const deviceDetail = await DeviceDetailService.findOrCreateByHash(
+            const deviceDetail = await DeviceDetailService.findOrCreate(
                 deviceInfo.fingerprint || 'unknown',
-                {
-                    user_agent: deviceInfo.userAgent,
-                    device_type: deviceInfo.deviceType,
-                    screen_resolution: deviceInfo.screenResolution,
-                    screen_color_depth: deviceInfo.screenColorDepth,
-                    pixel_ratio: deviceInfo.pixelRatio,
-                    mac_address: deviceInfo.macAddress,
-                    installed_fonts_hash: deviceInfo.installedFontsHash,
-                    webgl_renderer: deviceInfo.webglRenderer
-                }
+                deviceInfo
             );
             deviceDetailId = deviceDetail.id;
         }
@@ -337,9 +328,13 @@ export class UserService {
             device_detail_id: deviceDetailId || undefined
         });
 
+        if (!deviceInfo?.userAgent) {
+            throw new Error('Device info with userAgent is required to create a session');
+        }
+
         // Create session with audit trail
         const { sessionToken } = await SecureSessionService.createSession(
-            user.id, 
+            user.id,
             deviceInfo,
             { loginAttemptId: loginAttempt.id }
         );

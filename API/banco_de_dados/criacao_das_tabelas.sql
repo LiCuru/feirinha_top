@@ -63,7 +63,8 @@ CREATE TABLE sessao (
     device_type VARCHAR(20),
     revoked BOOLEAN DEFAULT FALSE,
     revoked_by UUID,
-    revoked_at TIMESTAMP(3)
+    revoked_at TIMESTAMP(3),
+    revoked_reason VARCHAR(100)
 );
 
 -- tag
@@ -183,7 +184,12 @@ CREATE TABLE sessao_detail (
     logout_time TIMESTAMP(3),
     two_factor_attempt_id UUID,
     login_attempt_id UUID,
-    created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
+    revoked BOOLEAN DEFAULT FALSE,
+    revoked_by UUID,
+    revoked_at TIMESTAMP(3),
+    revoked_reason VARCHAR(100),
+    suspicious_device_id UUID
 );
 
 -- suspicious_device_activity
@@ -741,6 +747,18 @@ ALTER TABLE sessao_detail
 ADD CONSTRAINT fk_sessao_detail_login_attempt_id
     FOREIGN KEY (login_attempt_id)
     REFERENCES login_attempt(id)
+    ON DELETE RESTRICT;
+
+ALTER TABLE sessao_detail
+ADD CONSTRAINT fk_sessao_detail_revoked_by
+    FOREIGN KEY (revoked_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE sessao_detail
+ADD CONSTRAINT fk_sessao_detail_suspicious_device_id
+    FOREIGN KEY (suspicious_device_id)
+    REFERENCES device_detail(id)
     ON DELETE RESTRICT;
 
 ALTER TABLE suspicious_device_activity

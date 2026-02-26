@@ -92,6 +92,63 @@ describe('TwoFactorService', () => {
     });
   });
 
+  describe('disableTwoFactor', () => {
+    it('should record a successful disable attempt with device_detail_id', async () => {
+      // Setup and manually enable 2FA
+      await TwoFactorService.setupTwoFactor(testUserId, testEmail, testDeviceDetailId ?? undefined);
+      await prisma.usuario.update({
+        where: { id: testUserId },
+        data: { two_factor_enabled: true }
+      });
+
+      await TwoFactorService.disableTwoFactor(testUserId, testDeviceDetailId ?? undefined);
+
+      // Verify 2FA is disabled
+      const user = await prisma.usuario.findUnique({ where: { id: testUserId } });
+      expect(user!.two_factor_enabled).toBe(false);
+      expect(user!.two_factor_secret).toBeNull();
+      expect(user!.two_factor_backup_codes).toBeNull();
+
+      // Verify the disable attempt was recorded
+      const attempt = await prisma.twoFactorAttempt.findFirst({
+        where: {
+          usuario_id: testUserId,
+          attempt_type: 'disable',
+          success: true
+        }
+      });
+      expect(attempt).not.toBeNull();
+      expect(attempt!.device_detail_id).toBe(testDeviceDetailId);
+    });
+
+    it('should record a successful disable attempt without device_detail_id', async () => {
+      await TwoFactorService.setupTwoFactor(testUserId, testEmail);
+      await prisma.usuario.update({
+        where: { id: testUserId },
+        data: { two_factor_enabled: true }
+      });
+
+      await TwoFactorService.disableTwoFactor(testUserId);
+
+      const attempt = await prisma.twoFactorAttempt.findFirst({
+        where: {
+          usuario_id: testUserId,
+          attempt_type: 'disable',
+          success: true
+        }
+      });
+      expect(attempt).not.toBeNull();
+      expect(attempt!.device_detail_id).toBeNull();
+    });
+
+    it('should throw NotFoundError for non-existent user', async () => {
+      const fakeUserId = '00000000-0000-0000-0000-000000000000';
+      await expect(
+        TwoFactorService.disableTwoFactor(fakeUserId)
+      ).rejects.toThrow('Usuário não encontrado');
+    });
+  });
+
   describe('Audit Trail - Two Factor Attempts', () => {
     it('should record device_detail_id in two_factor_attempt', async () => {
       const result = await TwoFactorService.setupTwoFactor(testUserId, testEmail, testDeviceDetailId ?? undefined);

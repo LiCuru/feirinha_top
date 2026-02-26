@@ -2,43 +2,56 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.optionalAuth = exports.authenticateSession = void 0;
 const sessionServiceSecure_1 = require("../services/sessionServiceSecure");
+/** Parse the x-device-info header (or body.deviceInfo) into a DeviceInfo object. */
+function parseDeviceInfo(req) {
+    const ip = req.ip || req.socket.remoteAddress;
+    const rawUA = req.headers['user-agent'];
+    const header = req.headers['x-device-info'];
+    if (header) {
+        try {
+            const p = JSON.parse(header);
+            return {
+                ip,
+                userAgent: p.user_agent || rawUA || null,
+                deviceType: p.device_type || null,
+                screenResolution: p.screen_resolution || null,
+                screenColorDepth: p.screen_color_depth ?? null,
+                pixelRatio: p.pixel_ratio ?? null,
+                macAddress: p.mac_address || p.MAC_address || null,
+                installedFontsHash: p.installed_fonts_hash || null,
+                webglRenderer: p.webgl_renderer || null,
+            };
+        }
+        catch {
+            // malformed header — fall through to UA-only fallback
+        }
+    }
+    // Fallback: only the User-Agent is available (e.g. server-to-server calls)
+    return { ip, userAgent: rawUA || null };
+}
 const authenticateSession = async (req, res, next) => {
     try {
-        // Get session token from cookie or Authorization header
         let sessionToken = null;
         let headerToken = null;
         let cookieToken = null;
-        // Try to get from Authorization header (Bearer token)
         const authHeader = req.headers.authorization;
         if (authHeader && authHeader.startsWith('Bearer ')) {
             headerToken = authHeader.substring(7);
         }
-        // Try to get from cookie
         if (req.cookies && req.cookies.session) {
             cookieToken = req.cookies.session;
         }
-        // If both are provided, they must match
         if (headerToken && cookieToken && headerToken !== cookieToken) {
-            res.status(401).json({
-                error: 'Token mismatch entre header e cookie'
-            });
+            res.status(401).json({ error: 'Token mismatch entre header e cookie' });
             return;
         }
-        // Use whichever token is available
         sessionToken = headerToken || cookieToken;
         if (!sessionToken) {
-            res.status(401).json({
-                error: 'Token de sessão não fornecido'
-            });
+            res.status(401).json({ error: 'Token de sessão não fornecido' });
             return;
         }
-        // Get current IP and user agent for adaptive IP binding
-        const currentIP = req.ip || req.socket.remoteAddress;
-        const currentUA = req.headers['user-agent'];
-        // Validate session with IP tracking
-        const sessionData = await sessionServiceSecure_1.SecureSessionService.validateSession(sessionToken, currentIP, currentUA);
+        const sessionData = await sessionServiceSecure_1.SecureSessionService.validateSession(sessionToken, parseDeviceInfo(req));
         if (!sessionData.valid) {
-            // Check if re-authentication is required (high risk detected)
             if (sessionData.requiresReauth) {
                 res.status(401).json({
                     error: sessionData.reason || 'Atividade suspeita detectada',
@@ -47,16 +60,12 @@ const authenticateSession = async (req, res, next) => {
                 });
                 return;
             }
-            res.status(401).json({
-                error: sessionData.reason || 'Sessão inválida ou expirada'
-            });
+            res.status(401).json({ error: sessionData.reason || 'Sessão inválida ou expirada' });
             return;
         }
-        // Log suspicious activity (but allow the request)
         if (sessionData.suspicious) {
             console.warn(`[Security] Suspicious activity detected for user ${sessionData.user?.id}: IP change from session ${sessionData.session?.id}`);
         }
-        // Attach user data to request
         req.user = sessionData.user;
         req.sessionId = sessionData.session?.id;
         req.sessionToken = sessionToken;
@@ -64,9 +73,7 @@ const authenticateSession = async (req, res, next) => {
     }
     catch (error) {
         console.error('Erro na autenticação de sessão:', error);
-        res.status(500).json({
-            error: 'Erro interno do servidor'
-        });
+        res.status(500).json({ error: 'Erro interno do servidor' });
         return;
     }
 };
@@ -84,19 +91,13 @@ const optionalAuth = async (req, res, next) => {
         if (req.cookies && req.cookies.session) {
             cookieToken = req.cookies.session;
         }
-        // If both are provided, they must match
         if (headerToken && cookieToken && headerToken !== cookieToken) {
-            // For optional auth, just skip authentication on mismatch
             next();
             return;
         }
-        // Use whichever token is available
         sessionToken = headerToken || cookieToken;
         if (sessionToken) {
-            // Get current IP and user agent for adaptive IP binding
-            const currentIP = req.ip || req.socket.remoteAddress;
-            const currentUA = req.headers['user-agent'];
-            const sessionData = await sessionServiceSecure_1.SecureSessionService.validateSession(sessionToken, currentIP, currentUA);
+            const sessionData = await sessionServiceSecure_1.SecureSessionService.validateSession(sessionToken, parseDeviceInfo(req));
             if (sessionData.valid) {
                 req.user = sessionData.user;
                 req.sessionId = sessionData.session?.id;
@@ -106,7 +107,6 @@ const optionalAuth = async (req, res, next) => {
         next();
     }
     catch (error) {
-        // Continue without authentication on error
         next();
     }
 };

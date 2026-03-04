@@ -1,7 +1,7 @@
 import { prisma } from '../prismaClient';
 
 export interface LoginAttemptData {
-  usuario_id: string;
+  usuario_id?: string | null;
   email: string;
   success: boolean;
   failure_reason?: string;
@@ -10,7 +10,7 @@ export interface LoginAttemptData {
 
 export interface LoginAttemptResult {
   id: string;
-  usuario_id: string;
+  usuario_id: string | null;
   email: string | null;
   success: boolean;
   attempt_time: Date;
@@ -134,17 +134,4 @@ export class LoginAttemptService {
     };
   }
 
-  static async cleanupOldAttempts(daysToKeep: number = 90) {
-    const cutoffDate = new Date(Date.now() - daysToKeep * 24 * 60 * 60 * 1000);
-
-    const result = await prisma.loginAttempt.deleteMany({
-      where: {
-        attempt_time: {
-          lt: cutoffDate
-        }
-      }
-    });
-
-    return result.count;
-  }
 }

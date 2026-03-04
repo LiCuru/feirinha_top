@@ -310,7 +310,7 @@ Table grupo_descricao [headercolor: #440F0B] {
 
 Table login_attempt [headercolor: #126E7A] {
   id uuid [pk]
-  usuario_id uuid [not null]
+  usuario_id uuid
   device_detail_id uuid
   email varchar(255)
   success boolean [not null]
@@ -394,11 +394,14 @@ Table password_reset_token [headercolor: #126E7A] {
 
 Table password_reset_attempt [headercolor: #126E7A] {
   id uuid [pk]
-  usuario_id uuid [not null]
-  device_detail_asking_id uuid
-  device_detail_confirmation_id uuid
+  usuario_id uuid
+  email varchar(100) [not null]
   success boolean [not null]
-  attempt_time timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  ip_address varchar(45)
+  failure_reason varchar(255)
+  attempted_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  device_detail_asking_id uuid [ref: > device_detail.id]
+  device_detail_confirmation_id uuid [ref: > device_detail.id]
 }
 
 Table usuario_password [headercolor: #4B82B0] {
@@ -585,8 +588,6 @@ Ref: sessao_detail.sessao_id > sessao.id
 Ref: sessao_detail.device_detail_id > device_detail.id
 Ref: sessao_detail.two_factor_attempt_id > two_factor_attempt.id
 Ref: sessao_detail.login_attempt_id > login_attempt.id
-Ref: sessao_detail.revoked_by > usuario.id
-Ref: sessao_detail.suspicious_device_id > device_detail.id
 Ref: suspicious_device_activity.device_detail_id > device_detail.id
 Ref: suspicious_device_activity.sessao_id > sessao.id
 Ref: suspicious_device_activity.login_attempt_id > login_attempt.id
@@ -644,8 +645,6 @@ Ref: two_factor_attempt.device_detail_id > device_detail.id
 Ref: two_factor_recovery.usuario_id > usuario.id
 Ref: password_reset_token.usuario_id > usuario.id
 Ref: password_reset_attempt.usuario_id > usuario.id
-Ref: password_reset_attempt.device_detail_asking_id > device_detail.id
-Ref: password_reset_attempt.device_detail_confirmation_id > device_detail.id
 Ref: usuario_password.usuario_id > usuario.id
 Ref: usuario_password.device_detail_id > device_detail.id
 Ref: "post_descricao"."post_id" > "post"."id" [color: #E4A62E]

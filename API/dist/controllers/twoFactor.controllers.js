@@ -4,6 +4,8 @@ exports.get2FARecoveryStatus = exports.verify2FARecovery = exports.request2FARec
 const twoFactorService_1 = require("../services/twoFactorService");
 const errorHandler_1 = require("../middleware/errorHandler");
 const prismaClient_1 = require("../prismaClient");
+const passwordService_1 = require("../services/passwordService");
+const deviceDetailService_1 = require("../services/deviceDetailService");
 /**
  * Setup 2FA - Generate secret and QR code
  * POST /api/auth/2fa/setup
@@ -133,13 +135,54 @@ const disable2FA = async (req, res) => {
             return;
         }
         const usuarioId = req.user.id;
-        // TODO: Verify password first (implement in UserService)
-        // const UserService = require('../services/userService').UserService;
-        // await UserService.verifyPassword(usuarioId, senha);
-        await twoFactorService_1.TwoFactorService.disableTwoFactor(usuarioId);
-        res.status(200).json({
-            message: '2FA desativado com sucesso'
-        });
+        // Resolve device detail for audit trail
+        const deviceInfoHeader = req.headers['x-device-info'];
+        let deviceDetailId = null;
+        if (deviceInfoHeader) {
+            try {
+                const parsed = JSON.parse(deviceInfoHeader);
+                const deviceInfo = {
+                    userAgent: parsed.user_agent || req.headers['user-agent'] || null,
+                    deviceType: parsed.device_type || null,
+                    screenResolution: parsed.screen_resolution || null,
+                    screenColorDepth: parsed.screen_color_depth ?? null,
+                    pixelRatio: parsed.pixel_ratio ?? null,
+                    macAddress: parsed.mac_address || parsed.MAC_address || null,
+                    installedFontsHash: parsed.installed_fonts_hash || null,
+                    webglRenderer: parsed.webgl_renderer || null,
+                };
+                if (deviceInfo.userAgent) {
+                    const fingerprint = parsed.fingerprint || parsed.fingerprint_hash || null;
+                    const detail = await deviceDetailService_1.DeviceDetailService.findOrCreate(fingerprint || 'unknown', deviceInfo);
+                    deviceDetailId = detail.id;
+                }
+            }
+            catch {
+                // Non-fatal — proceed without device detail
+            }
+        }
+        // Verify password before disabling
+        const passwordRecord = await passwordService_1.PasswordService.getLatestPassword(String(usuarioId));
+        if (!passwordRecord) {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+        const validPassword = await passwordService_1.PasswordService.verifyPassword(senha, passwordRecord.senha_hash);
+        if (!validPassword) {
+            await prismaClient_1.prisma.twoFactorAttempt.create({
+                data: {
+                    usuario_id: String(usuarioId),
+                    device_detail_id: deviceDetailId,
+                    attempt_type: 'disable',
+                    success: false,
+                    failure_reason: 'Invalid password'
+                }
+            });
+            res.status(401).json({ error: 'Senha incorreta' });
+            return;
+        }
+        await twoFactorService_1.TwoFactorService.disableTwoFactor(String(usuarioId), deviceDetailId || undefined);
+        res.status(200).json({ message: '2FA desativado com sucesso' });
     }
     catch (error) {
         (0, errorHandler_1.handleServiceError)(error, res);

@@ -47,6 +47,91 @@ async function ensureSchema() {
     console.error('[tests/setup] ensureSchema (role) failed (non-fatal):', err);
   }
 
+  // login_attempt.usuario_id must be nullable to record attempts for unknown emails
+  try {
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "login_attempt" ALTER COLUMN "usuario_id" DROP NOT NULL'
+    );
+    console.log('[tests/setup] ensureSchema: made login_attempt.usuario_id nullable');
+  } catch {
+    // Already nullable — ignore
+  }
+
+  // New revocation columns on sessao
+  const sessaoColumns: [string, string][] = [
+    ['revoked_reason', 'VARCHAR(100)'],
+  ];
+  for (const [col, type] of sessaoColumns) {
+    try {
+      await prisma.$executeRawUnsafe(
+        `ALTER TABLE "sessao" ADD COLUMN IF NOT EXISTS "${col}" ${type}`
+      );
+      console.log(`[tests/setup] ensureSchema: verified/added sessao.${col}`);
+    } catch (err) {
+      console.error(`[tests/setup] ensureSchema (sessao.${col}) failed (non-fatal):`, err);
+    }
+  }
+
+  // New revocation columns on sessao_detail
+  const sessaoDetailColumns: [string, string][] = [
+    ['revoked',              'BOOLEAN DEFAULT FALSE'],
+    ['revoked_by',           'UUID'],
+    ['revoked_at',           'TIMESTAMP(3)'],
+    ['revoked_reason',       'VARCHAR(100)'],
+    ['suspicious_device_id', 'UUID'],
+  ];
+  for (const [col, type] of sessaoDetailColumns) {
+    try {
+      await prisma.$executeRawUnsafe(
+        `ALTER TABLE "sessao_detail" ADD COLUMN IF NOT EXISTS "${col}" ${type}`
+      );
+      console.log(`[tests/setup] ensureSchema: verified/added sessao_detail.${col}`);
+    } catch (err) {
+      console.error(`[tests/setup] ensureSchema (sessao_detail.${col}) failed (non-fatal):`, err);
+    }
+  }
+
+  // The original SQL used attempt_time; the Prisma model uses attempted_at — rename if needed.
+  try {
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "password_reset_attempt" RENAME COLUMN "attempt_time" TO "attempted_at"'
+    );
+    console.log('[tests/setup] ensureSchema: renamed password_reset_attempt.attempt_time → attempted_at');
+  } catch {
+    // Column already renamed or doesn't exist — ignore
+  }
+
+  // The original SQL had usuario_id NOT NULL, but we need it nullable to record
+  // attempts for unknown emails (no user found).
+  try {
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "password_reset_attempt" ALTER COLUMN "usuario_id" DROP NOT NULL'
+    );
+    console.log('[tests/setup] ensureSchema: made password_reset_attempt.usuario_id nullable');
+  } catch {
+    // Already nullable — ignore
+  }
+
+  // Ensure all expected columns exist on password_reset_attempt
+  const passwordResetAttemptColumns: [string, string][] = [
+    ['email',                         "VARCHAR(100) NOT NULL DEFAULT ''"],
+    ['ip_address',                    'VARCHAR(45)'],
+    ['failure_reason',                'VARCHAR(255)'],
+    ['attempted_at',                  'TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP'],
+    ['device_detail_asking_id',       'UUID'],
+    ['device_detail_confirmation_id', 'UUID'],
+  ];
+  for (const [col, type] of passwordResetAttemptColumns) {
+    try {
+      await prisma.$executeRawUnsafe(
+        `ALTER TABLE "password_reset_attempt" ADD COLUMN IF NOT EXISTS "${col}" ${type}`
+      );
+      console.log(`[tests/setup] ensureSchema: verified/added password_reset_attempt.${col}`);
+    } catch (err) {
+      console.error(`[tests/setup] ensureSchema (password_reset_attempt.${col}) failed (non-fatal):`, err);
+    }
+  }
+
   // NOTE: cooperativa table no longer exists in the new schema
   // Removed cooperativa schema checks
 
@@ -231,13 +316,20 @@ export class TestSetup {
     return returnValue;
   }
 
+  // Device info that exactly matches TEST_DEVICE_INFO in auth.test.ts so that
+  // fingerprint validation passes when tests send the x-device-info header.
+  static readonly TEST_DEVICE = {
+    ip: '127.0.0.1',
+    userAgent: 'Test Agent',
+    deviceType: 'test',
+    screenResolution: '1920x1080',
+    screenColorDepth: 24,
+    pixelRatio: 1,
+  };
+
   static async createTestSession(userId: string) {
     // Use SecureSessionService to create properly hashed session (Argon2id)
-    const { sessionToken } = await SecureSessionService.createSession(userId, {
-      ip: '127.0.0.1',
-      deviceType: 'test',
-      userAgent: 'Test Agent'
-    });
+    const { sessionToken } = await SecureSessionService.createSession(userId, this.TEST_DEVICE);
     return sessionToken;
   }
 }

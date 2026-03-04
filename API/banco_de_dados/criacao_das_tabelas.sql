@@ -348,7 +348,7 @@ CREATE TABLE grupo_descricao (
 -- login_attempt
 CREATE TABLE login_attempt (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    usuario_id UUID NOT NULL,
+    usuario_id UUID,
     device_detail_id UUID,
     email VARCHAR(255),
     success BOOLEAN NOT NULL,
@@ -435,11 +435,14 @@ CREATE TABLE password_reset_token (
 -- password_reset_attempt
 CREATE TABLE password_reset_attempt (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    usuario_id UUID NOT NULL,
-    device_detail_asking_id UUID,
-    device_detail_confirmation_id UUID,
+    usuario_id UUID,
+    email VARCHAR(100) NOT NULL,
     success BOOLEAN NOT NULL,
-    attempt_time TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ip_address VARCHAR(45),
+    failure_reason VARCHAR(255),
+    attempted_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    device_detail_asking_id UUID,
+    device_detail_confirmation_id UUID
 );
 
 -- usuario_password

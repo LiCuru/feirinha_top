@@ -8,15 +8,14 @@ import { SecureSessionService } from '../src/services/sessionServiceSecure';
 import { createUserWithPassword } from './helpers/testHelpers';
 import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
 
-// Test device info for authenticated requests
+// Must produce the same fingerprint as TestSetup.createTestSession.
+// Fields map 1-to-1 to sessionServiceSecure.generateDeviceFingerprint inputs.
 const TEST_DEVICE_INFO = JSON.stringify({
-  fingerprint: 'test-fingerprint-123',
-  user_agent: 'Mozilla/5.0 (Test)',
+  user_agent: 'Test Agent',
+  device_type: 'test',
   screen_resolution: '1920x1080',
   screen_color_depth: 24,
   pixel_ratio: 1,
-  device_type: 'desktop',
-  timezone: 'UTC'
 });
 
 describe('Authentication Endpoints', () => {
@@ -117,6 +116,7 @@ describe('Authentication Endpoints', () => {
 
       const response = await request(app)
         .post('/auth/login')
+        .set('User-Agent', 'Test-Browser/1.0')
         .send({
           email: testUser.email,
           senha: plainPassword
@@ -136,6 +136,7 @@ describe('Authentication Endpoints', () => {
 
       const response = await request(app)
         .post('/auth/login')
+        .set('User-Agent', 'Test-Browser/1.0')
         .send({
           email: testUser.email,
           senha: plainPassword
@@ -169,6 +170,7 @@ describe('Authentication Endpoints', () => {
 
       const res = await request(app)
         .post('/auth/login')
+        .set('User-Agent', 'Test-Browser/1.0')
         .send({ email: userData.email, senha: userData.senha })
         .expect(403);
       expect(res.body.error).toMatch(/Email não verificado/);
@@ -177,6 +179,7 @@ describe('Authentication Endpoints', () => {
     it('should reject login with nonexistent email', async () => {
       const response = await request(app)
         .post('/auth/login')
+        .set('User-Agent', 'Test-Browser/1.0')
         .send({
           email: 'nonexistent@example.com',
           senha: 'TestPass123@'
@@ -189,6 +192,7 @@ describe('Authentication Endpoints', () => {
     it('should reject login with incorrect password', async () => {
       const response = await request(app)
         .post('/auth/login')
+        .set('User-Agent', 'Test-Browser/1.0')
         .send({
           email: testData.users[0].email,
           senha: 'WrongPassword123@'
@@ -201,6 +205,7 @@ describe('Authentication Endpoints', () => {
     it('should reject login with missing fields', async () => {
       const response = await request(app)
         .post('/auth/login')
+        .set('User-Agent', 'Test-Browser/1.0')
         .send({
           email: testData.users[0].email
           // Missing senha
@@ -278,6 +283,7 @@ describe('Authentication Endpoints', () => {
       const response = await request(app)
         .get('/auth/me')
         .set('Authorization', 'Bearer invalid-token')
+        .set('x-device-info', TEST_DEVICE_INFO)
         .expect(401);
 
       expect(response.body).toHaveProperty('error', 'Token de sessão inválido');
@@ -291,12 +297,17 @@ describe('Authentication Endpoints', () => {
       const response = await request(app)
         .post('/auth/logout')
         .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
       expect(response.body).toHaveProperty('message', 'Logout realizado com sucesso');
 
       // Verify session is deleted by trying to validate it
-      const validationResult = await SecureSessionService.validateSession(sessionToken);
+      const validationResult = await SecureSessionService.validateSession(sessionToken, {
+        userAgent: 'Test Agent',
+        deviceType: 'test',
+        ip: '127.0.0.1'
+      });
       expect(validationResult.valid).toBe(false);
     });
 
@@ -319,6 +330,7 @@ describe('Authentication Endpoints', () => {
       const response = await request(app)
         .post('/auth/logout-all')
         .set('Authorization', `Bearer ${token1}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
       expect(response.body).toHaveProperty('message', 'Logout realizado de todos os dispositivos com sucesso');
@@ -397,9 +409,10 @@ describe('Authentication Endpoints', () => {
         })
         .expect(200);
 
-      // Get new session after password change
+      // Get new session after password change — must use the same device as the follow-up request
       const loginRes = await request(app)
         .post('/auth/login')
+        .set('x-device-info', TEST_DEVICE_INFO)
         .send({ email: testUser.email, senha: 'NewPass456@' })
         .expect(200);
       const newSessionToken = loginRes.body.sessionToken;
@@ -481,11 +494,13 @@ describe('Authentication Endpoints', () => {
       // Verify user can login with new password (and old should fail)
       await request(app)
         .post('/auth/login')
+        .set('User-Agent', 'Test-Browser/1.0')
         .send({ email: user.email, senha: 'TestPass123@' })
         .expect(401);
 
       const loginRes = await request(app)
         .post('/auth/login')
+        .set('User-Agent', 'Test-Browser/1.0')
         .send({ email: user.email, senha: 'BrandNew123@' })
         .expect(200);
       expect(loginRes.body).toHaveProperty('sessionToken');
@@ -633,6 +648,7 @@ describe('Authentication Endpoints', () => {
       const response = await request(app)
         .delete('/auth/me')
         .set('Authorization', 'Bearer invalid-token-12345')
+        .set('x-device-info', TEST_DEVICE_INFO)
         .expect(401);
 
       expect(response.body).toHaveProperty('error');
@@ -674,6 +690,7 @@ describe('Authentication Endpoints', () => {
       // Try to login with deleted account
       const loginResponse = await request(app)
         .post('/auth/login')
+        .set('User-Agent', 'Test-Browser/1.0')
         .send({
           email: user.email,
           senha: 'TestPass123@' // Original password from test data
@@ -802,6 +819,7 @@ describe('Authentication Endpoints', () => {
       const response = await request(app)
         .post('/auth/2fa/disable')
         .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .send({})
         .expect(400);
 
@@ -824,6 +842,7 @@ describe('Authentication Endpoints', () => {
       // Perform login
       await request(app)
         .post('/auth/login')
+        .set('User-Agent', 'Test-Browser/1.0')
         .send({
           email: testUser.email,
           senha: plainPassword
@@ -847,6 +866,7 @@ describe('Authentication Endpoints', () => {
       // Perform failed login
       await request(app)
         .post('/auth/login')
+        .set('User-Agent', 'Test-Browser/1.0')
         .send({
           email: testUser.email,
           senha: 'WrongPassword123@'
@@ -910,13 +930,11 @@ describe('Authentication Endpoints', () => {
     it('should set logout_time in sessao_detail when logging out', async () => {
       const user = testData.users[0];
       
-      // Create session with device info to ensure sessao_detail is created
+      // Create session with the canonical test device so the fingerprint matches
+      // when the logout request arrives with TEST_DEVICE_INFO.
       const { sessionToken, sessionId } = await SecureSessionService.createSession(
         user.id,
-        {
-          userAgent: 'Mozilla/5.0 (Test)',
-          ip: '127.0.0.1'
-        }
+        TestSetup.TEST_DEVICE
       );
 
       // Verify sessao_detail exists and save its id
@@ -930,6 +948,7 @@ describe('Authentication Endpoints', () => {
       await request(app)
         .post('/auth/logout')
         .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
       // Look up by the sessao_detail's own id (sessao_id is now NULL after session deletion)
@@ -944,15 +963,9 @@ describe('Authentication Endpoints', () => {
     it('should set logout_time for all sessions on logout-all', async () => {
       const user = testData.users[0];
       
-      // Create multiple sessions
-      const session1 = await SecureSessionService.createSession(
-        user.id,
-        { userAgent: 'Mozilla/5.0 (Test 1)', ip: '127.0.0.1' }
-      );
-      const session2 = await SecureSessionService.createSession(
-        user.id,
-        { userAgent: 'Mozilla/5.0 (Test 2)', ip: '127.0.0.1' }
-      );
+      // Create multiple sessions with the canonical test device so fingerprints match.
+      const session1 = await SecureSessionService.createSession(user.id, TestSetup.TEST_DEVICE);
+      const session2 = await SecureSessionService.createSession(user.id, TestSetup.TEST_DEVICE);
 
       // Verify sessao_details exist with null logout_time and save their ids
       const detailsBefore = await prisma.sessaoDetail.findMany({
@@ -969,6 +982,7 @@ describe('Authentication Endpoints', () => {
       await request(app)
         .post('/auth/logout-all')
         .set('Authorization', `Bearer ${session1.sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
       // Look up by the sessao_detail's own ids (sessao_id is now NULL)

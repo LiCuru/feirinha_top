@@ -91,17 +91,6 @@ class LoginAttemptService {
             failedAttempts
         };
     }
-    static async cleanupOldAttempts(daysToKeep = 90) {
-        const cutoffDate = new Date(Date.now() - daysToKeep * 24 * 60 * 60 * 1000);
-        const result = await prismaClient_1.prisma.loginAttempt.deleteMany({
-            where: {
-                attempt_time: {
-                    lt: cutoffDate
-                }
-            }
-        });
-        return result.count;
-    }
 }
 exports.LoginAttemptService = LoginAttemptService;
 //# sourceMappingURL=loginAttemptService.js.map

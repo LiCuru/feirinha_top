@@ -191,8 +191,15 @@ class UserService {
             }
         });
         if (!user) {
-            // Can't record login attempt for unknown user due to foreign key constraint
-            // Rate limiting at the IP/endpoint level handles brute force protection
+            // Record the attempt even for unknown emails — essential for detecting
+            // credential stuffing and email enumeration attacks.
+            await loginAttemptService_1.LoginAttemptService.recordLoginAttempt({
+                usuario_id: null,
+                email,
+                success: false,
+                failure_reason: 'user_not_found',
+                device_detail_id: deviceDetailId || undefined
+            });
             throw new errorHandler_1.UnauthorizedError('Credenciais inválidas.');
         }
         // Get the latest password by timestamp

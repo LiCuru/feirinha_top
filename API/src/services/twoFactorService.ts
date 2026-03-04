@@ -51,8 +51,8 @@ export class TwoFactorService {
 
         // Generate secret
         const secret = speakeasy.generateSecret({
-            name: `Esquerda Compra (${email})`,
-            issuer: 'Esquerda Compra',
+            name: `Feirinha da Esquina (${email})`,
+            issuer: 'Feirinha da Esquina',
             length: 32
         });
 
@@ -290,15 +290,24 @@ export class TwoFactorService {
     }
 
     /**
-     * Disable 2FA for a user
+     * Disable 2FA for a user.
+     * Returns the attempt ID for linking to sessao_detail.
      */
-    static async disableTwoFactor(usuarioId: string, deviceDetailId?: string): Promise<void> {
+    static async disableTwoFactor(
+        usuarioId: string,
+        deviceDetailId?: string
+    ): Promise<{ attemptId: string }> {
         const user = await prisma.usuario.findUnique({
-            where: { id: usuarioId }
+            where: { id: usuarioId },
+            select: { id: true, two_factor_enabled: true }
         });
 
         if (!user) {
             throw new NotFoundError('Usuário não encontrado');
+        }
+
+        if (!user.two_factor_enabled) {
+            throw new ValidationError('2FA não está habilitado');
         }
 
         await prisma.usuario.update({
@@ -310,7 +319,7 @@ export class TwoFactorService {
             }
         });
 
-        await prisma.twoFactorAttempt.create({
+        const attempt = await prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: usuarioId,
                 device_detail_id: deviceDetailId || null,
@@ -318,6 +327,8 @@ export class TwoFactorService {
                 success: true
             }
         });
+
+        return { attemptId: attempt.id };
     }
 
     /**

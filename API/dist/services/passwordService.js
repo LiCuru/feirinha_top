@@ -32,6 +32,9 @@ var __importStar = (this && this.__importStar) || (function () {
         return result;
     };
 })();
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.PasswordService = void 0;
 const prismaClient_1 = require("../prismaClient");
@@ -39,6 +42,7 @@ const errorHandler_1 = require("../middleware/errorHandler");
 const bcrypt = __importStar(require("bcrypt"));
 const passwordResetService_1 = require("./passwordResetService");
 const deviceDetailService_1 = require("./deviceDetailService");
+const crypto_1 = __importDefault(require("crypto"));
 class PasswordService {
     /**
      * Hash a password
@@ -176,20 +180,61 @@ class PasswordService {
         return this.updatePassword(userId, passwordData);
     }
     /**
-     * Request password reset (sends email with reset link)
+     * Resolve or create a device_detail record from a DeviceInfo object.
+     * Returns the device_detail id, or null if device info is absent.
      */
-    static async requestPasswordReset(email) {
-        const user = await prismaClient_1.prisma.usuario.findUnique({
-            where: { email }
-        });
+    static async resolveDeviceDetailId(deviceInfo) {
+        if (!deviceInfo?.userAgent)
+            return null;
+        try {
+            const fingerprintHash = crypto_1.default
+                .createHash('sha256')
+                .update([
+                deviceInfo.userAgent,
+                deviceInfo.deviceType ?? '',
+                deviceInfo.screenResolution ?? '',
+                deviceInfo.screenColorDepth != null ? String(deviceInfo.screenColorDepth) : '',
+                deviceInfo.pixelRatio != null ? String(deviceInfo.pixelRatio) : '',
+            ].join('|'))
+                .digest('hex');
+            const device = await deviceDetailService_1.DeviceDetailService.findOrCreate(fingerprintHash, deviceInfo);
+            return device.id;
+        }
+        catch {
+            return null;
+        }
+    }
+    /**
+     * Request password reset (sends email with reset link).
+     * Records a password_reset_attempt row with device_detail_asking_id.
+     */
+    static async requestPasswordReset(email, deviceInfo) {
+        const user = await prismaClient_1.prisma.usuario.findUnique({ where: { email } });
+        const askingDeviceId = await this.resolveDeviceDetailId(deviceInfo);
         if (!user) {
-            // Return success even if user not found (security best practice)
-            return {
-                message: 'Se o email existir, um link de recuperação será enviado'
-            };
+            // Record the failed attempt (user not found) — still return success to caller
+            // so we don't leak whether the email exists.
+            await prismaClient_1.prisma.passwordResetAttempt.create({
+                data: {
+                    email,
+                    success: false,
+                    ip_address: deviceInfo?.ip ?? null,
+                    failure_reason: 'user_not_found',
+                    device_detail_asking_id: askingDeviceId,
+                }
+            });
+            return { message: 'Se o email existir, um link de recuperação será enviado' };
         }
         const token = await (0, passwordResetService_1.createPasswordResetToken)(user.id);
-        // Send password reset email
+        await prismaClient_1.prisma.passwordResetAttempt.create({
+            data: {
+                usuario_id: user.id,
+                email,
+                success: true,
+                ip_address: deviceInfo?.ip ?? null,
+                device_detail_asking_id: askingDeviceId,
+            }
+        });
         const frontendBaseUrl = (process.env.FRONTEND_BASE_URL || 'http://localhost:5173').replace(/\/$/, '');
         const resetUrl = `${frontendBaseUrl}/reset-password?token=${token}`;
         try {
@@ -199,7 +244,6 @@ class PasswordService {
         }
         catch (error) {
             console.error(`❌ Failed to send password reset email to ${email}:`, error);
-            // Log the token in development mode even if email fails
             if (process.env.NODE_ENV === 'development') {
                 console.log(`Password reset token for ${email}: ${token}`);
                 console.log(`Reset URL: ${resetUrl}`);
@@ -213,28 +257,48 @@ class PasswordService {
     /**
      * Generate password reset token (alias for requestPasswordReset)
      */
-    static async generatePasswordResetToken(email) {
-        return this.requestPasswordReset(email);
+    static async generatePasswordResetToken(email, deviceInfo) {
+        return this.requestPasswordReset(email, deviceInfo);
     }
     /**
-     * Reset password with token (no current password required)
+     * Reset password with token (no current password required).
+     * Records a password_reset_attempt row with device_detail_confirmation_id.
+     * @param userId       - Resolved from the validated token
+     * @param newPassword  - The new plain-text password
+     * @param email        - Email of the user (for the attempt record)
+     * @param deviceInfo   - Device that submitted the token
      */
-    static async resetPassword(userId, newPassword) {
-        const user = await prismaClient_1.prisma.usuario.findUnique({
-            where: { id: userId }
-        });
+    static async resetPassword(userId, newPassword, email, deviceInfo) {
+        const user = await prismaClient_1.prisma.usuario.findUnique({ where: { id: userId } });
         if (!user) {
             throw new errorHandler_1.NotFoundError('Usuário não encontrado');
         }
-        // Check if new password matches any recent passwords
+        const confirmationDeviceId = await this.resolveDeviceDetailId(deviceInfo);
+        const attemptEmail = email ?? user.email;
         if (await this.isPasswordReused(userId, newPassword)) {
+            await prismaClient_1.prisma.passwordResetAttempt.create({
+                data: {
+                    usuario_id: userId,
+                    email: attemptEmail,
+                    success: false,
+                    ip_address: deviceInfo?.ip ?? null,
+                    failure_reason: 'password_reused',
+                    device_detail_confirmation_id: confirmationDeviceId,
+                }
+            });
             throw new errorHandler_1.ValidationError('Esta senha já foi utilizada recentemente. Por favor, escolha uma senha diferente.');
         }
-        // Create new password record
         await this.createPassword(userId, newPassword);
-        return {
-            message: 'Senha redefinida com sucesso'
-        };
+        await prismaClient_1.prisma.passwordResetAttempt.create({
+            data: {
+                usuario_id: userId,
+                email: attemptEmail,
+                success: true,
+                ip_address: deviceInfo?.ip ?? null,
+                device_detail_confirmation_id: confirmationDeviceId,
+            }
+        });
+        return { message: 'Senha redefinida com sucesso' };
     }
 }
 exports.PasswordService = PasswordService;

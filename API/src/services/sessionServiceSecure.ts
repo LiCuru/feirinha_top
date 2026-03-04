@@ -116,17 +116,12 @@ export class SecureSessionService {
      */
     static async createSession(
         userId: string,
-        deviceInfo: DeviceInfo & { ip?: string },
+        deviceInfo?: (DeviceInfo & { ip?: string }) | null,
         auditInfo?: {
             loginAttemptId?: string;
             twoFactorAttemptId?: string;
         }
     ): Promise<{ sessionToken: string; sessionId: string; deviceDetailId: string }> {
-        // Device info is mandatory — a session must always be bound to a device
-        if (!deviceInfo?.userAgent) {
-            throw new Error('Device info with userAgent is required to create a session');
-        }
-
         // Check concurrent session limit
         const activeSessions = await prisma.sessao.count({
             where: {
@@ -156,53 +151,82 @@ export class SecureSessionService {
         
         // Detect device type if not provided, then normalise into a single object
         // so the same reference is used for both the fingerprint and the DB record.
-        const resolvedDeviceInfo: DeviceInfo = {
-            ...deviceInfo,
-            deviceType: deviceInfo.deviceType || detectDeviceType(deviceInfo.userAgent),
+        const resolvedDeviceInfo: DeviceInfo & { ip?: string } = {
+            ...(deviceInfo ?? {}),
+            deviceType: deviceInfo?.deviceType || detectDeviceType(deviceInfo?.userAgent ?? undefined),
         };
 
-        // Generate device fingerprint — same function used at validation time
-        const deviceFingerprint = generateDeviceFingerprint(resolvedDeviceInfo);
+        // A proper fingerprint requires at least a userAgent. When it is absent the
+        // session is created and immediately revoked so that the full audit trail is
+        // preserved but the token is unusable on first use.
+        const isPartialDevice = !resolvedDeviceInfo.userAgent;
+
+        // Build device fingerprint — falls back to an ip- or sentinel-based hash so
+        // we can always create a device_detail row, even for the revoked record.
+        const deviceFingerprint =
+            generateDeviceFingerprint(resolvedDeviceInfo) ??
+            (deviceInfo?.ip
+                ? crypto.createHash('sha256').update(`ip:${deviceInfo.ip}`).digest('hex')
+                : crypto.createHash('sha256').update('unknown-device').digest('hex'));
 
         // Generate session ID (UUID)
         const sessionId = crypto.randomUUID();
 
-        // Store device details — same DeviceInfo object, no second mapping needed
+        // Always persist a device_detail row — even for partial/fallback device info.
         const deviceDetail = await DeviceDetailService.findOrCreate(
-            deviceFingerprint || deviceInfo.userAgent!,
+            deviceFingerprint,
             resolvedDeviceInfo
         );
         const deviceDetailId = deviceDetail.id;
-        
-        // Create session first (sessao_detail has FK to sessao)
-        const expiresAt = new Date(Date.now() + SESSION_EXPIRATION);
+
+        const now = new Date();
+        const expiresAt = new Date(now.getTime() + SESSION_EXPIRATION);
+
+        // Create session row first (sessao_detail has FK to sessao).
+        // If device info is partial, pre-mark the session as revoked so it is
+        // rejected immediately on first validateSession call.
         const session = await prisma.sessao.create({
             data: {
                 id: sessionId,
                 usuario_id: userId,
                 token: tokenHash,
                 expires_at: expiresAt,
-                last_used_at: new Date(),
-                ip_address: deviceInfo.ip || null,
+                last_used_at: now,
+                ip_address: deviceInfo?.ip || null,
                 ip_change_count: 0,
                 trusted_device: false,
                 device_detail_id: deviceDetailId,
-                device_type: resolvedDeviceInfo.deviceType
+                device_type: resolvedDeviceInfo.deviceType,
+                ...(isPartialDevice ? {
+                    revoked: true,
+                    revoked_at: now,
+                    revoked_reason: 'missing_device_info',
+                } : {})
             }
         });
 
-        // Create session detail audit record — device_detail_id is always present now
+        // Create session detail audit record — device_detail_id is always present.
         await prisma.sessaoDetail.create({
             data: {
                 usuario_id: userId,
                 sessao_id: sessionId,
                 device_detail_id: deviceDetailId,
                 login_attempt_id: auditInfo?.loginAttemptId || null,
-                two_factor_attempt_id: auditInfo?.twoFactorAttemptId || null
+                two_factor_attempt_id: auditInfo?.twoFactorAttemptId || null,
+                ...(isPartialDevice ? {
+                    revoked: true,
+                    revoked_at: now,
+                    revoked_reason: 'missing_device_info',
+                    logout_time: now,
+                } : {})
             }
         });
 
-        console.log(`[Session] Created ${resolvedDeviceInfo.deviceType} session for user ${userId} with fingerprint: ${deviceFingerprint?.substring(0, 8)}...`);
+        if (isPartialDevice) {
+            console.warn(`[Security] Session ${sessionId} created without userAgent for user ${userId} — immediately revoked (missing_device_info)`);
+        } else {
+            console.log(`[Session] Created ${resolvedDeviceInfo.deviceType} session for user ${userId} with fingerprint: ${deviceFingerprint.substring(0, 8)}...`);
+        }
 
         return {
             sessionToken,  // Return plain token to client (never stored)
@@ -227,7 +251,7 @@ export class SecureSessionService {
      */
     static async validateSession(
         token: string,
-        currentDeviceInfo: DeviceInfo & { ip?: string }
+        currentDeviceInfo?: (DeviceInfo & { ip?: string }) | null
     ): Promise<{
         valid: boolean;
         session?: any;
@@ -236,6 +260,30 @@ export class SecureSessionService {
         suspicious?: boolean;
         requiresReauth?: boolean;
     }> {
+        // No device info at all on the incoming request — find and revoke the matching
+        // session before rejecting, so the event is fully recorded in the audit trail.
+        if (!currentDeviceInfo?.userAgent) {
+            try {
+                const allActive = await prisma.sessao.findMany({
+                    where: { expires_at: { gt: new Date() }, revoked: false }
+                });
+                for (const s of allActive) {
+                    if (await verifySessionToken(s.token, token)) {
+                        console.warn(`[Security] Session ${s.id} accessed without device info — revoking`);
+                        await this.revokeSessionById(s.id, 'missing_device_info', null);
+                        break;
+                    }
+                }
+            } catch (err) {
+                console.error('[Session] Error revoking session on missing device info:', err);
+            }
+            return {
+                valid: false,
+                requiresReauth: true,
+                reason: 'Informações de dispositivo ausentes. Por favor, faça login novamente.'
+            };
+        }
+
         try {
             // Get all non-expired, non-revoked sessions
             const candidates = await prisma.sessao.findMany({
@@ -414,17 +462,19 @@ export class SecureSessionService {
     }
 
     /**
-     * Delete a specific session and record logout time in sessao_detail
+     * Delete a specific session and record logout time in sessao_detail.
+     * Revoked sessions are not deleted — their audit records must be preserved.
      */
     static async deleteSession(token: string): Promise<boolean> {
-        // Find session by token (need to check all candidates)
-        const sessions = await prisma.sessao.findMany();
+        // Only consider non-revoked sessions — revoked ones must not be touched.
+        const sessions = await prisma.sessao.findMany({
+            where: { revoked: false }
+        });
         
         for (const session of sessions) {
             const matches = await verifySessionToken(session.token, token);
             if (matches) {
-                // Update logout_time in sessao_detail before deleting
-                // Only set logout_time if not already set (preserve original logout time)
+                // Record logout time before deleting — only if not already set.
                 await prisma.sessaoDetail.updateMany({
                     where: { 
                         sessao_id: session.id,
@@ -442,43 +492,44 @@ export class SecureSessionService {
     }
 
     /**
-     * Delete all sessions for a user and record logout time in sessao_detail
+     * Delete all active (non-revoked) sessions for a user and record logout time in
+     * sessao_detail. Revoked sessions are intentionally excluded — their audit records
+     * must remain intact.
      */
     static async deleteAllUserSessions(userId: string): Promise<number> {
-        // Get all session IDs for this user
+        // Only touch non-revoked sessions — revoked audit records must be preserved.
         const sessions = await prisma.sessao.findMany({
-            where: { usuario_id: userId },
+            where: { usuario_id: userId, revoked: false },
             select: { id: true }
         });
         
         const sessionIds = sessions.map(s => s.id);
+        if (sessionIds.length === 0) return 0;
+
+        // Record logout time for detail rows that don't have one yet.
+        await prisma.sessaoDetail.updateMany({
+            where: { 
+                sessao_id: { in: sessionIds },
+                logout_time: null
+            },
+            data: { logout_time: new Date() }
+        });
         
-        // Update logout_time in sessao_detail for sessions that don't have one yet
-        // This preserves the original logout time for sessions that were already logged out
-        if (sessionIds.length > 0) {
-            await prisma.sessaoDetail.updateMany({
-                where: { 
-                    sessao_id: { in: sessionIds },
-                    logout_time: null
-                },
-                data: { logout_time: new Date() }
-            });
-        }
-        
-        // Delete all sessions
         const result = await prisma.sessao.deleteMany({
-            where: { usuario_id: userId }
+            where: { id: { in: sessionIds } }
         });
         
         return result.count;
     }
 
     /**
-     * Rotate session token (generate new token, same session)
+     * Rotate session token (generate new token, same session).
+     * Only rotates non-revoked sessions.
      */
     static async rotateToken(oldToken: string): Promise<string | null> {
-        // Find session
-        const sessions = await prisma.sessao.findMany();
+        const sessions = await prisma.sessao.findMany({
+            where: { revoked: false }
+        });
         
         for (const session of sessions) {
             const matches = await verifySessionToken(session.token, oldToken);

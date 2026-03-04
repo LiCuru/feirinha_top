@@ -345,48 +345,4 @@ describe('LoginAttemptService', () => {
     });
   });
 
-  describe('cleanupOldAttempts', () => {
-    it('should delete old login attempts', async () => {
-      await prisma.loginAttempt.create({
-        data: {
-          usuario_id: testUserId,
-          email: 'test@example.com',
-          success: false,
-          attempt_time: new Date(Date.now() - 100 * 24 * 60 * 60 * 1000)
-        }
-      });
-      await prisma.loginAttempt.create({
-        data: {
-          usuario_id: testUserId,
-          email: 'test@example.com',
-          success: true,
-          attempt_time: new Date()
-        }
-      });
-
-      const deletedCount = await LoginAttemptService.cleanupOldAttempts(90);
-
-      expect(deletedCount).toBeGreaterThanOrEqual(1);
-
-      const remaining = await prisma.loginAttempt.count({
-        where: { usuario_id: testUserId }
-      });
-      expect(remaining).toBe(1);
-    });
-
-    it('should not delete recent attempts', async () => {
-      await LoginAttemptService.recordLoginAttempt({
-        usuario_id: testUserId,
-        email: 'test@example.com',
-        success: true
-      });
-
-      const deletedCount = await LoginAttemptService.cleanupOldAttempts(90);
-
-      const remaining = await prisma.loginAttempt.count({
-        where: { usuario_id: testUserId }
-      });
-      expect(remaining).toBe(1);
-    });
-  });
 });

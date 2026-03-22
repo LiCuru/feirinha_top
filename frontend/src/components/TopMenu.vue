@@ -35,6 +35,8 @@
             </n-tab-pane>
             <n-tab-pane class="descricao" name="Perfil" tab="Perfil" @click="handleTabChange">
             </n-tab-pane>
+            <n-tab-pane v-if="authStore.isAdmin" class="descricao" name="Segurança" tab="🔐 Segurança" @click="handleTabChange">
+            </n-tab-pane>
         </n-tabs>
         </n-card>
         </div>
@@ -50,7 +52,7 @@
     import { useProdutosMercadoStore } from '../stores/ProdutosMercadoStore'
 
     // Type for tab names
-    type TabName = 'Meus Produtos' | 'Posts' | 'Perfil'
+    type TabName = 'Meus Produtos' | 'Posts' | 'Perfil' | 'Segurança'
 
     export default defineComponent({
     setup() {

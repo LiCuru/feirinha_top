@@ -1,0 +1,97 @@
+import { Response } from 'express';
+import { AuthenticatedRequest } from '../middleware/sessionAuth';
+import { SecurityDashboardService } from '../services/securityDashboardService';
+
+export const getSystemOverview = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const days = req.query.days ? parseInt(req.query.days as string) : 30;
+    const data = await SecurityDashboardService.getSystemOverview({ days });
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getSystemOverview:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const getTopRiskUsers = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const days  = req.query.days  ? parseInt(req.query.days  as string) : 30;
+    const limit = req.query.limit ? parseInt(req.query.limit as string) : 20;
+    const data = await SecurityDashboardService.getTopRiskUsers({ days }, limit);
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getTopRiskUsers:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const getLoginTimeline = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const days = req.query.days ? parseInt(req.query.days as string) : 30;
+    const data = await SecurityDashboardService.getLoginTimeline({ days });
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getLoginTimeline:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const getSuspiciousTimeline = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const days = req.query.days ? parseInt(req.query.days as string) : 30;
+    const data = await SecurityDashboardService.getSuspiciousActivityTimeline({ days });
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getSuspiciousTimeline:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const getRecentlyRevokedSessions = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const days  = req.query.days  ? parseInt(req.query.days  as string) : 30;
+    const limit = req.query.limit ? parseInt(req.query.limit as string) : 50;
+    const data = await SecurityDashboardService.getRecentlyRevokedSessions({ days }, limit);
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getRecentlyRevokedSessions:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const getActiveLockouts = async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const data = await SecurityDashboardService.getActiveLockouts();
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getActiveLockouts:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const getActiveBlacklistedDevices = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const limit = req.query.limit ? parseInt(req.query.limit as string) : 100;
+    const data = await SecurityDashboardService.getActiveBlacklistedDevices(limit);
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getActiveBlacklistedDevices:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const getUserSecurityProfile = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { usuarioId } = req.params;
+    const days = req.query.days ? parseInt(req.query.days as string) : 30;
+    const data = await SecurityDashboardService.getUserSecurityProfile(usuarioId, days);
+    res.json(data);
+  } catch (e: any) {
+    if (e?.name === 'NotFoundError' || e?.code === 'P2025') {
+      res.status(404).json({ error: 'Usuário não encontrado' });
+      return;
+    }
+    console.error('[securityDashboard] getUserSecurityProfile:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};

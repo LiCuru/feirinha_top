@@ -51,18 +51,22 @@ model Usuario {
   usuario_enderecos        UsuarioEndereco[]
   usuario_imagens          UsuarioImagem[]
   usuario_commissions      UsuarioCommission[]
-  usuario_funcionalidades  UsuarioFuncionalidadeAcesso[]
+  usuario_funcionalidades         UsuarioFuncionalidadeAcesso[] @relation("UsuarioFuncionalidadeAcessoUsuario")
+  usuario_funcionalidades_granted UsuarioFuncionalidadeAcesso[] @relation("UsuarioFuncionalidadeAcessoGranter")
+  usuario_funcionalidades_deleted UsuarioFuncionalidadeAcesso[] @relation("UsuarioFuncionalidadeAcessoDeleter")
+  grupo_funcionalidades_granted   GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoGranter")
+  grupo_funcionalidades_deleted   GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoDeleter")
   tags_criadas             Tag[]                              @relation("TagCriador")
   tags_banidas             Tag[]                              @relation("TagBanidor")
   grupos_criados           Grupo[]
-  usuario_blacklisted      UsuarioBlacklistedDevice[]
-  two_factor_attempts      TwoFactorAttempt[]
+  usuario_blacklisted           UsuarioBlacklistedDevice[]
+  devices_unblacklisted_by_user UsuarioBlacklistedDevice[] @relation("UnblacklistedByUsuario")
+  two_factor_attempts           TwoFactorAttempt[]
   two_factor_recoveries    TwoFactorRecovery[]
   password_reset_tokens    PasswordResetToken[]               @relation("UserPasswordResetTokens")
   revoked_password_tokens  PasswordResetToken[]               @relation("RevokedPasswordResetTokens")
   password_reset_attempts  PasswordResetAttempt[]
   user_activity_logs       UserActivityLog[]
-  weekly_security_profiles WeeklyUserSecurityProfile[]
   posts_vendedor           Post[]                             @relation("PostVendedor")
   posts_fornecedor         Post[]                             @relation("PostFornecedor")
   post_nomes               PostNome[]
@@ -83,7 +87,7 @@ model Usuario {
   grupo_nomes              GrupoNome[]
   grupo_descricoes         GrupoDescricao[]
   grupo_imagens            GrupoImagem[]
-  grupo_funcionalidades    GrupoUsuarioFuncionalidadeAcesso[]
+  grupo_funcionalidades    GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoUsuario")
   imagens_uploaded         Imagem[]
   fornece_grupo            GrupoOuUsuarioFornece[]            @relation("ForneceUsuario")
   fornece_modificado       GrupoOuUsuarioFornece[]            @relation("ForneceModificador")
@@ -143,10 +147,11 @@ model Sessao {
   revoked_reason    String?      @db.VarChar(100)
 
   // Relations
-  usuario        Usuario       @relation("UserSessions", fields: [usuario_id], references: [id], onDelete: Cascade)
-  device_detail  DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
-  revoker        Usuario?      @relation("RevokedSessions", fields: [revoked_by], references: [id], onDelete: Restrict)
-  sessao_details SessaoDetail[]
+  usuario                    Usuario                    @relation("UserSessions", fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail              DeviceDetail?              @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  revoker                    Usuario?                   @relation("RevokedSessions", fields: [revoked_by], references: [id], onDelete: Restrict)
+  sessao_details             SessaoDetail[]
+  suspicious_device_activity SuspiciousDeviceActivity[]
 
   @@map("sessao")
 }
@@ -222,9 +227,10 @@ model LoginAttempt {
   failure_reason    String?   @db.VarChar(255)
 
   // Relations
-  usuario        Usuario?      @relation(fields: [usuario_id], references: [id], onDelete: Restrict)
-  device_detail  DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
-  sessao_details SessaoDetail[]
+  usuario                    Usuario?                   @relation(fields: [usuario_id], references: [id], onDelete: Restrict)
+  device_detail              DeviceDetail?              @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  sessao_details             SessaoDetail[]
+  suspicious_device_activity SuspiciousDeviceActivity[]
 
   @@map("login_attempt")
 }
@@ -249,10 +255,13 @@ model UsuarioBlacklistedDevice {
   usuario_id       String   @db.Uuid
   device_detail_id String   @db.Uuid
   timestamp        DateTime @default(now()) @db.Timestamp(3)
+  unblacklisted    Boolean  @default(false)
+  unblacklisted_by String?  @db.Uuid
 
   // Relations
-  usuario       Usuario      @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  device_detail DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  usuario           Usuario      @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail     DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  unblacklisted_por Usuario?     @relation("UnblacklistedByUsuario", fields: [unblacklisted_by], references: [id], onDelete: SetNull)
 
   @@map("usuario_blacklisted_device")
 }
@@ -267,9 +276,10 @@ model TwoFactorAttempt {
   failure_reason   String?  @db.VarChar(255)
 
   // Relations
-  usuario        Usuario        @relation(fields: [usuario_id], references: [id], onDelete: Restrict)
-  device_detail  DeviceDetail?  @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
-  sessao_details SessaoDetail[]
+  usuario                    Usuario                    @relation(fields: [usuario_id], references: [id], onDelete: Restrict)
+  device_detail              DeviceDetail?              @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  sessao_details             SessaoDetail[]
+  suspicious_device_activity SuspiciousDeviceActivity[]
 
   @@map("two_factor_attempt")
 }
@@ -320,9 +330,10 @@ model PasswordResetAttempt {
   device_detail_confirmation_id String? @db.Uuid
 
   // Relations
-  usuario                 Usuario?      @relation(fields: [usuario_id], references: [id], onDelete: SetNull)
-  device_detail_asking    DeviceDetail? @relation("PasswordResetAttemptAsking", fields: [device_detail_asking_id], references: [id], onDelete: Restrict)
-  device_detail_confirmation DeviceDetail? @relation("PasswordResetAttemptConfirmation", fields: [device_detail_confirmation_id], references: [id], onDelete: Restrict)
+  usuario                    Usuario?                   @relation(fields: [usuario_id], references: [id], onDelete: SetNull)
+  device_detail_asking       DeviceDetail?              @relation("PasswordResetAttemptAsking", fields: [device_detail_asking_id], references: [id], onDelete: Restrict)
+  device_detail_confirmation DeviceDetail?              @relation("PasswordResetAttemptConfirmation", fields: [device_detail_confirmation_id], references: [id], onDelete: Restrict)
+  suspicious_device_activity SuspiciousDeviceActivity[]
 
   @@map("password_reset_attempt")
 }
@@ -341,41 +352,32 @@ model UserActivityLog {
   table_id         String?  @db.VarChar(50)
 
   // Relations
-  sessao_detail SessaoDetail? @relation(fields: [sessao_detail_id], references: [id], onDelete: Cascade)
-  usuario       Usuario       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  device_detail DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  sessao_detail              SessaoDetail?              @relation(fields: [sessao_detail_id], references: [id], onDelete: Cascade)
+  usuario                    Usuario                    @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail              DeviceDetail?              @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  suspicious_device_activity SuspiciousDeviceActivity[]
 
   @@map("user_activity_log")
 }
 
-model WeeklyUserSecurityProfile {
-  id                   String   @id @default(uuid()) @db.Uuid
-  usuario_id           String   @unique @db.Uuid
-  week_start           DateTime @db.Timestamp(3)
-  typical_login_hours  String?  @db.Text
-  typical_ip_addresses String?  @db.Text
-  typical_devices      String?  @db.Text
-  typical_locations    String?  @db.Text
-  login_frequency      Int      @default(0)
-  created_at           DateTime @default(now()) @db.Timestamp(3)
-  updated_at           DateTime @updatedAt @db.Timestamp(3)
-
-  // Relations
-  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-
-  @@map("weekly_user_security_profile")
-}
 
 model SuspiciousDeviceActivity {
-  id               String   @id @default(uuid()) @db.Uuid
-  device_detail_id String   @db.Uuid
-  activity_type    String   @db.VarChar(50)
-  risk_score       Int
-  description      String?  @db.Text
-  detected_at      DateTime @default(now()) @db.Timestamp(3)
+  id                              String   @id @default(uuid()) @db.Uuid
+  device_detail_id                String   @db.Uuid
+  sessao_id                       String?  @db.Uuid
+  login_attempt_id                String?  @db.Uuid
+  two_factor_attempt_id           String?  @db.Uuid
+  password_reset_attempt_id       String?  @db.Uuid
+  forbidden_user_activity_log_id  String?  @db.Uuid
+  created_at                      DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
-  device_detail DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  device_detail              DeviceDetail          @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  sessao                     Sessao?               @relation(fields: [sessao_id], references: [id], onDelete: Cascade)
+  login_attempt              LoginAttempt?         @relation(fields: [login_attempt_id], references: [id], onDelete: Restrict)
+  two_factor_attempt         TwoFactorAttempt?     @relation(fields: [two_factor_attempt_id], references: [id], onDelete: Restrict)
+  password_reset_attempt     PasswordResetAttempt? @relation(fields: [password_reset_attempt_id], references: [id], onDelete: Cascade)
+  forbidden_activity_log     UserActivityLog?      @relation(fields: [forbidden_user_activity_log_id], references: [id], onDelete: Cascade)
 
   @@map("suspicious_device_activity")
 }
@@ -400,7 +402,7 @@ model Grupo {
   grupo_enderecos       GrupoEndereco[]
   grupo_imagens         GrupoImagem[]
   grupo_commissions     GrupoCommission[]
-  grupo_funcionalidades GrupoUsuarioFuncionalidadeAcesso[]
+  grupo_funcionalidades GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoGrupo")
   posts_vendedor        Post[]                             @relation("PostGrupoVendedor")
   posts_fornecedor      Post[]                             @relation("PostGrupoFornecedor")
   fornece               GrupoOuUsuarioFornece[]            @relation("ForneceGrupo")
@@ -931,14 +933,17 @@ model UsuarioFuncionalidadeAcesso {
   usuario_id        String    @db.Uuid
   funcionalidade_id String    @db.Uuid
   acesso_id         String    @db.Uuid
-  modification_type String    @db.VarChar(20)
-  modified_by       String?   @db.Uuid
-  modified_at       DateTime? @db.Timestamp(3)
+  granted_by        String    @db.Uuid
+  granted_at        DateTime  @default(now()) @db.Timestamp(3)
+  deleted_by        String?   @db.Uuid
+  deleted_at        DateTime? @db.Timestamp(3)
 
   // Relations
-  usuario        Usuario        @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  usuario        Usuario        @relation("UsuarioFuncionalidadeAcessoUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
   funcionalidade Funcionalidade @relation(fields: [funcionalidade_id], references: [id], onDelete: Cascade)
   acesso         Acesso         @relation(fields: [acesso_id], references: [id], onDelete: Cascade)
+  granter        Usuario        @relation("UsuarioFuncionalidadeAcessoGranter", fields: [granted_by], references: [id], onDelete: Cascade)
+  deleter        Usuario?       @relation("UsuarioFuncionalidadeAcessoDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
   @@map("usuario_funcionalidade_acesso")
 }
@@ -949,15 +954,18 @@ model GrupoUsuarioFuncionalidadeAcesso {
   usuario_id        String    @db.Uuid
   funcionalidade_id String    @db.Uuid
   acesso_id         String    @db.Uuid
-  modification_type String    @db.VarChar(20)
-  modified_by       String?   @db.Uuid
-  modified_at       DateTime? @db.Timestamp(3)
+  granted_by        String    @db.Uuid
+  granted_at        DateTime  @default(now()) @db.Timestamp(3)
+  deleted_by        String?   @db.Uuid
+  deleted_at        DateTime? @db.Timestamp(3)
 
   // Relations
-  grupo          Grupo          @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
-  usuario        Usuario        @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  grupo          Grupo          @relation("GrupoUsuarioFuncionalidadeAcessoGrupo", fields: [grupo_id], references: [id], onDelete: Cascade)
+  usuario        Usuario        @relation("GrupoUsuarioFuncionalidadeAcessoUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
   funcionalidade Funcionalidade @relation(fields: [funcionalidade_id], references: [id], onDelete: Cascade)
   acesso         Acesso         @relation(fields: [acesso_id], references: [id], onDelete: Cascade)
+  granter        Usuario        @relation("GrupoUsuarioFuncionalidadeAcessoGranter", fields: [granted_by], references: [id], onDelete: Cascade)
+  deleter        Usuario?       @relation("GrupoUsuarioFuncionalidadeAcessoDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
   @@map("grupo_usuario_funcionalidade_acesso")
 }

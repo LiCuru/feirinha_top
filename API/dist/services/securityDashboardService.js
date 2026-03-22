@@ -1,0 +1,434 @@
+"use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.SecurityDashboardService = void 0;
+const prismaClient_1 = require("../prismaClient");
+function resolveRange(range = {}) {
+    const end = range.endDate ?? new Date();
+    const start = range.startDate ??
+        new Date(end.getTime() - (range.days ?? 30) * 24 * 60 * 60 * 1000);
+    return { start, end };
+}
+// ─── Service ──────────────────────────────────────────────────────────────────
+class SecurityDashboardService {
+    /**
+     * System-wide security overview for the given time range.
+     * Intended for admin dashboards — all users aggregated.
+     */
+    static async getSystemOverview(range = {}) {
+        const { start, end } = resolveRange(range);
+        const [totalAccounts, newAccounts, bannedAccounts, deletedAccounts, twoFactorEnabledCount, activeSessions, revokedSessions, trustedDeviceSessions, loginAttempts, twoFactorAttempts, passwordResets, lockoutsInPeriod, activeLockouts, uniqueLockedUsers, suspiciousEvents, activeBlacklisted, blacklistedInPeriod, unblacklistedInPeriod,] = await Promise.all([
+            prismaClient_1.prisma.usuario.count(),
+            prismaClient_1.prisma.usuario.count({ where: { created_at: { gte: start, lte: end } } }),
+            prismaClient_1.prisma.usuario.count({ where: { banned: true } }),
+            prismaClient_1.prisma.usuario.count({ where: { deleted_at: { not: null } } }),
+            prismaClient_1.prisma.usuario.count({ where: { two_factor_enabled: true } }),
+            prismaClient_1.prisma.sessao.count({ where: { expires_at: { gt: new Date() }, revoked: false } }),
+            prismaClient_1.prisma.sessao.findMany({
+                where: { revoked: true, revoked_at: { gte: start, lte: end } },
+                select: { revoked_reason: true },
+            }),
+            prismaClient_1.prisma.sessao.count({
+                where: { trusted_device: true, expires_at: { gt: new Date() }, revoked: false },
+            }),
+            prismaClient_1.prisma.loginAttempt.findMany({
+                where: { attempt_time: { gte: start, lte: end } },
+                select: { success: true, failure_reason: true },
+            }),
+            prismaClient_1.prisma.twoFactorAttempt.findMany({
+                where: { created_at: { gte: start, lte: end } },
+                select: { success: true, failure_reason: true },
+            }),
+            prismaClient_1.prisma.passwordResetAttempt.findMany({
+                where: { attempted_at: { gte: start, lte: end } },
+                select: { success: true },
+            }),
+            prismaClient_1.prisma.usuarioLockout.count({ where: { locked_at: { gte: start, lte: end } } }),
+            prismaClient_1.prisma.usuarioLockout.count({ where: { locked_until: { gt: new Date() } } }),
+            prismaClient_1.prisma.usuarioLockout.findMany({
+                where: { locked_at: { gte: start, lte: end } },
+                select: { usuario_id: true },
+                distinct: ['usuario_id'],
+            }),
+            prismaClient_1.prisma.suspiciousDeviceActivity.findMany({
+                where: { created_at: { gte: start, lte: end } },
+                select: { device_detail_id: true, sessao_id: true },
+            }),
+            prismaClient_1.prisma.usuarioBlacklistedDevice.count({ where: { unblacklisted: false } }),
+            prismaClient_1.prisma.usuarioBlacklistedDevice.count({
+                where: { timestamp: { gte: start, lte: end } },
+            }),
+            prismaClient_1.prisma.usuarioBlacklistedDevice.count({
+                where: { unblacklisted: true, timestamp: { gte: start, lte: end } },
+            }),
+        ]);
+        const revocationBreakdown = {};
+        for (const s of revokedSessions) {
+            const key = s.revoked_reason ?? 'unknown';
+            revocationBreakdown[key] = (revocationBreakdown[key] ?? 0) + 1;
+        }
+        const loginFailureBreakdown = {};
+        let loginSuccessful = 0;
+        for (const a of loginAttempts) {
+            if (a.success) {
+                loginSuccessful++;
+            }
+            else {
+                const key = a.failure_reason ?? 'unknown';
+                loginFailureBreakdown[key] = (loginFailureBreakdown[key] ?? 0) + 1;
+            }
+        }
+        const tfaFailureBreakdown = {};
+        let tfaSuccessful = 0;
+        for (const a of twoFactorAttempts) {
+            if (a.success) {
+                tfaSuccessful++;
+            }
+            else {
+                const key = a.failure_reason ?? 'unknown';
+                tfaFailureBreakdown[key] = (tfaFailureBreakdown[key] ?? 0) + 1;
+            }
+        }
+        const prSuccessful = passwordResets.filter(p => p.success).length;
+        const uniqueSuspiciousDevices = new Set(suspiciousEvents.map(e => e.device_detail_id)).size;
+        const uniqueSuspiciousSessions = new Set(suspiciousEvents.filter(e => e.sessao_id != null).map(e => e.sessao_id)).size;
+        return {
+            range: { start, end },
+            accounts: {
+                total: totalAccounts,
+                newInPeriod: newAccounts,
+                banned: bannedAccounts,
+                deleted: deletedAccounts,
+                twoFactorEnabled: twoFactorEnabledCount,
+                twoFactorEnabledPct: totalAccounts > 0
+                    ? Math.round((twoFactorEnabledCount / totalAccounts) * 100 * 10) / 10
+                    : 0,
+            },
+            sessions: {
+                activeSessions,
+                revokedInPeriod: revokedSessions.length,
+                revocationBreakdown,
+                trustedDeviceSessions,
+            },
+            loginAttempts: {
+                total: loginAttempts.length,
+                successful: loginSuccessful,
+                failed: loginAttempts.length - loginSuccessful,
+                failureRate: loginAttempts.length > 0
+                    ? Math.round(((loginAttempts.length - loginSuccessful) / loginAttempts.length) * 100 * 10) / 10
+                    : 0,
+                failureBreakdown: loginFailureBreakdown,
+            },
+            twoFactorAttempts: {
+                total: twoFactorAttempts.length,
+                successful: tfaSuccessful,
+                failed: twoFactorAttempts.length - tfaSuccessful,
+                failureRate: twoFactorAttempts.length > 0
+                    ? Math.round(((twoFactorAttempts.length - tfaSuccessful) / twoFactorAttempts.length) * 100 * 10) / 10
+                    : 0,
+                failureBreakdown: tfaFailureBreakdown,
+            },
+            passwordResets: {
+                total: passwordResets.length,
+                successful: prSuccessful,
+                failed: passwordResets.length - prSuccessful,
+                failureRate: passwordResets.length > 0
+                    ? Math.round(((passwordResets.length - prSuccessful) / passwordResets.length) * 100 * 10) / 10
+                    : 0,
+            },
+            lockouts: {
+                total: lockoutsInPeriod,
+                activeRightNow: activeLockouts,
+                uniqueUsers: uniqueLockedUsers.length,
+            },
+            suspiciousActivity: {
+                total: suspiciousEvents.length,
+                uniqueDevices: uniqueSuspiciousDevices,
+                uniqueSessionsAffected: uniqueSuspiciousSessions,
+            },
+            blacklistedDevices: {
+                totalActive: activeBlacklisted,
+                blacklistedInPeriod,
+                unblacklistedInPeriod,
+            },
+        };
+    }
+    /**
+     * Return the top `limit` users ordered by a composite risk score:
+     *   failedLogins * 2  +  lockouts * 10  +  suspiciousDeviceEvents * 5
+     *   + revokedSessions * 3  +  failedTwoFactor * 2
+     */
+    static async getTopRiskUsers(range = {}, limit = 20) {
+        const { start, end } = resolveRange(range);
+        const [users, loginFails, lockouts, revokedSessions, tfaFails] = await Promise.all([
+            prismaClient_1.prisma.usuario.findMany({ select: { id: true, email: true } }),
+            prismaClient_1.prisma.loginAttempt.groupBy({
+                by: ['usuario_id'],
+                where: { success: false, attempt_time: { gte: start, lte: end }, usuario_id: { not: null } },
+                _count: { _all: true },
+            }),
+            prismaClient_1.prisma.usuarioLockout.groupBy({
+                by: ['usuario_id'],
+                where: { locked_at: { gte: start, lte: end } },
+                _count: { _all: true },
+            }),
+            prismaClient_1.prisma.sessao.groupBy({
+                by: ['usuario_id'],
+                where: { revoked: true, revoked_at: { gte: start, lte: end } },
+                _count: { _all: true },
+            }),
+            prismaClient_1.prisma.twoFactorAttempt.groupBy({
+                by: ['usuario_id'],
+                where: { success: false, created_at: { gte: start, lte: end } },
+                _count: { _all: true },
+            }),
+        ]);
+        // suspicious_device_activity links to device_detail, not directly to usuario —
+        // resolve via linked session or login attempt
+        const suspiciousRaw = await prismaClient_1.prisma.suspiciousDeviceActivity.findMany({
+            where: { created_at: { gte: start, lte: end } },
+            select: {
+                sessao: { select: { usuario_id: true } },
+                login_attempt: { select: { usuario_id: true } },
+            },
+        });
+        const suspiciousCountByUser = {};
+        for (const e of suspiciousRaw) {
+            const uid = e.sessao?.usuario_id ?? e.login_attempt?.usuario_id;
+            if (uid)
+                suspiciousCountByUser[uid] = (suspiciousCountByUser[uid] ?? 0) + 1;
+        }
+        const loginFailMap = {};
+        for (const r of loginFails)
+            if (r.usuario_id)
+                loginFailMap[r.usuario_id] = r._count._all;
+        const lockoutMap = {};
+        for (const r of lockouts)
+            lockoutMap[r.usuario_id] = r._count._all;
+        const revokedMap = {};
+        for (const r of revokedSessions)
+            revokedMap[r.usuario_id] = r._count._all;
+        const tfaFailMap = {};
+        for (const r of tfaFails)
+            tfaFailMap[r.usuario_id] = r._count._all;
+        const scored = users.map(u => {
+            const failedLogins = loginFailMap[u.id] ?? 0;
+            const userLockouts = lockoutMap[u.id] ?? 0;
+            const suspiciousDeviceEvents = suspiciousCountByUser[u.id] ?? 0;
+            const userRevokedSessions = revokedMap[u.id] ?? 0;
+            const failedTwoFactor = tfaFailMap[u.id] ?? 0;
+            const riskScore = failedLogins * 2 +
+                userLockouts * 10 +
+                suspiciousDeviceEvents * 5 +
+                userRevokedSessions * 3 +
+                failedTwoFactor * 2;
+            return {
+                usuarioId: u.id,
+                email: u.email,
+                riskScore,
+                failedLogins,
+                lockouts: userLockouts,
+                suspiciousDeviceEvents,
+                revokedSessions: userRevokedSessions,
+                failedTwoFactor,
+            };
+        });
+        return scored
+            .filter(u => u.riskScore > 0)
+            .sort((a, b) => b.riskScore - a.riskScore)
+            .slice(0, limit);
+    }
+    /**
+     * Daily login attempt counts broken down by success/failure for the period.
+     */
+    static async getLoginTimeline(range = {}) {
+        const { start, end } = resolveRange(range);
+        const attempts = await prismaClient_1.prisma.loginAttempt.findMany({
+            where: { attempt_time: { gte: start, lte: end } },
+            select: { success: true, attempt_time: true },
+            orderBy: { attempt_time: 'asc' },
+        });
+        const map = {};
+        for (const a of attempts) {
+            const day = a.attempt_time.toISOString().split('T')[0];
+            if (!map[day])
+                map[day] = { date: day, successful: 0, failed: 0, total: 0 };
+            map[day].total++;
+            if (a.success)
+                map[day].successful++;
+            else
+                map[day].failed++;
+        }
+        return Object.values(map);
+    }
+    /**
+     * Daily suspicious device activity counts for the period.
+     */
+    static async getSuspiciousActivityTimeline(range = {}) {
+        const { start, end } = resolveRange(range);
+        const events = await prismaClient_1.prisma.suspiciousDeviceActivity.findMany({
+            where: { created_at: { gte: start, lte: end } },
+            select: { created_at: true, device_detail_id: true },
+            orderBy: { created_at: 'asc' },
+        });
+        const map = {};
+        for (const e of events) {
+            const day = e.created_at.toISOString().split('T')[0];
+            if (!map[day])
+                map[day] = { count: 0, devices: new Set() };
+            map[day].count++;
+            map[day].devices.add(e.device_detail_id);
+        }
+        return Object.entries(map).map(([date, v]) => ({
+            date,
+            count: v.count,
+            uniqueDevices: v.devices.size,
+        }));
+    }
+    /**
+     * The most recently revoked sessions across all users, ordered newest first.
+     */
+    static async getRecentlyRevokedSessions(range = {}, limit = 50) {
+        const { start, end } = resolveRange(range);
+        const rows = await prismaClient_1.prisma.sessao.findMany({
+            where: { revoked: true, revoked_at: { gte: start, lte: end } },
+            orderBy: { revoked_at: 'desc' },
+            take: limit,
+            select: {
+                id: true,
+                usuario_id: true,
+                revoked_at: true,
+                revoked_reason: true,
+                ip_address: true,
+                device_type: true,
+                usuario: { select: { email: true } },
+            },
+        });
+        return rows.map(r => ({
+            sessionId: r.id,
+            usuarioId: r.usuario_id,
+            email: r.usuario.email,
+            revokedAt: r.revoked_at,
+            revokedReason: r.revoked_reason,
+            ipAddress: r.ip_address,
+            deviceType: r.device_type,
+        }));
+    }
+    /**
+     * Users whose accounts are locked right now (locked_until > now).
+     */
+    static async getActiveLockouts() {
+        const rows = await prismaClient_1.prisma.usuarioLockout.findMany({
+            where: { locked_until: { gt: new Date() } },
+            orderBy: { locked_at: 'desc' },
+            include: { usuario: { select: { email: true } } },
+        });
+        return rows.map(r => ({
+            lockoutId: r.id,
+            usuarioId: r.usuario_id,
+            email: r.usuario.email,
+            lockedAt: r.locked_at,
+            lockedUntil: r.locked_until,
+            failedAttemptsCount: r.failed_attempts_count,
+        }));
+    }
+    /**
+     * All actively blacklisted devices across all users, newest first.
+     */
+    static async getActiveBlacklistedDevices(limit = 100) {
+        const rows = await prismaClient_1.prisma.usuarioBlacklistedDevice.findMany({
+            where: { unblacklisted: false },
+            orderBy: { timestamp: 'desc' },
+            take: limit,
+            include: {
+                usuario: { select: { email: true } },
+                device_detail: { select: { fingerprint_hash: true, user_agent: true } },
+            },
+        });
+        return rows.map(r => ({
+            entryId: r.id,
+            usuarioId: r.usuario_id,
+            email: r.usuario.email,
+            deviceDetailId: r.device_detail_id,
+            fingerprintHash: r.device_detail.fingerprint_hash,
+            userAgent: r.device_detail.user_agent,
+            blacklistedAt: r.timestamp,
+        }));
+    }
+    /**
+     * Full security profile for a single user.
+     * Combines account status, session summary, blacklisted device count,
+     * and the live activity stats from ActivityLogService.
+     */
+    static async getUserSecurityProfile(usuarioId, days = 30) {
+        const { ActivityLogService } = await Promise.resolve().then(() => __importStar(require('./activityLogService')));
+        const [user, activeSessions, revokedSessions, blacklistedDevices, stats] = await Promise.all([
+            prismaClient_1.prisma.usuario.findUniqueOrThrow({
+                where: { id: usuarioId },
+                select: {
+                    id: true,
+                    email: true,
+                    banned: true,
+                    deleted_at: true,
+                    two_factor_enabled: true,
+                },
+            }),
+            prismaClient_1.prisma.sessao.count({
+                where: { usuario_id: usuarioId, expires_at: { gt: new Date() }, revoked: false },
+            }),
+            prismaClient_1.prisma.sessao.count({
+                where: { usuario_id: usuarioId, revoked: true },
+            }),
+            prismaClient_1.prisma.usuarioBlacklistedDevice.count({
+                where: { usuario_id: usuarioId, unblacklisted: false },
+            }),
+            ActivityLogService.getUserActivityStats(usuarioId, days),
+        ]);
+        return {
+            usuarioId: user.id,
+            email: user.email,
+            banned: user.banned,
+            deleted: user.deleted_at !== null,
+            twoFactorEnabled: user.two_factor_enabled,
+            activeSessions,
+            revokedSessions,
+            activeBlacklistedDevices: blacklistedDevices,
+            stats,
+        };
+    }
+}
+exports.SecurityDashboardService = SecurityDashboardService;
+exports.default = SecurityDashboardService;
+//# sourceMappingURL=securityDashboardService.js.map

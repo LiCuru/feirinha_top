@@ -356,28 +356,6 @@ CREATE TABLE login_attempt (
     failure_reason VARCHAR(255)
 );
 
--- weekly_user_security_profile
-CREATE TABLE weekly_user_security_profile (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    usuario_id UUID NOT NULL,
-    week_start_date DATE NOT NULL,
-    week_end_date DATE NOT NULL,
-    last_successful_login_id UUID,
-    last_failed_login_id UUID,
-    failed_login_count INTEGER DEFAULT 0,
-    last_successful_two_factor_attempt_id UUID,
-    last_failed_two_factor_attempt_id UUID,
-    failed_two_factor_attempt_count INTEGER DEFAULT 0,
-    last_successful_password_reset_attempt_id UUID,
-    last_failed_password_reset_attempt_id UUID,
-    failed_password_reset_attempt_count INTEGER DEFAULT 0,
-    last_forbidden_user_activity_log_id UUID,
-    forbidden_user_activity_count INTEGER DEFAULT 0,
-    last_usuario_lockout_id UUID,
-    usuario_lockout_count INTEGER DEFAULT 0,
-    suspicious_activity_detected BOOLEAN DEFAULT FALSE,
-    created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
-);
 
 -- usuario_lockout
 CREATE TABLE usuario_lockout (
@@ -394,7 +372,9 @@ CREATE TABLE usuario_blacklisted_device (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     device_detail_id UUID NOT NULL,
-    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    unblacklisted BOOLEAN NOT NULL DEFAULT FALSE,
+    unblacklisted_by UUID
 );
 
 -- two_factor_attempt
@@ -998,59 +978,6 @@ ADD CONSTRAINT fk_login_attempt_device_detail_id
     REFERENCES device_detail(id)
     ON DELETE RESTRICT;
 
-ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_security_usuario
-    FOREIGN KEY (usuario_id)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_security_last_success_login
-    FOREIGN KEY (last_successful_login_id)
-    REFERENCES login_attempt(id)
-    ON DELETE RESTRICT;
-
-ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_security_last_failed_login
-    FOREIGN KEY (last_failed_login_id)
-    REFERENCES login_attempt(id)
-    ON DELETE RESTRICT;
-
-ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_security_last_success_2fa
-    FOREIGN KEY (last_successful_two_factor_attempt_id)
-    REFERENCES two_factor_attempt(id)
-    ON DELETE RESTRICT;
-
-ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_security_last_failed_2fa
-    FOREIGN KEY (last_failed_two_factor_attempt_id)
-    REFERENCES two_factor_attempt(id)
-    ON DELETE RESTRICT;
-
-ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_security_last_success_pwd_reset
-    FOREIGN KEY (last_successful_password_reset_attempt_id)
-    REFERENCES password_reset_attempt(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_security_last_failed_pwd_reset
-    FOREIGN KEY (last_failed_password_reset_attempt_id)
-    REFERENCES password_reset_attempt(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_security_last_forbidden_activity
-    FOREIGN KEY (last_forbidden_user_activity_log_id)
-    REFERENCES user_activity_log(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE weekly_user_security_profile
-ADD CONSTRAINT fk_weekly_security_last_lockout
-    FOREIGN KEY (last_usuario_lockout_id)
-    REFERENCES usuario_lockout(id)
-    ON DELETE CASCADE;
 
 ALTER TABLE usuario_lockout
 ADD CONSTRAINT fk_usuario_lockout_usuario_id
@@ -1075,6 +1002,12 @@ ADD CONSTRAINT fk_usuario_blacklisted_device_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
     ON DELETE RESTRICT;
+
+ALTER TABLE usuario_blacklisted_device
+ADD CONSTRAINT fk_usuario_blacklisted_device_unblacklisted_by
+    FOREIGN KEY (unblacklisted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE two_factor_attempt
 ADD CONSTRAINT fk_two_factor_attempt_usuario_id
@@ -1437,4 +1370,33 @@ ADD CONSTRAINT fk_pagamento_pix_compra_id
     FOREIGN KEY (compra_id)
     REFERENCES compra(id)
     ON DELETE CASCADE;
+
+-- =============================================================================
+-- SEED: funcionalidade & acesso
+-- =============================================================================
+-- These rows must exist before any grant can be issued.
+-- INSERT ... ON CONFLICT DO NOTHING makes this script safe to re-run.
+
+INSERT INTO acesso (acesso) VALUES
+    ('read'),
+    ('write'),
+    ('edit'),
+    ('delete'),
+    ('manage')
+ON CONFLICT (acesso) DO NOTHING;
+
+INSERT INTO funcionalidade (funcionalidade) VALUES
+    ('admin'),
+    ('usuarios'),
+    ('grupos'),
+    ('posts'),
+    ('produtos'),
+    ('compras'),
+    ('imagens'),
+    ('tags'),
+    ('enderecos'),
+    ('moderacao'),
+    ('sessoes'),
+    ('seguranca')
+ON CONFLICT (funcionalidade) DO NOTHING;
 

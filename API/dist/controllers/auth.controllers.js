@@ -188,11 +188,31 @@ const login = async (req, res) => {
                 maxAge: 24 * 60 * 60 * 1000, // 24 hours
                 path: '/'
             });
+            // Resolve admin status inline so the frontend can show the tab immediately.
+            let isAdmin = false;
+            if (result.user?.id) {
+                const [funcRow, acessoRow] = await Promise.all([
+                    prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
+                    prismaClient_1.prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+                ]);
+                if (funcRow && acessoRow) {
+                    const grant = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findFirst({
+                        where: {
+                            usuario_id: String(result.user.id),
+                            funcionalidade_id: funcRow.id,
+                            acesso_id: acessoRow.id,
+                            deleted_at: null,
+                        },
+                    });
+                    isAdmin = grant !== null;
+                }
+            }
             res.status(200).json({
                 message: 'Login realizado com sucesso',
                 requiresTwoFactor: false,
                 sessionToken: result.sessionToken, // Still send for mobile apps
-                user: result.user
+                user: result.user,
+                isAdmin,
             });
         }
         else {
@@ -269,7 +289,24 @@ const getCurrentUser = async (req, res) => {
             res.status(401).json({ error: 'Usuário não autenticado' });
             return;
         }
-        res.status(200).json({ user: req.user });
+        // Resolve admin/manage grant IDs by name so the check is env-agnostic.
+        const [funcRow, acessoRow] = await Promise.all([
+            prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
+            prismaClient_1.prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+        ]);
+        let isAdmin = false;
+        if (funcRow && acessoRow) {
+            const grant = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findFirst({
+                where: {
+                    usuario_id: String(req.user.id),
+                    funcionalidade_id: funcRow.id,
+                    acesso_id: acessoRow.id,
+                    deleted_at: null,
+                },
+            });
+            isAdmin = grant !== null;
+        }
+        res.status(200).json({ user: req.user, isAdmin });
     }
     catch (error) {
         (0, errorHandler_1.handleServiceError)(error, res);

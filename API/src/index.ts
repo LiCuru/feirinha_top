@@ -25,6 +25,19 @@ import { request2FARecovery, verify2FARecovery, get2FARecoveryStatus } from './c
 // Import image controllers
 import { createImagem, deleteImagem, upload, getImagensByUserId } from './controllers/imagens.controllers';
 
+// Import security dashboard controllers
+import {
+  getSystemOverview, getTopRiskUsers, getLoginTimeline, getSuspiciousTimeline,
+  getRecentlyRevokedSessions, getActiveLockouts, getActiveBlacklistedDevices,
+  getUserSecurityProfile,
+} from './controllers/securityDashboard.controllers';
+
+// Import access grant controllers
+import {
+  listFuncionalidades, listAcessos, listUsuarios,
+  grantUserAccess, revokeUserAccess, getUserGrants, getUserGrantHistory, getAllActiveGrants,
+} from './controllers/accessGrant.controllers';
+
 // Import validation middleware
 import { 
     validateBody, 
@@ -434,6 +447,26 @@ taskRouter.get('/usuarios/username/:username_slug',
     validateParams(usernameSlugSchema),
     getUsuarioByUsernameSlug
 );
+
+// ─── Security dashboard routes (admin only) ───────────────────────────────────
+taskRouter.get('/admin/security/overview',            authenticateSession, requireAdmin, getSystemOverview);
+taskRouter.get('/admin/security/risk-users',          authenticateSession, requireAdmin, getTopRiskUsers);
+taskRouter.get('/admin/security/login-timeline',      authenticateSession, requireAdmin, getLoginTimeline);
+taskRouter.get('/admin/security/suspicious-timeline', authenticateSession, requireAdmin, getSuspiciousTimeline);
+taskRouter.get('/admin/security/revoked-sessions',    authenticateSession, requireAdmin, getRecentlyRevokedSessions);
+taskRouter.get('/admin/security/lockouts',            authenticateSession, requireAdmin, getActiveLockouts);
+taskRouter.get('/admin/security/blacklisted-devices', authenticateSession, requireAdmin, getActiveBlacklistedDevices);
+taskRouter.get('/admin/security/users/:usuarioId',    authenticateSession, requireAdmin, getUserSecurityProfile);
+
+// ─── Access grant routes (admin only) ─────────────────────────────────────────
+taskRouter.get('/admin/access/funcionalidades',       authenticateSession, requireAdmin, listFuncionalidades);
+taskRouter.get('/admin/access/acessos',               authenticateSession, requireAdmin, listAcessos);
+taskRouter.get('/admin/access/usuarios',              authenticateSession, requireAdmin, listUsuarios);
+taskRouter.get('/admin/access/grants',                authenticateSession, requireAdmin, getAllActiveGrants);
+taskRouter.get('/admin/access/grants/:usuarioId',     authenticateSession, requireAdmin, getUserGrants);
+taskRouter.get('/admin/access/history/:usuarioId',    authenticateSession, requireAdmin, getUserGrantHistory);
+taskRouter.post('/admin/access/grant',                authenticateSession, requireAdmin, grantUserAccess);
+taskRouter.post('/admin/access/revoke',               authenticateSession, requireAdmin, revokeUserAccess);
 
 // Image routes
 

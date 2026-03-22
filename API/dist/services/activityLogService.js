@@ -174,47 +174,119 @@ class ActivityLogService {
         }
     }
     /**
-     * Get activity statistics for a user
+     * Get a comprehensive security and activity summary for a user over a time window.
+     *
+     * Replaces the dropped weekly_user_security_profile table by computing all
+     * equivalent metrics live from the source tables:
+     *   - HTTP activity counts and endpoint breakdown (from user_activity_log)
+     *   - Login attempts: total, successful, failed, last success, last failure
+     *   - 2FA attempts: total, successful, failed, last success, last failure
+     *   - Password reset attempts: total, successful, failed
+     *   - Account lockouts: count and most recent
+     *   - Suspicious device events: count and most recent
+     *
      * @param usuarioId User ID
-     * @param days Number of days to analyze (default: 30)
-     * @returns Activity statistics
+     * @param days Number of days to look back (default: 7)
      */
-    static async getUserActivityStats(usuarioId, days = 30) {
+    static async getUserActivityStats(usuarioId, days = 7) {
         try {
             const startDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-            const activities = await prismaClient_1.prisma.userActivityLog.findMany({
-                where: {
-                    usuario_id: usuarioId,
-                    timestamp: { gte: startDate }
-                },
-                select: {
-                    http_method: true,
-                    endpoint: true,
-                    timestamp: true
-                },
-                orderBy: {
-                    timestamp: 'desc'
-                }
+            const [activities, loginAttempts, twoFactorAttempts, passwordResetAttempts, lockouts, suspiciousEvents,] = await Promise.all([
+                prismaClient_1.prisma.userActivityLog.findMany({
+                    where: { usuario_id: usuarioId, timestamp: { gte: startDate } },
+                    select: { http_method: true, endpoint: true, timestamp: true },
+                    orderBy: { timestamp: 'desc' },
+                }),
+                prismaClient_1.prisma.loginAttempt.findMany({
+                    where: { usuario_id: usuarioId, attempt_time: { gte: startDate } },
+                    select: { success: true, attempt_time: true, failure_reason: true },
+                    orderBy: { attempt_time: 'desc' },
+                }),
+                prismaClient_1.prisma.twoFactorAttempt.findMany({
+                    where: { usuario_id: usuarioId, created_at: { gte: startDate } },
+                    select: { success: true, created_at: true, failure_reason: true },
+                    orderBy: { created_at: 'desc' },
+                }),
+                prismaClient_1.prisma.passwordResetAttempt.findMany({
+                    where: { usuario_id: usuarioId, attempted_at: { gte: startDate } },
+                    select: { success: true, attempted_at: true, failure_reason: true },
+                    orderBy: { attempted_at: 'desc' },
+                }),
+                prismaClient_1.prisma.usuarioLockout.findMany({
+                    where: { usuario_id: usuarioId, locked_at: { gte: startDate } },
+                    select: { locked_at: true, locked_until: true, failed_attempts_count: true },
+                    orderBy: { locked_at: 'desc' },
+                }),
+                prismaClient_1.prisma.suspiciousDeviceActivity.findMany({
+                    where: {
+                        device_detail: { usuario_blacklisted: { some: { usuario_id: usuarioId } } },
+                        created_at: { gte: startDate },
+                    },
+                    select: { created_at: true, device_detail_id: true },
+                    orderBy: { created_at: 'desc' },
+                }),
+            ]);
+            // HTTP activity breakdown
+            const methodCounts = {};
+            const endpointCounts = {};
+            activities.forEach(a => {
+                if (a.http_method)
+                    methodCounts[a.http_method] = (methodCounts[a.http_method] || 0) + 1;
+                if (a.endpoint)
+                    endpointCounts[a.endpoint] = (endpointCounts[a.endpoint] || 0) + 1;
             });
-            // Calculate statistics
-            const stats = {
-                totalActivities: activities.length,
-                methodCounts: {},
-                endpointCounts: {},
-                firstActivity: activities.length > 0 ? activities[activities.length - 1].timestamp : null,
-                lastActivity: activities.length > 0 ? activities[0].timestamp : null
+            // Login breakdown
+            const successfulLogins = loginAttempts.filter(a => a.success);
+            const failedLogins = loginAttempts.filter(a => !a.success);
+            // 2FA breakdown
+            const successful2fa = twoFactorAttempts.filter(a => a.success);
+            const failed2fa = twoFactorAttempts.filter(a => !a.success);
+            // Password reset breakdown
+            const successfulPasswordResets = passwordResetAttempts.filter(a => a.success);
+            const failedPasswordResets = passwordResetAttempts.filter(a => !a.success);
+            return {
+                periodDays: days,
+                periodStart: startDate,
+                httpActivity: {
+                    total: activities.length,
+                    methodCounts,
+                    endpointCounts,
+                    firstAt: activities.length > 0 ? activities[activities.length - 1].timestamp : null,
+                    lastAt: activities.length > 0 ? activities[0].timestamp : null,
+                },
+                loginAttempts: {
+                    total: loginAttempts.length,
+                    successfulCount: successfulLogins.length,
+                    failedCount: failedLogins.length,
+                    lastSuccessAt: successfulLogins[0]?.attempt_time ?? null,
+                    lastFailureAt: failedLogins[0]?.attempt_time ?? null,
+                    lastFailureReason: failedLogins[0]?.failure_reason ?? null,
+                },
+                twoFactorAttempts: {
+                    total: twoFactorAttempts.length,
+                    successfulCount: successful2fa.length,
+                    failedCount: failed2fa.length,
+                    lastSuccessAt: successful2fa[0]?.created_at ?? null,
+                    lastFailureAt: failed2fa[0]?.created_at ?? null,
+                    lastFailureReason: failed2fa[0]?.failure_reason ?? null,
+                },
+                passwordResetAttempts: {
+                    total: passwordResetAttempts.length,
+                    successfulCount: successfulPasswordResets.length,
+                    failedCount: failedPasswordResets.length,
+                    lastSuccessAt: successfulPasswordResets[0]?.attempted_at ?? null,
+                    lastFailureAt: failedPasswordResets[0]?.attempted_at ?? null,
+                },
+                lockouts: {
+                    count: lockouts.length,
+                    lastLockedAt: lockouts[0]?.locked_at ?? null,
+                    lastLockedUntil: lockouts[0]?.locked_until ?? null,
+                },
+                suspiciousDeviceEvents: {
+                    count: suspiciousEvents.length,
+                    lastDetectedAt: suspiciousEvents[0]?.created_at ?? null,
+                },
             };
-            activities.forEach((activity) => {
-                if (activity.http_method) {
-                    stats.methodCounts[activity.http_method] =
-                        (stats.methodCounts[activity.http_method] || 0) + 1;
-                }
-                if (activity.endpoint) {
-                    stats.endpointCounts[activity.endpoint] =
-                        (stats.endpointCounts[activity.endpoint] || 0) + 1;
-                }
-            });
-            return stats;
         }
         catch (error) {
             console.error('[ActivityLogService] Error getting user activity stats:', error);

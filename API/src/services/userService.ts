@@ -1,6 +1,7 @@
+import crypto from 'crypto';
 import { prisma } from '../prismaClient';
 import { NotFoundError, ValidationError, EmailNotVerifiedError, ConflictError, UnauthorizedError } from '../middleware/errorHandler';
-import { SecureSessionService } from './sessionServiceSecure';
+import { SecureSessionService, computeDeviceFingerprint } from './sessionServiceSecure';
 import { PasswordService, UpdatePasswordData } from './passwordService';
 import { LoginAttemptService } from './loginAttemptService';
 import { DeviceDetailService, DeviceInfo } from './deviceDetailService';
@@ -228,14 +229,17 @@ export class UserService {
      * Login user with credentials
      * Records login attempts and links them to session details for audit trail
      */
-    static async login(email: string, senha: string, deviceInfo?: DeviceInfo & { ip?: string; fingerprint?: string }) {
-        // Get or create device detail for tracking
+    static async login(email: string, senha: string, deviceInfo?: DeviceInfo & { ip?: string }) {
+        // Get or create device detail using the canonical fingerprint function so
+        // the hash matches what createSession will store on the resulting session.
         let deviceDetailId: string | null = null;
         if (deviceInfo?.userAgent) {
-            const deviceDetail = await DeviceDetailService.findOrCreate(
-                deviceInfo.fingerprint || 'unknown',
-                deviceInfo
-            );
+            const fingerprintHash =
+                computeDeviceFingerprint(deviceInfo) ??
+                (deviceInfo.ip
+                    ? crypto.createHash('sha256').update(`ip:${deviceInfo.ip}`).digest('hex')
+                    : crypto.createHash('sha256').update('unknown-device').digest('hex'));
+            const deviceDetail = await DeviceDetailService.findOrCreate(fingerprintHash, deviceInfo);
             deviceDetailId = deviceDetail.id;
         }
 

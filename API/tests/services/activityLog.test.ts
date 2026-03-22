@@ -49,31 +49,16 @@ describe('Activity Log Service', () => {
   });
 
   afterAll(async () => {
-    // Cleanup in correct order
-    await prisma.userActivityLog.deleteMany({
-      where: { 
-        OR: [
-          { usuario_id: testUserId },
-          { usuario_id: testUserId2 }
-        ]
-      }
-    });
-    await prisma.sessaoDetail.deleteMany({
-      where: { usuario_id: testUserId }
-    });
-    await prisma.usuarioNome.deleteMany({
-      where: { 
-        OR: [
-          { usuario_id: testUserId },
-          { usuario_id: testUserId2 }
-        ]
-      }
-    });
-    await prisma.usuario.deleteMany({
-      where: { 
-        id: { in: [testUserId, testUserId2] }
-      }
-    });
+    const userIds = { OR: [{ usuario_id: testUserId }, { usuario_id: testUserId2 }] };
+    const userIdIn = { id: { in: [testUserId, testUserId2] } };
+
+    await prisma.userActivityLog.deleteMany({ where: userIds });
+    await prisma.sessaoDetail.deleteMany({ where: { usuario_id: testUserId } });
+    await prisma.usuarioLockout.deleteMany({ where: userIds });
+    await prisma.twoFactorAttempt.deleteMany({ where: userIds });
+    await prisma.loginAttempt.deleteMany({ where: userIds });
+    await prisma.usuarioNome.deleteMany({ where: userIds });
+    await prisma.usuario.deleteMany({ where: userIdIn });
   });
 
   // Clean up activity logs before each test
@@ -387,71 +372,119 @@ describe('Activity Log Service', () => {
 
   describe('getUserActivityStats', () => {
     beforeEach(async () => {
-      await ActivityLogService.logActivity({
-        usuarioId: testUserId,
-        httpMethod: 'GET',
-        endpoint: '/api/posts',
-        tableName: 'post',
-        statusCode: 200
-      });
-
-      await ActivityLogService.logActivity({
-        usuarioId: testUserId,
-        httpMethod: 'GET',
-        endpoint: '/api/posts',
-        tableName: 'post',
-        statusCode: 200
-      });
-
-      await ActivityLogService.logActivity({
-        usuarioId: testUserId,
-        httpMethod: 'POST',
-        endpoint: '/api/posts',
-        tableName: 'post',
-        statusCode: 201
-      });
-
-      await ActivityLogService.logActivity({
-        usuarioId: testUserId,
-        httpMethod: 'PUT',
-        endpoint: '/api/imagens',
-        tableName: 'imagem',
-        statusCode: 200
-      });
-
-      await ActivityLogService.logActivity({
-        usuarioId: testUserId,
-        httpMethod: 'POST',
-        endpoint: '/api/error',
-        statusCode: 500
-      });
+      await ActivityLogService.logActivity({ usuarioId: testUserId, httpMethod: 'GET',  endpoint: '/api/posts',   statusCode: 200 });
+      await ActivityLogService.logActivity({ usuarioId: testUserId, httpMethod: 'GET',  endpoint: '/api/posts',   statusCode: 200 });
+      await ActivityLogService.logActivity({ usuarioId: testUserId, httpMethod: 'POST', endpoint: '/api/posts',   statusCode: 201 });
+      await ActivityLogService.logActivity({ usuarioId: testUserId, httpMethod: 'PUT',  endpoint: '/api/imagens', statusCode: 200 });
+      await ActivityLogService.logActivity({ usuarioId: testUserId, httpMethod: 'POST', endpoint: '/api/error',   statusCode: 500 });
     });
 
-    it('should return comprehensive statistics', async () => {
+    it('should return the full stats shape', async () => {
       const stats = await ActivityLogService.getUserActivityStats(testUserId, 30);
 
       expect(stats).toBeDefined();
-      expect(stats.totalActivities).toBe(5);
-      expect(stats.methodCounts).toBeDefined();
-      expect(stats.endpointCounts).toBeDefined();
-      expect(stats.firstActivity).toBeInstanceOf(Date);
-      expect(stats.lastActivity).toBeInstanceOf(Date);
+      expect(stats.periodDays).toBe(30);
+      expect(stats.periodStart).toBeInstanceOf(Date);
+      expect(stats.httpActivity).toBeDefined();
+      expect(stats.loginAttempts).toBeDefined();
+      expect(stats.twoFactorAttempts).toBeDefined();
+      expect(stats.passwordResetAttempts).toBeDefined();
+      expect(stats.lockouts).toBeDefined();
+      expect(stats.suspiciousDeviceEvents).toBeDefined();
     });
 
-    it('should count action types correctly', async () => {
+    it('should count HTTP activity correctly', async () => {
       const stats = await ActivityLogService.getUserActivityStats(testUserId, 30);
 
-      expect(stats.methodCounts['GET']).toBe(2);
-      expect(stats.methodCounts['POST']).toBe(2); // CREATE + ERROR
-      expect(stats.methodCounts['PUT']).toBe(1);
+      expect(stats.httpActivity.total).toBe(5);
+      expect(stats.httpActivity.methodCounts['GET']).toBe(2);
+      expect(stats.httpActivity.methodCounts['POST']).toBe(2);
+      expect(stats.httpActivity.methodCounts['PUT']).toBe(1);
+      expect(stats.httpActivity.endpointCounts['/api/posts']).toBe(3);
+      expect(stats.httpActivity.endpointCounts['/api/imagens']).toBe(1);
+      expect(stats.httpActivity.firstAt).toBeInstanceOf(Date);
+      expect(stats.httpActivity.lastAt).toBeInstanceOf(Date);
     });
 
-    it('should track endpoint counts', async () => {
+    it('should return zero security counts when no security events exist', async () => {
       const stats = await ActivityLogService.getUserActivityStats(testUserId, 30);
 
-      expect(stats.endpointCounts['/api/posts']).toBe(3); // 2 GET + 1 POST
-      expect(stats.endpointCounts['/api/imagens']).toBe(1);
-      expect(stats.endpointCounts['/api/error']).toBe(1);
+      expect(stats.loginAttempts.total).toBe(0);
+      expect(stats.loginAttempts.successfulCount).toBe(0);
+      expect(stats.loginAttempts.failedCount).toBe(0);
+      expect(stats.loginAttempts.lastSuccessAt).toBeNull();
+      expect(stats.twoFactorAttempts.total).toBe(0);
+      expect(stats.passwordResetAttempts.total).toBe(0);
+      expect(stats.lockouts.count).toBe(0);
+      expect(stats.suspiciousDeviceEvents.count).toBe(0);
+    });
+
+    it('should count login attempts correctly', async () => {
+      await prisma.loginAttempt.create({
+        data: { usuario_id: testUserId, email: `activitytest1-${testUserId}@example.com`, success: true }
+      });
+      await prisma.loginAttempt.create({
+        data: { usuario_id: testUserId, email: `activitytest1-${testUserId}@example.com`, success: false, failure_reason: 'wrong_password' }
+      });
+      await prisma.loginAttempt.create({
+        data: { usuario_id: testUserId, email: `activitytest1-${testUserId}@example.com`, success: false, failure_reason: 'account_locked' }
+      });
+
+      const stats = await ActivityLogService.getUserActivityStats(testUserId, 30);
+
+      expect(stats.loginAttempts.total).toBe(3);
+      expect(stats.loginAttempts.successfulCount).toBe(1);
+      expect(stats.loginAttempts.failedCount).toBe(2);
+      expect(stats.loginAttempts.lastSuccessAt).toBeInstanceOf(Date);
+      expect(stats.loginAttempts.lastFailureAt).toBeInstanceOf(Date);
+      // lastFailureReason is from the most recent failure (account_locked was inserted last)
+      expect(stats.loginAttempts.lastFailureReason).toBe('account_locked');
+
+      await prisma.loginAttempt.deleteMany({ where: { usuario_id: testUserId } });
+    });
+
+    it('should count 2FA attempts correctly', async () => {
+      await prisma.twoFactorAttempt.create({
+        data: { usuario_id: testUserId, attempt_type: 'totp', success: true }
+      });
+      await prisma.twoFactorAttempt.create({
+        data: { usuario_id: testUserId, attempt_type: 'totp', success: false, failure_reason: 'invalid_code' }
+      });
+
+      const stats = await ActivityLogService.getUserActivityStats(testUserId, 30);
+
+      expect(stats.twoFactorAttempts.total).toBe(2);
+      expect(stats.twoFactorAttempts.successfulCount).toBe(1);
+      expect(stats.twoFactorAttempts.failedCount).toBe(1);
+      expect(stats.twoFactorAttempts.lastFailureReason).toBe('invalid_code');
+
+      await prisma.twoFactorAttempt.deleteMany({ where: { usuario_id: testUserId } });
+    });
+
+    it('should count lockouts correctly', async () => {
+      await prisma.usuarioLockout.create({
+        data: {
+          usuario_id: testUserId,
+          locked_until: new Date(Date.now() + 60 * 60 * 1000),
+          failed_attempts_count: 5
+        }
+      });
+
+      const stats = await ActivityLogService.getUserActivityStats(testUserId, 30);
+
+      expect(stats.lockouts.count).toBe(1);
+      expect(stats.lockouts.lastLockedAt).toBeInstanceOf(Date);
+      expect(stats.lockouts.lastLockedUntil).toBeInstanceOf(Date);
+
+      await prisma.usuarioLockout.deleteMany({ where: { usuario_id: testUserId } });
+    });
+
+    it('should return zero http activity for user with no logs', async () => {
+      const stats = await ActivityLogService.getUserActivityStats(testUserId2, 30);
+
+      expect(stats.httpActivity.total).toBe(0);
+      expect(stats.httpActivity.firstAt).toBeNull();
+      expect(stats.httpActivity.lastAt).toBeNull();
     });
   });
 

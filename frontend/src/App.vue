@@ -24,6 +24,7 @@
         <AdicionarProduto v-if="topMenuStore.telaPrincipal == 'Adicionar Produto'"/>
         <ProdutosDoMercado v-if="topMenuStore.telaPrincipal == 'Posts'"/>
         <AtualizarPerfil v-if="topMenuStore.telaPrincipal == 'Perfil'"/>
+        <SecurityDashboard v-if="topMenuStore.telaPrincipal == 'Segurança'"/>
       </div>
     </div>
   </n-message-provider>
@@ -43,6 +44,7 @@ import AdicionarProduto from './views/AdicionarProduto.vue';
 import ProdutosDoMercado from './views/ProdutosDoMercado.vue';
 import AtualizarPerfil from './views/AtualizarPerfil.vue';
 import VerifyEmail from './views/VerifyEmail.vue';
+import SecurityDashboard from './views/SecurityDashboard.vue';
 // LoginPage now rendered inside PublicTabs
 import { darkTheme } from 'naive-ui'
 

@@ -318,27 +318,6 @@ Table login_attempt [headercolor: #126E7A] {
   failure_reason varchar(255)
 }
 
-Table weekly_user_security_profile [headercolor: #126E7A] {
-  id uuid [pk]
-  usuario_id uuid [not null]
-  week_start_date date [not null]
-  week_end_date date [not null]
-  last_successful_login_id uuid
-  last_failed_login_id uuid
-  failed_login_count int [default: 0]
-  last_successful_two_factor_attempt_id uuid
-  last_failed_two_factor_attempt_id uuid
-  failed_two_factor_attempt_count int [default: 0]
-  last_successful_password_reset_attempt_id uuid
-  last_failed_password_reset_attempt_id uuid
-  failed_password_reset_attempt_count int [default: 0]
-  last_forbidden_user_activity_log_id uuid
-  forbidden_user_activity_count int [default: 0]
-  last_usuario_lockout_id uuid
-  usuario_lockout_count int [default: 0]
-  suspicious_activity_detected boolean [default: false]
-  created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
-}
 
 Table usuario_lockout [headercolor: #126E7A] {
   id uuid [pk]
@@ -354,6 +333,8 @@ Table usuario_blacklisted_device [headercolor: #126E7A] {
   usuario_id uuid [not null]
   device_detail_id uuid [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  unblacklisted boolean [not null, default: false]
+  unblacklisted_by uuid
 }
 
 Table two_factor_attempt [headercolor: #126E7A] {
@@ -627,19 +608,11 @@ Ref: grupo_descricao.grupo_id > grupo.id
 Ref: grupo_descricao.modified_by > usuario.id
 Ref: login_attempt.usuario_id > usuario.id
 Ref: login_attempt.device_detail_id > device_detail.id
-Ref: weekly_user_security_profile.usuario_id > usuario.id
-Ref: weekly_user_security_profile.last_successful_login_id > login_attempt.id
-Ref: weekly_user_security_profile.last_failed_login_id > login_attempt.id
-Ref: weekly_user_security_profile.last_successful_two_factor_attempt_id > two_factor_attempt.id
-Ref: weekly_user_security_profile.last_failed_two_factor_attempt_id > two_factor_attempt.id
-Ref: weekly_user_security_profile.last_successful_password_reset_attempt_id > password_reset_attempt.id
-Ref: weekly_user_security_profile.last_failed_password_reset_attempt_id > password_reset_attempt.id
-Ref: weekly_user_security_profile.last_forbidden_user_activity_log_id > user_activity_log.id
-Ref: weekly_user_security_profile.last_usuario_lockout_id > usuario_lockout.id
 Ref: usuario_lockout.usuario_id > usuario.id
 Ref: usuario_lockout.device_detail_id > device_detail.id
 Ref: usuario_blacklisted_device.usuario_id > usuario.id
 Ref: usuario_blacklisted_device.device_detail_id > device_detail.id
+Ref: usuario_blacklisted_device.unblacklisted_by > usuario.id
 Ref: two_factor_attempt.usuario_id > usuario.id
 Ref: two_factor_attempt.device_detail_id > device_detail.id
 Ref: two_factor_recovery.usuario_id > usuario.id

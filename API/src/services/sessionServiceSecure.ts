@@ -44,6 +44,9 @@ function applyPepper(token: string): string {
     return crypto.createHmac('sha256', pepper).update(token).digest('hex');
 }
 
+/** Exported so other services can compute the same fingerprint without duplicating the logic. */
+export { generateDeviceFingerprint as computeDeviceFingerprint };
+
 // Generate device fingerprint from a DeviceInfo object.
 // Covers all device_detail columns: user_agent, device_type, screen_resolution,
 // screen_color_depth, pixel_ratio, installed_fonts_hash, webgl_renderer, mac_address.

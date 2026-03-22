@@ -50,12 +50,18 @@ const auth_controllers_1 = require("./controllers/auth.controllers");
 const twoFactor_controllers_1 = require("./controllers/twoFactor.controllers");
 // Import image controllers
 const imagens_controllers_1 = require("./controllers/imagens.controllers");
+// Import security dashboard controllers
+const securityDashboard_controllers_1 = require("./controllers/securityDashboard.controllers");
+// Import access grant controllers
+const accessGrant_controllers_1 = require("./controllers/accessGrant.controllers");
 // Import validation middleware
 const validation_1 = require("./middleware/validation");
 // Import session authentication middleware
 const sessionAuth_1 = require("./middleware/sessionAuth");
 // Import device verification middleware
 const deviceVerification_1 = require("./middleware/deviceVerification");
+// Import admin authorization middleware
+const adminAuth_1 = require("./middleware/adminAuth");
 // Import session cleanup service
 const sessionCleanupService_1 = require("./services/sessionCleanupService");
 const passwordResetTokenCleanupService_1 = require("./services/passwordResetTokenCleanupService");
@@ -291,6 +297,24 @@ taskRouter.post('/usuarios', createUserLimiter, (0, validation_1.validateBody)(v
 taskRouter.get('/usuarios', usuarios_controllers_1.getUsuarios);
 taskRouter.get('/usuarios/:id', (0, validation_1.validateParams)(validation_1.uuidSchema), usuarios_controllers_1.getUsuarioById);
 taskRouter.get('/usuarios/username/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), usuarios_controllers_1.getUsuarioByUsernameSlug);
+// ─── Security dashboard routes (admin only) ───────────────────────────────────
+taskRouter.get('/admin/security/overview', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getSystemOverview);
+taskRouter.get('/admin/security/risk-users', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getTopRiskUsers);
+taskRouter.get('/admin/security/login-timeline', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getLoginTimeline);
+taskRouter.get('/admin/security/suspicious-timeline', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getSuspiciousTimeline);
+taskRouter.get('/admin/security/revoked-sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getRecentlyRevokedSessions);
+taskRouter.get('/admin/security/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getActiveLockouts);
+taskRouter.get('/admin/security/blacklisted-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getActiveBlacklistedDevices);
+taskRouter.get('/admin/security/users/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getUserSecurityProfile);
+// ─── Access grant routes (admin only) ─────────────────────────────────────────
+taskRouter.get('/admin/access/funcionalidades', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listFuncionalidades);
+taskRouter.get('/admin/access/acessos', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listAcessos);
+taskRouter.get('/admin/access/usuarios', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listUsuarios);
+taskRouter.get('/admin/access/grants', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.getAllActiveGrants);
+taskRouter.get('/admin/access/grants/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.getUserGrants);
+taskRouter.get('/admin/access/history/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.getUserGrantHistory);
+taskRouter.post('/admin/access/grant', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.grantUserAccess);
+taskRouter.post('/admin/access/revoke', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.revokeUserAccess);
 // Image routes
 taskRouter.post('/imagens', sessionAuth_1.authenticateSession, uploadImageLimiter, imagens_controllers_1.upload.single('file'), imagens_controllers_1.createImagem);
 taskRouter.get('/imagens/user/:userId', (0, validation_1.validateParams)(validation_1.userIdSchema), imagens_controllers_1.getImagensByUserId);

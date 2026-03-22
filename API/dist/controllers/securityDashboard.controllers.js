@@ -1,0 +1,107 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.getUserSecurityProfile = exports.getActiveBlacklistedDevices = exports.getActiveLockouts = exports.getRecentlyRevokedSessions = exports.getSuspiciousTimeline = exports.getLoginTimeline = exports.getTopRiskUsers = exports.getSystemOverview = void 0;
+const securityDashboardService_1 = require("../services/securityDashboardService");
+const getSystemOverview = async (req, res) => {
+    try {
+        const days = req.query.days ? parseInt(req.query.days) : 30;
+        const data = await securityDashboardService_1.SecurityDashboardService.getSystemOverview({ days });
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getSystemOverview:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getSystemOverview = getSystemOverview;
+const getTopRiskUsers = async (req, res) => {
+    try {
+        const days = req.query.days ? parseInt(req.query.days) : 30;
+        const limit = req.query.limit ? parseInt(req.query.limit) : 20;
+        const data = await securityDashboardService_1.SecurityDashboardService.getTopRiskUsers({ days }, limit);
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getTopRiskUsers:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getTopRiskUsers = getTopRiskUsers;
+const getLoginTimeline = async (req, res) => {
+    try {
+        const days = req.query.days ? parseInt(req.query.days) : 30;
+        const data = await securityDashboardService_1.SecurityDashboardService.getLoginTimeline({ days });
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getLoginTimeline:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getLoginTimeline = getLoginTimeline;
+const getSuspiciousTimeline = async (req, res) => {
+    try {
+        const days = req.query.days ? parseInt(req.query.days) : 30;
+        const data = await securityDashboardService_1.SecurityDashboardService.getSuspiciousActivityTimeline({ days });
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getSuspiciousTimeline:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getSuspiciousTimeline = getSuspiciousTimeline;
+const getRecentlyRevokedSessions = async (req, res) => {
+    try {
+        const days = req.query.days ? parseInt(req.query.days) : 30;
+        const limit = req.query.limit ? parseInt(req.query.limit) : 50;
+        const data = await securityDashboardService_1.SecurityDashboardService.getRecentlyRevokedSessions({ days }, limit);
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getRecentlyRevokedSessions:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getRecentlyRevokedSessions = getRecentlyRevokedSessions;
+const getActiveLockouts = async (_req, res) => {
+    try {
+        const data = await securityDashboardService_1.SecurityDashboardService.getActiveLockouts();
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getActiveLockouts:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getActiveLockouts = getActiveLockouts;
+const getActiveBlacklistedDevices = async (req, res) => {
+    try {
+        const limit = req.query.limit ? parseInt(req.query.limit) : 100;
+        const data = await securityDashboardService_1.SecurityDashboardService.getActiveBlacklistedDevices(limit);
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getActiveBlacklistedDevices:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getActiveBlacklistedDevices = getActiveBlacklistedDevices;
+const getUserSecurityProfile = async (req, res) => {
+    try {
+        const { usuarioId } = req.params;
+        const days = req.query.days ? parseInt(req.query.days) : 30;
+        const data = await securityDashboardService_1.SecurityDashboardService.getUserSecurityProfile(usuarioId, days);
+        res.json(data);
+    }
+    catch (e) {
+        if (e?.name === 'NotFoundError' || e?.code === 'P2025') {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+        console.error('[securityDashboard] getUserSecurityProfile:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getUserSecurityProfile = getUserSecurityProfile;
+//# sourceMappingURL=securityDashboard.controllers.js.map

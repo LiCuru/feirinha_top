@@ -1,0 +1,217 @@
+import { defineStore } from 'pinia'
+import { ref } from 'vue'
+import { api } from '../utils/api'
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+export interface SystemOverview {
+  range: { start: string; end: string }
+  accounts: { total: number; newInPeriod: number; banned: number; deleted: number; twoFactorEnabled: number; twoFactorEnabledPct: number }
+  sessions: { activeSessions: number; revokedInPeriod: number; revocationBreakdown: Record<string, number>; trustedDeviceSessions: number }
+  loginAttempts: { total: number; successful: number; failed: number; failureRate: number; failureBreakdown: Record<string, number> }
+  twoFactorAttempts: { total: number; successful: number; failed: number; failureRate: number; failureBreakdown: Record<string, number> }
+  passwordResets: { total: number; successful: number; failed: number; failureRate: number }
+  lockouts: { total: number; activeRightNow: number; uniqueUsers: number }
+  suspiciousActivity: { total: number; uniqueDevices: number; uniqueSessionsAffected: number }
+  blacklistedDevices: { totalActive: number; blacklistedInPeriod: number; unblacklistedInPeriod: number }
+}
+
+export interface RiskUser {
+  usuarioId: string; email: string; riskScore: number
+  failedLogins: number; lockouts: number; suspiciousDeviceEvents: number
+  revokedSessions: number; failedTwoFactor: number
+}
+
+export interface DailyLoginStats { date: string; successful: number; failed: number; total: number }
+export interface DailySuspiciousStats { date: string; count: number; uniqueDevices: number }
+
+export interface RevokedSession {
+  sessionId: string; usuarioId: string; email: string
+  revokedAt: string; revokedReason: string | null; ipAddress: string | null; deviceType: string | null
+}
+
+export interface ActiveLockout {
+  lockoutId: string; usuarioId: string; email: string
+  lockedAt: string; lockedUntil: string; failedAttemptsCount: number | null
+}
+
+export interface BlacklistedDevice {
+  entryId: string; usuarioId: string; email: string; deviceDetailId: string
+  fingerprintHash: string | null; userAgent: string | null; blacklistedAt: string
+}
+
+export interface Funcionalidade { id: string; funcionalidade: string }
+export interface Acesso { id: string; acesso: string }
+export interface UsuarioOption { id: string; email: string; nome: string | null }
+
+export interface ActiveGrant {
+  id: string
+  usuario_id: string
+  funcionalidade_id: string
+  acesso_id: string
+  granted_by: string
+  granted_at: string
+  deleted_at: string | null
+  usuario: { id: string; email: string; usuario_nomes: { nome: string }[] }
+  funcionalidade: Funcionalidade
+  acesso: Acesso
+  granter: { id: string; email: string }
+}
+
+// ─── Store ────────────────────────────────────────────────────────────────────
+
+export const useSecurityDashboardStore = defineStore('securityDashboard', () => {
+  const days = ref(30)
+
+  // Security info
+  const overview           = ref<SystemOverview | null>(null)
+  const riskUsers          = ref<RiskUser[]>([])
+  const loginTimeline      = ref<DailyLoginStats[]>([])
+  const suspiciousTimeline = ref<DailySuspiciousStats[]>([])
+  const revokedSessions    = ref<RevokedSession[]>([])
+  const activeLockouts     = ref<ActiveLockout[]>([])
+  const blacklistedDevices = ref<BlacklistedDevice[]>([])
+
+  // Access management
+  const funcionalidades    = ref<Funcionalidade[]>([])
+  const acessos            = ref<Acesso[]>([])
+  const usuarios           = ref<UsuarioOption[]>([])
+  const activeGrants       = ref<ActiveGrant[]>([])
+
+  const loading   = ref(false)
+  const error     = ref<string | null>(null)
+
+  // ─── Security info fetches ─────────────────────────────────────────────────
+
+  async function fetchOverview() {
+    try {
+      const res = await api.get(`/admin/security/overview?days=${days.value}`)
+      if (!res.ok) throw new Error(await res.text())
+      overview.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+  }
+
+  async function fetchRiskUsers() {
+    try {
+      const res = await api.get(`/admin/security/risk-users?days=${days.value}&limit=20`)
+      if (!res.ok) throw new Error(await res.text())
+      riskUsers.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+  }
+
+  async function fetchLoginTimeline() {
+    try {
+      const res = await api.get(`/admin/security/login-timeline?days=${days.value}`)
+      if (!res.ok) throw new Error(await res.text())
+      loginTimeline.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+  }
+
+  async function fetchSuspiciousTimeline() {
+    try {
+      const res = await api.get(`/admin/security/suspicious-timeline?days=${days.value}`)
+      if (!res.ok) throw new Error(await res.text())
+      suspiciousTimeline.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+  }
+
+  async function fetchRevokedSessions() {
+    try {
+      const res = await api.get(`/admin/security/revoked-sessions?days=${days.value}&limit=50`)
+      if (!res.ok) throw new Error(await res.text())
+      revokedSessions.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+  }
+
+  async function fetchActiveLockouts() {
+    try {
+      const res = await api.get(`/admin/security/lockouts`)
+      if (!res.ok) throw new Error(await res.text())
+      activeLockouts.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+  }
+
+  async function fetchBlacklistedDevices() {
+    try {
+      const res = await api.get(`/admin/security/blacklisted-devices`)
+      if (!res.ok) throw new Error(await res.text())
+      blacklistedDevices.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+  }
+
+  async function fetchAllSecurityData() {
+    loading.value = true
+    error.value = null
+    await Promise.all([
+      fetchOverview(),
+      fetchRiskUsers(),
+      fetchLoginTimeline(),
+      fetchSuspiciousTimeline(),
+      fetchRevokedSessions(),
+      fetchActiveLockouts(),
+      fetchBlacklistedDevices(),
+    ])
+    loading.value = false
+  }
+
+  // ─── Access management fetches ─────────────────────────────────────────────
+
+  async function fetchAccessData() {
+    loading.value = true
+    error.value = null
+    try {
+      const [fRes, aRes, uRes, gRes] = await Promise.all([
+        api.get('/admin/access/funcionalidades'),
+        api.get('/admin/access/acessos'),
+        api.get('/admin/access/usuarios'),
+        api.get('/admin/access/grants'),
+      ])
+      funcionalidades.value = await fRes.json()
+      acessos.value         = await aRes.json()
+      usuarios.value        = await uRes.json()
+      activeGrants.value    = await gRes.json()
+    } catch (e: any) {
+      error.value = e.message
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function grantAccess(targetUserId: string, funcionalidadeId: string, acessoId: string): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const res = await api.post('/admin/access/grant', { targetUserId, funcionalidadeId, acessoId })
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        return { ok: false, error: body.error ?? 'Erro ao conceder permissão' }
+      }
+      await fetchAccessData()
+      return { ok: true }
+    } catch (e: any) {
+      return { ok: false, error: e.message }
+    }
+  }
+
+  async function revokeAccess(targetUserId: string, funcionalidadeId: string, acessoId: string): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const res = await api.post('/admin/access/revoke', { targetUserId, funcionalidadeId, acessoId })
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        return { ok: false, error: body.error ?? 'Erro ao revogar permissão' }
+      }
+      await fetchAccessData()
+      return { ok: true }
+    } catch (e: any) {
+      return { ok: false, error: e.message }
+    }
+  }
+
+  return {
+    days,
+    overview, riskUsers, loginTimeline, suspiciousTimeline,
+    revokedSessions, activeLockouts, blacklistedDevices,
+    funcionalidades, acessos, usuarios, activeGrants,
+    loading, error,
+    fetchAllSecurityData, fetchAccessData,
+    grantAccess, revokeAccess,
+  }
+})

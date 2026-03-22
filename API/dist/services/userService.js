@@ -1,6 +1,10 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.UserService = void 0;
+const crypto_1 = __importDefault(require("crypto"));
 const prismaClient_1 = require("../prismaClient");
 const errorHandler_1 = require("../middleware/errorHandler");
 const sessionServiceSecure_1 = require("./sessionServiceSecure");
@@ -173,10 +177,15 @@ class UserService {
      * Records login attempts and links them to session details for audit trail
      */
     static async login(email, senha, deviceInfo) {
-        // Get or create device detail for tracking
+        // Get or create device detail using the canonical fingerprint function so
+        // the hash matches what createSession will store on the resulting session.
         let deviceDetailId = null;
         if (deviceInfo?.userAgent) {
-            const deviceDetail = await deviceDetailService_1.DeviceDetailService.findOrCreate(deviceInfo.fingerprint || 'unknown', deviceInfo);
+            const fingerprintHash = (0, sessionServiceSecure_1.computeDeviceFingerprint)(deviceInfo) ??
+                (deviceInfo.ip
+                    ? crypto_1.default.createHash('sha256').update(`ip:${deviceInfo.ip}`).digest('hex')
+                    : crypto_1.default.createHash('sha256').update('unknown-device').digest('hex'));
+            const deviceDetail = await deviceDetailService_1.DeviceDetailService.findOrCreate(fingerprintHash, deviceInfo);
             deviceDetailId = deviceDetail.id;
         }
         const user = await prismaClient_1.prisma.usuario.findUnique({

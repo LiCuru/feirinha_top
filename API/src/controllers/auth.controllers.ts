@@ -199,11 +199,32 @@ export const login = async (req: Request, res: Response): Promise<void> => {
                 path: '/'
             });
 
+            // Resolve admin status inline so the frontend can show the tab immediately.
+            let isAdmin = false;
+            if (result.user?.id) {
+                const [funcRow, acessoRow] = await Promise.all([
+                    prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
+                    prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+                ]);
+                if (funcRow && acessoRow) {
+                    const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
+                        where: {
+                            usuario_id: String(result.user.id),
+                            funcionalidade_id: funcRow.id,
+                            acesso_id: acessoRow.id,
+                            deleted_at: null,
+                        },
+                    });
+                    isAdmin = grant !== null;
+                }
+            }
+
             res.status(200).json({
                 message: 'Login realizado com sucesso',
                 requiresTwoFactor: false,
                 sessionToken: result.sessionToken, // Still send for mobile apps
-                user: result.user
+                user: result.user,
+                isAdmin,
             });
         } else {
             // 2FA required
@@ -283,7 +304,26 @@ export const getCurrentUser = async (req: Request, res: Response): Promise<void>
             return;
         }
 
-        res.status(200).json({ user: req.user });
+        // Resolve admin/manage grant IDs by name so the check is env-agnostic.
+        const [funcRow, acessoRow] = await Promise.all([
+            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
+            prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+        ]);
+
+        let isAdmin = false;
+        if (funcRow && acessoRow) {
+            const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
+                where: {
+                    usuario_id: String(req.user.id),
+                    funcionalidade_id: funcRow.id,
+                    acesso_id: acessoRow.id,
+                    deleted_at: null,
+                },
+            });
+            isAdmin = grant !== null;
+        }
+
+        res.status(200).json({ user: req.user, isAdmin });
     } catch (error) {
         handleServiceError(error, res);
     }

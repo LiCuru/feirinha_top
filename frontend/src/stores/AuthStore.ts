@@ -30,6 +30,8 @@ export const useAuthStore = defineStore('auth', () => {
   const error = ref<string | null>(null)
   const apiBase = ENDERECO_DE_REDE_DA_API
 
+  const isAdmin = ref(false)
+
   // Computed
   const isAuthenticated = computed(() => !!sessionToken.value && !!user.value)
 
@@ -70,6 +72,7 @@ export const useAuthStore = defineStore('auth', () => {
         if (data.user) {
           user.value = data.user as User;
         }
+        isAdmin.value = data.isAdmin === true;
         localStorage.setItem('sessionToken', data.sessionToken);
         return { success: true };
       }
@@ -175,9 +178,9 @@ export const useAuthStore = defineStore('auth', () => {
     } catch (err) {
       console.error('Logout error:', err);
     } finally {
-      // Clear local state regardless of API response
       sessionToken.value = null;
       user.value = null;
+      isAdmin.value = false;
       localStorage.removeItem('sessionToken');
       isLoading.value = false;
     }
@@ -210,17 +213,18 @@ export const useAuthStore = defineStore('auth', () => {
         const data = await response.json();
         sessionToken.value = token;
         user.value = data.user;
+        isAdmin.value = data.isAdmin === true;
       } else {
-        // Invalid token, clear local storage
         sessionToken.value = null;
         user.value = null;
+        isAdmin.value = false;
         localStorage.removeItem('sessionToken');
       }
     } catch (err) {
       console.error('Auth check error:', err);
-      // On error, clear local storage to be safe
       sessionToken.value = null;
       user.value = null;
+      isAdmin.value = false;
       localStorage.removeItem('sessionToken');
     } finally {
       isLoading.value = false;
@@ -239,6 +243,7 @@ export const useAuthStore = defineStore('auth', () => {
     isLoading: readonly(isLoading),
     error: readonly(error),
     isAuthenticated,
+    isAdmin: readonly(isAdmin),
     
     // Actions
     login,

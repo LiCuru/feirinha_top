@@ -33,14 +33,12 @@ function parseDeviceInfo(req: Request): DeviceInfo & { ip?: string } {
             const p = JSON.parse(header as string);
             return {
                 ip,
-                userAgent:          p.user_agent          || rawUA         || null,
-                deviceType:         p.device_type                          || null,
-                screenResolution:   p.screen_resolution                    || null,
-                screenColorDepth:   p.screen_color_depth  ?? null,
-                pixelRatio:         p.pixel_ratio          ?? null,
-                macAddress:         p.mac_address          || p.MAC_address || null,
-                installedFontsHash: p.installed_fonts_hash                  || null,
-                webglRenderer:      p.webgl_renderer                        || null,
+                userAgent:        p.user_agent         || rawUA          || null,
+                deviceType:       p.device_type                           || null,
+                screenResolution: p.screen_resolution                     || null,
+                screenColorDepth: p.screen_color_depth  ?? null,
+                pixelRatio:       p.pixel_ratio         ?? null,
+                macAddress:       p.mac_address         || p.MAC_address  || null,
             };
         } catch {
             // malformed header — fall through to UA-only fallback

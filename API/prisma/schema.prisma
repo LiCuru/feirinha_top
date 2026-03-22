@@ -192,8 +192,6 @@ model DeviceDetail {
   screen_resolution     String?  @db.VarChar(20)
   screen_color_depth    Int?
   pixel_ratio           Decimal? @db.Decimal(3, 2)
-  installed_fonts_hash  String?  @db.VarChar(64)
-  webgl_renderer        String?  @db.Text
   created_at            DateTime @default(now()) @db.Timestamp(3)
 
   // Relations

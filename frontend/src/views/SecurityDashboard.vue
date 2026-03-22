@@ -20,6 +20,10 @@
           </n-button>
         </div>
 
+        <!-- Error / debug banner -->
+        <n-alert v-if="store.error" type="error" :title="'Erro: ' + store.error" class="section-card" />
+        <n-alert v-if="!store.loading && !store.overview" type="warning" title="Nenhum dado carregado — verifique o console do navegador" class="section-card" />
+
         <n-spin :show="store.loading">
 
           <!-- KPI cards -->

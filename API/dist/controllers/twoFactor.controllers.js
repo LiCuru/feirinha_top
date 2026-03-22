@@ -148,8 +148,6 @@ const disable2FA = async (req, res) => {
                     screenColorDepth: parsed.screen_color_depth ?? null,
                     pixelRatio: parsed.pixel_ratio ?? null,
                     macAddress: parsed.mac_address || parsed.MAC_address || null,
-                    installedFontsHash: parsed.installed_fonts_hash || null,
-                    webglRenderer: parsed.webgl_renderer || null,
                 };
                 if (deviceInfo.userAgent) {
                     const fingerprint = parsed.fingerprint || parsed.fingerprint_hash || null;

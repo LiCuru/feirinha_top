@@ -316,8 +316,6 @@ describe('DeviceDetailService', () => {
         screen_resolution: '2048x1536',
         screen_color_depth: 24,
         pixel_ratio: 2,
-        installed_fonts_hash: 'fonts-hash-123',
-        webgl_renderer: 'Apple GPU'
       };
 
       const device = await DeviceDetailService.findOrCreateByHash(fullHash, fullMetadata);
@@ -329,8 +327,7 @@ describe('DeviceDetailService', () => {
       expect(device.device_type).toBe(fullMetadata.device_type);
       expect(device.screen_resolution).toBe(fullMetadata.screen_resolution);
       expect(device.screen_color_depth).toBe(fullMetadata.screen_color_depth);
-      expect(device.installed_fonts_hash).toBe(fullMetadata.installed_fonts_hash);
-      expect(device.webgl_renderer).toBe(fullMetadata.webgl_renderer);
+      expect(Number(device.pixel_ratio)).toBe(fullMetadata.pixel_ratio);
     });
   });
 });

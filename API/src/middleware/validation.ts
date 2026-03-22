@@ -459,9 +459,7 @@ export const loginSchema = Joi.object({
         screen_resolution: Joi.string().max(50).optional(),
         screen_color_depth: Joi.number().integer().optional(),
         pixel_ratio: Joi.number().optional(),
-        MAC_address: Joi.string().max(100).optional(),
-        installed_fonts_hash: Joi.string().max(128).optional(),
-        webgl_renderer: Joi.string().max(255).optional()
+        MAC_address: Joi.string().max(100).optional()
     }).optional()
 });
 

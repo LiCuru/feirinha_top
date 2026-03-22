@@ -48,8 +48,6 @@ function getDeviceInfoFromRequest(req) {
             screenColorDepth: parsed.screen_color_depth ?? null,
             pixelRatio: parsed.pixel_ratio ?? null,
             macAddress: (parsed.mac_address || parsed.MAC_address) || null,
-            installedFontsHash: parsed.installed_fonts_hash || null,
-            webglRenderer: parsed.webgl_renderer || null,
         };
     }
     if (rawUA)
@@ -74,8 +72,6 @@ async function getDeviceDetailFromRequest(req) {
                 screenColorDepth: parsed.screen_color_depth ?? null,
                 pixelRatio: parsed.pixel_ratio ?? null,
                 macAddress: parsed.mac_address || parsed.MAC_address || null,
-                installedFontsHash: parsed.installed_fonts_hash || null,
-                webglRenderer: parsed.webgl_renderer || null,
             };
         }
         catch (e) {
@@ -92,8 +88,6 @@ async function getDeviceDetailFromRequest(req) {
             screenColorDepth: b.screen_color_depth ?? null,
             pixelRatio: b.pixel_ratio ?? null,
             macAddress: b.mac_address || b.MAC_address || null,
-            installedFontsHash: b.installed_fonts_hash || null,
-            webglRenderer: b.webgl_renderer || null,
         };
     }
     let deviceDetailId = null;
@@ -165,8 +159,6 @@ const login = async (req, res) => {
             screenColorDepth: clientDeviceInfo.screen_color_depth,
             pixelRatio: clientDeviceInfo.pixel_ratio,
             macAddress: (clientDeviceInfo.MAC_address || clientDeviceInfo.mac_address),
-            installedFontsHash: clientDeviceInfo.installed_fonts_hash,
-            webglRenderer: clientDeviceInfo.webgl_renderer,
         };
         const result = await userService_1.UserService.login(email, senha, deviceInfo);
         if (result.requiresTwoFactor) {

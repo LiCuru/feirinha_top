@@ -426,9 +426,7 @@ exports.loginSchema = joi_1.default.object({
         screen_resolution: joi_1.default.string().max(50).optional(),
         screen_color_depth: joi_1.default.number().integer().optional(),
         pixel_ratio: joi_1.default.number().optional(),
-        MAC_address: joi_1.default.string().max(100).optional(),
-        installed_fonts_hash: joi_1.default.string().max(128).optional(),
-        webgl_renderer: joi_1.default.string().max(255).optional()
+        MAC_address: joi_1.default.string().max(100).optional()
     }).optional()
 });
 // New validation schemas for user management

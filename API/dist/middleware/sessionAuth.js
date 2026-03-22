@@ -18,8 +18,6 @@ function parseDeviceInfo(req) {
                 screenColorDepth: p.screen_color_depth ?? null,
                 pixelRatio: p.pixel_ratio ?? null,
                 macAddress: p.mac_address || p.MAC_address || null,
-                installedFontsHash: p.installed_fonts_hash || null,
-                webglRenderer: p.webgl_renderer || null,
             };
         }
         catch {

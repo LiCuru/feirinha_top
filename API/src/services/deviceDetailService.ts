@@ -13,9 +13,7 @@ export interface DeviceInfo {
   screenResolution?: string | null;
   screenColorDepth?: number | null;
   pixelRatio?: number | null;
-  macAddress?: string | null;       // stored separately, not part of the hash
-  installedFontsHash?: string | null;
-  webglRenderer?: string | null;
+  macAddress?: string | null;
 }
 
 /** @internal snake_case shape used only inside DeviceDetailService for Prisma calls */
@@ -26,20 +24,16 @@ interface DeviceMetadata {
   screen_resolution?: string | null;
   screen_color_depth?: number | null;
   pixel_ratio?: number | null;
-  installed_fonts_hash?: string | null;
-  webgl_renderer?: string | null;
 }
 
 function toMetadata(info: DeviceInfo): DeviceMetadata {
   return {
-    user_agent:           info.userAgent          ?? undefined,
-    device_type:          info.deviceType         ?? undefined,
-    screen_resolution:    info.screenResolution   ?? undefined,
-    screen_color_depth:   info.screenColorDepth   ?? undefined,
-    pixel_ratio:          info.pixelRatio         ?? undefined,
-    mac_address:          info.macAddress         ?? undefined,
-    installed_fonts_hash: info.installedFontsHash ?? undefined,
-    webgl_renderer:       info.webglRenderer      ?? undefined,
+    user_agent:         info.userAgent        ?? undefined,
+    device_type:        info.deviceType       ?? undefined,
+    screen_resolution:  info.screenResolution ?? undefined,
+    screen_color_depth: info.screenColorDepth ?? undefined,
+    pixel_ratio:        info.pixelRatio       ?? undefined,
+    mac_address:        info.macAddress       ?? undefined,
   };
 }
 
@@ -67,15 +61,13 @@ export class DeviceDetailService {
     const meta = toMetadata(info);
     return await prisma.deviceDetail.create({
       data: {
-        fingerprint_hash:     fingerprintHash,
-        mac_address:          meta.mac_address,
-        user_agent:           meta.user_agent,
-        device_type:          meta.device_type,
-        screen_resolution:    meta.screen_resolution,
-        screen_color_depth:   meta.screen_color_depth,
-        pixel_ratio:          meta.pixel_ratio,
-        installed_fonts_hash: meta.installed_fonts_hash,
-        webgl_renderer:       meta.webgl_renderer,
+        fingerprint_hash:   fingerprintHash,
+        mac_address:        meta.mac_address,
+        user_agent:         meta.user_agent,
+        device_type:        meta.device_type,
+        screen_resolution:  meta.screen_resolution,
+        screen_color_depth: meta.screen_color_depth,
+        pixel_ratio:        meta.pixel_ratio,
       }
     });
   }
@@ -96,15 +88,13 @@ export class DeviceDetailService {
 
     return await prisma.deviceDetail.create({
       data: {
-        fingerprint_hash:     fingerprintHash,
-        mac_address:          metadata.mac_address,
-        user_agent:           metadata.user_agent,
-        device_type:          metadata.device_type,
-        screen_resolution:    metadata.screen_resolution,
-        screen_color_depth:   metadata.screen_color_depth,
-        pixel_ratio:          metadata.pixel_ratio,
-        installed_fonts_hash: metadata.installed_fonts_hash,
-        webgl_renderer:       metadata.webgl_renderer,
+        fingerprint_hash:   fingerprintHash,
+        mac_address:        metadata.mac_address,
+        user_agent:         metadata.user_agent,
+        device_type:        metadata.device_type,
+        screen_resolution:  metadata.screen_resolution,
+        screen_color_depth: metadata.screen_color_depth,
+        pixel_ratio:        metadata.pixel_ratio,
       }
     });
   }

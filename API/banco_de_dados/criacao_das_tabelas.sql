@@ -170,8 +170,6 @@ CREATE TABLE device_detail (
     screen_resolution VARCHAR(20),
     screen_color_depth INTEGER,
     pixel_ratio DECIMAL(3,2),
-    installed_fonts_hash VARCHAR(64),
-    webgl_renderer TEXT,
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
 );
 

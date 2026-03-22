@@ -158,14 +158,12 @@ export const disable2FA = async (req: Request, res: Response): Promise<void> => 
             try {
                 const parsed = JSON.parse(deviceInfoHeader as string);
                 const deviceInfo = {
-                    userAgent:          parsed.user_agent          || req.headers['user-agent'] || null,
-                    deviceType:         parsed.device_type         || null,
-                    screenResolution:   parsed.screen_resolution   || null,
-                    screenColorDepth:   parsed.screen_color_depth  ?? null,
-                    pixelRatio:         parsed.pixel_ratio         ?? null,
-                    macAddress:         parsed.mac_address         || parsed.MAC_address || null,
-                    installedFontsHash: parsed.installed_fonts_hash || null,
-                    webglRenderer:      parsed.webgl_renderer       || null,
+                    userAgent:        parsed.user_agent         || req.headers['user-agent'] || null,
+                    deviceType:       parsed.device_type        || null,
+                    screenResolution: parsed.screen_resolution  || null,
+                    screenColorDepth: parsed.screen_color_depth ?? null,
+                    pixelRatio:       parsed.pixel_ratio        ?? null,
+                    macAddress:       parsed.mac_address        || parsed.MAC_address || null,
                 };
                 if (deviceInfo.userAgent) {
                     const fingerprint = parsed.fingerprint || parsed.fingerprint_hash || null;

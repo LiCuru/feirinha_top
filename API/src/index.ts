@@ -156,7 +156,7 @@ const corsOptions = {
         return callback(new Error('Not allowed by CORS'));
     },
     methods: 'GET,POST,DELETE,PUT,OPTIONS',
-    allowedHeaders: 'Content-Type,Authorization,X-Requested-With,Accept',
+    allowedHeaders: 'Content-Type,Authorization,X-Requested-With,Accept,x-device-info',
     credentials: true
 };
 

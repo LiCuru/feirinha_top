@@ -65,10 +65,17 @@ describe('SecureSessionService', () => {
       expect(result.sessionToken.length).toBeGreaterThan(0);
     });
 
-    it('should throw when userAgent is missing', async () => {
-      await expect(
-        SecureSessionService.createSession(testUserId, { ip: '192.168.1.100', deviceType: 'desktop' })
-      ).rejects.toThrow('Device info with userAgent is required');
+    it('should create a session immediately revoked when userAgent is missing', async () => {
+      const result = await SecureSessionService.createSession(testUserId, { ip: '192.168.1.100', deviceType: 'desktop' });
+
+      // Token is issued but the session is revoked straight away — it cannot be used
+      const session = await prisma.sessao.findUnique({ where: { id: result.sessionId } });
+      expect(session).not.toBeNull();
+      expect(session!.revoked).toBe(true);
+
+      // Cleanup
+      await prisma.sessaoDetail.deleteMany({ where: { sessao_id: result.sessionId } });
+      await prisma.sessao.delete({ where: { id: result.sessionId } });
     });
   });
 
@@ -81,8 +88,6 @@ describe('SecureSessionService', () => {
         screenResolution: '2560x1440',
         screenColorDepth: 30,
         pixelRatio: 2,
-        installedFontsHash: 'abc123fonthash',
-        webglRenderer: 'ANGLE (Intel, UHD 630)'
       };
 
       const createResult = await SecureSessionService.createSession(testUserId, device);
@@ -161,15 +166,13 @@ describe('SecureSessionService', () => {
       expect(session!.revoked).toBe(true);
     });
 
-    it('should reject and revoke when webglRenderer changes (different GPU)', async () => {
-      const richDevice = { ...desktopDevice, webglRenderer: 'NVIDIA GeForce RTX 4090' };
-
-      const createResult = await SecureSessionService.createSession(testUserId, richDevice);
+    it('should reject and revoke when screenColorDepth changes (different display)', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = createResult.sessionToken;
 
       const validationResult = await SecureSessionService.validateSession(
         testSessionToken,
-        { ...richDevice, webglRenderer: 'AMD Radeon RX 7900' }
+        { ...desktopDevice, screenColorDepth: 30 } // originally 24
       );
 
       expect(validationResult.valid).toBe(false);
@@ -187,8 +190,6 @@ describe('SecureSessionService', () => {
         screenResolution: '3840x2160',
         screenColorDepth: 30,
         pixelRatio: 2,
-        installedFontsHash: 'original-fonts-hash',
-        webglRenderer: 'NVIDIA GeForce RTX 4090'
       };
 
       const createResult = await SecureSessionService.createSession(testUserId, originalDevice);
@@ -203,8 +204,6 @@ describe('SecureSessionService', () => {
           screenResolution: '1920x1080',  // different
           screenColorDepth: 24,           // different
           pixelRatio: 1,                  // different
-          installedFontsHash: 'attacker-fonts',
-          webglRenderer: 'Intel HD 4000'  // different
         }
       );
 

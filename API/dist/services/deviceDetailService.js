@@ -11,8 +11,6 @@ function toMetadata(info) {
         screen_color_depth: info.screenColorDepth ?? undefined,
         pixel_ratio: info.pixelRatio ?? undefined,
         mac_address: info.macAddress ?? undefined,
-        installed_fonts_hash: info.installedFontsHash ?? undefined,
-        webgl_renderer: info.webglRenderer ?? undefined,
     };
 }
 class DeviceDetailService {
@@ -41,8 +39,6 @@ class DeviceDetailService {
                 screen_resolution: meta.screen_resolution,
                 screen_color_depth: meta.screen_color_depth,
                 pixel_ratio: meta.pixel_ratio,
-                installed_fonts_hash: meta.installed_fonts_hash,
-                webgl_renderer: meta.webgl_renderer,
             }
         });
     }
@@ -65,8 +61,6 @@ class DeviceDetailService {
                 screen_resolution: metadata.screen_resolution,
                 screen_color_depth: metadata.screen_color_depth,
                 pixel_ratio: metadata.pixel_ratio,
-                installed_fonts_hash: metadata.installed_fonts_hash,
-                webgl_renderer: metadata.webgl_renderer,
             }
         });
     }

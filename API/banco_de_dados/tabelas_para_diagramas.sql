@@ -148,8 +148,6 @@ Table device_detail [headercolor: #126E7A] {
   screen_resolution varchar(20)
   screen_color_depth int
   pixel_ratio decimal(3,2)
-  installed_fonts_hash varchar(64)
-  webgl_renderer text
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
 }
 

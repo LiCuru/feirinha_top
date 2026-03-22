@@ -38,14 +38,12 @@ function getDeviceInfoFromRequest(req: Request): (DeviceInfo & { ip?: string }) 
     if (parsed) {
         return {
             ip,
-            userAgent:          (parsed.user_agent          as string) || rawUA || null,
-            deviceType:         (parsed.device_type         as string) || null,
-            screenResolution:   (parsed.screen_resolution   as string) || null,
-            screenColorDepth:   (parsed.screen_color_depth  as number) ?? null,
-            pixelRatio:         (parsed.pixel_ratio         as number) ?? null,
-            macAddress:         ((parsed.mac_address || parsed.MAC_address) as string) || null,
-            installedFontsHash: (parsed.installed_fonts_hash as string) || null,
-            webglRenderer:      (parsed.webgl_renderer       as string) || null,
+            userAgent:        (parsed.user_agent         as string) || rawUA || null,
+            deviceType:       (parsed.device_type        as string) || null,
+            screenResolution: (parsed.screen_resolution  as string) || null,
+            screenColorDepth: (parsed.screen_color_depth as number) ?? null,
+            pixelRatio:       (parsed.pixel_ratio        as number) ?? null,
+            macAddress:       ((parsed.mac_address || parsed.MAC_address) as string) || null,
         };
     }
 
@@ -66,14 +64,12 @@ async function getDeviceDetailFromRequest(req: Request): Promise<{ deviceDetailI
             const parsed = JSON.parse(deviceInfoHeader as string);
             fingerprint = parsed.fingerprint || parsed.fingerprint_hash || null;
             deviceInfo = {
-                userAgent:          parsed.user_agent          || req.headers['user-agent'] || null,
-                deviceType:         parsed.device_type         || null,
-                screenResolution:   parsed.screen_resolution   || null,
-                screenColorDepth:   parsed.screen_color_depth  ?? null,
-                pixelRatio:         parsed.pixel_ratio         ?? null,
-                macAddress:         parsed.mac_address         || parsed.MAC_address || null,
-                installedFontsHash: parsed.installed_fonts_hash || null,
-                webglRenderer:      parsed.webgl_renderer       || null,
+                userAgent:        parsed.user_agent         || req.headers['user-agent'] || null,
+                deviceType:       parsed.device_type        || null,
+                screenResolution: parsed.screen_resolution  || null,
+                screenColorDepth: parsed.screen_color_depth ?? null,
+                pixelRatio:       parsed.pixel_ratio        ?? null,
+                macAddress:       parsed.mac_address        || parsed.MAC_address || null,
             };
         } catch (e) {
             // Failed to parse header
@@ -84,14 +80,12 @@ async function getDeviceDetailFromRequest(req: Request): Promise<{ deviceDetailI
         const b = req.body.deviceInfo;
         fingerprint = b.fingerprint || b.fingerprint_hash || null;
         deviceInfo = {
-            userAgent:          b.user_agent          || req.headers['user-agent'] || null,
-            deviceType:         b.device_type         || null,
-            screenResolution:   b.screen_resolution   || null,
-            screenColorDepth:   b.screen_color_depth  ?? null,
-            pixelRatio:         b.pixel_ratio         ?? null,
-            macAddress:         b.mac_address         || b.MAC_address || null,
-            installedFontsHash: b.installed_fonts_hash || null,
-            webglRenderer:      b.webgl_renderer       || null,
+            userAgent:        b.user_agent         || req.headers['user-agent'] || null,
+            deviceType:       b.device_type        || null,
+            screenResolution: b.screen_resolution  || null,
+            screenColorDepth: b.screen_color_depth ?? null,
+            pixelRatio:       b.pixel_ratio        ?? null,
+            macAddress:       b.mac_address        || b.MAC_address || null,
         };
     }
 
@@ -166,14 +160,12 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         }
         const deviceInfo = {
             ip: req.ip || req.socket.remoteAddress,
-            userAgent: (clientDeviceInfo.user_agent as string | undefined) || req.headers['user-agent'],
-            deviceType: clientDeviceInfo.device_type as string | undefined,
-            screenResolution: clientDeviceInfo.screen_resolution as string | undefined,
+            userAgent:        (clientDeviceInfo.user_agent as string | undefined) || req.headers['user-agent'],
+            deviceType:       clientDeviceInfo.device_type        as string | undefined,
+            screenResolution: clientDeviceInfo.screen_resolution  as string | undefined,
             screenColorDepth: clientDeviceInfo.screen_color_depth as number | undefined,
-            pixelRatio: clientDeviceInfo.pixel_ratio as number | undefined,
-            macAddress: (clientDeviceInfo.MAC_address || clientDeviceInfo.mac_address) as string | undefined,
-            installedFontsHash: clientDeviceInfo.installed_fonts_hash as string | undefined,
-            webglRenderer: clientDeviceInfo.webgl_renderer as string | undefined,
+            pixelRatio:       clientDeviceInfo.pixel_ratio        as number | undefined,
+            macAddress:       (clientDeviceInfo.MAC_address || clientDeviceInfo.mac_address) as string | undefined,
         };
 
         const result = await UserService.login(email, senha, deviceInfo);

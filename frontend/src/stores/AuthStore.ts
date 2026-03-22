@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed, readonly } from 'vue'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
-import { collectDeviceInfo } from '../utils/deviceInfo'
+import { getDeviceInfo, clearDeviceInfoCache } from '../utils/api'
 
 export interface User {
   id: number;
@@ -41,14 +41,23 @@ export const useAuthStore = defineStore('auth', () => {
     error.value = null;
     
     try {
-      const deviceInfo = await collectDeviceInfo();
-      
+      // Pre-warm the cache so login and all subsequent requests share the same fingerprint.
+      clearDeviceInfoCache();
+      const deviceInfo = await getDeviceInfo();
+
       const response = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'x-device-info': JSON.stringify({
+            user_agent:         deviceInfo.user_agent,
+            device_type:        deviceInfo.device_type,
+            screen_resolution:  deviceInfo.screen_resolution,
+            screen_color_depth: deviceInfo.screen_color_depth,
+            pixel_ratio:        deviceInfo.pixel_ratio,
+          }),
         },
-        body: JSON.stringify({ email, senha, deviceInfo }),
+        body: JSON.stringify({ email, senha }),
       });
 
   // Use a typed structure with optional known fields to avoid 'any'
@@ -182,6 +191,7 @@ export const useAuthStore = defineStore('auth', () => {
       user.value = null;
       isAdmin.value = false;
       localStorage.removeItem('sessionToken');
+      clearDeviceInfoCache();
       isLoading.value = false;
     }
   };
@@ -197,15 +207,20 @@ export const useAuthStore = defineStore('auth', () => {
     isLoading.value = true;
     
     try {
-      const deviceInfo = collectDeviceInfo();
-      
+      const deviceInfo = await getDeviceInfo();
+
       const response = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/me`, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`,
-          'X-Screen-Resolution': deviceInfo.screen_resolution || '',
-          'X-Timezone': deviceInfo.timezone || '',
+          'x-device-info': JSON.stringify({
+            user_agent:         deviceInfo.user_agent,
+            device_type:        deviceInfo.device_type,
+            screen_resolution:  deviceInfo.screen_resolution,
+            screen_color_depth: deviceInfo.screen_color_depth,
+            pixel_ratio:        deviceInfo.pixel_ratio,
+          }),
         },
       });
 

@@ -48,12 +48,10 @@ function applyPepper(token: string): string {
 export { generateDeviceFingerprint as computeDeviceFingerprint };
 
 // Generate device fingerprint from a DeviceInfo object.
-// Covers all device_detail columns: user_agent, device_type, screen_resolution,
-// screen_color_depth, pixel_ratio, installed_fonts_hash, webgl_renderer, mac_address.
-// Optional fields (mac_address, installed_fonts_hash, webgl_renderer) are only included
-// when non-null so that absence vs presence is meaningful.
-// Used by both createSession and validateSession — the single source of truth for
-// what goes into the hash, preventing argument-mapping drift between the two call sites.
+// Covers the stable device_detail columns: user_agent, device_type, screen_resolution,
+// screen_color_depth, pixel_ratio.  mac_address is excluded from the hash because it is
+// unavailable in many browsers; it is stored separately for informational purposes only.
+// Used by both createSession and validateSession — single source of truth for the hash.
 function generateDeviceFingerprint(fields: DeviceInfo): string | null {
     if (!fields.userAgent) return null;
 
@@ -62,12 +60,8 @@ function generateDeviceFingerprint(fields: DeviceInfo): string | null {
         fields.deviceType        ?? '',
         fields.screenResolution  ?? '',
         fields.screenColorDepth != null ? fields.screenColorDepth.toString() : '',
-        fields.pixelRatio       != null ? fields.pixelRatio.toString()       : ''
+        fields.pixelRatio       != null ? fields.pixelRatio.toString()       : '',
     ];
-
-    if (fields.macAddress)          characteristics.push(fields.macAddress);
-    if (fields.installedFontsHash)  characteristics.push(fields.installedFontsHash);
-    if (fields.webglRenderer)       characteristics.push(fields.webglRenderer);
 
     return crypto.createHash('sha256').update(characteristics.join('|')).digest('hex');
 }
@@ -242,9 +236,9 @@ export class SecureSessionService {
      * Validate session token and check for suspicious activity with adaptive IP binding.
      *
      * Fingerprint matching strategy:
-     *   At creation the fingerprint is built from the full set of client-supplied fields
-     *   (UA + deviceType + screenResolution + screenColorDepth + pixelRatio +
-     *    installedFontsHash + webglRenderer) and stored in device_detail.fingerprint_hash.
+     *   At creation the fingerprint is built from the stable client-supplied fields
+     *   (UA + deviceType + screenResolution + screenColorDepth + pixelRatio)
+     *   and stored in device_detail.fingerprint_hash.
      *
      *   At validation time the client must re-send the same device fields (via the
      *   x-device-info header).  We recompute the fingerprint from those incoming fields

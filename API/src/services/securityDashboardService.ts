@@ -593,6 +593,114 @@ export class SecurityDashboardService {
    * Combines account status, session summary, blacklisted device count,
    * and the live activity stats from ActivityLogService.
    */
+  static async getDeviceDetail(deviceDetailId: string): Promise<{
+    id: string; fingerprintHash: string | null; macAddress: string | null;
+    userAgent: string | null; deviceType: string | null;
+    screenResolution: string | null; screenColorDepth: number | null;
+    pixelRatio: string | null; createdAt: Date;
+  } | null> {
+    const row = await prisma.deviceDetail.findUnique({ where: { id: deviceDetailId } });
+    if (!row) return null;
+    return {
+      id:               row.id,
+      fingerprintHash:  row.fingerprint_hash ?? null,
+      macAddress:       row.mac_address       ?? null,
+      userAgent:        row.user_agent        ?? null,
+      deviceType:       row.device_type       ?? null,
+      screenResolution: row.screen_resolution ?? null,
+      screenColorDepth: row.screen_color_depth ?? null,
+      pixelRatio:       row.pixel_ratio != null ? String(row.pixel_ratio) : null,
+      createdAt:        row.created_at,
+    };
+  }
+
+  static async getTwoFactorAttempts(
+    range: DashboardTimeRange = {},
+    limit = 200
+  ): Promise<{
+    id: string; email: string; attemptType: string; success: boolean;
+    failureReason: string | null; createdAt: Date;
+  }[]> {
+    const { start, end } = resolveRange(range);
+    const rows = await prisma.twoFactorAttempt.findMany({
+      where: { created_at: { gte: start, lte: end } },
+      orderBy: { created_at: 'desc' },
+      take: limit,
+      include: {
+        usuario: { select: { email: true } },
+      },
+    });
+    return rows.map(r => ({
+      id:            r.id,
+      email:         r.usuario?.email ?? '—',
+      attemptType:   r.attempt_type,
+      success:       r.success,
+      failureReason: r.failure_reason ?? null,
+      createdAt:     r.created_at,
+    }));
+  }
+
+  static async getSuspiciousActivities(
+    range: DashboardTimeRange = {},
+    limit = 200
+  ): Promise<{
+    id: string; email: string | null; activityType: string;
+    description: string | null; ipAddress: string | null;
+    deviceType: string | null; userAgent: string | null;
+    createdAt: Date;
+  }[]> {
+    const { start, end } = resolveRange(range);
+    const rows = await prisma.suspiciousDeviceActivity.findMany({
+      where: { created_at: { gte: start, lte: end } },
+      orderBy: { created_at: 'desc' },
+      take: limit,
+      include: {
+        device_detail:         { select: { device_type: true, user_agent: true } },
+        sessao:                { select: { ip_address: true, device_type: true } },
+        login_attempt:         { select: { email: true, failure_reason: true } },
+        two_factor_attempt:    { select: { attempt_type: true, failure_reason: true } },
+        password_reset_attempt:{ select: { email: true, failure_reason: true } },
+        forbidden_activity_log:{ select: { http_method: true, endpoint: true } },
+      },
+    });
+
+    return rows.map(r => {
+      // Derive activity type and description from whichever relation is populated
+      let activityType = 'unknown';
+      let description: string | null = null;
+      let email: string | null = null;
+
+      if (r.login_attempt) {
+        activityType = 'login_attempt';
+        email        = r.login_attempt.email ?? null;
+        description  = r.login_attempt.failure_reason ?? null;
+      } else if (r.two_factor_attempt) {
+        activityType = `2fa_${r.two_factor_attempt.attempt_type ?? 'attempt'}`;
+        description  = r.two_factor_attempt.failure_reason ?? null;
+      } else if (r.password_reset_attempt) {
+        activityType = 'password_reset';
+        email        = r.password_reset_attempt.email ?? null;
+        description  = r.password_reset_attempt.failure_reason ?? null;
+      } else if (r.forbidden_activity_log) {
+        activityType = 'forbidden_access';
+        description  = `${r.forbidden_activity_log.http_method ?? ''} ${r.forbidden_activity_log.endpoint ?? ''}`.trim() || null;
+      } else if (r.sessao_id) {
+        activityType = 'session_anomaly';
+      }
+
+      return {
+        id:           r.id,
+        email,
+        activityType,
+        description,
+        ipAddress:    r.sessao?.ip_address ?? null,
+        deviceType:   r.device_detail?.device_type ?? r.sessao?.device_type ?? null,
+        userAgent:    r.device_detail?.user_agent ?? null,
+        createdAt:    r.created_at,
+      };
+    });
+  }
+
   static async getUserSecurityProfile(
     usuarioId: string,
     days: number = 30

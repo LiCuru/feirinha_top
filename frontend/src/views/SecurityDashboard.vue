@@ -65,10 +65,22 @@
             <n-gi>
               <n-card title="2FA / Bloqueios / Suspeitos" size="small">
                 <n-space vertical size="small">
-                  <n-text>2FA — total: {{ store.overview.twoFactorAttempts.total }}, falhas: {{ store.overview.twoFactorAttempts.failed }}</n-text>
-                  <n-text>Bloqueios: {{ store.overview.lockouts.total }} (agora: <n-text type="warning">{{ store.overview.lockouts.activeRightNow }}</n-text>)</n-text>
-                  <n-text>Eventos suspeitos: {{ store.overview.suspiciousActivity.total }} ({{ store.overview.suspiciousActivity.uniqueDevices }} dispositivos)</n-text>
-                  <n-text>Dispositivos na blacklist: {{ store.overview.blacklistedDevices.totalActive }}</n-text>
+                  <div class="kpi-link" @click="openDrawer('twoFactor')">
+                    <n-text>2FA — total: {{ store.overview.twoFactorAttempts.total }}, falhas: <n-text type="error">{{ store.overview.twoFactorAttempts.failed }}</n-text></n-text>
+                    <n-text class="kpi-link-hint" depth="3"> ›</n-text>
+                  </div>
+                  <div class="kpi-link" @click="openDrawer('lockouts')">
+                    <n-text>Bloqueios: {{ store.overview.lockouts.total }} (agora: <n-text type="warning">{{ store.overview.lockouts.activeRightNow }}</n-text>)</n-text>
+                    <n-text class="kpi-link-hint" depth="3"> ›</n-text>
+                  </div>
+                  <div class="kpi-link" @click="openDrawer('suspicious')">
+                    <n-text>Eventos suspeitos: {{ store.overview.suspiciousActivity.total }} ({{ store.overview.suspiciousActivity.uniqueDevices }} dispositivos)</n-text>
+                    <n-text class="kpi-link-hint" depth="3"> ›</n-text>
+                  </div>
+                  <div class="kpi-link" @click="openDrawer('blacklist')">
+                    <n-text>Dispositivos na blacklist: {{ store.overview.blacklistedDevices.totalActive }}</n-text>
+                    <n-text class="kpi-link-hint" depth="3"> ›</n-text>
+                  </div>
                 </n-space>
               </n-card>
             </n-gi>
@@ -233,6 +245,133 @@
 
     </n-tabs>
   </div>
+
+  <!-- ── Detail drawers ──────────────────────────────────────────────────── -->
+
+  <!-- 2FA attempts -->
+  <n-drawer v-model:show="drawerOpen.twoFactor" :width="DRAWER_W_TWOFACTOR" placement="right" class="detail-drawer">
+    <n-drawer-content closable class="detail-drawer-content">
+      <template #header>
+        Tentativas de 2FA
+        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+          {{ filteredTwoFactor.length }} / {{ store.twoFactorAttempts.length }}
+        </n-text>
+      </template>
+      <n-data-table
+        :columns="twoFactorColumns"
+        :data="filteredTwoFactor"
+        :pagination="{ pageSize: 15 }"
+        size="small"
+        striped
+        :max-height="drawerTableHeight"
+        :scroll-x="TF_COLS"
+      />
+    </n-drawer-content>
+  </n-drawer>
+
+  <!-- Active lockouts -->
+  <n-drawer v-model:show="drawerOpen.lockouts" :width="DRAWER_W_LOCKOUTS" placement="right" class="detail-drawer">
+    <n-drawer-content closable class="detail-drawer-content">
+      <template #header>
+        Bloqueios de conta
+        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+          {{ filteredLockouts.length }} / {{ store.activeLockouts.length }}
+        </n-text>
+      </template>
+      <n-empty v-if="!store.activeLockouts.length" description="Nenhum bloqueio ativo no momento" style="margin-top:2rem" />
+      <n-data-table
+        v-else
+        :columns="lockoutColumnsDrawer"
+        :data="filteredLockouts"
+        :pagination="{ pageSize: 15 }"
+        size="small"
+        striped
+        :max-height="drawerTableHeight"
+        :scroll-x="LO_COLS"
+      />
+    </n-drawer-content>
+  </n-drawer>
+
+  <!-- Suspicious activities -->
+  <n-drawer v-model:show="drawerOpen.suspicious" :width="DRAWER_W_SUSPICIOUS" placement="right" class="detail-drawer">
+    <n-drawer-content closable class="detail-drawer-content">
+      <template #header>
+        Atividades suspeitas
+        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+          {{ filteredSuspicious.length }} / {{ store.suspiciousActivities.length }}
+        </n-text>
+      </template>
+      <n-data-table
+        :columns="suspiciousColumns"
+        :data="filteredSuspicious"
+        :pagination="{ pageSize: 15 }"
+        size="small"
+        striped
+        :max-height="drawerTableHeight"
+        :scroll-x="SU_COLS"
+      />
+    </n-drawer-content>
+  </n-drawer>
+
+  <!-- Blacklisted devices -->
+  <n-drawer v-model:show="drawerOpen.blacklist" :width="DRAWER_W_BLACKLIST" placement="right" class="detail-drawer">
+    <n-drawer-content closable class="detail-drawer-content">
+      <template #header>
+        Dispositivos na blacklist
+        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+          {{ filteredBlacklist.length }} / {{ store.blacklistedDevices.length }}
+        </n-text>
+      </template>
+      <n-data-table
+        :columns="blacklistColumnsDrawer"
+        :data="filteredBlacklist"
+        :pagination="{ pageSize: 15 }"
+        size="small"
+        striped
+        :max-height="drawerTableHeight"
+        :scroll-x="BL_COLS"
+      />
+    </n-drawer-content>
+  </n-drawer>
+
+  <!-- ── Device detail modal ──────────────────────────────────────────────── -->
+  <n-modal v-model:show="deviceModalOpen" preset="card" style="width:600px;max-width:96vw"
+    title="Detalhes do dispositivo" :bordered="false" size="medium">
+    <n-spin :show="store.deviceDetailLoading">
+      <template v-if="store.deviceDetail">
+        <n-descriptions :column="1" bordered label-placement="left" size="small">
+          <n-descriptions-item label="ID">
+            <span class="mono">{{ store.deviceDetail.id }}</span>
+          </n-descriptions-item>
+          <n-descriptions-item label="Fingerprint hash">
+            <span class="mono break-all">{{ store.deviceDetail.fingerprintHash ?? '—' }}</span>
+          </n-descriptions-item>
+          <n-descriptions-item label="Endereço MAC">
+            {{ store.deviceDetail.macAddress ?? '—' }}
+          </n-descriptions-item>
+          <n-descriptions-item label="User Agent">
+            <span class="break-all">{{ store.deviceDetail.userAgent ?? '—' }}</span>
+          </n-descriptions-item>
+          <n-descriptions-item label="Tipo de dispositivo">
+            {{ store.deviceDetail.deviceType ?? '—' }}
+          </n-descriptions-item>
+          <n-descriptions-item label="Resolução de tela">
+            {{ store.deviceDetail.screenResolution ?? '—' }}
+          </n-descriptions-item>
+          <n-descriptions-item label="Profundidade de cor">
+            {{ store.deviceDetail.screenColorDepth != null ? store.deviceDetail.screenColorDepth + ' bits' : '—' }}
+          </n-descriptions-item>
+          <n-descriptions-item label="Pixel ratio">
+            {{ store.deviceDetail.pixelRatio ?? '—' }}
+          </n-descriptions-item>
+          <n-descriptions-item label="Registrado em">
+            {{ fmtDate(store.deviceDetail.createdAt) }}
+          </n-descriptions-item>
+        </n-descriptions>
+      </template>
+    </n-spin>
+  </n-modal>
+
 </template>
 
 <script setup lang="ts">
@@ -240,7 +379,8 @@ import { ref, computed, onMounted, h } from 'vue'
 import {
   NTabs, NTabPane, NCard, NGrid, NGi, NStatistic, NText, NSpace, NTag,
   NDataTable, NButton, NSelect, NSpin, NEmpty, NForm, NFormItem,
-  NAlert, NInput, type DataTableColumns,
+  NAlert, NInput, NDrawer, NDrawerContent, NModal, NDescriptions, NDescriptionsItem,
+  type DataTableColumns,
 } from 'naive-ui'
 import { useSecurityDashboardStore } from '../stores/SecurityDashboardStore'
 
@@ -258,6 +398,28 @@ onMounted(() => {
   store.fetchAllSecurityData()
   store.fetchAccessData()
 })
+
+// ─── Drawer state ─────────────────────────────────────────────────────────────
+
+// Table inside a drawer should fill the panel minus the header (~56px) and footer (~0)
+const drawerTableHeight = 'calc(100vh - 100px)'
+
+// ─── Device detail modal ──────────────────────────────────────────────────────
+const deviceModalOpen = ref(false)
+
+function openDeviceModal(deviceDetailId: string) {
+  deviceModalOpen.value = true
+  store.fetchDeviceDetail(deviceDetailId)
+}
+
+type DrawerKey = 'twoFactor' | 'lockouts' | 'suspicious' | 'blacklist'
+const drawerOpen = ref<Record<DrawerKey, boolean>>({
+  twoFactor:  false,
+  lockouts:   false,
+  suspicious: false,
+  blacklist:  false,
+})
+function openDrawer(key: DrawerKey) { drawerOpen.value[key] = true }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -279,6 +441,26 @@ function barHeight(value: number, max: number): string {
 
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+}
+function fmtDateOnly(iso: string) {
+  return new Date(iso).toLocaleDateString('pt-BR')   // dd/mm/yyyy
+}
+function fmtTimeOnly(iso: string) {
+  return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+}
+
+/** Adds _date / _time virtual fields for every ISO datetime field listed. */
+function splitDatetime<T extends Record<string, any>>(rows: T[], fields: string[]): T[] {
+  return rows.map(r => {
+    const extra: Record<string, string> = {}
+    for (const f of fields) {
+      if (r[f]) {
+        extra[`${f}_date`] = fmtDateOnly(r[f])
+        extra[`${f}_time`] = fmtTimeOnly(r[f])
+      }
+    }
+    return { ...r, ...extra }
+  })
 }
 
 // ─── Table columns — security ─────────────────────────────────────────────────
@@ -314,6 +496,213 @@ const blacklistColumns: DataTableColumns = [
   { title: 'Fingerprint', key: 'fingerprintHash',  ellipsis: true, render: (row: any) => row.fingerprintHash ? row.fingerprintHash.slice(0, 12) + '…' : '—' },
   { title: 'Adicionado',  key: 'blacklistedAt',    render: (row: any) => fmtDate(row.blacklistedAt) },
 ]
+
+// ─── Per-drawer column filters (multi-column AND logic) ──────────────────────
+
+// Each filter map key is the column field name; value is the current input string.
+const tfFilters  = ref<Record<string, string>>({}) // 2FA
+const loFilters  = ref<Record<string, string>>({}) // Lockouts
+const suFilters  = ref<Record<string, string>>({}) // Suspicious
+const blFilters  = ref<Record<string, string>>({}) // Blacklist
+
+/** Returns true when every active filter matches the row. */
+function matchesAll(row: any, filters: Record<string, string>): boolean {
+  return Object.entries(filters).every(([key, val]) => {
+    if (!val) return true
+    const cell = row[key]
+    if (cell == null) return false
+    return String(cell).toLowerCase().includes(val.toLowerCase())
+  })
+}
+
+// splitDatetime is applied AFTER filtering so the virtual _date/_time fields
+// are available both for the filter (matchesAll reads them) and for rendering.
+// We first enrich the full dataset (for building dropdown options), then filter.
+
+const enrichedTwoFactor  = computed(() => splitDatetime(store.twoFactorAttempts,    ['createdAt']))
+const enrichedLockouts   = computed(() => splitDatetime(store.activeLockouts,        ['lockedAt', 'lockedUntil']))
+const enrichedSuspicious = computed(() => splitDatetime(store.suspiciousActivities,  ['createdAt']))
+const enrichedBlacklist  = computed(() => splitDatetime(store.blacklistedDevices,    ['blacklistedAt']))
+
+const filteredTwoFactor  = computed(() => enrichedTwoFactor.value.filter(r  => matchesAll(r, tfFilters.value)))
+const filteredLockouts   = computed(() => enrichedLockouts.value.filter(r   => matchesAll(r, loFilters.value)))
+const filteredSuspicious = computed(() => enrichedSuspicious.value.filter(r => matchesAll(r, suFilters.value)))
+const filteredBlacklist  = computed(() => enrichedBlacklist.value.filter(r  => matchesAll(r, blFilters.value)))
+
+/**
+ * Returns a column title VNode: the label on top and a compact NInput below.
+ * Clicking/typing in the input does NOT propagate to the row-click handler.
+ */
+function colHeader(label: string, field: string, filters: Record<string, string>) {
+  return h('div', { class: 'col-header' }, [
+    h('span', { class: 'col-label' }, label),
+    h(NInput, {
+      value: filters[field] ?? '',
+      placeholder: '🔍',
+      size: 'tiny',
+      clearable: true,
+      class: 'col-filter-input',
+      onUpdateValue: (v: string) => { filters[field] = v },
+      onClick: (e: MouseEvent) => e.stopPropagation(),
+    }),
+  ])
+}
+
+// Helper: select-style header for enum columns (renders as plain input — still works)
+function colHeaderSelect(
+  label: string, field: string,
+  filters: Record<string, string>,
+  options: { label: string; value: string }[]
+) {
+  return h('div', { class: 'col-header' }, [
+    h('span', { class: 'col-label' }, label),
+    h(NSelect, {
+      value: filters[field] ?? null,
+      placeholder: 'Todos',
+      size: 'tiny',
+      clearable: true,
+      options,
+      class: 'col-filter-select',
+      onUpdateValue: (v: string | null) => { filters[field] = v ?? '' },
+      onClick: (e: MouseEvent) => e.stopPropagation(),
+    }),
+  ])
+}
+
+// ─── Drawer column definitions ───────────────────────────────────────────────
+// Every column has an explicit pixel width so the table's natural width is
+// deterministic. DRAWER_CHROME accounts for n-drawer-content body padding
+// (16px × 2) + potential scrollbar (15px) + border (2px) = 49 → round to 50.
+// scroll-x is set to the raw column sum so the table scrolls horizontally on
+// viewports narrower than the drawer, instead of columns collapsing / overlapping.
+
+const W_EMAIL       = 200
+const W_REASON      = 190
+const W_UA          = 240
+const W_TYPE        = 130
+const W_RESULT      = 120
+const W_DATE_COL    = 105   // date-only column  (dd/mm/yyyy)
+const W_TIME_COL    =  80   // time-only column  (hh:mm)
+const W_IP          = 135
+const W_DEVICE      = 120
+const W_FP          = 145
+const W_ATTEMPTS    = 110
+const DRAWER_CHROME =  50   // padding + scrollbar + border inside n-drawer-content
+
+/** Total column pixels for scroll-x and drawer width base. */
+function colSum(...widths: number[]) { return widths.reduce((a, b) => a + b, 0) }
+
+// Each datetime → 2 columns (date + time)
+const TF_COLS  = colSum(W_EMAIL, W_TYPE, W_RESULT, W_REASON, W_DATE_COL, W_TIME_COL)
+const LO_COLS  = colSum(W_EMAIL, W_DATE_COL, W_TIME_COL, W_DATE_COL, W_TIME_COL, W_ATTEMPTS)
+const SU_COLS  = colSum(W_EMAIL, W_TYPE, W_REASON, W_IP, W_DEVICE, W_DATE_COL, W_TIME_COL)
+const BL_COLS  = colSum(W_EMAIL, W_UA, W_FP, W_DATE_COL, W_TIME_COL)
+
+function drawerWidth(cols: number): number {
+  return Math.min(cols + DRAWER_CHROME, Math.round(window.innerWidth * 0.96))
+}
+
+const DRAWER_W_TWOFACTOR  = drawerWidth(TF_COLS)
+const DRAWER_W_LOCKOUTS   = drawerWidth(LO_COLS)
+const DRAWER_W_SUSPICIOUS = drawerWidth(SU_COLS)
+const DRAWER_W_BLACKLIST  = drawerWidth(BL_COLS)
+
+// ── Helpers for building distinct-value option lists ─────────────────────────
+function distinctOpts<T>(rows: T[], key: keyof T) {
+  return [...new Set(rows.map(r => r[key]).filter(Boolean))]
+    .sort()
+    .map(v => ({ label: String(v), value: String(v) }))
+}
+
+// ── Column builders for split date / time ────────────────────────────────────
+function dateCol(label: string, field: string, filters: Record<string, string>, enriched: any[]) {
+  return {
+    key:   `${field}_date`,
+    width: W_DATE_COL,
+    title: () => colHeaderSelect(label, `${field}_date`, filters, distinctOpts(enriched, `${field}_date` as any)),
+    render: (row: any) => row[`${field}_date`] ?? '—',
+  }
+}
+function timeCol(filters: Record<string, string>) {
+  return (field: string) => ({
+    key:   `${field}_time`,
+    width: W_TIME_COL,
+    title: () => colHeader('Hora', `${field}_time`, filters),
+    render: (row: any) => row[`${field}_time`] ?? '—',
+  })
+}
+
+const twoFactorColumns = computed<DataTableColumns>(() => [
+  { key: 'email',         width: W_EMAIL, ellipsis: true,
+    title: () => colHeader('Email', 'email', tfFilters.value) },
+  { key: 'attemptType',   width: W_TYPE,
+    title: () => colHeaderSelect('Tipo', 'attemptType', tfFilters.value,
+      distinctOpts(enrichedTwoFactor.value, 'attemptType')),
+    render: (row: any) => h(NTag, { size: 'small', type: 'info' }, { default: () => row.attemptType }) },
+  { key: 'success',       width: W_RESULT,
+    title: () => colHeaderSelect('Resultado', 'success', tfFilters.value,
+      [{ label: '✓ OK', value: 'true' }, { label: '✗ Falha', value: 'false' }]),
+    render: (row: any) => h(NTag, { size: 'small', type: row.success ? 'success' : 'error' },
+      { default: () => row.success ? '✓ OK' : '✗ Falha' }) },
+  { key: 'failureReason', width: W_REASON, ellipsis: true,
+    title: () => colHeaderSelect('Motivo da falha', 'failureReason', tfFilters.value,
+      distinctOpts(enrichedTwoFactor.value, 'failureReason')),
+    render: (row: any) => row.failureReason ?? '—' },
+  dateCol('Data', 'createdAt', tfFilters.value, enrichedTwoFactor.value),
+  timeCol(tfFilters.value)('createdAt'),
+])
+
+const lockoutColumnsDrawer = computed<DataTableColumns>(() => [
+  { key: 'email',               width: W_EMAIL, ellipsis: true,
+    title: () => colHeader('Email', 'email', loFilters.value) },
+  dateCol('Bloqueado',   'lockedAt',    loFilters.value, enrichedLockouts.value),
+  timeCol(loFilters.value)('lockedAt'),
+  dateCol('Até (data)',  'lockedUntil', loFilters.value, enrichedLockouts.value),
+  timeCol(loFilters.value)('lockedUntil'),
+  { key: 'failedAttemptsCount', width: W_ATTEMPTS,
+    title: () => colHeader('Tentativas', 'failedAttemptsCount', loFilters.value) },
+])
+
+const suspiciousColumns = computed<DataTableColumns>(() => [
+  { key: 'email',        width: W_EMAIL, ellipsis: true,
+    title: () => colHeader('Email', 'email', suFilters.value),
+    render: (row: any) => row.email ?? '—' },
+  { key: 'activityType', width: W_TYPE,
+    title: () => colHeaderSelect('Tipo', 'activityType', suFilters.value,
+      distinctOpts(enrichedSuspicious.value, 'activityType')),
+    render: (row: any) => h(NTag, { size: 'small', type: 'warning' }, { default: () => row.activityType }) },
+  { key: 'description',  width: W_REASON, ellipsis: true,
+    title: () => colHeader('Descrição', 'description', suFilters.value),
+    render: (row: any) => row.description ?? '—' },
+  { key: 'ipAddress',    width: W_IP,
+    title: () => colHeader('IP', 'ipAddress', suFilters.value),
+    render: (row: any) => row.ipAddress ?? '—' },
+  { key: 'deviceType',   width: W_DEVICE,
+    title: () => colHeaderSelect('Dispositivo', 'deviceType', suFilters.value,
+      distinctOpts(enrichedSuspicious.value, 'deviceType')),
+    render: (row: any) => row.deviceType ?? '—' },
+  dateCol('Data', 'createdAt', suFilters.value, enrichedSuspicious.value),
+  timeCol(suFilters.value)('createdAt'),
+])
+
+const blacklistColumnsDrawer = computed<DataTableColumns>(() => [
+  { key: 'email',           width: W_EMAIL, ellipsis: true,
+    title: () => colHeader('Email', 'email', blFilters.value) },
+  { key: 'userAgent',       width: W_UA,    ellipsis: true,
+    title: () => colHeader('User Agent', 'userAgent', blFilters.value),
+    render: (row: any) => row.userAgent ?? '—' },
+  { key: 'fingerprintHash', width: W_FP,
+    title: () => colHeader('Fingerprint', 'fingerprintHash', blFilters.value),
+    render: (row: any) => row.fingerprintHash
+      ? h('span', {
+          class: 'fp-link',
+          title: row.fingerprintHash,
+          onClick: (e: MouseEvent) => { e.stopPropagation(); openDeviceModal(row.deviceDetailId) },
+        }, row.fingerprintHash.slice(0, 12) + '…')
+      : '—' },
+  dateCol('Data', 'blacklistedAt', blFilters.value, enrichedBlacklist.value),
+  timeCol(blFilters.value)('blacklistedAt'),
+])
 
 // ─── Access grant form ────────────────────────────────────────────────────────
 
@@ -473,4 +862,70 @@ const grantsColumns: DataTableColumns = [
 
 .legend-fail 
   color: #d03050
+
+// ── Detail drawer sizing ──────────────────────────────────────────────────────
+// Naive UI injects width as an inline style on .n-drawer. We override it so
+// the drawer is exactly as wide as the table needs, capped at 96 vw.
+// The :scroll-x prop on each n-data-table is the horizontal-overflow safety net
+// for viewports narrower than the preferred width.
+:global(.detail-drawer)
+  width: fit-content !important
+  max-width: 96vw !important
+  min-width: min(320px, 96vw) !important
+  overflow-x: hidden
+
+:global(.detail-drawer .n-drawer-body-content-wrapper)
+  overflow-x: auto
+
+// ── Drawer column headers with filter inputs ────────────────────────────────
+:deep(.col-header)
+  display: flex
+  flex-direction: column
+  gap: 4px
+  padding: 2px 0
+
+:deep(.col-label)
+  font-size: 0.78rem
+  font-weight: 600
+  white-space: nowrap
+  color: rgba(255,255,255,0.82)
+
+:deep(.col-filter-input),
+:deep(.col-filter-select)
+  width: 100%
+
+// ── Clickable fingerprint cell ───────────────────────────────────────────────
+:deep(.fp-link)
+  font-family: monospace
+  font-size: 0.8rem
+  color: var(--n-primary-color, #63e2b7)
+  cursor: pointer
+  border-bottom: 1px dashed currentColor
+  &:hover
+    opacity: 0.75
+
+// ── Device modal helpers ─────────────────────────────────────────────────────
+.mono
+  font-family: monospace
+  font-size: 0.8rem
+
+.break-all
+  word-break: break-all
+
+// ── Clickable KPI rows ──────────────────────────────────────────────────────
+.kpi-link
+  display: flex
+  align-items: center
+  gap: 4px
+  cursor: pointer
+  padding: 3px 6px
+  border-radius: 4px
+  transition: background 0.15s ease
+  &:hover
+    background: rgba(255, 255, 255, 0.07)
+  .kpi-link-hint
+    opacity: 0
+    transition: opacity 0.15s ease
+  &:hover .kpi-link-hint
+    opacity: 1
 </style>

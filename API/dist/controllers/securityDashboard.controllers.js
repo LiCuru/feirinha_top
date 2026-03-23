@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getUserSecurityProfile = exports.getActiveBlacklistedDevices = exports.getActiveLockouts = exports.getRecentlyRevokedSessions = exports.getSuspiciousTimeline = exports.getLoginTimeline = exports.getTopRiskUsers = exports.getSystemOverview = void 0;
+exports.getUserSecurityProfile = exports.getSuspiciousActivities = exports.getTwoFactorAttempts = exports.getDeviceDetail = exports.getActiveBlacklistedDevices = exports.getActiveLockouts = exports.getRecentlyRevokedSessions = exports.getSuspiciousTimeline = exports.getLoginTimeline = exports.getTopRiskUsers = exports.getSystemOverview = void 0;
 const securityDashboardService_1 = require("../services/securityDashboardService");
 const getSystemOverview = async (req, res) => {
     try {
@@ -87,6 +87,48 @@ const getActiveBlacklistedDevices = async (req, res) => {
     }
 };
 exports.getActiveBlacklistedDevices = getActiveBlacklistedDevices;
+const getDeviceDetail = async (req, res) => {
+    try {
+        const { deviceId } = req.params;
+        const data = await securityDashboardService_1.SecurityDashboardService.getDeviceDetail(deviceId);
+        if (!data) {
+            res.status(404).json({ error: 'Dispositivo não encontrado' });
+            return;
+        }
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getDeviceDetail:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getDeviceDetail = getDeviceDetail;
+const getTwoFactorAttempts = async (req, res) => {
+    try {
+        const days = req.query.days ? parseInt(req.query.days) : 30;
+        const limit = req.query.limit ? parseInt(req.query.limit) : 200;
+        const data = await securityDashboardService_1.SecurityDashboardService.getTwoFactorAttempts({ days }, limit);
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getTwoFactorAttempts:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getTwoFactorAttempts = getTwoFactorAttempts;
+const getSuspiciousActivities = async (req, res) => {
+    try {
+        const days = req.query.days ? parseInt(req.query.days) : 30;
+        const limit = req.query.limit ? parseInt(req.query.limit) : 200;
+        const data = await securityDashboardService_1.SecurityDashboardService.getSuspiciousActivities({ days }, limit);
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getSuspiciousActivities:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getSuspiciousActivities = getSuspiciousActivities;
 const getUserSecurityProfile = async (req, res) => {
     try {
         const { usuarioId } = req.params;

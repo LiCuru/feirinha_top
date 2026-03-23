@@ -80,6 +80,42 @@ export const getActiveBlacklistedDevices = async (req: AuthenticatedRequest, res
   }
 };
 
+export const getDeviceDetail = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { deviceId } = req.params;
+    const data = await SecurityDashboardService.getDeviceDetail(deviceId);
+    if (!data) { res.status(404).json({ error: 'Dispositivo não encontrado' }); return; }
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getDeviceDetail:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const getTwoFactorAttempts = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const days  = req.query.days  ? parseInt(req.query.days  as string) : 30;
+    const limit = req.query.limit ? parseInt(req.query.limit as string) : 200;
+    const data = await SecurityDashboardService.getTwoFactorAttempts({ days }, limit);
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getTwoFactorAttempts:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const getSuspiciousActivities = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const days  = req.query.days  ? parseInt(req.query.days  as string) : 30;
+    const limit = req.query.limit ? parseInt(req.query.limit as string) : 200;
+    const data = await SecurityDashboardService.getSuspiciousActivities({ days }, limit);
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getSuspiciousActivities:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
 export const getUserSecurityProfile = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { usuarioId } = req.params;

@@ -305,6 +305,9 @@ taskRouter.get('/admin/security/suspicious-timeline', sessionAuth_1.authenticate
 taskRouter.get('/admin/security/revoked-sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getRecentlyRevokedSessions);
 taskRouter.get('/admin/security/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getActiveLockouts);
 taskRouter.get('/admin/security/blacklisted-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getActiveBlacklistedDevices);
+taskRouter.get('/admin/security/device/:deviceId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getDeviceDetail);
+taskRouter.get('/admin/security/two-factor-attempts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getTwoFactorAttempts);
+taskRouter.get('/admin/security/suspicious-activities', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getSuspiciousActivities);
 taskRouter.get('/admin/security/users/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getUserSecurityProfile);
 // ─── Access grant routes (admin only) ─────────────────────────────────────────
 taskRouter.get('/admin/access/funcionalidades', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listFuncionalidades);

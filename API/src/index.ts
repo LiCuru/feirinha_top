@@ -29,6 +29,8 @@ import { createImagem, deleteImagem, upload, getImagensByUserId } from './contro
 import {
   getSystemOverview, getTopRiskUsers, getLoginTimeline, getSuspiciousTimeline,
   getRecentlyRevokedSessions, getActiveLockouts, getActiveBlacklistedDevices,
+  getDeviceDetail,
+  getTwoFactorAttempts, getSuspiciousActivities,
   getUserSecurityProfile,
 } from './controllers/securityDashboard.controllers';
 
@@ -456,6 +458,9 @@ taskRouter.get('/admin/security/suspicious-timeline', authenticateSession, requi
 taskRouter.get('/admin/security/revoked-sessions',    authenticateSession, requireAdmin, getRecentlyRevokedSessions);
 taskRouter.get('/admin/security/lockouts',            authenticateSession, requireAdmin, getActiveLockouts);
 taskRouter.get('/admin/security/blacklisted-devices', authenticateSession, requireAdmin, getActiveBlacklistedDevices);
+taskRouter.get('/admin/security/device/:deviceId',      authenticateSession, requireAdmin, getDeviceDetail);
+taskRouter.get('/admin/security/two-factor-attempts', authenticateSession, requireAdmin, getTwoFactorAttempts);
+taskRouter.get('/admin/security/suspicious-activities', authenticateSession, requireAdmin, getSuspiciousActivities);
 taskRouter.get('/admin/security/users/:usuarioId',    authenticateSession, requireAdmin, getUserSecurityProfile);
 
 // ─── Access grant routes (admin only) ─────────────────────────────────────────

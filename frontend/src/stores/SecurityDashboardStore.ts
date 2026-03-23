@@ -40,6 +40,24 @@ export interface BlacklistedDevice {
   fingerprintHash: string | null; userAgent: string | null; blacklistedAt: string
 }
 
+export interface DeviceDetail {
+  id: string; fingerprintHash: string | null; macAddress: string | null
+  userAgent: string | null; deviceType: string | null
+  screenResolution: string | null; screenColorDepth: number | null
+  pixelRatio: string | null; createdAt: string
+}
+
+export interface TwoFactorAttempt {
+  id: string; email: string; attemptType: string; success: boolean
+  failureReason: string | null; createdAt: string
+}
+
+export interface SuspiciousActivity {
+  id: string; email: string | null; activityType: string
+  description: string | null; ipAddress: string | null
+  deviceType: string | null; userAgent: string | null; createdAt: string
+}
+
 export interface Funcionalidade { id: string; funcionalidade: string }
 export interface Acesso { id: string; acesso: string }
 export interface UsuarioOption { id: string; email: string; nome: string | null }
@@ -71,6 +89,14 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   const revokedSessions    = ref<RevokedSession[]>([])
   const activeLockouts     = ref<ActiveLockout[]>([])
   const blacklistedDevices = ref<BlacklistedDevice[]>([])
+
+  // Single-record detail (for device modal)
+  const deviceDetail       = ref<DeviceDetail | null>(null)
+  const deviceDetailLoading = ref(false)
+
+  // Detail lists (for drawers)
+  const twoFactorAttempts  = ref<TwoFactorAttempt[]>([])
+  const suspiciousActivities = ref<SuspiciousActivity[]>([])
 
   // Access management
   const funcionalidades    = ref<Funcionalidade[]>([])
@@ -131,6 +157,33 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     } catch (e: any) { error.value = e.message }
   }
 
+  async function fetchDeviceDetail(deviceId: string) {
+    deviceDetailLoading.value = true
+    deviceDetail.value = null
+    try {
+      const res = await api.get(`/admin/security/device/${deviceId}`)
+      if (!res.ok) throw new Error(await res.text())
+      deviceDetail.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+    finally { deviceDetailLoading.value = false }
+  }
+
+  async function fetchTwoFactorAttempts() {
+    try {
+      const res = await api.get(`/admin/security/two-factor-attempts?days=${days.value}&limit=200`)
+      if (!res.ok) throw new Error(await res.text())
+      twoFactorAttempts.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+  }
+
+  async function fetchSuspiciousActivities() {
+    try {
+      const res = await api.get(`/admin/security/suspicious-activities?days=${days.value}&limit=200`)
+      if (!res.ok) throw new Error(await res.text())
+      suspiciousActivities.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+  }
+
   async function fetchBlacklistedDevices() {
     try {
       const res = await api.get(`/admin/security/blacklisted-devices`)
@@ -150,6 +203,8 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       fetchRevokedSessions(),
       fetchActiveLockouts(),
       fetchBlacklistedDevices(),
+      fetchTwoFactorAttempts(),
+      fetchSuspiciousActivities(),
     ])
     loading.value = false
   }
@@ -209,9 +264,12 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     days,
     overview, riskUsers, loginTimeline, suspiciousTimeline,
     revokedSessions, activeLockouts, blacklistedDevices,
+    deviceDetail, deviceDetailLoading, fetchDeviceDetail,
+    twoFactorAttempts, suspiciousActivities,
     funcionalidades, acessos, usuarios, activeGrants,
     loading, error,
     fetchAllSecurityData, fetchAccessData,
+    fetchTwoFactorAttempts, fetchSuspiciousActivities,
     grantAccess, revokeAccess,
   }
 })

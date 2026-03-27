@@ -1,6 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ActivityLogService = void 0;
+exports.buildLogFromRequest = buildLogFromRequest;
+exports.safeLog = safeLog;
 const prismaClient_1 = require("../prismaClient");
 class ActivityLogService {
     /**
@@ -373,4 +375,40 @@ class ActivityLogService {
 }
 exports.ActivityLogService = ActivityLogService;
 exports.default = ActivityLogService;
+/**
+ * Build an `ActivityLogInput` from an Express `Request` that has already
+ * passed through `authenticateSession`.  Call this after the business logic
+ * is done so you can include the final `statusCode`.
+ */
+function buildLogFromRequest(req, extra = {}) {
+    if (!req.user?.id)
+        return null;
+    return {
+        usuarioId: req.user.id,
+        deviceDetailId: req.deviceDetailId ?? null,
+        ipAddress: req.ip ?? req.socket?.remoteAddress ?? null,
+        httpMethod: req.method,
+        endpoint: req.originalUrl,
+        statusCode: extra.statusCode ?? null,
+        tableName: extra.tableName ?? null,
+        tableId: extra.tableId ?? null,
+    };
+}
+/**
+ * Fire-and-forget activity log — never throws, never delays the response.
+ * Intended to be the single call controllers make:
+ *
+ *   ```ts
+ *   safeLog(req, { statusCode: 201, tableName: 'produto', tableId: produto.id });
+ *   res.status(201).json(produto);
+ *   ```
+ */
+function safeLog(req, extra = {}) {
+    const entry = buildLogFromRequest(req, extra);
+    if (!entry)
+        return;
+    ActivityLogService.logActivity(entry).catch((err) => {
+        console.error('[ActivityLog] background log failed:', err?.message ?? err);
+    });
+}
 //# sourceMappingURL=activityLogService.js.map

@@ -36,30 +36,30 @@ export class PasswordService {
      * @param deviceFingerprintHash - Optional: fingerprint hash to find existing device
      */
     static async createPassword(
-        userId: string, 
-        password: string, 
+        userId: string,
+        password: string,
         deviceDetailId?: string,
-        deviceFingerprintHash?: string
+        deviceFingerprintHash?: string,
+        /** Who is setting the password. Defaults to the user themselves. */
+        createdBy?: string,
     ) {
         const hashedPassword = await this.hashPassword(password);
-        
+
         const data: any = {
             usuario_id: userId,
-            senha_hash: hashedPassword
+            senha_hash: hashedPassword,
+            created_by: createdBy ?? userId,
         };
-        
-        // If deviceDetailId is provided, use it directly
+
         if (deviceDetailId) {
             data.device_detail_id = deviceDetailId;
-        } 
-        // Otherwise, if fingerprint hash is provided, look up existing device
-        else if (deviceFingerprintHash) {
+        } else if (deviceFingerprintHash) {
             const device = await DeviceDetailService.findByHash(deviceFingerprintHash);
             if (device) {
                 data.device_detail_id = device.id;
             }
         }
-        
+
         return prisma.usuarioPassword.create({ data });
     }
 

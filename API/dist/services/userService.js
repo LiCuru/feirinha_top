@@ -106,7 +106,8 @@ class UserService {
             await tx.usuarioPassword.create({
                 data: {
                     usuario_id: newUser.id,
-                    senha_hash: hashedPassword
+                    senha_hash: hashedPassword,
+                    created_by: newUser.id,
                 }
             });
             return newUser;

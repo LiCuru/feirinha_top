@@ -44,7 +44,8 @@ model Usuario {
   created_at                 DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
-  usuario_passwords        UsuarioPassword[]
+  usuario_passwords        UsuarioPassword[]                  @relation("UsuarioPasswordOwner")
+  created_passwords        UsuarioPassword[]                  @relation("UsuarioPasswordCreator")
   sessoes                  Sessao[]                           @relation("UserSessions")
   revoked_sessions         Sessao[]                           @relation("RevokedSessions")
   usuario_nomes            UsuarioNome[]
@@ -108,11 +109,13 @@ model UsuarioPassword {
   usuario_id       String   @db.Uuid
   senha_hash       String   @db.VarChar(255)
   device_detail_id String?  @db.Uuid
+  created_by       String   @db.Uuid
   created_at       DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
-  usuario       Usuario       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  usuario       Usuario       @relation("UsuarioPasswordOwner", fields: [usuario_id], references: [id], onDelete: Cascade)
   device_detail DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  creator       Usuario       @relation("UsuarioPasswordCreator", fields: [created_by], references: [id], onDelete: Restrict)
 
   @@map("usuario_password")
 }

@@ -75,7 +75,8 @@ export async function createUserWithPassword(data: {
   await prisma.usuarioPassword.create({
     data: {
       usuario_id: user.id,
-      senha_hash: senhaHash
+      senha_hash: senhaHash,
+      created_by: user.id,
     }
   });
 
@@ -101,7 +102,8 @@ export async function updateUserPassword(usuarioId: string, newPassword: string)
   const newPasswordRecord = await prisma.usuarioPassword.create({
     data: {
       usuario_id: usuarioId,
-      senha_hash: senhaHash
+      senha_hash: senhaHash,
+      created_by: usuarioId,
     }
   });
 

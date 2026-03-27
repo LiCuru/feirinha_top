@@ -63,17 +63,18 @@ class PasswordService {
      * @param deviceDetailId - Optional: existing device_detail ID to link
      * @param deviceFingerprintHash - Optional: fingerprint hash to find existing device
      */
-    static async createPassword(userId, password, deviceDetailId, deviceFingerprintHash) {
+    static async createPassword(userId, password, deviceDetailId, deviceFingerprintHash, 
+    /** Who is setting the password. Defaults to the user themselves. */
+    createdBy) {
         const hashedPassword = await this.hashPassword(password);
         const data = {
             usuario_id: userId,
-            senha_hash: hashedPassword
+            senha_hash: hashedPassword,
+            created_by: createdBy ?? userId,
         };
-        // If deviceDetailId is provided, use it directly
         if (deviceDetailId) {
             data.device_detail_id = deviceDetailId;
         }
-        // Otherwise, if fingerprint hash is provided, look up existing device
         else if (deviceFingerprintHash) {
             const device = await deviceDetailService_1.DeviceDetailService.findByHash(deviceFingerprintHash);
             if (device) {

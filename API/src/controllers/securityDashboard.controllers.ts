@@ -116,6 +116,44 @@ export const getSuspiciousActivities = async (req: AuthenticatedRequest, res: Re
   }
 };
 
+export const getUserDetail = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { usuarioId } = req.params;
+    const data = await SecurityDashboardService.getUserDetail(usuarioId);
+    if (!data) { res.status(404).json({ error: 'Usuário não encontrado' }); return; }
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getUserDetail:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const getTableRecord = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { tableName, tableId } = req.params;
+    const data = await SecurityDashboardService.getTableRecord(tableName, tableId);
+    if (!data) { res.status(404).json({ error: 'Registro não encontrado' }); return; }
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getTableRecord:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const getActivityLogs = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const days           = req.query.days           ? parseInt(req.query.days           as string) : 30;
+    const limit          = req.query.limit          ? parseInt(req.query.limit          as string) : 200;
+    const usuarioId      = req.query.usuarioId      as string | undefined;
+    const deviceDetailId = req.query.deviceDetailId as string | undefined;
+    const data = await SecurityDashboardService.getActivityLogs({ days }, limit, { usuarioId, deviceDetailId });
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getActivityLogs:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
 export const getUserSecurityProfile = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { usuarioId } = req.params;

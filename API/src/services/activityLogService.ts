@@ -1,12 +1,10 @@
+import { Request } from 'express';
 import { prisma } from '../prismaClient';
 
 /**
  * Activity Log Service
  * Handles logging and retrieval of user activities for audit trails,
  * security monitoring, and analytics.
- * 
- * Note: This service uses a minimal schema. Fields like table_name, http_method, 
- * status_code, and resource tracking are not supported by the current database schema.
  */
 
 export interface ActivityLogInput {
@@ -449,3 +447,54 @@ export class ActivityLogService {
 }
 
 export default ActivityLogService;
+
+// ---------------------------------------------------------------------------
+// Controller helpers
+// ---------------------------------------------------------------------------
+
+export interface RequestLogExtra {
+  /** HTTP status code that the controller is about to send */
+  statusCode?: number;
+  /** The primary table affected, e.g. 'produto', 'usuario' */
+  tableName?: string;
+  /** The primary record id that was created/updated/deleted */
+  tableId?: string;
+}
+
+/**
+ * Build an `ActivityLogInput` from an Express `Request` that has already
+ * passed through `authenticateSession`.  Call this after the business logic
+ * is done so you can include the final `statusCode`.
+ */
+export function buildLogFromRequest(req: Request, extra: RequestLogExtra = {}): ActivityLogInput | null {
+  if (!req.user?.id) return null;
+
+  return {
+    usuarioId:      req.user.id,
+    deviceDetailId: req.deviceDetailId ?? null,
+    ipAddress:      req.ip ?? req.socket?.remoteAddress ?? null,
+    httpMethod:     req.method,
+    endpoint:       req.originalUrl,
+    statusCode:     extra.statusCode  ?? null,
+    tableName:      extra.tableName   ?? null,
+    tableId:        extra.tableId     ?? null,
+  };
+}
+
+/**
+ * Fire-and-forget activity log — never throws, never delays the response.
+ * Intended to be the single call controllers make:
+ *
+ *   ```ts
+ *   safeLog(req, { statusCode: 201, tableName: 'produto', tableId: produto.id });
+ *   res.status(201).json(produto);
+ *   ```
+ */
+export function safeLog(req: Request, extra: RequestLogExtra = {}): void {
+  const entry = buildLogFromRequest(req, extra);
+  if (!entry) return;
+
+  ActivityLogService.logActivity(entry).catch((err) => {
+    console.error('[ActivityLog] background log failed:', err?.message ?? err);
+  });
+}

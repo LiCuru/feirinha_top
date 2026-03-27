@@ -18,6 +18,8 @@ declare global {
             sessionId?: string;
             sessionToken?: string;
             sessionDetailId?: string;
+            /** device_detail.id for the session — used by activity-log helpers */
+            deviceDetailId?: string;
         }
     }
 }
@@ -101,6 +103,7 @@ export const authenticateSession = async (req: Request, res: Response, next: Nex
         req.user = sessionData.user;
         req.sessionId = sessionData.session?.id;
         req.sessionToken = sessionToken;
+        req.deviceDetailId = sessionData.session?.device_detail_id ?? undefined;
 
         next();
     } catch (error) {
@@ -143,6 +146,7 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
                 req.user = sessionData.user;
                 req.sessionId = sessionData.session?.id;
                 req.sessionToken = sessionToken;
+                req.deviceDetailId = sessionData.session?.device_detail_id ?? undefined;
             }
         }
 

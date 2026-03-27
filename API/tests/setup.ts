@@ -230,7 +230,8 @@ export class TestSetup {
     await prisma.usuarioPassword.create({
       data: {
         usuario_id: testUser.id,
-        senha_hash: hashedPassword
+        senha_hash: hashedPassword,
+        created_by: testUser.id,
       }
     });
     
@@ -256,7 +257,8 @@ export class TestSetup {
     await prisma.usuarioPassword.create({
       data: {
         usuario_id: testUser2.id,
-        senha_hash: hashedPassword
+        senha_hash: hashedPassword,
+        created_by: testUser2.id,
       }
     });
     

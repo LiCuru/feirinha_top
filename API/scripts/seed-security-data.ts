@@ -207,6 +207,67 @@ async function cleanup() {
   await prisma.sessaoDetail.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.sessao.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.loginAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
+
+  // Commerce & product data seeded by this script.
+  // Raw SQL is used because the live DB schema differs from the Prisma client.
+  await prisma.$executeRaw`
+    DELETE FROM pagamento_pix
+    WHERE compra_id IN (
+      SELECT id FROM compra WHERE usuario_comprador_id = ANY(${ids}::uuid[])
+    )
+  `;
+  await prisma.$executeRaw`
+    DELETE FROM compra_produto
+    WHERE compra_id IN (
+      SELECT id FROM compra WHERE usuario_comprador_id = ANY(${ids}::uuid[])
+    )
+  `;
+  await prisma.$executeRaw`DELETE FROM compra WHERE usuario_comprador_id = ANY(${ids}::uuid[])`;
+
+  await prisma.$executeRaw`
+    DELETE FROM compra_produto
+    WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+  `;
+  await prisma.$executeRaw`
+    DELETE FROM post_imagem
+    WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+  `;
+  await prisma.$executeRaw`
+    DELETE FROM post_nome
+    WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+  `;
+  await prisma.$executeRaw`
+    DELETE FROM post_descricao
+    WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+  `;
+  await prisma.$executeRaw`
+    DELETE FROM post_preco
+    WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+  `;
+  await prisma.$executeRaw`
+    DELETE FROM post_tag
+    WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+  `;
+  await prisma.$executeRaw`DELETE FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[])`;
+
+  await prisma.$executeRaw`
+    DELETE FROM produto_imagem
+    WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
+  `;
+  await prisma.$executeRaw`
+    DELETE FROM produto_nome
+    WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
+  `;
+  await prisma.$executeRaw`
+    DELETE FROM produto_descricao
+    WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
+  `;
+  await prisma.$executeRaw`DELETE FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[])`;
+  await prisma.$executeRaw`DELETE FROM imagem WHERE uploaded_by = ANY(${ids}::uuid[])`;
+  // produto_tipo and especie rows tagged with a seed sentinel name
+  await prisma.$executeRaw`DELETE FROM produto_tipo WHERE tipo LIKE 'seed:%'`;
+  await prisma.$executeRaw`DELETE FROM especie WHERE nome_cientifico LIKE 'seed:%'`;
+
   await prisma.usuarioNome.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.usuarioPassword.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.usuario.deleteMany({ where: { id: { in: ids } } });
@@ -245,6 +306,40 @@ async function main() {
   // Alice has 2FA enabled
   await prisma.usuario.update({ where: { id: alice }, data: { two_factor_enabled: true } });
   log('Alice: 2FA enabled');
+
+  // ── 1.5. Catalogue prerequisites ──────────────────────────────────────────
+  // Use raw SQL — the live DB schema has extra NOT NULL columns not in the
+  // generated Prisma client (e.g. produto_tipo.modified_by).
+  section('1.5. Catalogue prerequisites (especie, produto_tipo, post_unidade)');
+
+  const [[seedEspecie], [seedTipo], [seedUnidade]] = await Promise.all([
+    prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO especie (nome_cientifico, genero, familia, variedade, especie_crioula)
+      VALUES ('seed:Solanum lycopersicum', 'Solanum', 'Solanaceae', 'Tomate Cereja', true)
+      RETURNING id
+    `,
+    prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO produto_tipo (tipo, modification_type, modified_by)
+      VALUES ('seed:Hortaliça', 'create', ${alice}::uuid)
+      RETURNING id
+    `,
+    prisma.$queryRaw<{ id: string }[]>`
+      WITH existing AS (SELECT id FROM post_unidade WHERE unidade = 'kg' LIMIT 1),
+           inserted AS (
+             INSERT INTO post_unidade (unidade)
+             SELECT 'kg' WHERE NOT EXISTS (SELECT 1 FROM existing)
+             RETURNING id
+           )
+      SELECT id FROM existing
+      UNION ALL
+      SELECT id FROM inserted
+      LIMIT 1
+    `,
+  ]);
+
+  log(`Especie:      ${seedEspecie.id}`);
+  log(`ProdutoTipo:  ${seedTipo.id}`);
+  log(`PostUnidade:  ${seedUnidade.id} (kg)`);
 
   // ── 2. Devices ────────────────────────────────────────────────────────────
   section('2. Registering devices');
@@ -593,33 +688,221 @@ async function main() {
 
   log(`Inserted ${suspCount} suspicious device activity events`);
 
+  // ── 12a. Domain records (imagem, produto, post, compra) ───────────────────
+  // Raw SQL is used throughout because the live DB schema diverges from the
+  // generated Prisma client (different column names / extra NOT NULLs).
+  section('12a. Domain records — imagem, produto, post, compra');
+
+  // Imagens — one per active user
+  const seedImagens: string[] = [];
+  for (const uid of [alice, bob, carlos, diana]) {
+    const [row] = await prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO imagem (imagem_url, uploaded_by, file_size, mime_type, approved)
+      VALUES (
+        ${'https://cdn.feirinha.dev/seed/' + uid + '.jpg'},
+        ${uid}::uuid,
+        ${rand(50_000, 500_000)},
+        'image/jpeg',
+        true
+      )
+      RETURNING id
+    `;
+    seedImagens.push(row.id);
+  }
+  log(`Created ${seedImagens.length} seed imagens`);
+
+  // Produtos — 3 per active user
+  const seedProdutos: string[] = [];
+  const produtoOwners = [alice, bob, carlos, diana];
+  const produtoNames = ['Tomate Cereja', 'Alface Crespa', 'Cenoura Orgânica', 'Abóbora Moranga',
+                        'Brócolis', 'Couve-Flor', 'Pepino', 'Berinjela', 'Pimentão', 'Cebola',
+                        'Batata Doce', 'Rabanete'];
+  for (let i = 0; i < produtoOwners.length * 3; i++) {
+    const owner = produtoOwners[i % produtoOwners.length];
+    const certificado = rand(0, 1) === 1;
+    const validade = rand(3, 14);
+
+    const [produto] = await prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO produto (usuario_produtor_id, tipo_id, especie_id, certificado,
+                           ingrediente_nao_organico, validade_estimada_dias, modified_by)
+      VALUES (
+        ${owner}::uuid, ${seedTipo.id}::uuid, ${seedEspecie.id}::uuid,
+        ${certificado}, false, ${validade}, ${owner}::uuid
+      )
+      RETURNING id
+    `;
+    await prisma.$executeRaw`
+      INSERT INTO produto_nome (produto_id, nome, named_by)
+      VALUES (${produto.id}::uuid, ${produtoNames[i % produtoNames.length]}, ${owner}::uuid)
+    `;
+    await prisma.$executeRaw`
+      INSERT INTO produto_descricao (produto_id, descricao, described_by)
+      VALUES (${produto.id}::uuid, ${'Produto orgânico cultivado localmente. Lote seed #' + (i + 1) + '.'}, ${owner}::uuid)
+    `;
+    seedProdutos.push(produto.id);
+  }
+  log(`Created ${seedProdutos.length} seed produtos`);
+
+  // Posts — one per produto
+  const seedPosts: string[] = [];
+  for (let i = 0; i < seedProdutos.length; i++) {
+    const owner = produtoOwners[i % produtoOwners.length];
+    const preco = (rand(3, 25) + rand(0, 99) / 100).toFixed(4);
+
+    const [post] = await prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO post (produto_id, usuario_vendedor_id, quantidade, unidade_id,
+                        a_venda, modification_type, modified_by)
+      VALUES (
+        ${seedProdutos[i]}::uuid, ${owner}::uuid, ${rand(5, 50)}, ${seedUnidade.id}::uuid,
+        true, 'create', ${owner}::uuid
+      )
+      RETURNING id
+    `;
+    await prisma.$executeRaw`
+      INSERT INTO post_nome (post_id, nome, named_by)
+      VALUES (${post.id}::uuid, ${produtoNames[i % produtoNames.length]}, ${owner}::uuid)
+    `;
+    await prisma.$executeRaw`
+      INSERT INTO post_preco (post_id, preco_unitario, priced_by)
+      VALUES (${post.id}::uuid, ${preco}::numeric, ${owner}::uuid)
+    `;
+    await prisma.$executeRaw`
+      INSERT INTO post_descricao (post_id, descricao, described_by)
+      VALUES (${post.id}::uuid, ${'Disponível para entrega. Cultivo agroecológico. Lote seed #' + (i + 1) + '.'}, ${owner}::uuid)
+    `;
+    seedPosts.push(post.id);
+  }
+  log(`Created ${seedPosts.length} seed posts`);
+
+  // Compras — buyers purchase from seed posts across the 30-day window
+  const seedCompras: string[] = [];
+  const buyers = [alice, bob, diana];
+  for (let day = DAYS; day >= 1; day -= rand(3, 6)) {
+    const buyer  = buyers[rand(0, buyers.length - 1)];
+    const postId = seedPosts[rand(0, seedPosts.length - 1)];
+    // Derive produto_id from post (needed by compra_produto FK)
+    const [postRow] = await prisma.$queryRaw<{ produto_id: string }[]>`
+      SELECT produto_id FROM post WHERE id = ${postId}::uuid
+    `;
+    const qty    = rand(1, 5);
+    const preco  = (rand(3, 25) + rand(0, 99) / 100).toFixed(4);
+    const total  = (qty * parseFloat(preco)).toFixed(4);
+    const status = rand(0, 3) === 0 ? 'cancelado' : 'entregue';
+    const ts     = daysAgo(day, rand(0, 43_200_000));
+
+    const [compra] = await prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO compra (usuario_comprador_id, total_amount, status, payment_method, timestamp)
+      VALUES (
+        ${buyer}::uuid, ${total}::numeric,
+        ${status}, ${rand(0, 1) === 0 ? 'pix' : 'dinheiro'}, ${ts}
+      )
+      RETURNING id
+    `;
+    await prisma.$executeRaw`
+      INSERT INTO compra_produto (compra_id, post_id, produto_id, quantidade, preco_unitario)
+      VALUES (
+        ${compra.id}::uuid, ${postId}::uuid, ${postRow.produto_id}::uuid,
+        ${qty}, ${preco}::numeric
+      )
+    `;
+    seedCompras.push(compra.id);
+  }
+  log(`Created ${seedCompras.length} seed compras`);
+
   // ── 12. User activity logs ────────────────────────────────────────────────
   section('12. User activity logs');
 
-  const endpoints = [
-    { method: 'GET',    path: '/api/posts',          status: 200 },
-    { method: 'POST',   path: '/api/posts',          status: 201 },
-    { method: 'PUT',    path: '/api/posts/1',        status: 200 },
-    { method: 'DELETE', path: '/api/posts/5',        status: 204 },
-    { method: 'GET',    path: '/api/usuarios/me',    status: 200 },
-    { method: 'GET',    path: '/api/imagens',        status: 200 },
-    { method: 'POST',   path: '/api/compras',        status: 201 },
-    { method: 'GET',    path: '/api/admin/usuarios', status: 403 },
-    { method: 'POST',   path: '/api/auth/login',     status: 401 },
+  // Pool of real IDs keyed by table name — activity logs will reference these.
+  const tableIdPool: Record<string, string[]> = {
+    post:    seedPosts,
+    produto: seedProdutos,
+    imagem:  seedImagens,
+    compra:  seedCompras,
+    usuario: [alice, bob, carlos, diana],
+  };
+
+  const endpoints: { method: string; path: string; table: string | null; status: number }[] = [
+    { method: 'GET',    path: '/api/posts',           table: 'post',    status: 200 },
+    { method: 'POST',   path: '/api/posts',           table: 'post',    status: 201 },
+    { method: 'PUT',    path: '/api/posts/:id',       table: 'post',    status: 200 },
+    { method: 'DELETE', path: '/api/posts/:id',       table: 'post',    status: 204 },
+    { method: 'GET',    path: '/api/usuarios/me',     table: 'usuario', status: 200 },
+    { method: 'PUT',    path: '/api/usuarios/me',     table: 'usuario', status: 200 },
+    { method: 'GET',    path: '/api/imagens',         table: 'imagem',  status: 200 },
+    { method: 'POST',   path: '/api/imagens',         table: 'imagem',  status: 201 },
+    { method: 'GET',    path: '/api/produtos',        table: 'produto', status: 200 },
+    { method: 'GET',    path: '/api/produtos/:id',    table: 'produto', status: 200 },
+    { method: 'POST',   path: '/api/compras',         table: 'compra',  status: 201 },
+    { method: 'GET',    path: '/api/admin/usuarios',  table: 'usuario', status: 403 },
+    { method: 'POST',   path: '/api/auth/login',      table: null,      status: 401 },
+    { method: 'POST',   path: '/api/auth/logout',     table: null,      status: 200 },
+    { method: 'GET',    path: '/api/auth/session',    table: null,      status: 200 },
   ];
+
+  // Per-user device + IP combos used for richer log entries
+  const userDeviceMap: Record<string, { deviceId: string; ip: string }[]> = {
+    [alice]:  [
+      { deviceId: desktopDevice.id, ip: DEVICES.desktop_chrome.ip },
+    ],
+    [bob]:    [
+      { deviceId: mobileDevice.id,  ip: DEVICES.mobile_android.ip },
+    ],
+    [carlos]: [
+      { deviceId: laptopDevice.id,  ip: DEVICES.laptop_safari.ip  },
+      { deviceId: attackerDevice.id, ip: DEVICES.attacker_device.ip },
+    ],
+    [diana]:  [
+      { deviceId: laptopDevice.id,  ip: DEVICES.laptop_safari.ip  },
+      { deviceId: mobileDevice.id,  ip: DEVICES.mobile_android.ip },
+    ],
+  };
+
+  // Fetch the most recent sessao_detail per seed user so we can link logs to a
+  // real session_detail row (optional FK — null is also valid).
+  const sessaoDetails = await prisma.sessaoDetail.findMany({
+    where: { usuario_id: { in: [alice, bob, carlos, diana] } },
+    orderBy: { id: 'desc' },
+    distinct: ['usuario_id'],
+    select: { id: true, usuario_id: true },
+  });
+  const userSessaoDetailId: Record<string, string | null> = {
+    [alice]: null, [bob]: null, [carlos]: null, [diana]: null,
+  };
+  for (const sd of sessaoDetails) {
+    if (sd.usuario_id) userSessaoDetailId[sd.usuario_id] = sd.id;
+  }
+
   const activeUsers = [alice, bob, carlos, diana];
   let activityCount = 0;
 
   for (let day = DAYS; day >= 0; day--) {
     for (const uid of activeUsers) {
-      const dailyCount = rand(2, 8);
+      // Carlos has more activity on attack days (last 7 days)
+      const dailyCount = (uid === carlos && day <= 7) ? rand(8, 16) : rand(2, 8);
+      const deviceOptions = userDeviceMap[uid];
+
       for (let i = 0; i < dailyCount; i++) {
-        const ep = endpoints[rand(0, endpoints.length - 1)];
-        await ActivityLogService.logActivity({
-          usuarioId: uid,
-          httpMethod: ep.method,
-          endpoint: ep.path,
-          statusCode: ep.status,
+        const ep     = endpoints[rand(0, endpoints.length - 1)];
+        const dev    = deviceOptions[rand(0, deviceOptions.length - 1)];
+        const ts     = daysAgo(day, rand(0, 86_400_000));
+        const pool   = ep.table ? tableIdPool[ep.table] : null;
+        const tableId = pool && pool.length > 0
+          ? pool[rand(0, pool.length - 1)]
+          : null;
+
+        await prisma.userActivityLog.create({
+          data: {
+            usuario_id:       uid,
+            device_detail_id: dev.deviceId,
+            ip_address:       dev.ip,
+            sessao_detail_id: userSessaoDetailId[uid] ?? null,
+            http_method:      ep.method,
+            endpoint:         ep.path,
+            status_code:      ep.status,
+            table_name:       ep.table ?? null,
+            table_id:         tableId,
+            timestamp:        ts,
+          },
         });
         activityCount++;
       }
@@ -641,6 +924,10 @@ async function main() {
     prisma.passwordResetAttempt.count(),
     prisma.usuarioBlacklistedDevice.count({ where: { usuario_id: { in: allIds } } }),
     prisma.suspiciousDeviceActivity.count(),
+    prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM imagem WHERE uploaded_by = ANY(${allIds}::uuid[])`.then(r => Number(r[0].c)),
+    prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM produto WHERE usuario_produtor_id = ANY(${allIds}::uuid[])`.then(r => Number(r[0].c)),
+    prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM post WHERE usuario_vendedor_id = ANY(${allIds}::uuid[])`.then(r => Number(r[0].c)),
+    prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM compra WHERE usuario_comprador_id = ANY(${allIds}::uuid[])`.then(r => Number(r[0].c)),
     prisma.userActivityLog.count({ where: { usuario_id: { in: allIds } } }),
   ]);
   const labels = [
@@ -654,6 +941,10 @@ async function main() {
     'password_reset_attempt',
     'usuario_blacklisted_device',
     'suspicious_device_activity',
+    'imagem',
+    'produto',
+    'post',
+    'compra',
     'user_activity_log',
   ];
   console.log('');

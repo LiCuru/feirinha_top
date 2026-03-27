@@ -67,6 +67,7 @@ const authenticateSession = async (req, res, next) => {
         req.user = sessionData.user;
         req.sessionId = sessionData.session?.id;
         req.sessionToken = sessionToken;
+        req.deviceDetailId = sessionData.session?.device_detail_id ?? undefined;
         next();
     }
     catch (error) {
@@ -100,6 +101,7 @@ const optionalAuth = async (req, res, next) => {
                 req.user = sessionData.user;
                 req.sessionId = sessionData.session?.id;
                 req.sessionToken = sessionToken;
+                req.deviceDetailId = sessionData.session?.device_detail_id ?? undefined;
             }
         }
         next();

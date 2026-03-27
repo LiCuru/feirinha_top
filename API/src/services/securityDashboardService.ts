@@ -701,6 +701,218 @@ export class SecurityDashboardService {
     });
   }
 
+  static async getUserDetail(usuarioId: string): Promise<{
+    id: string; email: string; username_slug: string | null
+    banned: boolean; email_validado: boolean; two_factor_enabled: boolean
+    created_at: Date; deleted_at: Date | null
+    nome: string | null
+  } | null> {
+    const row = await prisma.usuario.findUnique({
+      where: { id: usuarioId },
+      select: {
+        id: true, email: true, username_slug: true,
+        banned: true, email_validado: true, two_factor_enabled: true,
+        created_at: true, deleted_at: true,
+        usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
+      },
+    });
+    if (!row) return null;
+    return {
+      id:                 row.id,
+      email:              row.email,
+      username_slug:      row.username_slug,
+      banned:             row.banned,
+      email_validado:     row.email_validado,
+      two_factor_enabled: row.two_factor_enabled,
+      created_at:         row.created_at,
+      deleted_at:         row.deleted_at,
+      nome:               row.usuario_nomes[0]?.nome ?? null,
+    };
+  }
+
+  static async getTableRecord(
+    tableName: string,
+    tableId: string,
+  ): Promise<{ tableName: string; tableId: string; fields: Record<string, unknown> } | null> {
+    // Only expose the tables that appear in user_activity_log.table_name.
+    // Each query returns a flat key-value map suitable for display in a descriptions list.
+    switch (tableName) {
+
+      case 'usuario': {
+        const row = await prisma.usuario.findUnique({
+          where: { id: tableId },
+          select: {
+            id: true, email: true, username_slug: true,
+            banned: true, email_validado: true, two_factor_enabled: true,
+            created_at: true, deleted_at: true,
+            usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
+          },
+        });
+        if (!row) return null;
+        return { tableName, tableId, fields: {
+          id: row.id,
+          nome: row.usuario_nomes[0]?.nome ?? '—',
+          email: row.email,
+          username_slug: row.username_slug ?? '—',
+          banned: row.banned,
+          email_validado: row.email_validado,
+          two_factor_enabled: row.two_factor_enabled,
+          created_at: row.created_at,
+          deleted_at: row.deleted_at ?? '—',
+        }};
+      }
+
+      case 'imagem': {
+        const row = await prisma.imagem.findUnique({
+          where: { id: tableId },
+          select: {
+            id: true, imagem_url: true, uploaded_at: true,
+            file_size: true, mime_type: true, approved: true, deleted: true,
+            uploader: { select: { email: true } },
+          },
+        });
+        if (!row) return null;
+        return { tableName, tableId, fields: {
+          id: row.id,
+          imagem_url: row.imagem_url,
+          mime_type: row.mime_type ?? '—',
+          file_size: row.file_size != null ? `${Math.round(Number(row.file_size) / 1024)} KB` : '—',
+          approved: row.approved,
+          deleted: row.deleted,
+          uploaded_by: row.uploader.email,
+          uploaded_at: row.uploaded_at,
+        }};
+      }
+
+      case 'produto': {
+        const row = await prisma.produto.findUnique({
+          where: { id: tableId },
+          select: {
+            id: true, certificado: true, validade_estimada_dias: true,
+            deleted: true, modified_at: true,
+            produto_nomes: { orderBy: { named_at: 'desc' }, take: 1, select: { nome: true } },
+            produto_tipo: { select: { tipo: true } },
+            especie: { select: { nome_cientifico: true } },
+          },
+        });
+        if (!row) return null;
+        return { tableName, tableId, fields: {
+          id: row.id,
+          nome: row.produto_nomes[0]?.nome ?? '—',
+          tipo: row.produto_tipo.tipo,
+          especie: row.especie?.nome_cientifico ?? '—',
+          certificado: row.certificado ?? '—',
+          validade_estimada_dias: row.validade_estimada_dias ?? '—',
+          deleted: row.deleted,
+          modified_at: row.modified_at,
+        }};
+      }
+
+      case 'post': {
+        const row = await prisma.post.findUnique({
+          where: { id: tableId },
+          select: {
+            id: true, quantidade: true, a_venda: true, reprovado: true, modified_at: true,
+            post_nomes:  { orderBy: { named_at: 'desc'  }, take: 1, select: { nome: true } },
+            post_precos: { orderBy: { priced_at: 'desc' }, take: 1, select: { preco_unitario: true } },
+            produto: { select: { produto_nomes: { orderBy: { named_at: 'desc' }, take: 1, select: { nome: true } } } },
+          },
+        });
+        if (!row) return null;
+        return { tableName, tableId, fields: {
+          id: row.id,
+          nome: row.post_nomes[0]?.nome ?? '—',
+          produto: row.produto.produto_nomes[0]?.nome ?? '—',
+          preco_unitario: row.post_precos[0]?.preco_unitario ?? '—',
+          quantidade: row.quantidade,
+          a_venda: row.a_venda,
+          reprovado: row.reprovado,
+          modified_at: row.modified_at,
+        }};
+      }
+
+      case 'compra': {
+        // compra uses the real DB column names (diverges from Prisma schema)
+        const rows = await prisma.$queryRaw<{
+          id: string; status: string; payment_method: string | null;
+          total_amount: string | null; timestamp: Date;
+          email: string | null;
+        }[]>`
+          SELECT c.id, c.status, c.payment_method, c.total_amount::text, c.timestamp,
+                 u.email
+          FROM compra c
+          LEFT JOIN usuario u ON u.id = c.usuario_comprador_id
+          WHERE c.id = ${tableId}::uuid
+          LIMIT 1
+        `;
+        if (!rows.length) return null;
+        const r = rows[0];
+        return { tableName, tableId, fields: {
+          id: r.id,
+          status: r.status,
+          payment_method: r.payment_method ?? '—',
+          total_amount: r.total_amount ?? '—',
+          timestamp: r.timestamp,
+          comprador: r.email ?? '—',
+        }};
+      }
+
+      default:
+        return null;
+    }
+  }
+
+  static async getActivityLogs(
+    range: DashboardTimeRange = {},
+    limit = 200,
+    filters: { usuarioId?: string; deviceDetailId?: string } = {}
+  ): Promise<{
+    id: string;
+    timestamp: Date;
+    usuarioId: string;
+    email: string | null;
+    deviceDetailId: string | null;
+    ipAddress: string | null;
+    httpMethod: string | null;
+    endpoint: string | null;
+    statusCode: number | null;
+    tableName: string | null;
+    tableId: string | null;
+  }[]> {
+    const { start, end } = resolveRange(range);
+
+    const where: any = { timestamp: { gte: start, lte: end } };
+    if (filters.usuarioId)     where.usuario_id      = filters.usuarioId;
+    if (filters.deviceDetailId) where.device_detail_id = filters.deviceDetailId;
+
+    const rows = await prisma.userActivityLog.findMany({
+      where,
+      orderBy: { timestamp: 'desc' },
+      take: limit,
+      include: {
+        usuario: {
+          select: {
+            email: true,
+          },
+        },
+      },
+    });
+
+    return rows.map(r => ({
+      id:             r.id,
+      timestamp:      r.timestamp,
+      usuarioId:      r.usuario_id,
+      email:          r.usuario.email,
+      deviceDetailId: r.device_detail_id,
+      ipAddress:      r.ip_address,
+      httpMethod:     r.http_method,
+      endpoint:       r.endpoint,
+      statusCode:     r.status_code,
+      tableName:      r.table_name,
+      tableId:        r.table_id,
+    }));
+  }
+
   static async getUserSecurityProfile(
     usuarioId: string,
     days: number = 30

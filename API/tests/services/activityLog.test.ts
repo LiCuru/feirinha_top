@@ -1,5 +1,6 @@
-import ActivityLogService from '../../src/services/activityLogService';
+import ActivityLogService, { buildLogFromRequest, safeLog } from '../../src/services/activityLogService';
 import { prisma } from '../../src/prismaClient';
+import { Request } from 'express';
 
 describe('Activity Log Service', () => {
   let testUserId: string;
@@ -576,5 +577,76 @@ describe('Activity Log Service', () => {
       
       expect(activities.length).toBeGreaterThan(0);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Controller helper unit tests (no DB required)
+// ---------------------------------------------------------------------------
+
+function makeReq(overrides: Partial<Request> = {}): Request {
+  return {
+    user: { id: 'user-uuid-123', email: 'test@example.com' },
+    deviceDetailId: 'device-uuid-456',
+    ip: '10.0.0.1',
+    method: 'GET',
+    originalUrl: '/api/posts',
+    socket: { remoteAddress: '10.0.0.2' },
+    ...overrides,
+  } as unknown as Request;
+}
+
+describe('buildLogFromRequest', () => {
+  it('should build a full ActivityLogInput from a request', () => {
+    const req = makeReq();
+    const entry = buildLogFromRequest(req, { statusCode: 200, tableName: 'post', tableId: 'p1' });
+
+    expect(entry).not.toBeNull();
+    expect(entry!.usuarioId).toBe('user-uuid-123');
+    expect(entry!.deviceDetailId).toBe('device-uuid-456');
+    expect(entry!.ipAddress).toBe('10.0.0.1');
+    expect(entry!.httpMethod).toBe('GET');
+    expect(entry!.endpoint).toBe('/api/posts');
+    expect(entry!.statusCode).toBe(200);
+    expect(entry!.tableName).toBe('post');
+    expect(entry!.tableId).toBe('p1');
+  });
+
+  it('should return null when req.user is absent', () => {
+    const req = makeReq({ user: undefined });
+    expect(buildLogFromRequest(req)).toBeNull();
+  });
+
+  it('should fall back to socket.remoteAddress when req.ip is absent', () => {
+    const req = makeReq({ ip: undefined });
+    const entry = buildLogFromRequest(req);
+    expect(entry!.ipAddress).toBe('10.0.0.2');
+  });
+
+  it('should set optional extra fields to null when not provided', () => {
+    const req = makeReq();
+    const entry = buildLogFromRequest(req);
+
+    expect(entry!.statusCode).toBeNull();
+    expect(entry!.tableName).toBeNull();
+    expect(entry!.tableId).toBeNull();
+  });
+
+  it('should set deviceDetailId to null when absent on request', () => {
+    const req = makeReq({ deviceDetailId: undefined });
+    const entry = buildLogFromRequest(req);
+    expect(entry!.deviceDetailId).toBeNull();
+  });
+});
+
+describe('safeLog', () => {
+  it('should not throw when req.user is absent', () => {
+    const req = makeReq({ user: undefined });
+    expect(() => safeLog(req)).not.toThrow();
+  });
+
+  it('should not throw when called with a valid request', () => {
+    const req = makeReq();
+    expect(() => safeLog(req, { statusCode: 201 })).not.toThrow();
   });
 });

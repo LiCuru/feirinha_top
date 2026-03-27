@@ -107,18 +107,28 @@ describe('Rate Limiting - Comprehensive Tests', () => {
 
   describe('User-Based Rate Limiting (Authenticated Endpoints)', () => {
     it('should rate limit POST /auth/logout after 10 requests', async () => {
-      // Create multiple sessions for the user first
-      const sessions = await Promise.all(
-        Array(11).fill(null).map(() => TestSetup.createTestSession(testData.users[0].id))
-      );
+      // The session service caps concurrent sessions at 5. To avoid old sessions
+      // being evicted before we use them, create each session immediately before
+      // its logout request (1 active session at a time).
+      // Device info must match TestSetup.TEST_DEVICE for fingerprint validation.
+      const deviceInfo = JSON.stringify({
+        user_agent: 'Test Agent',
+        device_type: 'test',
+        screen_resolution: '1920x1080',
+        screen_color_depth: 24,
+        pixel_ratio: 1,
+      });
 
-      const requests = sessions.map(token => 
-        request(app)
+      const responses = [];
+      for (let i = 0; i < 11; i++) {
+        const token = await TestSetup.createTestSession(testData.users[0].id);
+        const res = await request(app)
           .post('/auth/logout')
           .set({ Authorization: `Bearer ${token}` })
-      );
+          .set('x-device-info', deviceInfo);
+        responses.push(res);
+      }
 
-      const responses = await Promise.all(requests);
       const rateLimited = responses.filter(res => res.status === 429);
       
       expect(rateLimited.length).toBeGreaterThan(0);
@@ -162,14 +172,18 @@ describe('Rate Limiting - Comprehensive Tests', () => {
     it('should rate limit PUT /auth/change-password after 3 requests', async () => {
       const responses = [];
       
-      // Make requests sequentially to avoid race conditions
+      // Make requests sequentially to avoid race conditions.
+      // Device info must match TestSetup.TEST_DEVICE for session validation to pass.
       for (let i = 0; i < 4; i++) {
         const response = await request(app)
           .put('/auth/change-password')
           .set(authHeaderUser1)
           .set('x-device-info', JSON.stringify({
-            fingerprint: 'test-fingerprint-123',
-            user_agent: 'Mozilla/5.0 (Test)'
+            user_agent: 'Test Agent',
+            device_type: 'test',
+            screen_resolution: '1920x1080',
+            screen_color_depth: 24,
+            pixel_ratio: 1,
           }))
           .send({
             senhaAtual: 'TestPass123@',

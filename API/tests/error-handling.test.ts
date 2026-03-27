@@ -7,12 +7,14 @@ process.env.ENABLE_RATE_LIMIT = 'true';
 const { app } = require('./test-app');
 import { TestSetup } from './setup';
 
-// Test device info for authenticated requests
+// Test device info for authenticated requests — must match TestSetup.TEST_DEVICE
+// so that session fingerprint validation passes.
 const TEST_DEVICE_INFO = JSON.stringify({
-  fingerprint: 'test-fingerprint-123',
-  user_agent: 'Mozilla/5.0 (Test)',
+  user_agent: 'Test Agent',
+  device_type: 'test',
   screen_resolution: '1920x1080',
-  timezone: 'UTC'
+  screen_color_depth: 24,
+  pixel_ratio: 1,
 });
 
 // Helper to create an auth header for a given user index from seeded data

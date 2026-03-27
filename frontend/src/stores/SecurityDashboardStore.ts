@@ -62,6 +62,30 @@ export interface Funcionalidade { id: string; funcionalidade: string }
 export interface Acesso { id: string; acesso: string }
 export interface UsuarioOption { id: string; email: string; nome: string | null }
 
+export interface UserDetail {
+  id: string; email: string; username_slug: string | null
+  banned: boolean; email_validado: boolean; two_factor_enabled: boolean
+  created_at: string; deleted_at: string | null; nome: string | null
+}
+
+export interface TableRecord {
+  tableName: string; tableId: string; fields: Record<string, unknown>
+}
+
+export interface ActivityLog {
+  id: string
+  timestamp: string
+  usuarioId: string
+  email: string | null
+  deviceDetailId: string | null
+  ipAddress: string | null
+  httpMethod: string | null
+  endpoint: string | null
+  statusCode: number | null
+  tableName: string | null
+  tableId: string | null
+}
+
 export interface ActiveGrant {
   id: string
   usuario_id: string
@@ -91,12 +115,24 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   const blacklistedDevices = ref<BlacklistedDevice[]>([])
 
   // Single-record detail (for device modal)
-  const deviceDetail       = ref<DeviceDetail | null>(null)
+  const deviceDetail        = ref<DeviceDetail | null>(null)
   const deviceDetailLoading = ref(false)
+
+  // User detail modal
+  const userDetail        = ref<UserDetail | null>(null)
+  const userDetailLoading = ref(false)
+
+  // Generic table-record modal
+  const tableRecord        = ref<TableRecord | null>(null)
+  const tableRecordLoading = ref(false)
 
   // Detail lists (for drawers)
   const twoFactorAttempts  = ref<TwoFactorAttempt[]>([])
   const suspiciousActivities = ref<SuspiciousActivity[]>([])
+
+  // Activity logs
+  const activityLogs       = ref<ActivityLog[]>([])
+  const activityLogsFilter = ref<{ usuarioId: string; deviceDetailId: string }>({ usuarioId: '', deviceDetailId: '' })
 
   // Access management
   const funcionalidades    = ref<Funcionalidade[]>([])
@@ -184,6 +220,39 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     } catch (e: any) { error.value = e.message }
   }
 
+  async function fetchUserDetail(usuarioId: string) {
+    userDetailLoading.value = true
+    userDetail.value = null
+    try {
+      const res = await api.get(`/admin/security/usuario/${usuarioId}`)
+      if (!res.ok) throw new Error(await res.text())
+      userDetail.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+    finally { userDetailLoading.value = false }
+  }
+
+  async function fetchTableRecord(tableName: string, tableId: string) {
+    tableRecordLoading.value = true
+    tableRecord.value = null
+    try {
+      const res = await api.get(`/admin/security/record/${encodeURIComponent(tableName)}/${encodeURIComponent(tableId)}`)
+      if (!res.ok) throw new Error(await res.text())
+      tableRecord.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+    finally { tableRecordLoading.value = false }
+  }
+
+  async function fetchActivityLogs() {
+    try {
+      const params = new URLSearchParams({ days: String(days.value), limit: '500' })
+      if (activityLogsFilter.value.usuarioId)      params.set('usuarioId',      activityLogsFilter.value.usuarioId)
+      if (activityLogsFilter.value.deviceDetailId) params.set('deviceDetailId', activityLogsFilter.value.deviceDetailId)
+      const res = await api.get(`/admin/security/activity-logs?${params}`)
+      if (!res.ok) throw new Error(await res.text())
+      activityLogs.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+  }
+
   async function fetchBlacklistedDevices() {
     try {
       const res = await api.get(`/admin/security/blacklisted-devices`)
@@ -266,6 +335,9 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     revokedSessions, activeLockouts, blacklistedDevices,
     deviceDetail, deviceDetailLoading, fetchDeviceDetail,
     twoFactorAttempts, suspiciousActivities,
+    activityLogs, activityLogsFilter, fetchActivityLogs,
+    userDetail, userDetailLoading, fetchUserDetail,
+    tableRecord, tableRecordLoading, fetchTableRecord,
     funcionalidades, acessos, usuarios, activeGrants,
     loading, error,
     fetchAllSecurityData, fetchAccessData,

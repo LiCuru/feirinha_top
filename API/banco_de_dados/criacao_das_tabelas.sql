@@ -429,6 +429,7 @@ CREATE TABLE usuario_password (
     usuario_id UUID NOT NULL,
     senha_hash VARCHAR(128) NOT NULL,
     device_detail_id UUID,
+    created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -1067,6 +1068,12 @@ ALTER TABLE usuario_password
 ADD CONSTRAINT fk_usuario_password_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
+    ON DELETE RESTRICT;
+
+ALTER TABLE usuario_password
+ADD CONSTRAINT fk_usuario_password_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
     ON DELETE RESTRICT;
 
 ALTER TABLE post_descricao

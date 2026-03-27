@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getUserSecurityProfile = exports.getSuspiciousActivities = exports.getTwoFactorAttempts = exports.getDeviceDetail = exports.getActiveBlacklistedDevices = exports.getActiveLockouts = exports.getRecentlyRevokedSessions = exports.getSuspiciousTimeline = exports.getLoginTimeline = exports.getTopRiskUsers = exports.getSystemOverview = void 0;
+exports.getUserSecurityProfile = exports.getActivityLogs = exports.getTableRecord = exports.getUserDetail = exports.getSuspiciousActivities = exports.getTwoFactorAttempts = exports.getDeviceDetail = exports.getActiveBlacklistedDevices = exports.getActiveLockouts = exports.getRecentlyRevokedSessions = exports.getSuspiciousTimeline = exports.getLoginTimeline = exports.getTopRiskUsers = exports.getSystemOverview = void 0;
 const securityDashboardService_1 = require("../services/securityDashboardService");
 const getSystemOverview = async (req, res) => {
     try {
@@ -129,6 +129,53 @@ const getSuspiciousActivities = async (req, res) => {
     }
 };
 exports.getSuspiciousActivities = getSuspiciousActivities;
+const getUserDetail = async (req, res) => {
+    try {
+        const { usuarioId } = req.params;
+        const data = await securityDashboardService_1.SecurityDashboardService.getUserDetail(usuarioId);
+        if (!data) {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getUserDetail:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getUserDetail = getUserDetail;
+const getTableRecord = async (req, res) => {
+    try {
+        const { tableName, tableId } = req.params;
+        const data = await securityDashboardService_1.SecurityDashboardService.getTableRecord(tableName, tableId);
+        if (!data) {
+            res.status(404).json({ error: 'Registro não encontrado' });
+            return;
+        }
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getTableRecord:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getTableRecord = getTableRecord;
+const getActivityLogs = async (req, res) => {
+    try {
+        const days = req.query.days ? parseInt(req.query.days) : 30;
+        const limit = req.query.limit ? parseInt(req.query.limit) : 200;
+        const usuarioId = req.query.usuarioId;
+        const deviceDetailId = req.query.deviceDetailId;
+        const data = await securityDashboardService_1.SecurityDashboardService.getActivityLogs({ days }, limit, { usuarioId, deviceDetailId });
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getActivityLogs:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getActivityLogs = getActivityLogs;
 const getUserSecurityProfile = async (req, res) => {
     try {
         const { usuarioId } = req.params;

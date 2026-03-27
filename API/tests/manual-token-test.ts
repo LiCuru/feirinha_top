@@ -30,7 +30,8 @@ async function runTests() {
   await prisma.usuarioPassword.create({
     data: {
       usuario_id: testUser.id,
-      senha_hash: await bcrypt.hash('TestPass123@', 12)
+      senha_hash: await bcrypt.hash('TestPass123@', 12),
+      created_by: testUser.id,
     }
   });
   

@@ -243,6 +243,51 @@
         </n-spin>
       </n-tab-pane>
 
+      <!-- ══════════════════════════════════════════════════════════════════════
+           TAB 3 — LOGS DE ATIVIDADE
+      ═══════════════════════════════════════════════════════════════════════ -->
+      <n-tab-pane name="activity" tab="📋 Logs de Atividade" @click="onActivityTabClick">
+
+        <div class="toolbar">
+          <n-select
+            v-model:value="store.days"
+            :options="periodOptions"
+            style="width: 160px"
+            @update:value="store.fetchActivityLogs()"
+          />
+          <n-button :loading="store.loading" @click="store.fetchActivityLogs()" type="primary" ghost>
+            Atualizar
+          </n-button>
+          <n-button
+            v-if="store.activityLogsFilter.usuarioId || store.activityLogsFilter.deviceDetailId"
+            @click="clearActivityFilters"
+            secondary
+          >
+            Limpar filtros
+          </n-button>
+          <n-tag v-if="store.activityLogsFilter.usuarioId" closable type="info" size="small"
+            @close="store.activityLogsFilter.usuarioId = ''; store.fetchActivityLogs()">
+            Usuário: {{ store.activityLogsFilter.usuarioId.slice(0, 8) }}…
+          </n-tag>
+          <n-tag v-if="store.activityLogsFilter.deviceDetailId" closable type="warning" size="small"
+            @close="store.activityLogsFilter.deviceDetailId = ''; store.fetchActivityLogs()">
+            Device: {{ store.activityLogsFilter.deviceDetailId.slice(0, 8) }}…
+          </n-tag>
+        </div>
+
+        <n-card class="section-card">
+          <n-data-table
+            :columns="activityColumns"
+            :data="enrichedActivityLogs"
+            :pagination="{ pageSize: 25 }"
+            size="small"
+            striped
+            :scroll-x="AL_COLS"
+          />
+        </n-card>
+
+      </n-tab-pane>
+
     </n-tabs>
   </div>
 
@@ -372,6 +417,62 @@
     </n-spin>
   </n-modal>
 
+  <!-- ── User detail modal ─────────────────────────────────────────────────── -->
+  <n-modal v-model:show="userModalOpen" preset="card" style="width:560px;max-width:96vw"
+    title="Detalhes do usuário" :bordered="false" size="medium">
+    <n-spin :show="store.userDetailLoading">
+      <template v-if="store.userDetail">
+        <n-descriptions :column="1" bordered label-placement="left" size="small">
+          <n-descriptions-item label="ID">
+            <span class="mono">{{ store.userDetail.id }}</span>
+          </n-descriptions-item>
+          <n-descriptions-item label="Nome">{{ store.userDetail.nome ?? '—' }}</n-descriptions-item>
+          <n-descriptions-item label="Email">{{ store.userDetail.email }}</n-descriptions-item>
+          <n-descriptions-item label="Username">{{ store.userDetail.username_slug ?? '—' }}</n-descriptions-item>
+          <n-descriptions-item label="Email validado">
+            <n-tag :type="store.userDetail.email_validado ? 'success' : 'warning'" size="small">
+              {{ store.userDetail.email_validado ? 'Sim' : 'Não' }}
+            </n-tag>
+          </n-descriptions-item>
+          <n-descriptions-item label="2FA">
+            <n-tag :type="store.userDetail.two_factor_enabled ? 'success' : 'default'" size="small">
+              {{ store.userDetail.two_factor_enabled ? 'Ativado' : 'Desativado' }}
+            </n-tag>
+          </n-descriptions-item>
+          <n-descriptions-item label="Banido">
+            <n-tag :type="store.userDetail.banned ? 'error' : 'default'" size="small">
+              {{ store.userDetail.banned ? 'Sim' : 'Não' }}
+            </n-tag>
+          </n-descriptions-item>
+          <n-descriptions-item label="Criado em">{{ fmtDate(store.userDetail.created_at) }}</n-descriptions-item>
+          <n-descriptions-item label="Excluído em">
+            {{ store.userDetail.deleted_at ? fmtDate(store.userDetail.deleted_at) : '—' }}
+          </n-descriptions-item>
+        </n-descriptions>
+      </template>
+    </n-spin>
+  </n-modal>
+
+  <!-- ── Table record modal ────────────────────────────────────────────────── -->
+  <n-modal v-model:show="tableRecordModalOpen" preset="card" style="width:580px;max-width:96vw"
+    :title="tableRecordModalTitle" :bordered="false" size="medium">
+    <n-spin :show="store.tableRecordLoading">
+      <template v-if="store.tableRecord">
+        <n-descriptions :column="1" bordered label-placement="left" size="small">
+          <n-descriptions-item
+            v-for="(val, key) in store.tableRecord.fields"
+            :key="key"
+            :label="String(key)"
+          >
+            <span :class="isDateLike(val) ? '' : 'break-all'">
+              {{ fmtFieldValue(val) }}
+            </span>
+          </n-descriptions-item>
+        </n-descriptions>
+      </template>
+    </n-spin>
+  </n-modal>
+
 </template>
 
 <script setup lang="ts">
@@ -410,6 +511,42 @@ const deviceModalOpen = ref(false)
 function openDeviceModal(deviceDetailId: string) {
   deviceModalOpen.value = true
   store.fetchDeviceDetail(deviceDetailId)
+}
+
+// ─── User detail modal ────────────────────────────────────────────────────────
+const userModalOpen = ref(false)
+
+function openUserModal(usuarioId: string) {
+  userModalOpen.value = true
+  store.fetchUserDetail(usuarioId)
+}
+
+// ─── Table record modal ───────────────────────────────────────────────────────
+const tableRecordModalOpen  = ref(false)
+const tableRecordModalTitle = ref('Detalhes do registro')
+
+function openTableRecordModal(tableName: string, tableId: string) {
+  tableRecordModalTitle.value = `${tableName} — ${tableId.slice(0, 8)}…`
+  tableRecordModalOpen.value  = true
+  store.fetchTableRecord(tableName, tableId)
+}
+
+// Helpers for table-record modal display
+function isDateLike(val: unknown): boolean {
+  return val instanceof Date || (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(val))
+}
+
+function fmtFieldValue(val: unknown): string {
+  if (val === null || val === undefined) return '—'
+  if (typeof val === 'boolean') return val ? 'Sim' : 'Não'
+  if (val instanceof Date) return fmtDate(val.toISOString())
+  if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(val)) return fmtDate(val)
+  return String(val)
+}
+
+// Load activity logs when switching to that tab (lazy — avoids an extra call on mount)
+function onActivityTabClick() {
+  if (!store.activityLogs.length) store.fetchActivityLogs()
 }
 
 type DrawerKey = 'twoFactor' | 'lockouts' | 'suspicious' | 'blacklist'
@@ -763,6 +900,160 @@ async function handleRevoke(row: any) {
   const result = await store.revokeAccess(row.usuario_id, row.funcionalidade_id, row.acesso_id)
   revokeLoadingId.value = null
   if (!result.ok) revokeError.value = result.error ?? 'Erro ao revogar'
+}
+
+// ─── Activity logs tab ────────────────────────────────────────────────────────
+
+const alFilters = ref<Record<string, string>>({})
+
+function clearActivityFilters() {
+  store.activityLogsFilter.usuarioId      = ''
+  store.activityLogsFilter.deviceDetailId = ''
+  store.fetchActivityLogs()
+}
+
+function filterByUsuario(usuarioId: string) {
+  store.activityLogsFilter.usuarioId = usuarioId
+  store.fetchActivityLogs()
+}
+
+function filterByDevice(deviceDetailId: string) {
+  store.activityLogsFilter.deviceDetailId = deviceDetailId
+  store.fetchActivityLogs()
+}
+
+const enrichedActivityLogs = computed(() =>
+  splitDatetime(store.activityLogs, ['timestamp'])
+    .filter(r => matchesAll(r, alFilters.value))
+)
+
+const AL_UUID_SHORT = 115
+const AL_METHOD     =  85
+const AL_STATUS     =  75
+const AL_ENDPOINT   = 230
+const AL_TABLE      = 110
+const AL_TABLE_ID   = 130
+const AL_IP         = 130
+
+const AL_COLS = colSum(
+  W_DATE_COL, W_TIME_COL,
+  AL_UUID_SHORT, AL_UUID_SHORT,
+  AL_IP, AL_METHOD, AL_STATUS, AL_ENDPOINT, AL_TABLE, AL_TABLE_ID,
+)
+
+const activityColumns = computed<DataTableColumns>(() => [
+  dateCol('Data',  'timestamp', alFilters.value, enrichedActivityLogs.value),
+  timeCol(alFilters.value)('timestamp'),
+
+  {
+    key: 'usuarioId', width: AL_UUID_SHORT,
+    title: () => colHeader('Usuário', 'email', alFilters.value),
+    render: (row: any) => h('span', {
+      class: 'fp-link',
+      title: `${row.email ?? ''}\n${row.usuarioId}\nClique para filtrar · Ctrl+Clique para ver detalhes`,
+      onClick: (e: MouseEvent) => {
+        e.stopPropagation()
+        if (e.ctrlKey || e.metaKey) {
+          openUserModal(row.usuarioId)
+        } else {
+          filterByUsuario(row.usuarioId)
+          openUserModal(row.usuarioId)
+        }
+      },
+    }, row.email ? row.email.split('@')[0] : row.usuarioId.slice(0, 8) + '…'),
+  },
+
+  {
+    key: 'deviceDetailId', width: AL_UUID_SHORT,
+    title: () => colHeader('Device', 'deviceDetailId', alFilters.value),
+    render: (row: any) => row.deviceDetailId
+      ? h('span', {
+          class: 'fp-link',
+          title: row.deviceDetailId,
+          onClick: (e: MouseEvent) => {
+            e.stopPropagation()
+            filterByDevice(row.deviceDetailId)
+            openDeviceModal(row.deviceDetailId)
+          },
+        }, row.deviceDetailId.slice(0, 8) + '…')
+      : '—',
+  },
+
+  {
+    key: 'ipAddress', width: AL_IP,
+    title: () => colHeader('IP', 'ipAddress', alFilters.value),
+    render: (row: any) => row.ipAddress ?? '—',
+  },
+
+  {
+    key: 'httpMethod', width: AL_METHOD,
+    title: () => colHeaderSelect('Método', 'httpMethod', alFilters.value,
+      distinctOpts(enrichedActivityLogs.value, 'httpMethod')),
+    render: (row: any) => row.httpMethod
+      ? h(NTag, { size: 'small', type: methodTagType(row.httpMethod) }, { default: () => row.httpMethod })
+      : '—',
+  },
+
+  {
+    key: 'statusCode', width: AL_STATUS,
+    title: () => colHeaderSelect('Status', 'statusCode', alFilters.value,
+      distinctOpts(enrichedActivityLogs.value, 'statusCode')),
+    render: (row: any) => row.statusCode != null
+      ? h(NTag, { size: 'small', type: statusTagType(row.statusCode) }, { default: () => String(row.statusCode) })
+      : '—',
+  },
+
+  {
+    key: 'endpoint', width: AL_ENDPOINT, ellipsis: true,
+    title: () => colHeader('Endpoint', 'endpoint', alFilters.value),
+    render: (row: any) => row.endpoint ?? '—',
+  },
+
+  {
+    key: 'tableName', width: AL_TABLE,
+    title: () => colHeaderSelect('Tabela', 'tableName', alFilters.value,
+      distinctOpts(enrichedActivityLogs.value, 'tableName')),
+    render: (row: any) => {
+      if (row.tableName && row.tableId) {
+        return h('span', {
+          class: 'fp-link',
+          title: `${row.tableName} · ${row.tableId}\nClique para ver registro`,
+          onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal(row.tableName, row.tableId) },
+        }, row.tableName)
+      }
+      return row.tableName ?? '—'
+    },
+  },
+
+  {
+    key: 'tableId', width: AL_TABLE_ID, ellipsis: true,
+    title: () => colHeader('ID do registro', 'tableId', alFilters.value),
+    render: (row: any) => {
+      if (row.tableName && row.tableId) {
+        return h('span', {
+          class: 'fp-link',
+          title: `${row.tableName} · ${row.tableId}\nClique para ver registro`,
+          onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal(row.tableName, row.tableId) },
+        }, row.tableId.slice(0, 8) + '…')
+      }
+      return row.tableId ?? '—'
+    },
+  },
+])
+
+function methodTagType(method: string): 'default' | 'info' | 'success' | 'warning' | 'error' {
+  if (method === 'GET')    return 'info'
+  if (method === 'POST')   return 'success'
+  if (method === 'PUT' || method === 'PATCH') return 'warning'
+  if (method === 'DELETE') return 'error'
+  return 'default'
+}
+
+function statusTagType(code: number): 'default' | 'info' | 'success' | 'warning' | 'error' {
+  if (code < 300) return 'success'
+  if (code < 400) return 'info'
+  if (code < 500) return 'warning'
+  return 'error'
 }
 
 const grantsColumns: DataTableColumns = [

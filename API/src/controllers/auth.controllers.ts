@@ -11,6 +11,8 @@ import { verifyAndConsumeToken } from '../services/passwordResetService';
 import { sendVerificationEmail } from '../services/emailService';
 import { prisma } from '../prismaClient';
 import { TwoFactorService } from '../services/twoFactorService';
+import { ActivityLogService } from '../services/activityLogService';
+import { logAuthenticatedAction } from '../middleware/activityLogger';
 // Import 2FA libraries
 import speakeasy from 'speakeasy';
 import QRCode from 'qrcode';
@@ -211,9 +213,12 @@ export const login = async (req: Request, res: Response): Promise<void> => {
                 }
             }
 
+            logAuthenticatedAction(String(result.user!.id), req as any, 200, { deviceDetailId: (result as any).deviceDetailId ?? null }).catch(() => { /* non-fatal */ });
+
             res.status(200).json({
                 message: 'Login realizado com sucesso',
                 requiresTwoFactor: false,
+                requiresPasswordChange: (result as any).requiresPasswordChange ?? false,
                 sessionToken: result.sessionToken, // Still send for mobile apps
                 user: result.user,
                 isAdmin,
@@ -368,6 +373,42 @@ export const verifyEmail = async (req: Request, res: Response): Promise<void> =>
             message: 'Email verificado com sucesso',
             user: userResponse
         });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+/**
+ * Force change password — only allowed when the current password is a one-time password.
+ * Does NOT require the current password to be sent.
+ * POST /auth/force-change-password
+ */
+export const forceChangePassword = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+
+        const { novaSenha } = req.body;
+        if (!novaSenha) {
+            res.status(400).json({ error: 'Nova senha é obrigatória' });
+            return;
+        }
+
+        const latest = await PasswordService.getLatestPassword(String(req.user!.id));
+        if (!latest || !latest.is_one_time) {
+            res.status(403).json({ error: 'Esta ação só é permitida para senhas temporárias' });
+            return;
+        }
+
+        if (await PasswordService.isPasswordReused(String(req.user!.id), novaSenha)) {
+            res.status(400).json({ error: 'Esta senha já foi utilizada recentemente. Por favor, escolha uma senha diferente.' });
+            return;
+        }
+
+        await PasswordService.createPassword(String(req.user!.id), novaSenha);
+        res.status(200).json({ message: 'Senha alterada com sucesso' });
     } catch (error) {
         handleServiceError(error, res);
     }
@@ -680,8 +721,7 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
         }
 
         if (!verified) {
-            // Record failed 2FA attempt with device detail
-            await prisma.twoFactorAttempt.create({
+            const failedTfa = await prisma.twoFactorAttempt.create({
                 data: {
                     usuario_id: String(user.id),
                     device_detail_id: deviceDetailId,
@@ -690,6 +730,15 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
                     failure_reason: 'Invalid 2FA token'
                 }
             });
+
+            ActivityLogService.logActivity({
+                usuarioId:     String(user.id),
+                ipAddress:     req.ip || req.socket.remoteAddress || null,
+                httpMethod:    req.method,
+                endpoint:      req.path,
+                statusCode:    401,
+                touchedTables: [{ tableName: 'two_factor_attempt', rowId: failedTfa.id, operation: 'create' }],
+            }).catch(() => { /* non-fatal */ });
 
             res.status(401).json({ error: 'Token inválido' });
             return;
@@ -728,8 +777,12 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
             }
         );
 
+        const latestPassword = await PasswordService.getLatestPassword(user.id);
+        const requiresPasswordChange = latestPassword?.is_one_time ?? false;
+
         res.status(200).json({
             message: '2FA verificado com sucesso',
+            requiresPasswordChange,
             sessionToken
         });
     } catch (error) {
@@ -763,7 +816,7 @@ export const disable2FA = async (req: Request, res: Response): Promise<void> => 
 
         const validPassword = await PasswordService.verifyPassword(senha, passwordRecord.senha_hash);
         if (!validPassword) {
-            await prisma.twoFactorAttempt.create({
+            const failedDisable = await prisma.twoFactorAttempt.create({
                 data: {
                     usuario_id: usuarioId,
                     device_detail_id: deviceDetailId,
@@ -772,6 +825,16 @@ export const disable2FA = async (req: Request, res: Response): Promise<void> => 
                     failure_reason: 'Invalid password'
                 }
             });
+
+            ActivityLogService.logActivity({
+                usuarioId,
+                ipAddress:     req.ip || req.socket.remoteAddress || null,
+                httpMethod:    req.method,
+                endpoint:      req.path,
+                statusCode:    401,
+                touchedTables: [{ tableName: 'two_factor_attempt', rowId: failedDisable.id, operation: 'create' }],
+            }).catch(() => { /* non-fatal */ });
+
             res.status(401).json({ error: 'Senha incorreta' });
             return;
         }

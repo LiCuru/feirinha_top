@@ -110,6 +110,7 @@ model UsuarioPassword {
   senha_hash       String   @db.VarChar(255)
   device_detail_id String?  @db.Uuid
   created_by       String   @db.Uuid
+  is_one_time      Boolean  @default(false)
   created_at       DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
@@ -339,23 +340,45 @@ model PasswordResetAttempt {
   @@map("password_reset_attempt")
 }
 
+model Tabela {
+  id   String @id @default(uuid()) @db.Uuid
+  nome String @unique @db.VarChar(100)
+
+  // Relations
+  tabelas_modificadas TabelaModificada[]
+
+  @@map("tabela")
+}
+
+model TabelaModificada {
+  id                       String  @id @default(uuid()) @db.Uuid
+  tabela_id                String  @db.Uuid
+  id_na_tabela_modificada  String? @db.Uuid
+
+  // Relations
+  tabela               Tabela           @relation(fields: [tabela_id], references: [id], onDelete: Restrict)
+  user_activity_logs   UserActivityLog[]
+
+  @@map("tabela_modificada")
+}
+
 model UserActivityLog {
-  id               String   @id @default(uuid()) @db.Uuid
-  sessao_detail_id String?  @db.Uuid
-  usuario_id       String   @db.Uuid
-  device_detail_id String?  @db.Uuid
-  ip_address       String?  @db.VarChar(45)
-  timestamp        DateTime @default(now()) @db.Timestamp(3)
-  http_method      String?  @db.VarChar(10)
-  endpoint         String?  @db.VarChar(255)
-  status_code      Int?
-  table_name       String?  @db.VarChar(100)
-  table_id         String?  @db.VarChar(50)
+  id                   String   @id @default(uuid()) @db.Uuid
+  sessao_detail_id     String?  @db.Uuid
+  usuario_id           String   @db.Uuid
+  device_detail_id     String?  @db.Uuid
+  ip_address           String?  @db.VarChar(45)
+  timestamp            DateTime @default(now()) @db.Timestamp(3)
+  http_method          String?  @db.VarChar(10)
+  endpoint             String?  @db.VarChar(255)
+  status_code          Int?
+  tabela_modificada_id String?  @db.Uuid
 
   // Relations
   sessao_detail              SessaoDetail?              @relation(fields: [sessao_detail_id], references: [id], onDelete: Cascade)
   usuario                    Usuario                    @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
   device_detail              DeviceDetail?              @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  tabela_modificada          TabelaModificada?          @relation(fields: [tabela_modificada_id], references: [id], onDelete: SetNull)
   suspicious_device_activity SuspiciousDeviceActivity[]
 
   @@map("user_activity_log")

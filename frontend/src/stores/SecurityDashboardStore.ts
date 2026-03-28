@@ -69,7 +69,10 @@ export interface UserDetail {
 }
 
 export interface TableRecord {
-  tableName: string; tableId: string; fields: Record<string, unknown>
+  tableName: string; tableId: string
+  columns: string[]
+  row: Record<string, unknown>
+  fkLabels: Record<string, string>
 }
 
 export interface ActivityLog {
@@ -97,7 +100,7 @@ export interface ActiveGrant {
   usuario: { id: string; email: string; usuario_nomes: { nome: string }[] }
   funcionalidade: Funcionalidade
   acesso: Acesso
-  granter: { id: string; email: string }
+  granter: { id: string; email: string; usuario_nomes: { nome: string }[] }
 }
 
 // ─── Store ────────────────────────────────────────────────────────────────────
@@ -329,6 +332,17 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     }
   }
 
+  async function setOneTimePassword(targetUserId: string): Promise<{ ok: boolean; temporaryPassword?: string; error?: string }> {
+    try {
+      const res = await api.post('/admin/access/set-one-time-password', { targetUserId })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) return { ok: false, error: body.error ?? 'Erro ao definir senha temporária' }
+      return { ok: true, temporaryPassword: body.temporaryPassword }
+    } catch (e: any) {
+      return { ok: false, error: e.message }
+    }
+  }
+
   return {
     days,
     overview, riskUsers, loginTimeline, suspiciousTimeline,
@@ -342,6 +356,6 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     loading, error,
     fetchAllSecurityData, fetchAccessData,
     fetchTwoFactorAttempts, fetchSuspiciousActivities,
-    grantAccess, revokeAccess,
+    grantAccess, revokeAccess, setOneTimePassword,
   }
 })

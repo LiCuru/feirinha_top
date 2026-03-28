@@ -2,13 +2,14 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.LoginAttemptService = void 0;
 const prismaClient_1 = require("../prismaClient");
+const activityLogService_1 = require("./activityLogService");
 class LoginAttemptService {
     /**
      * Record a login attempt and return the created record with ID
      * The ID can be used to link to sessao_detail for audit trail
      */
     static async recordLoginAttempt(data) {
-        return await prismaClient_1.prisma.loginAttempt.create({
+        const attempt = await prismaClient_1.prisma.loginAttempt.create({
             data: {
                 usuario_id: data.usuario_id,
                 email: data.email,
@@ -17,6 +18,20 @@ class LoginAttemptService {
                 device_detail_id: data.device_detail_id
             }
         });
+        // Write to user_activity_log for failed attempts when we have a user id.
+        // Successful logins are logged separately by the controller after the session is created.
+        if (!data.success && data.usuario_id && data.logContext) {
+            activityLogService_1.ActivityLogService.logActivity({
+                usuarioId: data.usuario_id,
+                deviceDetailId: data.logContext.deviceDetailId ?? data.device_detail_id ?? null,
+                ipAddress: data.logContext.ipAddress ?? null,
+                httpMethod: 'POST',
+                endpoint: data.logContext.endpoint ?? '/auth/login',
+                statusCode: 401,
+                touchedTables: [{ tableName: 'login_attempt', rowId: attempt.id, operation: 'create' }],
+            }).catch(() => { });
+        }
+        return attempt;
     }
     static async getFailedAttemptCount(userId, timeWindowMinutes = 15) {
         const cutoffTime = new Date(Date.now() - timeWindowMinutes * 60 * 1000);
@@ -56,9 +71,9 @@ class LoginAttemptService {
         }
         return { isLocked: false };
     }
-    static async lockAccount(userId, durationMinutes, failedAttempts, deviceDetailId) {
+    static async lockAccount(userId, durationMinutes, failedAttempts, deviceDetailId, logContext) {
         const lockoutUntil = new Date(Date.now() + durationMinutes * 60 * 1000);
-        return await prismaClient_1.prisma.usuarioLockout.create({
+        const lockout = await prismaClient_1.prisma.usuarioLockout.create({
             data: {
                 usuario_id: userId,
                 locked_until: lockoutUntil,
@@ -66,6 +81,18 @@ class LoginAttemptService {
                 device_detail_id: deviceDetailId
             }
         });
+        if (logContext) {
+            activityLogService_1.ActivityLogService.logActivity({
+                usuarioId: userId,
+                deviceDetailId: deviceDetailId ?? null,
+                ipAddress: logContext.ipAddress ?? null,
+                httpMethod: 'POST',
+                endpoint: logContext.endpoint ?? '/auth/login',
+                statusCode: 429,
+                touchedTables: [{ tableName: 'usuario_lockout', rowId: lockout.id, operation: 'create' }],
+            }).catch(() => { });
+        }
+        return lockout;
     }
     static async unlockAccount(userId) {
         await prismaClient_1.prisma.usuarioLockout.updateMany({

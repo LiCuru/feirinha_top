@@ -48,6 +48,48 @@ export class AlreadyGrantedError extends Error {
   }
 }
 
+export class ProtectedPermissionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ProtectedPermissionError';
+  }
+}
+
+// ─── Root permission ──────────────────────────────────────────────────────────
+// The "admin / manage" permission is the bootstrap root. It can only be
+// assigned out-of-band (seed / create-admin script). Holders bypass the
+// ceiling check so they can delegate any other permission freely, but
+// "admin / manage" itself is never grantable or revokable through this service.
+
+const ROOT_FUNCIONALIDADE = 'admin';
+const ROOT_ACESSO         = 'admin_manage'; // internal slug used for lookup
+
+async function getRootPermission(): Promise<{ funcionalidadeId: string; acessoId: string } | null> {
+  const [f, a] = await Promise.all([
+    prisma.funcionalidade.findFirst({ where: { funcionalidade: 'admin' }, select: { id: true } }),
+    prisma.acesso.findFirst({ where: { acesso: 'manage' }, select: { id: true } }),
+  ]);
+  if (!f || !a) return null;
+  return { funcionalidadeId: f.id, acessoId: a.id };
+}
+
+/** Returns true when the user holds an active admin/manage grant. */
+async function isRootAdmin(userId: string): Promise<boolean> {
+  const root = await getRootPermission();
+  if (!root) return false;
+  return (await findActiveUserGrant(userId, root.funcionalidadeId, root.acessoId)) !== null;
+}
+
+/** Throws ProtectedPermissionError when the requested pair is admin/manage. */
+async function assertNotRootPermission(funcionalidadeId: string, acessoId: string): Promise<void> {
+  const root = await getRootPermission();
+  if (root && root.funcionalidadeId === funcionalidadeId && root.acessoId === acessoId) {
+    throw new ProtectedPermissionError(
+      'A permissão "admin / manage" é reservada e não pode ser concedida ou revogada por este meio.'
+    );
+  }
+}
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 /**
@@ -107,22 +149,34 @@ export class AccessGrantService {
   static async grantUserAccess(input: GrantUserAccessInput) {
     const { granterId, targetUserId, funcionalidadeId, acessoId } = input;
 
-    const [granterGrant, existingGrant] = await Promise.all([
-      findActiveUserGrant(granterId, funcionalidadeId, acessoId),
+    // Protect the root permission from being granted through this endpoint.
+    await assertNotRootPermission(funcionalidadeId, acessoId);
+
+    const [granterIsRoot, existingGrant, funcionalidade, acesso, targetUser] = await Promise.all([
+      isRootAdmin(granterId),
       findActiveUserGrant(targetUserId, funcionalidadeId, acessoId),
+      prisma.funcionalidade.findUnique({ where: { id: funcionalidadeId }, select: { funcionalidade: true } }),
+      prisma.acesso.findUnique({ where: { id: acessoId }, select: { acesso: true } }),
+      prisma.usuario.findUnique({ where: { id: targetUserId }, select: { email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } }),
     ]);
 
-    if (!granterGrant) {
-      throw new AccessDeniedError(
-        `Granter ${granterId} does not hold an active grant for ` +
-        `funcionalidade=${funcionalidadeId} / acesso=${acessoId} and cannot delegate it.`
-      );
+    const funcNome   = funcionalidade?.funcionalidade ?? funcionalidadeId;
+    const acessoNome = acesso?.acesso ?? acessoId;
+    const targetNome = targetUser?.usuario_nomes[0]?.nome ?? targetUser?.email ?? targetUserId;
+
+    // Root admins bypass the ceiling check; everyone else must hold the permission.
+    if (!granterIsRoot) {
+      const granterGrant = await findActiveUserGrant(granterId, funcionalidadeId, acessoId);
+      if (!granterGrant) {
+        throw new AccessDeniedError(
+          `Você não possui a permissão "${funcNome} / ${acessoNome}" e não pode concedê-la.`
+        );
+      }
     }
 
     if (existingGrant) {
       throw new AlreadyGrantedError(
-        `User ${targetUserId} already has an active grant for ` +
-        `funcionalidade=${funcionalidadeId} / acesso=${acessoId}.`
+        `${targetNome} já possui a permissão "${funcNome} / ${acessoNome}" ativa.`
       );
     }
 
@@ -147,20 +201,26 @@ export class AccessGrantService {
   static async revokeUserAccess(input: RevokeUserAccessInput): Promise<boolean> {
     const { revokerId, targetUserId, funcionalidadeId, acessoId } = input;
 
-    const [activeGrant, revokerGrant] = await Promise.all([
+    // Protect the root permission from being revoked through this endpoint.
+    await assertNotRootPermission(funcionalidadeId, acessoId);
+
+    const [activeGrant, revokerIsRoot, funcionalidade, acesso] = await Promise.all([
       findActiveUserGrant(targetUserId, funcionalidadeId, acessoId),
-      findActiveUserGrant(revokerId, funcionalidadeId, acessoId),
+      isRootAdmin(revokerId),
+      prisma.funcionalidade.findUnique({ where: { id: funcionalidadeId }, select: { funcionalidade: true } }),
+      prisma.acesso.findUnique({ where: { id: acessoId }, select: { acesso: true } }),
     ]);
 
     if (!activeGrant) return false;
 
-    const isOriginalGranter = activeGrant.granted_by === revokerId;
-    const revokerHoldsPermission = revokerGrant !== null;
+    const isOriginalGranter      = activeGrant.granted_by === revokerId;
+    const revokerHoldsPermission = revokerIsRoot || (await findActiveUserGrant(revokerId, funcionalidadeId, acessoId)) !== null;
 
     if (!isOriginalGranter && !revokerHoldsPermission) {
+      const funcNome   = funcionalidade?.funcionalidade ?? funcionalidadeId;
+      const acessoNome = acesso?.acesso ?? acessoId;
       throw new AccessDeniedError(
-        `Revoker ${revokerId} is neither the original granter nor holds ` +
-        `funcionalidade=${funcionalidadeId} / acesso=${acessoId} and cannot revoke it.`
+        `Você não é o concedente original nem possui a permissão "${funcNome} / ${acessoNome}" e não pode revogá-la.`
       );
     }
 
@@ -224,22 +284,32 @@ export class AccessGrantService {
   static async grantGrupoAccess(input: GrantGrupoAccessInput) {
     const { granterId, grupoId, targetUserId, funcionalidadeId, acessoId } = input;
 
-    const [granterGrant, existingGrant] = await Promise.all([
-      findActiveUserGrant(granterId, funcionalidadeId, acessoId),
+    await assertNotRootPermission(funcionalidadeId, acessoId);
+
+    const [granterIsRoot, existingGrant, funcionalidade, acesso, targetUser] = await Promise.all([
+      isRootAdmin(granterId),
       findActiveGrupoGrant(grupoId, targetUserId, funcionalidadeId, acessoId),
+      prisma.funcionalidade.findUnique({ where: { id: funcionalidadeId }, select: { funcionalidade: true } }),
+      prisma.acesso.findUnique({ where: { id: acessoId }, select: { acesso: true } }),
+      prisma.usuario.findUnique({ where: { id: targetUserId }, select: { email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } }),
     ]);
 
-    if (!granterGrant) {
-      throw new AccessDeniedError(
-        `Granter ${granterId} does not hold an active user-level grant for ` +
-        `funcionalidade=${funcionalidadeId} / acesso=${acessoId} and cannot delegate it.`
-      );
+    const funcNome   = funcionalidade?.funcionalidade ?? funcionalidadeId;
+    const acessoNome = acesso?.acesso ?? acessoId;
+    const targetNome = targetUser?.usuario_nomes[0]?.nome ?? targetUser?.email ?? targetUserId;
+
+    if (!granterIsRoot) {
+      const granterGrant = await findActiveUserGrant(granterId, funcionalidadeId, acessoId);
+      if (!granterGrant) {
+        throw new AccessDeniedError(
+          `Você não possui a permissão "${funcNome} / ${acessoNome}" e não pode concedê-la ao grupo.`
+        );
+      }
     }
 
     if (existingGrant) {
       throw new AlreadyGrantedError(
-        `User ${targetUserId} already has an active grant in grupo=${grupoId} for ` +
-        `funcionalidade=${funcionalidadeId} / acesso=${acessoId}.`
+        `${targetNome} já possui a permissão "${funcNome} / ${acessoNome}" ativa neste grupo.`
       );
     }
 
@@ -262,22 +332,30 @@ export class AccessGrantService {
   static async revokeGrupoAccess(input: RevokeGrupoAccessInput): Promise<boolean> {
     const { revokerId, grupoId, targetUserId, funcionalidadeId, acessoId } = input;
 
-    const [activeGrant, revokerGrant] = await Promise.all([
+    await assertNotRootPermission(funcionalidadeId, acessoId);
+
+    const [activeGrant, revokerIsRoot] = await Promise.all([
       findActiveGrupoGrant(grupoId, targetUserId, funcionalidadeId, acessoId),
-      findActiveUserGrant(revokerId, funcionalidadeId, acessoId),
+      isRootAdmin(revokerId),
     ]);
 
     if (!activeGrant) return false;
 
-    const isOriginalGranter = activeGrant.granted_by === revokerId;
-    const revokerHoldsPermission = revokerGrant !== null;
+    const isOriginalGranter      = activeGrant.granted_by === revokerId;
+    const revokerHoldsPermission = revokerIsRoot || (await findActiveUserGrant(revokerId, funcionalidadeId, acessoId)) !== null;
 
     if (!isOriginalGranter && !revokerHoldsPermission) {
+      const [funcionalidade, acesso] = await Promise.all([
+        prisma.funcionalidade.findUnique({ where: { id: funcionalidadeId }, select: { funcionalidade: true } }),
+        prisma.acesso.findUnique({ where: { id: acessoId }, select: { acesso: true } }),
+      ]);
+      const funcNome   = funcionalidade?.funcionalidade ?? funcionalidadeId;
+      const acessoNome = acesso?.acesso ?? acessoId;
       throw new AccessDeniedError(
-        `Revoker ${revokerId} is neither the original granter nor holds ` +
-        `funcionalidade=${funcionalidadeId} / acesso=${acessoId} and cannot revoke this group grant.`
+        `Você não é o concedente original nem possui a permissão "${funcNome} / ${acessoNome}" e não pode revogá-la do grupo.`
       );
     }
+
 
     await prisma.grupoUsuarioFuncionalidadeAcesso.update({
       where: { id: activeGrant.id },

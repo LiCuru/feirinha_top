@@ -197,7 +197,27 @@ async function cleanup() {
       ],
     },
   });
+  // Collect tabela_modificada IDs referenced by these users' activity logs before deleting.
+  const activityLogs = await prisma.userActivityLog.findMany({
+    where: { usuario_id: { in: ids }, tabela_modificada_id: { not: null } },
+    select: { tabela_modificada_id: true },
+  });
+  const tabelaModificadaIds = activityLogs
+    .map(l => l.tabela_modificada_id)
+    .filter(Boolean) as string[];
+
   await prisma.userActivityLog.deleteMany({ where: { usuario_id: { in: ids } } });
+
+  // Delete orphaned tabela_modificada rows (no longer referenced by any log).
+  if (tabelaModificadaIds.length > 0) {
+    await prisma.$executeRaw`
+      DELETE FROM tabela_modificada
+      WHERE id = ANY(${tabelaModificadaIds}::uuid[])
+        AND NOT EXISTS (
+          SELECT 1 FROM user_activity_log WHERE tabela_modificada_id = tabela_modificada.id
+        )
+    `;
+  }
   await prisma.twoFactorRecovery.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.twoFactorAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.passwordResetAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
@@ -812,7 +832,77 @@ async function main() {
   // ── 12. User activity logs ────────────────────────────────────────────────
   section('12. User activity logs');
 
-  // Pool of real IDs keyed by table name — activity logs will reference these.
+  // Ensure tabela catalogue is populated (idempotent).
+  const allTableNames = [
+    'usuario','usuario_is_vendedor','usuario_nome','usuario_password','usuario_commission',
+    'usuario_endereco','usuario_imagem','usuario_funcionalidade_acesso','usuario_lockout',
+    'usuario_blacklisted_device','usuario_blocked','sessao','sessao_detail','device_detail',
+    'login_attempt','two_factor_attempt','two_factor_recovery','password_reset_token',
+    'password_reset_attempt','user_activity_log','tabela','tabela_modificada',
+    'suspicious_device_activity','tag','grupo','grupo_nome','grupo_descricao',
+    'grupo_commission','grupo_endereco','grupo_imagem','grupo_usuario_funcionalidade_acesso',
+    'grupo_ou_usuario_fornece','funcionalidade','acesso','imagem','endereco','flag_reason',
+    'especie','produto','produto_tipo','produto_categoria','produto_nome','produto_descricao',
+    'produto_imagem','post','post_unidade','post_nome','post_descricao','post_preco',
+    'post_imagem','post_tag','compra','compra_produto','pagamento_pix',
+  ];
+  for (const nome of allTableNames) {
+    await prisma.$executeRaw`INSERT INTO tabela (nome) VALUES (${nome}) ON CONFLICT (nome) DO NOTHING`;
+  }
+  log(`Ensured ${allTableNames.length} rows in tabela catalogue`);
+
+  // Resolve tabela.id for all table names used in activity logs.
+  const tabelaRows = await prisma.$queryRaw<{ id: string; nome: string }[]>`
+    SELECT id, nome FROM tabela WHERE nome IN (
+      'post','produto','imagem','compra','usuario','sessao_detail',
+      'login_attempt','two_factor_attempt','usuario_lockout','password_reset_attempt'
+    )
+  `;
+  const tabelaIdByName = Object.fromEntries(tabelaRows.map(r => [r.nome, r.id]));
+
+  /** Inserts a tabela_modificada row and returns its id. */
+  async function insertTabelaModificada(tableName: string, rowId: string | null): Promise<string | null> {
+    const tabelaId = tabelaIdByName[tableName] ?? null;
+    if (!tabelaId) return null;
+    const [tmRow] = await prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO tabela_modificada (tabela_id, id_na_tabela_modificada)
+      VALUES (${tabelaId}::uuid, ${rowId ?? null}::uuid)
+      RETURNING id
+    `;
+    return tmRow.id;
+  }
+
+  /** Inserts a user_activity_log row. */
+  async function insertActivityLog(opts: {
+    uid: string;
+    deviceId: string;
+    ip: string;
+    sessaoDetailId: string | null;
+    method: string;
+    endpoint: string;
+    status: number;
+    tabelaModificadaId: string | null;
+    ts: Date;
+  }) {
+    await prisma.$executeRaw`
+      INSERT INTO user_activity_log
+        (usuario_id, device_detail_id, ip_address, sessao_detail_id,
+         http_method, endpoint, status_code, tabela_modificada_id, timestamp)
+      VALUES (
+        ${opts.uid}::uuid,
+        ${opts.deviceId}::uuid,
+        ${opts.ip},
+        ${opts.sessaoDetailId ?? null}::uuid,
+        ${opts.method},
+        ${opts.endpoint},
+        ${opts.status},
+        ${opts.tabelaModificadaId ?? null}::uuid,
+        ${opts.ts}
+      )
+    `;
+  }
+
+  // Pool of real row IDs keyed by table name — tabela_modificada will reference these.
   const tableIdPool: Record<string, string[]> = {
     post:    seedPosts,
     produto: seedProdutos,
@@ -834,31 +924,20 @@ async function main() {
     { method: 'GET',    path: '/api/produtos/:id',    table: 'produto', status: 200 },
     { method: 'POST',   path: '/api/compras',         table: 'compra',  status: 201 },
     { method: 'GET',    path: '/api/admin/usuarios',  table: 'usuario', status: 403 },
-    { method: 'POST',   path: '/api/auth/login',      table: null,      status: 401 },
+    { method: 'POST',   path: '/api/auth/login',      table: null,      status: 200 },
     { method: 'POST',   path: '/api/auth/logout',     table: null,      status: 200 },
     { method: 'GET',    path: '/api/auth/session',    table: null,      status: 200 },
   ];
 
-  // Per-user device + IP combos used for richer log entries
   const userDeviceMap: Record<string, { deviceId: string; ip: string }[]> = {
-    [alice]:  [
-      { deviceId: desktopDevice.id, ip: DEVICES.desktop_chrome.ip },
-    ],
-    [bob]:    [
-      { deviceId: mobileDevice.id,  ip: DEVICES.mobile_android.ip },
-    ],
-    [carlos]: [
-      { deviceId: laptopDevice.id,  ip: DEVICES.laptop_safari.ip  },
-      { deviceId: attackerDevice.id, ip: DEVICES.attacker_device.ip },
-    ],
-    [diana]:  [
-      { deviceId: laptopDevice.id,  ip: DEVICES.laptop_safari.ip  },
-      { deviceId: mobileDevice.id,  ip: DEVICES.mobile_android.ip },
-    ],
+    [alice]:  [{ deviceId: desktopDevice.id,  ip: DEVICES.desktop_chrome.ip  }],
+    [bob]:    [{ deviceId: mobileDevice.id,   ip: DEVICES.mobile_android.ip  }],
+    [carlos]: [{ deviceId: laptopDevice.id,   ip: DEVICES.laptop_safari.ip   },
+               { deviceId: attackerDevice.id, ip: DEVICES.attacker_device.ip }],
+    [diana]:  [{ deviceId: laptopDevice.id,   ip: DEVICES.laptop_safari.ip   },
+               { deviceId: mobileDevice.id,   ip: DEVICES.mobile_android.ip  }],
   };
 
-  // Fetch the most recent sessao_detail per seed user so we can link logs to a
-  // real session_detail row (optional FK — null is also valid).
   const sessaoDetails = await prisma.sessaoDetail.findMany({
     where: { usuario_id: { in: [alice, bob, carlos, diana] } },
     orderBy: { id: 'desc' },
@@ -875,45 +954,157 @@ async function main() {
   const activeUsers = [alice, bob, carlos, diana];
   let activityCount = 0;
 
+  // ── 12a. Regular endpoint activity logs ──────────────────────────────────
   for (let day = DAYS; day >= 0; day--) {
     for (const uid of activeUsers) {
-      // Carlos has more activity on attack days (last 7 days)
       const dailyCount = (uid === carlos && day <= 7) ? rand(8, 16) : rand(2, 8);
       const deviceOptions = userDeviceMap[uid];
 
       for (let i = 0; i < dailyCount; i++) {
-        const ep     = endpoints[rand(0, endpoints.length - 1)];
-        const dev    = deviceOptions[rand(0, deviceOptions.length - 1)];
-        const ts     = daysAgo(day, rand(0, 86_400_000));
-        const pool   = ep.table ? tableIdPool[ep.table] : null;
-        const tableId = pool && pool.length > 0
-          ? pool[rand(0, pool.length - 1)]
+        const ep      = endpoints[rand(0, endpoints.length - 1)];
+        const dev     = deviceOptions[rand(0, deviceOptions.length - 1)];
+        const ts      = daysAgo(day, rand(0, 86_400_000));
+        const pool    = ep.table ? tableIdPool[ep.table] : null;
+        const rowId   = pool && pool.length > 0 ? pool[rand(0, pool.length - 1)] : null;
+        const tabelaModificadaId = ep.table
+          ? await insertTabelaModificada(ep.table, rowId)
           : null;
 
-        await prisma.userActivityLog.create({
-          data: {
-            usuario_id:       uid,
-            device_detail_id: dev.deviceId,
-            ip_address:       dev.ip,
-            sessao_detail_id: userSessaoDetailId[uid] ?? null,
-            http_method:      ep.method,
-            endpoint:         ep.path,
-            status_code:      ep.status,
-            table_name:       ep.table ?? null,
-            table_id:         tableId,
-            timestamp:        ts,
-          },
+        await insertActivityLog({
+          uid, deviceId: dev.deviceId, ip: dev.ip,
+          sessaoDetailId: userSessaoDetailId[uid] ?? null,
+          method: ep.method, endpoint: ep.path,
+          status: ep.status, tabelaModificadaId, ts,
         });
         activityCount++;
       }
     }
   }
-  log(`Inserted ${activityCount} activity log entries across ${DAYS + 1} days`);
+  log(`Inserted ${activityCount} regular activity log entries across ${DAYS + 1} days`);
+
+  // ── 12b. Security-event activity logs ────────────────────────────────────
+  // Mirror what the live system now logs: failed login attempts, lockouts,
+  // 2FA failures, and password reset attempts are all written to
+  // user_activity_log referencing the relevant security table.
+  section('12b. Security-event activity logs');
+
+  let securityLogCount = 0;
+
+  // Failed login attempts → login_attempt rows (carlos: attacker pattern, bob: Tor)
+  const failedLoginAttempts = await prisma.loginAttempt.findMany({
+    where: {
+      usuario_id: { in: [carlos, bob] },
+      success: false,
+    },
+    select: { id: true, usuario_id: true, device_detail_id: true, attempt_time: true },
+    orderBy: { attempt_time: 'asc' },
+  });
+
+  for (const la of failedLoginAttempts) {
+    if (!la.usuario_id) continue;
+    const dev = la.device_detail_id === attackerDevice.id
+      ? { deviceId: attackerDevice.id, ip: DEVICES.attacker_device.ip }
+      : { deviceId: torDevice.id,      ip: DEVICES.tor_device.ip };
+
+    const tabelaModificadaId = await insertTabelaModificada('login_attempt', la.id);
+    await insertActivityLog({
+      uid: la.usuario_id, deviceId: dev.deviceId, ip: dev.ip,
+      sessaoDetailId: null,
+      method: 'POST', endpoint: '/auth/login',
+      status: 401, tabelaModificadaId, ts: la.attempt_time,
+    });
+    securityLogCount++;
+  }
+  log(`  Failed login attempts logged: ${securityLogCount}`);
+
+  // Account lockouts → usuario_lockout rows
+  const lockouts = await prisma.usuarioLockout.findMany({
+    where: { usuario_id: { in: [carlos, bob, alice] } },
+    select: { id: true, usuario_id: true, device_detail_id: true, locked_at: true },
+    orderBy: { locked_at: 'asc' },
+  });
+
+  let lockoutLogCount = 0;
+  for (const lk of lockouts) {
+    const deviceId = lk.device_detail_id ?? attackerDevice.id;
+    const ip = deviceId === torDevice.id ? DEVICES.tor_device.ip : DEVICES.attacker_device.ip;
+
+    const tabelaModificadaId = await insertTabelaModificada('usuario_lockout', lk.id);
+    await insertActivityLog({
+      uid: lk.usuario_id, deviceId, ip,
+      sessaoDetailId: null,
+      method: 'POST', endpoint: '/auth/login',
+      status: 429, tabelaModificadaId, ts: lk.locked_at,
+    });
+    lockoutLogCount++;
+    securityLogCount++;
+  }
+  log(`  Lockout events logged: ${lockoutLogCount}`);
+
+  // Failed 2FA attempts → two_factor_attempt rows
+  const failedTfaAttempts = await prisma.twoFactorAttempt.findMany({
+    where: {
+      usuario_id: { in: [bob, carlos] },
+      success: false,
+    },
+    select: { id: true, usuario_id: true, device_detail_id: true, created_at: true, attempt_type: true },
+    orderBy: { created_at: 'asc' },
+  });
+
+  let tfaLogCount = 0;
+  for (const tfa of failedTfaAttempts) {
+    const deviceId = tfa.device_detail_id ?? attackerDevice.id;
+    const ip = DEVICES.attacker_device.ip;
+    const endpoint = tfa.attempt_type === 'disable' ? '/auth/2fa/disable' : '/auth/2fa/verify-login';
+
+    const tabelaModificadaId = await insertTabelaModificada('two_factor_attempt', tfa.id);
+    await insertActivityLog({
+      uid: tfa.usuario_id, deviceId, ip,
+      sessaoDetailId: null,
+      method: 'POST', endpoint,
+      status: 401, tabelaModificadaId, ts: tfa.created_at,
+    });
+    tfaLogCount++;
+    securityLogCount++;
+  }
+  log(`  Failed 2FA attempts logged: ${tfaLogCount}`);
+
+  // Password reset attempts → password_reset_attempt rows
+  const resetAttempts = await prisma.passwordResetAttempt.findMany({
+    where: { usuario_id: { in: [alice, bob, carlos] } },
+    select: { id: true, usuario_id: true, device_detail_asking_id: true, attempted_at: true, success: true },
+    orderBy: { attempted_at: 'asc' },
+  });
+
+  let resetLogCount = 0;
+  for (const ra of resetAttempts) {
+    if (!ra.usuario_id) continue;
+    const deviceId = ra.device_detail_asking_id ?? desktopDevice.id;
+    const ip = deviceId === attackerDevice.id ? DEVICES.attacker_device.ip : DEVICES.desktop_chrome.ip;
+
+    const tabelaModificadaId = await insertTabelaModificada('password_reset_attempt', ra.id);
+    await insertActivityLog({
+      uid: ra.usuario_id, deviceId, ip,
+      sessaoDetailId: null,
+      method: 'POST', endpoint: '/auth/reset-password-request',
+      status: ra.success ? 200 : 400, tabelaModificadaId, ts: ra.attempted_at,
+    });
+    resetLogCount++;
+    securityLogCount++;
+  }
+  log(`  Password reset attempts logged: ${resetLogCount}`);
+  log(`Security event logs total: ${securityLogCount}`);
 
   // ── Summary ───────────────────────────────────────────────────────────────
   section('Summary');
   const allIds = Object.values(createdUsers);
-  const counts = await Promise.all([
+  const [
+    usuarioCount, sessaoCount, loginAttemptCount2, lockoutCount,
+    tfaCount, tfaRecoveryCount, prtCount, praCount,
+    blacklistCount, suspCount2,
+    imagemCount, produtoCount, postCount, compraCount,
+    activityLogTotal,
+  ] = await Promise.all([
     prisma.usuario.count({ where: { email: { in: SEED_USERS.map(u => u.email) } } }),
     prisma.sessao.count({ where: { usuario_id: { in: allIds } } }),
     prisma.loginAttempt.count({ where: { usuario_id: { in: allIds } } }),
@@ -921,7 +1112,7 @@ async function main() {
     prisma.twoFactorAttempt.count({ where: { usuario_id: { in: allIds } } }),
     prisma.twoFactorRecovery.count({ where: { usuario_id: { in: allIds } } }),
     prisma.passwordResetToken.count({ where: { usuario_id: { in: allIds } } }),
-    prisma.passwordResetAttempt.count(),
+    prisma.passwordResetAttempt.count({ where: { usuario_id: { in: allIds } } }),
     prisma.usuarioBlacklistedDevice.count({ where: { usuario_id: { in: allIds } } }),
     prisma.suspiciousDeviceActivity.count(),
     prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM imagem WHERE uploaded_by = ANY(${allIds}::uuid[])`.then(r => Number(r[0].c)),
@@ -930,25 +1121,28 @@ async function main() {
     prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM compra WHERE usuario_comprador_id = ANY(${allIds}::uuid[])`.then(r => Number(r[0].c)),
     prisma.userActivityLog.count({ where: { usuario_id: { in: allIds } } }),
   ]);
-  const labels = [
-    'usuarios',
-    'sessao (total incl. revoked)',
-    'login_attempt',
-    'usuario_lockout',
-    'two_factor_attempt',
-    'two_factor_recovery',
-    'password_reset_token',
-    'password_reset_attempt',
-    'usuario_blacklisted_device',
-    'suspicious_device_activity',
-    'imagem',
-    'produto',
-    'post',
-    'compra',
-    'user_activity_log',
+
+  const rows: [string, number][] = [
+    ['usuarios',                        usuarioCount],
+    ['sessao (total incl. revoked)',     sessaoCount],
+    ['login_attempt',                   loginAttemptCount2],
+    ['usuario_lockout',                 lockoutCount],
+    ['two_factor_attempt',              tfaCount],
+    ['two_factor_recovery',             tfaRecoveryCount],
+    ['password_reset_token',            prtCount],
+    ['password_reset_attempt',          praCount],
+    ['usuario_blacklisted_device',      blacklistCount],
+    ['suspicious_device_activity',      suspCount2],
+    ['imagem',                          imagemCount],
+    ['produto',                         produtoCount],
+    ['post',                            postCount],
+    ['compra',                          compraCount],
+    ['user_activity_log (total)',        activityLogTotal],
+    ['  ↳ regular endpoint logs',       activityCount],
+    ['  ↳ security event logs',         securityLogCount],
   ];
   console.log('');
-  labels.forEach((label, i) => console.log(`  ${label.padEnd(36)} ${String(counts[i]).padStart(5)} rows`));
+  rows.forEach(([label, count]) => console.log(`  ${label.padEnd(36)} ${String(count).padStart(5)} rows`));
   console.log('\n══════════════════════════════════════════════════════════');
   console.log('  Seed complete. Refresh the dashboard to see the data.');
   console.log('══════════════════════════════════════════════════════════\n');

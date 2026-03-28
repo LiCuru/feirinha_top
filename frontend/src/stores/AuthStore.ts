@@ -14,6 +14,7 @@ export interface LoginResponse {
   sessionToken?: string;
   user?: User;
   error?: string;
+  requiresPasswordChange?: boolean;
 }
 
 export interface RegisterResponse {
@@ -31,6 +32,11 @@ export const useAuthStore = defineStore('auth', () => {
   const apiBase = ENDERECO_DE_REDE_DA_API
 
   const isAdmin = ref(false)
+  const requiresPasswordChange = ref(false)
+  // Holds the session token when a password change is required before full login
+  const pendingSessionToken = ref<string | null>(null)
+  const pendingUser = ref<User | null>(null)
+  const pendingIsAdmin = ref(false)
 
   // Computed
   const isAuthenticated = computed(() => !!sessionToken.value && !!user.value)
@@ -61,7 +67,7 @@ export const useAuthStore = defineStore('auth', () => {
       });
 
   // Use a typed structure with optional known fields to avoid 'any'
-  let data: { sessionToken?: string; user?: User; error?: string; raw?: string } = {};
+  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; requiresPasswordChange?: boolean } = {};
       const contentType = response.headers.get('content-type');
       try {
         if (contentType && contentType.includes('application/json')) {
@@ -77,13 +83,22 @@ export const useAuthStore = defineStore('auth', () => {
       }
 
       if (response.ok && data.sessionToken) {
+        if (data.requiresPasswordChange === true) {
+          // Hold token without authenticating — App.vue must stay on the login screen
+          pendingSessionToken.value = data.sessionToken;
+          pendingUser.value = (data.user as User) ?? null;
+          pendingIsAdmin.value = data.isAdmin === true;
+          requiresPasswordChange.value = true;
+          return { success: true, requiresPasswordChange: true };
+        }
         sessionToken.value = data.sessionToken;
         if (data.user) {
           user.value = data.user as User;
         }
         isAdmin.value = data.isAdmin === true;
+        requiresPasswordChange.value = false;
         localStorage.setItem('sessionToken', data.sessionToken);
-        return { success: true };
+        return { success: true, requiresPasswordChange: false };
       }
 
       // Differentiate common failure categories
@@ -250,6 +265,22 @@ export const useAuthStore = defineStore('auth', () => {
     error.value = null;
   };
 
+  const clearRequiresPasswordChange = (): void => {
+    requiresPasswordChange.value = false;
+  };
+
+  const commitPendingSession = (): void => {
+    if (!pendingSessionToken.value) return;
+    sessionToken.value = pendingSessionToken.value;
+    user.value = pendingUser.value;
+    isAdmin.value = pendingIsAdmin.value;
+    localStorage.setItem('sessionToken', pendingSessionToken.value);
+    pendingSessionToken.value = null;
+    pendingUser.value = null;
+    pendingIsAdmin.value = false;
+    requiresPasswordChange.value = false;
+  };
+
   // Return reactive state and actions
   return {
     // Readonly state
@@ -259,6 +290,7 @@ export const useAuthStore = defineStore('auth', () => {
     error: readonly(error),
     isAuthenticated,
     isAdmin: readonly(isAdmin),
+    requiresPasswordChange: readonly(requiresPasswordChange),
     
     // Actions
     login,
@@ -267,6 +299,9 @@ export const useAuthStore = defineStore('auth', () => {
     checkAuth,
     requestPasswordReset,
     clearError,
+    clearRequiresPasswordChange,
+    commitPendingSession,
+    pendingSessionToken: readonly(pendingSessionToken),
     apiBase
   };
 });

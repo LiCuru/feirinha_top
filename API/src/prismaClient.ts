@@ -1,5 +1,6 @@
 // Prisma database service
 import { PrismaClient } from '@prisma/client';
+import { recordTouchedTable } from './requestContext';
 
 // In test environment, Jest sets NODE_ENV = 'test'. We also detect JEST_WORKER_ID.
 // When running tests outside the Docker network, a DATABASE_URL that still points to
@@ -31,15 +32,65 @@ if (isTestEnv && !runningInDocker && effectiveDatabaseUrl && /database:5432/.tes
     effectiveDatabaseUrl = rewritten;
 }
 
-// Create a single instance of PrismaClient to use throughout the application
-export const prisma = effectiveDatabaseUrl 
+// Prisma model name → SQL table name (snake_case) map.
+// Models that belong to the audit/logging infrastructure are excluded to avoid
+// infinite recursion (logging a log write would loop forever).
+const EXCLUDED_MODELS = new Set([
+  'UserActivityLog',
+  'TabelaModificada',
+  'Tabela',
+]);
+
+// Convert Prisma PascalCase model name to snake_case SQL table name.
+function modelToTableName(model: string): string {
+  return model
+    .replace(/([A-Z])/g, (m, p, o) => (o === 0 ? '' : '_') + m.toLowerCase())
+    .replace(/^_/, '');
+}
+
+// Only write operations are meaningful for audit purposes. Reads are skipped.
+const WRITE_OPERATIONS = new Set([
+  'create', 'createMany', 'update', 'updateMany', 'upsert', 'delete', 'deleteMany',
+]);
+
+function extractId(args: any, result: any): string | null {
+  try {
+    // update / delete: id is in where
+    if (typeof args?.where?.id === 'string') return args.where.id;
+    // create with explicit id in data
+    if (typeof args?.data?.id === 'string') return args.data.id;
+    // create / upsert: DB generated id is in result
+    if (result && typeof result.id === 'string') return result.id;
+  } catch { /* ignore */ }
+  return null;
+}
+
+const baseClient = effectiveDatabaseUrl
   ? new PrismaClient({
-      log: ['query', 'info', 'warn', 'error'],
-      datasources: { db: { url: effectiveDatabaseUrl } } as any, // Type workaround for Prisma 7
+      log: ['warn', 'error'],
+      datasources: { db: { url: effectiveDatabaseUrl } } as any,
     })
-  : new PrismaClient({
-      log: ['query', 'info', 'warn', 'error'],
-    });
+  : new PrismaClient({ log: ['warn', 'error'] });
+
+// Extend with a query middleware that records every write operation into the
+// per-request AsyncLocalStorage context so the activityLogger can persist them.
+export const prisma = baseClient.$extends({
+  query: {
+    $allModels: {
+      async $allOperations({ model, operation, args, query }: any) {
+        const result = await query(args);
+        if (model && !EXCLUDED_MODELS.has(model) && WRITE_OPERATIONS.has(operation)) {
+          recordTouchedTable({
+            tableName: modelToTableName(model),
+            rowId:     extractId(args, result),
+            operation,
+          });
+        }
+        return result;
+      },
+    },
+  },
+}) as unknown as PrismaClient;
 
 // Handle graceful shutdown
 process.on('beforeExit', async () => {

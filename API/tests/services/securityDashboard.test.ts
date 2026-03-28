@@ -114,12 +114,12 @@ beforeAll(async () => {
 // ─── Teardown ─────────────────────────────────────────────────────────────────
 
 afterAll(async () => {
-  await prisma.suspiciousDeviceActivity.deleteMany({
-    where: { id: suspiciousId },
+  // Activity logs must be deleted before the security tables they reference.
+  await prisma.userActivityLog.deleteMany({
+    where: { usuario_id: { in: [userId1, userId2] } },
   });
-  await prisma.usuarioBlacklistedDevice.deleteMany({
-    where: { id: blacklistedEntryId },
-  });
+  await prisma.suspiciousDeviceActivity.deleteMany({ where: { id: suspiciousId } });
+  await prisma.usuarioBlacklistedDevice.deleteMany({ where: { id: blacklistedEntryId } });
   await prisma.passwordResetAttempt.deleteMany({ where: { id: prAttemptId } });
   await prisma.twoFactorAttempt.deleteMany({ where: { id: tfaAttemptId } });
   await prisma.usuarioLockout.deleteMany({ where: { id: lockoutId } });
@@ -366,6 +366,80 @@ describe('SecurityDashboardService', () => {
       await expect(
         SecurityDashboardService.getUserSecurityProfile('00000000-0000-0000-0000-000000000000', 7)
       ).rejects.toThrow();
+    });
+  });
+
+  describe('getActivitiesWithFilters', () => {
+    let logUserId: string;
+
+    beforeAll(async () => {
+      const ts = Date.now();
+      const u = await prisma.usuario.create({ data: { email: `dash-log-${ts}@test.com` } });
+      logUserId = u.id;
+
+      // Log an activity that touches login_attempt (simulates a failed login)
+      const attempt = await prisma.loginAttempt.create({
+        data: { usuario_id: logUserId, email: u.email, success: false, failure_reason: 'Invalid password' },
+      });
+
+      const { ActivityLogService } = await import('../../src/services/activityLogService');
+      await ActivityLogService.logActivity({
+        usuarioId:     logUserId,
+        httpMethod:    'POST',
+        endpoint:      '/auth/login',
+        statusCode:    401,
+        touchedTables: [{ tableName: 'login_attempt', rowId: attempt.id, operation: 'create' }],
+      });
+    });
+
+    afterAll(async () => {
+      await prisma.userActivityLog.deleteMany({ where: { usuario_id: logUserId } });
+      await prisma.loginAttempt.deleteMany({ where: { usuario_id: logUserId } });
+      await prisma.usuario.deleteMany({ where: { id: logUserId } });
+    });
+
+    it('returns entries with tableName and tableId populated', async () => {
+      const rows = await SecurityDashboardService.getActivityLogs(
+        { days: 1 },
+        10,
+        { usuarioId: logUserId },
+      );
+
+      expect(rows.length).toBeGreaterThanOrEqual(1);
+      const row = rows[0];
+      expect(row).toHaveProperty('tableName');
+      expect(row).toHaveProperty('tableId');
+      expect(row.tableName).toBe('login_attempt');
+      expect(row.statusCode).toBe(401);
+    });
+
+    it('filters by usuarioId correctly', async () => {
+      const rows = await SecurityDashboardService.getActivityLogs(
+        { days: 1 },
+        10,
+        { usuarioId: logUserId },
+      );
+      rows.forEach(r => expect(r.usuarioId).toBe(logUserId));
+    });
+
+    it('returns null tableName for logs with no tabela_modificada', async () => {
+      const { ActivityLogService } = await import('../../src/services/activityLogService');
+      await ActivityLogService.logActivity({
+        usuarioId:  logUserId,
+        httpMethod: 'GET',
+        endpoint:   '/api/session',
+        statusCode: 200,
+      });
+
+      const rows = await SecurityDashboardService.getActivityLogs(
+        { days: 1 },
+        10,
+        { usuarioId: logUserId },
+      );
+      const noTable = rows.find(r => r.endpoint === '/api/session');
+      expect(noTable).toBeDefined();
+      expect(noTable!.tableName).toBeNull();
+      expect(noTable!.tableId).toBeNull();
     });
   });
 });

@@ -25,12 +25,11 @@ describe('LoginAttemptService', () => {
   });
 
   afterEach(async () => {
-    await prisma.loginAttempt.deleteMany({
-      where: { usuario_id: testUserId }
-    });
-    await prisma.usuarioLockout.deleteMany({
-      where: { usuario_id: testUserId }
-    });
+    // Give fire-and-forget activity log writes a chance to settle before cleanup.
+    await new Promise(r => setTimeout(r, 300));
+    await prisma.userActivityLog.deleteMany({ where: { usuario_id: testUserId } });
+    await prisma.loginAttempt.deleteMany({ where: { usuario_id: testUserId } });
+    await prisma.usuarioLockout.deleteMany({ where: { usuario_id: testUserId } });
     await prisma.deviceDetail.delete({ where: { id: testDeviceId } });
     await prisma.usuario.delete({ where: { id: testUserId } });
   });
@@ -99,11 +98,35 @@ describe('LoginAttemptService', () => {
 
       expect(attempt.device_detail_id).toBe(testDeviceId);
 
-      // Verify in database
-      const found = await prisma.loginAttempt.findUnique({
-        where: { id: attempt.id }
-      });
+      const found = await prisma.loginAttempt.findUnique({ where: { id: attempt.id } });
       expect(found!.device_detail_id).toBe(testDeviceId);
+    });
+
+    it('accepts logContext for failed attempts without throwing', async () => {
+      await expect(
+        LoginAttemptService.recordLoginAttempt({
+          usuario_id: testUserId,
+          email: 'test@example.com',
+          success: false,
+          failure_reason: 'Invalid password',
+          logContext: { ipAddress: '5.6.7.8', endpoint: '/auth/login' },
+        })
+      ).resolves.toBeDefined();
+    });
+
+    it('does not write a user_activity_log row for successful attempts (no logContext needed)', async () => {
+      // Successful logins are logged by the controller separately; logContext is
+      // intentionally not passed for success=true in the service contract.
+      const before = await prisma.userActivityLog.count({ where: { usuario_id: testUserId } });
+      await LoginAttemptService.recordLoginAttempt({
+        usuario_id: testUserId,
+        email: 'test@example.com',
+        success: true,
+      });
+      // Allow async fire-and-forget to settle
+      await new Promise(r => setTimeout(r, 200));
+      const after = await prisma.userActivityLog.count({ where: { usuario_id: testUserId } });
+      expect(after).toBe(before); // no extra rows
     });
   });
 
@@ -272,9 +295,13 @@ describe('LoginAttemptService', () => {
       );
 
       const expectedTime = Date.now() + durationMinutes * 60 * 1000;
-      const actualTime = lockout.locked_until.getTime();
+      expect(Math.abs(lockout.locked_until.getTime() - expectedTime)).toBeLessThan(5000);
+    });
 
-      expect(Math.abs(actualTime - expectedTime)).toBeLessThan(5000);
+    it('accepts optional logContext without throwing', async () => {
+      await expect(
+        LoginAttemptService.lockAccount(testUserId, 5, 3, testDeviceId, { ipAddress: '1.2.3.4' })
+      ).resolves.toBeDefined();
     });
   });
 

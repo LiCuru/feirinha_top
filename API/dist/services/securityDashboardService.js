@@ -35,6 +35,7 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SecurityDashboardService = void 0;
 const prismaClient_1 = require("../prismaClient");
+const client_1 = require("@prisma/client");
 function resolveRange(range = {}) {
     const end = range.endDate ?? new Date();
     const start = range.startDate ??
@@ -504,128 +505,147 @@ class SecurityDashboardService {
             nome: row.usuario_nomes[0]?.nome ?? null,
         };
     }
+    /**
+     * Fetch a single row from any whitelisted table by its UUID primary key.
+     *
+     * Security: the table name is validated against the `tabela` catalogue
+     * (populated from the known schema) before any SQL is executed.  The row ID
+     * is passed as a parameterised UUID cast, so no injection is possible.
+     *
+     * Returns the ordered list of column names alongside the row values so the
+     * frontend can render a proper table with auto-detected columns.
+     */
     static async getTableRecord(tableName, tableId) {
-        // Only expose the tables that appear in user_activity_log.table_name.
-        // Each query returns a flat key-value map suitable for display in a descriptions list.
-        switch (tableName) {
-            case 'usuario': {
-                const row = await prismaClient_1.prisma.usuario.findUnique({
-                    where: { id: tableId },
-                    select: {
-                        id: true, email: true, username_slug: true,
-                        banned: true, email_validado: true, two_factor_enabled: true,
-                        created_at: true, deleted_at: true,
-                        usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
-                    },
-                });
-                if (!row)
-                    return null;
-                return { tableName, tableId, fields: {
-                        id: row.id,
-                        nome: row.usuario_nomes[0]?.nome ?? '—',
-                        email: row.email,
-                        username_slug: row.username_slug ?? '—',
-                        banned: row.banned,
-                        email_validado: row.email_validado,
-                        two_factor_enabled: row.two_factor_enabled,
-                        created_at: row.created_at,
-                        deleted_at: row.deleted_at ?? '—',
-                    } };
-            }
-            case 'imagem': {
-                const row = await prismaClient_1.prisma.imagem.findUnique({
-                    where: { id: tableId },
-                    select: {
-                        id: true, imagem_url: true, uploaded_at: true,
-                        file_size: true, mime_type: true, approved: true, deleted: true,
-                        uploader: { select: { email: true } },
-                    },
-                });
-                if (!row)
-                    return null;
-                return { tableName, tableId, fields: {
-                        id: row.id,
-                        imagem_url: row.imagem_url,
-                        mime_type: row.mime_type ?? '—',
-                        file_size: row.file_size != null ? `${Math.round(Number(row.file_size) / 1024)} KB` : '—',
-                        approved: row.approved,
-                        deleted: row.deleted,
-                        uploaded_by: row.uploader.email,
-                        uploaded_at: row.uploaded_at,
-                    } };
-            }
-            case 'produto': {
-                const row = await prismaClient_1.prisma.produto.findUnique({
-                    where: { id: tableId },
-                    select: {
-                        id: true, certificado: true, validade_estimada_dias: true,
-                        deleted: true, modified_at: true,
-                        produto_nomes: { orderBy: { named_at: 'desc' }, take: 1, select: { nome: true } },
-                        produto_tipo: { select: { tipo: true } },
-                        especie: { select: { nome_cientifico: true } },
-                    },
-                });
-                if (!row)
-                    return null;
-                return { tableName, tableId, fields: {
-                        id: row.id,
-                        nome: row.produto_nomes[0]?.nome ?? '—',
-                        tipo: row.produto_tipo.tipo,
-                        especie: row.especie?.nome_cientifico ?? '—',
-                        certificado: row.certificado ?? '—',
-                        validade_estimada_dias: row.validade_estimada_dias ?? '—',
-                        deleted: row.deleted,
-                        modified_at: row.modified_at,
-                    } };
-            }
-            case 'post': {
-                const row = await prismaClient_1.prisma.post.findUnique({
-                    where: { id: tableId },
-                    select: {
-                        id: true, quantidade: true, a_venda: true, reprovado: true, modified_at: true,
-                        post_nomes: { orderBy: { named_at: 'desc' }, take: 1, select: { nome: true } },
-                        post_precos: { orderBy: { priced_at: 'desc' }, take: 1, select: { preco_unitario: true } },
-                        produto: { select: { produto_nomes: { orderBy: { named_at: 'desc' }, take: 1, select: { nome: true } } } },
-                    },
-                });
-                if (!row)
-                    return null;
-                return { tableName, tableId, fields: {
-                        id: row.id,
-                        nome: row.post_nomes[0]?.nome ?? '—',
-                        produto: row.produto.produto_nomes[0]?.nome ?? '—',
-                        preco_unitario: row.post_precos[0]?.preco_unitario ?? '—',
-                        quantidade: row.quantidade,
-                        a_venda: row.a_venda,
-                        reprovado: row.reprovado,
-                        modified_at: row.modified_at,
-                    } };
-            }
-            case 'compra': {
-                // compra uses the real DB column names (diverges from Prisma schema)
-                const rows = await prismaClient_1.prisma.$queryRaw `
-          SELECT c.id, c.status, c.payment_method, c.total_amount::text, c.timestamp,
-                 u.email
-          FROM compra c
-          LEFT JOIN usuario u ON u.id = c.usuario_comprador_id
-          WHERE c.id = ${tableId}::uuid
+        // Validate against the tabela catalogue — this is the security whitelist.
+        const allowed = await prismaClient_1.prisma.$queryRaw `
+      SELECT nome FROM tabela WHERE nome = ${tableName} LIMIT 1
+    `;
+        if (!allowed.length)
+            return null;
+        // Detect the primary key column (usually 'id') via information_schema.
+        const pkCols = await prismaClient_1.prisma.$queryRaw `
+      SELECT kcu.column_name
+      FROM information_schema.table_constraints tc
+      JOIN information_schema.key_column_usage kcu
+        ON tc.constraint_name = kcu.constraint_name
+       AND tc.table_schema     = kcu.table_schema
+      WHERE tc.constraint_type = 'PRIMARY KEY'
+        AND tc.table_schema     = 'public'
+        AND tc.table_name       = ${tableName}
+      ORDER BY kcu.ordinal_position
+      LIMIT 1
+    `;
+        const pkCol = pkCols[0]?.column_name ?? 'id';
+        // Ordered list of all columns for this table.
+        const colRows = await prismaClient_1.prisma.$queryRaw `
+      SELECT column_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name   = ${tableName}
+      ORDER BY ordinal_position
+    `;
+        const columns = colRows.map(c => c.column_name);
+        if (!columns.length)
+            return null;
+        // Determine whether the PK is a UUID type so we can cast safely.
+        const pkTypeRows = await prismaClient_1.prisma.$queryRaw `
+      SELECT data_type
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name   = ${tableName}
+        AND column_name  = ${pkCol}
+      LIMIT 1
+    `;
+        const pkIsUuid = (pkTypeRows[0]?.data_type ?? '').toLowerCase().includes('uuid');
+        // Fetch the row. Use a safe identifier-quoting approach via format().
+        const rows = pkIsUuid
+            ? await prismaClient_1.prisma.$queryRaw `
+          SELECT * FROM public.${client_1.Prisma.raw(`"${tableName}"`)}
+          WHERE ${client_1.Prisma.raw(`"${pkCol}"`)} = ${tableId}::uuid
+          LIMIT 1
+        `
+            : await prismaClient_1.prisma.$queryRaw `
+          SELECT * FROM public.${client_1.Prisma.raw(`"${tableName}"`)}
+          WHERE ${client_1.Prisma.raw(`"${pkCol}"`)} = ${tableId}
           LIMIT 1
         `;
-                if (!rows.length)
-                    return null;
-                const r = rows[0];
-                return { tableName, tableId, fields: {
-                        id: r.id,
-                        status: r.status,
-                        payment_method: r.payment_method ?? '—',
-                        total_amount: r.total_amount ?? '—',
-                        timestamp: r.timestamp,
-                        comprador: r.email ?? '—',
-                    } };
+        if (!rows.length)
+            return null;
+        const row = rows[0];
+        // ── FK label resolution ───────────────────────────────────────────────────
+        // For each FK column in this table, try to fetch a human-readable label
+        // from the referenced table using a priority-ordered list of label columns.
+        const LABEL_COLUMNS = {
+            usuario: ['email', 'username_slug'],
+            grupo: ['username_slug'],
+            funcionalidade: ['funcionalidade'],
+            acesso: ['acesso'],
+            produto: ['id'],
+            post: ['id'],
+            imagem: ['id'],
+            endereco: ['nome'],
+            tag: ['nome'],
+            tabela: ['nome'],
+            sessao: ['id'],
+            sessao_detail: ['id'],
+            device_detail: ['user_agent'],
+            login_attempt: ['email'],
+            two_factor_attempt: ['id'],
+            password_reset_attempt: ['email'],
+            password_reset_token: ['id'],
+            usuario_lockout: ['id'],
+            compra: ['id'],
+            especie: ['id'],
+            produto_tipo: ['id'],
+            post_unidade: ['id'],
+            flag_reason: ['id'],
+        };
+        // Query all FK constraints for this table at once.
+        const fkRows = await prismaClient_1.prisma.$queryRaw `
+      SELECT
+        kcu.column_name,
+        ccu.table_name  AS foreign_table,
+        ccu.column_name AS foreign_column
+      FROM information_schema.table_constraints tc
+      JOIN information_schema.key_column_usage kcu
+        ON tc.constraint_name = kcu.constraint_name
+       AND tc.table_schema     = kcu.table_schema
+      JOIN information_schema.constraint_column_usage ccu
+        ON ccu.constraint_name = tc.constraint_name
+       AND ccu.table_schema     = tc.table_schema
+      WHERE tc.constraint_type = 'FOREIGN KEY'
+        AND tc.table_schema     = 'public'
+        AND tc.table_name       = ${tableName}
+    `;
+        const fkLabels = {};
+        await Promise.all(fkRows.map(async (fk) => {
+            const rawVal = row[fk.column_name];
+            if (rawVal === null || rawVal === undefined)
+                return;
+            const labelCols = LABEL_COLUMNS[fk.foreign_table];
+            if (!labelCols)
+                return;
+            // Try each candidate label column in priority order.
+            for (const labelCol of labelCols) {
+                try {
+                    const labelRows = await prismaClient_1.prisma.$queryRaw `
+              SELECT ${client_1.Prisma.raw(`"${labelCol}"`)}
+              FROM public.${client_1.Prisma.raw(`"${fk.foreign_table}"`)}
+              WHERE ${client_1.Prisma.raw(`"${fk.foreign_column}"`)} = ${String(rawVal)}::uuid
+              LIMIT 1
+            `;
+                    const label = labelRows[0]?.[labelCol];
+                    if (label !== null && label !== undefined && String(label) !== String(rawVal)) {
+                        fkLabels[fk.column_name] = String(label);
+                        break;
+                    }
+                }
+                catch {
+                    // Non-UUID FK or missing column — skip silently.
+                }
             }
-            default:
-                return null;
-        }
+        }));
+        return { tableName, tableId, columns, row, fkLabels };
     }
     static async getActivityLogs(range = {}, limit = 200, filters = {}) {
         const { start, end } = resolveRange(range);
@@ -639,11 +659,8 @@ class SecurityDashboardService {
             orderBy: { timestamp: 'desc' },
             take: limit,
             include: {
-                usuario: {
-                    select: {
-                        email: true,
-                    },
-                },
+                usuario: { select: { email: true } },
+                tabela_modificada: { include: { tabela: true } },
             },
         });
         return rows.map(r => ({
@@ -656,8 +673,8 @@ class SecurityDashboardService {
             httpMethod: r.http_method,
             endpoint: r.endpoint,
             statusCode: r.status_code,
-            tableName: r.table_name,
-            tableId: r.table_id,
+            tableName: r.tabela_modificada?.tabela?.nome ?? null,
+            tableId: r.tabela_modificada?.id_na_tabela_modificada ?? null,
         }));
     }
     static async getUserSecurityProfile(usuarioId, days = 30) {

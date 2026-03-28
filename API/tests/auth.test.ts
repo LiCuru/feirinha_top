@@ -1068,3 +1068,305 @@ describe('Authentication Endpoints', () => {
   });
 });
 
+// ─── One-time password feature ────────────────────────────────────────────────
+
+/** Create funcionalidade='admin' and acesso='manage' (idempotent) and grant them to a user. */
+async function makeAdmin(userId: string): Promise<void> {
+  const [func, acesso] = await Promise.all([
+    prisma.funcionalidade.upsert({
+      where: { funcionalidade: 'admin' },
+      update: {},
+      create: { funcionalidade: 'admin' },
+    }),
+    prisma.acesso.upsert({
+      where: { acesso: 'manage' },
+      update: {},
+      create: { acesso: 'manage' },
+    }),
+  ]);
+
+  const existing = await prisma.usuarioFuncionalidadeAcesso.findFirst({
+    where: { usuario_id: userId, funcionalidade_id: func.id, acesso_id: acesso.id, deleted_at: null },
+  });
+  if (!existing) {
+    await prisma.usuarioFuncionalidadeAcesso.create({
+      data: { usuario_id: userId, funcionalidade_id: func.id, acesso_id: acesso.id, granted_by: userId },
+    });
+  }
+}
+
+describe('One-time password feature', () => {
+  let testData: any;
+  let adminId: string;
+  let targetId: string;
+  let adminToken: string;
+
+  beforeEach(async () => {
+    await TestSetup.clearDatabase();
+    testData = await TestSetup.seedTestData();
+
+    adminId  = testData.users[0].id;
+    targetId = testData.users[1].id;
+
+    await makeAdmin(adminId);
+    adminToken = await TestSetup.createTestSession(adminId);
+  });
+
+  afterEach(async () => {
+    await TestSetup.clearDatabase();
+  });
+
+  // ── POST /admin/access/set-one-time-password ────────────────────────────────
+
+  describe('POST /admin/access/set-one-time-password', () => {
+    it('returns 403 when caller is not an admin', async () => {
+      const nonAdminToken = await TestSetup.createTestSession(targetId);
+      const res = await request(app)
+        .post('/admin/access/set-one-time-password')
+        .set('Authorization', `Bearer ${nonAdminToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ targetUserId: targetId })
+        .expect(403);
+
+      expect(res.body).toHaveProperty('error');
+    });
+
+    it('returns 401 when unauthenticated', async () => {
+      await request(app)
+        .post('/admin/access/set-one-time-password')
+        .send({ targetUserId: targetId })
+        .expect(401);
+    });
+
+    it('returns 400 when targetUserId is missing', async () => {
+      const res = await request(app)
+        .post('/admin/access/set-one-time-password')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({})
+        .expect(400);
+
+      expect(res.body).toHaveProperty('error');
+    });
+
+    it('returns 404 for a non-existent targetUserId', async () => {
+      const res = await request(app)
+        .post('/admin/access/set-one-time-password')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ targetUserId: '00000000-0000-0000-0000-000000000000' })
+        .expect(404);
+
+      expect(res.body).toHaveProperty('error');
+    });
+
+    it('returns 200 with temporaryPassword for a valid target', async () => {
+      const res = await request(app)
+        .post('/admin/access/set-one-time-password')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ targetUserId: targetId })
+        .expect(200);
+
+      expect(res.body).toHaveProperty('temporaryPassword');
+      expect(typeof res.body.temporaryPassword).toBe('string');
+      expect(res.body.temporaryPassword.length).toBeGreaterThanOrEqual(12);
+    });
+
+    it('stores the latest password with is_one_time = true and created_by = admin', async () => {
+      const res = await request(app)
+        .post('/admin/access/set-one-time-password')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ targetUserId: targetId })
+        .expect(200);
+
+      const { temporaryPassword } = res.body;
+
+      const latest = await prisma.usuarioPassword.findFirst({
+        where: { usuario_id: targetId },
+        orderBy: { created_at: 'desc' },
+      });
+
+      expect(latest).not.toBeNull();
+      expect(latest!.is_one_time).toBe(true);
+      expect(latest!.created_by).toBe(adminId);
+
+      const bcrypt = require('bcrypt');
+      expect(await bcrypt.compare(temporaryPassword, latest!.senha_hash)).toBe(true);
+    });
+  });
+
+  // ── POST /auth/login — requiresPasswordChange ───────────────────────────────
+
+  describe('POST /auth/login — requiresPasswordChange flag', () => {
+    it('returns requiresPasswordChange = false for a normal login', async () => {
+      const res = await request(app)
+        .post('/auth/login')
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ email: testData.users[0].email, senha: 'TestPass123@' })
+        .expect(200);
+
+      expect(res.body.requiresPasswordChange).toBe(false);
+    });
+
+    it('returns requiresPasswordChange = true when latest password is a one-time password', async () => {
+      // Admin sets an OTP for the target user
+      const otpRes = await request(app)
+        .post('/admin/access/set-one-time-password')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ targetUserId: targetId })
+        .expect(200);
+
+      const { temporaryPassword } = otpRes.body;
+
+      const loginRes = await request(app)
+        .post('/auth/login')
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ email: testData.users[1].email, senha: temporaryPassword })
+        .expect(200);
+
+      expect(loginRes.body.requiresPasswordChange).toBe(true);
+      expect(loginRes.body.sessionToken).toBeDefined();
+    });
+  });
+
+  // ── POST /auth/force-change-password ───────────────────────────────────────
+
+  describe('POST /auth/force-change-password', () => {
+    let targetToken: string;
+    let temporaryPassword: string;
+
+    beforeEach(async () => {
+      // Admin sets an OTP for the target user
+      const otpRes = await request(app)
+        .post('/admin/access/set-one-time-password')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ targetUserId: targetId })
+        .expect(200);
+
+      temporaryPassword = otpRes.body.temporaryPassword;
+
+      // Target user logs in with the OTP and gets a session token
+      const loginRes = await request(app)
+        .post('/auth/login')
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ email: testData.users[1].email, senha: temporaryPassword })
+        .expect(200);
+
+      targetToken = loginRes.body.sessionToken;
+    });
+
+    it('returns 401 when unauthenticated', async () => {
+      await request(app)
+        .post('/auth/force-change-password')
+        .send({ novaSenha: 'NewReal123@' })
+        .expect(401);
+    });
+
+    it('returns 403 when current password is NOT a one-time password', async () => {
+      // Admin's current password is a normal one, not OTP
+      const res = await request(app)
+        .post('/auth/force-change-password')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ novaSenha: 'NewReal123@' })
+        .expect(403);
+
+      expect(res.body).toHaveProperty('error');
+      expect(res.body.error).toMatch(/temporár/i);
+    });
+
+    it('returns 400 when novaSenha is missing', async () => {
+      const res = await request(app)
+        .post('/auth/force-change-password')
+        .set('Authorization', `Bearer ${targetToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({})
+        .expect(400);
+
+      expect(res.body).toHaveProperty('error');
+    });
+
+    it('changes the password successfully and new record has is_one_time = false', async () => {
+      const res = await request(app)
+        .post('/auth/force-change-password')
+        .set('Authorization', `Bearer ${targetToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ novaSenha: 'NewReal123@' })
+        .expect(200);
+
+      expect(res.body).toHaveProperty('message', 'Senha alterada com sucesso');
+
+      const latest = await prisma.usuarioPassword.findFirst({
+        where: { usuario_id: targetId },
+        orderBy: { created_at: 'desc' },
+      });
+
+      expect(latest).not.toBeNull();
+      expect(latest!.is_one_time).toBe(false);
+      expect(latest!.created_by).toBe(targetId);
+
+      const bcrypt = require('bcrypt');
+      expect(await bcrypt.compare('NewReal123@', latest!.senha_hash)).toBe(true);
+    });
+
+    it('after force-change, login no longer returns requiresPasswordChange = true', async () => {
+      await request(app)
+        .post('/auth/force-change-password')
+        .set('Authorization', `Bearer ${targetToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ novaSenha: 'NewReal123@' })
+        .expect(200);
+
+      const loginRes = await request(app)
+        .post('/auth/login')
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ email: testData.users[1].email, senha: 'NewReal123@' })
+        .expect(200);
+
+      expect(loginRes.body.requiresPasswordChange).toBe(false);
+    });
+
+    it('returns 400 when new password was recently used', async () => {
+      // The OTP itself is in the history, but 'TestPass123@' is also there from seed
+      // Use a clearly new password first, then try to reuse it
+      await request(app)
+        .post('/auth/force-change-password')
+        .set('Authorization', `Bearer ${targetToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ novaSenha: 'FirstNew123@' })
+        .expect(200);
+
+      // Log in again with new password to get a fresh session
+      const loginRes = await request(app)
+        .post('/auth/login')
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ email: testData.users[1].email, senha: 'FirstNew123@' })
+        .expect(200);
+
+      const freshToken = loginRes.body.sessionToken;
+
+      // Set another OTP so force-change-password is allowed again
+      await request(app)
+        .post('/admin/access/set-one-time-password')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ targetUserId: targetId })
+        .expect(200);
+
+      // Try to reuse the recently-used password
+      const reuseRes = await request(app)
+        .post('/auth/force-change-password')
+        .set('Authorization', `Bearer ${freshToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ novaSenha: 'FirstNew123@' })
+        .expect(400);
+
+      expect(reuseRes.body.error).toMatch(/já foi utilizada/i);
+    });
+  });
+});
+

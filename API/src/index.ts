@@ -17,7 +17,7 @@ import {
 } from './controllers/usuarios.controllers';
 
 // Import authentication controllers
-import { register, login, logout, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, requestPasswordReset, resetPassword, deleteMyAccount, setup2FA, verifySetup2FA, verifyLogin2FA, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession } from './controllers/auth.controllers';
+import { register, login, logout, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, deleteMyAccount, setup2FA, verifySetup2FA, verifyLogin2FA, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession } from './controllers/auth.controllers';
 
 // Import 2FA specific controllers
 import { request2FARecovery, verify2FARecovery, get2FARecoveryStatus } from './controllers/twoFactor.controllers';
@@ -39,6 +39,7 @@ import {
 import {
   listFuncionalidades, listAcessos, listUsuarios,
   grantUserAccess, revokeUserAccess, getUserGrants, getUserGrantHistory, getAllActiveGrants,
+  setOneTimePassword,
 } from './controllers/accessGrant.controllers';
 
 // Import validation middleware
@@ -69,6 +70,9 @@ import { verifyDevice } from './middleware/deviceVerification';
 
 // Import admin authorization middleware
 import { requireAdmin } from './middleware/adminAuth';
+
+// Import activity logging middleware
+import { initRequestContext, activityLogger } from './middleware/activityLogger';
 
 // Import session cleanup service
 import { sessionCleanupService } from './services/sessionCleanupService';
@@ -256,6 +260,9 @@ app.use(cookieParser());
 // Apply global sanitization middleware
 app.use(sanitizeBody);
 
+// Start a per-request AsyncLocalStorage context for auto-detecting touched DB tables.
+app.use(initRequestContext);
+
 // Device verification middleware is applied per-route after authenticateSession
 // This middleware checks if the device characteristics match the session's stored device
 
@@ -288,6 +295,9 @@ const regenerateBackupCodesLimiter = createHybridRateLimiter(60 * 60 * 1000, 3, 
 const trustDeviceLimiter = createHybridRateLimiter(60 * 60 * 1000, 5, 15, 'Máximo 5 dispositivos confiáveis por usuário a cada hora', 'Máximo 15 dispositivos confiáveis por IP a cada hora');
 const request2FARecoveryLimiter = createIPRateLimiter(60 * 60 * 1000, 3, 'Máximo 3 solicitações de recuperação 2FA por IP a cada hora');
 const verify2FARecoveryLimiter = createIPRateLimiter(60 * 60 * 1000, 5, 'Máximo 5 tentativas de verificação de recuperação 2FA por IP a cada hora');
+
+// Log authenticated requests automatically (skips when req.user is absent).
+taskRouter.use(activityLogger);
 
 // User registration (public endpoint)
 taskRouter.post('/register', 
@@ -343,6 +353,10 @@ taskRouter.put('/auth/change-password',
     passwordChangeLimiter,
     validateBody(changePasswordSchema),
     changePassword
+);
+taskRouter.post('/auth/force-change-password',
+    authenticateSession,
+    forceChangePassword
 );
 taskRouter.delete('/auth/me',
     authenticateSession,
@@ -476,6 +490,7 @@ taskRouter.get('/admin/access/grants/:usuarioId',     authenticateSession, requi
 taskRouter.get('/admin/access/history/:usuarioId',    authenticateSession, requireAdmin, getUserGrantHistory);
 taskRouter.post('/admin/access/grant',                authenticateSession, requireAdmin, grantUserAccess);
 taskRouter.post('/admin/access/revoke',               authenticateSession, requireAdmin, revokeUserAccess);
+taskRouter.post('/admin/access/set-one-time-password', authenticateSession, requireAdmin, setOneTimePassword);
 
 // Image routes
 

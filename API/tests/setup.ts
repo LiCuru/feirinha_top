@@ -135,6 +135,30 @@ async function ensureSchema() {
   // NOTE: cooperativa table no longer exists in the new schema
   // Removed cooperativa schema checks
 
+  // Ensure usuario_password.is_one_time exists (one-time/temporary password flag)
+  try {
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "usuario_password" ADD COLUMN IF NOT EXISTS "is_one_time" BOOLEAN NOT NULL DEFAULT FALSE'
+    );
+    console.log('[tests/setup] ensureSchema: verified/added usuario_password.is_one_time');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (usuario_password.is_one_time) failed (non-fatal):', err);
+  }
+
+  // Ensure usuario_password.created_by exists (non-nullable, defaults to owner for legacy rows)
+  try {
+    // Add the column as nullable first, populate existing rows, then add a default
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "usuario_password" ADD COLUMN IF NOT EXISTS "created_by" UUID'
+    );
+    await prisma.$executeRawUnsafe(
+      'UPDATE "usuario_password" SET "created_by" = "usuario_id" WHERE "created_by" IS NULL'
+    );
+    console.log('[tests/setup] ensureSchema: verified/added usuario_password.created_by');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (usuario_password.created_by) failed (non-fatal):', err);
+  }
+
   // CEP table is created by prisma db push, no need to create it manually
   // Manual creation can cause UUID casting issues with foreign keys
 }
@@ -144,70 +168,106 @@ export class TestSetup {
   // Note: Tables are now created by `prisma db push` instead of raw SQL
   // This ensures schema consistency and avoids duplicate constraints
   
+  /**
+   * Delete ONLY test-owned users and all their cascading data.
+   *
+   * Test users are identified by email domain: @example.com or @test.com.
+   * Real users (e.g. seed.* @feirinha.dev) are never touched.
+   *
+   * All child rows are deleted in FK-safe order before the usuario rows.
+   */
   static async clearDatabase() {
     try {
-      // Use raw SQL with TRUNCATE CASCADE to handle FK constraints properly
-      // This is more reliable than deleteMany for clearing test data
-      await prisma.$executeRawUnsafe(`
-        DO $$ 
-        DECLARE
-          tables_to_truncate TEXT[] := ARRAY[
-            'sessao_detail', 'sessao', 'device_detail',
-            'usuario_password', 'password_reset_token',
-            'usuario_nome', 'imagem',
-            'post_imagem', 'post_descricao', 'post_nome', 'post_preco', 'post',
-            'post_unidade',
-            'grupo_nome', 'grupo_descricao', 'grupo',
-            'produto_nome', 'produto_imagem', 'produto',
-            'produto_tipo', 'especie',
-            'usuario'
-          ];
-          tbl TEXT;
-        BEGIN
-          FOREACH tbl IN ARRAY tables_to_truncate
-          LOOP
-            BEGIN
-              EXECUTE format('TRUNCATE TABLE %I CASCADE', tbl);
-            EXCEPTION WHEN undefined_table THEN
-              -- Table doesn't exist, skip it
-            END;
-          END LOOP;
-        END $$;
-      `);
+      // Resolve IDs of test-only users — never touch any other rows.
+      const testUsers = await prisma.usuario.findMany({
+        where: {
+          OR: [
+            { email: { endsWith: '@example.com' } },
+            { email: { endsWith: '@test.com'    } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (testUsers.length === 0) return;
+
+      const ids = testUsers.map(u => u.id);
+
+      // Delete in FK-safe order (children before parents).
+      // All deletes are scoped to the resolved test-user IDs.
+      await prisma.$executeRaw`
+        DELETE FROM user_activity_log WHERE usuario_id = ANY(${ids}::uuid[])
+      `;
+      await prisma.$executeRaw`
+        DELETE FROM suspicious_device_activity
+        WHERE sessao_id IN (
+          SELECT id FROM sessao WHERE usuario_id = ANY(${ids}::uuid[])
+        )
+        OR login_attempt_id IN (
+          SELECT id FROM login_attempt WHERE usuario_id = ANY(${ids}::uuid[])
+        )
+        OR two_factor_attempt_id IN (
+          SELECT id FROM two_factor_attempt WHERE usuario_id = ANY(${ids}::uuid[])
+        )
+        OR password_reset_attempt_id IN (
+          SELECT id FROM password_reset_attempt WHERE usuario_id = ANY(${ids}::uuid[])
+        )
+      `;
+      await prisma.twoFactorRecovery.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.twoFactorAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.passwordResetAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.passwordResetToken.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.usuarioBlacklistedDevice.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.usuarioLockout.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.sessaoDetail.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.sessao.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.loginAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.$executeRaw`
+        DELETE FROM imagem WHERE uploaded_by = ANY(${ids}::uuid[])
+      `;
+      await prisma.$executeRaw`
+        DELETE FROM compra_produto
+        WHERE compra_id IN (
+          SELECT id FROM compra WHERE usuario_comprador_id = ANY(${ids}::uuid[])
+        )
+      `;
+      await prisma.$executeRaw`
+        DELETE FROM compra WHERE usuario_comprador_id = ANY(${ids}::uuid[])
+      `;
+      await prisma.$executeRaw`
+        DELETE FROM post_imagem   WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+      `;
+      await prisma.$executeRaw`
+        DELETE FROM post_descricao WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+      `;
+      await prisma.$executeRaw`
+        DELETE FROM post_nome     WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+      `;
+      await prisma.$executeRaw`
+        DELETE FROM post_preco    WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+      `;
+      await prisma.$executeRaw`
+        DELETE FROM post_tag      WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+      `;
+      await prisma.$executeRaw`
+        DELETE FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[])
+      `;
+      await prisma.$executeRaw`
+        DELETE FROM produto_imagem  WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
+      `;
+      await prisma.$executeRaw`
+        DELETE FROM produto_nome    WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
+      `;
+      await prisma.$executeRaw`
+        DELETE FROM produto_descricao WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
+      `;
+      await prisma.$executeRaw`
+        DELETE FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[])
+      `;
+      await prisma.usuarioPassword.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.usuarioNome.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.usuario.deleteMany({ where: { id: { in: ids } } });
     } catch (error: any) {
-      // Fallback to deleteMany if raw SQL fails
-      console.error('TRUNCATE failed, falling back to deleteMany:', error.message);
-      try {
-        const clearOperations = [
-          () => prisma.sessaoDetail.deleteMany().catch(() => {}),
-          () => prisma.sessao.deleteMany().catch(() => {}),
-          () => prisma.deviceDetail.deleteMany().catch(() => {}),
-          () => prisma.usuarioPassword.deleteMany().catch(() => {}),
-          () => prisma.passwordResetToken.deleteMany().catch(() => {}),
-          () => prisma.usuarioNome.deleteMany().catch(() => {}),
-          () => prisma.imagem.deleteMany().catch(() => {}),
-          () => prisma.postImagem.deleteMany().catch(() => {}),
-          () => prisma.postDescricao.deleteMany().catch(() => {}),
-          () => prisma.postNome.deleteMany().catch(() => {}),
-          () => prisma.postPreco.deleteMany().catch(() => {}),
-          () => prisma.post.deleteMany().catch(() => {}),
-          () => prisma.postUnidade.deleteMany().catch(() => {}),
-          () => prisma.grupoNome.deleteMany().catch(() => {}),
-          () => prisma.grupoDescricao.deleteMany().catch(() => {}),
-          () => prisma.grupo.deleteMany().catch(() => {}),
-          () => prisma.produtoNome.deleteMany().catch(() => {}),
-          () => prisma.produtoImagem.deleteMany().catch(() => {}),
-          () => prisma.produto.deleteMany().catch(() => {}),
-          () => prisma.produtoTipo.deleteMany().catch(() => {}),
-          () => prisma.especie.deleteMany().catch(() => {}),
-          () => prisma.usuario.deleteMany().catch(() => {}),
-        ];
-        for (const op of clearOperations) {
-          await op();
-        }
-      } catch (fallbackError) {
-        console.error('Fallback cleanup also failed:', fallbackError);
-      }
+      console.error('[TestSetup] clearDatabase (scoped) failed:', error.message);
     }
   }
 
@@ -336,24 +396,14 @@ export class TestSetup {
   }
 }
 
-// Global test setup and teardown - only handle the overall lifecycle
+// Global test setup — schema checks only, no data wipe.
 beforeAll(async () => {
   await ensureSchema();
-  // Tables are created by prisma db push, no need for createTables()
-  // Clean database before starting all tests
-  await TestSetup.clearDatabase();
-}, 30000); // 30 second timeout
+}, 30000);
 
 afterAll(async () => {
-  // Clean database and disconnect after all tests
-  try {
-    await TestSetup.clearDatabase();
-  } catch (error) {
-    console.error('Error in afterAll cleanup:', error);
-  } finally {
-    await prisma.$disconnect();
-  }
-}, 30000); // 30 second timeout
+  await prisma.$disconnect();
+}, 30000);
 
 // Handle process cleanup
 process.on('SIGTERM', async () => {

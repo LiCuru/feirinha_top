@@ -1,7 +1,8 @@
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/sessionAuth';
 import { prisma } from '../prismaClient';
-import AccessGrantService, { AccessDeniedError, AlreadyGrantedError } from '../services/accessGrantService';
+import AccessGrantService, { AccessDeniedError, AlreadyGrantedError, ProtectedPermissionError } from '../services/accessGrantService';
+import { PasswordService } from '../services/passwordService';
 
 // ─── Lookup helpers ───────────────────────────────────────────────────────────
 
@@ -68,8 +69,9 @@ export const grantUserAccess = async (req: AuthenticatedRequest, res: Response):
     });
     res.status(201).json(grant);
   } catch (e) {
-    if (e instanceof AccessDeniedError)   { res.status(403).json({ error: e.message }); return; }
-    if (e instanceof AlreadyGrantedError) { res.status(409).json({ error: e.message }); return; }
+    if (e instanceof ProtectedPermissionError) { res.status(403).json({ error: e.message }); return; }
+    if (e instanceof AccessDeniedError)        { res.status(403).json({ error: e.message }); return; }
+    if (e instanceof AlreadyGrantedError)      { res.status(409).json({ error: e.message }); return; }
     console.error('[accessGrant] grantUserAccess:', e);
     res.status(500).json({ error: 'Erro interno do servidor' });
   }
@@ -91,7 +93,8 @@ export const revokeUserAccess = async (req: AuthenticatedRequest, res: Response)
     if (!revoked) { res.status(404).json({ error: 'Permissão ativa não encontrada' }); return; }
     res.json({ message: 'Permissão revogada com sucesso' });
   } catch (e) {
-    if (e instanceof AccessDeniedError) { res.status(403).json({ error: e.message }); return; }
+    if (e instanceof ProtectedPermissionError) { res.status(403).json({ error: e.message }); return; }
+    if (e instanceof AccessDeniedError)        { res.status(403).json({ error: e.message }); return; }
     console.error('[accessGrant] revokeUserAccess:', e);
     res.status(500).json({ error: 'Erro interno do servidor' });
   }
@@ -117,6 +120,27 @@ export const getUserGrantHistory = async (req: AuthenticatedRequest, res: Respon
   }
 };
 
+/** Set a one-time (temporary) password for a user */
+export const setOneTimePassword = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { targetUserId } = req.body;
+    if (!targetUserId) {
+      res.status(400).json({ error: 'targetUserId é obrigatório' });
+      return;
+    }
+    const adminId = req.user!.id;
+    const result = await PasswordService.setOneTimePassword(targetUserId, adminId);
+    res.status(200).json({ temporaryPassword: result.temporaryPassword });
+  } catch (e: any) {
+    if (e?.name === 'NotFoundError' || e?.message?.includes('não encontrado')) {
+      res.status(404).json({ error: e.message });
+      return;
+    }
+    console.error('[accessGrant] setOneTimePassword:', e);
+    res.status(500).json({ error: 'Erro ao gerar senha temporária', details: e?.message });
+  }
+};
+
 /** All active grants for every user — for the management overview table */
 export const getAllActiveGrants = async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
@@ -126,7 +150,7 @@ export const getAllActiveGrants = async (_req: AuthenticatedRequest, res: Respon
         usuario:        { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
         funcionalidade: true,
         acesso:         true,
-        granter:        { select: { id: true, email: true } },
+        granter:        { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
       },
       orderBy: { granted_at: 'desc' },
     });

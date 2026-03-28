@@ -223,6 +223,44 @@
             <n-alert v-if="grantSuccess" type="success" title="Permissão concedida com sucesso!" closable @close="grantSuccess = false" />
           </n-card>
 
+          <!-- One-time password card -->
+          <n-card title="Senha temporária (uso único)" class="section-card">
+            <n-form :model="otpForm" label-placement="left" label-width="140px">
+              <n-form-item label="Usuário">
+                <n-select
+                  v-model:value="otpForm.targetUserId"
+                  :options="userOptions"
+                  filterable
+                  placeholder="Selecione o usuário"
+                  clearable
+                />
+              </n-form-item>
+              <n-form-item>
+                <n-button
+                  type="warning"
+                  :disabled="!otpForm.targetUserId"
+                  :loading="otpLoading"
+                  @click="handleSetOneTimePassword"
+                >
+                  Gerar senha temporária
+                </n-button>
+              </n-form-item>
+            </n-form>
+            <n-alert v-if="otpError" type="error" :title="otpError" closable @close="otpError = null" />
+            <n-alert v-if="otpResultVisible && otpResult" type="success" title="Senha temporária gerada!" closable @close="otpResultVisible = false">
+              <n-space align="center">
+                <n-text code style="font-size: 1.1rem; letter-spacing: 0.05em;">{{ otpResult }}</n-text>
+                <n-button size="small" ghost :type="otpCopied ? 'success' : 'default'" @click="copyOtp">
+                  {{ otpCopied ? 'Copiado!' : 'Copiar' }}
+                </n-button>
+              </n-space>
+              <n-text depth="3" style="display:block; margin-top: 6px;">
+                Entregue esta senha ao usuário. Ele será obrigado a alterá-la no próximo login.
+                Se o usuário tinha autenticação em dois fatores (2FA), ela foi desativada automaticamente e precisará ser reconfigurada após o login.
+              </n-text>
+            </n-alert>
+          </n-card>
+
           <!-- Active grants table -->
           <n-card title="Permissões ativas" class="section-card">
             <n-input
@@ -454,22 +492,26 @@
   </n-modal>
 
   <!-- ── Table record modal ────────────────────────────────────────────────── -->
-  <n-modal v-model:show="tableRecordModalOpen" preset="card" style="width:580px;max-width:96vw"
+  <n-modal v-model:show="tableRecordModalOpen" preset="card"
+    style="width:520px; max-width:96vw"
     :title="tableRecordModalTitle" :bordered="false" size="medium">
     <n-spin :show="store.tableRecordLoading">
       <template v-if="store.tableRecord">
-        <n-descriptions :column="1" bordered label-placement="left" size="small">
-          <n-descriptions-item
-            v-for="(val, key) in store.tableRecord.fields"
-            :key="key"
-            :label="String(key)"
-          >
-            <span :class="isDateLike(val) ? '' : 'break-all'">
-              {{ fmtFieldValue(val) }}
-            </span>
-          </n-descriptions-item>
-        </n-descriptions>
+        <table class="record-kv-table">
+          <tbody>
+            <tr v-for="col in store.tableRecord.columns" :key="col">
+              <th>{{ col }}</th>
+              <td>
+                {{ fmtFieldValue(store.tableRecord.row[col]) }}
+                <span v-if="store.tableRecord.fkLabels[col]" class="fk-label">
+                  · {{ store.tableRecord.fkLabels[col] }}
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </template>
+      <n-empty v-else-if="!store.tableRecordLoading" description="Registro não encontrado" />
     </n-spin>
   </n-modal>
 
@@ -477,10 +519,11 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, h } from 'vue'
+import TableTagsCell from '../components/TableTagsCell.vue'
 import {
   NTabs, NTabPane, NCard, NGrid, NGi, NStatistic, NText, NSpace, NTag,
   NDataTable, NButton, NSelect, NSpin, NEmpty, NForm, NFormItem,
-  NAlert, NInput, NDrawer, NDrawerContent, NModal, NDescriptions, NDescriptionsItem,
+  NAlert, NInput, NDrawer, NDrawerContent, NModal,
   type DataTableColumns,
 } from 'naive-ui'
 import { useSecurityDashboardStore } from '../stores/SecurityDashboardStore'
@@ -526,9 +569,17 @@ const tableRecordModalOpen  = ref(false)
 const tableRecordModalTitle = ref('Detalhes do registro')
 
 function openTableRecordModal(tableName: string, tableId: string) {
-  tableRecordModalTitle.value = `${tableName} — ${tableId.slice(0, 8)}…`
+  tableRecordModalTitle.value = tableName
   tableRecordModalOpen.value  = true
   store.fetchTableRecord(tableName, tableId)
+}
+
+// ─── Tabela(s) tag renderer ───────────────────────────────────────────────────
+function renderTableTags(tables: { tableName: string; tableId: string | null }[]) {
+  return h(TableTagsCell, {
+    tables,
+    onOpen: (tableName: string, tableId: string) => openTableRecordModal(tableName, tableId),
+  })
 }
 
 // Helpers for table-record modal display
@@ -877,6 +928,40 @@ async function handleGrant() {
   }
 }
 
+// ─── One-time password ────────────────────────────────────────────────────────
+
+const otpForm          = ref({ targetUserId: null as string | null })
+const otpLoading       = ref(false)
+const otpError         = ref<string | null>(null)
+const otpResult        = ref<string | null>(null)
+const otpResultVisible = ref(false)
+const otpCopied        = ref(false)
+
+async function handleSetOneTimePassword() {
+  if (!otpForm.value.targetUserId) return
+  otpLoading.value = true
+  otpError.value   = null
+  otpResult.value  = null
+  const result = await store.setOneTimePassword(otpForm.value.targetUserId)
+  otpLoading.value = false
+  if (result.ok) {
+    otpResult.value        = result.temporaryPassword ?? null
+    otpResultVisible.value = true
+    otpForm.value          = { targetUserId: null }
+  } else {
+    otpError.value = result.error ?? 'Erro desconhecido'
+  }
+}
+
+async function copyOtp() {
+  if (!otpResult.value) return
+  try {
+    await navigator.clipboard.writeText(otpResult.value)
+    otpCopied.value = true
+    setTimeout(() => { otpCopied.value = false }, 2000)
+  } catch { /* ignore */ }
+}
+
 // ─── Active grants table ──────────────────────────────────────────────────────
 
 const grantsFilter = ref('')
@@ -884,11 +969,18 @@ const grantsFilter = ref('')
 const filteredGrants = computed(() => {
   const q = grantsFilter.value.toLowerCase()
   if (!q) return store.activeGrants
-  return store.activeGrants.filter(g =>
-    g.usuario.email.toLowerCase().includes(q) ||
-    g.funcionalidade.funcionalidade.toLowerCase().includes(q) ||
-    g.acesso.acesso.toLowerCase().includes(q)
-  )
+  return store.activeGrants.filter(g => {
+    const name = g.usuario.usuario_nomes?.[0]?.nome ?? ''
+    const dia   = fmtDateOnly(g.granted_at)
+    return (
+      `${name} (${g.usuario.email})`.toLowerCase().includes(q) ||
+      g.funcionalidade.funcionalidade.toLowerCase().includes(q) ||
+      g.acesso.acesso.toLowerCase().includes(q) ||
+      (g.granter.usuario_nomes?.[0]?.nome ?? g.granter.email).toLowerCase().includes(q) ||
+      g.granter.email.toLowerCase().includes(q) ||
+      dia.includes(q)
+    )
+  })
 })
 
 const revokeLoadingId = ref<string | null>(null)
@@ -922,23 +1014,84 @@ function filterByDevice(deviceDetailId: string) {
   store.fetchActivityLogs()
 }
 
-const enrichedActivityLogs = computed(() =>
-  splitDatetime(store.activityLogs, ['timestamp'])
-    .filter(r => matchesAll(r, alFilters.value))
-)
+// Group the per-table rows that the backend emits into one display row per
+// logical request. Rows sharing the same user + method + endpoint + status +
+// minute-truncated timestamp are merged; their tables become an array.
+interface ActivityLogRow {
+  _groupKey:        string
+  id:               string
+  timestamp:        string
+  _date:            string
+  _time:            string
+  timestamp_date:   string
+  timestamp_time:   string
+  usuarioId:        string
+  email:            string | null
+  deviceDetailId:   string | null
+  ipAddress:        string | null
+  httpMethod:       string | null
+  endpoint:         string | null
+  statusCode:       number | null
+  tables: { tableName: string; tableId: string | null }[]
+  tableName:        string | null
+}
+
+const enrichedActivityLogs = computed((): ActivityLogRow[] => {
+  const base = splitDatetime(store.activityLogs, ['timestamp'])
+
+  // Build groups
+  const groups = new Map<string, ActivityLogRow>()
+  for (const r of base) {
+    // Truncate to the minute so rows 1-2 s apart from the same request merge
+    const minute = (r.timestamp ?? '').slice(0, 16)
+    const key = `${r.usuarioId}|${r.httpMethod}|${r.endpoint}|${r.statusCode}|${minute}`
+
+    if (!groups.has(key)) {
+      groups.set(key, {
+        _groupKey:        key,
+        id:               r.id,
+        timestamp:        r.timestamp,
+        _date:            r._date,
+        _time:            r._time,
+        // dateCol/timeCol read these prefixed keys from splitDatetime output
+        timestamp_date:   r.timestamp_date,
+        timestamp_time:   r.timestamp_time,
+        usuarioId:        r.usuarioId,
+        email:            r.email,
+        deviceDetailId:   r.deviceDetailId,
+        ipAddress:        r.ipAddress,
+        httpMethod:       r.httpMethod,
+        endpoint:         r.endpoint,
+        statusCode:       r.statusCode,
+        tables:           [],
+        tableName:        r.tableName,
+      })
+    }
+    const group = groups.get(key)!
+    // Coalesce nullable fields — prefer first non-null value seen across merged rows
+    if (!group.deviceDetailId && r.deviceDetailId) group.deviceDetailId = r.deviceDetailId
+    if (!group.ipAddress      && r.ipAddress)      group.ipAddress      = r.ipAddress
+    if (r.tableName) {
+      const already = group.tables.some(t => t.tableName === r.tableName && t.tableId === r.tableId)
+      if (!already) group.tables.push({ tableName: r.tableName, tableId: r.tableId })
+    }
+  }
+
+  // Apply filters against the merged row
+  return [...groups.values()].filter(r => matchesAll(r, alFilters.value))
+})
 
 const AL_UUID_SHORT = 115
 const AL_METHOD     =  85
 const AL_STATUS     =  75
 const AL_ENDPOINT   = 230
-const AL_TABLE      = 110
-const AL_TABLE_ID   = 130
+const AL_TABLE      = 260
 const AL_IP         = 130
 
 const AL_COLS = colSum(
   W_DATE_COL, W_TIME_COL,
   AL_UUID_SHORT, AL_UUID_SHORT,
-  AL_IP, AL_METHOD, AL_STATUS, AL_ENDPOINT, AL_TABLE, AL_TABLE_ID,
+  AL_IP, AL_METHOD, AL_STATUS, AL_ENDPOINT, AL_TABLE,
 )
 
 const activityColumns = computed<DataTableColumns>(() => [
@@ -1011,33 +1164,9 @@ const activityColumns = computed<DataTableColumns>(() => [
 
   {
     key: 'tableName', width: AL_TABLE,
-    title: () => colHeaderSelect('Tabela', 'tableName', alFilters.value,
+    title: () => colHeaderSelect('Tabela(s)', 'tableName', alFilters.value,
       distinctOpts(enrichedActivityLogs.value, 'tableName')),
-    render: (row: any) => {
-      if (row.tableName && row.tableId) {
-        return h('span', {
-          class: 'fp-link',
-          title: `${row.tableName} · ${row.tableId}\nClique para ver registro`,
-          onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal(row.tableName, row.tableId) },
-        }, row.tableName)
-      }
-      return row.tableName ?? '—'
-    },
-  },
-
-  {
-    key: 'tableId', width: AL_TABLE_ID, ellipsis: true,
-    title: () => colHeader('ID do registro', 'tableId', alFilters.value),
-    render: (row: any) => {
-      if (row.tableName && row.tableId) {
-        return h('span', {
-          class: 'fp-link',
-          title: `${row.tableName} · ${row.tableId}\nClique para ver registro`,
-          onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal(row.tableName, row.tableId) },
-        }, row.tableId.slice(0, 8) + '…')
-      }
-      return row.tableId ?? '—'
-    },
+    render: (row: any) => renderTableTags(row.tables ?? []),
   },
 ])
 
@@ -1064,8 +1193,12 @@ const grantsColumns: DataTableColumns = [
   },
   { title: 'Funcionalidade', key: 'funcionalidade', render: (row: any) => h(NTag, { size: 'small' }, { default: () => row.funcionalidade.funcionalidade }) },
   { title: 'Acesso',         key: 'acesso',         render: (row: any) => h(NTag, { size: 'small', type: 'info' }, { default: () => row.acesso.acesso }) },
-  { title: 'Concedido por',  key: 'granter',        render: (row: any) => row.granter.email, ellipsis: true },
-  { title: 'Em',             key: 'granted_at',     render: (row: any) => fmtDate(row.granted_at), width: 150 },
+  { title: 'Concedido por',  key: 'granter',        render: (row: any) => {
+      const nome = row.granter.usuario_nomes?.[0]?.nome
+      return nome ? `${nome} (${row.granter.email})` : row.granter.email
+    }, ellipsis: true },
+  { title: 'Dia',   key: 'granted_at_dia',  render: (row: any) => fmtDateOnly(row.granted_at), width: 110 },
+  { title: 'Hora',  key: 'granted_at_hora', render: (row: any) => fmtTimeOnly(row.granted_at), width: 80  },
   {
     title: 'Ações', key: 'actions', width: 110,
     render: (row: any) => h(NButton, {
@@ -1219,4 +1352,71 @@ const grantsColumns: DataTableColumns = [
     transition: opacity 0.15s ease
   &:hover .kpi-link-hint
     opacity: 1
+
+// ── Tabela(s) tag pills ──────────────────────────────────────────────────────
+// Naive UI sets overflow:hidden on td — override so wrapped tags are visible
+:deep(td:has(.table-tags-cell))
+  overflow: visible !important
+  white-space: normal !important
+
+:deep(.table-tags-cell)
+  display: flex
+  flex-wrap: wrap
+  gap: 4px
+  align-items: center
+
+:deep(.table-tag)
+  display: inline-block
+  padding: 1px 8px
+  border-radius: 10px
+  font-size: 0.75rem
+  line-height: 1.6
+  background: rgba(99, 226, 183, 0.12)
+  color: var(--n-primary-color, #63e2b7)
+  border: 1px solid rgba(99, 226, 183, 0.3)
+  white-space: nowrap
+  user-select: none
+  // reset native button styles
+  font-family: inherit
+  outline: none
+  appearance: none
+  cursor: default
+
+:deep(.table-tag--clickable)
+  cursor: pointer
+  transition: background 0.15s ease, border-color 0.15s ease
+  &:hover
+    background: rgba(99, 226, 183, 0.25)
+    border-color: rgba(99, 226, 183, 0.6)
+  &:focus-visible
+    outline: 2px solid rgba(99, 226, 183, 0.6)
+    outline-offset: 1px
+
+// ── Table record key/value modal ─────────────────────────────────────────────
+:deep(.record-kv-table)
+  width: 100%
+  border-collapse: collapse
+  font-size: 0.85rem
+  th, td
+    padding: 6px 10px
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08)
+    vertical-align: top
+    word-break: break-all
+  th
+    width: 40%
+    text-align: right
+    color: var(--n-text-color-3, #888)
+    font-weight: 500
+    padding-right: 14px
+    white-space: nowrap
+  td
+    color: var(--n-text-color, #eee)
+  tr:last-child th, tr:last-child td
+    border-bottom: none
+
+.fk-label
+  color: var(--n-text-color-3, #888)
+  font-size: 0.82em
+  margin-left: 2px
 </style>
+

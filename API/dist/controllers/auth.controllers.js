@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.verifySetup2FA = exports.setup2FA = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.login = exports.register = void 0;
+exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.verifySetup2FA = exports.setup2FA = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.forceChangePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.login = exports.register = void 0;
 const userService_1 = require("../services/userService");
 const passwordService_1 = require("../services/passwordService");
 const sessionServiceSecure_1 = require("../services/sessionServiceSecure");
@@ -15,6 +15,8 @@ const passwordResetService_1 = require("../services/passwordResetService");
 const emailService_1 = require("../services/emailService");
 const prismaClient_1 = require("../prismaClient");
 const twoFactorService_1 = require("../services/twoFactorService");
+const activityLogService_1 = require("../services/activityLogService");
+const activityLogger_1 = require("../middleware/activityLogger");
 // Import 2FA libraries
 const speakeasy_1 = __importDefault(require("speakeasy"));
 const qrcode_1 = __importDefault(require("qrcode"));
@@ -199,9 +201,11 @@ const login = async (req, res) => {
                     isAdmin = grant !== null;
                 }
             }
+            (0, activityLogger_1.logAuthenticatedAction)(String(result.user.id), req, 200, { deviceDetailId: result.deviceDetailId ?? null }).catch(() => { });
             res.status(200).json({
                 message: 'Login realizado com sucesso',
                 requiresTwoFactor: false,
+                requiresPasswordChange: result.requiresPasswordChange ?? false,
                 sessionToken: result.sessionToken, // Still send for mobile apps
                 user: result.user,
                 isAdmin,
@@ -353,6 +357,39 @@ const verifyEmail = async (req, res) => {
     }
 };
 exports.verifyEmail = verifyEmail;
+/**
+ * Force change password — only allowed when the current password is a one-time password.
+ * Does NOT require the current password to be sent.
+ * POST /auth/force-change-password
+ */
+const forceChangePassword = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        const { novaSenha } = req.body;
+        if (!novaSenha) {
+            res.status(400).json({ error: 'Nova senha é obrigatória' });
+            return;
+        }
+        const latest = await passwordService_1.PasswordService.getLatestPassword(String(req.user.id));
+        if (!latest || !latest.is_one_time) {
+            res.status(403).json({ error: 'Esta ação só é permitida para senhas temporárias' });
+            return;
+        }
+        if (await passwordService_1.PasswordService.isPasswordReused(String(req.user.id), novaSenha)) {
+            res.status(400).json({ error: 'Esta senha já foi utilizada recentemente. Por favor, escolha uma senha diferente.' });
+            return;
+        }
+        await passwordService_1.PasswordService.createPassword(String(req.user.id), novaSenha);
+        res.status(200).json({ message: 'Senha alterada com sucesso' });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.forceChangePassword = forceChangePassword;
 /**
  * Change password (requires authentication)
  * PUT /auth/change-password
@@ -620,8 +657,7 @@ const verifyLogin2FA = async (req, res) => {
             }
         }
         if (!verified) {
-            // Record failed 2FA attempt with device detail
-            await prismaClient_1.prisma.twoFactorAttempt.create({
+            const failedTfa = await prismaClient_1.prisma.twoFactorAttempt.create({
                 data: {
                     usuario_id: String(user.id),
                     device_detail_id: deviceDetailId,
@@ -630,6 +666,14 @@ const verifyLogin2FA = async (req, res) => {
                     failure_reason: 'Invalid 2FA token'
                 }
             });
+            activityLogService_1.ActivityLogService.logActivity({
+                usuarioId: String(user.id),
+                ipAddress: req.ip || req.socket.remoteAddress || null,
+                httpMethod: req.method,
+                endpoint: req.path,
+                statusCode: 401,
+                touchedTables: [{ tableName: 'two_factor_attempt', rowId: failedTfa.id, operation: 'create' }],
+            }).catch(() => { });
             res.status(401).json({ error: 'Token inválido' });
             return;
         }
@@ -658,8 +702,11 @@ const verifyLogin2FA = async (req, res) => {
             loginAttemptId: loginAttempt.id,
             twoFactorAttemptId: twoFactorAttempt.id
         });
+        const latestPassword = await passwordService_1.PasswordService.getLatestPassword(user.id);
+        const requiresPasswordChange = latestPassword?.is_one_time ?? false;
         res.status(200).json({
             message: '2FA verificado com sucesso',
+            requiresPasswordChange,
             sessionToken
         });
     }
@@ -689,7 +736,7 @@ const disable2FA = async (req, res) => {
         }
         const validPassword = await passwordService_1.PasswordService.verifyPassword(senha, passwordRecord.senha_hash);
         if (!validPassword) {
-            await prismaClient_1.prisma.twoFactorAttempt.create({
+            const failedDisable = await prismaClient_1.prisma.twoFactorAttempt.create({
                 data: {
                     usuario_id: usuarioId,
                     device_detail_id: deviceDetailId,
@@ -698,6 +745,14 @@ const disable2FA = async (req, res) => {
                     failure_reason: 'Invalid password'
                 }
             });
+            activityLogService_1.ActivityLogService.logActivity({
+                usuarioId,
+                ipAddress: req.ip || req.socket.remoteAddress || null,
+                httpMethod: req.method,
+                endpoint: req.path,
+                statusCode: 401,
+                touchedTables: [{ tableName: 'two_factor_attempt', rowId: failedDisable.id, operation: 'create' }],
+            }).catch(() => { });
             res.status(401).json({ error: 'Senha incorreta' });
             return;
         }

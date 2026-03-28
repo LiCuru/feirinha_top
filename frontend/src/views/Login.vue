@@ -163,6 +163,46 @@
       </n-card>
     </n-modal>
 
+    <!-- Force Change Password Modal -->
+    <n-modal v-model:show="showForceChange" :mask-closable="false" :closable="false">
+      <n-card
+        style="width: 440px"
+        title="Alterar senha obrigatória"
+        :bordered="false"
+        size="huge"
+        role="dialog"
+        aria-modal="true"
+      >
+        <n-alert type="warning" title="Senha temporária detectada" style="margin-bottom: 16px">
+          Você está usando uma senha temporária gerada por um administrador. Defina uma nova senha para continuar.
+        </n-alert>
+        <n-form ref="forceChangeFormRef" :model="forceChangeData" :rules="forceChangeRules" @submit.prevent="handleForceChange">
+          <n-form-item label="Nova senha" path="novaSenha">
+            <n-input
+              v-model:value="forceChangeData.novaSenha"
+              type="password"
+              show-password-on="click"
+              placeholder="Mínimo 8 caracteres, 1 maiúscula, 1 número, 1 especial"
+              :disabled="forceChangeLoading"
+            />
+          </n-form-item>
+          <n-form-item label="Confirmar" path="confirmar">
+            <n-input
+              v-model:value="forceChangeData.confirmar"
+              type="password"
+              show-password-on="click"
+              placeholder="Repita a nova senha"
+              :disabled="forceChangeLoading"
+            />
+          </n-form-item>
+          <n-alert v-if="forceChangeError" type="error" :title="forceChangeError" closable @close="forceChangeError = null" style="margin-bottom: 8px" />
+          <n-space justify="end">
+            <n-button type="primary" :loading="forceChangeLoading" @click="handleForceChange">Salvar nova senha</n-button>
+          </n-space>
+        </n-form>
+      </n-card>
+    </n-modal>
+
     <!-- Registration Success Modal -->
     <n-modal v-model:show="showRegistrationSuccess">
       <n-card
@@ -211,6 +251,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import { useAuthStore } from '../stores/AuthStore'
+import { api } from '../utils/api'
 
 // Component name for multi-word requirement
 defineOptions({
@@ -225,6 +266,11 @@ const forgotFormRef = ref<FormInst | null>(null);
 const showRegister = ref(false);
 const showRegistrationSuccess = ref(false);
 const showForgot = ref(false);
+const showForceChange = ref(false);
+const forceChangeFormRef = ref<FormInst | null>(null);
+const forceChangeData = ref({ novaSenha: '', confirmar: '' });
+const forceChangeLoading = ref(false);
+const forceChangeError = ref<string | null>(null);
 const openedViaExpiredLink = ref(false);
 const route = useRoute();
 const router = useRouter();
@@ -240,6 +286,25 @@ const registerData = ref({
 });
 const forgotData = ref({ email: '' });
 const forgotSuccess = ref(false);
+
+const forceChangeRules: FormRules = {
+  novaSenha: [
+    { required: true, message: 'Nova senha é obrigatória', trigger: 'blur' },
+    { min: 8, message: 'Mínimo 8 caracteres', trigger: 'blur' },
+    {
+      pattern: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]/,
+      message: 'Deve conter 1 minúscula, 1 maiúscula, 1 número e 1 especial',
+      trigger: 'blur'
+    }
+  ],
+  confirmar: [
+    { required: true, message: 'Confirme a senha', trigger: 'blur' },
+    {
+      validator: () => forceChangeData.value.confirmar === forceChangeData.value.novaSenha || new Error('As senhas não coincidem'),
+      trigger: ['blur', 'input']
+    }
+  ]
+};
 
 // Login form validation rules
 const rules: FormRules = {
@@ -300,13 +365,45 @@ const handleLogin = async () => {
     const result = await authStore.login(formData.value.email, formData.value.senha);
     
     if (result.success) {
-      message.success('Login realizado com sucesso!');
+      if (result.requiresPasswordChange) {
+        showForceChange.value = true;
+      } else {
+        message.success('Login realizado com sucesso!');
+      }
     } else {
       message.error(result.error || 'Erro ao fazer login');
     }
   } catch (error) {
     // Form validation failed
     console.log('Validation failed:', error);
+  }
+};
+
+const handleForceChange = async () => {
+  if (!forceChangeFormRef.value) return;
+  try {
+    await forceChangeFormRef.value.validate();
+    forceChangeError.value = null;
+    forceChangeLoading.value = true;
+    const token = authStore.pendingSessionToken;
+    const resp = await api.post(
+      '/auth/force-change-password',
+      { novaSenha: forceChangeData.value.novaSenha },
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+    );
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok) {
+      showForceChange.value = false;
+      forceChangeData.value = { novaSenha: '', confirmar: '' };
+      authStore.commitPendingSession();
+      message.success('Senha alterada com sucesso! Bem-vindo(a)!');
+    } else {
+      forceChangeError.value = data?.error || 'Erro ao alterar a senha';
+    }
+  } catch {
+    // validation error
+  } finally {
+    forceChangeLoading.value = false;
   }
 };
 

@@ -133,7 +133,9 @@ describe('User Management Endpoints', () => {
       expect(nomes.length).toBeGreaterThan(0);
     });
 
-    it('should return empty array when no users exist', async () => {
+    it('should return only test users after clearing test data', async () => {
+      // clearDatabase now only removes test-owned rows (@example.com / @test.com).
+      // Seed users still exist — the endpoint should still return an array.
       await TestSetup.clearDatabase();
 
       const response = await request(app)
@@ -141,7 +143,9 @@ describe('User Management Endpoints', () => {
         .expect(200);
 
       expect(Array.isArray(response.body)).toBe(true);
-      expect(response.body.length).toBe(0);
+      // Test users were cleared; no @example.com entries should remain.
+      const testEmails: string[] = (response.body as any[]).map((u: any) => u.email as string);
+      expect(testEmails.some((e: string) => e.endsWith('@example.com') || e.endsWith('@test.com'))).toBe(false);
     });
   });
 

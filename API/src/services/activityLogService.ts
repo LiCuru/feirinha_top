@@ -1,5 +1,6 @@
-import { Request } from 'express';
 import { prisma } from '../prismaClient';
+import { AuthenticatedRequest } from '../middleware/sessionAuth';
+import { TouchedTable } from '../requestContext';
 
 /**
  * Activity Log Service
@@ -15,8 +16,8 @@ export interface ActivityLogInput {
   httpMethod?: string | null;
   endpoint?: string | null;
   statusCode?: number | null;
-  tableName?: string | null;
-  tableId?: string | null;
+  /** Auto-detected touched tables from the request context. */
+  touchedTables?: TouchedTable[];
 }
 
 export interface ActivityLogFilters {
@@ -30,29 +31,107 @@ export interface ActivityLogFilters {
   offset?: number;
 }
 
+// In-memory cache: SQL table name → tabela.id  (populated lazily, survives restarts only in process)
+const tabelaIdCache = new Map<string, string>();
+
+/**
+ * Resolve or create a `tabela` row for the given SQL table name.
+ * Uses an in-process cache to avoid repeated DB lookups for the same table name.
+ */
+async function resolveTabelaId(tableName: string): Promise<string | null> {
+  if (tabelaIdCache.has(tableName)) return tabelaIdCache.get(tableName)!;
+  try {
+    const row = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT id FROM tabela WHERE nome = ${tableName} LIMIT 1
+    `;
+    if (row.length > 0) {
+      tabelaIdCache.set(tableName, row[0].id);
+      return row[0].id;
+    }
+    // Not seeded yet — insert on the fly so logging never breaks.
+    const inserted = await prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO tabela (nome) VALUES (${tableName})
+      ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome
+      RETURNING id
+    `;
+    if (inserted.length > 0) {
+      tabelaIdCache.set(tableName, inserted[0].id);
+      return inserted[0].id;
+    }
+  } catch { /* non-fatal */ }
+  return null;
+}
+
 export class ActivityLogService {
   /**
-   * Log a user activity
-   * @param data Activity data to log
-   * @returns Created activity log entry
+   * Log a user activity. One `user_activity_log` row is written per unique
+   * (tableName, rowId) touched during the request so that each row in the
+   * dashboard represents exactly one table. When no tables were touched a
+   * single log row without a tabela_modificada link is still written so the
+   * request always appears in the audit trail.
    */
   static async logActivity(data: ActivityLogInput) {
     try {
-      const activityLog = await prisma.userActivityLog.create({
-        data: {
-          sessao_detail_id: data.sessaoDetailId,
-          usuario_id: data.usuarioId,
-          device_detail_id: data.deviceDetailId,
-          ip_address: data.ipAddress,
-          http_method: data.httpMethod,
-          endpoint: data.endpoint,
-          status_code: data.statusCode,
-          table_name: data.tableName,
-          table_id: data.tableId,
-        }
-      });
+      // Deduplicate touched tables: keep one entry per (tableName, rowId) pair.
+      const unique = new Map<string, TouchedTable>();
+      for (const t of data.touchedTables ?? []) {
+        const key = `${t.tableName}::${t.rowId ?? ''}`;
+        if (!unique.has(key)) unique.set(key, t);
+      }
 
-      return activityLog;
+      const entries = [...unique.values()];
+
+      const baseValues = {
+        sessaoDetailId: data.sessaoDetailId ?? null,
+        usuarioId:      data.usuarioId,
+        deviceDetailId: data.deviceDetailId ?? null,
+        ipAddress:      data.ipAddress ?? null,
+        httpMethod:     data.httpMethod ?? null,
+        endpoint:       data.endpoint ?? null,
+        statusCode:     data.statusCode ?? null,
+      };
+
+      const insertLog = async (tabelaModificadaId: string | null) =>
+        prisma.$queryRaw<{ id: string }[]>`
+          INSERT INTO user_activity_log
+            (sessao_detail_id, usuario_id, device_detail_id, ip_address,
+             http_method, endpoint, status_code, tabela_modificada_id)
+          VALUES
+            (${baseValues.sessaoDetailId}::uuid,
+             ${baseValues.usuarioId}::uuid,
+             ${baseValues.deviceDetailId}::uuid,
+             ${baseValues.ipAddress},
+             ${baseValues.httpMethod},
+             ${baseValues.endpoint},
+             ${baseValues.statusCode},
+             ${tabelaModificadaId}::uuid)
+          RETURNING id
+        `;
+
+      if (entries.length === 0) {
+        // No tables touched — write one row with no table link.
+        const rows = await insertLog(null);
+        return rows[0] ?? null;
+      }
+
+      // One log row per unique touched table.
+      let firstId: string | null = null;
+      for (const entry of entries) {
+        const tabelaId = await resolveTabelaId(entry.tableName);
+        let tabelaModificadaId: string | null = null;
+        if (tabelaId) {
+          const tmRows = await prisma.$queryRaw<{ id: string }[]>`
+            INSERT INTO tabela_modificada (tabela_id, id_na_tabela_modificada)
+            VALUES (${tabelaId}::uuid, ${entry.rowId ?? null}::uuid)
+            RETURNING id
+          `;
+          tabelaModificadaId = tmRows[0]?.id ?? null;
+        }
+        const logRows = await insertLog(tabelaModificadaId);
+        if (!firstId && logRows[0]) firstId = logRows[0].id;
+      }
+
+      return { id: firstId };
     } catch (error) {
       console.error('[ActivityLogService] Error logging activity:', error);
       throw error;
@@ -61,10 +140,6 @@ export class ActivityLogService {
 
   /**
    * Get activities by user ID
-   * @param usuarioId User ID
-   * @param limit Maximum number of records (default: 100)
-   * @param offset Number of records to skip (default: 0)
-   * @returns List of activity logs for the user
    */
   static async getActivitiesByUser(
     usuarioId: string,
@@ -73,12 +148,8 @@ export class ActivityLogService {
   ) {
     try {
       const activities = await prisma.userActivityLog.findMany({
-        where: {
-          usuario_id: usuarioId
-        },
-        orderBy: {
-          timestamp: 'desc'
-        },
+        where: { usuario_id: usuarioId },
+        orderBy: { timestamp: 'desc' },
         take: limit,
         skip: offset,
         include: {
@@ -87,17 +158,16 @@ export class ActivityLogService {
               id: true,
               email: true,
               usuario_nomes: {
-                orderBy: {
-                  timestamp: 'desc'
-                },
+                orderBy: { timestamp: 'desc' },
                 take: 1,
-                select: {
-                  nome: true
-                }
-              }
-            }
-          }
-        }
+                select: { nome: true },
+              },
+            },
+          },
+          tabela_modificada: {
+            include: { tabela: true },
+          },
+        },
       });
 
       return activities;
@@ -109,35 +179,28 @@ export class ActivityLogService {
 
   /**
    * Get activities by session detail ID
-   * @param sessaoDetailId Session detail ID
-   * @returns List of activity logs for the session
    */
   static async getActivitiesBySession(sessaoDetailId: string) {
     try {
       const activities = await prisma.userActivityLog.findMany({
-        where: {
-          sessao_detail_id: sessaoDetailId
-        },
-        orderBy: {
-          timestamp: 'asc'
-        },
+        where: { sessao_detail_id: sessaoDetailId },
+        orderBy: { timestamp: 'asc' },
         include: {
           usuario: {
             select: {
               id: true,
               email: true,
               usuario_nomes: {
-                orderBy: {
-                  timestamp: 'desc'
-                },
+                orderBy: { timestamp: 'desc' },
                 take: 1,
-                select: {
-                  nome: true
-                }
-              }
-            }
-          }
-        }
+                select: { nome: true },
+              },
+            },
+          },
+          tabela_modificada: {
+            include: { tabela: true },
+          },
+        },
       });
 
       return activities;
@@ -149,44 +212,25 @@ export class ActivityLogService {
 
   /**
    * Get activities with advanced filtering
-   * @param filters Filter criteria
-   * @returns Filtered list of activity logs
    */
   static async getActivitiesWithFilters(filters: ActivityLogFilters) {
     try {
       const where: any = {};
 
-      if (filters.usuarioId) {
-        where.usuario_id = filters.usuarioId;
-      }
-
-      if (filters.sessaoDetailId) {
-        where.sessao_detail_id = filters.sessaoDetailId;
-      }
-
-      if (filters.httpMethod) {
-        where.http_method = filters.httpMethod;
-      }
-
-      if (filters.endpoint) {
-        where.endpoint = filters.endpoint;
-      }
+      if (filters.usuarioId)     where.usuario_id      = filters.usuarioId;
+      if (filters.sessaoDetailId) where.sessao_detail_id = filters.sessaoDetailId;
+      if (filters.httpMethod)    where.http_method      = filters.httpMethod;
+      if (filters.endpoint)      where.endpoint         = filters.endpoint;
 
       if (filters.startDate || filters.endDate) {
         where.timestamp = {};
-        if (filters.startDate) {
-          where.timestamp.gte = filters.startDate;
-        }
-        if (filters.endDate) {
-          where.timestamp.lte = filters.endDate;
-        }
+        if (filters.startDate) where.timestamp.gte = filters.startDate;
+        if (filters.endDate)   where.timestamp.lte = filters.endDate;
       }
 
       const activities = await prisma.userActivityLog.findMany({
         where,
-        orderBy: {
-          timestamp: 'desc'
-        },
+        orderBy: { timestamp: 'desc' },
         take: filters.limit || 100,
         skip: filters.offset || 0,
         include: {
@@ -195,17 +239,16 @@ export class ActivityLogService {
               id: true,
               email: true,
               usuario_nomes: {
-                orderBy: {
-                  timestamp: 'desc'
-                },
+                orderBy: { timestamp: 'desc' },
                 take: 1,
-                select: {
-                  nome: true
-                }
-              }
-            }
-          }
-        }
+                select: { nome: true },
+              },
+            },
+          },
+          tabela_modificada: {
+            include: { tabela: true },
+          },
+        },
       });
 
       return activities;
@@ -217,18 +260,6 @@ export class ActivityLogService {
 
   /**
    * Get a comprehensive security and activity summary for a user over a time window.
-   *
-   * Replaces the dropped weekly_user_security_profile table by computing all
-   * equivalent metrics live from the source tables:
-   *   - HTTP activity counts and endpoint breakdown (from user_activity_log)
-   *   - Login attempts: total, successful, failed, last success, last failure
-   *   - 2FA attempts: total, successful, failed, last success, last failure
-   *   - Password reset attempts: total, successful, failed
-   *   - Account lockouts: count and most recent
-   *   - Suspicious device events: count and most recent
-   *
-   * @param usuarioId User ID
-   * @param days Number of days to look back (default: 7)
    */
   static async getUserActivityStats(usuarioId: string, days: number = 7) {
     try {
@@ -277,7 +308,6 @@ export class ActivityLogService {
         }),
       ]);
 
-      // HTTP activity breakdown
       const methodCounts: Record<string, number> = {};
       const endpointCounts: Record<string, number> = {};
       activities.forEach(a => {
@@ -285,17 +315,12 @@ export class ActivityLogService {
         if (a.endpoint)    endpointCounts[a.endpoint]  = (endpointCounts[a.endpoint]  || 0) + 1;
       });
 
-      // Login breakdown
       const successfulLogins = loginAttempts.filter(a => a.success);
       const failedLogins     = loginAttempts.filter(a => !a.success);
-
-      // 2FA breakdown
-      const successful2fa = twoFactorAttempts.filter(a => a.success);
-      const failed2fa     = twoFactorAttempts.filter(a => !a.success);
-
-      // Password reset breakdown
-      const successfulPasswordResets = passwordResetAttempts.filter(a => a.success);
-      const failedPasswordResets     = passwordResetAttempts.filter(a => !a.success);
+      const successful2fa    = twoFactorAttempts.filter(a => a.success);
+      const failed2fa        = twoFactorAttempts.filter(a => !a.success);
+      const successfulResets = passwordResetAttempts.filter(a => a.success);
+      const failedResets     = passwordResetAttempts.filter(a => !a.success);
 
       return {
         periodDays: days,
@@ -310,39 +335,39 @@ export class ActivityLogService {
         },
 
         loginAttempts: {
-          total:           loginAttempts.length,
-          successfulCount: successfulLogins.length,
-          failedCount:     failedLogins.length,
-          lastSuccessAt:   successfulLogins[0]?.attempt_time ?? null,
-          lastFailureAt:   failedLogins[0]?.attempt_time    ?? null,
-          lastFailureReason: failedLogins[0]?.failure_reason ?? null,
+          total:             loginAttempts.length,
+          successfulCount:   successfulLogins.length,
+          failedCount:       failedLogins.length,
+          lastSuccessAt:     successfulLogins[0]?.attempt_time ?? null,
+          lastFailureAt:     failedLogins[0]?.attempt_time    ?? null,
+          lastFailureReason: failedLogins[0]?.failure_reason  ?? null,
         },
 
         twoFactorAttempts: {
-          total:           twoFactorAttempts.length,
-          successfulCount: successful2fa.length,
-          failedCount:     failed2fa.length,
-          lastSuccessAt:   successful2fa[0]?.created_at ?? null,
-          lastFailureAt:   failed2fa[0]?.created_at     ?? null,
-          lastFailureReason: failed2fa[0]?.failure_reason ?? null,
+          total:             twoFactorAttempts.length,
+          successfulCount:   successful2fa.length,
+          failedCount:       failed2fa.length,
+          lastSuccessAt:     successful2fa[0]?.created_at  ?? null,
+          lastFailureAt:     failed2fa[0]?.created_at      ?? null,
+          lastFailureReason: failed2fa[0]?.failure_reason  ?? null,
         },
 
         passwordResetAttempts: {
           total:           passwordResetAttempts.length,
-          successfulCount: successfulPasswordResets.length,
-          failedCount:     failedPasswordResets.length,
-          lastSuccessAt:   successfulPasswordResets[0]?.attempted_at ?? null,
-          lastFailureAt:   failedPasswordResets[0]?.attempted_at     ?? null,
+          successfulCount: successfulResets.length,
+          failedCount:     failedResets.length,
+          lastSuccessAt:   successfulResets[0]?.attempted_at ?? null,
+          lastFailureAt:   failedResets[0]?.attempted_at     ?? null,
         },
 
         lockouts: {
-          count:       lockouts.length,
-          lastLockedAt: lockouts[0]?.locked_at    ?? null,
+          count:          lockouts.length,
+          lastLockedAt:   lockouts[0]?.locked_at    ?? null,
           lastLockedUntil: lockouts[0]?.locked_until ?? null,
         },
 
         suspiciousDeviceEvents: {
-          count:       suspiciousEvents.length,
+          count:         suspiciousEvents.length,
           lastDetectedAt: suspiciousEvents[0]?.created_at ?? null,
         },
       };
@@ -352,33 +377,18 @@ export class ActivityLogService {
     }
   }
 
-  /**
-   * @deprecated Resource tracking is not supported by the current database schema
-   */
-  static async getResourceActivities(
-    resourceType: string,
-    resourceId: string,
-    limit: number = 50
-  ) {
-    console.warn('[ActivityLogService] getResourceActivities is deprecated - resource tracking not supported');
+  /** @deprecated */
+  static async getResourceActivities(_resourceType: string, _resourceId: string, _limit: number = 50) {
+    console.warn('[ActivityLogService] getResourceActivities is deprecated');
     return [];
   }
 
-  /**
-   * Delete old activity logs (data retention/cleanup)
-   * @param daysToKeep Number of days to keep logs (default: 90)
-   * @returns Number of deleted records
-   */
   static async cleanupOldLogs(daysToKeep: number = 90) {
     try {
       const cutoffDate = new Date(Date.now() - daysToKeep * 24 * 60 * 60 * 1000);
-
       const result = await prisma.userActivityLog.deleteMany({
-        where: {
-          timestamp: { lt: cutoffDate }
-        }
+        where: { timestamp: { lt: cutoffDate } },
       });
-
       console.log(`[ActivityLogService] Deleted ${result.count} old activity logs`);
       return result.count;
     } catch (error) {
@@ -387,55 +397,27 @@ export class ActivityLogService {
     }
   }
 
-  /**
-   * Get activity count by time period
-   * @param usuarioId Optional user ID to filter by
-   * @param days Number of days to analyze (default: 7)
-   * @returns Activity counts grouped by day
-   */
   static async getActivityTimeline(usuarioId?: string, days: number = 7) {
     try {
       const startDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
       startDate.setHours(0, 0, 0, 0);
 
-      const where: any = {
-        timestamp: { gte: startDate }
-      };
-
-      if (usuarioId) {
-        where.usuario_id = usuarioId;
-      }
+      const where: any = { timestamp: { gte: startDate } };
+      if (usuarioId) where.usuario_id = usuarioId;
 
       const activities = await prisma.userActivityLog.findMany({
         where,
-        select: {
-          timestamp: true,
-          http_method: true,
-                  },
-        orderBy: {
-          timestamp: 'asc'
-        }
+        select: { timestamp: true, http_method: true },
+        orderBy: { timestamp: 'asc' },
       });
 
-      // Group by day
       const timeline: Record<string, { date: string; count: number; methods: Record<string, number> }> = {};
-
       activities.forEach((activity) => {
         const dateKey = activity.timestamp.toISOString().split('T')[0];
-        
-        if (!timeline[dateKey]) {
-          timeline[dateKey] = {
-            date: dateKey,
-            count: 0,
-            methods: {}
-          };
-        }
-
+        if (!timeline[dateKey]) timeline[dateKey] = { date: dateKey, count: 0, methods: {} };
         timeline[dateKey].count++;
-
-        const methodKey = activity.http_method || 'unknown';
-        timeline[dateKey].methods[methodKey] = 
-          (timeline[dateKey].methods[methodKey] || 0) + 1;
+        const m = activity.http_method || 'unknown';
+        timeline[dateKey].methods[m] = (timeline[dateKey].methods[m] || 0) + 1;
       });
 
       return Object.values(timeline);
@@ -453,47 +435,24 @@ export default ActivityLogService;
 // ---------------------------------------------------------------------------
 
 export interface RequestLogExtra {
-  /** HTTP status code that the controller is about to send */
   statusCode?: number;
-  /** The primary table affected, e.g. 'produto', 'usuario' */
-  tableName?: string;
-  /** The primary record id that was created/updated/deleted */
-  tableId?: string;
 }
 
-/**
- * Build an `ActivityLogInput` from an Express `Request` that has already
- * passed through `authenticateSession`.  Call this after the business logic
- * is done so you can include the final `statusCode`.
- */
-export function buildLogFromRequest(req: Request, extra: RequestLogExtra = {}): ActivityLogInput | null {
+export function buildLogFromRequest(req: AuthenticatedRequest, extra: RequestLogExtra = {}): ActivityLogInput | null {
   if (!req.user?.id) return null;
-
   return {
-    usuarioId:      req.user.id,
-    deviceDetailId: req.deviceDetailId ?? null,
+    usuarioId:      String(req.user.id),
+    deviceDetailId: (req as any).deviceDetailId ?? null,
     ipAddress:      req.ip ?? req.socket?.remoteAddress ?? null,
     httpMethod:     req.method,
     endpoint:       req.originalUrl,
-    statusCode:     extra.statusCode  ?? null,
-    tableName:      extra.tableName   ?? null,
-    tableId:        extra.tableId     ?? null,
+    statusCode:     extra.statusCode ?? null,
   };
 }
 
-/**
- * Fire-and-forget activity log — never throws, never delays the response.
- * Intended to be the single call controllers make:
- *
- *   ```ts
- *   safeLog(req, { statusCode: 201, tableName: 'produto', tableId: produto.id });
- *   res.status(201).json(produto);
- *   ```
- */
-export function safeLog(req: Request, extra: RequestLogExtra = {}): void {
+export function safeLog(req: AuthenticatedRequest, extra: RequestLogExtra = {}): void {
   const entry = buildLogFromRequest(req, extra);
   if (!entry) return;
-
   ActivityLogService.logActivity(entry).catch((err) => {
     console.error('[ActivityLog] background log failed:', err?.message ?? err);
   });

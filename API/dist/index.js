@@ -62,6 +62,8 @@ const sessionAuth_1 = require("./middleware/sessionAuth");
 const deviceVerification_1 = require("./middleware/deviceVerification");
 // Import admin authorization middleware
 const adminAuth_1 = require("./middleware/adminAuth");
+// Import activity logging middleware
+const activityLogger_1 = require("./middleware/activityLogger");
 // Import session cleanup service
 const sessionCleanupService_1 = require("./services/sessionCleanupService");
 const passwordResetTokenCleanupService_1 = require("./services/passwordResetTokenCleanupService");
@@ -223,6 +225,8 @@ exports.app.use((0, cookie_parser_1.default)());
 // Create rate limiters for different endpoints
 // Apply global sanitization middleware
 exports.app.use(validation_1.sanitizeBody);
+// Start a per-request AsyncLocalStorage context for auto-detecting touched DB tables.
+exports.app.use(activityLogger_1.initRequestContext);
 // Device verification middleware is applied per-route after authenticateSession
 // This middleware checks if the device characteristics match the session's stored device
 // Create rate limiters for different endpoints
@@ -250,6 +254,8 @@ const regenerateBackupCodesLimiter = (0, validation_1.createHybridRateLimiter)(6
 const trustDeviceLimiter = (0, validation_1.createHybridRateLimiter)(60 * 60 * 1000, 5, 15, 'Máximo 5 dispositivos confiáveis por usuário a cada hora', 'Máximo 15 dispositivos confiáveis por IP a cada hora');
 const request2FARecoveryLimiter = (0, validation_1.createIPRateLimiter)(60 * 60 * 1000, 3, 'Máximo 3 solicitações de recuperação 2FA por IP a cada hora');
 const verify2FARecoveryLimiter = (0, validation_1.createIPRateLimiter)(60 * 60 * 1000, 5, 'Máximo 5 tentativas de verificação de recuperação 2FA por IP a cada hora');
+// Log authenticated requests automatically (skips when req.user is absent).
+taskRouter.use(activityLogger_1.activityLogger);
 // User registration (public endpoint)
 taskRouter.post('/register', registerLimiter, (0, validation_1.validateBody)(validation_1.registerSchema), auth_controllers_1.register);
 // Authentication routes (no authentication required)
@@ -265,6 +271,7 @@ taskRouter.post('/auth/logout-all', sessionAuth_1.authenticateSession, logoutAll
 taskRouter.get('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, auth_controllers_1.getCurrentUser);
 taskRouter.get('/auth/profile', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, auth_controllers_1.getUserProfile);
 taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
+taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, auth_controllers_1.forceChangePassword);
 taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);
 // Two-Factor Authentication routes
 // Setup 2FA (requires authentication)
@@ -321,6 +328,7 @@ taskRouter.get('/admin/access/grants/:usuarioId', sessionAuth_1.authenticateSess
 taskRouter.get('/admin/access/history/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.getUserGrantHistory);
 taskRouter.post('/admin/access/grant', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.grantUserAccess);
 taskRouter.post('/admin/access/revoke', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.revokeUserAccess);
+taskRouter.post('/admin/access/set-one-time-password', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.setOneTimePassword);
 // Image routes
 taskRouter.post('/imagens', sessionAuth_1.authenticateSession, uploadImageLimiter, imagens_controllers_1.upload.single('file'), imagens_controllers_1.createImagem);
 taskRouter.get('/imagens/user/:userId', (0, validation_1.validateParams)(validation_1.userIdSchema), imagens_controllers_1.getImagensByUserId);

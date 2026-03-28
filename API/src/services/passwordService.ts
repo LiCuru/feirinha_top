@@ -3,6 +3,7 @@ import { NotFoundError, ValidationError } from '../middleware/errorHandler';
 import * as bcrypt from 'bcrypt';
 import { createPasswordResetToken as generateResetToken } from './passwordResetService';
 import { DeviceDetailService, DeviceInfo } from './deviceDetailService';
+import { ActivityLogService } from './activityLogService';
 import crypto from 'crypto';
 
 export interface UpdatePasswordData {
@@ -64,13 +65,29 @@ export class PasswordService {
     }
 
     /**
-     * Get the latest password for a user
+     * Get the latest password for a user.
+     * Uses raw SQL so the is_one_time column is always included regardless of
+     * whether the running Prisma client has been regenerated after the migration.
      */
     static async getLatestPassword(userId: string) {
-        return prisma.usuarioPassword.findFirst({
-            where: { usuario_id: userId },
-            orderBy: { created_at: 'desc' }
-        });
+        const rows = await prisma.$queryRawUnsafe<Array<{
+            id: string;
+            usuario_id: string;
+            senha_hash: string;
+            device_detail_id: string | null;
+            created_by: string;
+            is_one_time: boolean;
+            created_at: Date;
+        }>>(
+            `SELECT id, usuario_id, senha_hash, device_detail_id, created_by,
+                    COALESCE(is_one_time, FALSE) AS is_one_time, created_at
+             FROM usuario_password
+             WHERE usuario_id = $1::uuid
+             ORDER BY created_at DESC
+             LIMIT 1`,
+            userId,
+        );
+        return rows[0] ?? null;
     }
 
     /**
@@ -131,7 +148,8 @@ export class PasswordService {
             id: user.id,
             email: user.email,
             username_slug: user.username_slug,
-            email_validado: user.email_validado
+            email_validado: user.email_validado,
+            requiresPasswordChange: password.is_one_time,
         };
     }
 
@@ -221,7 +239,7 @@ export class PasswordService {
         if (!user) {
             // Record the failed attempt (user not found) — still return success to caller
             // so we don't leak whether the email exists.
-            await prisma.passwordResetAttempt.create({
+            const failedAttempt = await prisma.passwordResetAttempt.create({
                 data: {
                     email,
                     success: false,
@@ -230,12 +248,15 @@ export class PasswordService {
                     device_detail_asking_id: askingDeviceId,
                 }
             });
+            // Still log even without a user id — omit usuarioId so the call is skipped.
+            // (ActivityLogService requires usuarioId; unknown-email attempts are covered by login_attempt instead.)
+            void failedAttempt;
             return { message: 'Se o email existir, um link de recuperação será enviado' };
         }
 
         const token = await generateResetToken(user.id);
 
-        await prisma.passwordResetAttempt.create({
+        const resetAttempt = await prisma.passwordResetAttempt.create({
             data: {
                 usuario_id: user.id,
                 email,
@@ -244,6 +265,14 @@ export class PasswordService {
                 device_detail_asking_id: askingDeviceId,
             }
         });
+        ActivityLogService.logActivity({
+            usuarioId:     user.id,
+            ipAddress:     deviceInfo?.ip ?? null,
+            httpMethod:    'POST',
+            endpoint:      '/auth/reset-password-request',
+            statusCode:    200,
+            touchedTables: [{ tableName: 'password_reset_attempt', rowId: resetAttempt.id, operation: 'create' }],
+        }).catch(() => { /* non-fatal */ });
 
         const frontendBaseUrl = (process.env.FRONTEND_BASE_URL || 'http://localhost:5173').replace(/\/$/, '');
         const resetUrl = `${frontendBaseUrl}/reset-password?token=${token}`;
@@ -264,6 +293,65 @@ export class PasswordService {
             message: 'Se o email existir, um link de recuperação será enviado',
             ...(process.env.NODE_ENV === 'development' && { token })
         };
+    }
+
+    /**
+     * Set a one-time (temporary) password for a user, assigned by an admin.
+     * The user will be forced to change it on next login.
+     */
+    static async setOneTimePassword(targetUserId: string, adminId: string): Promise<{ temporaryPassword: string }> {
+        const user = await prisma.usuario.findUnique({ where: { id: targetUserId } });
+        if (!user) throw new NotFoundError('Usuário não encontrado');
+
+        // Generate a secure random temporary password: 12 chars, alphanumeric + specials
+        const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789@$!%*?&';
+        let temporaryPassword = '';
+        const buf = crypto.randomBytes(12);
+        for (let i = 0; i < 12; i++) {
+            temporaryPassword += chars[buf[i] % chars.length];
+        }
+        // Guarantee at least one uppercase, one lowercase, one digit, one special
+        const upper   = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+        const lower   = 'abcdefghjkmnpqrstuvwxyz';
+        const digit   = '23456789';
+        const special = '@$!%*?&';
+        const pick = (s: string) => s[crypto.randomInt(s.length)];
+        const arr = temporaryPassword.split('');
+        arr[0] = pick(upper);
+        arr[1] = pick(lower);
+        arr[2] = pick(digit);
+        arr[3] = pick(special);
+        // Shuffle
+        for (let i = arr.length - 1; i > 0; i--) {
+            const j = crypto.randomInt(i + 1);
+            [arr[i], arr[j]] = [arr[j], arr[i]];
+        }
+        temporaryPassword = arr.join('');
+
+        const hashedPassword = await this.hashPassword(temporaryPassword);
+
+        await prisma.$transaction(async (tx) => {
+            // Insert the one-time password record via raw SQL (bypasses stale client validation)
+            await tx.$executeRawUnsafe(
+                `INSERT INTO usuario_password (usuario_id, senha_hash, created_by, is_one_time)
+                 VALUES ($1::uuid, $2, $3::uuid, TRUE)`,
+                targetUserId,
+                hashedPassword,
+                adminId,
+            );
+            // Clear 2FA so the user can log in with only the OTP.
+            // They will need to re-enable 2FA themselves after changing their password.
+            await tx.usuario.update({
+                where: { id: targetUserId },
+                data: {
+                    two_factor_enabled:      false,
+                    two_factor_secret:       null,
+                    two_factor_backup_codes: null,
+                },
+            });
+        });
+
+        return { temporaryPassword };
     }
 
     /**
@@ -300,7 +388,7 @@ export class PasswordService {
         const attemptEmail = email ?? user.email;
 
         if (await this.isPasswordReused(userId, newPassword)) {
-            await prisma.passwordResetAttempt.create({
+            const failedReset = await prisma.passwordResetAttempt.create({
                 data: {
                     usuario_id: userId,
                     email: attemptEmail,
@@ -310,12 +398,20 @@ export class PasswordService {
                     device_detail_confirmation_id: confirmationDeviceId,
                 }
             });
+            ActivityLogService.logActivity({
+                usuarioId:     userId,
+                ipAddress:     deviceInfo?.ip ?? null,
+                httpMethod:    'POST',
+                endpoint:      '/auth/reset-password',
+                statusCode:    400,
+                touchedTables: [{ tableName: 'password_reset_attempt', rowId: failedReset.id, operation: 'create' }],
+            }).catch(() => { /* non-fatal */ });
             throw new ValidationError('Esta senha já foi utilizada recentemente. Por favor, escolha uma senha diferente.');
         }
 
         await this.createPassword(userId, newPassword);
 
-        await prisma.passwordResetAttempt.create({
+        const successReset = await prisma.passwordResetAttempt.create({
             data: {
                 usuario_id: userId,
                 email: attemptEmail,
@@ -324,6 +420,14 @@ export class PasswordService {
                 device_detail_confirmation_id: confirmationDeviceId,
             }
         });
+        ActivityLogService.logActivity({
+            usuarioId:     userId,
+            ipAddress:     deviceInfo?.ip ?? null,
+            httpMethod:    'POST',
+            endpoint:      '/auth/reset-password',
+            statusCode:    200,
+            touchedTables: [{ tableName: 'password_reset_attempt', rowId: successReset.id, operation: 'create' }],
+        }).catch(() => { /* non-fatal */ });
 
         return { message: 'Senha redefinida com sucesso' };
     }

@@ -33,9 +33,10 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getAllActiveGrants = exports.getUserGrantHistory = exports.getUserGrants = exports.revokeUserAccess = exports.grantUserAccess = exports.listUsuarios = exports.listAcessos = exports.listFuncionalidades = void 0;
+exports.getAllActiveGrants = exports.setOneTimePassword = exports.getUserGrantHistory = exports.getUserGrants = exports.revokeUserAccess = exports.grantUserAccess = exports.listUsuarios = exports.listAcessos = exports.listFuncionalidades = void 0;
 const prismaClient_1 = require("../prismaClient");
 const accessGrantService_1 = __importStar(require("../services/accessGrantService"));
+const passwordService_1 = require("../services/passwordService");
 // ─── Lookup helpers ───────────────────────────────────────────────────────────
 /** List all funcionalidades */
 const listFuncionalidades = async (_req, res) => {
@@ -103,6 +104,10 @@ const grantUserAccess = async (req, res) => {
         res.status(201).json(grant);
     }
     catch (e) {
+        if (e instanceof accessGrantService_1.ProtectedPermissionError) {
+            res.status(403).json({ error: e.message });
+            return;
+        }
         if (e instanceof accessGrantService_1.AccessDeniedError) {
             res.status(403).json({ error: e.message });
             return;
@@ -136,6 +141,10 @@ const revokeUserAccess = async (req, res) => {
         res.json({ message: 'Permissão revogada com sucesso' });
     }
     catch (e) {
+        if (e instanceof accessGrantService_1.ProtectedPermissionError) {
+            res.status(403).json({ error: e.message });
+            return;
+        }
         if (e instanceof accessGrantService_1.AccessDeniedError) {
             res.status(403).json({ error: e.message });
             return;
@@ -167,6 +176,28 @@ const getUserGrantHistory = async (req, res) => {
     }
 };
 exports.getUserGrantHistory = getUserGrantHistory;
+/** Set a one-time (temporary) password for a user */
+const setOneTimePassword = async (req, res) => {
+    try {
+        const { targetUserId } = req.body;
+        if (!targetUserId) {
+            res.status(400).json({ error: 'targetUserId é obrigatório' });
+            return;
+        }
+        const adminId = req.user.id;
+        const result = await passwordService_1.PasswordService.setOneTimePassword(targetUserId, adminId);
+        res.status(200).json({ temporaryPassword: result.temporaryPassword });
+    }
+    catch (e) {
+        if (e?.name === 'NotFoundError' || e?.message?.includes('não encontrado')) {
+            res.status(404).json({ error: e.message });
+            return;
+        }
+        console.error('[accessGrant] setOneTimePassword:', e);
+        res.status(500).json({ error: 'Erro ao gerar senha temporária', details: e?.message });
+    }
+};
+exports.setOneTimePassword = setOneTimePassword;
 /** All active grants for every user — for the management overview table */
 const getAllActiveGrants = async (_req, res) => {
     try {
@@ -176,7 +207,7 @@ const getAllActiveGrants = async (_req, res) => {
                 usuario: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
                 funcionalidade: true,
                 acesso: true,
-                granter: { select: { id: true, email: true } },
+                granter: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
             },
             orderBy: { granted_at: 'desc' },
         });

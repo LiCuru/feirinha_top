@@ -178,6 +178,17 @@ Table suspicious_device_activity [headercolor: #126E7A] {
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
 }
 
+Table tabela [headercolor: #126E7A] {
+  id uuid [pk]
+  nome varchar(100) [not null, unique]
+}
+
+Table tabela_modificada [headercolor: #126E7A] {
+  id uuid [pk]
+  tabela_id uuid [not null, ref: > tabela.id]
+  id_na_tabela_modificada uuid
+}
+
 Table user_activity_log [headercolor: #126E7A] {
   id uuid [pk]
   sessao_detail_id uuid
@@ -188,8 +199,7 @@ Table user_activity_log [headercolor: #126E7A] {
   http_method varchar(10)
   endpoint varchar(255)
   status_code int
-  table_name varchar(100)
-  table_id varchar(50)
+  tabela_modificada_id uuid [ref: > tabela_modificada.id]
 }
 
 Table produto_tipo [headercolor: #2E7D32] {
@@ -389,6 +399,7 @@ Table usuario_password [headercolor: #4B82B0] {
   senha_hash varchar(128) [not null]
   device_detail_id uuid
   created_by uuid [not null]
+  is_one_time boolean [not null, default: false]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
@@ -577,6 +588,7 @@ Ref: suspicious_device_activity.forbidden_user_activity_log_id > user_activity_l
 Ref: user_activity_log.sessao_detail_id > sessao_detail.id
 Ref: user_activity_log.usuario_id > usuario.id
 Ref: user_activity_log.device_detail_id > device_detail.id
+Ref: user_activity_log.tabela_modificada_id > tabela_modificada.id
 Ref: produto_tipo.modified_by > usuario.id
 Ref: produto_categoria.produto_id > produto.id
 Ref: produto_categoria.modified_by > usuario.id

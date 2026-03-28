@@ -202,6 +202,19 @@ CREATE TABLE suspicious_device_activity (
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
 );
 
+-- tabela
+CREATE TABLE tabela (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    nome VARCHAR(100) NOT NULL UNIQUE
+);
+
+-- tabela_modificada
+CREATE TABLE tabela_modificada (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tabela_id UUID NOT NULL,
+    id_na_tabela_modificada UUID
+);
+
 -- user_activity_log
 CREATE TABLE user_activity_log (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -213,8 +226,7 @@ CREATE TABLE user_activity_log (
     http_method VARCHAR(10),
     endpoint VARCHAR(255),
     status_code INTEGER,
-    table_name VARCHAR(100),
-    table_id VARCHAR(50)
+    tabela_modificada_id UUID
 );
 
 -- produto_tipo
@@ -430,6 +442,7 @@ CREATE TABLE usuario_password (
     senha_hash VARCHAR(128) NOT NULL,
     device_detail_id UUID,
     created_by UUID NOT NULL,
+    is_one_time BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -779,6 +792,12 @@ ADD CONSTRAINT fk_suspicious_device_activity_forbidden_user_activity_log_id
     REFERENCES user_activity_log(id)
     ON DELETE CASCADE;
 
+ALTER TABLE tabela_modificada
+ADD CONSTRAINT fk_tabela_modificada_tabela_id
+    FOREIGN KEY (tabela_id)
+    REFERENCES tabela(id)
+    ON DELETE RESTRICT;
+
 ALTER TABLE user_activity_log
 ADD CONSTRAINT fk_user_activity_log_sessao_detail_id
     FOREIGN KEY (sessao_detail_id)
@@ -796,6 +815,12 @@ ADD CONSTRAINT fk_user_activity_log_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
     ON DELETE RESTRICT;
+
+ALTER TABLE user_activity_log
+ADD CONSTRAINT fk_user_activity_log_tabela_modificada_id
+    FOREIGN KEY (tabela_modificada_id)
+    REFERENCES tabela_modificada(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE produto_tipo
 ADD CONSTRAINT fk_produto_tipo_modified_by

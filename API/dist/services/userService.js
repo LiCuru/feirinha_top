@@ -208,7 +208,8 @@ class UserService {
                 email,
                 success: false,
                 failure_reason: 'user_not_found',
-                device_detail_id: deviceDetailId || undefined
+                device_detail_id: deviceDetailId || undefined,
+                logContext: { ipAddress: deviceInfo?.ip, deviceDetailId },
             });
             throw new errorHandler_1.UnauthorizedError('Credenciais inválidas.');
         }
@@ -220,7 +221,8 @@ class UserService {
                 email,
                 success: false,
                 failure_reason: 'No password set',
-                device_detail_id: deviceDetailId || undefined
+                device_detail_id: deviceDetailId || undefined,
+                logContext: { ipAddress: deviceInfo?.ip, deviceDetailId },
             });
             throw new errorHandler_1.UnauthorizedError('Credenciais inválidas.');
         }
@@ -231,7 +233,8 @@ class UserService {
                 email,
                 success: false,
                 failure_reason: 'Account deleted',
-                device_detail_id: deviceDetailId || undefined
+                device_detail_id: deviceDetailId || undefined,
+                logContext: { ipAddress: deviceInfo?.ip, deviceDetailId },
             });
             throw new errorHandler_1.UnauthorizedError('Conta desativada ou deletada.');
         }
@@ -242,7 +245,8 @@ class UserService {
                 email,
                 success: false,
                 failure_reason: 'Invalid password',
-                device_detail_id: deviceDetailId || undefined
+                device_detail_id: deviceDetailId || undefined,
+                logContext: { ipAddress: deviceInfo?.ip, deviceDetailId },
             });
             throw new errorHandler_1.UnauthorizedError('Credenciais inválidas.');
         }
@@ -253,7 +257,8 @@ class UserService {
                 email,
                 success: false,
                 failure_reason: 'Email not verified',
-                device_detail_id: deviceDetailId || undefined
+                device_detail_id: deviceDetailId || undefined,
+                logContext: { ipAddress: deviceInfo?.ip, deviceDetailId },
             });
             throw new errorHandler_1.EmailNotVerifiedError();
         }
@@ -282,7 +287,9 @@ class UserService {
         const { sessionToken } = await sessionServiceSecure_1.SecureSessionService.createSession(user.id, deviceInfo, { loginAttemptId: loginAttempt.id });
         return {
             requiresTwoFactor: false,
+            requiresPasswordChange: password.is_one_time,
             sessionToken,
+            deviceDetailId,
             user: {
                 id: user.id,
                 email: user.email,

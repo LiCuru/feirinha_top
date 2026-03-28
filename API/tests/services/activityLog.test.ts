@@ -304,7 +304,7 @@ describe('logActivity — security event logging', () => {
 
   it('logs an account lockout referencing usuario_lockout table with status 429', async () => {
     const lockout = await prisma.usuarioLockout.create({
-      data: { usuario_id: testUserId, locked_until: new Date(Date.now() + 60_000), failed_attempts_count: 5 },
+      data: { usuario_id: testUserId, locked_until: new Date(Date.now() + 60_000) },
     });
 
     await ActivityLogService.logActivity({
@@ -447,7 +447,7 @@ describe('getUserActivityStats', () => {
 
   it('counts lockouts correctly', async () => {
     await prisma.usuarioLockout.create({
-      data: { usuario_id: testUserId, locked_until: new Date(Date.now() + 3_600_000), failed_attempts_count: 5 },
+      data: { usuario_id: testUserId, locked_until: new Date(Date.now() + 3_600_000) },
     });
 
     const stats = await ActivityLogService.getUserActivityStats(testUserId, 30);

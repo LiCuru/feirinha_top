@@ -261,8 +261,81 @@
             </n-alert>
           </n-card>
 
+          <!-- Lockout management card -->
+          <n-card title="Bloqueio de conta" class="section-card">
+            <template #header-extra>
+              <n-button size="small" secondary @click="openHistoryDrawer('lockoutHistory')">
+                Ver histórico
+              </n-button>
+            </template>
+            <n-data-table
+              :columns="adminLockoutColumns"
+              :data="filteredAllUsersLockout"
+              :pagination="{ pageSize: 10 }"
+              size="small"
+              striped
+            />
+            <n-alert v-if="lockoutActionError" type="error" :title="lockoutActionError" closable @close="lockoutActionError = null" style="margin-top:8px" />
+          </n-card>
+
+          <!-- Session revocation card -->
+          <n-card title="Revogar sessão ativa" class="section-card">
+            <template #header-extra>
+              <n-button size="small" secondary @click="openHistoryDrawer('sessions')">
+                Ver sessões revogadas
+              </n-button>
+            </template>
+            <n-data-table
+              :columns="sessionsColumns"
+              :data="filteredSessions"
+              :pagination="{ pageSize: 10 }"
+              size="small"
+              striped
+            />
+            <n-alert v-if="sessionRevokeError" type="error" :title="sessionRevokeError" closable @close="sessionRevokeError = null" style="margin-top:10px" />
+          </n-card>
+
+          <!-- Blacklist device card -->
+          <n-card title="Blacklist de dispositivo por usuário" class="section-card">
+            <template #header-extra>
+              <n-button size="small" secondary @click="openHistoryDrawer('blacklistHistory')">
+                Ver histórico
+              </n-button>
+            </template>
+            <n-data-table
+              :columns="devicesColumns"
+              :data="filteredDevices"
+              :pagination="{ pageSize: 10 }"
+              size="small"
+              striped
+            />
+            <n-alert v-if="deviceBlacklistError" type="error" :title="deviceBlacklistError" closable @close="deviceBlacklistError = null" style="margin-top:10px" />
+          </n-card>
+
+          <!-- Global device blacklist card -->
+          <n-card title="Blacklist global de dispositivos" class="section-card">
+            <template #header-extra>
+              <n-button size="small" secondary @click="openHistoryDrawer('globalBlacklist')">
+                Ver bloqueados globalmente
+              </n-button>
+            </template>
+            <n-data-table
+              :columns="globalDevicesColumns"
+              :data="filteredGlobalDevices"
+              :pagination="{ pageSize: 10 }"
+              size="small"
+              striped
+            />
+            <n-alert v-if="globalBlacklistError" type="error" :title="globalBlacklistError" closable @close="globalBlacklistError = null" style="margin-top:10px" />
+          </n-card>
+
           <!-- Active grants table -->
           <n-card title="Permissões ativas" class="section-card">
+            <template #header-extra>
+              <n-button size="small" secondary @click="openHistoryDrawer('revokedGrants')">
+                Ver permissões revogadas
+              </n-button>
+            </template>
             <n-input
               v-model:value="grantsFilter"
               placeholder="Filtrar por email ou funcionalidade..."
@@ -417,6 +490,116 @@
     </n-drawer-content>
   </n-drawer>
 
+  <!-- ── Lockout history drawer ───────────────────────────────────────────── -->
+  <n-drawer v-model:show="historyDrawer.lockoutHistory" width="900" placement="right" class="detail-drawer">
+    <n-drawer-content closable class="detail-drawer-content">
+      <template #header>
+        Histórico de bloqueios
+        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredLockoutHistory.length }} / {{ store.lockoutHistory.length }}</n-text>
+      </template>
+      <n-spin :show="store.historyLoading">
+        <n-empty v-if="!store.lockoutHistory.length && !store.historyLoading" description="Nenhum bloqueio encontrado" style="margin-top:2rem" />
+        <n-data-table
+          v-else
+          :columns="lockoutHistoryColumns"
+          :data="filteredLockoutHistory"
+          :pagination="{ pageSize: 15 }"
+          size="small"
+          striped
+          :max-height="drawerTableHeight"
+        />
+      </n-spin>
+    </n-drawer-content>
+  </n-drawer>
+
+  <!-- ── Revoked sessions history drawer ──────────────────────────────────── -->
+  <n-drawer v-model:show="historyDrawer.sessions" width="900" placement="right" class="detail-drawer">
+    <n-drawer-content closable class="detail-drawer-content">
+      <template #header>
+        Sessões revogadas
+        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredRevokedSessions.length }} / {{ store.revokedSessionsHistory.length }}</n-text>
+      </template>
+      <n-spin :show="store.historyLoading">
+        <n-empty v-if="!store.revokedSessionsHistory.length && !store.historyLoading" description="Nenhuma sessão revogada encontrada" style="margin-top:2rem" />
+        <n-data-table
+          v-else
+          :columns="revokedSessionsHistoryColumns"
+          :data="filteredRevokedSessions"
+          :pagination="{ pageSize: 15 }"
+          size="small"
+          striped
+          :max-height="drawerTableHeight"
+        />
+      </n-spin>
+    </n-drawer-content>
+  </n-drawer>
+
+  <!-- ── Blacklisted devices history drawer ───────────────────────────────── -->
+  <n-drawer v-model:show="historyDrawer.blacklistHistory" width="960" placement="right" class="detail-drawer">
+    <n-drawer-content closable class="detail-drawer-content">
+      <template #header>
+        Histórico de blacklist por usuário
+        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredBlacklistHistory.length }} / {{ store.blacklistedDevicesHistory.length }}</n-text>
+      </template>
+      <n-spin :show="store.historyLoading">
+        <n-empty v-if="!store.blacklistedDevicesHistory.length && !store.historyLoading" description="Nenhuma entrada encontrada" style="margin-top:2rem" />
+        <n-data-table
+          v-else
+          :columns="blacklistHistoryColumns"
+          :data="filteredBlacklistHistory"
+          :pagination="{ pageSize: 15 }"
+          size="small"
+          striped
+          :max-height="drawerTableHeight"
+        />
+      </n-spin>
+    </n-drawer-content>
+  </n-drawer>
+
+  <!-- ── Globally blacklisted devices drawer ──────────────────────────────── -->
+  <n-drawer v-model:show="historyDrawer.globalBlacklist" width="900" placement="right" class="detail-drawer">
+    <n-drawer-content closable class="detail-drawer-content">
+      <template #header>
+        Dispositivos bloqueados globalmente
+        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredGloballyBlacklisted.length }} / {{ store.globallyBlacklistedDevices.length }}</n-text>
+      </template>
+      <n-spin :show="store.historyLoading">
+        <n-empty v-if="!store.globallyBlacklistedDevices.length && !store.historyLoading" description="Nenhum dispositivo bloqueado globalmente" style="margin-top:2rem" />
+        <n-data-table
+          v-else
+          :columns="globallyBlacklistedColumns"
+          :data="filteredGloballyBlacklisted"
+          :pagination="{ pageSize: 15 }"
+          size="small"
+          striped
+          :max-height="drawerTableHeight"
+        />
+      </n-spin>
+    </n-drawer-content>
+  </n-drawer>
+
+  <!-- ── Revoked grants history drawer ────────────────────────────────────── -->
+  <n-drawer v-model:show="historyDrawer.revokedGrants" width="960" placement="right" class="detail-drawer">
+    <n-drawer-content closable class="detail-drawer-content">
+      <template #header>
+        Permissões revogadas
+        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredRevokedGrants.length }} / {{ store.revokedGrants.length }}</n-text>
+      </template>
+      <n-spin :show="store.historyLoading">
+        <n-empty v-if="!store.revokedGrants.length && !store.historyLoading" description="Nenhuma permissão revogada encontrada" style="margin-top:2rem" />
+        <n-data-table
+          v-else
+          :columns="revokedGrantsColumns"
+          :data="filteredRevokedGrants"
+          :pagination="{ pageSize: 15 }"
+          size="small"
+          striped
+          :max-height="drawerTableHeight"
+        />
+      </n-spin>
+    </n-drawer-content>
+  </n-drawer>
+
   <!-- ── Device detail modal ──────────────────────────────────────────────── -->
   <n-modal v-model:show="deviceModalOpen" preset="card" style="width:600px;max-width:96vw"
     title="Detalhes do dispositivo" :bordered="false" size="medium">
@@ -523,7 +706,7 @@ import TableTagsCell from '../components/TableTagsCell.vue'
 import {
   NTabs, NTabPane, NCard, NGrid, NGi, NStatistic, NText, NSpace, NTag,
   NDataTable, NButton, NSelect, NSpin, NEmpty, NForm, NFormItem,
-  NAlert, NInput, NDrawer, NDrawerContent, NModal,
+  NAlert, NInput, NInputNumber, NDrawer, NDrawerContent, NModal, NDivider,
   type DataTableColumns,
 } from 'naive-ui'
 import { useSecurityDashboardStore } from '../stores/SecurityDashboardStore'
@@ -667,7 +850,6 @@ const lockoutColumns: DataTableColumns = [
   { title: 'Email',     key: 'email',               ellipsis: true },
   { title: 'Bloqueado', key: 'lockedAt',             render: (row: any) => fmtDate(row.lockedAt) },
   { title: 'Até',       key: 'lockedUntil',          render: (row: any) => fmtDate(row.lockedUntil) },
-  { title: 'Tentativas',key: 'failedAttemptsCount',  width: 100 },
 ]
 
 const revokedColumns: DataTableColumns = [
@@ -774,7 +956,6 @@ const W_TIME_COL    =  80   // time-only column  (hh:mm)
 const W_IP          = 135
 const W_DEVICE      = 120
 const W_FP          = 145
-const W_ATTEMPTS    = 110
 const DRAWER_CHROME =  50   // padding + scrollbar + border inside n-drawer-content
 
 /** Total column pixels for scroll-x and drawer width base. */
@@ -782,7 +963,7 @@ function colSum(...widths: number[]) { return widths.reduce((a, b) => a + b, 0) 
 
 // Each datetime → 2 columns (date + time)
 const TF_COLS  = colSum(W_EMAIL, W_TYPE, W_RESULT, W_REASON, W_DATE_COL, W_TIME_COL)
-const LO_COLS  = colSum(W_EMAIL, W_DATE_COL, W_TIME_COL, W_DATE_COL, W_TIME_COL, W_ATTEMPTS)
+const LO_COLS  = colSum(W_EMAIL, W_DATE_COL, W_TIME_COL, W_DATE_COL, W_TIME_COL)
 const SU_COLS  = colSum(W_EMAIL, W_TYPE, W_REASON, W_IP, W_DEVICE, W_DATE_COL, W_TIME_COL)
 const BL_COLS  = colSum(W_EMAIL, W_UA, W_FP, W_DATE_COL, W_TIME_COL)
 
@@ -847,8 +1028,6 @@ const lockoutColumnsDrawer = computed<DataTableColumns>(() => [
   timeCol(loFilters.value)('lockedAt'),
   dateCol('Até (data)',  'lockedUntil', loFilters.value, enrichedLockouts.value),
   timeCol(loFilters.value)('lockedUntil'),
-  { key: 'failedAttemptsCount', width: W_ATTEMPTS,
-    title: () => colHeader('Tentativas', 'failedAttemptsCount', loFilters.value) },
 ])
 
 const suspiciousColumns = computed<DataTableColumns>(() => [
@@ -961,6 +1140,243 @@ async function copyOtp() {
     setTimeout(() => { otpCopied.value = false }, 2000)
   } catch { /* ignore */ }
 }
+
+// ─── Session revocation ───────────────────────────────────────────────────────
+
+const seFilters           = ref<Record<string, string>>({})
+const sessionRevokeError  = ref<string | null>(null)
+const sessionRevokeLoading = ref<string | null>(null)
+
+const enrichedSessions = computed(() => splitDatetime(store.activeSessions, ['created_at', 'last_used_at', 'expires_at']))
+
+const filteredSessions = computed(() =>
+  enrichedSessions.value.filter(s => matchesAll(s, seFilters.value))
+)
+
+async function handleRevokeSession(sessionId: string) {
+  sessionRevokeLoading.value = sessionId
+  sessionRevokeError.value   = null
+  const result = await store.adminRevokeSession(sessionId)
+  sessionRevokeLoading.value = null
+  if (!result.ok) sessionRevokeError.value = result.error ?? 'Erro ao revogar sessão'
+}
+
+const sessionsColumns = computed<DataTableColumns>(() => [
+  {
+    key: 'email', width: 180, ellipsis: true,
+    title: () => colHeader('Usuário', 'email', seFilters.value),
+    render: (row: any) => userCell(row.usuario_id, row.nome, row.email),
+  },
+  {
+    key: 'device_detail_id', width: 115,
+    title: () => colHeader('Device', 'device_detail_id', seFilters.value),
+    render: (row: any) => row.device_detail_id
+      ? h('span', {
+          class: 'fp-link',
+          title: row.device_detail_id,
+          onClick: (e: MouseEvent) => { e.stopPropagation(); openDeviceModal(row.device_detail_id) },
+        }, row.device_detail_id.slice(0, 8) + '…')
+      : '—',
+  },
+  {
+    key: 'ip_address', width: 130,
+    title: () => colHeader('IP', 'ip_address', seFilters.value),
+    render: (row: any) => row.ip_address ?? '—',
+  },
+  dateCol('Criada em',  'created_at',   seFilters.value, enrichedSessions.value),
+  timeCol(seFilters.value)('created_at'),
+  dateCol('Último uso', 'last_used_at', seFilters.value, enrichedSessions.value),
+  timeCol(seFilters.value)('last_used_at'),
+  {
+    key: '_status', width: 105,
+    title: 'Status',
+    render: () => h(NTag, { size: 'small', type: 'success' }, { default: () => 'Ativa' }),
+  },
+  {
+    key: 'actions', width: 100,
+    title: 'Ações',
+    render: (row: any) => h(NButton, {
+      size: 'small', type: 'error', ghost: true,
+      loading: sessionRevokeLoading.value === row.id,
+      onClick: () => handleRevokeSession(row.id),
+    }, { default: () => 'Revogar' }),
+  },
+])
+
+// ─── Device blacklist ─────────────────────────────────────────────────────────
+
+const devFilters             = ref<Record<string, string>>({})
+const deviceBlacklistError   = ref<string | null>(null)
+const deviceBlacklistLoading = ref<string | null>(null)
+
+const enrichedDevices = computed(() => splitDatetime(store.devicesForBlacklist, ['session_created_at']))
+
+const filteredDevices = computed(() =>
+  enrichedDevices.value.filter(d => matchesAll(d, devFilters.value))
+)
+
+async function handleBlacklistDevice(row: any) {
+  deviceBlacklistLoading.value = row.device_detail_id
+  deviceBlacklistError.value   = null
+  const result = await store.adminBlacklistDevice(row.usuario_id, row.device_detail_id)
+  deviceBlacklistLoading.value = null
+  if (!result.ok) deviceBlacklistError.value = result.error ?? 'Erro ao adicionar à blacklist'
+}
+
+async function handleUnblacklistDevice(row: any) {
+  deviceBlacklistLoading.value = row.device_detail_id
+  deviceBlacklistError.value   = null
+  const result = await store.adminUnblacklistDevice(row.blacklist_entry_id, row.device_detail_id)
+  deviceBlacklistLoading.value = null
+  if (!result.ok) deviceBlacklistError.value = result.error ?? 'Erro ao remover da blacklist'
+}
+
+const W_BL_ACTION = 130
+
+const devicesColumns = computed<DataTableColumns>(() => [
+  {
+    key: 'email', width: 180, ellipsis: true,
+    title: () => colHeader('Usuário', 'email', devFilters.value),
+    render: (row: any) => userCell(row.usuario_id, row.nome, row.email),
+  },
+  {
+    key: 'device_detail_id', width: 115,
+    title: () => colHeader('Device', 'device_detail_id', devFilters.value),
+    render: (row: any) => h('span', {
+      class: 'fp-link',
+      title: row.device_detail_id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openDeviceModal(row.device_detail_id) },
+    }, row.device_detail_id.slice(0, 8) + '…'),
+  },
+  {
+    key: 'device_type', width: 120,
+    title: () => colHeaderSelect('Tipo', 'device_type', devFilters.value,
+      distinctOpts(enrichedDevices.value, 'device_type')),
+    render: (row: any) => row.device_type ?? '—',
+  },
+  {
+    key: 'ip_address', width: 130,
+    title: () => colHeader('IP', 'ip_address', devFilters.value),
+    render: (row: any) => row.ip_address ?? '—',
+  },
+  dateCol('Sessão criada', 'session_created_at', devFilters.value, enrichedDevices.value),
+  timeCol(devFilters.value)('session_created_at'),
+  {
+    key: 'blacklisted', width: 115,
+    title: () => colHeaderSelect('Status', 'blacklisted', devFilters.value,
+      [{ label: 'Bloqueado', value: 'true' }, { label: 'Permitido', value: 'false' }]),
+    render: (row: any) => h(NTag, {
+      size: 'small',
+      type: row.blacklisted ? 'error' : 'success',
+    }, { default: () => row.blacklisted ? 'Bloqueado' : 'Permitido' }),
+  },
+  {
+    key: 'actions', width: W_BL_ACTION,
+    title: 'Ações',
+    render: (row: any) => row.blacklisted
+      ? h(NButton, {
+          size: 'small', type: 'default', ghost: true,
+          loading: deviceBlacklistLoading.value === row.device_detail_id,
+          onClick: () => handleUnblacklistDevice(row),
+        }, { default: () => 'Remover blacklist' })
+      : h(NButton, {
+          size: 'small', type: 'error', ghost: true,
+          loading: deviceBlacklistLoading.value === row.device_detail_id,
+          onClick: () => handleBlacklistDevice(row),
+        }, { default: () => 'Blacklist' }),
+  },
+])
+
+// ─── Global device blacklist ──────────────────────────────────────────────────
+
+const gdFilters            = ref<Record<string, string>>({})
+const globalBlacklistError = ref<string | null>(null)
+const globalBlacklistLoading = ref<string | null>(null)
+
+const enrichedGlobalDevices = computed(() => splitDatetime(store.allDevices, ['created_at']))
+
+const filteredGlobalDevices = computed(() =>
+  enrichedGlobalDevices.value.filter(d => matchesAll(d, gdFilters.value))
+)
+
+async function handleGlobalBlacklist(row: any) {
+  globalBlacklistLoading.value = row.id
+  globalBlacklistError.value   = null
+  const result = await store.globalBlacklistDevice(row.id)
+  globalBlacklistLoading.value = null
+  if (!result.ok) {
+    globalBlacklistError.value = result.error ?? 'Erro'
+  }
+}
+
+async function handleGlobalUnblacklist(row: any) {
+  globalBlacklistLoading.value = row.id
+  globalBlacklistError.value   = null
+  const result = await store.globalUnblacklistDevice(row.id)
+  globalBlacklistLoading.value = null
+  if (!result.ok) globalBlacklistError.value = result.error ?? 'Erro'
+}
+
+const W_GD_ACTION = 150
+
+const globalDevicesColumns = computed<DataTableColumns>(() => [
+  {
+    key: 'id', width: 115,
+    title: () => colHeader('Device ID', 'id', gdFilters.value),
+    render: (row: any) => h('span', {
+      class: 'fp-link',
+      title: row.id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openDeviceModal(row.id) },
+    }, row.id.slice(0, 8) + '…'),
+  },
+  {
+    key: 'device_type', width: 120,
+    title: () => colHeaderSelect('Tipo', 'device_type', gdFilters.value,
+      distinctOpts(enrichedGlobalDevices.value, 'device_type')),
+    render: (row: any) => row.device_type ?? '—',
+  },
+  {
+    key: 'fingerprint_hash', width: 145, ellipsis: true,
+    title: () => colHeader('Fingerprint', 'fingerprint_hash', gdFilters.value),
+    render: (row: any) => row.fingerprint_hash ? row.fingerprint_hash.slice(0, 12) + '…' : '—',
+  },
+  {
+    key: 'user_agent', ellipsis: true,
+    title: () => colHeader('User Agent', 'user_agent', gdFilters.value),
+    render: (row: any) => row.user_agent ?? '—',
+  },
+  dateCol('Registrado em', 'created_at', gdFilters.value, enrichedGlobalDevices.value),
+  timeCol(gdFilters.value)('created_at'),
+  {
+    key: 'blacklisted', width: 110,
+    title: () => colHeaderSelect('Status', 'blacklisted', gdFilters.value,
+      [{ label: 'Bloqueado', value: 'true' }, { label: 'Permitido', value: 'false' }]),
+    render: (row: any) => h(NTag, {
+      size: 'small',
+      type: row.blacklisted ? 'error' : 'default',
+    }, { default: () => row.blacklisted ? 'Bloqueado' : 'Permitido' }),
+  },
+  {
+    key: 'blacklisted_by_email', ellipsis: true,
+    title: () => colHeader('Bloqueado por', 'blacklisted_by_email', gdFilters.value),
+    render: (row: any) => row.blacklisted_by_email ?? '—',
+  },
+  {
+    key: 'actions', width: W_GD_ACTION,
+    title: 'Ações',
+    render: (row: any) => row.blacklisted
+      ? h(NButton, {
+          size: 'small', type: 'default', ghost: true,
+          loading: globalBlacklistLoading.value === row.id,
+          onClick: () => handleGlobalUnblacklist(row),
+        }, { default: () => 'Remover blacklist' })
+      : h(NButton, {
+          size: 'small', type: 'error', ghost: true,
+          loading: globalBlacklistLoading.value === row.id,
+          onClick: () => handleGlobalBlacklist(row),
+        }, { default: () => 'Blacklist global' }),
+  },
+])
 
 // ─── Active grants table ──────────────────────────────────────────────────────
 
@@ -1185,20 +1601,41 @@ function statusTagType(code: number): 'default' | 'info' | 'success' | 'warning'
   return 'error'
 }
 
+/** Render a clickable username cell that opens the user modal */
+function userCell(usuarioId: string, nome: string | null, email: string) {
+  const label = nome ? `${nome} (${email})` : email
+  return h('span', {
+    class: 'fp-link',
+    title: email,
+    onClick: (e: MouseEvent) => { e.stopPropagation(); openUserModal(usuarioId) },
+  }, label)
+}
+
+/** Render an "—" or a clickable Device ID chip */
+function deviceCell(deviceDetailId: string | null) {
+  if (!deviceDetailId) return '—'
+  return h('span', {
+    class: 'fp-link',
+    title: deviceDetailId,
+    onClick: (e: MouseEvent) => { e.stopPropagation(); openDeviceModal(deviceDetailId) },
+  }, deviceDetailId.slice(0, 8) + '…')
+}
+
 const grantsColumns: DataTableColumns = [
   {
-    title: 'Usuário', key: 'usuario',
-    render: (row: any) => `${row.usuario.usuario_nomes?.[0]?.nome ?? ''} (${row.usuario.email})`,
-    ellipsis: true,
+    title: 'Usuário', key: 'usuario', width: 200, ellipsis: true,
+    render: (row: any) => userCell(row.usuario_id, row.usuario.usuario_nomes?.[0]?.nome ?? null, row.usuario.email),
   },
-  { title: 'Funcionalidade', key: 'funcionalidade', render: (row: any) => h(NTag, { size: 'small' }, { default: () => row.funcionalidade.funcionalidade }) },
-  { title: 'Acesso',         key: 'acesso',         render: (row: any) => h(NTag, { size: 'small', type: 'info' }, { default: () => row.acesso.acesso }) },
-  { title: 'Concedido por',  key: 'granter',        render: (row: any) => {
-      const nome = row.granter.usuario_nomes?.[0]?.nome
-      return nome ? `${nome} (${row.granter.email})` : row.granter.email
-    }, ellipsis: true },
-  { title: 'Dia',   key: 'granted_at_dia',  render: (row: any) => fmtDateOnly(row.granted_at), width: 110 },
-  { title: 'Hora',  key: 'granted_at_hora', render: (row: any) => fmtTimeOnly(row.granted_at), width: 80  },
+  { title: 'Funcionalidade', key: 'funcionalidade', width: 150,
+    render: (row: any) => h(NTag, { size: 'small' }, { default: () => row.funcionalidade.funcionalidade }) },
+  { title: 'Acesso', key: 'acesso', width: 120,
+    render: (row: any) => h(NTag, { size: 'small', type: 'info' }, { default: () => row.acesso.acesso }) },
+  {
+    title: 'Concedido por', key: 'granter', width: 200, ellipsis: true,
+    render: (row: any) => userCell(row.granter.id, row.granter.usuario_nomes?.[0]?.nome ?? null, row.granter.email),
+  },
+  { title: 'Dia',  key: 'granted_at_dia',  width: 110, render: (row: any) => fmtDateOnly(row.granted_at) },
+  { title: 'Hora', key: 'granted_at_hora', width: 80,  render: (row: any) => fmtTimeOnly(row.granted_at) },
   {
     title: 'Ações', key: 'actions', width: 110,
     render: (row: any) => h(NButton, {
@@ -1208,6 +1645,379 @@ const grantsColumns: DataTableColumns = [
     }, { default: () => 'Revogar' }),
   },
 ]
+
+// ─── History drawers ──────────────────────────────────────────────────────────
+
+// ─── Lockout card ─────────────────────────────────────────────────────────────
+
+const loAdminFilters     = ref<Record<string, string>>({})
+const lockoutActionError = ref<string | null>(null)
+
+// Per-row duration (minutes) for the lock action — keyed by usuario_id
+const lockDuration = ref<Record<string, number>>({})
+
+/** All users merged with their current lockout status — one row per user */
+const allUsersLockout = computed(() => {
+  const lockoutMap = new Map(store.activeLockoutsAdmin.map(l => [l.usuario_id, l]))
+  return store.usuarios.map(u => {
+    const lockout = lockoutMap.get(u.id)
+    return {
+      usuario_id:            u.id,
+      email:                 u.email,
+      nome:                  u.nome,
+      locked:                !!lockout,
+      locked_at:             lockout?.locked_at ?? null,
+      locked_until:          lockout?.locked_until ?? null,
+    }
+  })
+})
+
+const enrichedAllUsersLockout = computed(() =>
+  splitDatetime(allUsersLockout.value, ['locked_at', 'locked_until'])
+)
+const filteredAllUsersLockout = computed(() =>
+  enrichedAllUsersLockout.value.filter(r => matchesAll(r, loAdminFilters.value))
+)
+
+async function handleLockUser(row: any) {
+  const duration = lockDuration.value[row.usuario_id] ?? 60
+  const result = await store.adminLockUser(row.usuario_id, duration)
+  if (!result.ok) lockoutActionError.value = result.error ?? 'Erro ao bloquear usuário'
+}
+
+async function handleUnlockUser(row: any) {
+  const result = await store.adminUnlockUser(row.usuario_id)
+  if (!result.ok) lockoutActionError.value = result.error ?? 'Erro ao desbloquear usuário'
+}
+
+const adminLockoutColumns = computed<DataTableColumns>(() => [
+  {
+    key: 'email', width: 190, ellipsis: true,
+    title: () => colHeader('Usuário', 'email', loAdminFilters.value),
+    render: (row: any) => userCell(row.usuario_id, row.nome, row.email),
+  },
+  {
+    key: 'locked_by_email', width: 175, ellipsis: true,
+    title: () => colHeader('Bloqueado por', 'locked_by_email', loAdminFilters.value),
+    render: (row: any) => row.locked_by
+      ? userCell(row.locked_by, row.locked_by_nome, row.locked_by_email)
+      : h('span', { style: 'color:var(--n-text-color-disabled,#aaa)' }, '—'),
+  },
+  dateCol('Bloqueado em', 'locked_at', loAdminFilters.value, enrichedAllUsersLockout.value),
+  timeCol(loAdminFilters.value)('locked_at'),
+  {
+    key: 'locked_until', width: 135,
+    title: () => colHeader('Até', 'locked_until', loAdminFilters.value),
+    render: (row: any) => row.locked_until ? fmtDate(row.locked_until) : '—',
+  },
+  {
+    key: 'locked', width: 115,
+    title: () => colHeaderSelect('Status', 'locked', loAdminFilters.value, [
+      { label: 'Bloqueado', value: 'true'  },
+      { label: 'Ativo',     value: 'false' },
+    ]),
+    render: (row: any) => h(NTag, {
+      size: 'small', type: row.locked ? 'error' : 'success',
+    }, { default: () => row.locked ? 'Bloqueado' : 'Ativo' }),
+  },
+  {
+    key: 'actions', width: 220,
+    title: () => h('div', [
+      h('div', 'Ações'),
+      h('div', { style: 'font-size:0.7rem;color:var(--n-text-color-disabled,#aaa);font-weight:normal' }, 'duração em minutos'),
+    ]),
+    render: (row: any) => row.locked
+      ? h(NButton, {
+          size: 'small', type: 'default', ghost: true,
+          loading: store.lockoutLoading === row.usuario_id,
+          onClick: () => handleUnlockUser(row),
+        }, { default: () => 'Desbloquear' })
+      : h('div', { style: 'display:flex;align-items:center;gap:4px' }, [
+          h(NInputNumber, {
+            value: lockDuration.value[row.usuario_id] ?? null,
+            min: 1, max: 10080, size: 'small',
+            showButton: false,
+            style: 'width:80px',
+            placeholder: 'duração',
+            title: 'Duração do bloqueio em minutos (ex: 60 = 1h, 1440 = 1 dia)',
+            onUpdateValue: (v: number | null) => {
+              lockDuration.value[row.usuario_id] = v ?? 60
+            },
+            onClick: (e: MouseEvent) => e.stopPropagation(),
+          }),
+          h('span', { style: 'font-size:0.75rem;color:var(--n-text-color-disabled,#aaa);white-space:nowrap' }, 'min'),
+          h(NButton, {
+            size: 'small', type: 'warning', ghost: true,
+            loading: store.lockoutLoading === row.usuario_id,
+            onClick: () => handleLockUser(row),
+          }, { default: () => 'Bloquear' }),
+        ]),
+  },
+])
+
+// ─── History drawers ──────────────────────────────────────────────────────────
+
+type HistoryDrawerKey = 'sessions' | 'blacklistHistory' | 'globalBlacklist' | 'revokedGrants' | 'lockoutHistory'
+
+const historyDrawer = ref<Record<HistoryDrawerKey, boolean>>({
+  sessions:         false,
+  blacklistHistory: false,
+  globalBlacklist:  false,
+  revokedGrants:    false,
+  lockoutHistory:   false,
+})
+
+const historyFetchMap: Record<HistoryDrawerKey, () => Promise<void>> = {
+  sessions:         store.fetchRevokedSessionsHistory,
+  blacklistHistory: store.fetchBlacklistedDevicesHistory,
+  globalBlacklist:  store.fetchGloballyBlacklistedDevices,
+  revokedGrants:    store.fetchRevokedGrants,
+  lockoutHistory:   store.fetchLockoutHistory,
+}
+
+async function openHistoryDrawer(key: HistoryDrawerKey) {
+  historyDrawer.value[key] = true
+  await historyFetchMap[key]()
+}
+
+// Per-drawer column filters (same pattern as existing drawers)
+const lohFilters = ref<Record<string, string>>({}) // lockout history
+const rsFilters  = ref<Record<string, string>>({}) // revoked sessions
+const blhFilters = ref<Record<string, string>>({}) // blacklist history
+const gbFilters  = ref<Record<string, string>>({}) // globally blacklisted
+const rgFilters  = ref<Record<string, string>>({}) // revoked grants
+
+// Enriched (split datetime virtual fields) + filtered datasets
+const enrichedLockoutHistory = computed(() =>
+  splitDatetime(store.lockoutHistory, ['locked_at', 'locked_until'])
+)
+const filteredLockoutHistory = computed(() =>
+  enrichedLockoutHistory.value.filter(r => matchesAll(r, lohFilters.value))
+)
+
+const enrichedRevokedSessions = computed(() =>
+  splitDatetime(store.revokedSessionsHistory, ['created_at', 'revoked_at'])
+)
+const filteredRevokedSessions = computed(() =>
+  enrichedRevokedSessions.value.filter(r => matchesAll(r, rsFilters.value))
+)
+
+const enrichedBlacklistHistory = computed(() =>
+  splitDatetime(store.blacklistedDevicesHistory, ['blacklisted_at'])
+)
+const filteredBlacklistHistory = computed(() =>
+  enrichedBlacklistHistory.value.filter(r => matchesAll(r, blhFilters.value))
+)
+
+const enrichedGloballyBlacklisted = computed(() =>
+  splitDatetime(store.globallyBlacklistedDevices, ['created_at'])
+)
+const filteredGloballyBlacklisted = computed(() =>
+  enrichedGloballyBlacklisted.value.filter(r => matchesAll(r, gbFilters.value))
+)
+
+const enrichedRevokedGrants = computed(() =>
+  splitDatetime(store.revokedGrants, ['granted_at', 'deleted_at'])
+)
+const filteredRevokedGrants = computed(() =>
+  enrichedRevokedGrants.value.filter(r => matchesAll(r, rgFilters.value))
+)
+
+// ── Lockout history columns ───────────────────────────────────────────────────
+
+const lockoutHistoryColumns = computed<DataTableColumns>(() => [
+  {
+    key: 'email', width: 190, ellipsis: true,
+    title: () => colHeader('Usuário', 'email', lohFilters.value),
+    render: (row: any) => userCell(row.usuario_id, row.nome, row.email),
+  },
+  {
+    key: 'device_detail_id', width: 115,
+    title: () => colHeader('Device', 'device_detail_id', lohFilters.value),
+    render: (row: any) => deviceCell(row.device_detail_id),
+  },
+  {
+    key: 'device_type', width: 110,
+    title: () => colHeaderSelect('Tipo', 'device_type', lohFilters.value,
+      distinctOpts(enrichedLockoutHistory.value, 'device_type')),
+    render: (row: any) => row.device_type ?? '—',
+  },
+  {
+    key: 'locked_by_email', width: 175, ellipsis: true,
+    title: () => colHeader('Bloqueado por', 'locked_by_email', lohFilters.value),
+    render: (row: any) => row.locked_by
+      ? userCell(row.locked_by, row.locked_by_nome, row.locked_by_email)
+      : h('span', { style: 'color:var(--n-text-color-disabled,#aaa)' }, '—'),
+  },
+  {
+    key: 'expired', width: 100,
+    title: () => colHeaderSelect('Status', 'expired', lohFilters.value, [
+      { label: 'Ativo',    value: 'false' },
+      { label: 'Expirado', value: 'true'  },
+    ]),
+    render: (row: any) => h(NTag, { size: 'small', type: row.expired ? 'default' : 'warning' },
+      { default: () => row.expired ? 'Expirado' : 'Ativo' }),
+  },
+  dateCol('Bloqueado em', 'locked_at',    lohFilters.value, enrichedLockoutHistory.value),
+  timeCol(lohFilters.value)('locked_at'),
+  dateCol('Até',          'locked_until', lohFilters.value, enrichedLockoutHistory.value),
+  timeCol(lohFilters.value)('locked_until'),
+])
+
+// ── Revoked sessions history columns ─────────────────────────────────────────
+
+const revokedSessionsHistoryColumns = computed<DataTableColumns>(() => [
+  {
+    key: 'email', width: 190, ellipsis: true,
+    title: () => colHeader('Usuário', 'email', rsFilters.value),
+    render: (row: any) => userCell(row.usuario_id, row.nome, row.email),
+  },
+  {
+    key: 'device_detail_id', width: 115,
+    title: () => colHeader('Device', 'device_detail_id', rsFilters.value),
+    render: (row: any) => deviceCell(row.device_detail_id),
+  },
+  {
+    key: 'device_type', width: 100,
+    title: () => colHeaderSelect('Tipo', 'device_type', rsFilters.value,
+      distinctOpts(enrichedRevokedSessions.value, 'device_type')),
+    render: (row: any) => row.device_type ?? '—',
+  },
+  {
+    key: 'ip_address', width: 130,
+    title: () => colHeader('IP', 'ip_address', rsFilters.value),
+    render: (row: any) => row.ip_address ?? '—',
+  },
+  {
+    key: 'revoked_reason', width: 190,
+    title: () => colHeaderSelect('Motivo', 'revoked_reason', rsFilters.value,
+      distinctOpts(enrichedRevokedSessions.value, 'revoked_reason')),
+    render: (row: any) => h(NTag, { size: 'small', type: revokeTagType(row.revoked_reason) }, { default: () => row.revoked_reason ?? '—' }),
+  },
+  dateCol('Revogada em', 'revoked_at', rsFilters.value, enrichedRevokedSessions.value),
+  timeCol(rsFilters.value)('revoked_at'),
+  {
+    key: 'revoked_by_email', width: 180, ellipsis: true,
+    title: () => colHeader('Revogada por', 'revoked_by_email', rsFilters.value),
+    render: (row: any) => row.revoked_by
+      ? userCell(row.revoked_by, row.revoked_by_nome, row.revoked_by_email ?? row.revoked_by)
+      : h('span', { style: 'opacity:.5' }, 'sistema'),
+  },
+  dateCol('Criada em', 'created_at', rsFilters.value, enrichedRevokedSessions.value),
+  timeCol(rsFilters.value)('created_at'),
+])
+
+// ── Blacklist history (per-user) columns ──────────────────────────────────────
+
+const blacklistHistoryColumns = computed<DataTableColumns>(() => [
+  {
+    key: 'email', width: 190, ellipsis: true,
+    title: () => colHeader('Usuário', 'email', blhFilters.value),
+    render: (row: any) => userCell(row.usuario_id, row.nome, row.email),
+  },
+  {
+    key: 'device_detail_id', width: 115,
+    title: () => colHeader('Device', 'device_detail_id', blhFilters.value),
+    render: (row: any) => deviceCell(row.device_detail_id),
+  },
+  {
+    key: 'device_type', width: 100,
+    title: () => colHeaderSelect('Tipo', 'device_type', blhFilters.value,
+      distinctOpts(enrichedBlacklistHistory.value, 'device_type')),
+    render: (row: any) => row.device_type ?? '—',
+  },
+  {
+    key: 'unblacklisted', width: 115,
+    title: () => colHeaderSelect('Status', 'unblacklisted', blhFilters.value, [
+      { label: 'Ativo',   value: 'false' },
+      { label: 'Removido', value: 'true' },
+    ]),
+    render: (row: any) => h(NTag, { size: 'small', type: row.unblacklisted ? 'success' : 'error' },
+      { default: () => row.unblacklisted ? 'Removido' : 'Ativo' }),
+  },
+  dateCol('Bloqueado em', 'blacklisted_at', blhFilters.value, enrichedBlacklistHistory.value),
+  timeCol(blhFilters.value)('blacklisted_at'),
+  {
+    key: 'unblacklisted_by_email', width: 180, ellipsis: true,
+    title: () => colHeader('Removido por', 'unblacklisted_by_email', blhFilters.value),
+    render: (row: any) => row.unblacklisted_by
+      ? userCell(row.unblacklisted_by, row.unblacklisted_by_nome, row.unblacklisted_by_email ?? row.unblacklisted_by)
+      : '—',
+  },
+])
+
+// ── Globally blacklisted devices columns ──────────────────────────────────────
+
+const globallyBlacklistedColumns = computed<DataTableColumns>(() => [
+  {
+    key: 'id', width: 115,
+    title: () => colHeader('Device ID', 'id', gbFilters.value),
+    render: (row: any) => deviceCell(row.id),
+  },
+  {
+    key: 'device_type', width: 110,
+    title: () => colHeaderSelect('Tipo', 'device_type', gbFilters.value,
+      distinctOpts(enrichedGloballyBlacklisted.value, 'device_type')),
+    render: (row: any) => row.device_type ?? '—',
+  },
+  {
+    key: 'fingerprint_hash', width: 145, ellipsis: true,
+    title: () => colHeader('Fingerprint', 'fingerprint_hash', gbFilters.value),
+    render: (row: any) => row.fingerprint_hash ? row.fingerprint_hash.slice(0, 12) + '…' : '—',
+  },
+  {
+    key: 'user_agent', ellipsis: true,
+    title: () => colHeader('User Agent', 'user_agent', gbFilters.value),
+    render: (row: any) => row.user_agent ?? '—',
+  },
+  dateCol('Registrado em', 'created_at', gbFilters.value, enrichedGloballyBlacklisted.value),
+  timeCol(gbFilters.value)('created_at'),
+  {
+    key: 'blacklisted_by_email', width: 190, ellipsis: true,
+    title: () => colHeader('Bloqueado por', 'blacklisted_by_email', gbFilters.value),
+    render: (row: any) => row.blacklisted_by
+      ? userCell(row.blacklisted_by, row.blacklisted_by_nome, row.blacklisted_by_email ?? row.blacklisted_by)
+      : '—',
+  },
+])
+
+// ── Revoked grants columns ────────────────────────────────────────────────────
+
+const revokedGrantsColumns = computed<DataTableColumns>(() => [
+  {
+    key: 'email', width: 190, ellipsis: true,
+    title: () => colHeader('Usuário', 'email', rgFilters.value),
+    render: (row: any) => userCell(row.usuario_id, row.nome, row.email),
+  },
+  {
+    key: 'funcionalidade', width: 130,
+    title: () => colHeaderSelect('Funcionalidade', 'funcionalidade', rgFilters.value,
+      distinctOpts(enrichedRevokedGrants.value, 'funcionalidade')),
+    render: (row: any) => h(NTag, { size: 'small' }, { default: () => row.funcionalidade }),
+  },
+  {
+    key: 'acesso', width: 100,
+    title: () => colHeaderSelect('Acesso', 'acesso', rgFilters.value,
+      distinctOpts(enrichedRevokedGrants.value, 'acesso')),
+    render: (row: any) => h(NTag, { size: 'small', type: 'info' }, { default: () => row.acesso }),
+  },
+  {
+    key: 'granter_email', width: 180, ellipsis: true,
+    title: () => colHeader('Concedido por', 'granter_email', rgFilters.value),
+    render: (row: any) => userCell(row.granted_by, row.granter_nome, row.granter_email),
+  },
+  dateCol('Concedido em', 'granted_at', rgFilters.value, enrichedRevokedGrants.value),
+  timeCol(rgFilters.value)('granted_at'),
+  dateCol('Revogado em',  'deleted_at',  rgFilters.value, enrichedRevokedGrants.value),
+  timeCol(rgFilters.value)('deleted_at'),
+  {
+    key: 'deleted_by_email', width: 180, ellipsis: true,
+    title: () => colHeader('Revogado por', 'deleted_by_email', rgFilters.value),
+    render: (row: any) => row.deleted_by
+      ? userCell(row.deleted_by, row.deleted_by_nome, row.deleted_by_email ?? row.deleted_by)
+      : '—',
+  },
+])
 </script>
 
 <style scoped lang="sass">

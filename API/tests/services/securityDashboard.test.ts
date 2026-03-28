@@ -64,7 +64,6 @@ beforeAll(async () => {
     data: {
       usuario_id: userId1,
       locked_until: new Date(Date.now() + 30 * 60 * 1000),
-      failed_attempts_count: 5,
       device_detail_id: deviceId,
     },
   });
@@ -310,7 +309,6 @@ describe('SecurityDashboardService', () => {
       expect(entry).toBeDefined();
       expect(entry!.usuarioId).toBe(userId1);
       expect(entry!.lockedUntil.getTime()).toBeGreaterThan(Date.now());
-      expect(entry!.failedAttemptsCount).toBe(5);
     });
   });
 

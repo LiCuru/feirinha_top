@@ -170,7 +170,9 @@ CREATE TABLE device_detail (
     screen_resolution VARCHAR(20),
     screen_color_depth INTEGER,
     pixel_ratio DECIMAL(3,2),
-    created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
+    blacklisted BOOLEAN NOT NULL DEFAULT FALSE,
+    blacklisted_by UUID
 );
 
 -- sessao_detail
@@ -373,8 +375,18 @@ CREATE TABLE usuario_lockout (
     usuario_id UUID NOT NULL,
     locked_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     locked_until TIMESTAMP(3) NOT NULL,
-    failed_attempts_count INTEGER,
-    device_detail_id UUID
+    device_detail_id UUID,
+    locked_by UUID
+);
+
+-- usuario_trusted_device
+CREATE TABLE usuario_trusted_device (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    device_detail_id UUID NOT NULL,
+    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    trusted BOOLEAN NOT NULL DEFAULT TRUE,
+    trusted_by UUID
 );
 
 -- usuario_blacklisted_device
@@ -1014,6 +1026,36 @@ ADD CONSTRAINT fk_usuario_lockout_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
     ON DELETE RESTRICT;
+
+ALTER TABLE usuario_lockout
+ADD CONSTRAINT fk_usuario_lockout_locked_by
+    FOREIGN KEY (locked_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE device_detail
+ADD CONSTRAINT fk_device_detail_blacklisted_by
+    FOREIGN KEY (blacklisted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE usuario_trusted_device
+ADD CONSTRAINT fk_usuario_trusted_device_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE usuario_trusted_device
+ADD CONSTRAINT fk_usuario_trusted_device_device_detail_id
+    FOREIGN KEY (device_detail_id)
+    REFERENCES device_detail(id)
+    ON DELETE RESTRICT;
+
+ALTER TABLE usuario_trusted_device
+ADD CONSTRAINT fk_usuario_trusted_device_trusted_by
+    FOREIGN KEY (trusted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE usuario_blacklisted_device
 ADD CONSTRAINT fk_usuario_blacklisted_device_usuario_id

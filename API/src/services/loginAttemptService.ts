@@ -109,7 +109,6 @@ export class LoginAttemptService {
   static async lockAccount(
     userId: string,
     durationMinutes: number,
-    failedAttempts: number,
     deviceDetailId?: string,
     logContext?: { ipAddress?: string | null; endpoint?: string }
   ) {
@@ -119,7 +118,6 @@ export class LoginAttemptService {
       data: {
         usuario_id: userId,
         locked_until: lockoutUntil,
-        failed_attempts_count: failedAttempts,
         device_detail_id: deviceDetailId
       }
     });

@@ -514,6 +514,244 @@ describe('SecureSessionService', () => {
     });
   });
 
+  describe('Blacklisted device check', () => {
+    it('rejects and revokes a session whose device is blacklisted for that user', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+
+      // Blacklist the device
+      await prisma.usuarioBlacklistedDevice.create({
+        data: {
+          usuario_id:       testUserId,
+          device_detail_id: createResult.deviceDetailId,
+          unblacklisted:    false,
+        },
+      });
+
+      const result = await SecureSessionService.validateSession(testSessionToken, desktopDevice);
+
+      expect(result.valid).toBe(false);
+      expect(result.requiresReauth).toBe(true);
+      expect(result.reason).toMatch(/bloqueado/i);
+
+      // Session must be revoked in the DB with the correct reason
+      const session = await prisma.sessao.findUnique({ where: { id: createResult.sessionId } });
+      expect(session!.revoked).toBe(true);
+      expect(session!.revoked_reason).toBe('blacklisted_device');
+
+      // Cleanup blacklist entry
+      await prisma.usuarioBlacklistedDevice.deleteMany({
+        where: { usuario_id: testUserId, device_detail_id: createResult.deviceDetailId },
+      });
+    });
+
+    it('accepts a session after the device is removed from the blacklist', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+
+      // Blacklist then immediately un-blacklist
+      const entry = await prisma.usuarioBlacklistedDevice.create({
+        data: {
+          usuario_id:       testUserId,
+          device_detail_id: createResult.deviceDetailId,
+          unblacklisted:    false,
+        },
+      });
+      await prisma.usuarioBlacklistedDevice.update({
+        where: { id: entry.id },
+        data:  { unblacklisted: true, unblacklisted_by: testUserId },
+      });
+
+      const result = await SecureSessionService.validateSession(testSessionToken, desktopDevice);
+      expect(result.valid).toBe(true);
+
+      // Cleanup
+      await prisma.usuarioBlacklistedDevice.deleteMany({ where: { id: entry.id } });
+    });
+
+    it('blacklist on one user does not affect a session belonging to a different user on the same device', async () => {
+      const otherUser = await prisma.usuario.create({
+        data: { email: `bl-other-${Date.now()}@example.com`, email_validado: true },
+      });
+
+      try {
+        const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+        testSessionToken = createResult.sessionToken;
+
+        // Blacklist the device only for otherUser
+        const entry = await prisma.usuarioBlacklistedDevice.create({
+          data: {
+            usuario_id:       otherUser.id,
+            device_detail_id: createResult.deviceDetailId,
+            unblacklisted:    false,
+          },
+        });
+
+        // testUserId's session should still be valid
+        const result = await SecureSessionService.validateSession(testSessionToken, desktopDevice);
+        expect(result.valid).toBe(true);
+
+        // Cleanup
+        await prisma.usuarioBlacklistedDevice.deleteMany({ where: { id: entry.id } });
+      } finally {
+        await prisma.sessaoDetail.deleteMany({ where: { usuario_id: otherUser.id } });
+        await prisma.sessao.deleteMany({ where: { usuario_id: otherUser.id } });
+        await prisma.usuario.delete({ where: { id: otherUser.id } });
+      }
+    });
+
+    it('trusted device bypasses the blacklist check', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+
+      // Trust the device first
+      await SecureSessionService.trustDevice(createResult.sessionId);
+
+      // Blacklist it
+      const entry = await prisma.usuarioBlacklistedDevice.create({
+        data: {
+          usuario_id:       testUserId,
+          device_detail_id: createResult.deviceDetailId,
+          unblacklisted:    false,
+        },
+      });
+
+      // Trusted sessions skip all device checks — should still be valid
+      const result = await SecureSessionService.validateSession(testSessionToken, desktopDevice);
+      expect(result.valid).toBe(true);
+
+      // Cleanup
+      await prisma.usuarioBlacklistedDevice.deleteMany({ where: { id: entry.id } });
+    });
+  });
+
+  describe('Global device blacklist check (device_detail.blacklisted)', () => {
+    it('rejects and revokes a session when the device is globally blacklisted', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+
+      await prisma.deviceDetail.update({
+        where: { id: createResult.deviceDetailId },
+        data:  { blacklisted: true, blacklisted_by: testUserId },
+      });
+
+      const result = await SecureSessionService.validateSession(testSessionToken, desktopDevice);
+
+      expect(result.valid).toBe(false);
+      expect(result.requiresReauth).toBe(true);
+      expect(result.reason).toMatch(/globalmente/i);
+
+      const session = await prisma.sessao.findUnique({ where: { id: createResult.sessionId } });
+      expect(session!.revoked).toBe(true);
+      expect(session!.revoked_reason).toBe('global_device_blacklist');
+
+      // Cleanup
+      await prisma.deviceDetail.update({
+        where: { id: createResult.deviceDetailId },
+        data:  { blacklisted: false, blacklisted_by: null },
+      });
+    });
+
+    it('global blacklist blocks ALL users sharing the same device', async () => {
+      const otherUser = await prisma.usuario.create({
+        data: { email: `gbl-other-${Date.now()}@example.com`, email_validado: true },
+      });
+
+      try {
+        // Two sessions on the same physical device fingerprint — reuse desktopDevice
+        // so both map to the same device_detail row.
+        const r1 = await SecureSessionService.createSession(testUserId, desktopDevice);
+        testSessionToken = r1.sessionToken;
+        const r2 = await SecureSessionService.createSession(otherUser.id, desktopDevice);
+
+        // Both share the same device_detail row
+        expect(r1.deviceDetailId).toBe(r2.deviceDetailId);
+
+        // Globally blacklist
+        await prisma.deviceDetail.update({
+          where: { id: r1.deviceDetailId },
+          data:  { blacklisted: true, blacklisted_by: testUserId },
+        });
+
+        const res1 = await SecureSessionService.validateSession(r1.sessionToken, desktopDevice);
+        const res2 = await SecureSessionService.validateSession(r2.sessionToken, desktopDevice);
+
+        expect(res1.valid).toBe(false);
+        expect(res2.valid).toBe(false);
+
+        // Cleanup
+        await prisma.deviceDetail.update({
+          where: { id: r1.deviceDetailId },
+          data:  { blacklisted: false, blacklisted_by: null },
+        });
+        await prisma.sessaoDetail.deleteMany({ where: { usuario_id: otherUser.id } });
+        await prisma.sessao.deleteMany({ where: { usuario_id: otherUser.id } });
+      } finally {
+        await prisma.usuario.delete({ where: { id: otherUser.id } });
+      }
+    });
+
+    it('global blacklist check runs before per-user blacklist check', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+
+      // Set both blacklists simultaneously
+      await prisma.deviceDetail.update({
+        where: { id: createResult.deviceDetailId },
+        data:  { blacklisted: true, blacklisted_by: testUserId },
+      });
+      await prisma.usuarioBlacklistedDevice.create({
+        data: {
+          usuario_id:       testUserId,
+          device_detail_id: createResult.deviceDetailId,
+          unblacklisted:    false,
+        },
+      });
+
+      const result = await SecureSessionService.validateSession(testSessionToken, desktopDevice);
+
+      expect(result.valid).toBe(false);
+      // Global reason wins
+      expect(result.reason).toMatch(/globalmente/i);
+
+      const session = await prisma.sessao.findUnique({ where: { id: createResult.sessionId } });
+      expect(session!.revoked_reason).toBe('global_device_blacklist');
+
+      // Cleanup
+      await prisma.usuarioBlacklistedDevice.deleteMany({
+        where: { usuario_id: testUserId, device_detail_id: createResult.deviceDetailId },
+      });
+      await prisma.deviceDetail.update({
+        where: { id: createResult.deviceDetailId },
+        data:  { blacklisted: false, blacklisted_by: null },
+      });
+    });
+
+    it('session is valid again after the global blacklist is lifted', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+
+      await prisma.deviceDetail.update({
+        where: { id: createResult.deviceDetailId },
+        data:  { blacklisted: true, blacklisted_by: testUserId },
+      });
+
+      const rejected = await SecureSessionService.validateSession(testSessionToken, desktopDevice);
+      expect(rejected.valid).toBe(false);
+
+      // Lift the global blacklist and create a new session (old one was revoked)
+      await prisma.deviceDetail.update({
+        where: { id: createResult.deviceDetailId },
+        data:  { blacklisted: false, blacklisted_by: null },
+      });
+
+      const r2 = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = r2.sessionToken;
+      const accepted = await SecureSessionService.validateSession(r2.sessionToken, desktopDevice);
+      expect(accepted.valid).toBe(true);
+    });
+  });
+
   describe('Session Revocation', () => {
     it('should revoke a session and mark it with revoked_by and revoked_at', async () => {
       const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);

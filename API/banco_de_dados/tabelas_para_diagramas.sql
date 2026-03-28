@@ -149,6 +149,8 @@ Table device_detail [headercolor: #126E7A] {
   screen_color_depth int
   pixel_ratio decimal(3,2)
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
+  blacklisted boolean [not null, default: false]
+  blacklisted_by uuid [ref: > usuario.id]
 }
 
 Table sessao_detail [headercolor: #126E7A] {
@@ -332,8 +334,17 @@ Table usuario_lockout [headercolor: #126E7A] {
   usuario_id uuid [not null]
   locked_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   locked_until timestamp(3) [not null]
-  failed_attempts_count int
   device_detail_id uuid
+  locked_by uuid [ref: > usuario.id]
+}
+
+Table usuario_trusted_device [headercolor: #126E7A] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id]
+  device_detail_id uuid [not null, ref: > device_detail.id]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  trusted boolean [not null, default: true]
+  trusted_by uuid [ref: > usuario.id]
 }
 
 Table usuario_blacklisted_device [headercolor: #126E7A] {
@@ -588,7 +599,6 @@ Ref: suspicious_device_activity.forbidden_user_activity_log_id > user_activity_l
 Ref: user_activity_log.sessao_detail_id > sessao_detail.id
 Ref: user_activity_log.usuario_id > usuario.id
 Ref: user_activity_log.device_detail_id > device_detail.id
-Ref: user_activity_log.tabela_modificada_id > tabela_modificada.id
 Ref: produto_tipo.modified_by > usuario.id
 Ref: produto_categoria.produto_id > produto.id
 Ref: produto_categoria.modified_by > usuario.id

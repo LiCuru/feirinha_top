@@ -25,14 +25,14 @@ export interface RiskUser {
 export interface DailyLoginStats { date: string; successful: number; failed: number; total: number }
 export interface DailySuspiciousStats { date: string; count: number; uniqueDevices: number }
 
-export interface RevokedSession {
+export interface SecurityRevokedSession {
   sessionId: string; usuarioId: string; email: string
   revokedAt: string; revokedReason: string | null; ipAddress: string | null; deviceType: string | null
 }
 
 export interface ActiveLockout {
   lockoutId: string; usuarioId: string; email: string
-  lockedAt: string; lockedUntil: string; failedAttemptsCount: number | null
+  lockedAt: string; lockedUntil: string
 }
 
 export interface BlacklistedDevice {
@@ -89,6 +89,131 @@ export interface ActivityLog {
   tableId: string | null
 }
 
+export interface ActiveSession {
+  id:               string
+  usuario_id:       string
+  email:            string
+  nome:             string | null
+  device_detail_id: string | null
+  user_agent:       string | null
+  ip_address:       string | null
+  created_at:       string
+  last_used_at:     string | null
+  expires_at:       string
+  trusted_device:   boolean
+}
+
+export interface GlobalDevice {
+  id:                  string
+  fingerprint_hash:    string | null
+  user_agent:          string | null
+  device_type:         string | null
+  mac_address:         string | null
+  created_at:          string
+  blacklisted:         boolean
+  blacklisted_by:      string | null
+  blacklisted_by_email: string | null
+}
+
+export interface DeviceForBlacklist {
+  device_detail_id:   string
+  usuario_id:         string
+  email:              string
+  nome:               string | null
+  user_agent:         string | null
+  fingerprint_hash:   string | null
+  device_type:        string | null
+  session_created_at: string
+  blacklisted:        boolean
+  blacklist_entry_id: string | null
+}
+
+export interface ActiveLockoutAdmin {
+  id: string
+  usuario_id: string
+  email: string
+  nome: string | null
+  locked_at: string
+  locked_until: string
+  device_detail_id: string | null
+  user_agent: string | null
+  device_type: string | null
+  locked_by: string | null
+  locked_by_email: string | null
+  locked_by_nome: string | null
+}
+
+export interface LockoutHistoryEntry extends ActiveLockoutAdmin {
+  expired: boolean
+  locked_by: string | null
+  locked_by_email: string | null
+  locked_by_nome: string | null
+}
+
+export interface RevokedSession {
+  id: string
+  usuario_id: string
+  email: string
+  nome: string | null
+  device_detail_id: string | null
+  user_agent: string | null
+  device_type: string | null
+  ip_address: string | null
+  created_at: string
+  revoked_at: string | null
+  revoked_reason: string | null
+  revoked_by: string | null
+  revoked_by_email: string | null
+  revoked_by_nome: string | null
+}
+
+export interface BlacklistedDeviceEntry {
+  id: string
+  usuario_id: string
+  email: string
+  nome: string | null
+  device_detail_id: string
+  user_agent: string | null
+  device_type: string | null
+  fingerprint_hash: string | null
+  blacklisted_at: string
+  unblacklisted: boolean
+  unblacklisted_by: string | null
+  unblacklisted_by_email: string | null
+  unblacklisted_by_nome: string | null
+}
+
+export interface GloballyBlacklistedDevice {
+  id: string
+  fingerprint_hash: string | null
+  user_agent: string | null
+  device_type: string | null
+  mac_address: string | null
+  created_at: string
+  blacklisted_by: string | null
+  blacklisted_by_email: string | null
+  blacklisted_by_nome: string | null
+}
+
+export interface RevokedGrant {
+  id: string
+  usuario_id: string
+  email: string
+  nome: string | null
+  funcionalidade_id: string
+  funcionalidade: string
+  acesso_id: string
+  acesso: string
+  granted_by: string
+  granter_email: string
+  granter_nome: string | null
+  granted_at: string
+  deleted_at: string | null
+  deleted_by: string | null
+  deleted_by_email: string | null
+  deleted_by_nome: string | null
+}
+
 export interface ActiveGrant {
   id: string
   usuario_id: string
@@ -113,7 +238,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   const riskUsers          = ref<RiskUser[]>([])
   const loginTimeline      = ref<DailyLoginStats[]>([])
   const suspiciousTimeline = ref<DailySuspiciousStats[]>([])
-  const revokedSessions    = ref<RevokedSession[]>([])
+  const revokedSessions    = ref<SecurityRevokedSession[]>([])
   const activeLockouts     = ref<ActiveLockout[]>([])
   const blacklistedDevices = ref<BlacklistedDevice[]>([])
 
@@ -138,10 +263,26 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   const activityLogsFilter = ref<{ usuarioId: string; deviceDetailId: string }>({ usuarioId: '', deviceDetailId: '' })
 
   // Access management
-  const funcionalidades    = ref<Funcionalidade[]>([])
-  const acessos            = ref<Acesso[]>([])
-  const usuarios           = ref<UsuarioOption[]>([])
-  const activeGrants       = ref<ActiveGrant[]>([])
+  const funcionalidades       = ref<Funcionalidade[]>([])
+  const acessos               = ref<Acesso[]>([])
+  const usuarios              = ref<UsuarioOption[]>([])
+  const activeGrants          = ref<ActiveGrant[]>([])
+  const activeSessions        = ref<ActiveSession[]>([])
+  const devicesForBlacklist   = ref<DeviceForBlacklist[]>([])
+  const allDevices            = ref<GlobalDevice[]>([])
+
+  // Lockout management
+  const activeLockoutsAdmin = ref<ActiveLockoutAdmin[]>([])
+  const lockoutHistory      = ref<LockoutHistoryEntry[]>([])
+  const lockoutLoading      = ref<string | null>(null)
+  const lockoutError        = ref<string | null>(null)
+
+  // Historical / revoked views
+  const revokedSessionsHistory      = ref<RevokedSession[]>([])
+  const blacklistedDevicesHistory   = ref<BlacklistedDeviceEntry[]>([])
+  const globallyBlacklistedDevices  = ref<GloballyBlacklistedDevice[]>([])
+  const revokedGrants               = ref<RevokedGrant[]>([])
+  const historyLoading              = ref(false)
 
   const loading   = ref(false)
   const error     = ref<string | null>(null)
@@ -287,20 +428,204 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     loading.value = true
     error.value = null
     try {
-      const [fRes, aRes, uRes, gRes] = await Promise.all([
+      const [fRes, acRes, uRes, gRes, sRes, dRes, adRes] = await Promise.all([
         api.get('/admin/access/funcionalidades'),
         api.get('/admin/access/acessos'),
         api.get('/admin/access/usuarios'),
         api.get('/admin/access/grants'),
+        api.get('/admin/access/sessions'),
+        api.get('/admin/access/devices'),
+        api.get('/admin/access/all-devices'),
       ])
-      funcionalidades.value = await fRes.json()
-      acessos.value         = await aRes.json()
-      usuarios.value        = await uRes.json()
-      activeGrants.value    = await gRes.json()
+      funcionalidades.value     = await fRes.json()
+      acessos.value             = await acRes.json()
+      usuarios.value            = await uRes.json()
+      activeGrants.value        = await gRes.json()
+      activeSessions.value      = await sRes.json()
+      devicesForBlacklist.value = await dRes.json()
+      allDevices.value          = await adRes.json()
+      await fetchActiveLockoutsAdmin()
     } catch (e: any) {
       error.value = e.message
     } finally {
       loading.value = false
+    }
+  }
+
+  async function globalBlacklistDevice(deviceDetailId: string): Promise<{ ok: boolean; error?: string; sessionsRevoked?: number }> {
+    try {
+      const res = await api.post('/admin/access/global-blacklist-device', { deviceDetailId })
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        return { ok: false, error: body.error ?? 'Erro ao adicionar dispositivo à blacklist global' }
+      }
+      const body = await res.json()
+      const device = allDevices.value.find(d => d.id === deviceDetailId)
+      if (device) device.blacklisted = true
+      return { ok: true, sessionsRevoked: body.sessionsRevoked }
+    } catch (e: any) {
+      return { ok: false, error: e.message }
+    }
+  }
+
+  async function globalUnblacklistDevice(deviceDetailId: string): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const res = await api.delete(`/admin/access/global-blacklist-device/${deviceDetailId}`)
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        return { ok: false, error: body.error ?? 'Erro ao remover dispositivo da blacklist global' }
+      }
+      const device = allDevices.value.find(d => d.id === deviceDetailId)
+      if (device) device.blacklisted = false
+      return { ok: true }
+    } catch (e: any) {
+      return { ok: false, error: e.message }
+    }
+  }
+
+  async function adminBlacklistDevice(usuarioId: string, deviceDetailId: string): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const res = await api.post('/admin/access/blacklist-device', { usuarioId, deviceDetailId })
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        return { ok: false, error: body.error ?? 'Erro ao adicionar dispositivo à blacklist' }
+      }
+      // Optimistically update local state
+      const device = devicesForBlacklist.value.find(d => d.device_detail_id === deviceDetailId)
+      if (device) {
+        const entry = await res.json()
+        device.blacklisted = true
+        device.blacklist_entry_id = entry.id
+      }
+      return { ok: true }
+    } catch (e: any) {
+      return { ok: false, error: e.message }
+    }
+  }
+
+  async function adminUnblacklistDevice(entryId: string, deviceDetailId: string): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const res = await api.delete(`/admin/access/blacklist-device/${entryId}`)
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        return { ok: false, error: body.error ?? 'Erro ao remover dispositivo da blacklist' }
+      }
+      const device = devicesForBlacklist.value.find(d => d.device_detail_id === deviceDetailId)
+      if (device) {
+        device.blacklisted = false
+        device.blacklist_entry_id = null
+      }
+      return { ok: true }
+    } catch (e: any) {
+      return { ok: false, error: e.message }
+    }
+  }
+
+  async function fetchActiveLockoutsAdmin() {
+    try {
+      const res = await api.get('/admin/access/lockouts')
+      if (!res.ok) throw new Error(await res.text())
+      activeLockoutsAdmin.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+  }
+
+  async function fetchLockoutHistory() {
+    historyLoading.value = true
+    try {
+      const res = await api.get('/admin/access/lockout-history')
+      if (!res.ok) throw new Error(await res.text())
+      lockoutHistory.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+    finally { historyLoading.value = false }
+  }
+
+  async function adminLockUser(usuarioId: string, durationMinutes = 60): Promise<{ ok: boolean; error?: string }> {
+    lockoutLoading.value = usuarioId
+    lockoutError.value = null
+    try {
+      const res = await api.post('/admin/access/lockouts', { usuarioId, durationMinutes })
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        return { ok: false, error: body.error ?? 'Erro ao bloquear usuário' }
+      }
+      await fetchActiveLockoutsAdmin()
+      return { ok: true }
+    } catch (e: any) {
+      return { ok: false, error: e.message }
+    } finally {
+      lockoutLoading.value = null
+    }
+  }
+
+  async function adminUnlockUser(usuarioId: string): Promise<{ ok: boolean; error?: string }> {
+    lockoutLoading.value = usuarioId
+    lockoutError.value = null
+    try {
+      const res = await api.delete(`/admin/access/lockouts/${usuarioId}`)
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        return { ok: false, error: body.error ?? 'Erro ao desbloquear usuário' }
+      }
+      activeLockoutsAdmin.value = activeLockoutsAdmin.value.filter(l => l.usuario_id !== usuarioId)
+      return { ok: true }
+    } catch (e: any) {
+      return { ok: false, error: e.message }
+    } finally {
+      lockoutLoading.value = null
+    }
+  }
+
+  async function fetchRevokedSessionsHistory() {
+    historyLoading.value = true
+    try {
+      const res = await api.get('/admin/access/revoked-sessions')
+      if (!res.ok) throw new Error(await res.text())
+      revokedSessionsHistory.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+    finally { historyLoading.value = false }
+  }
+
+  async function fetchBlacklistedDevicesHistory() {
+    historyLoading.value = true
+    try {
+      const res = await api.get('/admin/access/blacklisted-devices-history')
+      if (!res.ok) throw new Error(await res.text())
+      blacklistedDevicesHistory.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+    finally { historyLoading.value = false }
+  }
+
+  async function fetchGloballyBlacklistedDevices() {
+    historyLoading.value = true
+    try {
+      const res = await api.get('/admin/access/globally-blacklisted-devices')
+      if (!res.ok) throw new Error(await res.text())
+      globallyBlacklistedDevices.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+    finally { historyLoading.value = false }
+  }
+
+  async function fetchRevokedGrants() {
+    historyLoading.value = true
+    try {
+      const res = await api.get('/admin/access/revoked-grants')
+      if (!res.ok) throw new Error(await res.text())
+      revokedGrants.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+    finally { historyLoading.value = false }
+  }
+
+  async function adminRevokeSession(sessionId: string): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const res = await api.delete(`/admin/access/sessions/${sessionId}`)
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        return { ok: false, error: body.error ?? 'Erro ao revogar sessão' }
+      }
+      activeSessions.value = activeSessions.value.filter(s => s.id !== sessionId)
+      return { ok: true }
+    } catch (e: any) {
+      return { ok: false, error: e.message }
     }
   }
 
@@ -352,10 +677,18 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     activityLogs, activityLogsFilter, fetchActivityLogs,
     userDetail, userDetailLoading, fetchUserDetail,
     tableRecord, tableRecordLoading, fetchTableRecord,
-    funcionalidades, acessos, usuarios, activeGrants,
+    funcionalidades, acessos, usuarios, activeGrants, activeSessions, devicesForBlacklist, allDevices,
+    activeLockoutsAdmin, lockoutHistory, lockoutLoading, lockoutError,
+    fetchActiveLockoutsAdmin, fetchLockoutHistory, adminLockUser, adminUnlockUser,
+    revokedSessionsHistory, blacklistedDevicesHistory, globallyBlacklistedDevices, revokedGrants,
+    historyLoading,
     loading, error,
     fetchAllSecurityData, fetchAccessData,
     fetchTwoFactorAttempts, fetchSuspiciousActivities,
-    grantAccess, revokeAccess, setOneTimePassword,
+    fetchRevokedSessionsHistory, fetchBlacklistedDevicesHistory,
+    fetchGloballyBlacklistedDevices, fetchRevokedGrants,
+    grantAccess, revokeAccess, setOneTimePassword, adminRevokeSession,
+    adminBlacklistDevice, adminUnblacklistDevice,
+    globalBlacklistDevice, globalUnblacklistDevice,
   }
 })

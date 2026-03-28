@@ -295,7 +295,7 @@ export class ActivityLogService {
         }),
         prisma.usuarioLockout.findMany({
           where: { usuario_id: usuarioId, locked_at: { gte: startDate } },
-          select: { locked_at: true, locked_until: true, failed_attempts_count: true },
+          select: { locked_at: true, locked_until: true },
           orderBy: { locked_at: 'desc' },
         }),
         prisma.suspiciousDeviceActivity.findMany({

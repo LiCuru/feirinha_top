@@ -329,6 +329,22 @@ taskRouter.get('/admin/access/history/:usuarioId', sessionAuth_1.authenticateSes
 taskRouter.post('/admin/access/grant', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.grantUserAccess);
 taskRouter.post('/admin/access/revoke', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.revokeUserAccess);
 taskRouter.post('/admin/access/set-one-time-password', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.setOneTimePassword);
+taskRouter.get('/admin/access/sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listActiveSessions);
+taskRouter.delete('/admin/access/sessions/:sessionId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.adminRevokeSession);
+taskRouter.get('/admin/access/devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listDevicesForBlacklist);
+taskRouter.post('/admin/access/blacklist-device', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.blacklistDevice);
+taskRouter.delete('/admin/access/blacklist-device/:entryId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.unblacklistDevice);
+taskRouter.get('/admin/access/all-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listAllDevices);
+taskRouter.post('/admin/access/global-blacklist-device', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.globalBlacklistDevice);
+taskRouter.delete('/admin/access/global-blacklist-device/:deviceDetailId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.globalUnblacklistDevice);
+taskRouter.get('/admin/access/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listActiveLockoutsAdmin);
+taskRouter.post('/admin/access/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.lockUser);
+taskRouter.delete('/admin/access/lockouts/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.unlockUser);
+taskRouter.get('/admin/access/lockout-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listLockoutHistory);
+taskRouter.get('/admin/access/revoked-sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listRevokedSessions);
+taskRouter.get('/admin/access/blacklisted-devices-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listBlacklistedDevicesHistory);
+taskRouter.get('/admin/access/globally-blacklisted-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listGloballyBlacklistedDevices);
+taskRouter.get('/admin/access/revoked-grants', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listRevokedGrants);
 // Image routes
 taskRouter.post('/imagens', sessionAuth_1.authenticateSession, uploadImageLimiter, imagens_controllers_1.upload.single('file'), imagens_controllers_1.createImagem);
 taskRouter.get('/imagens/user/:userId', (0, validation_1.validateParams)(validation_1.userIdSchema), imagens_controllers_1.getImagensByUserId);

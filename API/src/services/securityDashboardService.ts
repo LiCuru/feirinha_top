@@ -130,7 +130,6 @@ export interface ActiveLockoutEntry {
   email: string;
   lockedAt: Date;
   lockedUntil: Date;
-  failedAttemptsCount: number | null;
 }
 
 // ─── Blacklisted device summary ───────────────────────────────────────────────
@@ -558,7 +557,6 @@ export class SecurityDashboardService {
       email: r.usuario.email,
       lockedAt: r.locked_at,
       lockedUntil: r.locked_until,
-      failedAttemptsCount: r.failed_attempts_count,
     }));
   }
 

@@ -71,13 +71,12 @@ class LoginAttemptService {
         }
         return { isLocked: false };
     }
-    static async lockAccount(userId, durationMinutes, failedAttempts, deviceDetailId, logContext) {
+    static async lockAccount(userId, durationMinutes, deviceDetailId, logContext) {
         const lockoutUntil = new Date(Date.now() + durationMinutes * 60 * 1000);
         const lockout = await prismaClient_1.prisma.usuarioLockout.create({
             data: {
                 usuario_id: userId,
                 locked_until: lockoutUntil,
-                failed_attempts_count: failedAttempts,
                 device_detail_id: deviceDetailId
             }
         });

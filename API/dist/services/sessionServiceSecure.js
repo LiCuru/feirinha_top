@@ -324,6 +324,40 @@ class SecureSessionService {
                             reason: 'Informações de dispositivo ausentes. Por favor, faça login novamente.'
                         };
                     }
+                    // Check if this device is globally blacklisted (device_detail level)
+                    if (candidate.device_detail.id) {
+                        const globalBl = await prismaClient_1.prisma.deviceDetail.findUnique({
+                            where: { id: candidate.device_detail.id },
+                            select: { blacklisted: true },
+                        });
+                        if (globalBl?.blacklisted) {
+                            console.warn(`[Security] Session ${candidate.id} blocked — device ${candidate.device_detail.id} is globally blacklisted`);
+                            await this.revokeSessionById(candidate.id, 'global_device_blacklist', null);
+                            return {
+                                valid: false,
+                                requiresReauth: true,
+                                reason: 'Dispositivo bloqueado globalmente. Por favor, entre em contato com o suporte.',
+                            };
+                        }
+                    }
+                    // Check if this device is blacklisted for this user
+                    const blacklisted = await prismaClient_1.prisma.usuarioBlacklistedDevice.findFirst({
+                        where: {
+                            usuario_id: candidate.usuario_id,
+                            device_detail_id: candidate.device_detail.id,
+                            unblacklisted: false,
+                        },
+                        select: { id: true },
+                    });
+                    if (blacklisted) {
+                        console.warn(`[Security] Session ${candidate.id} blocked — device ${candidate.device_detail.id} is blacklisted for user ${candidate.usuario_id}`);
+                        await this.revokeSessionById(candidate.id, 'blacklisted_device', null);
+                        return {
+                            valid: false,
+                            requiresReauth: true,
+                            reason: 'Dispositivo bloqueado. Por favor, entre em contato com o suporte.',
+                        };
+                    }
                     if (incomingFingerprint !== storedFingerprint) {
                         console.warn(`[Security] Device fingerprint mismatch for session ${candidate.id} — revoking`);
                         // Register the intruding device so its ID can be stored in sessao_detail

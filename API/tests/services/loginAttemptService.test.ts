@@ -245,7 +245,6 @@ describe('LoginAttemptService', () => {
         data: {
           usuario_id: testUserId,
           locked_until: lockoutUntil,
-          failed_attempts_count: 5
         }
       });
 
@@ -260,7 +259,6 @@ describe('LoginAttemptService', () => {
         data: {
           usuario_id: testUserId,
           locked_until: new Date(Date.now() - 1000),
-          failed_attempts_count: 5
         }
       });
 
@@ -275,13 +273,11 @@ describe('LoginAttemptService', () => {
       const lockout = await LoginAttemptService.lockAccount(
         testUserId,
         30,
-        5,
         testDeviceId
       );
 
       expect(lockout).toBeDefined();
       expect(lockout.usuario_id).toBe(testUserId);
-      expect(lockout.failed_attempts_count).toBe(5);
       expect(lockout.device_detail_id).toBe(testDeviceId);
       expect(lockout.locked_until.getTime()).toBeGreaterThan(Date.now());
     });
@@ -290,8 +286,7 @@ describe('LoginAttemptService', () => {
       const durationMinutes = 60;
       const lockout = await LoginAttemptService.lockAccount(
         testUserId,
-        durationMinutes,
-        3
+        durationMinutes
       );
 
       const expectedTime = Date.now() + durationMinutes * 60 * 1000;
@@ -300,14 +295,14 @@ describe('LoginAttemptService', () => {
 
     it('accepts optional logContext without throwing', async () => {
       await expect(
-        LoginAttemptService.lockAccount(testUserId, 5, 3, testDeviceId, { ipAddress: '1.2.3.4' })
+        LoginAttemptService.lockAccount(testUserId, 5, testDeviceId, { ipAddress: '1.2.3.4' })
       ).resolves.toBeDefined();
     });
   });
 
   describe('unlockAccount', () => {
     it('should unlock an active lockout', async () => {
-      await LoginAttemptService.lockAccount(testUserId, 30, 5);
+      await LoginAttemptService.lockAccount(testUserId, 30);
 
       await LoginAttemptService.unlockAccount(testUserId);
 
@@ -364,7 +359,7 @@ describe('LoginAttemptService', () => {
     });
 
     it('should not recommend locking when already locked', async () => {
-      await LoginAttemptService.lockAccount(testUserId, 30, 5);
+      await LoginAttemptService.lockAccount(testUserId, 30);
 
       const result = await LoginAttemptService.shouldLockAccount(testUserId);
 

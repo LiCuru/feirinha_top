@@ -159,6 +159,50 @@ async function ensureSchema() {
     console.error('[tests/setup] ensureSchema (usuario_password.created_by) failed (non-fatal):', err);
   }
 
+  // New columns on device_detail (global blacklist)
+  const deviceDetailColumns: [string, string][] = [
+    ['blacklisted',    'BOOLEAN NOT NULL DEFAULT FALSE'],
+    ['blacklisted_by', 'UUID'],
+  ];
+  for (const [col, type] of deviceDetailColumns) {
+    try {
+      await prisma.$executeRawUnsafe(
+        `ALTER TABLE "device_detail" ADD COLUMN IF NOT EXISTS "${col}" ${type}`
+      );
+      console.log(`[tests/setup] ensureSchema: verified/added device_detail.${col}`);
+    } catch (err) {
+      console.error(`[tests/setup] ensureSchema (device_detail.${col}) failed (non-fatal):`, err);
+    }
+  }
+
+  // New column on usuario_lockout (locked_by)
+  try {
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "usuario_lockout" ADD COLUMN IF NOT EXISTS "locked_by" UUID'
+    );
+    console.log('[tests/setup] ensureSchema: verified/added usuario_lockout.locked_by');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (usuario_lockout.locked_by) failed (non-fatal):', err);
+  }
+
+  // New table: usuario_trusted_device
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "usuario_trusted_device" (
+        "id"               UUID        NOT NULL DEFAULT gen_random_uuid(),
+        "usuario_id"       UUID        NOT NULL,
+        "device_detail_id" UUID        NOT NULL,
+        "timestamp"        TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "trusted"          BOOLEAN     NOT NULL DEFAULT TRUE,
+        "trusted_by"       UUID,
+        CONSTRAINT "pk_usuario_trusted_device" PRIMARY KEY ("id")
+      )
+    `);
+    console.log('[tests/setup] ensureSchema: verified/created usuario_trusted_device');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (usuario_trusted_device) failed (non-fatal):', err);
+  }
+
   // CEP table is created by prisma db push, no need to create it manually
   // Manual creation can cause UUID casting issues with foreign keys
 }

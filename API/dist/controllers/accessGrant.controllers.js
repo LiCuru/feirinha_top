@@ -32,11 +32,15 @@ var __importStar = (this && this.__importStar) || (function () {
         return result;
     };
 })();
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getAllActiveGrants = exports.setOneTimePassword = exports.getUserGrantHistory = exports.getUserGrants = exports.revokeUserAccess = exports.grantUserAccess = exports.listUsuarios = exports.listAcessos = exports.listFuncionalidades = void 0;
+exports.getAllActiveGrants = exports.listRevokedGrants = exports.listGloballyBlacklistedDevices = exports.listBlacklistedDevicesHistory = exports.listRevokedSessions = exports.listLockoutHistory = exports.unlockUser = exports.lockUser = exports.listActiveLockoutsAdmin = exports.globalUnblacklistDevice = exports.globalBlacklistDevice = exports.listAllDevices = exports.unblacklistDevice = exports.blacklistDevice = exports.listDevicesForBlacklist = exports.adminRevokeSession = exports.listActiveSessions = exports.setOneTimePassword = exports.getUserGrantHistory = exports.getUserGrants = exports.revokeUserAccess = exports.grantUserAccess = exports.listUsuarios = exports.listAcessos = exports.listFuncionalidades = void 0;
 const prismaClient_1 = require("../prismaClient");
 const accessGrantService_1 = __importStar(require("../services/accessGrantService"));
 const passwordService_1 = require("../services/passwordService");
+const sessionServiceSecure_1 = __importDefault(require("../services/sessionServiceSecure"));
 // ─── Lookup helpers ───────────────────────────────────────────────────────────
 /** List all funcionalidades */
 const listFuncionalidades = async (_req, res) => {
@@ -198,6 +202,513 @@ const setOneTimePassword = async (req, res) => {
     }
 };
 exports.setOneTimePassword = setOneTimePassword;
+// ─── Session management ───────────────────────────────────────────────────────
+/** List all active (non-revoked) sessions for the admin panel */
+const listActiveSessions = async (_req, res) => {
+    try {
+        const rows = await prismaClient_1.prisma.sessao.findMany({
+            where: { revoked: false },
+            include: {
+                usuario: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+                device_detail: { select: { user_agent: true } },
+            },
+            orderBy: { created_at: 'desc' },
+        });
+        res.json(rows.map(s => ({
+            id: s.id,
+            usuario_id: s.usuario_id,
+            email: s.usuario.email,
+            nome: s.usuario.usuario_nomes[0]?.nome ?? null,
+            device_detail_id: s.device_detail_id,
+            user_agent: s.device_detail?.user_agent ?? null,
+            ip_address: s.ip_address,
+            created_at: s.created_at,
+            last_used_at: s.last_used_at,
+            expires_at: s.expires_at,
+            trusted_device: s.trusted_device,
+        })));
+    }
+    catch (e) {
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.listActiveSessions = listActiveSessions;
+/** Admin-force-revoke any active session */
+const adminRevokeSession = async (req, res) => {
+    try {
+        const { sessionId } = req.params;
+        if (!sessionId) {
+            res.status(400).json({ error: 'sessionId é obrigatório' });
+            return;
+        }
+        const ok = await sessionServiceSecure_1.default.adminRevokeSession(sessionId, req.user.id);
+        if (!ok) {
+            res.status(404).json({ error: 'Sessão não encontrada ou já revogada' });
+            return;
+        }
+        res.json({ message: 'Sessão revogada com sucesso', sessionId });
+    }
+    catch (e) {
+        console.error('[admin] adminRevokeSession:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.adminRevokeSession = adminRevokeSession;
+// ─── Device blacklist management ──────────────────────────────────────────────
+/** List all devices that can be blacklisted (active sessions with a device_detail_id) */
+const listDevicesForBlacklist = async (_req, res) => {
+    try {
+        const rows = await prismaClient_1.prisma.sessao.findMany({
+            where: { revoked: false, device_detail_id: { not: null } },
+            include: {
+                usuario: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+                device_detail: { select: { id: true, user_agent: true, fingerprint_hash: true, device_type: true } },
+            },
+            orderBy: { created_at: 'desc' },
+        });
+        // Deduplicate by device_detail_id — keep most recent session per device
+        const seen = new Set();
+        const result = [];
+        for (const s of rows) {
+            if (!s.device_detail_id || seen.has(s.device_detail_id))
+                continue;
+            seen.add(s.device_detail_id);
+            // Check if already blacklisted (active entry in usuario_blacklisted_device)
+            const existing = await prismaClient_1.prisma.usuarioBlacklistedDevice.findFirst({
+                where: { device_detail_id: s.device_detail_id, unblacklisted: false },
+            });
+            result.push({
+                device_detail_id: s.device_detail_id,
+                usuario_id: s.usuario_id,
+                email: s.usuario.email,
+                nome: s.usuario.usuario_nomes[0]?.nome ?? null,
+                user_agent: s.device_detail?.user_agent ?? null,
+                fingerprint_hash: s.device_detail?.fingerprint_hash ?? null,
+                device_type: s.device_detail?.device_type ?? null,
+                session_created_at: s.created_at,
+                blacklisted: !!existing,
+                blacklist_entry_id: existing?.id ?? null,
+            });
+        }
+        res.json(result);
+    }
+    catch (e) {
+        console.error('[admin] listDevicesForBlacklist:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.listDevicesForBlacklist = listDevicesForBlacklist;
+/** Blacklist a device for a given user */
+const blacklistDevice = async (req, res) => {
+    try {
+        const { usuarioId, deviceDetailId } = req.body;
+        if (!usuarioId || !deviceDetailId) {
+            res.status(400).json({ error: 'usuarioId e deviceDetailId são obrigatórios' });
+            return;
+        }
+        // Idempotent — only create if not already blacklisted
+        const existing = await prismaClient_1.prisma.usuarioBlacklistedDevice.findFirst({
+            where: { usuario_id: usuarioId, device_detail_id: deviceDetailId, unblacklisted: false },
+        });
+        if (existing) {
+            res.status(409).json({ error: 'Dispositivo já está na blacklist' });
+            return;
+        }
+        const entry = await prismaClient_1.prisma.usuarioBlacklistedDevice.create({
+            data: {
+                usuario_id: usuarioId,
+                device_detail_id: deviceDetailId,
+                unblacklisted: false,
+            },
+        });
+        res.status(201).json(entry);
+    }
+    catch (e) {
+        console.error('[admin] blacklistDevice:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.blacklistDevice = blacklistDevice;
+/** Remove a device from the blacklist */
+const unblacklistDevice = async (req, res) => {
+    try {
+        const { entryId } = req.params;
+        const updated = await prismaClient_1.prisma.usuarioBlacklistedDevice.updateMany({
+            where: { id: entryId, unblacklisted: false },
+            data: { unblacklisted: true, unblacklisted_by: req.user.id },
+        });
+        if (updated.count === 0) {
+            res.status(404).json({ error: 'Entrada não encontrada ou já removida da blacklist' });
+            return;
+        }
+        res.json({ message: 'Dispositivo removido da blacklist', entryId });
+    }
+    catch (e) {
+        console.error('[admin] unblacklistDevice:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.unblacklistDevice = unblacklistDevice;
+// ─── Global device blacklist (device_detail level) ────────────────────────────
+/** List every known device with its global blacklist status */
+const listAllDevices = async (_req, res) => {
+    try {
+        const rows = await prismaClient_1.prisma.deviceDetail.findMany({
+            orderBy: { created_at: 'desc' },
+            include: {
+                blacklisted_by_usuario: { select: { id: true, email: true } },
+            },
+        });
+        res.json(rows.map(d => ({
+            id: d.id,
+            fingerprint_hash: d.fingerprint_hash,
+            user_agent: d.user_agent,
+            device_type: d.device_type,
+            mac_address: d.mac_address,
+            created_at: d.created_at,
+            blacklisted: d.blacklisted,
+            blacklisted_by: d.blacklisted_by ?? null,
+            blacklisted_by_email: d.blacklisted_by_usuario?.email ?? null,
+        })));
+    }
+    catch (e) {
+        console.error('[admin] listAllDevices:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.listAllDevices = listAllDevices;
+/** Globally blacklist a device_detail (affects ALL users on that device) */
+const globalBlacklistDevice = async (req, res) => {
+    try {
+        const { deviceDetailId } = req.body;
+        if (!deviceDetailId) {
+            res.status(400).json({ error: 'deviceDetailId é obrigatório' });
+            return;
+        }
+        const device = await prismaClient_1.prisma.deviceDetail.findUnique({ where: { id: deviceDetailId } });
+        if (!device) {
+            res.status(404).json({ error: 'Dispositivo não encontrado' });
+            return;
+        }
+        if (device.blacklisted) {
+            res.status(409).json({ error: 'Dispositivo já está na blacklist global' });
+            return;
+        }
+        const updated = await prismaClient_1.prisma.deviceDetail.update({
+            where: { id: deviceDetailId },
+            data: { blacklisted: true, blacklisted_by: req.user.id },
+        });
+        // Revoke every active session on this device
+        const sessions = await prismaClient_1.prisma.sessao.findMany({
+            where: { device_detail_id: deviceDetailId, revoked: false },
+            select: { id: true },
+        });
+        const now = new Date();
+        for (const s of sessions) {
+            await prismaClient_1.prisma.sessaoDetail.updateMany({
+                where: { sessao_id: s.id, logout_time: null },
+                data: { logout_time: now, revoked: true, revoked_at: now, revoked_reason: 'global_device_blacklist' },
+            });
+            await prismaClient_1.prisma.sessao.update({
+                where: { id: s.id },
+                data: { revoked: true, revoked_by: req.user.id, revoked_at: now, revoked_reason: 'global_device_blacklist' },
+            });
+        }
+        res.status(200).json({ id: updated.id, blacklisted: true, sessionsRevoked: sessions.length });
+    }
+    catch (e) {
+        console.error('[admin] globalBlacklistDevice:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.globalBlacklistDevice = globalBlacklistDevice;
+/** Remove a device from the global blacklist */
+const globalUnblacklistDevice = async (req, res) => {
+    try {
+        const { deviceDetailId } = req.params;
+        const device = await prismaClient_1.prisma.deviceDetail.findUnique({ where: { id: deviceDetailId } });
+        if (!device) {
+            res.status(404).json({ error: 'Dispositivo não encontrado' });
+            return;
+        }
+        if (!device.blacklisted) {
+            res.status(409).json({ error: 'Dispositivo não está na blacklist global' });
+            return;
+        }
+        await prismaClient_1.prisma.deviceDetail.update({
+            where: { id: deviceDetailId },
+            data: { blacklisted: false, blacklisted_by: null },
+        });
+        res.json({ id: deviceDetailId, blacklisted: false });
+    }
+    catch (e) {
+        console.error('[admin] globalUnblacklistDevice:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.globalUnblacklistDevice = globalUnblacklistDevice;
+// ─── Lockout management ───────────────────────────────────────────────────────
+/** List all currently-active lockouts with user + device info */
+const listActiveLockoutsAdmin = async (_req, res) => {
+    try {
+        const rows = await prismaClient_1.prisma.usuarioLockout.findMany({
+            where: { locked_until: { gt: new Date() } },
+            include: {
+                usuario: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+                device_detail: { select: { id: true, user_agent: true, device_type: true } },
+                locker: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+            },
+            orderBy: { locked_at: 'desc' },
+        });
+        res.json(rows.map(r => ({
+            id: r.id,
+            usuario_id: r.usuario_id,
+            email: r.usuario.email,
+            nome: r.usuario.usuario_nomes[0]?.nome ?? null,
+            locked_at: r.locked_at,
+            locked_until: r.locked_until,
+            device_detail_id: r.device_detail_id,
+            user_agent: r.device_detail?.user_agent ?? null,
+            device_type: r.device_detail?.device_type ?? null,
+            locked_by: r.locked_by ?? null,
+            locked_by_email: r.locker?.email ?? null,
+            locked_by_nome: r.locker?.usuario_nomes[0]?.nome ?? null,
+        })));
+    }
+    catch (e) {
+        console.error('[admin] listActiveLockoutsAdmin:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.listActiveLockoutsAdmin = listActiveLockoutsAdmin;
+/** Manually lock a user account for a given number of minutes (default 60) */
+const lockUser = async (req, res) => {
+    try {
+        const { usuarioId, durationMinutes = 60 } = req.body;
+        if (!usuarioId) {
+            res.status(400).json({ error: 'usuarioId é obrigatório' });
+            return;
+        }
+        const user = await prismaClient_1.prisma.usuario.findUnique({ where: { id: usuarioId } });
+        if (!user) {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+        // Check if already locked
+        const existing = await prismaClient_1.prisma.usuarioLockout.findFirst({
+            where: { usuario_id: usuarioId, locked_until: { gt: new Date() } },
+        });
+        if (existing) {
+            res.status(409).json({ error: 'Usuário já está bloqueado' });
+            return;
+        }
+        const lockedUntil = new Date(Date.now() + durationMinutes * 60 * 1000);
+        const adminId = req.user?.id;
+        const lockout = await prismaClient_1.prisma.usuarioLockout.create({
+            data: { usuario_id: usuarioId, locked_until: lockedUntil, locked_by: adminId ?? null },
+        });
+        res.status(201).json({ id: lockout.id, usuario_id: usuarioId, locked_until: lockedUntil });
+    }
+    catch (e) {
+        console.error('[admin] lockUser:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.lockUser = lockUser;
+/** Unlock a user by expiring all active lockout entries immediately */
+const unlockUser = async (req, res) => {
+    try {
+        const { usuarioId } = req.params;
+        const result = await prismaClient_1.prisma.usuarioLockout.updateMany({
+            where: { usuario_id: usuarioId, locked_until: { gt: new Date() } },
+            data: { locked_until: new Date() },
+        });
+        if (result.count === 0) {
+            res.status(404).json({ error: 'Nenhum bloqueio ativo encontrado para este usuário' });
+            return;
+        }
+        res.json({ message: 'Usuário desbloqueado com sucesso', usuarioId, entriesExpired: result.count });
+    }
+    catch (e) {
+        console.error('[admin] unlockUser:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.unlockUser = unlockUser;
+/** Full lockout history (including expired) */
+const listLockoutHistory = async (_req, res) => {
+    try {
+        const rows = await prismaClient_1.prisma.usuarioLockout.findMany({
+            include: {
+                usuario: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+                device_detail: { select: { id: true, user_agent: true, device_type: true } },
+                locker: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+            },
+            orderBy: { locked_at: 'desc' },
+            take: 500,
+        });
+        const now = new Date();
+        res.json(rows.map(r => ({
+            id: r.id,
+            usuario_id: r.usuario_id,
+            email: r.usuario.email,
+            nome: r.usuario.usuario_nomes[0]?.nome ?? null,
+            locked_at: r.locked_at,
+            locked_until: r.locked_until,
+            device_detail_id: r.device_detail_id,
+            user_agent: r.device_detail?.user_agent ?? null,
+            device_type: r.device_detail?.device_type ?? null,
+            expired: r.locked_until <= now,
+            locked_by: r.locked_by ?? null,
+            locked_by_email: r.locker?.email ?? null,
+            locked_by_nome: r.locker?.usuario_nomes[0]?.nome ?? null,
+        })));
+    }
+    catch (e) {
+        console.error('[admin] listLockoutHistory:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.listLockoutHistory = listLockoutHistory;
+// ─── Historical / revoked views ───────────────────────────────────────────────
+/** All revoked sessions with full user + device info */
+const listRevokedSessions = async (_req, res) => {
+    try {
+        const rows = await prismaClient_1.prisma.sessao.findMany({
+            where: { revoked: true },
+            include: {
+                usuario: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+                device_detail: { select: { id: true, user_agent: true, device_type: true } },
+                revoker: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+            },
+            orderBy: { revoked_at: 'desc' },
+            take: 500,
+        });
+        res.json(rows.map(s => ({
+            id: s.id,
+            usuario_id: s.usuario_id,
+            email: s.usuario.email,
+            nome: s.usuario.usuario_nomes[0]?.nome ?? null,
+            device_detail_id: s.device_detail_id,
+            user_agent: s.device_detail?.user_agent ?? null,
+            device_type: s.device_detail?.device_type ?? null,
+            ip_address: s.ip_address,
+            created_at: s.created_at,
+            revoked_at: s.revoked_at,
+            revoked_reason: s.revoked_reason,
+            revoked_by: s.revoked_by,
+            revoked_by_email: s.revoker?.email ?? null,
+            revoked_by_nome: s.revoker?.usuario_nomes[0]?.nome ?? null,
+        })));
+    }
+    catch (e) {
+        console.error('[admin] listRevokedSessions:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.listRevokedSessions = listRevokedSessions;
+/** Full history of usuario_blacklisted_device — including already-unblacklisted entries */
+const listBlacklistedDevicesHistory = async (_req, res) => {
+    try {
+        const rows = await prismaClient_1.prisma.usuarioBlacklistedDevice.findMany({
+            include: {
+                usuario: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+                device_detail: { select: { id: true, user_agent: true, device_type: true, fingerprint_hash: true } },
+                unblacklisted_por: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+            },
+            orderBy: { timestamp: 'desc' },
+            take: 500,
+        });
+        res.json(rows.map(r => ({
+            id: r.id,
+            usuario_id: r.usuario_id,
+            email: r.usuario.email,
+            nome: r.usuario.usuario_nomes[0]?.nome ?? null,
+            device_detail_id: r.device_detail_id,
+            user_agent: r.device_detail.user_agent ?? null,
+            device_type: r.device_detail.device_type ?? null,
+            fingerprint_hash: r.device_detail.fingerprint_hash ?? null,
+            blacklisted_at: r.timestamp,
+            unblacklisted: r.unblacklisted,
+            unblacklisted_by: r.unblacklisted_by ?? null,
+            unblacklisted_by_email: r.unblacklisted_por?.email ?? null,
+            unblacklisted_by_nome: r.unblacklisted_por?.usuario_nomes[0]?.nome ?? null,
+        })));
+    }
+    catch (e) {
+        console.error('[admin] listBlacklistedDevicesHistory:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.listBlacklistedDevicesHistory = listBlacklistedDevicesHistory;
+/** All globally blacklisted devices (device_detail.blacklisted = true) */
+const listGloballyBlacklistedDevices = async (_req, res) => {
+    try {
+        const rows = await prismaClient_1.prisma.deviceDetail.findMany({
+            where: { blacklisted: true },
+            orderBy: { created_at: 'desc' },
+            include: {
+                blacklisted_by_usuario: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+            },
+        });
+        res.json(rows.map(d => ({
+            id: d.id,
+            fingerprint_hash: d.fingerprint_hash,
+            user_agent: d.user_agent,
+            device_type: d.device_type,
+            mac_address: d.mac_address,
+            created_at: d.created_at,
+            blacklisted_by: d.blacklisted_by ?? null,
+            blacklisted_by_email: d.blacklisted_by_usuario?.email ?? null,
+            blacklisted_by_nome: d.blacklisted_by_usuario?.usuario_nomes[0]?.nome ?? null,
+        })));
+    }
+    catch (e) {
+        console.error('[admin] listGloballyBlacklistedDevices:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.listGloballyBlacklistedDevices = listGloballyBlacklistedDevices;
+/** All revoked (soft-deleted) grants */
+const listRevokedGrants = async (_req, res) => {
+    try {
+        const rows = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findMany({
+            where: { deleted_at: { not: null } },
+            include: {
+                usuario: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+                funcionalidade: true,
+                acesso: true,
+                granter: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+                deleter: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+            },
+            orderBy: { deleted_at: 'desc' },
+            take: 500,
+        });
+        res.json(rows.map(r => ({
+            id: r.id,
+            usuario_id: r.usuario_id,
+            email: r.usuario.email,
+            nome: r.usuario.usuario_nomes[0]?.nome ?? null,
+            funcionalidade_id: r.funcionalidade_id,
+            funcionalidade: r.funcionalidade.funcionalidade,
+            acesso_id: r.acesso_id,
+            acesso: r.acesso.acesso,
+            granted_by: r.granted_by,
+            granter_email: r.granter.email,
+            granter_nome: r.granter.usuario_nomes[0]?.nome ?? null,
+            granted_at: r.granted_at,
+            deleted_at: r.deleted_at,
+            deleted_by: r.deleted_by ?? null,
+            deleted_by_email: r.deleter?.email ?? null,
+            deleted_by_nome: r.deleter?.usuario_nomes[0]?.nome ?? null,
+        })));
+    }
+    catch (e) {
+        console.error('[admin] listRevokedGrants:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.listRevokedGrants = listRevokedGrants;
 /** All active grants for every user — for the management overview table */
 const getAllActiveGrants = async (_req, res) => {
     try {

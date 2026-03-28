@@ -484,7 +484,7 @@ async function main() {
     const lockedUntil = new Date(lockedAt.getTime() + 30 * 60_000); // already expired
     await prisma.usuarioLockout.create({
       data: { usuario_id: carlos, locked_at: lockedAt, locked_until: lockedUntil,
-              failed_attempts_count: rand(5, 10), device_detail_id: attackerDevice.id },
+              device_detail_id: attackerDevice.id },
     });
   }
   // Active lockout for Carlos
@@ -492,14 +492,14 @@ async function main() {
   await prisma.usuarioLockout.create({
     data: { usuario_id: carlos, locked_at: daysAgo(0, -60_000), // 1 min ago
             locked_until: new Date(now.getTime() + 25 * 60_000), // 25 min from now
-            failed_attempts_count: 8, device_detail_id: attackerDevice.id },
+            device_detail_id: attackerDevice.id },
   });
   log('Carlos: 3 historical lockouts + 1 active lockout (25 min remaining)');
 
   // Alice: one expired lockout (2 days ago)
   await prisma.usuarioLockout.create({
     data: { usuario_id: alice, locked_at: daysAgo(2), locked_until: daysAgo(2, 30 * 60_000),
-            failed_attempts_count: 5, device_detail_id: attackerDevice.id },
+            device_detail_id: attackerDevice.id },
   });
   log('Alice: 1 expired lockout (2 days ago)');
 
@@ -507,7 +507,7 @@ async function main() {
   await prisma.usuarioLockout.create({
     data: { usuario_id: bob, locked_at: daysAgo(0, -10 * 60_000), // 10 min ago
             locked_until: new Date(now.getTime() + 20 * 60_000), // 20 min remaining
-            failed_attempts_count: 6, device_detail_id: torDevice.id },
+            device_detail_id: torDevice.id },
   });
   log('Bob: 1 active lockout (20 min remaining, Tor device)');
 

@@ -39,7 +39,11 @@ import {
 import {
   listFuncionalidades, listAcessos, listUsuarios,
   grantUserAccess, revokeUserAccess, getUserGrants, getUserGrantHistory, getAllActiveGrants,
-  setOneTimePassword,
+  setOneTimePassword, listActiveSessions, adminRevokeSession,
+  listDevicesForBlacklist, blacklistDevice, unblacklistDevice,
+  listAllDevices, globalBlacklistDevice, globalUnblacklistDevice,
+  listRevokedSessions, listBlacklistedDevicesHistory, listGloballyBlacklistedDevices, listRevokedGrants,
+  listActiveLockoutsAdmin, lockUser, unlockUser, listLockoutHistory,
 } from './controllers/accessGrant.controllers';
 
 // Import validation middleware
@@ -491,6 +495,22 @@ taskRouter.get('/admin/access/history/:usuarioId',    authenticateSession, requi
 taskRouter.post('/admin/access/grant',                authenticateSession, requireAdmin, grantUserAccess);
 taskRouter.post('/admin/access/revoke',               authenticateSession, requireAdmin, revokeUserAccess);
 taskRouter.post('/admin/access/set-one-time-password', authenticateSession, requireAdmin, setOneTimePassword);
+taskRouter.get('/admin/access/sessions',               authenticateSession, requireAdmin, listActiveSessions);
+taskRouter.delete('/admin/access/sessions/:sessionId', authenticateSession, requireAdmin, adminRevokeSession);
+taskRouter.get('/admin/access/devices',                    authenticateSession, requireAdmin, listDevicesForBlacklist);
+taskRouter.post('/admin/access/blacklist-device',          authenticateSession, requireAdmin, blacklistDevice);
+taskRouter.delete('/admin/access/blacklist-device/:entryId', authenticateSession, requireAdmin, unblacklistDevice);
+taskRouter.get('/admin/access/all-devices',                authenticateSession, requireAdmin, listAllDevices);
+taskRouter.post('/admin/access/global-blacklist-device',   authenticateSession, requireAdmin, globalBlacklistDevice);
+taskRouter.delete('/admin/access/global-blacklist-device/:deviceDetailId', authenticateSession, requireAdmin, globalUnblacklistDevice);
+taskRouter.get('/admin/access/lockouts',                      authenticateSession, requireAdmin, listActiveLockoutsAdmin);
+taskRouter.post('/admin/access/lockouts',                     authenticateSession, requireAdmin, lockUser);
+taskRouter.delete('/admin/access/lockouts/:usuarioId',        authenticateSession, requireAdmin, unlockUser);
+taskRouter.get('/admin/access/lockout-history',               authenticateSession, requireAdmin, listLockoutHistory);
+taskRouter.get('/admin/access/revoked-sessions',              authenticateSession, requireAdmin, listRevokedSessions);
+taskRouter.get('/admin/access/blacklisted-devices-history',   authenticateSession, requireAdmin, listBlacklistedDevicesHistory);
+taskRouter.get('/admin/access/globally-blacklisted-devices',  authenticateSession, requireAdmin, listGloballyBlacklistedDevices);
+taskRouter.get('/admin/access/revoked-grants',                authenticateSession, requireAdmin, listRevokedGrants);
 
 // Image routes
 

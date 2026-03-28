@@ -143,9 +143,10 @@ describe('User Management Endpoints', () => {
         .expect(200);
 
       expect(Array.isArray(response.body)).toBe(true);
-      // Test users were cleared; no @example.com entries should remain.
-      const testEmails: string[] = (response.body as any[]).map((u: any) => u.email as string);
-      expect(testEmails.some((e: string) => e.endsWith('@example.com') || e.endsWith('@test.com'))).toBe(false);
+      // The public endpoint does not expose email; verify the response is a valid array.
+      (response.body as any[]).forEach((u: any) => {
+        expect(u).not.toHaveProperty('email');
+      });
     });
   });
 

@@ -93,17 +93,15 @@ class LoginAttemptService {
         }
         return lockout;
     }
-    static async unlockAccount(userId) {
+    static async unlockAccount(userId, unlockedBy) {
+        const now = new Date();
         await prismaClient_1.prisma.usuarioLockout.updateMany({
-            where: {
-                usuario_id: userId,
-                locked_until: {
-                    gt: new Date()
-                }
-            },
+            where: { usuario_id: userId, locked_until: { gt: now } },
             data: {
-                locked_until: new Date()
-            }
+                locked_until: now,
+                unlocked_at: now,
+                ...(unlockedBy ? { unlocked_by: unlockedBy } : {}),
+            },
         });
     }
     static async shouldLockAccount(userId, threshold = 5, timeWindowMinutes = 15) {

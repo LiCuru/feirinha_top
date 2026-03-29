@@ -5,6 +5,7 @@ import { handleServiceError } from '../middleware/errorHandler';
 import { prisma } from '../prismaClient';
 import { PasswordService } from '../services/passwordService';
 import { DeviceDetailService } from '../services/deviceDetailService';
+import { UserService } from '../services/userService';
 
 /**
  * Setup 2FA - Generate secret and QR code
@@ -102,10 +103,32 @@ export const verify2FALogin = async (req: Request, res: Response): Promise<void>
         }
 
         const usuarioId = user.id;
+        const ip = req.ip || req.socket.remoteAddress;
         const ipCountry = req.headers['cf-ipcountry'] as string;
         const ipRegion = req.headers['cf-region'] as string;
         const ipCity = req.headers['cf-ipcity'] as string;
         const userAgent = req.headers['user-agent'];
+
+        // Parse device info from the request header (same as sessionAuth middleware)
+        let deviceInfo: Parameters<typeof UserService.completeTwoFactorLogin>[1] = {
+            ip,
+            userAgent: userAgent || null,
+        };
+        const deviceInfoHeader = req.headers['x-device-info'];
+        if (deviceInfoHeader) {
+            try {
+                const parsed = JSON.parse(deviceInfoHeader as string);
+                deviceInfo = {
+                    ip,
+                    userAgent:        parsed.user_agent         || userAgent || null,
+                    deviceType:       parsed.device_type                      || null,
+                    screenResolution: parsed.screen_resolution                || null,
+                    screenColorDepth: parsed.screen_color_depth               ?? null,
+                    pixelRatio:       parsed.pixel_ratio                      ?? null,
+                    macAddress:       parsed.mac_address || parsed.MAC_address || null,
+                };
+            } catch { /* malformed header — use UA-only fallback */ }
+        }
 
         await TwoFactorService.verifyTwoFactorLogin({
             usuarioId,
@@ -116,9 +139,9 @@ export const verify2FALogin = async (req: Request, res: Response): Promise<void>
             userAgent
         });
 
-        // Create session after successful 2FA verification
-        const { UserService } = require('../services/userService');
-        const loginResult = await UserService.completeTwoFactorLogin(email);
+        // Create session after successful 2FA verification, using the device fingerprint
+        // so subsequent requests pass the same fingerprint check.
+        const loginResult = await UserService.completeTwoFactorLogin(email, deviceInfo);
 
         res.status(200).json({
             message: '2FA verificado com sucesso!',

@@ -371,6 +371,52 @@ export class UserService {
     }
 
     /**
+     * Complete login after successful 2FA verification.
+     * Creates a session using the same device info the user sent during verification.
+     */
+    static async completeTwoFactorLogin(
+        email: string,
+        deviceInfo?: (DeviceInfo & { ip?: string }) | null,
+    ): Promise<{ sessionToken: string; user: { id: string; email: string; username_slug: string | null; email_validado: boolean } }> {
+        const user = await prisma.usuario.findUnique({
+            where: { email },
+            select: {
+                id: true,
+                email: true,
+                username_slug: true,
+                email_validado: true,
+            },
+        });
+
+        if (!user) {
+            throw new NotFoundError('Usuário não encontrado');
+        }
+
+        const loginAttempt = await LoginAttemptService.recordLoginAttempt({
+            usuario_id: user.id,
+            email,
+            success: true,
+            device_detail_id: undefined,
+        });
+
+        const { sessionToken } = await SecureSessionService.createSession(
+            user.id,
+            deviceInfo ?? null,
+            { loginAttemptId: loginAttempt.id },
+        );
+
+        return {
+            sessionToken,
+            user: {
+                id: user.id,
+                email: user.email,
+                username_slug: user.username_slug,
+                email_validado: user.email_validado,
+            },
+        };
+    }
+
+    /**
      * Get user profile by ID
      */
     static async getUserProfile(userId: string) {

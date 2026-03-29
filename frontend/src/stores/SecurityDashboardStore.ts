@@ -113,6 +113,7 @@ export interface GlobalDevice {
   blacklisted:         boolean
   blacklisted_by:      string | null
   blacklisted_by_email: string | null
+  is_trusted:          boolean
 }
 
 export interface DeviceForBlacklist {
@@ -126,6 +127,7 @@ export interface DeviceForBlacklist {
   session_created_at: string
   blacklisted:        boolean
   blacklist_entry_id: string | null
+  is_trusted:         boolean
 }
 
 export interface ActiveLockoutAdmin {
@@ -148,6 +150,10 @@ export interface LockoutHistoryEntry extends ActiveLockoutAdmin {
   locked_by: string | null
   locked_by_email: string | null
   locked_by_nome: string | null
+  unlocked_at: string | null
+  unlocked_by: string | null
+  unlocked_by_email: string | null
+  unlocked_by_nome: string | null
 }
 
 export interface RevokedSession {
@@ -177,7 +183,11 @@ export interface BlacklistedDeviceEntry {
   device_type: string | null
   fingerprint_hash: string | null
   blacklisted_at: string
+  blacklisted_by: string | null
+  blacklisted_by_email: string | null
+  blacklisted_by_nome: string | null
   unblacklisted: boolean
+  unblacklisted_at: string | null
   unblacklisted_by: string | null
   unblacklisted_by_email: string | null
   unblacklisted_by_nome: string | null
@@ -461,7 +471,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       }
       const body = await res.json()
       const device = allDevices.value.find(d => d.id === deviceDetailId)
-      if (device) device.blacklisted = true
+      if (device) { device.blacklisted = true; device.is_trusted = false }
       return { ok: true, sessionsRevoked: body.sessionsRevoked }
     } catch (e: any) {
       return { ok: false, error: e.message }
@@ -496,6 +506,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
         const entry = await res.json()
         device.blacklisted = true
         device.blacklist_entry_id = entry.id
+        device.is_trusted = false
       }
       return { ok: true }
     } catch (e: any) {

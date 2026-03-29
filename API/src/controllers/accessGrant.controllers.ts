@@ -214,6 +214,12 @@ export const listDevicesForBlacklist = async (_req: AuthenticatedRequest, res: R
         where: { device_detail_id: s.device_detail_id, unblacklisted: false },
       });
 
+      // Check if this device is trusted by this user
+      const trusted = await prisma.usuarioTrustedDevice.findFirst({
+        where: { usuario_id: s.usuario_id, device_detail_id: s.device_detail_id, trusted: true },
+        select: { id: true },
+      });
+
       result.push({
         device_detail_id:  s.device_detail_id,
         usuario_id:        s.usuario_id,
@@ -225,6 +231,7 @@ export const listDevicesForBlacklist = async (_req: AuthenticatedRequest, res: R
         session_created_at: s.created_at,
         blacklisted:       !!existing,
         blacklist_entry_id: existing?.id ?? null,
+        is_trusted:        !!trusted,
       });
     }
     res.json(result);
@@ -252,14 +259,33 @@ export const blacklistDevice = async (req: AuthenticatedRequest, res: Response):
       return;
     }
 
+    const now = new Date();
+
+    // If device is trusted by this user, revoke the trust record
+    const trustedEntry = await prisma.usuarioTrustedDevice.findFirst({
+      where: { usuario_id: usuarioId, device_detail_id: deviceDetailId, trusted: true },
+    });
+    if (trustedEntry) {
+      await prisma.usuarioTrustedDevice.update({
+        where: { id: trustedEntry.id },
+        data:  { trusted: false, untrusted_at: now, untrusted_by: req.user!.id },
+      });
+      // Also flip trusted_device flag on any active session for this user+device
+      await prisma.sessao.updateMany({
+        where: { usuario_id: usuarioId, device_detail_id: deviceDetailId, revoked: false },
+        data:  { trusted_device: false },
+      });
+    }
+
     const entry = await prisma.usuarioBlacklistedDevice.create({
       data: {
-        usuario_id:     usuarioId,
+        usuario_id:       usuarioId,
         device_detail_id: deviceDetailId,
-        unblacklisted:  false,
+        blacklisted_by:   req.user!.id,
+        unblacklisted:    false,
       },
     });
-    res.status(201).json(entry);
+    res.status(201).json({ ...entry, wasTrusted: !!trustedEntry });
   } catch (e) {
     console.error('[admin] blacklistDevice:', e);
     res.status(500).json({ error: 'Erro interno do servidor' });
@@ -272,7 +298,7 @@ export const unblacklistDevice = async (req: AuthenticatedRequest, res: Response
     const { entryId } = req.params;
     const updated = await prisma.usuarioBlacklistedDevice.updateMany({
       where: { id: entryId, unblacklisted: false },
-      data:  { unblacklisted: true, unblacklisted_by: req.user!.id },
+      data:  { unblacklisted: true, unblacklisted_at: new Date(), unblacklisted_by: req.user!.id },
     });
     if (updated.count === 0) {
       res.status(404).json({ error: 'Entrada não encontrada ou já removida da blacklist' });
@@ -294,6 +320,7 @@ export const listAllDevices = async (_req: AuthenticatedRequest, res: Response):
       orderBy: { created_at: 'desc' },
       include: {
         blacklisted_by_usuario: { select: { id: true, email: true } },
+        usuario_trusted:        { where: { trusted: true }, select: { id: true }, take: 1 },
       },
     });
     res.json(rows.map(d => ({
@@ -306,6 +333,7 @@ export const listAllDevices = async (_req: AuthenticatedRequest, res: Response):
       blacklisted:      d.blacklisted,
       blacklisted_by:   d.blacklisted_by ?? null,
       blacklisted_by_email: d.blacklisted_by_usuario?.email ?? null,
+      is_trusted:       d.usuario_trusted.length > 0,
     })));
   } catch (e) {
     console.error('[admin] listAllDevices:', e);
@@ -326,6 +354,25 @@ export const globalBlacklistDevice = async (req: AuthenticatedRequest, res: Resp
     if (!device) { res.status(404).json({ error: 'Dispositivo não encontrado' }); return; }
     if (device.blacklisted) { res.status(409).json({ error: 'Dispositivo já está na blacklist global' }); return; }
 
+    const now = new Date();
+
+    // Revoke all active trust records for every user who trusted this device
+    const trustedEntries = await prisma.usuarioTrustedDevice.findMany({
+      where: { device_detail_id: deviceDetailId, trusted: true },
+      select: { id: true },
+    });
+    if (trustedEntries.length > 0) {
+      await prisma.usuarioTrustedDevice.updateMany({
+        where: { device_detail_id: deviceDetailId, trusted: true },
+        data:  { trusted: false, untrusted_at: now, untrusted_by: req.user!.id },
+      });
+      // Flip trusted_device flag on all active sessions for this device
+      await prisma.sessao.updateMany({
+        where: { device_detail_id: deviceDetailId, revoked: false },
+        data:  { trusted_device: false },
+      });
+    }
+
     const updated = await prisma.deviceDetail.update({
       where: { id: deviceDetailId },
       data:  { blacklisted: true, blacklisted_by: req.user!.id },
@@ -336,7 +383,6 @@ export const globalBlacklistDevice = async (req: AuthenticatedRequest, res: Resp
       where: { device_detail_id: deviceDetailId, revoked: false },
       select: { id: true },
     });
-    const now = new Date();
     for (const s of sessions) {
       await prisma.sessaoDetail.updateMany({
         where: { sessao_id: s.id, logout_time: null },
@@ -348,7 +394,12 @@ export const globalBlacklistDevice = async (req: AuthenticatedRequest, res: Resp
       });
     }
 
-    res.status(200).json({ id: updated.id, blacklisted: true, sessionsRevoked: sessions.length });
+    res.status(200).json({
+      id: updated.id,
+      blacklisted: true,
+      sessionsRevoked: sessions.length,
+      trustsRevoked: trustedEntries.length,
+    });
   } catch (e) {
     console.error('[admin] globalBlacklistDevice:', e);
     res.status(500).json({ error: 'Erro interno do servidor' });
@@ -439,11 +490,15 @@ export const lockUser = async (req: AuthenticatedRequest, res: Response): Promis
 export const unlockUser = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { usuarioId } = req.params;
-    const result = await prisma.usuarioLockout.updateMany({
-      where: { usuario_id: usuarioId, locked_until: { gt: new Date() } },
-      data:  { locked_until: new Date() },
+    const now = new Date();
+    const active = await prisma.usuarioLockout.findFirst({
+      where: { usuario_id: usuarioId, locked_until: { gt: now } },
     });
-    if (result.count === 0) { res.status(404).json({ error: 'Nenhum bloqueio ativo encontrado para este usuário' }); return; }
+    if (!active) { res.status(404).json({ error: 'Nenhum bloqueio ativo encontrado para este usuário' }); return; }
+    const result = await prisma.usuarioLockout.updateMany({
+      where: { usuario_id: usuarioId, locked_until: { gt: now } },
+      data:  { locked_until: now, unlocked_at: now, unlocked_by: req.user!.id },
+    });
     res.json({ message: 'Usuário desbloqueado com sucesso', usuarioId, entriesExpired: result.count });
   } catch (e) {
     console.error('[admin] unlockUser:', e);
@@ -459,6 +514,7 @@ export const listLockoutHistory = async (_req: AuthenticatedRequest, res: Respon
         usuario:       { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
         device_detail: { select: { id: true, user_agent: true, device_type: true } },
         locker:        { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+        unlocker:      { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
       },
       orderBy: { locked_at: 'desc' },
       take: 500,
@@ -478,6 +534,10 @@ export const listLockoutHistory = async (_req: AuthenticatedRequest, res: Respon
       locked_by:            r.locked_by ?? null,
       locked_by_email:      r.locker?.email ?? null,
       locked_by_nome:       r.locker?.usuario_nomes[0]?.nome ?? null,
+      unlocked_at:          r.unlocked_at ?? null,
+      unlocked_by:          r.unlocked_by ?? null,
+      unlocked_by_email:    r.unlocker?.email ?? null,
+      unlocked_by_nome:     r.unlocker?.usuario_nomes[0]?.nome ?? null,
     })));
   } catch (e) {
     console.error('[admin] listLockoutHistory:', e);
@@ -527,8 +587,9 @@ export const listBlacklistedDevicesHistory = async (_req: AuthenticatedRequest, 
   try {
     const rows = await prisma.usuarioBlacklistedDevice.findMany({
       include: {
-        usuario:       { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
-        device_detail: { select: { id: true, user_agent: true, device_type: true, fingerprint_hash: true } },
+        usuario:           { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+        device_detail:     { select: { id: true, user_agent: true, device_type: true, fingerprint_hash: true } },
+        blacklisted_por:   { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
         unblacklisted_por: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
       },
       orderBy: { timestamp: 'desc' },
@@ -543,11 +604,15 @@ export const listBlacklistedDevicesHistory = async (_req: AuthenticatedRequest, 
       user_agent:            r.device_detail.user_agent ?? null,
       device_type:           r.device_detail.device_type ?? null,
       fingerprint_hash:      r.device_detail.fingerprint_hash ?? null,
-      blacklisted_at:        r.timestamp,
-      unblacklisted:         r.unblacklisted,
-      unblacklisted_by:      r.unblacklisted_by ?? null,
+      blacklisted_at:         r.timestamp,
+      blacklisted_by:         r.blacklisted_by ?? null,
+      blacklisted_by_email:   r.blacklisted_por?.email ?? null,
+      blacklisted_by_nome:    r.blacklisted_por?.usuario_nomes[0]?.nome ?? null,
+      unblacklisted:          r.unblacklisted,
+      unblacklisted_at:       r.unblacklisted_at ?? null,
+      unblacklisted_by:       r.unblacklisted_by ?? null,
       unblacklisted_by_email: r.unblacklisted_por?.email ?? null,
-      unblacklisted_by_nome: r.unblacklisted_por?.usuario_nomes[0]?.nome ?? null,
+      unblacklisted_by_nome:  r.unblacklisted_por?.usuario_nomes[0]?.nome ?? null,
     })));
   } catch (e) {
     console.error('[admin] listBlacklistedDevicesHistory:', e);

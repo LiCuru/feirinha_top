@@ -789,6 +789,61 @@ describe('Admin device blacklist endpoints', () => {
       expect(result.valid).toBe(false);
       expect(result.requiresReauth).toBe(true);
     });
+
+    it('blacklisting a trusted device revokes the trust record and sets untrusted_by/untrusted_at', async () => {
+      // Clean up any existing blacklist entries first
+      await prisma.usuarioBlacklistedDevice.deleteMany({
+        where: { usuario_id: targetUserId, device_detail_id: deviceDetailId },
+      });
+
+      // Create a trust record for this device
+      const trustEntry = await prisma.usuarioTrustedDevice.create({
+        data: { usuario_id: targetUserId, device_detail_id: deviceDetailId, trusted: true, trusted_by: adminUserId },
+      });
+
+      const res = await request(app)
+        .post('/admin/access/blacklist-device')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ usuarioId: targetUserId, deviceDetailId })
+        .expect(201);
+
+      expect(res.body.wasTrusted).toBe(true);
+
+      // Trust record must now be revoked
+      const updated = await prisma.usuarioTrustedDevice.findUnique({ where: { id: trustEntry.id } });
+      expect(updated!.trusted).toBe(false);
+      expect(updated!.untrusted_at).not.toBeNull();
+      expect(updated!.untrusted_by).toBe(adminUserId);
+
+      // Cleanup
+      await prisma.usuarioTrustedDevice.deleteMany({ where: { id: trustEntry.id } });
+      await prisma.usuarioBlacklistedDevice.deleteMany({
+        where: { usuario_id: targetUserId, device_detail_id: deviceDetailId },
+      });
+    });
+
+    it('devices list includes is_trusted flag', async () => {
+      // Ensure a blacklist entry exists so device shows up
+      await prisma.usuarioBlacklistedDevice.deleteMany({
+        where: { usuario_id: targetUserId, device_detail_id: deviceDetailId },
+      });
+      await prisma.usuarioBlacklistedDevice.create({
+        data: { usuario_id: targetUserId, device_detail_id: deviceDetailId, blacklisted_by: adminUserId, unblacklisted: false },
+      });
+      await SecureSessionService.createSession(targetUserId, TestSetup.TEST_DEVICE as any);
+
+      const res = await request(app)
+        .get('/admin/access/devices')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(200);
+
+      const device = (res.body as any[]).find(d => d.device_detail_id === deviceDetailId);
+      expect(device).toBeDefined();
+      expect(device).toHaveProperty('is_trusted');
+      expect(typeof device.is_trusted).toBe('boolean');
+    });
   });
 
   // ── DELETE /admin/access/blacklist-device/:entryId ────────────────────────
@@ -1053,6 +1108,51 @@ describe('Global device blacklist endpoints', () => {
       expect(result.requiresReauth).toBe(true);
       expect(result.reason).toMatch(/globalmente/i);
     });
+
+    it('globally blacklisting a trusted device revokes all trust records with untrusted_by/untrusted_at', async () => {
+      // First lift the global blacklist so we can re-apply it
+      await prisma.deviceDetail.update({
+        where: { id: deviceDetailId },
+        data:  { blacklisted: false, blacklisted_by: null },
+      });
+
+      // Create a trust record for targetUserId on this device
+      const trustEntry = await prisma.usuarioTrustedDevice.create({
+        data: { usuario_id: targetUserId, device_detail_id: deviceDetailId, trusted: true, trusted_by: adminUserId },
+      });
+
+      await SecureSessionService.createSession(targetUserId, GBL_TARGET_DEVICE);
+
+      const res = await request(app)
+        .post('/admin/access/global-blacklist-device')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ deviceDetailId })
+        .expect(200);
+
+      expect(res.body.trustsRevoked).toBeGreaterThanOrEqual(1);
+
+      const updated = await prisma.usuarioTrustedDevice.findUnique({ where: { id: trustEntry.id } });
+      expect(updated!.trusted).toBe(false);
+      expect(updated!.untrusted_at).not.toBeNull();
+      expect(updated!.untrusted_by).toBe(adminUserId);
+
+      // Cleanup trust record
+      await prisma.usuarioTrustedDevice.deleteMany({ where: { id: trustEntry.id } });
+    });
+
+    it('all-devices list includes is_trusted flag', async () => {
+      const res = await request(app)
+        .get('/admin/access/all-devices')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(200);
+
+      const device = (res.body as any[]).find(d => d.id === deviceDetailId);
+      expect(device).toBeDefined();
+      expect(device).toHaveProperty('is_trusted');
+      expect(typeof device.is_trusted).toBe('boolean');
+    });
   });
 
   // ── DELETE /admin/access/global-blacklist-device/:deviceDetailId ──────────
@@ -1282,6 +1382,13 @@ describe('Admin lockout endpoints', () => {
       expect(entry).toHaveProperty('locked_at');
       expect(entry).toHaveProperty('locked_until');
       expect(entry).toHaveProperty('email');
+      expect(entry).toHaveProperty('locked_by');
+      expect(entry).toHaveProperty('unlocked_at');
+      expect(entry).toHaveProperty('unlocked_by');
+      expect(entry).toHaveProperty('unlocked_by_email');
+      // Not yet unlocked — these should be null
+      expect(entry.unlocked_at).toBeNull();
+      expect(entry.unlocked_by).toBeNull();
     });
   });
 
@@ -1339,6 +1446,28 @@ describe('Admin lockout endpoints', () => {
       const entry = (res.body as any[]).find(r => r.usuario_id === targetUserId);
       expect(entry).toBeDefined();
       expect(entry.expired).toBe(true);
+    });
+
+    it('history entry has unlocked_at and unlocked_by_email after unlock', async () => {
+      const res = await request(app)
+        .get('/admin/access/lockout-history')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(200);
+
+      const entry = (res.body as any[]).find(r => r.usuario_id === targetUserId && r.expired);
+      expect(entry).toBeDefined();
+      expect(entry.unlocked_at).not.toBeNull();
+      expect(entry.unlocked_by).not.toBeNull();
+      expect(entry.unlocked_by_email).toBeDefined();
+    });
+
+    it('returns 404 when trying to unlock an already-unlocked user', async () => {
+      await request(app)
+        .delete(`/admin/access/lockouts/${targetUserId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(404);
     });
   });
 });

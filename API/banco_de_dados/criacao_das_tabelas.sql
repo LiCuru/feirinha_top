@@ -192,6 +192,14 @@ CREATE TABLE sessao_detail (
     suspicious_device_id UUID
 );
 
+-- sessao_ip_log — one row per IP change observed on a session
+CREATE TABLE sessao_ip_log (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    sessao_id UUID NOT NULL,
+    ip_address VARCHAR(45) NOT NULL,
+    recorded_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- suspicious_device_activity
 CREATE TABLE suspicious_device_activity (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -376,7 +384,9 @@ CREATE TABLE usuario_lockout (
     locked_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     locked_until TIMESTAMP(3) NOT NULL,
     device_detail_id UUID,
-    locked_by UUID
+    locked_by UUID,
+    unlocked_at TIMESTAMP(3),
+    unlocked_by UUID
 );
 
 -- usuario_trusted_device
@@ -386,7 +396,9 @@ CREATE TABLE usuario_trusted_device (
     device_detail_id UUID NOT NULL,
     timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     trusted BOOLEAN NOT NULL DEFAULT TRUE,
-    trusted_by UUID
+    trusted_by UUID,
+    untrusted_at TIMESTAMP(3),
+    untrusted_by UUID
 );
 
 -- usuario_blacklisted_device
@@ -395,7 +407,9 @@ CREATE TABLE usuario_blacklisted_device (
     usuario_id UUID NOT NULL,
     device_detail_id UUID NOT NULL,
     timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    blacklisted_by UUID,
     unblacklisted BOOLEAN NOT NULL DEFAULT FALSE,
+    unblacklisted_at TIMESTAMP(3),
     unblacklisted_by UUID
 );
 
@@ -726,6 +740,12 @@ ADD CONSTRAINT fk_endereco_created_by
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
+ALTER TABLE sessao_ip_log
+ADD CONSTRAINT fk_sessao_ip_log_sessao_id
+    FOREIGN KEY (sessao_id)
+    REFERENCES sessao(id)
+    ON DELETE CASCADE;
+
 ALTER TABLE sessao_detail
 ADD CONSTRAINT fk_sessao_detail_usuario_id
     FOREIGN KEY (usuario_id)
@@ -1033,6 +1053,12 @@ ADD CONSTRAINT fk_usuario_lockout_locked_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+ALTER TABLE usuario_lockout
+ADD CONSTRAINT fk_usuario_lockout_unlocked_by
+    FOREIGN KEY (unlocked_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
 ALTER TABLE device_detail
 ADD CONSTRAINT fk_device_detail_blacklisted_by
     FOREIGN KEY (blacklisted_by)
@@ -1057,6 +1083,12 @@ ADD CONSTRAINT fk_usuario_trusted_device_trusted_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+ALTER TABLE usuario_trusted_device
+ADD CONSTRAINT fk_usuario_trusted_device_untrusted_by
+    FOREIGN KEY (untrusted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
 ALTER TABLE usuario_blacklisted_device
 ADD CONSTRAINT fk_usuario_blacklisted_device_usuario_id
     FOREIGN KEY (usuario_id)
@@ -1068,6 +1100,12 @@ ADD CONSTRAINT fk_usuario_blacklisted_device_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
     ON DELETE RESTRICT;
+
+ALTER TABLE usuario_blacklisted_device
+ADD CONSTRAINT fk_usuario_blacklisted_device_blacklisted_by
+    FOREIGN KEY (blacklisted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE usuario_blacklisted_device
 ADD CONSTRAINT fk_usuario_blacklisted_device_unblacklisted_by

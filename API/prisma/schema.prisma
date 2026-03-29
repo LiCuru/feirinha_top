@@ -61,9 +61,11 @@ model Usuario {
   tags_banidas             Tag[]                              @relation("TagBanidor")
   grupos_criados           Grupo[]
   usuario_blacklisted           UsuarioBlacklistedDevice[]
+  devices_blacklisted_by_user   UsuarioBlacklistedDevice[] @relation("BlacklistedByUsuario")
   devices_unblacklisted_by_user UsuarioBlacklistedDevice[] @relation("UnblacklistedByUsuario")
   usuario_trusted               UsuarioTrustedDevice[]
   devices_trusted_by_user       UsuarioTrustedDevice[]     @relation("TrustedByUsuario")
+  devices_untrusted_by_user     UsuarioTrustedDevice[]     @relation("UntrustedByUsuario")
   devices_blacklisted_globally  DeviceDetail[]             @relation("DeviceBlacklistedBy")
   two_factor_attempts           TwoFactorAttempt[]
   two_factor_recoveries    TwoFactorRecovery[]
@@ -102,6 +104,7 @@ model Usuario {
   login_attempts           LoginAttempt[]
   usuario_lockouts         UsuarioLockout[]
   lockouts_issued          UsuarioLockout[]                   @relation("locker")
+  lockouts_unlocked        UsuarioLockout[]                   @relation("unlocker")
   blocked_users            UsuarioBlocked[]                   @relation("BlockerRelation")
   blocked_by_users         UsuarioBlocked[]                   @relation("BlockedRelation")
 
@@ -160,8 +163,20 @@ model Sessao {
   revoker                    Usuario?                   @relation("RevokedSessions", fields: [revoked_by], references: [id], onDelete: Restrict)
   sessao_details             SessaoDetail[]
   suspicious_device_activity SuspiciousDeviceActivity[]
+  ip_logs                    SessaoIpLog[]
 
   @@map("sessao")
+}
+
+model SessaoIpLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  sessao_id   String   @db.Uuid
+  ip_address  String   @db.VarChar(45)
+  recorded_at DateTime @default(now()) @db.Timestamp(3)
+
+  sessao Sessao @relation(fields: [sessao_id], references: [id], onDelete: Cascade)
+
+  @@map("sessao_ip_log")
 }
 
 model SessaoDetail {
@@ -250,13 +265,16 @@ model UsuarioLockout {
   usuario_id            String   @db.Uuid
   locked_at             DateTime @default(now()) @db.Timestamp(3)
   locked_until          DateTime @db.Timestamp(3)
-  device_detail_id      String?  @db.Uuid
-  locked_by             String?  @db.Uuid
+  device_detail_id      String?   @db.Uuid
+  locked_by             String?   @db.Uuid
+  unlocked_at           DateTime? @db.Timestamp(3)
+  unlocked_by           String?   @db.Uuid
 
   // Relations
   usuario       Usuario       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
   device_detail DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
-  locker        Usuario?      @relation("locker", fields: [locked_by], references: [id], onDelete: SetNull)
+  locker        Usuario?      @relation("locker",   fields: [locked_by],   references: [id], onDelete: SetNull)
+  unlocker      Usuario?      @relation("unlocker", fields: [unlocked_by], references: [id], onDelete: SetNull)
 
   @@map("usuario_lockout")
 }
@@ -265,30 +283,36 @@ model UsuarioBlacklistedDevice {
   id               String   @id @default(uuid()) @db.Uuid
   usuario_id       String   @db.Uuid
   device_detail_id String   @db.Uuid
-  timestamp        DateTime @default(now()) @db.Timestamp(3)
-  unblacklisted    Boolean  @default(false)
-  unblacklisted_by String?  @db.Uuid
+  timestamp          DateTime  @default(now()) @db.Timestamp(3)
+  blacklisted_by     String?   @db.Uuid
+  unblacklisted      Boolean   @default(false)
+  unblacklisted_at   DateTime? @db.Timestamp(3)
+  unblacklisted_by   String?   @db.Uuid
 
   // Relations
   usuario           Usuario      @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
   device_detail     DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  blacklisted_por   Usuario?     @relation("BlacklistedByUsuario", fields: [blacklisted_by], references: [id], onDelete: SetNull)
   unblacklisted_por Usuario?     @relation("UnblacklistedByUsuario", fields: [unblacklisted_by], references: [id], onDelete: SetNull)
 
   @@map("usuario_blacklisted_device")
 }
 
 model UsuarioTrustedDevice {
-  id               String   @id @default(uuid()) @db.Uuid
-  usuario_id       String   @db.Uuid
-  device_detail_id String   @db.Uuid
-  timestamp        DateTime @default(now()) @db.Timestamp(3)
-  trusted          Boolean  @default(true)
-  trusted_by       String?  @db.Uuid
+  id               String    @id @default(uuid()) @db.Uuid
+  usuario_id       String    @db.Uuid
+  device_detail_id String    @db.Uuid
+  timestamp        DateTime  @default(now()) @db.Timestamp(3)
+  trusted          Boolean   @default(true)
+  trusted_by       String?   @db.Uuid
+  untrusted_at     DateTime? @db.Timestamp(3)
+  untrusted_by     String?   @db.Uuid
 
   // Relations
-  usuario       Usuario      @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  device_detail DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
-  trusted_by_usuario Usuario? @relation("TrustedByUsuario", fields: [trusted_by], references: [id], onDelete: SetNull)
+  usuario              Usuario      @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail        DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  trusted_by_usuario   Usuario?     @relation("TrustedByUsuario", fields: [trusted_by], references: [id], onDelete: SetNull)
+  untrusted_by_usuario Usuario?     @relation("UntrustedByUsuario", fields: [untrusted_by], references: [id], onDelete: SetNull)
 
   @@map("usuario_trusted_device")
 }

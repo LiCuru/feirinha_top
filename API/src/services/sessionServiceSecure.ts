@@ -321,6 +321,40 @@ export class SecureSessionService {
                         };
                     }
 
+                    // Check if user account is locked out
+                    const activeLockout = await prisma.usuarioLockout.findFirst({
+                        where: {
+                            usuario_id:  candidate.usuario_id,
+                            locked_until: { gt: new Date() },
+                        },
+                        select: { locked_until: true },
+                    });
+                    if (activeLockout) {
+                        return {
+                            valid: false,
+                            reason: `Conta bloqueada até ${activeLockout.locked_until.toISOString()}`,
+                        };
+                    }
+
+                    // Check if device is globally blacklisted (device_detail.blacklisted)
+                    // Global blacklist applies even to trusted devices — the device itself is banned.
+                    const deviceId = candidate.device_detail?.id ?? null;
+                    if (deviceId) {
+                        const globalBl = await prisma.deviceDetail.findUnique({
+                            where:  { id: deviceId },
+                            select: { blacklisted: true },
+                        });
+                        if (globalBl?.blacklisted) {
+                            console.warn(`[Security] Session ${candidate.id} rejected — device ${deviceId} is globally blacklisted`);
+                            await this.revokeSessionById(candidate.id, 'global_device_blacklist', null);
+                            return {
+                                valid: false,
+                                requiresReauth: true,
+                                reason: 'Dispositivo bloqueado globalmente. Por favor, entre em contato com o suporte.',
+                            };
+                        }
+                    }
+
                     // Check inactivity timeout (disabled for e-commerce - better UX)
                     if (INACTIVITY_TIMEOUT && candidate.last_used_at) {
                         const inactiveTime = Date.now() - candidate.last_used_at.getTime();
@@ -334,38 +368,19 @@ export class SecureSessionService {
                         }
                     }
 
-                    // TRUSTED DEVICE: Skip all checks
-                    if (candidate.trusted_device) {
-                        await prisma.sessao.update({
-                            where: { id: candidate.id },
-                            data: { last_used_at: new Date() }
-                        });
-
-                        return {
-                            valid: true,
-                            session: candidate,
-                            user: candidate.usuario,
-                            suspicious: false
-                        };
-                    }
-
-                    // All non-trusted sessions must have a linked device_detail.
-                    // A missing device_detail means the session was created without device
-                    // info — reject unconditionally regardless of device type.
+                    // ── Fingerprint check (applies to ALL sessions, including trusted) ──────
+                    // A stolen token used from a different machine must be caught here regardless
+                    // of whether the session is flagged as trusted.
                     if (!candidate.device_detail) {
                         console.warn(`[Security] Session ${candidate.id} has no device_detail — rejecting`);
                         return {
                             valid: false,
                             requiresReauth: true,
-                            reason: 'Informações de dispositivo ausentes. Por favor, faça login novamente.'
+                            reason: 'Informações de dispositivo ausentes. Por favor, faça login novamente.',
                         };
                     }
 
-                    const storedFingerprint = candidate.device_detail.fingerprint_hash;
-
-                    // Compute the fingerprint from the full device info the client sent
-                    // on this request — same function, same field set as creation.
-                    // This is a true full-field comparison against the stored hash.
+                    const storedFingerprint  = candidate.device_detail.fingerprint_hash;
                     const incomingFingerprint = generateDeviceFingerprint(currentDeviceInfo);
 
                     if (!incomingFingerprint || !storedFingerprint) {
@@ -374,49 +389,12 @@ export class SecureSessionService {
                         return {
                             valid: false,
                             requiresReauth: true,
-                            reason: 'Informações de dispositivo ausentes. Por favor, faça login novamente.'
-                        };
-                    }
-
-                    // Check if this device is globally blacklisted (device_detail level)
-                    if (candidate.device_detail.id) {
-                        const globalBl = await prisma.deviceDetail.findUnique({
-                            where: { id: candidate.device_detail.id },
-                            select: { blacklisted: true },
-                        });
-                        if (globalBl?.blacklisted) {
-                            console.warn(`[Security] Session ${candidate.id} blocked — device ${candidate.device_detail.id} is globally blacklisted`);
-                            await this.revokeSessionById(candidate.id, 'global_device_blacklist', null);
-                            return {
-                                valid: false,
-                                requiresReauth: true,
-                                reason: 'Dispositivo bloqueado globalmente. Por favor, entre em contato com o suporte.',
-                            };
-                        }
-                    }
-
-                    // Check if this device is blacklisted for this user
-                    const blacklisted = await prisma.usuarioBlacklistedDevice.findFirst({
-                        where: {
-                            usuario_id:       candidate.usuario_id,
-                            device_detail_id: candidate.device_detail.id,
-                            unblacklisted:    false,
-                        },
-                        select: { id: true },
-                    });
-                    if (blacklisted) {
-                        console.warn(`[Security] Session ${candidate.id} blocked — device ${candidate.device_detail.id} is blacklisted for user ${candidate.usuario_id}`);
-                        await this.revokeSessionById(candidate.id, 'blacklisted_device', null);
-                        return {
-                            valid: false,
-                            requiresReauth: true,
-                            reason: 'Dispositivo bloqueado. Por favor, entre em contato com o suporte.',
+                            reason: 'Informações de dispositivo ausentes. Por favor, faça login novamente.',
                         };
                     }
 
                     if (incomingFingerprint !== storedFingerprint) {
-                        console.warn(`[Security] Device fingerprint mismatch for session ${candidate.id} — revoking`);
-                        // Register the intruding device so its ID can be stored in sessao_detail
+                        console.warn(`[Security] Device fingerprint mismatch for session ${candidate.id} — revoking (trusted=${candidate.trusted_device})`);
                         let suspiciousDeviceId: string | null = null;
                         try {
                             const suspiciousDevice = await DeviceDetailService.findOrCreate(
@@ -425,50 +403,118 @@ export class SecureSessionService {
                             );
                             suspiciousDeviceId = suspiciousDevice.id;
                         } catch {
-                            // Non-fatal: proceed with revocation even if device registration fails
+                            // Non-fatal
                         }
                         await this.revokeSessionById(candidate.id, 'fingerprint_mismatch', suspiciousDeviceId);
                         return {
                             valid: false,
                             requiresReauth: true,
-                            reason: 'Dispositivo não reconhecido. Por favor, faça login novamente.'
+                            reason: 'Dispositivo não reconhecido. Por favor, faça login novamente.',
                         };
                     }
 
-                    // HYBRID VALIDATION: IP strategy based on device type
-                    let suspicious = false;
-                    const currentIP = currentDeviceInfo.ip;
+                    // ── Per-user device blacklist (applies to ALL sessions, including trusted) ─
+                    if (deviceId) {
+                        const userBl = await prisma.usuarioBlacklistedDevice.findFirst({
+                            where: {
+                                usuario_id:       candidate.usuario_id,
+                                device_detail_id: deviceId,
+                                unblacklisted:    false,
+                            },
+                            select: { id: true },
+                        });
+                        if (userBl) {
+                            console.warn(`[Security] Session ${candidate.id} rejected — device ${deviceId} is blacklisted for user ${candidate.usuario_id}`);
+                            await this.revokeSessionById(candidate.id, 'blacklisted_device', null);
+                            return {
+                                valid: false,
+                                requiresReauth: true,
+                                reason: 'Dispositivo bloqueado. Por favor, entre em contato com o suporte.',
+                            };
+                        }
+                    }
 
-                    if (candidate.device_type === 'mobile') {
-                        // IP change is normal for mobile — update silently
-                        if (currentIP && candidate.ip_address !== currentIP) {
-                            console.log(`[Session] Mobile IP change for session ${candidate.id}: ${candidate.ip_address} -> ${currentIP} (normal)`);
+                    // ── TRUSTED DEVICE: verify persisted trust record ────────────────────────
+                    // Fingerprint already matched above. If the trust record was administratively
+                    // revoked, clear the flag and fall through to standard (stricter) IP scoring.
+                    let isTrusted = false;
+                    if (candidate.trusted_device) {
+                        const persistedTrust = deviceId
+                            ? await prisma.usuarioTrustedDevice.findFirst({
+                                where: {
+                                    usuario_id:       candidate.usuario_id,
+                                    device_detail_id: deviceId,
+                                    trusted:          true,
+                                },
+                                select: { id: true },
+                            })
+                            : null;
+
+                        if (!persistedTrust) {
+                            // Trust was administratively revoked — clear the flag, apply strict thresholds
                             await prisma.sessao.update({
                                 where: { id: candidate.id },
-                                data: { ip_address: currentIP }
+                                data:  { trusted_device: false },
                             });
+                        } else {
+                            isTrusted = true;
                         }
-                    } else {
-                        // DESKTOP/TABLET: score IP changes
-                        if (currentIP && candidate.ip_address && candidate.ip_address !== currentIP) {
-                            const anomalyScore = await this.detectAnomalies(candidate);
+                    }
 
-                            if (anomalyScore > 70) {
-                                console.warn(`[Security] High risk IP change for desktop session ${candidate.id}. Score: ${anomalyScore} — revoking`);
-                                await this.revokeSessionById(candidate.id, 'ip_anomaly', null);
+                    // HYBRID VALIDATION: IP strategy based on device type.
+                    // Trusted sessions run the same rotation check but with relaxed thresholds.
+                    let suspicious = false;
+                    const currentIP = currentDeviceInfo.ip ?? null;
+                    const ipChanged  = !!currentIP && candidate.ip_address !== currentIP;
+
+                    if (ipChanged && currentIP) {
+                        if (candidate.device_type === 'mobile') {
+                            // Mobile IP changes (carrier NAT, wifi handoff) are normal — log but don't score
+                            await this.recordIPChange(candidate.id, currentIP, true);
+                        } else {
+                            // Desktop / tablet: run rotation detection with trust-aware thresholds.
+                            const rotationResult = await this.detectIPRotation(
+                                candidate.id, currentIP, candidate, isTrusted,
+                            );
+
+                            if (rotationResult.autoBlacklist && deviceId) {
+                                // Automatic per-user blacklist for the rotating device
+                                const reason = rotationResult.reason ?? 'ip_rotation_detected';
+                                console.warn(`[Security] Auto-blacklisting device ${deviceId} for user ${candidate.usuario_id} — ${reason}`);
+                                await this.revokeSessionById(candidate.id, reason, null);
+
+                                // Create the blacklist entry (system-initiated, no human actor)
+                                const alreadyBlacklisted = await prisma.usuarioBlacklistedDevice.findFirst({
+                                    where: { usuario_id: candidate.usuario_id, device_detail_id: deviceId, unblacklisted: false },
+                                });
+                                if (!alreadyBlacklisted) {
+                                    await prisma.usuarioBlacklistedDevice.create({
+                                        data: {
+                                            usuario_id:       candidate.usuario_id,
+                                            device_detail_id: deviceId,
+                                            blacklisted_by:   null, // system-initiated
+                                            unblacklisted:    false,
+                                        },
+                                    });
+                                }
+
+                                // Log to suspicious_device_activity
+                                await prisma.suspiciousDeviceActivity.create({
+                                    data: { device_detail_id: deviceId, sessao_id: candidate.id },
+                                }).catch(() => {});
+
                                 return {
                                     valid: false,
                                     requiresReauth: true,
-                                    reason: 'Atividade suspeita detectada. Por favor, faça login novamente.'
+                                    reason: 'Atividade suspeita detectada: rotação de IP. Dispositivo bloqueado automaticamente.',
                                 };
                             }
 
-                            if (anomalyScore > 40) {
-                                console.warn(`[Security] Suspicious IP change for desktop session ${candidate.id}. Score: ${anomalyScore}`);
+                            if (rotationResult.suspicious) {
                                 suspicious = true;
                             }
 
-                            await this.updateSessionIP(candidate.id, currentIP);
+                            await this.recordIPChange(candidate.id, currentIP, false);
                         }
                     }
 
@@ -663,80 +709,135 @@ export class SecureSessionService {
     }
 
     /**
-     * ADAPTIVE IP BINDING: Update session IP address (adaptive behavior)
+     * Append an IP-change entry to sessao_ip_log and increment ip_change_count on sessao.
+     * For mobile sessions we still log but caller passes isMobile=true for context.
      */
-    private static async updateSessionIP(sessionId: string, newIP: string): Promise<void> {
-        await prisma.sessao.update({
-            where: { id: sessionId },
-            data: {
-                ip_address: newIP,
-                ip_change_count: { increment: 1 },
-                last_used_at: new Date() // Track last change via last_used_at
-            }
+    private static async recordIPChange(
+        sessionId: string,
+        newIP: string,
+        isMobile: boolean,
+    ): Promise<void> {
+        await prisma.$transaction([
+            prisma.sessaoIpLog.create({
+                data: { sessao_id: sessionId, ip_address: newIP },
+            }),
+            prisma.sessao.update({
+                where: { id: sessionId },
+                data: {
+                    ip_address:      newIP,
+                    ip_change_count: { increment: 1 },
+                },
+            }),
+        ]);
+        console.log(`[Session] ${isMobile ? 'Mobile' : 'Desktop'} IP change recorded for session ${sessionId}: ${newIP}`);
+    }
+
+    /**
+     * Analyse the IP-change log for a session to detect rotation / enumeration.
+     *
+     * Thresholds (all configurable via env vars):
+     *   IP_ROTATION_WINDOW_MINUTES      – sliding window (default 10 min)
+     *   IP_ROTATION_MAX_CHANGES         – distinct IPs in window before auto-blacklist (default 4)
+     *   IP_ROTATION_WARN_CHANGES        – distinct IPs before flagging as suspicious (default 2)
+     *   IP_ROTATION_SESSION_MAX         – lifetime IP changes before blacklist (default 30)
+     *
+     * Trusted devices get a 3× multiplier on all thresholds, letting them roam across
+     * more networks (VPN, office, home, mobile hotspot) before triggering a block.
+     *
+     * Returns:
+     *   { autoBlacklist: true, reason }  → caller should blacklist and revoke
+     *   { suspicious: true }             → caller should flag but allow
+     *   {}                               → clean
+     */
+    private static async detectIPRotation(
+        sessionId: string,
+        _newIP: string,
+        session: { ip_change_count: number; created_at: Date },
+        isTrusted: boolean = false,
+    ): Promise<{ autoBlacklist?: boolean; suspicious?: boolean; reason?: string }> {
+        const TRUSTED_MULTIPLIER = 3;
+
+        const WINDOW_MINUTES   = parseInt(process.env.IP_ROTATION_WINDOW_MINUTES  ?? '10', 10);
+        const MAX_IN_WINDOW    = parseInt(process.env.IP_ROTATION_MAX_CHANGES     ?? '4',  10)
+                                 * (isTrusted ? TRUSTED_MULTIPLIER : 1);
+        const WARN_IN_WINDOW   = parseInt(process.env.IP_ROTATION_WARN_CHANGES    ?? '2',  10)
+                                 * (isTrusted ? TRUSTED_MULTIPLIER : 1);
+        const SESSION_LIFETIME = parseInt(process.env.IP_ROTATION_SESSION_MAX     ?? '30', 10)
+                                 * (isTrusted ? TRUSTED_MULTIPLIER : 1);
+
+        // Lifetime guard — too many total changes regardless of timing
+        if (session.ip_change_count >= SESSION_LIFETIME) {
+            return { autoBlacklist: true, reason: 'ip_rotation_lifetime_exceeded' };
+        }
+
+        // Sliding-window: count distinct IPs (including the incoming one) in the last WINDOW_MINUTES
+        const windowStart = new Date(Date.now() - WINDOW_MINUTES * 60_000);
+        const recentLogs  = await prisma.sessaoIpLog.findMany({
+            where:   { sessao_id: sessionId, recorded_at: { gte: windowStart } },
+            select:  { ip_address: true },
+            orderBy: { recorded_at: 'asc' },
         });
-        
-        console.log(`[Session] Updated session ${sessionId} to new IP: ${newIP}`);
+
+        // Include the new (not-yet-recorded) IP in the distinct count
+        const recentSet = new Set(recentLogs.map(l => l.ip_address));
+        recentSet.add(_newIP);
+        const distinctRecent = recentSet.size;
+
+        if (distinctRecent >= MAX_IN_WINDOW) {
+            return {
+                autoBlacklist: true,
+                reason: `ip_rotation_${distinctRecent}_ips_in_${WINDOW_MINUTES}min`,
+            };
+        }
+
+        if (distinctRecent >= WARN_IN_WINDOW) {
+            console.warn(`[Security] Session ${sessionId}: ${distinctRecent} distinct IPs in last ${WINDOW_MINUTES} min — suspicious`);
+            return { suspicious: true };
+        }
+
+        return {};
     }
 
     /**
-     * ADAPTIVE IP BINDING: Detect anomalies based on IP change patterns
-     * Returns risk score: 0-100 (higher = more suspicious)
-     */
-    private static async detectAnomalies(session: any): Promise<number> {
-        let riskScore = 0;
-        
-        // Base risk for any IP change
-        riskScore += 10;
-        
-        // Check IP change frequency using last_used_at as proxy
-        if (session.last_used_at) {
-            const hoursSinceLastChange = (Date.now() - session.last_used_at.getTime()) / 3600000;
-            
-            if (hoursSinceLastChange < 0.5) {
-                // IP changed less than 30 minutes ago - very suspicious
-                riskScore += 40;
-            } else if (hoursSinceLastChange < 1) {
-                // IP changed less than 1 hour ago - suspicious
-                riskScore += 25;
-            } else if (hoursSinceLastChange < 6) {
-                // IP changed less than 6 hours ago - moderate
-                riskScore += 15;
-            }
-        }
-        
-        // Check total IP changes
-        if (session.ip_change_count > 10) {
-            riskScore += 30; // Many changes overall
-        } else if (session.ip_change_count > 5) {
-            riskScore += 15; // Moderate changes
-        }
-        
-        // Check session age vs change count (rapid changes in new session = suspicious)
-        if (session.created_at) {
-            const sessionAgeHours = (Date.now() - session.created_at.getTime()) / 3600000;
-            
-            if (sessionAgeHours < 1 && session.ip_change_count > 3) {
-                // Too many changes too quickly in new session
-                riskScore += 30;
-            } else if (sessionAgeHours < 6 && session.ip_change_count > 5) {
-                // Moderate rapid changes
-                riskScore += 20;
-            }
-        }
-        
-        return Math.min(riskScore, 100); // Cap at 100
-    }
-
-    /**
-     * ADAPTIVE IP BINDING: Mark session as trusted device
+     * Mark a session's device as trusted.
+     * Persists a cross-session trust record in usuario_trusted_device so that the
+     * trust survives token rotation and is visible to admin tooling.
+     * Also flips trusted_device on the session row.
      */
     static async trustDevice(sessionId: string): Promise<void> {
+        const session = await prisma.sessao.findUnique({
+            where:  { id: sessionId },
+            select: { usuario_id: true, device_detail_id: true },
+        });
+        if (!session?.device_detail_id) {
+            throw new Error('Sessão não encontrada ou sem dispositivo associado');
+        }
+
+        // Upsert the persistent trust record (avoid duplicates on repeated calls)
+        const existing = await prisma.usuarioTrustedDevice.findFirst({
+            where: {
+                usuario_id:       session.usuario_id,
+                device_detail_id: session.device_detail_id,
+                trusted:          true,
+            },
+        });
+        if (!existing) {
+            await prisma.usuarioTrustedDevice.create({
+                data: {
+                    usuario_id:       session.usuario_id,
+                    device_detail_id: session.device_detail_id,
+                    trusted:          true,
+                    trusted_by:       session.usuario_id, // self-trust via user action
+                },
+            });
+        }
+
         await prisma.sessao.update({
             where: { id: sessionId },
-            data: { trusted_device: true }
+            data:  { trusted_device: true },
         });
-        
-        console.log(`[Session] Session ${sessionId} marked as trusted device`);
+
+        console.log(`[Session] Session ${sessionId} — device ${session.device_detail_id} trusted by user ${session.usuario_id}`);
     }
 
     /**

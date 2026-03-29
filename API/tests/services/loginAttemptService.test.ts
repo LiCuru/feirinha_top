@@ -310,6 +310,33 @@ describe('LoginAttemptService', () => {
       expect(status.isLocked).toBe(false);
     });
 
+    it('should write unlocked_at timestamp when unlocking', async () => {
+      await LoginAttemptService.lockAccount(testUserId, 30);
+      const before = new Date();
+      await LoginAttemptService.unlockAccount(testUserId);
+      const after = new Date();
+
+      const row = await prisma.usuarioLockout.findFirst({
+        where: { usuario_id: testUserId },
+        orderBy: { locked_at: 'desc' },
+      });
+      expect(row).not.toBeNull();
+      expect(row!.unlocked_at).not.toBeNull();
+      expect(row!.unlocked_at!.getTime()).toBeGreaterThanOrEqual(before.getTime());
+      expect(row!.unlocked_at!.getTime()).toBeLessThanOrEqual(after.getTime());
+    });
+
+    it('should write unlocked_by when a userId is supplied', async () => {
+      await LoginAttemptService.lockAccount(testUserId, 30);
+      await LoginAttemptService.unlockAccount(testUserId, testUserId);
+
+      const row = await prisma.usuarioLockout.findFirst({
+        where: { usuario_id: testUserId },
+        orderBy: { locked_at: 'desc' },
+      });
+      expect(row!.unlocked_by).toBe(testUserId);
+    });
+
     it('should handle unlocking when no lockout exists', async () => {
       await expect(
         LoginAttemptService.unlockAccount(testUserId)

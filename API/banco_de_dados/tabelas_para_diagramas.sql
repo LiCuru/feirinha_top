@@ -169,6 +169,13 @@ Table sessao_detail [headercolor: #126E7A] {
   suspicious_device_id uuid [ref: > device_detail.id]
 }
 
+Table sessao_ip_log [headercolor: #126E7A] {
+  id uuid [pk]
+  sessao_id uuid [not null, ref: > sessao.id]
+  ip_address varchar(45) [not null]
+  recorded_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
 Table suspicious_device_activity [headercolor: #126E7A] {
   id uuid [pk]
   device_detail_id uuid [not null]
@@ -336,6 +343,8 @@ Table usuario_lockout [headercolor: #126E7A] {
   locked_until timestamp(3) [not null]
   device_detail_id uuid
   locked_by uuid [ref: > usuario.id]
+  unlocked_at timestamp(3)
+  unlocked_by uuid [ref: > usuario.id]
 }
 
 Table usuario_trusted_device [headercolor: #126E7A] {
@@ -345,6 +354,8 @@ Table usuario_trusted_device [headercolor: #126E7A] {
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   trusted boolean [not null, default: true]
   trusted_by uuid [ref: > usuario.id]
+  untrusted_at timestamp(3)
+  untrusted_by uuid [ref: > usuario.id]
 }
 
 Table usuario_blacklisted_device [headercolor: #126E7A] {
@@ -352,7 +363,9 @@ Table usuario_blacklisted_device [headercolor: #126E7A] {
   usuario_id uuid [not null]
   device_detail_id uuid [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  blacklisted_by uuid
   unblacklisted boolean [not null, default: false]
+  unblacklisted_at timestamp(3)
   unblacklisted_by uuid
 }
 
@@ -633,6 +646,7 @@ Ref: usuario_lockout.usuario_id > usuario.id
 Ref: usuario_lockout.device_detail_id > device_detail.id
 Ref: usuario_blacklisted_device.usuario_id > usuario.id
 Ref: usuario_blacklisted_device.device_detail_id > device_detail.id
+Ref: usuario_blacklisted_device.blacklisted_by > usuario.id
 Ref: usuario_blacklisted_device.unblacklisted_by > usuario.id
 Ref: two_factor_attempt.usuario_id > usuario.id
 Ref: two_factor_attempt.device_detail_id > device_detail.id

@@ -301,31 +301,105 @@ describe('SecureSessionService', () => {
   });
 
   describe('trustDevice', () => {
-    it('should mark device as trusted', async () => {
+    it('marks session trusted_device=true and creates a usuario_trusted_device record', async () => {
       const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = createResult.sessionToken;
 
       await SecureSessionService.trustDevice(createResult.sessionId);
 
-      const updatedSession = await prisma.sessao.findUnique({
-        where: { id: createResult.sessionId }
-      });
-
+      const updatedSession = await prisma.sessao.findUnique({ where: { id: createResult.sessionId } });
       expect(updatedSession?.trusted_device).toBe(true);
+
+      // Persistent trust record must exist
+      const trustRecord = await prisma.usuarioTrustedDevice.findFirst({
+        where: { usuario_id: testUserId, device_detail_id: createResult.deviceDetailId, trusted: true },
+      });
+      expect(trustRecord).not.toBeNull();
+      expect(trustRecord!.trusted_by).toBe(testUserId);
+
+      // Cleanup
+      await prisma.usuarioTrustedDevice.deleteMany({ where: { id: trustRecord!.id } });
     });
 
-    it('should skip device checks for trusted sessions even with a completely different device', async () => {
+    it('calling trustDevice twice does not duplicate the trust record', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+
+      await SecureSessionService.trustDevice(createResult.sessionId);
+      await SecureSessionService.trustDevice(createResult.sessionId);
+
+      const count = await prisma.usuarioTrustedDevice.count({
+        where: { usuario_id: testUserId, device_detail_id: createResult.deviceDetailId, trusted: true },
+      });
+      expect(count).toBe(1);
+
+      await prisma.usuarioTrustedDevice.deleteMany({
+        where: { usuario_id: testUserId, device_detail_id: createResult.deviceDetailId },
+      });
+    });
+
+    it('trusted session is still rejected when the fingerprint does not match (stolen token)', async () => {
       const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = createResult.sessionToken;
 
       await SecureSessionService.trustDevice(createResult.sessionId);
 
+      // Attacker uses the stolen token from a completely different device
       const validationResult = await SecureSessionService.validateSession(
         testSessionToken,
-        mobileDevice // totally different device — trusted skips fingerprint check
+        mobileDevice // different fingerprint — must be caught even on trusted sessions
+      );
+
+      expect(validationResult.valid).toBe(false);
+      expect(validationResult.requiresReauth).toBe(true);
+
+      await prisma.usuarioTrustedDevice.deleteMany({
+        where: { usuario_id: testUserId, device_detail_id: createResult.deviceDetailId },
+      });
+    });
+
+    it('trusted session with the same fingerprint but a different IP is accepted without rotation check', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+
+      await SecureSessionService.trustDevice(createResult.sessionId);
+
+      // Same device, different IP — should be accepted (IP check skipped for trusted)
+      const validationResult = await SecureSessionService.validateSession(
+        testSessionToken,
+        { ...desktopDevice, ip: '203.0.113.42' }
       );
 
       expect(validationResult.valid).toBe(true);
+
+      await prisma.usuarioTrustedDevice.deleteMany({
+        where: { usuario_id: testUserId, device_detail_id: createResult.deviceDetailId },
+      });
+    });
+
+    it('session becomes untrusted when the usuario_trusted_device record is administratively revoked', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+
+      await SecureSessionService.trustDevice(createResult.sessionId);
+
+      // Admin revokes the trust record
+      await prisma.usuarioTrustedDevice.updateMany({
+        where: { usuario_id: testUserId, device_detail_id: createResult.deviceDetailId, trusted: true },
+        data:  { trusted: false, untrusted_at: new Date(), untrusted_by: testUserId },
+      });
+
+      // Validation should now use normal (non-trusted) path — fingerprint still matches, so valid
+      const result = await SecureSessionService.validateSession(testSessionToken, desktopDevice);
+      expect(result.valid).toBe(true);
+
+      // The session's trusted_device flag must have been cleared
+      const session = await prisma.sessao.findUnique({ where: { id: createResult.sessionId } });
+      expect(session?.trusted_device).toBe(false);
+
+      await prisma.usuarioTrustedDevice.deleteMany({
+        where: { usuario_id: testUserId, device_detail_id: createResult.deviceDetailId },
+      });
     });
   });
 
@@ -600,14 +674,12 @@ describe('SecureSessionService', () => {
       }
     });
 
-    it('trusted device bypasses the blacklist check', async () => {
+    it('trusted device is still blocked when the device is blacklisted per-user', async () => {
       const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = createResult.sessionToken;
 
-      // Trust the device first
       await SecureSessionService.trustDevice(createResult.sessionId);
 
-      // Blacklist it
       const entry = await prisma.usuarioBlacklistedDevice.create({
         data: {
           usuario_id:       testUserId,
@@ -616,12 +688,15 @@ describe('SecureSessionService', () => {
         },
       });
 
-      // Trusted sessions skip all device checks — should still be valid
+      // Per-user blacklist applies even to trusted sessions
       const result = await SecureSessionService.validateSession(testSessionToken, desktopDevice);
-      expect(result.valid).toBe(true);
+      expect(result.valid).toBe(false);
+      expect(result.requiresReauth).toBe(true);
 
-      // Cleanup
       await prisma.usuarioBlacklistedDevice.deleteMany({ where: { id: entry.id } });
+      await prisma.usuarioTrustedDevice.deleteMany({
+        where: { usuario_id: testUserId, device_detail_id: createResult.deviceDetailId },
+      });
     });
   });
 
@@ -749,6 +824,293 @@ describe('SecureSessionService', () => {
       testSessionToken = r2.sessionToken;
       const accepted = await SecureSessionService.validateSession(r2.sessionToken, desktopDevice);
       expect(accepted.valid).toBe(true);
+    });
+  });
+
+  describe('IP rotation detection', () => {
+    // Override rotation thresholds to low values so tests run quickly
+    const origWindow  = process.env.IP_ROTATION_WINDOW_MINUTES;
+    const origMax     = process.env.IP_ROTATION_MAX_CHANGES;
+    const origWarn    = process.env.IP_ROTATION_WARN_CHANGES;
+    const origSession = process.env.IP_ROTATION_SESSION_MAX;
+
+    beforeEach(() => {
+      process.env.IP_ROTATION_WINDOW_MINUTES = '60'; // wide window so all changes are in-window
+      process.env.IP_ROTATION_MAX_CHANGES    = '3';  // auto-blacklist after 3 distinct IPs
+      process.env.IP_ROTATION_WARN_CHANGES   = '2';  // warn after 2
+      process.env.IP_ROTATION_SESSION_MAX    = '10'; // lifetime cap
+    });
+
+    afterEach(() => {
+      process.env.IP_ROTATION_WINDOW_MINUTES = origWindow;
+      process.env.IP_ROTATION_MAX_CHANGES    = origMax;
+      process.env.IP_ROTATION_WARN_CHANGES   = origWarn;
+      process.env.IP_ROTATION_SESSION_MAX    = origSession;
+    });
+
+    it('accepts a single IP change on a desktop session', async () => {
+      const { sessionToken } = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = sessionToken;
+
+      const differentIP = { ...desktopDevice, ip: '10.20.30.41' };
+      const result = await SecureSessionService.validateSession(sessionToken, differentIP);
+      expect(result.valid).toBe(true);
+    });
+
+    it('flags session as suspicious after WARN_CHANGES distinct IPs in window', async () => {
+      const { sessionToken, sessionId } = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = sessionToken;
+
+      // Seed ip_log to already have WARN_CHANGES - 1 entries
+      const now = new Date();
+      await prisma.sessaoIpLog.createMany({
+        data: [
+          { sessao_id: sessionId, ip_address: '10.0.0.1', recorded_at: now },
+        ],
+      });
+
+      // One more IP change pushes it to WARN level (2 in window)
+      const result = await SecureSessionService.validateSession(sessionToken, { ...desktopDevice, ip: '10.0.0.2' });
+      expect(result.valid).toBe(true);
+      expect(result.suspicious).toBe(true);
+    });
+
+    it('auto-blacklists the device and revokes session when rotation threshold is hit', async () => {
+      const { sessionToken, sessionId, deviceDetailId } = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = sessionToken;
+
+      // Pre-fill ip_log so next change exceeds MAX_CHANGES (3) distinct IPs in window
+      const now = new Date();
+      await prisma.sessaoIpLog.createMany({
+        data: [
+          { sessao_id: sessionId, ip_address: '10.0.1.1', recorded_at: now },
+          { sessao_id: sessionId, ip_address: '10.0.1.2', recorded_at: now },
+        ],
+      });
+
+      const result = await SecureSessionService.validateSession(sessionToken, { ...desktopDevice, ip: '10.0.1.3' });
+      expect(result.valid).toBe(false);
+      expect(result.reason).toMatch(/rotação|rotation/i);
+
+      // Session must be revoked in DB
+      const session = await prisma.sessao.findUnique({ where: { id: sessionId } });
+      expect(session!.revoked).toBe(true);
+      expect(session!.revoked_reason).toMatch(/ip_rotation/);
+
+      // Device must be auto-blacklisted for this user
+      const bl = await prisma.usuarioBlacklistedDevice.findFirst({
+        where: { usuario_id: testUserId, device_detail_id: deviceDetailId, unblacklisted: false },
+      });
+      expect(bl).not.toBeNull();
+
+      // Cleanup
+      await prisma.usuarioBlacklistedDevice.deleteMany({ where: { usuario_id: testUserId, device_detail_id: deviceDetailId } });
+    });
+
+    it('auto-blacklists when lifetime IP change count is exceeded', async () => {
+      process.env.IP_ROTATION_SESSION_MAX = '2'; // low cap for this test
+
+      const { sessionToken, sessionId, deviceDetailId } = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = sessionToken;
+
+      // Increment ip_change_count directly to reach the lifetime cap
+      await prisma.sessao.update({
+        where: { id: sessionId },
+        data:  { ip_change_count: 2 },
+      });
+
+      const result = await SecureSessionService.validateSession(sessionToken, { ...desktopDevice, ip: '172.16.0.99' });
+      expect(result.valid).toBe(false);
+      expect(result.reason).toMatch(/rotação|rotation/i);
+
+      const session = await prisma.sessao.findUnique({ where: { id: sessionId } });
+      expect(session!.revoked).toBe(true);
+      expect(session!.revoked_reason).toMatch(/ip_rotation/);
+
+      await prisma.usuarioBlacklistedDevice.deleteMany({ where: { usuario_id: testUserId, device_detail_id: deviceDetailId } });
+    });
+
+    it('mobile IP changes are not scored — no auto-blacklist regardless of frequency', async () => {
+      const { sessionToken, sessionId } = await SecureSessionService.createSession(testUserId, mobileDevice);
+      testSessionToken = sessionToken;
+
+      // Pre-fill more than MAX_CHANGES distinct IPs
+      const now = new Date();
+      await prisma.sessaoIpLog.createMany({
+        data: [
+          { sessao_id: sessionId, ip_address: '10.1.1.1', recorded_at: now },
+          { sessao_id: sessionId, ip_address: '10.1.1.2', recorded_at: now },
+          { sessao_id: sessionId, ip_address: '10.1.1.3', recorded_at: now },
+        ],
+      });
+      await prisma.sessao.update({ where: { id: sessionId }, data: { ip_change_count: 3 } });
+
+      const result = await SecureSessionService.validateSession(sessionToken, { ...mobileDevice, ip: '10.1.1.4' });
+      expect(result.valid).toBe(true);
+      // Mobile should never be flagged as suspicious by IP changes
+      expect(result.suspicious).toBeFalsy();
+    });
+
+    it('trusted device is allowed up to TRUSTED_MULTIPLIER × MAX_CHANGES distinct IPs before auto-blacklist', async () => {
+      // With defaults: MAX=3 (test env), TRUSTED_MULTIPLIER=3 → trusted cap = 9 distinct IPs
+      // Seed 8 distinct IPs in the window — trusted session must still be accepted
+      const { sessionToken, sessionId, deviceDetailId } = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = sessionToken;
+
+      await SecureSessionService.trustDevice(sessionId);
+
+      const now = new Date();
+      await prisma.sessaoIpLog.createMany({
+        data: Array.from({ length: 8 }, (_, i) => ({
+          sessao_id:   sessionId,
+          ip_address:  `172.16.${i}.1`,
+          recorded_at: now,
+        })),
+      });
+      await prisma.sessao.update({ where: { id: sessionId }, data: { ip_change_count: 8 } });
+
+      // 8 existing + 1 incoming = 9 distinct → equals cap, so auto-blacklist fires
+      // One fewer: use an already-seen IP so distinctRecent stays at 8 < 9
+      const result = await SecureSessionService.validateSession(sessionToken, { ...desktopDevice, ip: '172.16.0.1' });
+      expect(result.valid).toBe(true);
+
+      await prisma.usuarioTrustedDevice.deleteMany({ where: { usuario_id: testUserId, device_detail_id: deviceDetailId } });
+    });
+
+    it('trusted device is auto-blacklisted when it exceeds the relaxed rotation cap', async () => {
+      // Seed MAX*MULTIPLIER-1 = 8 distinct IPs, then add a 9th new one → triggers blacklist
+      const { sessionToken, sessionId, deviceDetailId } = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = sessionToken;
+
+      await SecureSessionService.trustDevice(sessionId);
+
+      const now = new Date();
+      await prisma.sessaoIpLog.createMany({
+        data: Array.from({ length: 8 }, (_, i) => ({
+          sessao_id:   sessionId,
+          ip_address:  `172.16.${i}.1`,
+          recorded_at: now,
+        })),
+      });
+      await prisma.sessao.update({ where: { id: sessionId }, data: { ip_change_count: 8 } });
+
+      // Incoming is a brand-new IP → distinctRecent = 9 = cap → auto-blacklist
+      const result = await SecureSessionService.validateSession(sessionToken, { ...desktopDevice, ip: '10.255.255.99' });
+      expect(result.valid).toBe(false);
+      expect(result.reason).toMatch(/rotação|rotation/i);
+
+      const session = await prisma.sessao.findUnique({ where: { id: sessionId } });
+      expect(session!.revoked).toBe(true);
+      expect(session!.revoked_reason).toMatch(/ip_rotation/);
+
+      await prisma.usuarioBlacklistedDevice.deleteMany({ where: { usuario_id: testUserId, device_detail_id: deviceDetailId } });
+      await prisma.usuarioTrustedDevice.deleteMany({ where: { usuario_id: testUserId, device_detail_id: deviceDetailId } });
+    });
+  });
+
+  describe('Account lockout check', () => {
+    it('rejects session validation when the account is locked out', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+
+      const lockedUntil = new Date(Date.now() + 60_000); // 1 minute from now
+      const lockout = await prisma.usuarioLockout.create({
+        data: {
+          usuario_id:   testUserId,
+          locked_until: lockedUntil,
+          locked_at:    new Date(),
+        },
+      });
+
+      try {
+        const result = await SecureSessionService.validateSession(testSessionToken, desktopDevice);
+
+        expect(result.valid).toBe(false);
+        expect(result.reason).toMatch(/bloqueada/i);
+      } finally {
+        await prisma.usuarioLockout.deleteMany({ where: { id: lockout.id } });
+      }
+    });
+
+    it('accepts session after lockout has expired', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+
+      // Create an already-expired lockout
+      const lockout = await prisma.usuarioLockout.create({
+        data: {
+          usuario_id:   testUserId,
+          locked_until: new Date(Date.now() - 1000), // 1 second in the past
+          locked_at:    new Date(Date.now() - 61_000),
+        },
+      });
+
+      try {
+        const result = await SecureSessionService.validateSession(testSessionToken, desktopDevice);
+        expect(result.valid).toBe(true);
+      } finally {
+        await prisma.usuarioLockout.deleteMany({ where: { id: lockout.id } });
+      }
+    });
+
+    it('lockout check does not affect sessions of other users', async () => {
+      const otherUser = await prisma.usuario.create({
+        data: { email: `lockout-other-${Date.now()}@example.com`, email_validado: true },
+      });
+
+      try {
+        // Lock the other user
+        const lockout = await prisma.usuarioLockout.create({
+          data: {
+            usuario_id:   otherUser.id,
+            locked_until: new Date(Date.now() + 60_000),
+            locked_at:    new Date(),
+          },
+        });
+
+        const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+        testSessionToken = createResult.sessionToken;
+
+        const result = await SecureSessionService.validateSession(testSessionToken, desktopDevice);
+        expect(result.valid).toBe(true);
+
+        await prisma.usuarioLockout.deleteMany({ where: { id: lockout.id } });
+      } finally {
+        await prisma.sessaoDetail.deleteMany({ where: { usuario_id: otherUser.id } });
+        await prisma.sessao.deleteMany({ where: { usuario_id: otherUser.id } });
+        await prisma.usuario.delete({ where: { id: otherUser.id } });
+      }
+    });
+
+    it('global device blacklist takes precedence over lockout (device blocked first in code)', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+
+      const lockedUntil = new Date(Date.now() + 60_000);
+      const lockout = await prisma.usuarioLockout.create({
+        data: {
+          usuario_id:   testUserId,
+          locked_until: lockedUntil,
+          locked_at:    new Date(),
+        },
+      });
+      await prisma.deviceDetail.update({
+        where: { id: createResult.deviceDetailId },
+        data:  { blacklisted: true, blacklisted_by: testUserId },
+      });
+
+      try {
+        const result = await SecureSessionService.validateSession(testSessionToken, desktopDevice);
+        expect(result.valid).toBe(false);
+        // Lockout reason comes first in the code, so that's what we get
+        expect(result.reason).toMatch(/bloqueada/i);
+      } finally {
+        await prisma.usuarioLockout.deleteMany({ where: { id: lockout.id } });
+        await prisma.deviceDetail.update({
+          where: { id: createResult.deviceDetailId },
+          data:  { blacklisted: false, blacklisted_by: null },
+        });
+      }
     });
   });
 

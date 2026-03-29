@@ -175,15 +175,32 @@ async function ensureSchema() {
     }
   }
 
-  // New column on usuario_lockout (locked_by)
-  try {
-    await prisma.$executeRawUnsafe(
-      'ALTER TABLE "usuario_lockout" ADD COLUMN IF NOT EXISTS "locked_by" UUID'
-    );
-    console.log('[tests/setup] ensureSchema: verified/added usuario_lockout.locked_by');
-  } catch (err) {
-    console.error('[tests/setup] ensureSchema (usuario_lockout.locked_by) failed (non-fatal):', err);
+  // New columns on usuario_lockout (locked_by, unlocked_at, unlocked_by)
+  for (const col of [
+    'ALTER TABLE "usuario_lockout" ADD COLUMN IF NOT EXISTS "locked_by" UUID',
+    'ALTER TABLE "usuario_lockout" ADD COLUMN IF NOT EXISTS "unlocked_at" TIMESTAMP(3)',
+    'ALTER TABLE "usuario_lockout" ADD COLUMN IF NOT EXISTS "unlocked_by" UUID',
+  ]) {
+    try {
+      await prisma.$executeRawUnsafe(col);
+    } catch (err) {
+      console.error('[tests/setup] ensureSchema (usuario_lockout) failed (non-fatal):', err);
+    }
   }
+  console.log('[tests/setup] ensureSchema: verified/added usuario_lockout.locked_by + unlocked_at + unlocked_by');
+
+  // New columns on usuario_blacklisted_device (blacklisted_by, unblacklisted_at)
+  for (const col of [
+    'ALTER TABLE "usuario_blacklisted_device" ADD COLUMN IF NOT EXISTS "blacklisted_by" UUID',
+    'ALTER TABLE "usuario_blacklisted_device" ADD COLUMN IF NOT EXISTS "unblacklisted_at" TIMESTAMP(3)',
+  ]) {
+    try {
+      await prisma.$executeRawUnsafe(col);
+    } catch (err) {
+      console.error('[tests/setup] ensureSchema (usuario_blacklisted_device) failed (non-fatal):', err);
+    }
+  }
+  console.log('[tests/setup] ensureSchema: verified/added usuario_blacklisted_device.blacklisted_by + unblacklisted_at');
 
   // New table: usuario_trusted_device
   try {
@@ -201,6 +218,33 @@ async function ensureSchema() {
     console.log('[tests/setup] ensureSchema: verified/created usuario_trusted_device');
   } catch (err) {
     console.error('[tests/setup] ensureSchema (usuario_trusted_device) failed (non-fatal):', err);
+  }
+
+  // Add untrusted_at / untrusted_by to usuario_trusted_device if missing
+  try {
+    await prisma.$executeRawUnsafe(`ALTER TABLE "usuario_trusted_device" ADD COLUMN IF NOT EXISTS "untrusted_at" TIMESTAMP(3)`);
+    await prisma.$executeRawUnsafe(`ALTER TABLE "usuario_trusted_device" ADD COLUMN IF NOT EXISTS "untrusted_by" UUID`);
+    console.log('[tests/setup] ensureSchema: verified/added untrusted columns to usuario_trusted_device');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (usuario_trusted_device untrusted cols) failed (non-fatal):', err);
+  }
+
+  // sessao_ip_log — per-session timestamped IP change history
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "sessao_ip_log" (
+        "id"          UUID         NOT NULL DEFAULT gen_random_uuid(),
+        "sessao_id"   UUID         NOT NULL,
+        "ip_address"  VARCHAR(45)  NOT NULL,
+        "recorded_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "pk_sessao_ip_log" PRIMARY KEY ("id"),
+        CONSTRAINT "fk_sessao_ip_log_sessao_id"
+          FOREIGN KEY ("sessao_id") REFERENCES "sessao"("id") ON DELETE CASCADE
+      )
+    `);
+    console.log('[tests/setup] ensureSchema: verified/created sessao_ip_log');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (sessao_ip_log) failed (non-fatal):', err);
   }
 
   // CEP table is created by prisma db push, no need to create it manually

@@ -15,6 +15,7 @@ export interface LoginResponse {
   user?: User;
   error?: string;
   requiresPasswordChange?: boolean;
+  requiresTwoFactor?: boolean;
 }
 
 export interface RegisterResponse {
@@ -37,6 +38,8 @@ export const useAuthStore = defineStore('auth', () => {
   const pendingSessionToken = ref<string | null>(null)
   const pendingUser = ref<User | null>(null)
   const pendingIsAdmin = ref(false)
+  // Holds the email while 2FA verification is pending
+  const pendingTwoFactorEmail = ref<string | null>(null)
 
   // Computed
   const isAuthenticated = computed(() => !!sessionToken.value && !!user.value)
@@ -67,7 +70,7 @@ export const useAuthStore = defineStore('auth', () => {
       });
 
   // Use a typed structure with optional known fields to avoid 'any'
-  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; requiresPasswordChange?: boolean } = {};
+  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; email?: string } = {};
       const contentType = response.headers.get('content-type');
       try {
         if (contentType && contentType.includes('application/json')) {
@@ -80,6 +83,11 @@ export const useAuthStore = defineStore('auth', () => {
       } catch (parseErr) {
         console.error('Erro ao interpretar JSON de login:', parseErr);
         data = { error: 'Falha ao interpretar resposta do servidor' };
+      }
+
+      if (response.ok && data.requiresTwoFactor) {
+        pendingTwoFactorEmail.value = data.email ?? null;
+        return { success: true, requiresTwoFactor: true };
       }
 
       if (response.ok && data.sessionToken) {
@@ -269,6 +277,191 @@ export const useAuthStore = defineStore('auth', () => {
     requiresPasswordChange.value = false;
   };
 
+  // ── 2FA management (authenticated) ──────────────────────────────────────
+
+  const get2FAStatus = async (): Promise<{
+    enabled: boolean; required: boolean; backupCodesCount: number
+  } | null> => {
+    const token = sessionToken.value;
+    if (!token) return null;
+    try {
+      const deviceInfo = await getDeviceInfo();
+      const res = await fetch(`${apiBase}/auth/2fa/status`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'x-device-info': JSON.stringify({ user_agent: deviceInfo.user_agent, device_type: deviceInfo.device_type }),
+        },
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch { return null; }
+  };
+
+  const setup2FA = async (): Promise<{
+    ok: boolean; secret?: string; qrCodeUrl?: string; backupCodes?: string[]; error?: string
+  }> => {
+    const token = sessionToken.value;
+    if (!token) return { ok: false, error: 'Não autenticado' };
+    try {
+      const deviceInfo = await getDeviceInfo();
+      const res = await fetch(`${apiBase}/auth/2fa/setup`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'x-device-info': JSON.stringify({
+            user_agent: deviceInfo.user_agent, device_type: deviceInfo.device_type,
+            screen_resolution: deviceInfo.screen_resolution, screen_color_depth: deviceInfo.screen_color_depth,
+            pixel_ratio: deviceInfo.pixel_ratio,
+          }),
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao configurar 2FA' };
+      return { ok: true, secret: data.secret, qrCodeUrl: data.qrCodeUrl, backupCodes: data.backupCodes };
+    } catch { return { ok: false, error: 'Erro de conexão' }; }
+  };
+
+  const verifySetup2FA = async (token: string): Promise<{ ok: boolean; error?: string }> => {
+    const sessionTok = sessionToken.value;
+    if (!sessionTok) return { ok: false, error: 'Não autenticado' };
+    try {
+      const deviceInfo = await getDeviceInfo();
+      const res = await fetch(`${apiBase}/auth/2fa/verify-setup`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessionTok}`,
+          'x-device-info': JSON.stringify({
+            user_agent: deviceInfo.user_agent, device_type: deviceInfo.device_type,
+            screen_resolution: deviceInfo.screen_resolution, screen_color_depth: deviceInfo.screen_color_depth,
+            pixel_ratio: deviceInfo.pixel_ratio,
+          }),
+        },
+        body: JSON.stringify({ token }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data?.error ?? 'Código inválido' };
+      return { ok: true };
+    } catch { return { ok: false, error: 'Erro de conexão' }; }
+  };
+
+  const disable2FA = async (senha: string): Promise<{ ok: boolean; error?: string }> => {
+    const sessionTok = sessionToken.value;
+    if (!sessionTok) return { ok: false, error: 'Não autenticado' };
+    try {
+      const deviceInfo = await getDeviceInfo();
+      const res = await fetch(`${apiBase}/auth/2fa/disable`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessionTok}`,
+          'x-device-info': JSON.stringify({
+            user_agent: deviceInfo.user_agent, device_type: deviceInfo.device_type,
+            screen_resolution: deviceInfo.screen_resolution, screen_color_depth: deviceInfo.screen_color_depth,
+            pixel_ratio: deviceInfo.pixel_ratio,
+          }),
+        },
+        body: JSON.stringify({ senha }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao desativar 2FA' };
+      return { ok: true };
+    } catch { return { ok: false, error: 'Erro de conexão' }; }
+  };
+
+  const regenerateBackupCodes = async (): Promise<{ ok: boolean; backupCodes?: string[]; error?: string }> => {
+    const sessionTok = sessionToken.value;
+    if (!sessionTok) return { ok: false, error: 'Não autenticado' };
+    try {
+      const deviceInfo = await getDeviceInfo();
+      const res = await fetch(`${apiBase}/auth/2fa/regenerate-backup-codes`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessionTok}`,
+          'x-device-info': JSON.stringify({
+            user_agent: deviceInfo.user_agent, device_type: deviceInfo.device_type,
+            screen_resolution: deviceInfo.screen_resolution, screen_color_depth: deviceInfo.screen_color_depth,
+            pixel_ratio: deviceInfo.pixel_ratio,
+          }),
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao gerar códigos' };
+      return { ok: true, backupCodes: data.backupCodes };
+    } catch { return { ok: false, error: 'Erro de conexão' }; }
+  };
+
+  const verify2FA = async (token: string): Promise<LoginResponse> => {
+    const email = pendingTwoFactorEmail.value;
+    if (!email) return { success: false, error: 'Sessão de 2FA expirada, faça login novamente' };
+    isLoading.value = true;
+    error.value = null;
+    try {
+      const deviceInfo = await getDeviceInfo();
+      const res = await fetch(`${apiBase}/auth/2fa/verify-login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-device-info': JSON.stringify({
+            user_agent:         deviceInfo.user_agent,
+            device_type:        deviceInfo.device_type,
+            screen_resolution:  deviceInfo.screen_resolution,
+            screen_color_depth: deviceInfo.screen_color_depth,
+            pixel_ratio:        deviceInfo.pixel_ratio,
+          }),
+        },
+        body: JSON.stringify({ email, token }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        error.value = data?.error ?? 'Código 2FA inválido';
+        return { success: false, error: error.value as string };
+      }
+      pendingTwoFactorEmail.value = null;
+      sessionToken.value = data.sessionToken;
+      if (data.user) user.value = data.user as User;
+      isAdmin.value = data.isAdmin === true;
+      localStorage.setItem('sessionToken', data.sessionToken);
+      return { success: true };
+    } catch {
+      error.value = 'Erro de conexão';
+      return { success: false, error: 'Erro de conexão' };
+    } finally {
+      isLoading.value = false;
+    }
+  };
+
+  const trustDevice = async (): Promise<{ ok: boolean; error?: string }> => {
+    const token = sessionToken.value;
+    if (!token) return { ok: false, error: 'Não autenticado' };
+    try {
+      const deviceInfo = await getDeviceInfo();
+      const res = await fetch(`${apiBase}/auth/trust-device`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+          'x-device-info': JSON.stringify({
+            user_agent:         deviceInfo.user_agent,
+            device_type:        deviceInfo.device_type,
+            screen_resolution:  deviceInfo.screen_resolution,
+            screen_color_depth: deviceInfo.screen_color_depth,
+            pixel_ratio:        deviceInfo.pixel_ratio,
+          }),
+        },
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        return { ok: false, error: data?.error ?? 'Erro ao confiar no dispositivo' };
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Erro de conexão' };
+    }
+  };
+
   const commitPendingSession = (): void => {
     if (!pendingSessionToken.value) return;
     sessionToken.value = pendingSessionToken.value;
@@ -301,7 +494,15 @@ export const useAuthStore = defineStore('auth', () => {
     clearError,
     clearRequiresPasswordChange,
     commitPendingSession,
+    verify2FA,
+    trustDevice,
+    get2FAStatus,
+    setup2FA,
+    verifySetup2FA,
+    disable2FA,
+    regenerateBackupCodes,
     pendingSessionToken: readonly(pendingSessionToken),
+    pendingTwoFactorEmail: readonly(pendingTwoFactorEmail),
     apiBase
   };
 });

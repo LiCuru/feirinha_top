@@ -1,4 +1,5 @@
 <template>
+  <n-dialog-provider>
   <div class="dashboard">
     <n-tabs v-model:value="activeTab" type="card" size="large" animated>
 
@@ -296,7 +297,7 @@
           </n-card>
 
           <!-- Blacklist device card -->
-          <n-card title="Blacklist de dispositivo por usuário" class="section-card">
+          <n-card title="Bloqueio (blacklist) de dispositivo por usuário" class="section-card">
             <template #header-extra>
               <n-button size="small" secondary @click="openHistoryDrawer('blacklistHistory')">
                 Ver histórico
@@ -494,7 +495,7 @@
   <n-drawer v-model:show="historyDrawer.lockoutHistory" width="900" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
-        Histórico de bloqueios
+        Histórico de bloqueio de conta
         <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredLockoutHistory.length }} / {{ store.lockoutHistory.length }}</n-text>
       </template>
       <n-spin :show="store.historyLoading">
@@ -538,7 +539,7 @@
   <n-drawer v-model:show="historyDrawer.blacklistHistory" width="960" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
-        Histórico de blacklist por usuário
+        Histórico de bloqueio (blacklist) de dispositivo por usuário
         <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredBlacklistHistory.length }} / {{ store.blacklistedDevicesHistory.length }}</n-text>
       </template>
       <n-spin :show="store.historyLoading">
@@ -698,6 +699,8 @@
     </n-spin>
   </n-modal>
 
+  </n-dialog-provider>
+
 </template>
 
 <script setup lang="ts">
@@ -707,11 +710,13 @@ import {
   NTabs, NTabPane, NCard, NGrid, NGi, NStatistic, NText, NSpace, NTag,
   NDataTable, NButton, NSelect, NSpin, NEmpty, NForm, NFormItem,
   NAlert, NInput, NInputNumber, NDrawer, NDrawerContent, NModal, NDivider,
+  NDialogProvider, useDialog,
   type DataTableColumns,
 } from 'naive-ui'
 import { useSecurityDashboardStore } from '../stores/SecurityDashboardStore'
 
-const store = useSecurityDashboardStore()
+const store  = useSecurityDashboardStore()
+const dialog = useDialog()
 
 const activeTab = ref('seguranca')
 
@@ -1215,12 +1220,26 @@ const filteredDevices = computed(() =>
   enrichedDevices.value.filter(d => matchesAll(d, devFilters.value))
 )
 
-async function handleBlacklistDevice(row: any) {
-  deviceBlacklistLoading.value = row.device_detail_id
-  deviceBlacklistError.value   = null
-  const result = await store.adminBlacklistDevice(row.usuario_id, row.device_detail_id)
-  deviceBlacklistLoading.value = null
-  if (!result.ok) deviceBlacklistError.value = result.error ?? 'Erro ao adicionar à blacklist'
+function handleBlacklistDevice(row: any) {
+  const doBlacklist = async () => {
+    deviceBlacklistLoading.value = row.device_detail_id
+    deviceBlacklistError.value   = null
+    const result = await store.adminBlacklistDevice(row.usuario_id, row.device_detail_id)
+    deviceBlacklistLoading.value = null
+    if (!result.ok) deviceBlacklistError.value = result.error ?? 'Erro ao adicionar à blacklist'
+  }
+
+  if (row.is_trusted) {
+    dialog.warning({
+      title: 'Dispositivo confiável',
+      content: 'Este dispositivo está marcado como confiável para este usuário. Ao bloqueá-lo, o status de confiável será revogado. Deseja continuar?',
+      positiveText: 'Bloquear mesmo assim',
+      negativeText: 'Cancelar',
+      onPositiveClick: doBlacklist,
+    })
+  } else {
+    doBlacklist()
+  }
 }
 
 async function handleUnblacklistDevice(row: any) {
@@ -1278,12 +1297,12 @@ const devicesColumns = computed<DataTableColumns>(() => [
           size: 'small', type: 'default', ghost: true,
           loading: deviceBlacklistLoading.value === row.device_detail_id,
           onClick: () => handleUnblacklistDevice(row),
-        }, { default: () => 'Remover blacklist' })
+        }, { default: () => 'Remover bloqueio' })
       : h(NButton, {
           size: 'small', type: 'error', ghost: true,
           loading: deviceBlacklistLoading.value === row.device_detail_id,
           onClick: () => handleBlacklistDevice(row),
-        }, { default: () => 'Blacklist' }),
+        }, { default: () => 'Bloquear' }),
   },
 ])
 
@@ -1299,13 +1318,25 @@ const filteredGlobalDevices = computed(() =>
   enrichedGlobalDevices.value.filter(d => matchesAll(d, gdFilters.value))
 )
 
-async function handleGlobalBlacklist(row: any) {
-  globalBlacklistLoading.value = row.id
-  globalBlacklistError.value   = null
-  const result = await store.globalBlacklistDevice(row.id)
-  globalBlacklistLoading.value = null
-  if (!result.ok) {
-    globalBlacklistError.value = result.error ?? 'Erro'
+function handleGlobalBlacklist(row: any) {
+  const doGlobalBlacklist = async () => {
+    globalBlacklistLoading.value = row.id
+    globalBlacklistError.value   = null
+    const result = await store.globalBlacklistDevice(row.id)
+    globalBlacklistLoading.value = null
+    if (!result.ok) globalBlacklistError.value = result.error ?? 'Erro'
+  }
+
+  if (row.is_trusted) {
+    dialog.warning({
+      title: 'Dispositivo confiável',
+      content: 'Este dispositivo está marcado como confiável por um ou mais usuários. Ao bloqueá-lo globalmente, todos os registros de confiança serão revogados. Deseja continuar?',
+      positiveText: 'Bloquear globalmente mesmo assim',
+      negativeText: 'Cancelar',
+      onPositiveClick: doGlobalBlacklist,
+    })
+  } else {
+    doGlobalBlacklist()
   }
 }
 
@@ -1668,6 +1699,9 @@ const allUsersLockout = computed(() => {
       locked:                !!lockout,
       locked_at:             lockout?.locked_at ?? null,
       locked_until:          lockout?.locked_until ?? null,
+      locked_by:             lockout?.locked_by ?? null,
+      locked_by_email:       lockout?.locked_by_email ?? null,
+      locked_by_nome:        lockout?.locked_by_nome ?? null,
     }
   })
 })
@@ -1789,7 +1823,7 @@ const rgFilters  = ref<Record<string, string>>({}) // revoked grants
 
 // Enriched (split datetime virtual fields) + filtered datasets
 const enrichedLockoutHistory = computed(() =>
-  splitDatetime(store.lockoutHistory, ['locked_at', 'locked_until'])
+  splitDatetime(store.lockoutHistory, ['locked_at', 'locked_until', 'unlocked_at'])
 )
 const filteredLockoutHistory = computed(() =>
   enrichedLockoutHistory.value.filter(r => matchesAll(r, lohFilters.value))
@@ -1803,7 +1837,7 @@ const filteredRevokedSessions = computed(() =>
 )
 
 const enrichedBlacklistHistory = computed(() =>
-  splitDatetime(store.blacklistedDevicesHistory, ['blacklisted_at'])
+  splitDatetime(store.blacklistedDevicesHistory, ['blacklisted_at', 'unblacklisted_at'])
 )
 const filteredBlacklistHistory = computed(() =>
   enrichedBlacklistHistory.value.filter(r => matchesAll(r, blhFilters.value))
@@ -1858,10 +1892,19 @@ const lockoutHistoryColumns = computed<DataTableColumns>(() => [
     render: (row: any) => h(NTag, { size: 'small', type: row.expired ? 'default' : 'warning' },
       { default: () => row.expired ? 'Expirado' : 'Ativo' }),
   },
-  dateCol('Bloqueado em', 'locked_at',    lohFilters.value, enrichedLockoutHistory.value),
-  timeCol(lohFilters.value)('locked_at'),
-  dateCol('Até',          'locked_until', lohFilters.value, enrichedLockoutHistory.value),
-  timeCol(lohFilters.value)('locked_until'),
+  dateCol('Data do bloqueio', 'locked_at', lohFilters.value, enrichedLockoutHistory.value),
+  { key: 'locked_at_time',    width: W_TIME_COL, title: () => colHeader('Hora do bloqueio',  'locked_at_time',    lohFilters.value), render: (row: any) => row.locked_at_time    ?? '—' },
+  dateCol('Bloqueio até',     'locked_until', lohFilters.value, enrichedLockoutHistory.value),
+  { key: 'locked_until_time', width: W_TIME_COL, title: () => colHeader('Bloqueio até hora', 'locked_until_time', lohFilters.value), render: (row: any) => row.locked_until_time ?? '—' },
+  {
+    key: 'unlocked_by_email', width: 180, ellipsis: true,
+    title: () => colHeader('Desbloqueado por', 'unlocked_by_email', lohFilters.value),
+    render: (row: any) => row.unlocked_by
+      ? userCell(row.unlocked_by, row.unlocked_by_nome, row.unlocked_by_email ?? row.unlocked_by)
+      : h('span', { style: 'opacity:.5' }, '—'),
+  },
+  dateCol('Desbloqueio Data', 'unlocked_at', lohFilters.value, enrichedLockoutHistory.value),
+  { key: 'unlocked_at_time', width: W_TIME_COL, title: () => colHeader('Desbloqueio Hora', 'unlocked_at_time', lohFilters.value), render: (row: any) => row.unlocked_at_time ?? '—' },
 ])
 
 // ── Revoked sessions history columns ─────────────────────────────────────────
@@ -1895,7 +1938,7 @@ const revokedSessionsHistoryColumns = computed<DataTableColumns>(() => [
     render: (row: any) => h(NTag, { size: 'small', type: revokeTagType(row.revoked_reason) }, { default: () => row.revoked_reason ?? '—' }),
   },
   dateCol('Revogada em', 'revoked_at', rsFilters.value, enrichedRevokedSessions.value),
-  timeCol(rsFilters.value)('revoked_at'),
+  { key: 'revoked_at_time', width: W_TIME_COL, title: () => colHeader('Revogada em Hora', 'revoked_at_time', rsFilters.value), render: (row: any) => row.revoked_at_time ?? '—' },
   {
     key: 'revoked_by_email', width: 180, ellipsis: true,
     title: () => colHeader('Revogada por', 'revoked_by_email', rsFilters.value),
@@ -1904,7 +1947,7 @@ const revokedSessionsHistoryColumns = computed<DataTableColumns>(() => [
       : h('span', { style: 'opacity:.5' }, 'sistema'),
   },
   dateCol('Criada em', 'created_at', rsFilters.value, enrichedRevokedSessions.value),
-  timeCol(rsFilters.value)('created_at'),
+  { key: 'created_at_time', width: W_TIME_COL, title: () => colHeader('Criada em Hora', 'created_at_time', rsFilters.value), render: (row: any) => row.created_at_time ?? '—' },
 ])
 
 // ── Blacklist history (per-user) columns ──────────────────────────────────────
@@ -1929,21 +1972,30 @@ const blacklistHistoryColumns = computed<DataTableColumns>(() => [
   {
     key: 'unblacklisted', width: 115,
     title: () => colHeaderSelect('Status', 'unblacklisted', blhFilters.value, [
-      { label: 'Ativo',   value: 'false' },
-      { label: 'Removido', value: 'true' },
+      { label: 'Bloqueado', value: 'false' },
+      { label: 'Permitido', value: 'true'  },
     ]),
     render: (row: any) => h(NTag, { size: 'small', type: row.unblacklisted ? 'success' : 'error' },
-      { default: () => row.unblacklisted ? 'Removido' : 'Ativo' }),
+      { default: () => row.unblacklisted ? 'Permitido' : 'Bloqueado' }),
   },
-  dateCol('Bloqueado em', 'blacklisted_at', blhFilters.value, enrichedBlacklistHistory.value),
-  timeCol(blhFilters.value)('blacklisted_at'),
+  {
+    key: 'blacklisted_by_email', width: 180, ellipsis: true,
+    title: () => colHeader('Bloqueado por', 'blacklisted_by_email', blhFilters.value),
+    render: (row: any) => row.blacklisted_by
+      ? userCell(row.blacklisted_by, row.blacklisted_by_nome, row.blacklisted_by_email ?? row.blacklisted_by)
+      : h('span', { style: 'opacity:.5' }, '—'),
+  },
+  dateCol('Bloqueado Data', 'blacklisted_at', blhFilters.value, enrichedBlacklistHistory.value),
+  { key: 'blacklisted_at_time', width: W_TIME_COL, title: () => colHeader('Bloqueado Hora', 'blacklisted_at_time', blhFilters.value), render: (row: any) => row.blacklisted_at_time ?? '—' },
   {
     key: 'unblacklisted_by_email', width: 180, ellipsis: true,
-    title: () => colHeader('Removido por', 'unblacklisted_by_email', blhFilters.value),
+    title: () => colHeader('Bloqueio Removido por', 'unblacklisted_by_email', blhFilters.value),
     render: (row: any) => row.unblacklisted_by
       ? userCell(row.unblacklisted_by, row.unblacklisted_by_nome, row.unblacklisted_by_email ?? row.unblacklisted_by)
       : '—',
   },
+  dateCol('Data Remoção', 'unblacklisted_at', blhFilters.value, enrichedBlacklistHistory.value),
+  { key: 'unblacklisted_at_time', width: W_TIME_COL, title: () => colHeader('Hora Remoção', 'unblacklisted_at_time', blhFilters.value), render: (row: any) => row.unblacklisted_at_time ?? '—' },
 ])
 
 // ── Globally blacklisted devices columns ──────────────────────────────────────

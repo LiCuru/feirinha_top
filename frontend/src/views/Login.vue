@@ -203,6 +203,76 @@
       </n-card>
     </n-modal>
 
+    <!-- 2FA Verification Modal -->
+    <n-modal v-model:show="showTwoFactor" :mask-closable="false" :closable="false">
+      <n-card
+        style="width: 400px"
+        title="Verificação em duas etapas"
+        :bordered="false"
+        size="huge"
+        role="dialog"
+        aria-modal="true"
+      >
+        <n-space vertical size="large">
+          <n-text depth="3">
+            Digite o código de 6 dígitos do seu aplicativo autenticador.
+          </n-text>
+          <n-form ref="twoFactorFormRef" :model="twoFactorData" :rules="twoFactorRules" @submit.prevent="handleVerify2FA">
+            <n-form-item label="Código 2FA" path="token">
+              <n-input
+                v-model:value="twoFactorData.token"
+                placeholder="000000"
+                maxlength="6"
+                :disabled="authStore.isLoading"
+                @keyup.enter="handleVerify2FA"
+              />
+            </n-form-item>
+          </n-form>
+          <n-alert v-if="authStore.error" type="error" :title="authStore.error" closable @close="authStore.clearError" />
+          <n-space justify="end">
+            <n-button :disabled="authStore.isLoading" @click="cancelTwoFactor">Cancelar</n-button>
+            <n-button type="primary" :loading="authStore.isLoading" @click="handleVerify2FA">Verificar</n-button>
+          </n-space>
+        </n-space>
+      </n-card>
+    </n-modal>
+
+    <!-- Trust Device Modal — shown only after 2FA login -->
+    <n-modal v-model:show="showTrustDevice" :mask-closable="false" :closable="false">
+      <n-card
+        style="width: 420px"
+        title="Confiar neste dispositivo?"
+        :bordered="false"
+        size="huge"
+        role="dialog"
+        aria-modal="true"
+      >
+        <n-space vertical size="large">
+          <n-alert type="info" :show-icon="true">
+            <n-text>
+              Dispositivos confiáveis ficam isentos de verificações de mudança de IP, podendo
+              se conectar de diferentes redes sem ser desconectado automaticamente.
+            </n-text>
+          </n-alert>
+          <n-alert type="warning" :show-icon="true">
+            <n-text>
+              Só confirme em dispositivos <n-text strong>pessoais e de uso exclusivo</n-text>.
+              Não confie em computadores públicos, compartilhados ou de terceiros.
+            </n-text>
+          </n-alert>
+          <n-alert v-if="trustDeviceError" type="error" :title="trustDeviceError" closable @close="trustDeviceError = null" />
+          <n-space justify="end">
+            <n-button :disabled="trustDeviceLoading" @click="handleTrustDecline">
+              Não confiar
+            </n-button>
+            <n-button type="primary" :loading="trustDeviceLoading" @click="handleTrustConfirm">
+              Confiar neste dispositivo
+            </n-button>
+          </n-space>
+        </n-space>
+      </n-card>
+    </n-modal>
+
     <!-- Registration Success Modal -->
     <n-modal v-model:show="showRegistrationSuccess">
       <n-card
@@ -267,6 +337,19 @@ const showRegister = ref(false);
 const showRegistrationSuccess = ref(false);
 const showForgot = ref(false);
 const showForceChange = ref(false);
+const showTwoFactor = ref(false);
+const twoFactorFormRef = ref<FormInst | null>(null);
+const twoFactorData = ref({ token: '' });
+const twoFactorRules: FormRules = {
+  token: [
+    { required: true, message: 'Código é obrigatório', trigger: 'blur' },
+    { len: 6, message: 'O código deve ter 6 dígitos', trigger: ['blur', 'input'] },
+    { pattern: /^\d{6}$/, message: 'Apenas dígitos', trigger: ['blur', 'input'] },
+  ]
+};
+const showTrustDevice = ref(false);
+const trustDeviceLoading = ref(false);
+const trustDeviceError = ref<string | null>(null);
 const forceChangeFormRef = ref<FormInst | null>(null);
 const forceChangeData = ref({ novaSenha: '', confirmar: '' });
 const forceChangeLoading = ref(false);
@@ -365,7 +448,9 @@ const handleLogin = async () => {
     const result = await authStore.login(formData.value.email, formData.value.senha);
     
     if (result.success) {
-      if (result.requiresPasswordChange) {
+      if (result.requiresTwoFactor) {
+        showTwoFactor.value = true;
+      } else if (result.requiresPasswordChange) {
         showForceChange.value = true;
       } else {
         message.success('Login realizado com sucesso!');
@@ -396,7 +481,7 @@ const handleForceChange = async () => {
       showForceChange.value = false;
       forceChangeData.value = { novaSenha: '', confirmar: '' };
       authStore.commitPendingSession();
-      message.success('Senha alterada com sucesso! Bem-vindo(a)!');
+      showTrustDevice.value = true;
     } else {
       forceChangeError.value = data?.error || 'Erro ao alterar a senha';
     }
@@ -425,6 +510,45 @@ const handleForgot = async () => {
 function forgotCleanup() {
   forgotData.value.email = ''
   forgotSuccess.value = false
+}
+
+async function handleVerify2FA() {
+  if (!twoFactorFormRef.value) return;
+  try {
+    await twoFactorFormRef.value.validate();
+  } catch {
+    return;
+  }
+  const result = await authStore.verify2FA(twoFactorData.value.token);
+  if (result.success) {
+    showTwoFactor.value = false;
+    twoFactorData.value.token = '';
+    showTrustDevice.value = true;
+  }
+}
+
+function cancelTwoFactor() {
+  showTwoFactor.value = false;
+  twoFactorData.value.token = '';
+  authStore.clearError();
+}
+
+async function handleTrustConfirm() {
+  trustDeviceLoading.value = true;
+  trustDeviceError.value = null;
+  const result = await authStore.trustDevice();
+  trustDeviceLoading.value = false;
+  if (!result.ok) {
+    trustDeviceError.value = result.error ?? 'Erro ao registrar confiança no dispositivo';
+    return;
+  }
+  showTrustDevice.value = false;
+  message.success('Login realizado com sucesso!');
+}
+
+function handleTrustDecline() {
+  showTrustDevice.value = false;
+  message.success('Login realizado com sucesso!');
 }
 
 const handleRegister = async () => {

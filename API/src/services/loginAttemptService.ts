@@ -137,17 +137,15 @@ export class LoginAttemptService {
     return lockout;
   }
 
-  static async unlockAccount(userId: string) {
+  static async unlockAccount(userId: string, unlockedBy?: string) {
+    const now = new Date();
     await prisma.usuarioLockout.updateMany({
-      where: {
-        usuario_id: userId,
-        locked_until: {
-          gt: new Date()
-        }
-      },
+      where: { usuario_id: userId, locked_until: { gt: now } },
       data: {
-        locked_until: new Date()
-      }
+        locked_until: now,
+        unlocked_at: now,
+        ...(unlockedBy ? { unlocked_by: unlockedBy } : {}),
+      },
     });
   }
 

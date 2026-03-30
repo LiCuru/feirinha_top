@@ -19,7 +19,7 @@ const requireAuth = (req: Request, res: Response): string | null => {
  */
 export const createUsuario = async (req: Request, res: Response): Promise<void> => {
     try {
-        const { email, senha, nome, whatsapp, website, social_profile_1, social_profile_2, social_profile_3, social_profile_4 } = req.body;
+        const { email, senha, nome, website } = req.body;
 
         // Convert nome to URL-safe slug
         const username_slug = sanitizeSlug(nome);
@@ -37,12 +37,7 @@ export const createUsuario = async (req: Request, res: Response): Promise<void> 
             email,
             senha,
             username_slug,
-            whatsapp,
             website,
-            social_profile_1,
-            social_profile_2,
-            social_profile_3,
-            social_profile_4
         });
 
         res.status(201).json({

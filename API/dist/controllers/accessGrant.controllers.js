@@ -36,11 +36,12 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getAllActiveGrants = exports.listRevokedGrants = exports.listGloballyBlacklistedDevices = exports.listBlacklistedDevicesHistory = exports.listRevokedSessions = exports.listLockoutHistory = exports.unlockUser = exports.lockUser = exports.listActiveLockoutsAdmin = exports.globalUnblacklistDevice = exports.globalBlacklistDevice = exports.listAllDevices = exports.unblacklistDevice = exports.blacklistDevice = exports.listDevicesForBlacklist = exports.adminRevokeSession = exports.listActiveSessions = exports.setOneTimePassword = exports.getUserGrantHistory = exports.getUserGrants = exports.revokeUserAccess = exports.grantUserAccess = exports.listUsuarios = exports.listAcessos = exports.listFuncionalidades = void 0;
+exports.getAllActiveGrants = exports.getTwoFactorHistory = exports.adminDisable2FA = exports.setTwoFactorRequired = exports.listUsuariosTwoFactorStatus = exports.listRevokedGrants = exports.listGloballyBlacklistedDevices = exports.listBlacklistedDevicesHistory = exports.listRevokedSessions = exports.listLockoutHistory = exports.unlockUser = exports.lockUser = exports.listActiveLockoutsAdmin = exports.globalUnblacklistDevice = exports.globalBlacklistDevice = exports.listAllDevices = exports.unblacklistDevice = exports.blacklistDevice = exports.listDevicesForBlacklist = exports.adminRevokeSession = exports.listActiveSessions = exports.setOneTimePassword = exports.getUserGrantHistory = exports.getUserGrants = exports.revokeUserAccess = exports.grantUserAccess = exports.listUsuarios = exports.listAcessos = exports.listFuncionalidades = void 0;
 const prismaClient_1 = require("../prismaClient");
 const accessGrantService_1 = __importStar(require("../services/accessGrantService"));
 const passwordService_1 = require("../services/passwordService");
 const sessionServiceSecure_1 = __importDefault(require("../services/sessionServiceSecure"));
+const twoFactorHistoryService_1 = require("../services/twoFactorHistoryService");
 // ─── Lookup helpers ───────────────────────────────────────────────────────────
 /** List all funcionalidades */
 const listFuncionalidades = async (_req, res) => {
@@ -769,6 +770,166 @@ const listRevokedGrants = async (_req, res) => {
     }
 };
 exports.listRevokedGrants = listRevokedGrants;
+// ─── 2FA policy & enrollment management ──────────────────────────────────────
+/** List all non-deleted users with their current 2FA state */
+const listUsuariosTwoFactorStatus = async (_req, res) => {
+    try {
+        const rows = await prismaClient_1.prisma.usuario.findMany({
+            where: { deleted_at: null, banned: false },
+            select: {
+                id: true,
+                email: true,
+                usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
+            },
+            orderBy: { email: 'asc' },
+        });
+        const result = await Promise.all(rows.map(async (u) => {
+            const { enabled, required } = await (0, twoFactorHistoryService_1.getTwoFactorStatus)(u.id);
+            return {
+                id: u.id,
+                email: u.email,
+                nome: u.usuario_nomes[0]?.nome ?? null,
+                two_factor_enabled: enabled,
+                two_factor_required: required,
+            };
+        }));
+        res.json(result);
+    }
+    catch (e) {
+        console.error('[admin] listUsuariosTwoFactorStatus:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.listUsuariosTwoFactorStatus = listUsuariosTwoFactorStatus;
+/** Set (or unset) the two_factor_required flag for a user */
+const setTwoFactorRequired = async (req, res) => {
+    try {
+        const { usuarioId, required } = req.body;
+        if (!usuarioId || typeof required !== 'boolean') {
+            res.status(400).json({ error: 'usuarioId e required (boolean) são obrigatórios' });
+            return;
+        }
+        const user = await prismaClient_1.prisma.usuario.findUnique({ where: { id: usuarioId } });
+        if (!user) {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+        // req.user is available because this route requires authentication
+        const adminId = req.user.id;
+        await (0, twoFactorHistoryService_1.setTwoFactorRequired)(usuarioId, required, adminId);
+        res.json({ message: required ? '2FA marcado como obrigatório' : 'Obrigatoriedade de 2FA removida', usuarioId, required });
+    }
+    catch (e) {
+        console.error('[admin] setTwoFactorRequired:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.setTwoFactorRequired = setTwoFactorRequired;
+/** Admin-force disable 2FA for a user (clears secret, backup codes, enrollment flag).
+ *  Does NOT clear two_factor_required — policy stays, user must re-enroll. */
+const adminDisable2FA = async (req, res) => {
+    try {
+        const { usuarioId } = req.params;
+        const user = await prismaClient_1.prisma.usuario.findUnique({
+            where: { id: usuarioId },
+            select: { id: true },
+        });
+        if (!user) {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+        const twoFactorEnabled = await (0, twoFactorHistoryService_1.getTwoFactorEnabled)(usuarioId);
+        if (!twoFactorEnabled) {
+            res.status(409).json({ error: 'Este usuário não tem 2FA ativo' });
+            return;
+        }
+        const adminId = req.user.id;
+        await prismaClient_1.prisma.$transaction(async (tx) => {
+            await tx.usuario.update({
+                where: { id: usuarioId },
+                data: {
+                    two_factor_secret: null,
+                    two_factor_backup_codes: null,
+                    two_factor_used_backup_codes: null,
+                },
+            });
+            await tx.usuarioTwoFactorEnabled.create({
+                data: { usuario_id: usuarioId, enabled: false, modified_by: adminId },
+            });
+            // Revoke all active sessions so the user must re-authenticate and re-enroll
+            await tx.sessao.updateMany({
+                where: { usuario_id: usuarioId, revoked: false },
+                data: { revoked: true, revoked_at: new Date(), revoked_reason: 'admin_2fa_reset' },
+            });
+            await tx.twoFactorAttempt.create({
+                data: {
+                    usuario_id: usuarioId,
+                    device_detail_id: null,
+                    attempt_type: 'admin_disable',
+                    success: true,
+                },
+            });
+        });
+        res.json({ message: '2FA desativado pelo administrador. Todas as sessões foram revogadas.', usuarioId });
+    }
+    catch (e) {
+        console.error('[admin] adminDisable2FA:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.adminDisable2FA = adminDisable2FA;
+/** Full chronological history of two_factor_enabled and two_factor_required changes */
+const getTwoFactorHistory = async (_req, res) => {
+    try {
+        const [enabledRows, requiredRows] = await Promise.all([
+            prismaClient_1.prisma.usuarioTwoFactorEnabled.findMany({
+                orderBy: { modified_at: 'desc' },
+                include: {
+                    usuario: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+                    modifier: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+                },
+            }),
+            prismaClient_1.prisma.usuarioTwoFactorRequired.findMany({
+                orderBy: { modified_at: 'desc' },
+                include: {
+                    usuario: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+                    modifier: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+                },
+            }),
+        ]);
+        const enabled = enabledRows.map(r => ({
+            id: r.id,
+            kind: 'enabled',
+            usuario_id: r.usuario_id,
+            email: r.usuario.email,
+            nome: r.usuario.usuario_nomes[0]?.nome ?? null,
+            value: r.enabled,
+            modified_by: r.modified_by,
+            modified_by_email: r.modifier.email,
+            modified_by_nome: r.modifier.usuario_nomes[0]?.nome ?? null,
+            modified_at: r.modified_at,
+        }));
+        const required = requiredRows.map(r => ({
+            id: r.id,
+            kind: 'required',
+            usuario_id: r.usuario_id,
+            email: r.usuario.email,
+            nome: r.usuario.usuario_nomes[0]?.nome ?? null,
+            value: r.required,
+            modified_by: r.modified_by,
+            modified_by_email: r.modifier.email,
+            modified_by_nome: r.modifier.usuario_nomes[0]?.nome ?? null,
+            modified_at: r.modified_at,
+        }));
+        const combined = [...enabled, ...required].sort((a, b) => new Date(b.modified_at).getTime() - new Date(a.modified_at).getTime());
+        res.json(combined);
+    }
+    catch (e) {
+        console.error('[admin] getTwoFactorHistory:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getTwoFactorHistory = getTwoFactorHistory;
 /** All active grants for every user — for the management overview table */
 const getAllActiveGrants = async (_req, res) => {
     try {

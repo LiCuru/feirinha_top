@@ -2,6 +2,7 @@
 import { Request } from 'express';
 import { prisma } from '../testPrismaClient';
 import bcrypt from 'bcrypt';
+import { setTwoFactorEnabled, setTwoFactorRequired } from '../../src/services/twoFactorHistoryService';
 
 /**
  * Extract client IP from request headers (test-friendly version)
@@ -65,12 +66,18 @@ export async function createUserWithPassword(data: {
       email: data.email,
       banned: data.banned ?? false,
       email_validado: data.email_validado ?? false,
-      two_factor_enabled: data.two_factor_enabled ?? false,
-      two_factor_required: data.two_factor_required ?? false,
     }
   });
 
-  // Step 2: Create password in separate table (latest by timestamp is used)
+  // Step 2: Write history rows for two_factor_enabled / two_factor_required if provided
+  if (data.two_factor_enabled !== undefined && data.two_factor_enabled !== false) {
+    await setTwoFactorEnabled(user.id, data.two_factor_enabled, user.id);
+  }
+  if (data.two_factor_required !== undefined && data.two_factor_required !== false) {
+    await setTwoFactorRequired(user.id, data.two_factor_required, user.id);
+  }
+
+  // Step 3: Create password in separate table (latest by timestamp is used)
   const senhaHash = await bcrypt.hash(data.senha, 10);
   await prisma.usuarioPassword.create({
     data: {

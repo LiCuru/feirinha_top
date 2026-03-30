@@ -78,3 +78,40 @@ Equipe Feirinha da Esquina`;
 
   await transporter.sendMail({ from, to, subject, text, html });
 }
+
+export async function sendTwoFactorRecoveryEmail(to: string, recoveryUrl: string) {
+  if (!canSendEmail()) {
+    console.warn('[email] SMTP not configured or EMAIL_VERIFY_DISABLED=true; skipping 2FA recovery email. Recovery URL:', recoveryUrl);
+    return;
+  }
+  const from = process.env.SMTP_FROM || 'no-reply@feirinhadaesquina.com';
+  const subject = 'Recuperação de acesso 2FA - Feirinha da Esquina';
+  const text = `Olá!
+
+Recebemos uma solicitação para desativar a autenticação de dois fatores (2FA) da sua conta.
+
+Se foi você, clique no link abaixo. Você também precisará informar sua senha para confirmar a operação:
+
+${recoveryUrl}
+
+Este link é válido por 1 hora e só pode ser usado uma vez.
+
+Se você não solicitou a recuperação, ignore este email. Sua conta permanece segura.
+
+Obrigado,
+Equipe Feirinha da Esquina`;
+
+  const html = `
+  <p>Olá!</p>
+  <p>Recebemos uma solicitação para <strong>desativar o 2FA</strong> da sua conta.</p>
+  <p>Se foi você, clique no botão abaixo. Você também precisará informar sua <strong>senha</strong> para confirmar:</p>
+  <p><a href="${recoveryUrl}" style="display:inline-block;padding:10px 16px;background:#dc2626;color:#fff;text-decoration:none;border-radius:6px">Recuperar acesso — desativar 2FA</a></p>
+  <p>Ou copie e cole este link no seu navegador:</p>
+  <p><a href="${recoveryUrl}">${recoveryUrl}</a></p>
+  <p><strong>Este link é válido por 1 hora e só pode ser usado uma vez.</strong></p>
+  <p>Se você não solicitou a recuperação, ignore este email. Sua conta permanece segura.</p>
+  <p>Obrigado,<br/>Equipe Feirinha da Esquina</p>
+  `;
+
+  await transporter.sendMail({ from, to, subject, text, html });
+}

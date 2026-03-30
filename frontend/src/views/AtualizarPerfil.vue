@@ -86,6 +86,31 @@
             </n-card>
         </div>
 
+        <!-- ── Modal: Confirmar senha antes de ativar 2FA ── -->
+        <n-modal v-model:show="showSetupPasswordModal" :mask-closable="false" :closable="false">
+            <n-card style="width: 400px" title="Confirmar identidade" :bordered="false" size="huge" role="dialog" aria-modal="true">
+                <n-space vertical size="large">
+                    <n-text depth="3">Confirme sua senha para começar a configuração do 2FA.</n-text>
+                    <n-form ref="setupPasswordFormRef" :model="setupPasswordData" :rules="setupPasswordRules" @submit.prevent="confirmSetupPassword">
+                        <n-form-item label="Sua senha" path="senha">
+                            <n-input
+                                v-model:value="setupPasswordData.senha"
+                                type="password"
+                                show-password-on="click"
+                                placeholder="Digite sua senha atual"
+                                @keyup.enter="confirmSetupPassword"
+                            />
+                        </n-form-item>
+                    </n-form>
+                    <n-alert v-if="setupPasswordError" type="error" :title="setupPasswordError" closable @close="setupPasswordError = null" />
+                    <n-space justify="end">
+                        <n-button :disabled="setupPasswordLoading" @click="showSetupPasswordModal = false; setupPasswordData.senha = ''; setupPasswordError = null">Cancelar</n-button>
+                        <n-button type="primary" :loading="setupPasswordLoading" @click="confirmSetupPassword">Continuar</n-button>
+                    </n-space>
+                </n-space>
+            </n-card>
+        </n-modal>
+
         <!-- ── Modal: Ativar 2FA — passo 1: QR code ── -->
         <n-modal v-model:show="showSetupModal" :mask-closable="false" :closable="false">
             <n-card style="width: 480px" title="Ativar autenticação em dois fatores" :bordered="false" size="huge" role="dialog" aria-modal="true">
@@ -111,25 +136,6 @@
                                 <n-text depth="3">Insira esta chave manualmente no seu aplicativo.</n-text>
                             </n-collapse-item>
                         </n-collapse>
-
-                        <n-alert type="warning" title="Salve seus códigos de backup agora">
-                            <n-text>
-                                Se você perder acesso ao seu aplicativo autenticador, precisará desses códigos.
-                                Guarde-os em local seguro — eles <n-text strong>não serão exibidos novamente</n-text>.
-                            </n-text>
-                        </n-alert>
-
-                        <n-card size="small" style="background: #1a1a2e;">
-                            <n-grid :cols="2" :x-gap="8" :y-gap="4">
-                                <n-gi v-for="code in setupBackupCodes" :key="code">
-                                    <n-text style="font-family: monospace; font-size: 0.9rem;">{{ code }}</n-text>
-                                </n-gi>
-                            </n-grid>
-                        </n-card>
-
-                        <n-button block @click="copyBackupCodes">
-                            Copiar códigos de backup
-                        </n-button>
 
                         <n-space justify="end">
                             <n-button :disabled="setupLoading" @click="cancelSetup">Cancelar</n-button>
@@ -164,11 +170,32 @@
                 </template>
 
                 <template v-else-if="setupStep === 'done'">
-                    <n-result status="success" title="2FA ativado com sucesso!">
-                        <template #footer>
-                            <n-button type="primary" @click="closeSetup">Fechar</n-button>
-                        </template>
-                    </n-result>
+                    <n-space vertical size="large">
+                        <n-result status="success" title="2FA ativado com sucesso!" />
+
+                        <n-alert type="warning" title="Salve seus códigos de backup agora">
+                            <n-text>
+                                Se você perder acesso ao seu aplicativo autenticador, precisará desses códigos para entrar na sua conta.
+                                Guarde-os em local seguro — eles <n-text strong>não serão exibidos novamente</n-text>.
+                            </n-text>
+                        </n-alert>
+
+                        <n-card size="small" style="background: #1a1a2e;">
+                            <n-grid :cols="2" :x-gap="8" :y-gap="4">
+                                <n-gi v-for="code in setupBackupCodes" :key="code">
+                                    <n-text style="font-family: monospace; font-size: 0.9rem;">{{ code }}</n-text>
+                                </n-gi>
+                            </n-grid>
+                        </n-card>
+
+                        <n-button block @click="copyBackupCodes">
+                            Copiar códigos de backup
+                        </n-button>
+
+                        <n-space justify="end">
+                            <n-button type="primary" @click="closeSetup">Já salvei meus códigos — fechar</n-button>
+                        </n-space>
+                    </n-space>
                 </template>
             </n-card>
         </n-modal>
@@ -196,6 +223,34 @@
                     <n-space justify="end">
                         <n-button :disabled="disableLoading" @click="showDisableModal = false; disableData.senha = ''; disableError = null">Cancelar</n-button>
                         <n-button type="error" :loading="disableLoading" @click="confirmDisable">Desativar 2FA</n-button>
+                    </n-space>
+                </n-space>
+            </n-card>
+        </n-modal>
+
+        <!-- ── Modal: Confirmar senha para novos códigos de backup ── -->
+        <n-modal v-model:show="showBackupConfirmModal" :mask-closable="false" :closable="false">
+            <n-card style="width: 400px" title="Confirmar identidade" :bordered="false" size="huge" role="dialog" aria-modal="true">
+                <n-space vertical size="large">
+                    <n-alert type="warning" :show-icon="true">
+                        Gerar novos códigos <n-text strong>invalida todos os códigos anteriores</n-text>.
+                        Confirme sua senha para continuar.
+                    </n-alert>
+                    <n-form ref="regenFormRef" :model="regenData" :rules="regenRules" @submit.prevent="confirmRegen">
+                        <n-form-item label="Sua senha" path="senha">
+                            <n-input
+                                v-model:value="regenData.senha"
+                                type="password"
+                                show-password-on="click"
+                                placeholder="Digite sua senha atual"
+                                @keyup.enter="confirmRegen"
+                            />
+                        </n-form-item>
+                    </n-form>
+                    <n-alert v-if="regenError" type="error" :title="regenError" closable @close="regenError = null" />
+                    <n-space justify="end">
+                        <n-button :disabled="regenLoading" @click="showBackupConfirmModal = false; regenData.senha = ''; regenError = null">Cancelar</n-button>
+                        <n-button type="primary" :loading="regenLoading" @click="confirmRegen">Gerar novos códigos</n-button>
                     </n-space>
                 </n-space>
             </n-card>
@@ -245,7 +300,17 @@ const actionLoading   = ref(false)
 const twoFAEnabled    = ref(false)
 const backupCodesCount = ref(0)
 
-// Setup modal
+// Setup password-confirm modal
+const showSetupPasswordModal  = ref(false)
+const setupPasswordLoading    = ref(false)
+const setupPasswordError      = ref<string | null>(null)
+const setupPasswordFormRef    = ref<FormInst | null>(null)
+const setupPasswordData       = ref({ senha: '' })
+const setupPasswordRules: FormRules = {
+  senha: [{ required: true, message: 'Senha é obrigatória', trigger: 'blur' }],
+}
+
+// Setup QR/verify modal
 const showSetupModal  = ref(false)
 const setupLoading    = ref(false)
 const setupStep       = ref<'qr' | 'verify' | 'done'>('qr')
@@ -263,7 +328,17 @@ const disableError     = ref<string | null>(null)
 const disableFormRef   = ref<FormInst | null>(null)
 const disableData      = ref({ senha: '' })
 
-// Backup codes modal
+// Backup codes password-confirm modal
+const showBackupConfirmModal = ref(false)
+const regenLoading           = ref(false)
+const regenError             = ref<string | null>(null)
+const regenFormRef           = ref<FormInst | null>(null)
+const regenData              = ref({ senha: '' })
+const regenRules: FormRules  = {
+  senha: [{ required: true, message: 'Senha é obrigatória', trigger: 'blur' }],
+}
+
+// Backup codes result modal
 const showBackupModal  = ref(false)
 const newBackupCodes   = ref<string[]>([])
 
@@ -294,21 +369,32 @@ onMounted(refreshStatus)
 
 // ── Enable flow ───────────────────────────────────────────────────────────────
 
-async function startSetup() {
-  actionLoading.value = true
-  const result = await authStore.setup2FA()
-  actionLoading.value = false
+function startSetup() {
+  setupPasswordData.value.senha = ''
+  setupPasswordError.value      = null
+  showSetupPasswordModal.value  = true
+}
+
+async function confirmSetupPassword() {
+  if (!setupPasswordFormRef.value) return
+  try { await setupPasswordFormRef.value.validate() } catch { return }
+  setupPasswordLoading.value = true
+  setupPasswordError.value   = null
+  const result = await authStore.setup2FA(setupPasswordData.value.senha)
+  setupPasswordLoading.value = false
   if (!result.ok) {
-    message.error(result.error ?? 'Erro ao iniciar configuração do 2FA')
+    setupPasswordError.value = result.error ?? 'Erro ao iniciar configuração do 2FA'
     return
   }
-  qrCodeUrl.value       = result.qrCodeUrl!
-  twoFASecret.value     = result.secret!
-  setupBackupCodes.value = result.backupCodes!
-  setupError.value      = null
-  verifyData.value.code = ''
-  setupStep.value       = 'qr'
-  showSetupModal.value  = true
+  showSetupPasswordModal.value  = false
+  setupPasswordData.value.senha = ''
+  qrCodeUrl.value               = result.qrCodeUrl!
+  twoFASecret.value             = result.secret!
+  setupBackupCodes.value        = result.backupCodes!
+  setupError.value              = null
+  verifyData.value.code         = ''
+  setupStep.value               = 'qr'
+  showSetupModal.value          = true
 }
 
 async function confirmSetup() {
@@ -374,16 +460,27 @@ async function confirmDisable() {
 
 // ── Regenerate backup codes ───────────────────────────────────────────────────
 
-async function startRegenBackup() {
-  actionLoading.value = true
-  const result = await authStore.regenerateBackupCodes()
-  actionLoading.value = false
+function startRegenBackup() {
+  regenData.value.senha = ''
+  regenError.value      = null
+  showBackupConfirmModal.value = true
+}
+
+async function confirmRegen() {
+  if (!regenFormRef.value) return
+  try { await regenFormRef.value.validate() } catch { return }
+  regenLoading.value = true
+  regenError.value   = null
+  const result = await authStore.regenerateBackupCodes(regenData.value.senha)
+  regenLoading.value = false
   if (!result.ok) {
-    message.error(result.error ?? 'Erro ao gerar códigos de backup')
+    regenError.value = result.error ?? 'Erro ao gerar códigos de backup'
     return
   }
-  newBackupCodes.value  = result.backupCodes!
-  showBackupModal.value = true
+  showBackupConfirmModal.value = false
+  regenData.value.senha        = ''
+  newBackupCodes.value         = result.backupCodes!
+  showBackupModal.value        = true
 }
 
 function copyNewBackupCodes() {

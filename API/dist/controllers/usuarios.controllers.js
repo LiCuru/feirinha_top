@@ -17,7 +17,7 @@ const requireAuth = (req, res) => {
  */
 const createUsuario = async (req, res) => {
     try {
-        const { email, senha, nome, whatsapp, website, social_profile_1, social_profile_2, social_profile_3, social_profile_4 } = req.body;
+        const { email, senha, nome, website } = req.body;
         // Convert nome to URL-safe slug
         const username_slug = (0, validation_1.sanitizeSlug)(nome);
         // Validate that slug is not empty after sanitization
@@ -32,12 +32,7 @@ const createUsuario = async (req, res) => {
             email,
             senha,
             username_slug,
-            whatsapp,
             website,
-            social_profile_1,
-            social_profile_2,
-            social_profile_3,
-            social_profile_4
         });
         res.status(201).json({
             message: 'Usuario criado com sucesso',

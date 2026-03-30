@@ -28,7 +28,12 @@ import { DeviceDetailService }   from '../src/services/deviceDetailService';
 import { DeviceSecurityService } from '../src/services/deviceSecurityService';
 import { ActivityLogService }    from '../src/services/activityLogService';
 import { createPasswordResetToken } from '../src/services/passwordResetService';
+import {
+  setTwoFactorEnabled,
+  setTwoFactorRequired,
+} from '../src/services/twoFactorHistoryService';
 import { prisma } from '../src/prismaClient';
+import bcrypt from 'bcrypt';
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -224,6 +229,8 @@ async function cleanup() {
   await prisma.passwordResetToken.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.usuarioBlacklistedDevice.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.usuarioLockout.deleteMany({ where: { usuario_id: { in: ids } } });
+  await prisma.usuarioTwoFactorEnabled.deleteMany({ where: { usuario_id: { in: ids } } });
+  await prisma.usuarioTwoFactorRequired.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.sessaoDetail.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.sessao.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.loginAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
@@ -288,6 +295,8 @@ async function cleanup() {
   await prisma.$executeRaw`DELETE FROM produto_tipo WHERE tipo LIKE 'seed:%'`;
   await prisma.$executeRaw`DELETE FROM especie WHERE nome_cientifico LIKE 'seed:%'`;
 
+  await prisma.usuarioSocialProfile.deleteMany({ where: { usuario_id: { in: ids } } });
+  await prisma.usuarioWhatsapp.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.usuarioNome.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.usuarioPassword.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.usuario.deleteMany({ where: { id: { in: ids } } });
@@ -323,9 +332,71 @@ async function main() {
   await prisma.usuario.update({ where: { id: eve }, data: { banned: true } });
   log('Eve banned (demonstrates banned account metric)');
 
-  // Alice has 2FA enabled
-  await prisma.usuario.update({ where: { id: alice }, data: { two_factor_enabled: true } });
-  log('Alice: 2FA enabled');
+  // ── 1b. Two-factor enabled / required history ──────────────────────────────
+  section('1b. usuario_two_factor_enabled & usuario_two_factor_required history');
+
+  // Alice: enabled 2FA 20 days ago (self), then briefly disabled 10 days ago (admin: diana),
+  //        then re-enabled 5 days ago (self).
+  await prisma.usuarioTwoFactorEnabled.createMany({ data: [
+    { usuario_id: alice, enabled: true,  modified_by: alice,  modified_at: daysAgo(20) },
+    { usuario_id: alice, enabled: false, modified_by: diana,  modified_at: daysAgo(10) },
+    { usuario_id: alice, enabled: true,  modified_by: alice,  modified_at: daysAgo(5)  },
+  ]});
+  log('Alice: 2FA enabled history (20d ago → disabled by admin 10d ago → re-enabled 5d ago)');
+
+  // Bob: never enabled 2FA, but required policy set 15 days ago by alice (admin),
+  //      policy removed 7 days ago and re-applied 2 days ago.
+  await prisma.usuarioTwoFactorRequired.createMany({ data: [
+    { usuario_id: bob, required: true,  modified_by: alice, modified_at: daysAgo(15) },
+    { usuario_id: bob, required: false, modified_by: alice, modified_at: daysAgo(7)  },
+    { usuario_id: bob, required: true,  modified_by: alice, modified_at: daysAgo(2)  },
+  ]});
+  log('Bob: 2FA required policy toggled 3 times (currently required)');
+
+  // Carlos: enabled 2FA 25 days ago (self), disabled via recovery 3 days ago (self).
+  await prisma.usuarioTwoFactorEnabled.createMany({ data: [
+    { usuario_id: carlos, enabled: true,  modified_by: carlos, modified_at: daysAgo(25) },
+    { usuario_id: carlos, enabled: false, modified_by: carlos, modified_at: daysAgo(3)  },
+  ]});
+  // Admin (alice) set required policy for carlos 12 days ago.
+  await prisma.usuarioTwoFactorRequired.createMany({ data: [
+    { usuario_id: carlos, required: true,  modified_by: alice, modified_at: daysAgo(12) },
+  ]});
+  log('Carlos: 2FA enabled then disabled via recovery; required policy enforced by admin');
+
+  // Diana: enabled 2FA 8 days ago, still active. No required policy set.
+  await prisma.usuarioTwoFactorEnabled.createMany({ data: [
+    { usuario_id: diana, enabled: true, modified_by: diana, modified_at: daysAgo(8) },
+  ]});
+  log('Diana: 2FA enabled 8 days ago (currently active)');
+
+  // Eve: never had 2FA (no rows = defaults to false, consistent with history pattern).
+
+  // ── 1c. Social profiles & WhatsApp numbers ────────────────────────────────
+  section('1c. usuario_social_profile & usuario_whatsapp');
+
+  await prisma.usuarioSocialProfile.createMany({ data: [
+    { usuario_id: alice,  social_profile: 'https://instagram.com/alice.feirinha', added_by: alice,  added_at: daysAgo(25) },
+    { usuario_id: alice,  social_profile: 'https://twitter.com/alicesouza',       added_by: alice,  added_at: daysAgo(24) },
+    { usuario_id: bob,    social_profile: 'https://linkedin.com/in/bob-lima',     added_by: bob,    added_at: daysAgo(20) },
+    // Carlos added one then deleted it
+    { usuario_id: carlos, social_profile: 'https://facebook.com/carlos.mendes',   added_by: carlos, added_at: daysAgo(15),
+      deleted_by: carlos, deleted_at: daysAgo(5) },
+    { usuario_id: carlos, social_profile: 'https://instagram.com/carlosmendes',   added_by: carlos, added_at: daysAgo(4) },
+    { usuario_id: diana,  social_profile: 'https://tiktok.com/@diana.rocha',      added_by: diana,  added_at: daysAgo(10) },
+  ]});
+  log('Social profiles: Alice (2), Bob (1), Carlos (1 deleted + 1 active), Diana (1)');
+
+  await prisma.usuarioWhatsapp.createMany({ data: [
+    { usuario_id: alice,  whatsapp_number: '+55 11 91234-5678', added_by: alice,  added_at: daysAgo(25) },
+    { usuario_id: bob,    whatsapp_number: '+55 21 99876-5432', added_by: bob,    added_at: daysAgo(18) },
+    // Carlos updated his number (old one deleted)
+    { usuario_id: carlos, whatsapp_number: '+55 31 98000-1111', added_by: carlos, added_at: daysAgo(20),
+      deleted_by: carlos, deleted_at: daysAgo(3) },
+    { usuario_id: carlos, whatsapp_number: '+55 31 98000-2222', added_by: carlos, added_at: daysAgo(3) },
+    { usuario_id: diana,  whatsapp_number: '+55 47 97654-3210', added_by: diana,  added_at: daysAgo(12) },
+  ]});
+  log('WhatsApp numbers: Alice (1), Bob (1), Carlos (1 old deleted + 1 current), Diana (1)');
 
   // ── 1.5. Catalogue prerequisites ──────────────────────────────────────────
   // Use raw SQL — the live DB schema has extra NOT NULL columns not in the
@@ -477,36 +548,51 @@ async function main() {
 
   // ── 6. Account lockouts — historical ─────────────────────────────────────
   section('6. Account lockouts');
+  const now = new Date();
 
-  // Carlos: 3 historical lockouts (expired) + 1 active right now
-  for (let i = 1; i <= 3; i++) {
+  // Carlos: 3 historical lockouts — 2 expired (auto), 1 manually unlocked by alice (admin)
+  for (let i = 1; i <= 2; i++) {
     const lockedAt    = daysAgo(rand(8, 28));
     const lockedUntil = new Date(lockedAt.getTime() + 30 * 60_000); // already expired
     await prisma.usuarioLockout.create({
       data: { usuario_id: carlos, locked_at: lockedAt, locked_until: lockedUntil,
-              device_detail_id: attackerDevice.id },
+              device_detail_id: attackerDevice.id, locked_by: null },
     });
   }
-  // Active lockout for Carlos
-  const now = new Date();
+  // One lockout manually unlocked by alice (admin) 6 days ago
+  const carlosLock6d = daysAgo(6);
   await prisma.usuarioLockout.create({
-    data: { usuario_id: carlos, locked_at: daysAgo(0, -60_000), // 1 min ago
-            locked_until: new Date(now.getTime() + 25 * 60_000), // 25 min from now
+    data: {
+      usuario_id: carlos, locked_at: carlosLock6d,
+      locked_until: new Date(carlosLock6d.getTime() + 60 * 60_000),
+      device_detail_id: attackerDevice.id, locked_by: null,
+      unlocked_at: daysAgo(6, 20 * 60_000), unlocked_by: alice,
+    },
+  });
+  // Active lockout for Carlos (system-triggered, no locked_by)
+  await prisma.usuarioLockout.create({
+    data: { usuario_id: carlos, locked_at: daysAgo(0, -60_000),
+            locked_until: new Date(now.getTime() + 25 * 60_000),
             device_detail_id: attackerDevice.id },
   });
-  log('Carlos: 3 historical lockouts + 1 active lockout (25 min remaining)');
+  log('Carlos: 2 expired lockouts + 1 manually unlocked by admin + 1 active (25 min remaining)');
 
-  // Alice: one expired lockout (2 days ago)
+  // Alice: one expired lockout (2 days ago), manually unlocked by herself
+  const aliceLock2d = daysAgo(2);
   await prisma.usuarioLockout.create({
-    data: { usuario_id: alice, locked_at: daysAgo(2), locked_until: daysAgo(2, 30 * 60_000),
-            device_detail_id: attackerDevice.id },
+    data: {
+      usuario_id: alice, locked_at: aliceLock2d,
+      locked_until: new Date(aliceLock2d.getTime() + 30 * 60_000),
+      device_detail_id: attackerDevice.id,
+      unlocked_at: daysAgo(2, 10 * 60_000), unlocked_by: alice,
+    },
   });
-  log('Alice: 1 expired lockout (2 days ago)');
+  log('Alice: 1 expired lockout (2 days ago, self-unlocked)');
 
-  // Bob: one active lockout from Tor device
+  // Bob: one active lockout from Tor device (system-triggered)
   await prisma.usuarioLockout.create({
-    data: { usuario_id: bob, locked_at: daysAgo(0, -10 * 60_000), // 10 min ago
-            locked_until: new Date(now.getTime() + 20 * 60_000), // 20 min remaining
+    data: { usuario_id: bob, locked_at: daysAgo(0, -10 * 60_000),
+            locked_until: new Date(now.getTime() + 20 * 60_000),
             device_detail_id: torDevice.id },
   });
   log('Bob: 1 active lockout (20 min remaining, Tor device)');
@@ -514,7 +600,22 @@ async function main() {
   // ── 7. Two-factor attempts ─────────────────────────────────────────────────
   section('7. Two-factor attempts');
 
-  // Alice: successful 2FA setups and logins spread over 30 days
+  // Alice: setup 20 days ago, verify to activate, regular logins, 1 disable (admin), re-setup 5d ago
+  await prisma.twoFactorAttempt.createMany({ data: [
+    { usuario_id: alice, device_detail_id: desktopDevice.id, attempt_type: 'setup',
+      success: true, created_at: daysAgo(20) },
+    { usuario_id: alice, device_detail_id: desktopDevice.id, attempt_type: 'verify',
+      success: true, created_at: daysAgo(20, 2 * 60_000) },
+    { usuario_id: alice, device_detail_id: desktopDevice.id, attempt_type: 'disable',
+      success: true, created_at: daysAgo(10) },
+    { usuario_id: alice, device_detail_id: desktopDevice.id, attempt_type: 'setup',
+      success: true, created_at: daysAgo(5) },
+    { usuario_id: alice, device_detail_id: desktopDevice.id, attempt_type: 'verify',
+      success: true, created_at: daysAgo(5, 2 * 60_000) },
+    { usuario_id: alice, device_detail_id: desktopDevice.id, attempt_type: 'regenerate_backup_codes',
+      success: true, created_at: daysAgo(4) },
+  ]});
+  // Regular successful logins spread over the last 30 days
   for (let day = DAYS; day >= 1; day -= rand(3, 7)) {
     await prisma.twoFactorAttempt.create({
       data: { usuario_id: alice, device_detail_id: desktopDevice.id,
@@ -522,9 +623,9 @@ async function main() {
               created_at: daysAgo(day, rand(0, 43_200_000)) },
     });
   }
-  log('Alice: regular successful 2FA logins across 30 days');
+  log('Alice: setup → verify → logins → disable → re-setup → regenerate_backup_codes');
 
-  // Bob: failed 2FA attempts from attacker (last 7 days)
+  // Bob: failed 2FA login brute-force from attacker (last 7 days)
   for (let day = 7; day >= 0; day--) {
     const count = rand(1, 4);
     for (let i = 0; i < count; i++) {
@@ -538,23 +639,51 @@ async function main() {
   }
   log('Bob: failed 2FA brute-force from attacker device (last 7 days)');
 
-  // Carlos: backup code attempts
+  // Carlos: setup 25 days ago, then recovery_request + recovery_verify 3 days ago
+  await prisma.twoFactorAttempt.createMany({ data: [
+    { usuario_id: carlos, device_detail_id: desktopDevice.id, attempt_type: 'setup',
+      success: true, created_at: daysAgo(25) },
+    { usuario_id: carlos, device_detail_id: desktopDevice.id, attempt_type: 'verify',
+      success: true, created_at: daysAgo(25, 2 * 60_000) },
+  ]});
+  // Failed backup code attempts during the attack window
   for (let i = 0; i < 3; i++) {
     await prisma.twoFactorAttempt.create({
       data: { usuario_id: carlos, device_detail_id: attackerDevice.id,
               attempt_type: 'backup_code_login', success: false,
               failure_reason: 'Invalid backup code',
-              created_at: daysAgo(rand(0, 5), rand(0, 86_400_000)) },
+              created_at: daysAgo(rand(4, 5), rand(0, 86_400_000)) },
     });
   }
-  log('Carlos: 3 failed backup code attempts');
-
-  // Diana: one successful 2FA login
+  // One used (consumed) backup code login
   await prisma.twoFactorAttempt.create({
-    data: { usuario_id: diana, device_detail_id: mobileDevice.id,
-            attempt_type: 'login', success: true, created_at: daysAgo(1) },
+    data: { usuario_id: carlos, device_detail_id: desktopDevice.id,
+            attempt_type: 'backup_code_used', success: true, created_at: daysAgo(3, 1 * 60_000) },
   });
-  log('Diana: 1 successful 2FA login');
+  // Recovery flow
+  await prisma.twoFactorAttempt.createMany({ data: [
+    { usuario_id: carlos, device_detail_id: null, attempt_type: 'recovery_request',
+      success: true, created_at: daysAgo(3, 5 * 60_000) },
+    { usuario_id: carlos, device_detail_id: null, attempt_type: 'recovery_verify',
+      success: false, failure_reason: 'Invalid password',
+      created_at: daysAgo(3, 8 * 60_000) },
+    { usuario_id: carlos, device_detail_id: null, attempt_type: 'recovery_verify',
+      success: true, created_at: daysAgo(3, 10 * 60_000) },
+  ]});
+  log('Carlos: setup → backup code attacks → used backup code → recovery_request → recovery_verify');
+
+  // Diana: setup 8 days ago + regular successful logins
+  await prisma.twoFactorAttempt.createMany({ data: [
+    { usuario_id: diana, device_detail_id: mobileDevice.id, attempt_type: 'setup',
+      success: true, created_at: daysAgo(8) },
+    { usuario_id: diana, device_detail_id: mobileDevice.id, attempt_type: 'verify',
+      success: true, created_at: daysAgo(8, 2 * 60_000) },
+    { usuario_id: diana, device_detail_id: mobileDevice.id, attempt_type: 'login',
+      success: true, created_at: daysAgo(5) },
+    { usuario_id: diana, device_detail_id: mobileDevice.id, attempt_type: 'login',
+      success: true, created_at: daysAgo(1) },
+  ]});
+  log('Diana: setup → verify → 2 successful logins');
 
   // ── 8. Password resets ────────────────────────────────────────────────────
   section('8. Password reset tokens & attempts');
@@ -580,7 +709,7 @@ async function main() {
   // Password reset attempts spread over 30 days
   for (let day = DAYS; day >= 0; day--) {
     const baseTs = daysAgo(day, rand(0, 86_400_000));
-    // Legitimate resets
+    // Alice: legitimate resets (~every 3rd day)
     if (rand(0, 2) === 0) {
       await prisma.passwordResetAttempt.create({
         data: { usuario_id: alice, email: 'seed.alice@feirinha.dev',
@@ -588,7 +717,25 @@ async function main() {
                 device_detail_asking_id: desktopDevice.id, attempted_at: baseTs },
       });
     }
-    // Attacker enumeration
+    // Bob: occasional legitimate attempt (~every 5th day)
+    if (rand(0, 4) === 0) {
+      await prisma.passwordResetAttempt.create({
+        data: { usuario_id: bob, email: 'seed.bob@feirinha.dev',
+                success: true, ip_address: DEVICES.mobile_android.ip,
+                device_detail_asking_id: mobileDevice.id, attempted_at: new Date(baseTs.getTime() + 500) },
+      });
+    }
+    // Carlos: failed reset attempts — wrong token during attack window
+    if (day <= 7) {
+      await prisma.passwordResetAttempt.create({
+        data: { usuario_id: carlos, email: 'seed.carlos@feirinha.dev',
+                success: false, failure_reason: 'invalid_token',
+                ip_address: DEVICES.attacker_device.ip,
+                device_detail_asking_id: attackerDevice.id,
+                attempted_at: new Date(baseTs.getTime() + 200) },
+      });
+    }
+    // Attacker enumeration: unknown email probes
     if (day <= 7) {
       await prisma.passwordResetAttempt.create({
         data: { usuario_id: null, email: 'notauser@example.com',
@@ -599,29 +746,54 @@ async function main() {
       });
     }
   }
-  log('Password reset attempts distributed over 30 days');
+  log('Password reset attempts distributed over 30 days (alice, bob, carlos, attacker enumeration)');
 
   // ── 9. Two-factor recovery ────────────────────────────────────────────────
   section('9. Two-factor recovery requests');
 
+  // Bob: pending recovery (valid for 1 hour from now)
+  const bobRecoveryToken = `seed-recovery-bob-${Date.now()}`;
   await prisma.twoFactorRecovery.create({
-    data: { usuario_id: bob, token_hash: `recovery-bob-${Date.now()}`,
-            status: 'pending', expires_at: new Date(Date.now() + 3_600_000) },
+    data: {
+      usuario_id: bob,
+      token_hash: await bcrypt.hash(bobRecoveryToken, 10),
+      status: 'pending',
+      expires_at: new Date(Date.now() + 3_600_000),
+    },
   });
-  log('Bob: pending 2FA recovery request');
+  log('Bob: pending 2FA recovery request (bcrypt-hashed token)');
 
+  // Alice: completed recovery (5 days ago) — also an older expired one (15 days ago)
   await prisma.twoFactorRecovery.create({
-    data: { usuario_id: alice, token_hash: `recovery-alice-${Date.now()}`,
-            status: 'completed', expires_at: daysAgo(5, 3_600_000),
-            completed_at: daysAgo(5, 1_800_000) },
+    data: {
+      usuario_id: alice,
+      token_hash: await bcrypt.hash(`seed-recovery-alice-old-${Date.now()}`, 10),
+      status: 'expired',
+      expires_at: daysAgo(15),
+    },
   });
-  log('Alice: completed 2FA recovery (5 days ago)');
+  await prisma.twoFactorRecovery.create({
+    data: {
+      usuario_id: alice,
+      token_hash: await bcrypt.hash(`seed-recovery-alice-${Date.now()}`, 10),
+      status: 'completed',
+      expires_at: daysAgo(5, 3_600_000),
+      completed_at: daysAgo(5, 1_800_000),
+    },
+  });
+  log('Alice: 1 expired + 1 completed 2FA recovery (5 days ago)');
 
+  // Carlos: expired recovery (requested 3 days ago, now completed via recovery_verify above)
   await prisma.twoFactorRecovery.create({
-    data: { usuario_id: carlos, token_hash: `recovery-carlos-${Date.now()}`,
-            status: 'pending', expires_at: daysAgo(0, -2 * 3_600_000) }, // expired
+    data: {
+      usuario_id: carlos,
+      token_hash: await bcrypt.hash(`seed-recovery-carlos-${Date.now()}`, 10),
+      status: 'completed',
+      expires_at: daysAgo(3, 3_600_000),
+      completed_at: daysAgo(3, 10 * 60_000),
+    },
   });
-  log('Carlos: expired 2FA recovery request');
+  log('Carlos: completed 2FA recovery (3 days ago, matching recovery_verify attempt)');
 
   // ── 10. Blacklisted devices ───────────────────────────────────────────────
   section('10. Blacklisted devices');
@@ -834,9 +1006,12 @@ async function main() {
 
   // Ensure tabela catalogue is populated (idempotent).
   const allTableNames = [
-    'usuario','usuario_is_vendedor','usuario_nome','usuario_password','usuario_commission',
+    'usuario','usuario_social_profile','usuario_whatsapp','usuario_is_vendedor',
+    'usuario_nome','usuario_password','usuario_commission',
     'usuario_endereco','usuario_imagem','usuario_funcionalidade_acesso','usuario_lockout',
-    'usuario_blacklisted_device','usuario_blocked','sessao','sessao_detail','device_detail',
+    'usuario_trusted_device','usuario_blacklisted_device',
+    'usuario_two_factor_enabled','usuario_two_factor_required',
+    'sessao','sessao_detail','sessao_ip_log','device_detail',
     'login_attempt','two_factor_attempt','two_factor_recovery','password_reset_token',
     'password_reset_attempt','user_activity_log','tabela','tabela_modificada',
     'suspicious_device_activity','tag','grupo','grupo_nome','grupo_descricao',
@@ -855,7 +1030,9 @@ async function main() {
   const tabelaRows = await prisma.$queryRaw<{ id: string; nome: string }[]>`
     SELECT id, nome FROM tabela WHERE nome IN (
       'post','produto','imagem','compra','usuario','sessao_detail',
-      'login_attempt','two_factor_attempt','usuario_lockout','password_reset_attempt'
+      'login_attempt','two_factor_attempt','two_factor_recovery',
+      'usuario_lockout','usuario_two_factor_enabled','usuario_two_factor_required',
+      'password_reset_attempt'
     )
   `;
   const tabelaIdByName = Object.fromEntries(tabelaRows.map(r => [r.nome, r.id]));
@@ -902,6 +1079,20 @@ async function main() {
     `;
   }
 
+  // Fetch IDs of the history rows seeded above for activity log references.
+  const twoFactorEnabledRows = await prisma.usuarioTwoFactorEnabled.findMany({
+    where: { usuario_id: { in: [alice, carlos, diana] } },
+    select: { id: true },
+  });
+  const twoFactorRequiredRows = await prisma.usuarioTwoFactorRequired.findMany({
+    where: { usuario_id: { in: [bob, carlos] } },
+    select: { id: true },
+  });
+  const twoFactorRecoveryRows = await prisma.twoFactorRecovery.findMany({
+    where: { usuario_id: { in: [alice, bob, carlos] } },
+    select: { id: true },
+  });
+
   // Pool of real row IDs keyed by table name — tabela_modificada will reference these.
   const tableIdPool: Record<string, string[]> = {
     post:    seedPosts,
@@ -909,6 +1100,9 @@ async function main() {
     imagem:  seedImagens,
     compra:  seedCompras,
     usuario: [alice, bob, carlos, diana],
+    usuario_two_factor_enabled:  twoFactorEnabledRows.map(r => r.id),
+    usuario_two_factor_required: twoFactorRequiredRows.map(r => r.id),
+    two_factor_recovery:         twoFactorRecoveryRows.map(r => r.id),
   };
 
   const endpoints: { method: string; path: string; table: string | null; status: number }[] = [
@@ -1093,6 +1287,70 @@ async function main() {
     securityLogCount++;
   }
   log(`  Password reset attempts logged: ${resetLogCount}`);
+
+  // 2FA enabled/disabled history changes → usuario_two_factor_enabled rows
+  const allTfeRows = await prisma.usuarioTwoFactorEnabled.findMany({
+    where: { usuario_id: { in: [alice, carlos, diana] } },
+    select: { id: true, usuario_id: true, enabled: true, modified_by: true, modified_at: true },
+    orderBy: { modified_at: 'asc' },
+  });
+  let tfeLogCount = 0;
+  for (const row of allTfeRows) {
+    const deviceId = row.usuario_id === diana ? mobileDevice.id : desktopDevice.id;
+    const ip       = row.usuario_id === diana ? DEVICES.mobile_android.ip : DEVICES.desktop_chrome.ip;
+    const endpoint = row.enabled ? '/auth/2fa/verify-setup' : '/auth/2fa/disable';
+    const tabelaModificadaId = await insertTabelaModificada('usuario_two_factor_enabled', row.id);
+    await insertActivityLog({
+      uid: row.modified_by, deviceId, ip,
+      sessaoDetailId: null,
+      method: 'POST', endpoint,
+      status: 200, tabelaModificadaId, ts: row.modified_at,
+    });
+    tfeLogCount++;
+    securityLogCount++;
+  }
+  log(`  2FA enabled/disabled history logged: ${tfeLogCount}`);
+
+  // 2FA required policy changes → usuario_two_factor_required rows
+  const allTfrRows = await prisma.usuarioTwoFactorRequired.findMany({
+    where: { usuario_id: { in: [bob, carlos] } },
+    select: { id: true, usuario_id: true, modified_by: true, modified_at: true },
+    orderBy: { modified_at: 'asc' },
+  });
+  let tfrLogCount = 0;
+  for (const row of allTfrRows) {
+    const tabelaModificadaId = await insertTabelaModificada('usuario_two_factor_required', row.id);
+    await insertActivityLog({
+      uid: row.modified_by, deviceId: desktopDevice.id, ip: DEVICES.desktop_chrome.ip,
+      sessaoDetailId: null,
+      method: 'POST', endpoint: '/admin/access/two-factor-required',
+      status: 200, tabelaModificadaId, ts: row.modified_at,
+    });
+    tfrLogCount++;
+    securityLogCount++;
+  }
+  log(`  2FA required policy changes logged: ${tfrLogCount}`);
+
+  // 2FA recovery requests/completions → two_factor_recovery rows
+  const allRecoveryRows = await prisma.twoFactorRecovery.findMany({
+    where: { usuario_id: { in: [alice, bob, carlos] } },
+    select: { id: true, usuario_id: true, status: true, created_at: true },
+    orderBy: { created_at: 'asc' },
+  });
+  let recoveryLogCount = 0;
+  for (const row of allRecoveryRows) {
+    const tabelaModificadaId = await insertTabelaModificada('two_factor_recovery', row.id);
+    await insertActivityLog({
+      uid: row.usuario_id, deviceId: desktopDevice.id, ip: DEVICES.desktop_chrome.ip,
+      sessaoDetailId: null,
+      method: 'POST', endpoint: '/auth/2fa/request-recovery',
+      status: 200, tabelaModificadaId, ts: row.created_at,
+    });
+    recoveryLogCount++;
+    securityLogCount++;
+  }
+  log(`  2FA recovery records logged: ${recoveryLogCount}`);
+
   log(`Security event logs total: ${securityLogCount}`);
 
   // ── Summary ───────────────────────────────────────────────────────────────
@@ -1102,6 +1360,8 @@ async function main() {
     usuarioCount, sessaoCount, loginAttemptCount2, lockoutCount,
     tfaCount, tfaRecoveryCount, prtCount, praCount,
     blacklistCount, suspCount2,
+    tfeCount, tfrCount,
+    socialProfileCount, whatsappCount,
     imagemCount, produtoCount, postCount, compraCount,
     activityLogTotal,
   ] = await Promise.all([
@@ -1115,6 +1375,10 @@ async function main() {
     prisma.passwordResetAttempt.count({ where: { usuario_id: { in: allIds } } }),
     prisma.usuarioBlacklistedDevice.count({ where: { usuario_id: { in: allIds } } }),
     prisma.suspiciousDeviceActivity.count(),
+    prisma.usuarioTwoFactorEnabled.count({ where: { usuario_id: { in: allIds } } }),
+    prisma.usuarioTwoFactorRequired.count({ where: { usuario_id: { in: allIds } } }),
+    prisma.usuarioSocialProfile.count({ where: { usuario_id: { in: allIds } } }),
+    prisma.usuarioWhatsapp.count({ where: { usuario_id: { in: allIds } } }),
     prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM imagem WHERE uploaded_by = ANY(${allIds}::uuid[])`.then(r => Number(r[0].c)),
     prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM produto WHERE usuario_produtor_id = ANY(${allIds}::uuid[])`.then(r => Number(r[0].c)),
     prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM post WHERE usuario_vendedor_id = ANY(${allIds}::uuid[])`.then(r => Number(r[0].c)),
@@ -1129,6 +1393,10 @@ async function main() {
     ['usuario_lockout',                 lockoutCount],
     ['two_factor_attempt',              tfaCount],
     ['two_factor_recovery',             tfaRecoveryCount],
+    ['usuario_two_factor_enabled',      tfeCount],
+    ['usuario_two_factor_required',     tfrCount],
+    ['usuario_social_profile',          socialProfileCount],
+    ['usuario_whatsapp',                whatsappCount],
     ['password_reset_token',            prtCount],
     ['password_reset_attempt',          praCount],
     ['usuario_blacklisted_device',      blacklistCount],

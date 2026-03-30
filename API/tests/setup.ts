@@ -229,6 +229,70 @@ async function ensureSchema() {
     console.error('[tests/setup] ensureSchema (usuario_trusted_device untrusted cols) failed (non-fatal):', err);
   }
 
+  // two_factor_used_backup_codes column on usuario
+  try {
+    await prisma.$executeRawUnsafe(`ALTER TABLE "usuario" ADD COLUMN IF NOT EXISTS "two_factor_used_backup_codes" TEXT`);
+    console.log('[tests/setup] ensureSchema: verified/added usuario.two_factor_used_backup_codes');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (usuario two_factor_used_backup_codes) failed (non-fatal):', err);
+  }
+
+  // Widen two_factor_attempt.attempt_type to VARCHAR(30) to fit 'regenerate_backup_codes' (22 chars)
+  try {
+    await prisma.$executeRawUnsafe(`ALTER TABLE "two_factor_attempt" ALTER COLUMN "attempt_type" TYPE VARCHAR(30)`);
+    console.log('[tests/setup] ensureSchema: widened two_factor_attempt.attempt_type to VARCHAR(30)');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (two_factor_attempt.attempt_type VARCHAR(30)) failed (non-fatal):', err);
+  }
+
+  // Drop legacy two_factor_enabled / two_factor_required boolean columns from usuario
+  for (const col of ['two_factor_enabled', 'two_factor_required']) {
+    try {
+      await prisma.$executeRawUnsafe(`ALTER TABLE "usuario" DROP COLUMN IF EXISTS "${col}"`);
+      console.log(`[tests/setup] ensureSchema: dropped usuario.${col}`);
+    } catch (err) {
+      console.error(`[tests/setup] ensureSchema (drop usuario.${col}) failed (non-fatal):`, err);
+    }
+  }
+
+  // Create usuario_two_factor_enabled history table
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "usuario_two_factor_enabled" (
+        "id"          UUID         NOT NULL DEFAULT gen_random_uuid(),
+        "usuario_id"  UUID         NOT NULL,
+        "enabled"     BOOLEAN      NOT NULL,
+        "modified_by" UUID         NOT NULL,
+        "modified_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "pk_usuario_two_factor_enabled" PRIMARY KEY ("id"),
+        CONSTRAINT "fk_utfe_usuario_id" FOREIGN KEY ("usuario_id") REFERENCES "usuario"("id") ON DELETE CASCADE,
+        CONSTRAINT "fk_utfe_modified_by" FOREIGN KEY ("modified_by") REFERENCES "usuario"("id") ON DELETE RESTRICT
+      )
+    `);
+    console.log('[tests/setup] ensureSchema: verified/created usuario_two_factor_enabled');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (usuario_two_factor_enabled) failed (non-fatal):', err);
+  }
+
+  // Create usuario_two_factor_required history table
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "usuario_two_factor_required" (
+        "id"          UUID         NOT NULL DEFAULT gen_random_uuid(),
+        "usuario_id"  UUID         NOT NULL,
+        "required"    BOOLEAN      NOT NULL,
+        "modified_by" UUID         NOT NULL,
+        "modified_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "pk_usuario_two_factor_required" PRIMARY KEY ("id"),
+        CONSTRAINT "fk_utfr_usuario_id" FOREIGN KEY ("usuario_id") REFERENCES "usuario"("id") ON DELETE CASCADE,
+        CONSTRAINT "fk_utfr_modified_by" FOREIGN KEY ("modified_by") REFERENCES "usuario"("id") ON DELETE RESTRICT
+      )
+    `);
+    console.log('[tests/setup] ensureSchema: verified/created usuario_two_factor_required');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (usuario_two_factor_required) failed (non-fatal):', err);
+  }
+
   // sessao_ip_log — per-session timestamped IP change history
   try {
     await prisma.$executeRawUnsafe(`
@@ -245,6 +309,60 @@ async function ensureSchema() {
     console.log('[tests/setup] ensureSchema: verified/created sessao_ip_log');
   } catch (err) {
     console.error('[tests/setup] ensureSchema (sessao_ip_log) failed (non-fatal):', err);
+  }
+
+  // Drop legacy social_profile_* and whatsapp columns from usuario
+  for (const col of ['social_profile_1', 'social_profile_2', 'social_profile_3', 'social_profile_4', 'whatsapp']) {
+    try {
+      await prisma.$executeRawUnsafe(`ALTER TABLE "usuario" DROP COLUMN IF EXISTS "${col}"`);
+      console.log(`[tests/setup] ensureSchema: dropped usuario.${col}`);
+    } catch (err) {
+      console.error(`[tests/setup] ensureSchema (drop usuario.${col}) failed (non-fatal):`, err);
+    }
+  }
+
+  // Create usuario_social_profile table
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "usuario_social_profile" (
+        "id"             UUID         NOT NULL DEFAULT gen_random_uuid(),
+        "usuario_id"     UUID         NOT NULL,
+        "social_profile" VARCHAR(255) NOT NULL,
+        "added_by"       UUID         NOT NULL,
+        "added_at"       TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "deleted_by"     UUID,
+        "deleted_at"     TIMESTAMP(3),
+        CONSTRAINT "pk_usuario_social_profile" PRIMARY KEY ("id"),
+        CONSTRAINT "fk_usp_usuario_id" FOREIGN KEY ("usuario_id") REFERENCES "usuario"("id") ON DELETE CASCADE,
+        CONSTRAINT "fk_usp_added_by"   FOREIGN KEY ("added_by")   REFERENCES "usuario"("id") ON DELETE RESTRICT,
+        CONSTRAINT "fk_usp_deleted_by" FOREIGN KEY ("deleted_by") REFERENCES "usuario"("id") ON DELETE SET NULL
+      )
+    `);
+    console.log('[tests/setup] ensureSchema: verified/created usuario_social_profile');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (usuario_social_profile) failed (non-fatal):', err);
+  }
+
+  // Create usuario_whatsapp table
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "usuario_whatsapp" (
+        "id"               UUID         NOT NULL DEFAULT gen_random_uuid(),
+        "usuario_id"       UUID         NOT NULL,
+        "whatsapp_number"  VARCHAR(30)  NOT NULL,
+        "added_by"         UUID         NOT NULL,
+        "added_at"         TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "deleted_by"       UUID,
+        "deleted_at"       TIMESTAMP(3),
+        CONSTRAINT "pk_usuario_whatsapp" PRIMARY KEY ("id"),
+        CONSTRAINT "fk_uw_usuario_id" FOREIGN KEY ("usuario_id") REFERENCES "usuario"("id") ON DELETE CASCADE,
+        CONSTRAINT "fk_uw_added_by"   FOREIGN KEY ("added_by")   REFERENCES "usuario"("id") ON DELETE RESTRICT,
+        CONSTRAINT "fk_uw_deleted_by" FOREIGN KEY ("deleted_by") REFERENCES "usuario"("id") ON DELETE SET NULL
+      )
+    `);
+    console.log('[tests/setup] ensureSchema: verified/created usuario_whatsapp');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (usuario_whatsapp) failed (non-fatal):', err);
   }
 
   // CEP table is created by prisma db push, no need to create it manually
@@ -302,6 +420,10 @@ export class TestSetup {
       `;
       await prisma.twoFactorRecovery.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.twoFactorAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.usuarioTwoFactorEnabled.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.usuarioTwoFactorRequired.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.usuarioSocialProfile.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.usuarioWhatsapp.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.passwordResetAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.passwordResetToken.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.usuarioBlacklistedDevice.deleteMany({ where: { usuario_id: { in: ids } } });
@@ -425,12 +547,7 @@ export class TestSetup {
       email: testUser.email,
       email_validado: testUser.email_validado,
       senha: hashedPassword, // For backward compatibility with existing tests
-      whatsapp: testUser.whatsapp,
       website: testUser.website,
-      social_profile_1: testUser.social_profile_1,
-      social_profile_2: testUser.social_profile_2,
-      social_profile_3: testUser.social_profile_3,
-      social_profile_4: testUser.social_profile_4,
       banned: testUser.banned,
       created_at: testUser.created_at,
       nome: 'Test User', // Actual name from usuario_nome table
@@ -442,12 +559,7 @@ export class TestSetup {
       email: testUser2.email,
       email_validado: testUser2.email_validado,
       senha: hashedPassword, // For backward compatibility with existing tests
-      whatsapp: testUser2.whatsapp,
       website: testUser2.website,
-      social_profile_1: testUser2.social_profile_1,
-      social_profile_2: testUser2.social_profile_2,
-      social_profile_3: testUser2.social_profile_3,
-      social_profile_4: testUser2.social_profile_4,
       banned: testUser2.banned,
       created_at: testUser2.created_at,
       nome: 'Test User 2', // Actual name from usuario_nome table

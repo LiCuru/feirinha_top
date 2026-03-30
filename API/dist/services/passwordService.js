@@ -315,10 +315,12 @@ class PasswordService {
             await tx.usuario.update({
                 where: { id: targetUserId },
                 data: {
-                    two_factor_enabled: false,
                     two_factor_secret: null,
                     two_factor_backup_codes: null,
                 },
+            });
+            await tx.usuarioTwoFactorEnabled.create({
+                data: { usuario_id: targetUserId, enabled: false, modified_by: adminId },
             });
         });
         return { temporaryPassword };

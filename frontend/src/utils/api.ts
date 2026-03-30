@@ -11,24 +11,17 @@ interface RequestOptions extends RequestInit {
 
 // Cache the device info after the first collection so every request sends
 // exactly the same fingerprint that was used at login time.
+// collectDeviceInfo() is now synchronous so no Promise indirection is needed.
 let cachedDeviceInfo: DeviceInfo | null = null;
-let deviceInfoPromise: Promise<DeviceInfo> | null = null;
 
-export async function getDeviceInfo(): Promise<DeviceInfo> {
-  if (cachedDeviceInfo) return cachedDeviceInfo;
-  if (!deviceInfoPromise) {
-    deviceInfoPromise = collectDeviceInfo().then(info => {
-      cachedDeviceInfo = info;
-      return info;
-    });
-  }
-  return deviceInfoPromise;
+export function getDeviceInfo(): DeviceInfo {
+  if (!cachedDeviceInfo) cachedDeviceInfo = collectDeviceInfo();
+  return cachedDeviceInfo;
 }
 
-/** Call this at login time to pre-warm the cache before the session is created. */
+/** Call this at login time to bust the cache so the next collection is fresh. */
 export function clearDeviceInfoCache() {
   cachedDeviceInfo = null;
-  deviceInfoPromise = null;
 }
 
 /**
@@ -52,18 +45,14 @@ export async function apiRequest(
   // Send the cached device fingerprint as the x-device-info JSON header that
   // sessionAuth uses for fingerprint verification.
   if (options.includeDeviceInfo !== false) {
-    try {
-      const deviceInfo = await getDeviceInfo();
-      headers['x-device-info'] = JSON.stringify({
-        user_agent:         deviceInfo.user_agent,
-        device_type:        deviceInfo.device_type,
-        screen_resolution:  deviceInfo.screen_resolution,
-        screen_color_depth: deviceInfo.screen_color_depth,
-        pixel_ratio:        deviceInfo.pixel_ratio,
-      });
-    } catch {
-      // Non-fatal: session auth falls back to UA-only fingerprint
-    }
+    const deviceInfo = getDeviceInfo();
+    headers['x-device-info'] = JSON.stringify({
+      user_agent:         deviceInfo.user_agent,
+      device_type:        deviceInfo.device_type,
+      screen_resolution:  deviceInfo.screen_resolution,
+      screen_color_depth: deviceInfo.screen_color_depth,
+      pixel_ratio:        deviceInfo.pixel_ratio,
+    });
   }
 
   const url = endpoint.startsWith('http')

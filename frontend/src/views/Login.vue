@@ -215,24 +215,160 @@
       >
         <n-space vertical size="large">
           <n-text depth="3">
-            Digite o código de 6 dígitos do seu aplicativo autenticador.
+            Digite o código de 6 dígitos do seu aplicativo autenticador, ou um código de backup de 8 caracteres.
           </n-text>
           <n-form ref="twoFactorFormRef" :model="twoFactorData" :rules="twoFactorRules" @submit.prevent="handleVerify2FA">
-            <n-form-item label="Código 2FA" path="token">
+            <n-form-item label="Código 2FA ou código de backup" path="token">
               <n-input
                 v-model:value="twoFactorData.token"
-                placeholder="000000"
-                maxlength="6"
+                placeholder="000000 ou XXXXXXXX"
+                maxlength="8"
                 :disabled="authStore.isLoading"
                 @keyup.enter="handleVerify2FA"
               />
             </n-form-item>
           </n-form>
           <n-alert v-if="authStore.error" type="error" :title="authStore.error" closable @close="authStore.clearError" />
-          <n-space justify="end">
-            <n-button :disabled="authStore.isLoading" @click="cancelTwoFactor">Cancelar</n-button>
-            <n-button type="primary" :loading="authStore.isLoading" @click="handleVerify2FA">Verificar</n-button>
+          <n-space justify="space-between" align="center">
+            <n-button text type="default" size="small" @click="openRecovery">Não consigo acessar</n-button>
+            <n-space>
+              <n-button :disabled="authStore.isLoading" @click="cancelTwoFactor">Cancelar</n-button>
+              <n-button type="primary" :loading="authStore.isLoading" @click="handleVerify2FA">Verificar</n-button>
+            </n-space>
           </n-space>
+        </n-space>
+      </n-card>
+    </n-modal>
+
+    <!-- 2FA Recovery Request Modal -->
+    <n-modal v-model:show="showRecovery" :mask-closable="false" :closable="false">
+      <n-card
+        style="width: 420px"
+        title="Recuperar acesso 2FA"
+        :bordered="false"
+        size="huge"
+        role="dialog"
+        aria-modal="true"
+      >
+        <n-space vertical size="large">
+          <template v-if="!recoveryEmailSent">
+            <n-alert type="warning" :show-icon="true">
+              Use esta opção apenas se você perdeu acesso ao seu aplicativo autenticador
+              <strong>e</strong> a todos os seus códigos de backup.
+              Um link de recuperação será enviado para o seu email cadastrado.
+            </n-alert>
+            <n-text depth="3">
+              Informe o email da sua conta para receber o link de recuperação.
+            </n-text>
+            <n-form ref="recoveryFormRef" :model="recoveryData" :rules="recoveryRules" @submit.prevent="handleRequestRecovery">
+              <n-form-item label="Email" path="email">
+                <n-input
+                  v-model:value="recoveryData.email"
+                  type="email"
+                  placeholder="seu@email.com"
+                  :disabled="recoveryLoading"
+                  @keyup.enter="handleRequestRecovery"
+                />
+              </n-form-item>
+            </n-form>
+            <n-alert v-if="recoveryError" type="error" :title="recoveryError" closable @close="recoveryError = null" />
+            <n-space justify="end">
+              <n-button :disabled="recoveryLoading" @click="closeRecovery">Cancelar</n-button>
+              <n-button type="warning" :loading="recoveryLoading" @click="handleRequestRecovery">Enviar link de recuperação</n-button>
+            </n-space>
+          </template>
+          <template v-else>
+            <n-alert type="success" :show-icon="true">
+              Se uma conta com 2FA ativo existir para este email, um link de recuperação foi enviado.
+              Verifique sua caixa de entrada (e o spam).
+            </n-alert>
+            <n-text depth="3">
+              O link expira em 1 hora. Ao clicar nele, você precisará confirmar sua senha para desativar o 2FA.
+            </n-text>
+            <n-space justify="end">
+              <n-button type="primary" @click="closeRecovery">Fechar</n-button>
+            </n-space>
+          </template>
+        </n-space>
+      </n-card>
+    </n-modal>
+
+    <!-- Forced 2FA Setup Modal — shown when two_factor_required=true but 2FA not yet configured -->
+    <n-modal v-model:show="showForcedSetup" :mask-closable="false" :closable="false">
+      <n-card
+        style="width: 480px"
+        title="Configuração obrigatória do 2FA"
+        :bordered="false"
+        size="huge"
+        role="dialog"
+        aria-modal="true"
+      >
+        <n-space vertical size="large">
+          <n-alert type="warning" :show-icon="true">
+            O administrador exige que esta conta use autenticação em dois fatores.
+            Você precisa configurar o 2FA antes de continuar.
+          </n-alert>
+
+          <!-- Step: loading -->
+          <n-spin v-if="forcedSetupLoading && forcedSetupStep === 'loading'" style="display:flex;justify-content:center;padding:24px;" />
+
+          <!-- Step: QR code -->
+          <template v-if="forcedSetupStep === 'qr'">
+            <n-text>Escaneie o QR code com seu aplicativo autenticador (Google Authenticator, Authy, etc.).</n-text>
+            <div style="display:flex;justify-content:center;">
+              <img :src="forcedSetupQrUrl" alt="QR Code 2FA" style="width:200px;height:200px;border-radius:8px;" />
+            </div>
+            <n-collapse>
+              <n-collapse-item title="Não consigo escanear o QR code">
+                <n-text depth="3" style="word-break:break-all;font-family:monospace;">{{ forcedSetupSecret }}</n-text>
+                <br /><n-text depth="3">Insira esta chave manualmente no seu aplicativo.</n-text>
+              </n-collapse-item>
+            </n-collapse>
+            <n-space justify="end">
+              <n-button type="primary" @click="forcedSetupStep = 'verify'">Já escaneei — verificar código</n-button>
+            </n-space>
+          </template>
+
+          <!-- Step: verify TOTP -->
+          <template v-if="forcedSetupStep === 'verify'">
+            <n-text>Digite o código de 6 dígitos do seu aplicativo para ativar o 2FA.</n-text>
+            <n-form ref="forcedSetupFormRef" :model="forcedSetupVerifyData" :rules="forcedSetupRules" @submit.prevent="confirmForcedSetup">
+              <n-form-item label="Código do aplicativo" path="code">
+                <n-input
+                  v-model:value="forcedSetupVerifyData.code"
+                  placeholder="000000"
+                  maxlength="6"
+                  :disabled="forcedSetupLoading"
+                  @keyup.enter="confirmForcedSetup"
+                />
+              </n-form-item>
+            </n-form>
+            <n-alert v-if="forcedSetupError" type="error" :title="forcedSetupError" closable @close="forcedSetupError = null" />
+            <n-space justify="end">
+              <n-button @click="forcedSetupStep = 'qr'">Voltar</n-button>
+              <n-button type="primary" :loading="forcedSetupLoading" @click="confirmForcedSetup">Ativar 2FA</n-button>
+            </n-space>
+          </template>
+
+          <!-- Step: done — show backup codes -->
+          <template v-if="forcedSetupStep === 'done'">
+            <n-result status="success" title="2FA ativado!" />
+            <n-alert type="warning" title="Salve seus códigos de backup agora">
+              Se você perder acesso ao aplicativo autenticador, precisará destes códigos.
+              Guarde-os em local seguro — <strong>não serão exibidos novamente</strong>.
+            </n-alert>
+            <n-card size="small" style="background:#1a1a2e;">
+              <n-grid :cols="2" :x-gap="8" :y-gap="4">
+                <n-gi v-for="code in forcedSetupBackupCodes" :key="code">
+                  <n-text style="font-family:monospace;font-size:0.9rem;">{{ code }}</n-text>
+                </n-gi>
+              </n-grid>
+            </n-card>
+            <n-button block @click="copyForcedBackupCodes">Copiar códigos de backup</n-button>
+            <n-space justify="end">
+              <n-button type="primary" @click="completeForcedSetup">Já salvei meus códigos — entrar</n-button>
+            </n-space>
+          </template>
         </n-space>
       </n-card>
     </n-modal>
@@ -340,14 +476,53 @@ const showForceChange = ref(false);
 const showTwoFactor = ref(false);
 const twoFactorFormRef = ref<FormInst | null>(null);
 const twoFactorData = ref({ token: '' });
+
+const showRecovery = ref(false);
+const recoveryFormRef = ref<FormInst | null>(null);
+const recoveryData = ref({ email: '' });
+const recoveryLoading = ref(false);
+const recoveryError = ref<string | null>(null);
+const recoveryEmailSent = ref(false);
+const recoveryRules: FormRules = {
+  email: [
+    { required: true, message: 'Email é obrigatório', trigger: 'blur' },
+    { type: 'email', message: 'Email inválido', trigger: 'blur' },
+  ],
+};
 const twoFactorRules: FormRules = {
   token: [
     { required: true, message: 'Código é obrigatório', trigger: 'blur' },
-    { len: 6, message: 'O código deve ter 6 dígitos', trigger: ['blur', 'input'] },
-    { pattern: /^\d{6}$/, message: 'Apenas dígitos', trigger: ['blur', 'input'] },
+    {
+      validator: (_rule, value: string) => {
+        if (/^\d{6}$/.test(value)) return true;           // TOTP: 6 digits
+        if (/^[A-Z0-9]{8}$/i.test(value)) return true;   // backup code: 8 alphanumeric
+        return new Error('Digite um código de 6 dígitos ou um código de backup de 8 caracteres');
+      },
+      trigger: ['blur', 'input'],
+    },
   ]
 };
 const showTrustDevice = ref(false);
+
+// ── Forced 2FA setup (two_factor_required=true, not yet enabled) ──────────────
+const showForcedSetup = ref(false);
+const forcedSetupStep = ref<'loading' | 'qr' | 'verify' | 'done'>('loading');
+const forcedSetupLoading = ref(false);
+const forcedSetupError = ref<string | null>(null);
+const forcedSetupQrUrl = ref('');
+const forcedSetupSecret = ref('');
+const forcedSetupBackupCodes = ref<string[]>([]);
+const forcedSetupFormRef = ref<FormInst | null>(null);
+const forcedSetupVerifyData = ref({ code: '' });
+const forcedSetupRules: FormRules = {
+  code: [
+    { required: true, message: 'Código é obrigatório', trigger: 'blur' },
+    { len: 6, message: 'O código deve ter 6 dígitos', trigger: 'blur' },
+    { pattern: /^\d{6}$/, message: 'Apenas dígitos', trigger: ['blur', 'input'] },
+  ],
+};
+// Password used at login — passed to setup2FA so the user isn't asked again
+let forcedSetupPassword = '';
 const trustDeviceLoading = ref(false);
 const trustDeviceError = ref<string | null>(null);
 const forceChangeFormRef = ref<FormInst | null>(null);
@@ -450,6 +625,9 @@ const handleLogin = async () => {
     if (result.success) {
       if (result.requiresTwoFactor) {
         showTwoFactor.value = true;
+      } else if (result.requiresTwoFactorSetup) {
+        forcedSetupPassword = formData.value.senha;
+        await startForcedSetup();
       } else if (result.requiresPasswordChange) {
         showForceChange.value = true;
       } else {
@@ -523,7 +701,13 @@ async function handleVerify2FA() {
   if (result.success) {
     showTwoFactor.value = false;
     twoFactorData.value.token = '';
-    showTrustDevice.value = true;
+    if (result.deviceAlreadyTrusted) {
+      // Device is already trusted — commit session and enter the app directly
+      authStore.commitPendingSession();
+      message.success('Login realizado com sucesso!');
+    } else {
+      showTrustDevice.value = true;
+    }
   }
 }
 
@@ -533,9 +717,94 @@ function cancelTwoFactor() {
   authStore.clearError();
 }
 
+// ── Forced 2FA setup handlers ────────────────────────────────────────────────
+
+async function startForcedSetup() {
+  forcedSetupStep.value = 'loading';
+  forcedSetupLoading.value = true;
+  forcedSetupError.value = null;
+  showForcedSetup.value = true;
+
+  // The pending session token is already stored; temporarily commit it so
+  // authenticated API calls (setup2FA) work, then restore pending state.
+  authStore.commitPendingSession();
+
+  const result = await authStore.setup2FA(forcedSetupPassword);
+  forcedSetupLoading.value = false;
+
+  if (!result.ok) {
+    forcedSetupError.value = result.error ?? 'Erro ao iniciar configuração do 2FA';
+    forcedSetupStep.value = 'verify'; // still show the form with error
+    return;
+  }
+  forcedSetupQrUrl.value = result.qrCodeUrl!;
+  forcedSetupSecret.value = result.secret!;
+  forcedSetupBackupCodes.value = result.backupCodes!;
+  forcedSetupStep.value = 'qr';
+}
+
+async function confirmForcedSetup() {
+  if (!forcedSetupFormRef.value) return;
+  try { await forcedSetupFormRef.value.validate(); } catch { return; }
+  forcedSetupLoading.value = true;
+  forcedSetupError.value = null;
+
+  const result = await authStore.verifySetup2FA(forcedSetupVerifyData.value.code);
+  forcedSetupLoading.value = false;
+
+  if (!result.ok) {
+    forcedSetupError.value = result.error ?? 'Código inválido';
+    return;
+  }
+  forcedSetupStep.value = 'done';
+}
+
+async function copyForcedBackupCodes() {
+  try {
+    await navigator.clipboard.writeText(forcedSetupBackupCodes.value.join('\n'));
+    message.success('Códigos copiados!');
+  } catch {
+    message.error('Não foi possível copiar');
+  }
+}
+
+function completeForcedSetup() {
+  showForcedSetup.value = false;
+  forcedSetupVerifyData.value.code = '';
+  forcedSetupPassword = '';
+  message.success('2FA ativado! Login realizado com sucesso.');
+}
+
+function openRecovery() {
+  recoveryData.value.email = authStore.pendingTwoFactorEmail ?? '';
+  recoveryError.value = null;
+  recoveryEmailSent.value = false;
+  showRecovery.value = true;
+}
+
+function closeRecovery() {
+  showRecovery.value = false;
+  recoveryData.value.email = '';
+  recoveryError.value = null;
+  recoveryEmailSent.value = false;
+}
+
+async function handleRequestRecovery() {
+  if (!recoveryFormRef.value) return;
+  try { await recoveryFormRef.value.validate(); } catch { return; }
+  recoveryLoading.value = true;
+  recoveryError.value = null;
+  const result = await authStore.request2FARecovery(recoveryData.value.email);
+  recoveryLoading.value = false;
+  // Always show success (server returns success regardless to prevent enumeration)
+  recoveryEmailSent.value = true;
+}
+
 async function handleTrustConfirm() {
   trustDeviceLoading.value = true;
   trustDeviceError.value = null;
+  // Commit the session first so the trustDevice API call is authenticated
+  authStore.commitPendingSession();
   const result = await authStore.trustDevice();
   trustDeviceLoading.value = false;
   if (!result.ok) {
@@ -547,6 +816,7 @@ async function handleTrustConfirm() {
 }
 
 function handleTrustDecline() {
+  authStore.commitPendingSession();
   showTrustDevice.value = false;
   message.success('Login realizado com sucesso!');
 }

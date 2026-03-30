@@ -7,6 +7,7 @@ import { createEmailVerifyToken } from '../src/services/emailVerificationService
 import { SecureSessionService } from '../src/services/sessionServiceSecure';
 import { createUserWithPassword } from './helpers/testHelpers';
 import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
+import { setTwoFactorEnabled, getTwoFactorEnabled } from '../src/services/twoFactorHistoryService';
 
 // Must produce the same fingerprint as TestSetup.createTestSession.
 // Fields map 1-to-1 to sessionServiceSecure.generateDeviceFingerprint inputs.
@@ -708,10 +709,10 @@ describe('Authentication Endpoints', () => {
       const sessionToken = await TestSetup.createTestSession(testUser.id);
 
       // Manually enable 2FA on the user
+      await setTwoFactorEnabled(testUser.id, true, testUser.id);
       await prisma.usuario.update({
         where: { id: testUser.id },
         data: {
-          two_factor_enabled: true,
           two_factor_secret: 'JBSWY3DPEHPK3PXP',
           two_factor_backup_codes: '[]'
         }
@@ -726,9 +727,10 @@ describe('Authentication Endpoints', () => {
 
       expect(response.body).toHaveProperty('message', '2FA desativado com sucesso');
 
-      // Verify 2FA is disabled
+      // Verify 2FA is disabled via history table
+      const twoFactorEnabled = await getTwoFactorEnabled(testUser.id);
+      expect(twoFactorEnabled).toBe(false);
       const user = await prisma.usuario.findUnique({ where: { id: testUser.id } });
-      expect(user!.two_factor_enabled).toBe(false);
       expect(user!.two_factor_secret).toBeNull();
 
       // Verify a successful disable attempt was recorded
@@ -747,10 +749,10 @@ describe('Authentication Endpoints', () => {
       const testUser = testData.users[0];
       const sessionToken = await TestSetup.createTestSession(testUser.id);
 
+      await setTwoFactorEnabled(testUser.id, true, testUser.id);
       await prisma.usuario.update({
         where: { id: testUser.id },
         data: {
-          two_factor_enabled: true,
           two_factor_secret: 'JBSWY3DPEHPK3PXP',
           two_factor_backup_codes: '[]'
         }
@@ -763,9 +765,9 @@ describe('Authentication Endpoints', () => {
         .send({ senha: 'WrongPassword123@' })
         .expect(401);
 
-      // Verify 2FA is still enabled
-      const user = await prisma.usuario.findUnique({ where: { id: testUser.id } });
-      expect(user!.two_factor_enabled).toBe(true);
+      // Verify 2FA is still enabled via history table
+      const twoFactorEnabled = await getTwoFactorEnabled(testUser.id);
+      expect(twoFactorEnabled).toBe(true);
 
       // Verify a failed disable attempt was recorded with failure reason
       const attempt = await prisma.twoFactorAttempt.findFirst({
@@ -784,10 +786,10 @@ describe('Authentication Endpoints', () => {
       const testUser = testData.users[0];
       const sessionToken = await TestSetup.createTestSession(testUser.id);
 
+      await setTwoFactorEnabled(testUser.id, true, testUser.id);
       await prisma.usuario.update({
         where: { id: testUser.id },
         data: {
-          two_factor_enabled: true,
           two_factor_secret: 'JBSWY3DPEHPK3PXP',
           two_factor_backup_codes: '[]'
         }

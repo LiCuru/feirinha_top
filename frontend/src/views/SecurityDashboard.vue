@@ -1,5 +1,4 @@
 <template>
-  <n-dialog-provider>
   <div class="dashboard">
     <n-tabs v-model:value="activeTab" type="card" size="large" animated>
 
@@ -314,7 +313,13 @@
           </n-card>
 
           <!-- Global device blacklist card -->
-          <n-card title="Blacklist global de dispositivos" class="section-card">
+          <n-card class="section-card">
+            <template #header>
+              <div>
+                <div>Bloqueio (blacklist) global de dispositivos</div>
+                <n-text depth="3" style="font-size: 0.85rem; font-weight: normal;">Bloqueia o dispositivo para todos os usuários</n-text>
+              </div>
+            </template>
             <template #header-extra>
               <n-button size="small" secondary @click="openHistoryDrawer('globalBlacklist')">
                 Ver bloqueados globalmente
@@ -328,6 +333,42 @@
               striped
             />
             <n-alert v-if="globalBlacklistError" type="error" :title="globalBlacklistError" closable @close="globalBlacklistError = null" style="margin-top:10px" />
+          </n-card>
+
+          <!-- 2FA Policy Management -->
+          <n-card class="section-card">
+            <template #header>
+              <div>
+                <div>Política de 2FA por usuário</div>
+                <n-text depth="3" style="font-size:0.85rem;font-weight:normal;">
+                  Define quais contas são obrigadas a usar autenticação em dois fatores
+                </n-text>
+              </div>
+            </template>
+            <template #header-extra>
+              <n-space>
+                <n-button size="small" secondary :loading="store.twoFactorStatusLoading" @click="store.fetchTwoFactorStatus()">
+                  Atualizar
+                </n-button>
+                <n-button size="small" secondary @click="openHistoryDrawer('twoFactorHistory')">
+                  Ver histórico
+                </n-button>
+              </n-space>
+            </template>
+            <n-input
+              v-model:value="tfaFilter"
+              placeholder="Filtrar por nome ou email…"
+              clearable
+              class="filter-input"
+            />
+            <n-data-table
+              :columns="tfaPolicyColumns"
+              :data="filteredTfaStatus"
+              :pagination="{ pageSize: 15 }"
+              size="small"
+              striped
+            />
+            <n-alert v-if="tfaActionError" type="error" :title="tfaActionError" closable @close="tfaActionError = null" style="margin-top:8px" />
           </n-card>
 
           <!-- Active grants table -->
@@ -601,6 +642,28 @@
     </n-drawer-content>
   </n-drawer>
 
+  <!-- ── 2FA history drawer ──────────────────────────────────────────────── -->
+  <n-drawer v-model:show="historyDrawer.twoFactorHistory" width="960" placement="right" class="detail-drawer">
+    <n-drawer-content closable class="detail-drawer-content">
+      <template #header>
+        Histórico de política de 2FA por usuário
+        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredTwoFactorHistory.length }} / {{ store.twoFactorHistory.length }}</n-text>
+      </template>
+      <n-spin :show="store.historyLoading">
+        <n-empty v-if="!store.twoFactorHistory.length && !store.historyLoading" description="Nenhuma entrada encontrada" style="margin-top:2rem" />
+        <n-data-table
+          v-else
+          :columns="twoFactorHistoryColumns"
+          :data="filteredTwoFactorHistory"
+          :pagination="{ pageSize: 15 }"
+          size="small"
+          striped
+          :max-height="drawerTableHeight"
+        />
+      </n-spin>
+    </n-drawer-content>
+  </n-drawer>
+
   <!-- ── Device detail modal ──────────────────────────────────────────────── -->
   <n-modal v-model:show="deviceModalOpen" preset="card" style="width:600px;max-width:96vw"
     title="Detalhes do dispositivo" :bordered="false" size="medium">
@@ -677,8 +740,23 @@
 
   <!-- ── Table record modal ────────────────────────────────────────────────── -->
   <n-modal v-model:show="tableRecordModalOpen" preset="card"
-    style="width:520px; max-width:96vw"
-    :title="tableRecordModalTitle" :bordered="false" size="medium">
+    style="width:560px; max-width:96vw"
+    :title="tableRecordModalTitle" :bordered="false" size="medium"
+    @after-leave="tableNavStack = []">
+
+    <!-- Back navigation breadcrumb -->
+    <div v-if="tableNavStack.length > 1" style="margin-bottom:12px; display:flex; align-items:center; gap:4px; flex-wrap:wrap">
+      <template v-for="(entry, i) in tableNavStack" :key="i">
+        <n-button
+          v-if="i < tableNavStack.length - 1"
+          text type="info" size="small"
+          @click="tableNavGoTo(i)"
+        >{{ entry.tableName }}</n-button>
+        <n-text v-else depth="1" style="font-size:13px; font-weight:600">{{ entry.tableName }}</n-text>
+        <n-text v-if="i < tableNavStack.length - 1" depth="3" style="font-size:12px">›</n-text>
+      </template>
+    </div>
+
     <n-spin :show="store.tableRecordLoading">
       <template v-if="store.tableRecord">
         <table class="record-kv-table">
@@ -686,10 +764,27 @@
             <tr v-for="col in store.tableRecord.columns" :key="col">
               <th>{{ col }}</th>
               <td>
-                {{ fmtFieldValue(store.tableRecord.row[col]) }}
-                <span v-if="store.tableRecord.fkLabels[col]" class="fk-label">
-                  · {{ store.tableRecord.fkLabels[col] }}
-                </span>
+                <!-- FK column with a known target table → render as a clickable link -->
+                <template v-if="store.tableRecord.fkMap[col] && store.tableRecord.row[col] != null">
+                  <n-button
+                    text type="info" size="small"
+                    style="font-size:13px; font-family:monospace"
+                    @click="tableNavDrillDown(
+                      store.tableRecord!.fkMap[col].foreignTable,
+                      String(store.tableRecord!.row[col])
+                    )"
+                  >{{ fmtFieldValue(store.tableRecord.row[col]) }}</n-button>
+                  <span v-if="store.tableRecord.fkLabels[col]" class="fk-label">
+                    · {{ store.tableRecord.fkLabels[col] }}
+                  </span>
+                </template>
+                <!-- Plain value -->
+                <template v-else>
+                  {{ fmtFieldValue(store.tableRecord.row[col]) }}
+                  <span v-if="store.tableRecord.fkLabels[col]" class="fk-label">
+                    · {{ store.tableRecord.fkLabels[col] }}
+                  </span>
+                </template>
               </td>
             </tr>
           </tbody>
@@ -699,7 +794,6 @@
     </n-spin>
   </n-modal>
 
-  </n-dialog-provider>
 
 </template>
 
@@ -710,13 +804,15 @@ import {
   NTabs, NTabPane, NCard, NGrid, NGi, NStatistic, NText, NSpace, NTag,
   NDataTable, NButton, NSelect, NSpin, NEmpty, NForm, NFormItem,
   NAlert, NInput, NInputNumber, NDrawer, NDrawerContent, NModal, NDivider,
-  NDialogProvider, useDialog,
+  NDialogProvider, createDiscreteApi, darkTheme,
   type DataTableColumns,
 } from 'naive-ui'
 import { useSecurityDashboardStore } from '../stores/SecurityDashboardStore'
 
 const store  = useSecurityDashboardStore()
-const dialog = useDialog()
+const { dialog } = createDiscreteApi(['dialog'], {
+  configProviderProps: { theme: darkTheme },
+})
 
 const activeTab = ref('seguranca')
 
@@ -748,18 +844,36 @@ function openDeviceModal(deviceDetailId: string) {
 const userModalOpen = ref(false)
 
 function openUserModal(usuarioId: string) {
-  userModalOpen.value = true
-  store.fetchUserDetail(usuarioId)
+  openTableRecordModal('usuario', usuarioId)
 }
 
-// ─── Table record modal ───────────────────────────────────────────────────────
+// ─── Table record modal with FK navigation stack ─────────────────────────────
 const tableRecordModalOpen  = ref(false)
 const tableRecordModalTitle = ref('Detalhes do registro')
 
+interface TableNavEntry { tableName: string; tableId: string }
+const tableNavStack = ref<TableNavEntry[]>([])
+
 function openTableRecordModal(tableName: string, tableId: string) {
+  tableNavStack.value = [{ tableName, tableId }]
   tableRecordModalTitle.value = tableName
   tableRecordModalOpen.value  = true
   store.fetchTableRecord(tableName, tableId)
+}
+
+/** Drill down into a FK — push the current position and load the referenced record. */
+function tableNavDrillDown(foreignTable: string, foreignId: string) {
+  tableNavStack.value.push({ tableName: foreignTable, tableId: foreignId })
+  tableRecordModalTitle.value = foreignTable
+  store.fetchTableRecord(foreignTable, foreignId)
+}
+
+/** Jump back to any previous entry in the breadcrumb. */
+function tableNavGoTo(index: number) {
+  const entry = tableNavStack.value[index]
+  tableNavStack.value = tableNavStack.value.slice(0, index + 1)
+  tableRecordModalTitle.value = entry.tableName
+  store.fetchTableRecord(entry.tableName, entry.tableId)
 }
 
 // ─── Tabela(s) tag renderer ───────────────────────────────────────────────────
@@ -1384,7 +1498,7 @@ const globalDevicesColumns = computed<DataTableColumns>(() => [
       [{ label: 'Bloqueado', value: 'true' }, { label: 'Permitido', value: 'false' }]),
     render: (row: any) => h(NTag, {
       size: 'small',
-      type: row.blacklisted ? 'error' : 'default',
+      type: row.blacklisted ? 'error' : 'success',
     }, { default: () => row.blacklisted ? 'Bloqueado' : 'Permitido' }),
   },
   {
@@ -1405,7 +1519,83 @@ const globalDevicesColumns = computed<DataTableColumns>(() => [
           size: 'small', type: 'error', ghost: true,
           loading: globalBlacklistLoading.value === row.id,
           onClick: () => handleGlobalBlacklist(row),
-        }, { default: () => 'Blacklist global' }),
+        }, { default: () => 'Bloqueio global' }),
+  },
+])
+
+// ─── 2FA policy management ────────────────────────────────────────────────────
+
+const tfaFilter      = ref('')
+const tfaActionError = ref<string | null>(null)
+
+const filteredTfaStatus = computed(() => {
+  const q = tfaFilter.value.toLowerCase()
+  if (!q) return store.twoFactorStatusList
+  return store.twoFactorStatusList.filter(u =>
+    u.email.toLowerCase().includes(q) || (u.nome ?? '').toLowerCase().includes(q)
+  )
+})
+
+async function handleSetRequired(row: any, required: boolean) {
+  const result = await store.adminSetTwoFactorRequired(row.id, required)
+  if (!result.ok) tfaActionError.value = result.error ?? 'Erro ao atualizar política'
+}
+
+async function handleAdminDisable2FA(row: any) {
+  dialog.warning({
+    title: 'Desativar 2FA do usuário',
+    content: `Desativar o 2FA de ${row.email}? As sessões ativas serão encerradas. A obrigatoriedade permanece — o usuário deverá reconfigurá-lo no próximo login.`,
+    positiveText: 'Desativar',
+    negativeText: 'Cancelar',
+    onPositiveClick: async () => {
+      const result = await store.adminDisable2FA(row.id)
+      if (!result.ok) tfaActionError.value = result.error ?? 'Erro ao desativar 2FA'
+    },
+  })
+}
+
+const tfaPolicyColumns = computed<DataTableColumns>(() => [
+  {
+    key: 'nome', width: 180, ellipsis: true,
+    title: 'Usuário',
+    render: (row: any) => userCell(row.id, row.nome, row.email),
+  },
+  {
+    key: 'two_factor_required', width: 140,
+    title: 'Obrigatório (política)',
+    render: (row: any) => h(NTag, {
+      size: 'small',
+      type: row.two_factor_required ? 'warning' : 'default',
+    }, { default: () => row.two_factor_required ? 'Obrigatório' : 'Opcional' }),
+  },
+  {
+    key: 'two_factor_enabled', width: 140,
+    title: 'Configurado (estado)',
+    render: (row: any) => h(NTag, {
+      size: 'small',
+      type: row.two_factor_enabled ? 'success' : (row.two_factor_required ? 'error' : 'default'),
+    }, { default: () => row.two_factor_enabled ? 'Ativo' : 'Inativo' }),
+  },
+  {
+    key: 'actions', width: 260,
+    title: 'Ações',
+    render: (row: any) => h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, [
+      row.two_factor_required
+        ? h(NButton, {
+            size: 'small', ghost: true, type: 'default',
+            onClick: () => handleSetRequired(row, false),
+          }, { default: () => 'Remover obrigatoriedade' })
+        : h(NButton, {
+            size: 'small', ghost: true, type: 'warning',
+            onClick: () => handleSetRequired(row, true),
+          }, { default: () => 'Tornar obrigatório' }),
+      row.two_factor_enabled
+        ? h(NButton, {
+            size: 'small', ghost: true, type: 'error',
+            onClick: () => handleAdminDisable2FA(row),
+          }, { default: () => 'Desativar 2FA' })
+        : null,
+    ].filter(Boolean)),
   },
 ])
 
@@ -1554,10 +1744,10 @@ const activityColumns = computed<DataTableColumns>(() => [
       onClick: (e: MouseEvent) => {
         e.stopPropagation()
         if (e.ctrlKey || e.metaKey) {
-          openUserModal(row.usuarioId)
+          openTableRecordModal('usuario', row.usuarioId)
         } else {
           filterByUsuario(row.usuarioId)
-          openUserModal(row.usuarioId)
+          openTableRecordModal('usuario', row.usuarioId)
         }
       },
     }, row.email ? row.email.split('@')[0] : row.usuarioId.slice(0, 8) + '…'),
@@ -1638,7 +1828,7 @@ function userCell(usuarioId: string, nome: string | null, email: string) {
   return h('span', {
     class: 'fp-link',
     title: email,
-    onClick: (e: MouseEvent) => { e.stopPropagation(); openUserModal(usuarioId) },
+    onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal('usuario', usuarioId) },
   }, label)
 }
 
@@ -1791,22 +1981,24 @@ const adminLockoutColumns = computed<DataTableColumns>(() => [
 
 // ─── History drawers ──────────────────────────────────────────────────────────
 
-type HistoryDrawerKey = 'sessions' | 'blacklistHistory' | 'globalBlacklist' | 'revokedGrants' | 'lockoutHistory'
+type HistoryDrawerKey = 'sessions' | 'blacklistHistory' | 'globalBlacklist' | 'revokedGrants' | 'lockoutHistory' | 'twoFactorHistory'
 
 const historyDrawer = ref<Record<HistoryDrawerKey, boolean>>({
-  sessions:         false,
-  blacklistHistory: false,
-  globalBlacklist:  false,
-  revokedGrants:    false,
-  lockoutHistory:   false,
+  sessions:          false,
+  blacklistHistory:  false,
+  globalBlacklist:   false,
+  revokedGrants:     false,
+  lockoutHistory:    false,
+  twoFactorHistory:  false,
 })
 
 const historyFetchMap: Record<HistoryDrawerKey, () => Promise<void>> = {
-  sessions:         store.fetchRevokedSessionsHistory,
-  blacklistHistory: store.fetchBlacklistedDevicesHistory,
-  globalBlacklist:  store.fetchGloballyBlacklistedDevices,
-  revokedGrants:    store.fetchRevokedGrants,
-  lockoutHistory:   store.fetchLockoutHistory,
+  sessions:          store.fetchRevokedSessionsHistory,
+  blacklistHistory:  store.fetchBlacklistedDevicesHistory,
+  globalBlacklist:   store.fetchGloballyBlacklistedDevices,
+  revokedGrants:     store.fetchRevokedGrants,
+  lockoutHistory:    store.fetchLockoutHistory,
+  twoFactorHistory:  store.fetchTwoFactorHistory,
 }
 
 async function openHistoryDrawer(key: HistoryDrawerKey) {
@@ -1820,6 +2012,7 @@ const rsFilters  = ref<Record<string, string>>({}) // revoked sessions
 const blhFilters = ref<Record<string, string>>({}) // blacklist history
 const gbFilters  = ref<Record<string, string>>({}) // globally blacklisted
 const rgFilters  = ref<Record<string, string>>({}) // revoked grants
+const tfhFilters = ref<Record<string, string>>({}) // 2FA history
 
 // Enriched (split datetime virtual fields) + filtered datasets
 const enrichedLockoutHistory = computed(() =>
@@ -1855,6 +2048,13 @@ const enrichedRevokedGrants = computed(() =>
 )
 const filteredRevokedGrants = computed(() =>
   enrichedRevokedGrants.value.filter(r => matchesAll(r, rgFilters.value))
+)
+
+const enrichedTwoFactorHistory = computed(() =>
+  splitDatetime(store.twoFactorHistory, ['modified_at'])
+)
+const filteredTwoFactorHistory = computed(() =>
+  enrichedTwoFactorHistory.value.filter(r => matchesAll(r, tfhFilters.value))
 )
 
 // ── Lockout history columns ───────────────────────────────────────────────────
@@ -2069,6 +2269,41 @@ const revokedGrantsColumns = computed<DataTableColumns>(() => [
       ? userCell(row.deleted_by, row.deleted_by_nome, row.deleted_by_email ?? row.deleted_by)
       : '—',
   },
+])
+
+// ── 2FA history columns ───────────────────────────────────────────────────────
+
+const twoFactorHistoryColumns = computed<DataTableColumns>(() => [
+  {
+    key: 'email', width: 190, ellipsis: true,
+    title: () => colHeader('Usuário', 'email', tfhFilters.value),
+    render: (row: any) => userCell(row.usuario_id, row.nome, row.email),
+  },
+  {
+    key: 'kind', width: 130,
+    title: () => colHeaderSelect('Campo', 'kind', tfhFilters.value, [
+      { label: '2FA Ativo',      value: 'enabled'  },
+      { label: '2FA Obrigatório', value: 'required' },
+    ]),
+    render: (row: any) => h(NTag, { size: 'small', type: row.kind === 'enabled' ? 'info' : 'warning' },
+      { default: () => row.kind === 'enabled' ? '2FA Ativo' : '2FA Obrigatório' }),
+  },
+  {
+    key: 'value', width: 100,
+    title: () => colHeaderSelect('Valor', 'value', tfhFilters.value, [
+      { label: 'Sim', value: 'true'  },
+      { label: 'Não', value: 'false' },
+    ]),
+    render: (row: any) => h(NTag, { size: 'small', type: row.value ? 'success' : 'default' },
+      { default: () => row.value ? 'Sim' : 'Não' }),
+  },
+  {
+    key: 'modified_by_email', width: 190, ellipsis: true,
+    title: () => colHeader('Modificado por', 'modified_by_email', tfhFilters.value),
+    render: (row: any) => userCell(row.modified_by, row.modified_by_nome, row.modified_by_email),
+  },
+  dateCol('Data', 'modified_at', tfhFilters.value, enrichedTwoFactorHistory.value),
+  { key: 'modified_at_time', width: W_TIME_COL, title: () => colHeader('Hora', 'modified_at_time', tfhFilters.value), render: (row: any) => row.modified_at_time ?? '—' },
 ])
 </script>
 

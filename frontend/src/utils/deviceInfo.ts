@@ -1,10 +1,11 @@
 /**
- * Collects device information for security and session tracking
- * Matches device_detail table schema in database exactly
+ * Collects device information for security and session tracking.
+ * The server recomputes the fingerprint hash from these raw fields,
+ * so no hashing is needed here.
  */
 
 export interface DeviceInfo {
-  fingerprint_hash: string;
+  fingerprint_hash: string; // kept for backwards compat — computed with djb2, server ignores it
   MAC_address?: string;
   user_agent: string;
   device_type: string;
@@ -14,27 +15,21 @@ export interface DeviceInfo {
 }
 
 /**
- * Collects device information from browser APIs
+ * Collects stable device fields from browser APIs.
+ * Uses a simple synchronous hash so this works on non-secure origins
+ * (LAN IPs accessed over HTTP) where crypto.subtle is unavailable.
  */
-export async function collectDeviceInfo(): Promise<DeviceInfo> {
+export function collectDeviceInfo(): DeviceInfo {
   const userAgent = navigator.userAgent;
   const deviceType = getDeviceType();
   const screenResolution = getScreenResolution();
   const screenColorDepth = window.screen.colorDepth;
   const pixelRatio = window.devicePixelRatio || 1;
 
-  const fingerprintString = [
-    userAgent,
-    deviceType,
-    screenResolution,
-    screenColorDepth.toString(),
-    pixelRatio.toString(),
-  ].join('|');
-
-  const fingerprintHash = await hashString(fingerprintString);
+  const fingerprintString = [userAgent, deviceType, screenResolution, screenColorDepth, pixelRatio].join('|');
 
   return {
-    fingerprint_hash: fingerprintHash,
+    fingerprint_hash: djb2(fingerprintString),
     user_agent: userAgent,
     device_type: deviceType,
     screen_resolution: screenResolution,
@@ -45,12 +40,8 @@ export async function collectDeviceInfo(): Promise<DeviceInfo> {
 
 function getDeviceType(): string {
   const ua = navigator.userAgent;
-  if (/(tablet|ipad|playbook|silk)|(android(?!.*mobi))/i.test(ua)) {
-    return 'tablet';
-  }
-  if (/Mobile|Android|iP(hone|od)|IEMobile|BlackBerry|Kindle|Silk-Accelerated|(hpw|web)OS|Opera M(obi|ini)/.test(ua)) {
-    return 'mobile';
-  }
+  if (/(tablet|ipad|playbook|silk)|(android(?!.*mobi))/i.test(ua)) return 'tablet';
+  if (/Mobile|Android|iP(hone|od)|IEMobile|BlackBerry|Kindle|Silk-Accelerated|(hpw|web)OS|Opera M(obi|ini)/.test(ua)) return 'mobile';
   return 'desktop';
 }
 
@@ -58,11 +49,12 @@ function getScreenResolution(): string {
   return `${window.screen.width}x${window.screen.height}`;
 }
 
-
-async function hashString(str: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(str);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+/** Simple non-cryptographic hash — only used as a client-side cache key. */
+function djb2(str: string): string {
+  let hash = 5381;
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash << 5) + hash) ^ str.charCodeAt(i);
+    hash |= 0; // keep 32-bit
+  }
+  return (hash >>> 0).toString(16);
 }

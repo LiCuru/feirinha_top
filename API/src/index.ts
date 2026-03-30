@@ -44,6 +44,7 @@ import {
   listAllDevices, globalBlacklistDevice, globalUnblacklistDevice,
   listRevokedSessions, listBlacklistedDevicesHistory, listGloballyBlacklistedDevices, listRevokedGrants,
   listActiveLockoutsAdmin, lockUser, unlockUser, listLockoutHistory,
+  listUsuariosTwoFactorStatus, setTwoFactorRequired, adminDisable2FA, getTwoFactorHistory,
 } from './controllers/accessGrant.controllers';
 
 // Import validation middleware
@@ -511,6 +512,10 @@ taskRouter.get('/admin/access/revoked-sessions',              authenticateSessio
 taskRouter.get('/admin/access/blacklisted-devices-history',   authenticateSession, requireAdmin, listBlacklistedDevicesHistory);
 taskRouter.get('/admin/access/globally-blacklisted-devices',  authenticateSession, requireAdmin, listGloballyBlacklistedDevices);
 taskRouter.get('/admin/access/revoked-grants',                authenticateSession, requireAdmin, listRevokedGrants);
+taskRouter.get('/admin/access/two-factor-status',             authenticateSession, requireAdmin, listUsuariosTwoFactorStatus);
+taskRouter.get('/admin/access/two-factor-history',            authenticateSession, requireAdmin, getTwoFactorHistory);
+taskRouter.post('/admin/access/two-factor-required',          authenticateSession, requireAdmin, setTwoFactorRequired);
+taskRouter.delete('/admin/access/two-factor/:usuarioId',      authenticateSession, requireAdmin, adminDisable2FA);
 
 // Image routes
 

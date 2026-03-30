@@ -228,16 +228,6 @@ export const usuarioSchema = Joi.object({
             'string.max': 'Senha deve ter no máximo 128 caracteres',
             'string.pattern.base': 'Senha deve conter pelo menos: 1 minúscula, 1 maiúscula, 1 número e 1 caractere especial'
         }),
-    whatsapp: Joi.string()
-        .trim()
-        .max(20)
-        .pattern(/^[0-9\s\-\+\(\)]+$/)
-        .optional()
-        .allow('')
-        .messages({
-            'string.max': 'WhatsApp deve ter no máximo 20 caracteres',
-            'string.pattern.base': 'WhatsApp deve conter apenas números, espaços e caracteres: + - ( )'
-        }),
     website: Joi.string()
         .trim()
         .max(255)
@@ -248,38 +238,6 @@ export const usuarioSchema = Joi.object({
             'string.max': 'Website deve ter no máximo 255 caracteres',
             'string.uri': 'Website deve ser uma URL válida'
         }),
-    social_profile_1: Joi.string()
-        .trim()
-        .max(255)
-        .optional()
-        .allow('')
-        .messages({
-            'string.max': 'Social profile 1 deve ter no máximo 255 caracteres'
-        }),
-    social_profile_2: Joi.string()
-        .trim()
-        .max(255)
-        .optional()
-        .allow('')
-        .messages({
-            'string.max': 'Social profile 2 deve ter no máximo 255 caracteres'
-        }),
-    social_profile_3: Joi.string()
-        .trim()
-        .max(255)
-        .optional()
-        .allow('')
-        .messages({
-            'string.max': 'Social profile 3 deve ter no máximo 255 caracteres'
-        }),
-    social_profile_4: Joi.string()
-        .trim()
-        .max(255)
-        .optional()
-        .allow('')
-        .messages({
-            'string.max': 'Social profile 4 deve ter no máximo 255 caracteres'
-        })
 });
 
 export const usuarioUpdateSchema = Joi.object({
@@ -304,16 +262,6 @@ export const usuarioUpdateSchema = Joi.object({
             'string.email': 'Email deve ter um formato válido',
             'string.max': 'Email deve ter no máximo 255 caracteres'
         }),
-    whatsapp: Joi.string()
-        .trim()
-        .max(20)
-        .pattern(/^[0-9\s\-\+\(\)]+$/)
-        .optional()
-        .allow('')
-        .messages({
-            'string.max': 'WhatsApp deve ter no máximo 20 caracteres',
-            'string.pattern.base': 'WhatsApp deve conter apenas números, espaços e caracteres: + - ( )'
-        }),
     website: Joi.string()
         .trim()
         .max(255)
@@ -324,38 +272,6 @@ export const usuarioUpdateSchema = Joi.object({
             'string.max': 'Website deve ter no máximo 255 caracteres',
             'string.uri': 'Website deve ser uma URL válida'
         }),
-    social_profile_1: Joi.string()
-        .trim()
-        .max(255)
-        .optional()
-        .allow('')
-        .messages({
-            'string.max': 'Social profile 1 deve ter no máximo 255 caracteres'
-        }),
-    social_profile_2: Joi.string()
-        .trim()
-        .max(255)
-        .optional()
-        .allow('')
-        .messages({
-            'string.max': 'Social profile 2 deve ter no máximo 255 caracteres'
-        }),
-    social_profile_3: Joi.string()
-        .trim()
-        .max(255)
-        .optional()
-        .allow('')
-        .messages({
-            'string.max': 'Social profile 3 deve ter no máximo 255 caracteres'
-        }),
-    social_profile_4: Joi.string()
-        .trim()
-        .max(255)
-        .optional()
-        .allow('')
-        .messages({
-            'string.max': 'Social profile 4 deve ter no máximo 255 caracteres'
-        })
 });
 
 // ID validation schema
@@ -616,7 +532,7 @@ const FIELD_TEXT_TYPES: Record<string, TextType> = {
 // Fields that should NOT be sanitized (passwords, tokens, URLs)
 const SKIP_SANITIZATION_FIELDS = new Set([
     'senha', 'senhaAtual', 'novaSenha', 'token',
-    'website', 'social_profile_1', 'social_profile_2', 'social_profile_3', 'social_profile_4'
+    'website'
 ]);
 
 // Additional sanitization middleware

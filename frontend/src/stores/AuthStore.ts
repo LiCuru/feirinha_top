@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed, readonly } from 'vue'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
-import { getDeviceInfo, clearDeviceInfoCache } from '../utils/api'
+import { getDeviceInfo, clearDeviceInfoCache, api } from '../utils/api'
 
 export interface User {
   id: number;
@@ -16,6 +16,8 @@ export interface LoginResponse {
   error?: string;
   requiresPasswordChange?: boolean;
   requiresTwoFactor?: boolean;
+  requiresTwoFactorSetup?: boolean;
+  deviceAlreadyTrusted?: boolean;
 }
 
 export interface RegisterResponse {
@@ -52,7 +54,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       // Pre-warm the cache so login and all subsequent requests share the same fingerprint.
       clearDeviceInfoCache();
-      const deviceInfo = await getDeviceInfo();
+      const deviceInfo = getDeviceInfo();
 
       const response = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/login`, {
         method: 'POST',
@@ -70,7 +72,7 @@ export const useAuthStore = defineStore('auth', () => {
       });
 
   // Use a typed structure with optional known fields to avoid 'any'
-  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; email?: string } = {};
+  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string } = {};
       const contentType = response.headers.get('content-type');
       try {
         if (contentType && contentType.includes('application/json')) {
@@ -98,6 +100,14 @@ export const useAuthStore = defineStore('auth', () => {
           pendingIsAdmin.value = data.isAdmin === true;
           requiresPasswordChange.value = true;
           return { success: true, requiresPasswordChange: true };
+        }
+        if (data.requiresTwoFactorSetup === true) {
+          // User must set up 2FA before gaining full access — hold the session
+          // as pending so the setup modal can make authenticated API calls.
+          pendingSessionToken.value = data.sessionToken;
+          pendingUser.value = (data.user as User) ?? null;
+          pendingIsAdmin.value = data.isAdmin === true;
+          return { success: true, requiresTwoFactorSetup: true };
         }
         sessionToken.value = data.sessionToken;
         if (data.user) {
@@ -230,7 +240,7 @@ export const useAuthStore = defineStore('auth', () => {
     isLoading.value = true;
     
     try {
-      const deviceInfo = await getDeviceInfo();
+      const deviceInfo = getDeviceInfo();
 
       const response = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/me`, {
         method: 'GET',
@@ -282,40 +292,18 @@ export const useAuthStore = defineStore('auth', () => {
   const get2FAStatus = async (): Promise<{
     enabled: boolean; required: boolean; backupCodesCount: number
   } | null> => {
-    const token = sessionToken.value;
-    if (!token) return null;
     try {
-      const deviceInfo = await getDeviceInfo();
-      const res = await fetch(`${apiBase}/auth/2fa/status`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'x-device-info': JSON.stringify({ user_agent: deviceInfo.user_agent, device_type: deviceInfo.device_type }),
-        },
-      });
+      const res = await api.get('/auth/2fa/status');
       if (!res.ok) return null;
       return await res.json();
     } catch { return null; }
   };
 
-  const setup2FA = async (): Promise<{
+  const setup2FA = async (senha: string): Promise<{
     ok: boolean; secret?: string; qrCodeUrl?: string; backupCodes?: string[]; error?: string
   }> => {
-    const token = sessionToken.value;
-    if (!token) return { ok: false, error: 'Não autenticado' };
     try {
-      const deviceInfo = await getDeviceInfo();
-      const res = await fetch(`${apiBase}/auth/2fa/setup`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-          'x-device-info': JSON.stringify({
-            user_agent: deviceInfo.user_agent, device_type: deviceInfo.device_type,
-            screen_resolution: deviceInfo.screen_resolution, screen_color_depth: deviceInfo.screen_color_depth,
-            pixel_ratio: deviceInfo.pixel_ratio,
-          }),
-        },
-      });
+      const res = await api.post('/auth/2fa/setup', { senha });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao configurar 2FA' };
       return { ok: true, secret: data.secret, qrCodeUrl: data.qrCodeUrl, backupCodes: data.backupCodes };
@@ -323,23 +311,8 @@ export const useAuthStore = defineStore('auth', () => {
   };
 
   const verifySetup2FA = async (token: string): Promise<{ ok: boolean; error?: string }> => {
-    const sessionTok = sessionToken.value;
-    if (!sessionTok) return { ok: false, error: 'Não autenticado' };
     try {
-      const deviceInfo = await getDeviceInfo();
-      const res = await fetch(`${apiBase}/auth/2fa/verify-setup`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${sessionTok}`,
-          'x-device-info': JSON.stringify({
-            user_agent: deviceInfo.user_agent, device_type: deviceInfo.device_type,
-            screen_resolution: deviceInfo.screen_resolution, screen_color_depth: deviceInfo.screen_color_depth,
-            pixel_ratio: deviceInfo.pixel_ratio,
-          }),
-        },
-        body: JSON.stringify({ token }),
-      });
+      const res = await api.post('/auth/2fa/verify-setup', { token });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, error: data?.error ?? 'Código inválido' };
       return { ok: true };
@@ -347,49 +320,45 @@ export const useAuthStore = defineStore('auth', () => {
   };
 
   const disable2FA = async (senha: string): Promise<{ ok: boolean; error?: string }> => {
-    const sessionTok = sessionToken.value;
-    if (!sessionTok) return { ok: false, error: 'Não autenticado' };
     try {
-      const deviceInfo = await getDeviceInfo();
-      const res = await fetch(`${apiBase}/auth/2fa/disable`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${sessionTok}`,
-          'x-device-info': JSON.stringify({
-            user_agent: deviceInfo.user_agent, device_type: deviceInfo.device_type,
-            screen_resolution: deviceInfo.screen_resolution, screen_color_depth: deviceInfo.screen_color_depth,
-            pixel_ratio: deviceInfo.pixel_ratio,
-          }),
-        },
-        body: JSON.stringify({ senha }),
-      });
+      const res = await api.post('/auth/2fa/disable', { senha });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao desativar 2FA' };
       return { ok: true };
     } catch { return { ok: false, error: 'Erro de conexão' }; }
   };
 
-  const regenerateBackupCodes = async (): Promise<{ ok: boolean; backupCodes?: string[]; error?: string }> => {
-    const sessionTok = sessionToken.value;
-    if (!sessionTok) return { ok: false, error: 'Não autenticado' };
+  const regenerateBackupCodes = async (senha: string): Promise<{ ok: boolean; backupCodes?: string[]; error?: string }> => {
     try {
-      const deviceInfo = await getDeviceInfo();
-      const res = await fetch(`${apiBase}/auth/2fa/regenerate-backup-codes`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${sessionTok}`,
-          'x-device-info': JSON.stringify({
-            user_agent: deviceInfo.user_agent, device_type: deviceInfo.device_type,
-            screen_resolution: deviceInfo.screen_resolution, screen_color_depth: deviceInfo.screen_color_depth,
-            pixel_ratio: deviceInfo.pixel_ratio,
-          }),
-        },
-      });
+      const res = await api.post('/auth/2fa/regenerate-backup-codes', { senha });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao gerar códigos' };
       return { ok: true, backupCodes: data.backupCodes };
+    } catch { return { ok: false, error: 'Erro de conexão' }; }
+  };
+
+  const request2FARecovery = async (email: string): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await fetch(`${apiBase}/auth/2fa/request-recovery`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      // Always treat as success to prevent user enumeration
+      return { ok: true };
+    } catch { return { ok: false, error: 'Erro de conexão' }; }
+  };
+
+  const verify2FARecovery = async (token: string, senha: string): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await fetch(`${apiBase}/auth/2fa/verify-recovery`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, senha }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao verificar recuperação' };
+      return { ok: true };
     } catch { return { ok: false, error: 'Erro de conexão' }; }
   };
 
@@ -399,7 +368,7 @@ export const useAuthStore = defineStore('auth', () => {
     isLoading.value = true;
     error.value = null;
     try {
-      const deviceInfo = await getDeviceInfo();
+      const deviceInfo = getDeviceInfo();
       const res = await fetch(`${apiBase}/auth/2fa/verify-login`, {
         method: 'POST',
         headers: {
@@ -410,6 +379,7 @@ export const useAuthStore = defineStore('auth', () => {
             screen_resolution:  deviceInfo.screen_resolution,
             screen_color_depth: deviceInfo.screen_color_depth,
             pixel_ratio:        deviceInfo.pixel_ratio,
+            fingerprint_hash:   deviceInfo.fingerprint_hash,
           }),
         },
         body: JSON.stringify({ email, token }),
@@ -420,11 +390,11 @@ export const useAuthStore = defineStore('auth', () => {
         return { success: false, error: error.value as string };
       }
       pendingTwoFactorEmail.value = null;
-      sessionToken.value = data.sessionToken;
-      if (data.user) user.value = data.user as User;
-      isAdmin.value = data.isAdmin === true;
-      localStorage.setItem('sessionToken', data.sessionToken);
-      return { success: true };
+      // Hold in pending state — Login.vue will commit after the trust prompt
+      pendingSessionToken.value = data.sessionToken;
+      pendingUser.value  = (data.user as User) ?? null;
+      pendingIsAdmin.value = data.isAdmin === true;
+      return { success: true, deviceAlreadyTrusted: data.deviceAlreadyTrusted === true };
     } catch {
       error.value = 'Erro de conexão';
       return { success: false, error: 'Erro de conexão' };
@@ -434,24 +404,8 @@ export const useAuthStore = defineStore('auth', () => {
   };
 
   const trustDevice = async (): Promise<{ ok: boolean; error?: string }> => {
-    const token = sessionToken.value;
-    if (!token) return { ok: false, error: 'Não autenticado' };
     try {
-      const deviceInfo = await getDeviceInfo();
-      const res = await fetch(`${apiBase}/auth/trust-device`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-          'x-device-info': JSON.stringify({
-            user_agent:         deviceInfo.user_agent,
-            device_type:        deviceInfo.device_type,
-            screen_resolution:  deviceInfo.screen_resolution,
-            screen_color_depth: deviceInfo.screen_color_depth,
-            pixel_ratio:        deviceInfo.pixel_ratio,
-          }),
-        },
-      });
+      const res = await api.post('/auth/trust-device');
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         return { ok: false, error: data?.error ?? 'Erro ao confiar no dispositivo' };
@@ -501,6 +455,8 @@ export const useAuthStore = defineStore('auth', () => {
     verifySetup2FA,
     disable2FA,
     regenerateBackupCodes,
+    request2FARecovery,
+    verify2FARecovery,
     pendingSessionToken: readonly(pendingSessionToken),
     pendingTwoFactorEmail: readonly(pendingTwoFactorEmail),
     apiBase

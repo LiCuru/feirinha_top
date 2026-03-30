@@ -87,15 +87,12 @@ describe('User Management Endpoints', () => {
       expect(response.body).toHaveProperty('error');
     });
 
-    it('should create user with contact and social profile fields', async () => {
+    it('should create user with website field', async () => {
       const userData = {
-        nome: 'User With Social',
-        email: 'social@example.com',
+        nome: 'User With Website',
+        email: 'website@example.com',
         senha: 'ValidPass123@',
-        whatsapp: '+55 11 98765-4321',
         website: 'https://example.com',
-        social_profile_1: '@twitter_handle',
-        social_profile_2: 'linkedin.com/in/user'
       };
 
       const response = await request(app)
@@ -105,7 +102,7 @@ describe('User Management Endpoints', () => {
       expect(response.status).toBe(201);
       expect(response.body).toHaveProperty('message', 'Usuario criado com sucesso');
       expect(response.body).toHaveProperty('usuario');
-      expect(response.body.usuario.nome).toBe('user-with-social'); // Expect slugified version
+      expect(response.body.usuario.nome).toBe('user-with-website'); // Expect slugified version
       expect(response.body.usuario.email).toBe(userData.email);
       expect(response.body.usuario).not.toHaveProperty('senha');
     });

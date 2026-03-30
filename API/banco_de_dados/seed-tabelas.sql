@@ -6,6 +6,8 @@
 
 INSERT INTO tabela (nome) VALUES
     ('usuario'),
+    ('usuario_social_profile'),
+    ('usuario_whatsapp'),
     ('usuario_is_vendedor'),
     ('usuario_nome'),
     ('usuario_password'),
@@ -14,10 +16,13 @@ INSERT INTO tabela (nome) VALUES
     ('usuario_imagem'),
     ('usuario_funcionalidade_acesso'),
     ('usuario_lockout'),
+    ('usuario_trusted_device'),
     ('usuario_blacklisted_device'),
-    ('usuario_blocked'),
+    ('usuario_two_factor_enabled'),
+    ('usuario_two_factor_required'),
     ('sessao'),
     ('sessao_detail'),
+    ('sessao_ip_log'),
     ('device_detail'),
     ('login_attempt'),
     ('two_factor_attempt'),

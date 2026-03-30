@@ -11,6 +11,7 @@ const sessionServiceSecure_1 = require("./sessionServiceSecure");
 const passwordService_1 = require("./passwordService");
 const loginAttemptService_1 = require("./loginAttemptService");
 const deviceDetailService_1 = require("./deviceDetailService");
+const twoFactorHistoryService_1 = require("./twoFactorHistoryService");
 class UserService {
     /**
      * Get user by ID
@@ -23,12 +24,7 @@ class UserService {
                 username_slug: true,
                 email: true,
                 email_validado: true,
-                whatsapp: true,
                 website: true,
-                social_profile_1: true,
-                social_profile_2: true,
-                social_profile_3: true,
-                social_profile_4: true,
                 created_at: true,
                 deleted_at: true,
                 // Include the latest name from temporal table
@@ -58,12 +54,7 @@ class UserService {
                 username_slug: true,
                 email: true,
                 email_validado: true,
-                whatsapp: true,
                 website: true,
-                social_profile_1: true,
-                social_profile_2: true,
-                social_profile_3: true,
-                social_profile_4: true,
                 created_at: true
             }
         });
@@ -93,12 +84,7 @@ class UserService {
                     email: userData.email,
                     username_slug: userData.username_slug,
                     cpf: userData.cpf,
-                    whatsapp: userData.whatsapp,
                     website: userData.website,
-                    social_profile_1: userData.social_profile_1,
-                    social_profile_2: userData.social_profile_2,
-                    social_profile_3: userData.social_profile_3,
-                    social_profile_4: userData.social_profile_4,
                     email_validado: false
                 }
             });
@@ -139,12 +125,7 @@ class UserService {
                 username_slug: true,
                 email: true,
                 email_validado: true,
-                whatsapp: true,
                 website: true,
-                social_profile_1: true,
-                social_profile_2: true,
-                social_profile_3: true,
-                social_profile_4: true,
             }
         });
         return user;
@@ -197,7 +178,6 @@ class UserService {
                 username_slug: true,
                 email_validado: true,
                 deleted_at: true,
-                two_factor_enabled: true
             }
         });
         if (!user) {
@@ -262,15 +242,45 @@ class UserService {
             });
             throw new errorHandler_1.EmailNotVerifiedError();
         }
-        // Check if 2FA is enabled (stored in Usuario table)
-        if (user.two_factor_enabled) {
-            // Don't record as successful yet - 2FA still required
-            // Return device detail ID so it can be used in 2FA verification
+        // Check if 2FA is enabled — verification required before session is created.
+        const [twoFactorEnabled, twoFactorRequired] = await Promise.all([
+            (0, twoFactorHistoryService_1.getTwoFactorEnabled)(user.id),
+            (0, twoFactorHistoryService_1.getTwoFactorRequired)(user.id),
+        ]);
+        if (twoFactorEnabled) {
             return {
                 requiresTwoFactor: true,
                 email: user.email,
                 userId: user.id,
                 deviceDetailId
+            };
+        }
+        // Check if 2FA is required but not yet set up — user must configure it before proceeding.
+        if (twoFactorRequired) {
+            // Record the login as successful (password was correct), then signal the
+            // frontend to force the user through 2FA setup before granting access.
+            const loginAttempt = await loginAttemptService_1.LoginAttemptService.recordLoginAttempt({
+                usuario_id: user.id,
+                email,
+                success: true,
+                device_detail_id: deviceDetailId || undefined
+            });
+            if (!deviceInfo?.userAgent) {
+                throw new Error('Device info with userAgent is required to create a session');
+            }
+            const { sessionToken } = await sessionServiceSecure_1.SecureSessionService.createSession(user.id, deviceInfo, { loginAttemptId: loginAttempt.id });
+            return {
+                requiresTwoFactor: false,
+                requiresPasswordChange: password.is_one_time,
+                requiresTwoFactorSetup: true,
+                sessionToken,
+                deviceDetailId,
+                user: {
+                    id: user.id,
+                    email: user.email,
+                    username_slug: user.username_slug,
+                    email_validado: user.email_validado
+                }
             };
         }
         // Record successful login attempt
@@ -305,25 +315,39 @@ class UserService {
     static async completeTwoFactorLogin(email, deviceInfo) {
         const user = await prismaClient_1.prisma.usuario.findUnique({
             where: { email },
-            select: {
-                id: true,
-                email: true,
-                username_slug: true,
-                email_validado: true,
-            },
+            select: { id: true, email: true, username_slug: true, email_validado: true },
         });
-        if (!user) {
+        if (!user)
             throw new errorHandler_1.NotFoundError('Usuário não encontrado');
-        }
         const loginAttempt = await loginAttemptService_1.LoginAttemptService.recordLoginAttempt({
             usuario_id: user.id,
             email,
             success: true,
             device_detail_id: undefined,
         });
-        const { sessionToken } = await sessionServiceSecure_1.SecureSessionService.createSession(user.id, deviceInfo ?? null, { loginAttemptId: loginAttempt.id });
+        const { sessionToken, deviceDetailId } = await sessionServiceSecure_1.SecureSessionService.createSession(user.id, deviceInfo ?? null, { loginAttemptId: loginAttempt.id });
+        // Resolve admin status
+        let isAdmin = false;
+        const [funcRow, acessoRow] = await Promise.all([
+            prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
+            prismaClient_1.prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+        ]);
+        if (funcRow && acessoRow) {
+            const grant = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findFirst({
+                where: {
+                    usuario_id: user.id,
+                    funcionalidade_id: funcRow.id,
+                    acesso_id: acessoRow.id,
+                    deleted_at: null,
+                },
+            });
+            isAdmin = grant !== null;
+        }
         return {
             sessionToken,
+            userId: user.id,
+            deviceDetailId: deviceDetailId ?? null,
+            isAdmin,
             user: {
                 id: user.id,
                 email: user.email,
@@ -343,12 +367,7 @@ class UserService {
                 email: true,
                 username_slug: true,
                 email_validado: true,
-                whatsapp: true,
                 website: true,
-                social_profile_1: true,
-                social_profile_2: true,
-                social_profile_3: true,
-                social_profile_4: true,
                 created_at: true
             }
         });

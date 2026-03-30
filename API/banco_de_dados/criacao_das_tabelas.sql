@@ -18,27 +18,43 @@ CREATE TABLE usuario (
     data_de_nascimento DATE,
     email VARCHAR(100) NOT NULL UNIQUE,
     email_validado BOOLEAN DEFAULT FALSE,
-    whatsapp VARCHAR(255),
     website VARCHAR(255),
-    social_profile_1 VARCHAR(255),
-    social_profile_2 VARCHAR(255),
-    social_profile_3 VARCHAR(255),
-    social_profile_4 VARCHAR(255),
     pix_key VARCHAR(255),
     pix_key_type VARCHAR(20),
     banned BOOLEAN NOT NULL DEFAULT FALSE,
     banned_by UUID,
     deleted_at TIMESTAMP(3),
-    two_factor_enabled BOOLEAN DEFAULT FALSE,
     two_factor_secret VARCHAR(64),
     two_factor_backup_codes TEXT,
-    two_factor_required BOOLEAN DEFAULT FALSE,
+    two_factor_used_backup_codes TEXT,
     two_factor_recovery_token VARCHAR(64),
     two_factor_recovery_expires TIMESTAMP(3),
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 COMMENT ON COLUMN usuario.username_slug IS 'URL-safe username slug: lowercase letters, numbers, and hyphens only. Min length 2 characters.';
+
+-- usuario_social_profile
+CREATE TABLE usuario_social_profile (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    social_profile VARCHAR(255) NOT NULL,
+    added_by UUID NOT NULL,
+    added_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
+);
+
+-- usuario_whatsapp
+CREATE TABLE usuario_whatsapp (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    whatsapp_number VARCHAR(30) NOT NULL,
+    added_by UUID NOT NULL,
+    added_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
+);
 
 -- usuario_is_vendedor
 CREATE TABLE usuario_is_vendedor (
@@ -418,7 +434,7 @@ CREATE TABLE two_factor_attempt (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     device_detail_id UUID,
-    attempt_type VARCHAR(20) NOT NULL,
+    attempt_type VARCHAR(30) NOT NULL,
     success BOOLEAN NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     failure_reason VARCHAR(255)
@@ -433,6 +449,24 @@ CREATE TABLE two_factor_recovery (
     expires_at TIMESTAMP(3) NOT NULL,
     completed_at TIMESTAMP(3),
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- usuario_two_factor_enabled
+CREATE TABLE usuario_two_factor_enabled (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    enabled BOOLEAN NOT NULL,
+    modified_by UUID NOT NULL,
+    modified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- usuario_two_factor_required
+CREATE TABLE usuario_two_factor_required (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    required BOOLEAN NOT NULL,
+    modified_by UUID NOT NULL,
+    modified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- password_reset_token
@@ -998,6 +1032,26 @@ ADD CONSTRAINT fk_usuario_nome_usuario_id
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
+ALTER TABLE usuario_social_profile
+ADD CONSTRAINT fk_usuario_social_profile_usuario_id
+    FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE usuario_social_profile
+ADD CONSTRAINT fk_usuario_social_profile_added_by
+    FOREIGN KEY (added_by) REFERENCES usuario(id) ON DELETE RESTRICT;
+ALTER TABLE usuario_social_profile
+ADD CONSTRAINT fk_usuario_social_profile_deleted_by
+    FOREIGN KEY (deleted_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
+ALTER TABLE usuario_whatsapp
+ADD CONSTRAINT fk_usuario_whatsapp_usuario_id
+    FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE usuario_whatsapp
+ADD CONSTRAINT fk_usuario_whatsapp_added_by
+    FOREIGN KEY (added_by) REFERENCES usuario(id) ON DELETE RESTRICT;
+ALTER TABLE usuario_whatsapp
+ADD CONSTRAINT fk_usuario_whatsapp_deleted_by
+    FOREIGN KEY (deleted_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
 ALTER TABLE grupo_nome
 ADD CONSTRAINT fk_grupo_nome_grupo_id
     FOREIGN KEY (grupo_id)
@@ -1132,6 +1186,34 @@ ADD CONSTRAINT fk_two_factor_recovery_usuario_id
     ON DELETE CASCADE;
 
 CREATE INDEX idx_two_factor_recovery_usuario_status ON two_factor_recovery(usuario_id, status);
+
+ALTER TABLE usuario_two_factor_enabled
+ADD CONSTRAINT fk_usuario_two_factor_enabled_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE usuario_two_factor_enabled
+ADD CONSTRAINT fk_usuario_two_factor_enabled_modified_by
+    FOREIGN KEY (modified_by)
+    REFERENCES usuario(id)
+    ON DELETE RESTRICT;
+
+CREATE INDEX idx_usuario_two_factor_enabled_usuario_id ON usuario_two_factor_enabled(usuario_id, modified_at DESC);
+
+ALTER TABLE usuario_two_factor_required
+ADD CONSTRAINT fk_usuario_two_factor_required_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE usuario_two_factor_required
+ADD CONSTRAINT fk_usuario_two_factor_required_modified_by
+    FOREIGN KEY (modified_by)
+    REFERENCES usuario(id)
+    ON DELETE RESTRICT;
+
+CREATE INDEX idx_usuario_two_factor_required_usuario_id ON usuario_two_factor_required(usuario_id, modified_at DESC);
 
 ALTER TABLE password_reset_token
 ADD CONSTRAINT fk_password_reset_token_usuario_id

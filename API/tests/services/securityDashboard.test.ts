@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
 import { prisma } from '../../src/prismaClient';
 import SecurityDashboardService from '../../src/services/securityDashboardService';
+import { setTwoFactorEnabled } from '../../src/services/twoFactorHistoryService';
 
 // ─── Test fixture IDs ─────────────────────────────────────────────────────────
 
@@ -22,7 +23,7 @@ beforeAll(async () => {
 
   const [u1, u2] = await Promise.all([
     prisma.usuario.create({
-      data: { email: `dash-u1-${ts}@test.com`, banned: false, two_factor_enabled: true },
+      data: { email: `dash-u1-${ts}@test.com`, banned: false },
     }),
     prisma.usuario.create({
       data: { email: `dash-u2-${ts}@test.com`, banned: false },
@@ -30,6 +31,8 @@ beforeAll(async () => {
   ]);
   userId1 = u1.id;
   userId2 = u2.id;
+  // Manually enable 2FA for u1 via history table
+  await setTwoFactorEnabled(userId1, true, userId1);
 
   const device = await prisma.deviceDetail.create({
     data: { fingerprint_hash: `fp-dash-${ts}`, device_type: 'desktop' },

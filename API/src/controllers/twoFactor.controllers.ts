@@ -19,8 +19,26 @@ export const setup2FA = async (req: Request, res: Response): Promise<void> => {
             return;
         }
 
+        const { senha } = req.body;
+        if (!senha) {
+            res.status(400).json({ error: 'Senha é obrigatória para ativar o 2FA' });
+            return;
+        }
+
         const usuarioId = req.user!.id;
         const email = req.user.email;
+
+        const passwordRecord = await PasswordService.getLatestPassword(String(usuarioId));
+        if (!passwordRecord) {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+
+        const validPassword = await PasswordService.verifyPassword(senha, passwordRecord.senha_hash);
+        if (!validPassword) {
+            res.status(401).json({ error: 'Senha incorreta' });
+            return;
+        }
 
         const result = await TwoFactorService.setupTwoFactor(usuarioId, email);
 
@@ -143,10 +161,27 @@ export const verify2FALogin = async (req: Request, res: Response): Promise<void>
         // so subsequent requests pass the same fingerprint check.
         const loginResult = await UserService.completeTwoFactorLogin(email, deviceInfo);
 
+        // Check whether this device is already trusted for the user so the frontend
+        // knows whether to offer the "trust this device" prompt.
+        let deviceAlreadyTrusted = false;
+        if (loginResult.deviceDetailId) {
+            const trust = await prisma.usuarioTrustedDevice.findFirst({
+                where: {
+                    usuario_id:       loginResult.userId,
+                    device_detail_id: loginResult.deviceDetailId,
+                    trusted:          true,
+                },
+                select: { id: true },
+            });
+            deviceAlreadyTrusted = trust !== null;
+        }
+
         res.status(200).json({
             message: '2FA verificado com sucesso!',
-            sessionToken: loginResult.sessionToken,
-            user: loginResult.user
+            sessionToken:        loginResult.sessionToken,
+            user:                loginResult.user,
+            isAdmin:             loginResult.isAdmin,
+            deviceAlreadyTrusted,
         });
     } catch (error) {
         handleServiceError(error, res);
@@ -240,7 +275,25 @@ export const regenerateBackupCodes = async (req: Request, res: Response): Promis
             return;
         }
 
+        const { senha } = req.body;
+        if (!senha) {
+            res.status(400).json({ error: 'Senha é obrigatória para gerar novos códigos de backup' });
+            return;
+        }
+
         const usuarioId = req.user!.id;
+
+        const passwordRecord = await PasswordService.getLatestPassword(String(usuarioId));
+        if (!passwordRecord) {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+
+        const validPassword = await PasswordService.verifyPassword(senha, passwordRecord.senha_hash);
+        if (!validPassword) {
+            res.status(401).json({ error: 'Senha incorreta' });
+            return;
+        }
 
         const backupCodes = await TwoFactorService.regenerateBackupCodes(usuarioId);
 

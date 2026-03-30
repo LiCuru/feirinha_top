@@ -16,6 +16,7 @@ const emailService_1 = require("../services/emailService");
 const prismaClient_1 = require("../prismaClient");
 const twoFactorService_1 = require("../services/twoFactorService");
 const activityLogService_1 = require("../services/activityLogService");
+const twoFactorHistoryService_1 = require("../services/twoFactorHistoryService");
 const activityLogger_1 = require("../middleware/activityLogger");
 // Import 2FA libraries
 const speakeasy_1 = __importDefault(require("speakeasy"));
@@ -94,7 +95,11 @@ async function getDeviceDetailFromRequest(req) {
     }
     let deviceDetailId = null;
     if (deviceInfo?.userAgent) {
-        const deviceDetail = await deviceDetailService_1.DeviceDetailService.findOrCreate(fingerprint || 'unknown', deviceInfo);
+        // Always compute the server-side fingerprint so findOrCreate resolves the same
+        // device_detail row that was created during login — the client hash (djb2) differs
+        // from the server hash (SHA-256) so we never use the client-supplied value.
+        const serverFingerprint = (0, sessionServiceSecure_1.computeDeviceFingerprint)(deviceInfo) ?? fingerprint ?? 'unknown';
+        const deviceDetail = await deviceDetailService_1.DeviceDetailService.findOrCreate(serverFingerprint, deviceInfo);
         deviceDetailId = deviceDetail.id;
     }
     return { deviceDetailId, deviceInfo };
@@ -206,6 +211,7 @@ const login = async (req, res) => {
                 message: 'Login realizado com sucesso',
                 requiresTwoFactor: false,
                 requiresPasswordChange: result.requiresPasswordChange ?? false,
+                requiresTwoFactorSetup: result.requiresTwoFactorSetup ?? false,
                 sessionToken: result.sessionToken, // Still send for mobile apps
                 user: result.user,
                 isAdmin,
@@ -495,11 +501,38 @@ const setup2FA = async (req, res) => {
             res.status(401).json({ error: 'Não autenticado' });
             return;
         }
+        const { senha } = req.body;
+        if (!senha) {
+            res.status(400).json({ error: 'Senha é obrigatória para ativar o 2FA' });
+            return;
+        }
+        const passwordRecord = await passwordService_1.PasswordService.getLatestPassword(String(req.user.id));
+        if (!passwordRecord) {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+        const validPassword = await passwordService_1.PasswordService.verifyPassword(senha, passwordRecord.senha_hash);
+        if (!validPassword) {
+            await prismaClient_1.prisma.twoFactorAttempt.create({
+                data: {
+                    usuario_id: String(req.user.id),
+                    attempt_type: 'setup',
+                    success: false,
+                    failure_reason: 'Invalid password',
+                }
+            });
+            res.status(401).json({ error: 'Senha incorreta' });
+            return;
+        }
         // Get device detail for audit trail
         const { deviceDetailId } = await getDeviceDetailFromRequest(req);
+        // Fetch latest name for the authenticator account label
+        const nameRow = await prismaClient_1.prisma.$queryRawUnsafe(`SELECT nome FROM usuario_nomes WHERE usuario_id = $1::uuid ORDER BY timestamp DESC LIMIT 1`, String(req.user.id));
+        const displayName = nameRow[0]?.nome || req.user.email;
         // Generate secret
         const secret = speakeasy_1.default.generateSecret({
-            name: `ECDE (${req.user.email})`,
+            name: `${displayName} (${req.user.email})`,
+            issuer: 'Feirinha da Esquina',
             length: 20
         });
         // Generate backup codes (10 codes)
@@ -510,13 +543,13 @@ const setup2FA = async (req, res) => {
         }
         // Hash backup codes before storing
         const hashedCodes = await Promise.all(backupCodes.map(code => bcrypt_1.default.hash(code, 10)));
-        // Store secret and hashed backup codes (not enabled yet)
+        // Store secret and hashed backup codes (not enabled yet); clear any previously used list
         await prismaClient_1.prisma.usuario.update({
             where: { id: req.user.id },
             data: {
                 two_factor_secret: secret.base32,
                 two_factor_backup_codes: JSON.stringify(hashedCodes),
-                two_factor_enabled: false // Not enabled until verified
+                two_factor_used_backup_codes: null,
             }
         });
         // Generate QR code as Data URL
@@ -558,7 +591,7 @@ const verifySetup2FA = async (req, res) => {
         // Get user's secret
         const user = await prismaClient_1.prisma.usuario.findUnique({
             where: { id: req.user.id },
-            select: { two_factor_secret: true, two_factor_enabled: true }
+            select: { two_factor_secret: true }
         });
         if (!user?.two_factor_secret) {
             res.status(400).json({ error: '2FA não foi configurado. Execute setup primeiro.' });
@@ -584,11 +617,8 @@ const verifySetup2FA = async (req, res) => {
             res.status(401).json({ error: 'Token inválido' });
             return;
         }
-        // Enable 2FA
-        await prismaClient_1.prisma.usuario.update({
-            where: { id: req.user.id },
-            data: { two_factor_enabled: true }
-        });
+        // Enable 2FA (write history row)
+        await (0, twoFactorHistoryService_1.setTwoFactorEnabled)(String(req.user.id), true, String(req.user.id));
         // Log success with device detail
         await prismaClient_1.prisma.twoFactorAttempt.create({
             data: {
@@ -621,25 +651,28 @@ const verifyLogin2FA = async (req, res) => {
             where: { email: normalizedEmail },
             select: {
                 id: true,
-                two_factor_enabled: true,
+                email: true,
+                username_slug: true,
                 two_factor_secret: true,
-                two_factor_backup_codes: true
+                two_factor_backup_codes: true,
+                two_factor_used_backup_codes: true,
             }
         });
-        if (!user || !user.two_factor_enabled || !user.two_factor_secret) {
+        const twoFactorEnabled = user ? await (0, twoFactorHistoryService_1.getTwoFactorEnabled)(user.id) : false;
+        if (!user || !twoFactorEnabled || !user.two_factor_secret) {
             res.status(401).json({ error: 'Credenciais inválidas para 2FA' });
             return;
         }
         let verified = false;
         let method = 'totp';
-        // Primeiro tenta validar como TOTP
+        // Try TOTP first
         verified = speakeasy_1.default.totp.verify({
             secret: user.two_factor_secret,
             encoding: 'base32',
             token: token,
             window: 2
         });
-        // Se falhar, verifica códigos de backup
+        // If TOTP fails, check active backup codes
         if (!verified && user.two_factor_backup_codes) {
             const storedCodes = JSON.parse(user.two_factor_backup_codes);
             for (let i = 0; i < storedCodes.length; i++) {
@@ -647,12 +680,33 @@ const verifyLogin2FA = async (req, res) => {
                 if (match) {
                     verified = true;
                     method = 'backup_code';
+                    // Remove from active codes
                     storedCodes.splice(i, 1);
+                    // Record a hash of the used plaintext token so we can detect replay attempts
+                    const usedHash = await bcrypt_1.default.hash(token, 10);
+                    const updatedUsed = [
+                        ...(user.two_factor_used_backup_codes ? JSON.parse(user.two_factor_used_backup_codes) : []),
+                        usedHash,
+                    ];
                     await prismaClient_1.prisma.usuario.update({
                         where: { id: user.id },
-                        data: { two_factor_backup_codes: JSON.stringify(storedCodes) }
+                        data: {
+                            two_factor_backup_codes: JSON.stringify(storedCodes),
+                            two_factor_used_backup_codes: JSON.stringify(updatedUsed),
+                        }
                     });
                     break;
+                }
+            }
+        }
+        // If still not verified, check whether the token is a previously used backup code
+        // (runs independently so it catches replay even when active list is empty/null)
+        if (!verified && user.two_factor_used_backup_codes) {
+            const usedCodes = JSON.parse(user.two_factor_used_backup_codes);
+            for (const usedHash of usedCodes) {
+                if (await bcrypt_1.default.compare(token, usedHash)) {
+                    res.status(401).json({ error: 'Este código de backup já foi utilizado. Use outro código de backup ou o seu aplicativo autenticador.' });
+                    return;
                 }
             }
         }
@@ -702,12 +756,49 @@ const verifyLogin2FA = async (req, res) => {
             loginAttemptId: loginAttempt.id,
             twoFactorAttemptId: twoFactorAttempt.id
         });
-        const latestPassword = await passwordService_1.PasswordService.getLatestPassword(user.id);
+        const [latestPassword, fullUser] = await Promise.all([
+            passwordService_1.PasswordService.getLatestPassword(user.id),
+            userService_1.UserService.getUsuarioById(user.id),
+        ]);
         const requiresPasswordChange = latestPassword?.is_one_time ?? false;
+        // Resolve admin status
+        let isAdmin = false;
+        const [funcRow, acessoRow] = await Promise.all([
+            prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
+            prismaClient_1.prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+        ]);
+        if (funcRow && acessoRow) {
+            const grant = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findFirst({
+                where: {
+                    usuario_id: String(user.id),
+                    funcionalidade_id: funcRow.id,
+                    acesso_id: acessoRow.id,
+                    deleted_at: null,
+                },
+            });
+            isAdmin = grant !== null;
+        }
+        // Check if this device is already trusted
+        let deviceAlreadyTrusted = false;
+        if (deviceDetailId) {
+            const trust = await prismaClient_1.prisma.usuarioTrustedDevice.findFirst({
+                where: {
+                    usuario_id: String(user.id),
+                    device_detail_id: deviceDetailId,
+                    untrusted_at: null,
+                },
+                select: { id: true },
+            });
+            deviceAlreadyTrusted = trust !== null;
+        }
         res.status(200).json({
             message: '2FA verificado com sucesso',
             requiresPasswordChange,
-            sessionToken
+            requiresTwoFactor: false,
+            sessionToken,
+            user: fullUser,
+            isAdmin,
+            deviceAlreadyTrusted,
         });
     }
     catch (error) {
@@ -757,6 +848,22 @@ const disable2FA = async (req, res) => {
             return;
         }
         await twoFactorService_1.TwoFactorService.disableTwoFactor(usuarioId, deviceDetailId || undefined);
+        const successDisable = await prismaClient_1.prisma.twoFactorAttempt.create({
+            data: {
+                usuario_id: usuarioId,
+                device_detail_id: deviceDetailId,
+                attempt_type: 'disable',
+                success: true,
+            }
+        });
+        activityLogService_1.ActivityLogService.logActivity({
+            usuarioId,
+            ipAddress: req.ip || req.socket.remoteAddress || null,
+            httpMethod: req.method,
+            endpoint: req.path,
+            statusCode: 200,
+            touchedTables: [{ tableName: 'two_factor_attempt', rowId: successDisable.id, operation: 'create' }],
+        }).catch(() => { });
         res.status(200).json({ message: '2FA desativado com sucesso' });
     }
     catch (error) {
@@ -770,11 +877,23 @@ const regenerateBackupCodes = async (req, res) => {
             res.status(401).json({ error: 'Não autenticado' });
             return;
         }
-        const user = await prismaClient_1.prisma.usuario.findUnique({
-            where: { id: req.user.id },
-            select: { two_factor_enabled: true }
-        });
-        if (!user?.two_factor_enabled) {
+        const { senha } = req.body;
+        if (!senha) {
+            res.status(400).json({ error: 'Senha é obrigatória para gerar novos códigos de backup' });
+            return;
+        }
+        const passwordRecord = await passwordService_1.PasswordService.getLatestPassword(String(req.user.id));
+        if (!passwordRecord) {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+        const validPassword = await passwordService_1.PasswordService.verifyPassword(senha, passwordRecord.senha_hash);
+        if (!validPassword) {
+            res.status(401).json({ error: 'Senha incorreta' });
+            return;
+        }
+        const twoFactorEnabled = await (0, twoFactorHistoryService_1.getTwoFactorEnabled)(String(req.user.id));
+        if (!twoFactorEnabled) {
             res.status(400).json({ error: '2FA não está ativado' });
             return;
         }
@@ -786,11 +905,31 @@ const regenerateBackupCodes = async (req, res) => {
         }
         // Hash backup codes
         const hashedCodes = await Promise.all(backupCodes.map(code => bcrypt_1.default.hash(code, 10)));
-        // Update user
+        // Update user — also clear used-codes list since all codes are new
         await prismaClient_1.prisma.usuario.update({
             where: { id: req.user.id },
-            data: { two_factor_backup_codes: JSON.stringify(hashedCodes) }
+            data: {
+                two_factor_backup_codes: JSON.stringify(hashedCodes),
+                two_factor_used_backup_codes: null,
+            }
         });
+        const { deviceDetailId } = await getDeviceDetailFromRequest(req);
+        const successRegen = await prismaClient_1.prisma.twoFactorAttempt.create({
+            data: {
+                usuario_id: String(req.user.id),
+                device_detail_id: deviceDetailId,
+                attempt_type: 'regenerate_backup_codes',
+                success: true,
+            }
+        });
+        activityLogService_1.ActivityLogService.logActivity({
+            usuarioId: String(req.user.id),
+            ipAddress: req.ip || req.socket.remoteAddress || null,
+            httpMethod: req.method,
+            endpoint: req.path,
+            statusCode: 200,
+            touchedTables: [{ tableName: 'two_factor_attempt', rowId: successRegen.id, operation: 'create' }],
+        }).catch(() => { });
         res.status(200).json({
             message: 'Novos códigos de backup gerados com sucesso',
             backupCodes: backupCodes
@@ -809,22 +948,19 @@ const get2FAStatus = async (req, res) => {
         }
         const user = await prismaClient_1.prisma.usuario.findUnique({
             where: { id: req.user.id },
-            select: {
-                two_factor_enabled: true,
-                two_factor_required: true,
-                two_factor_backup_codes: true
-            }
+            select: { two_factor_backup_codes: true }
         });
         if (!user) {
             res.status(404).json({ error: 'Usuário não encontrado' });
             return;
         }
+        const { enabled, required } = await (0, twoFactorHistoryService_1.getTwoFactorStatus)(String(req.user.id));
         const backupCodesCount = user.two_factor_backup_codes
             ? JSON.parse(user.two_factor_backup_codes).length
             : 0;
         res.status(200).json({
-            enabled: user.two_factor_enabled || false,
-            required: user.two_factor_required || false,
+            enabled,
+            required,
             backupCodesRemaining: backupCodesCount
         });
     }

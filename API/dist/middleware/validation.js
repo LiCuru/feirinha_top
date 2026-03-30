@@ -208,16 +208,6 @@ exports.usuarioSchema = joi_1.default.object({
         'string.max': 'Senha deve ter no máximo 128 caracteres',
         'string.pattern.base': 'Senha deve conter pelo menos: 1 minúscula, 1 maiúscula, 1 número e 1 caractere especial'
     }),
-    whatsapp: joi_1.default.string()
-        .trim()
-        .max(20)
-        .pattern(/^[0-9\s\-\+\(\)]+$/)
-        .optional()
-        .allow('')
-        .messages({
-        'string.max': 'WhatsApp deve ter no máximo 20 caracteres',
-        'string.pattern.base': 'WhatsApp deve conter apenas números, espaços e caracteres: + - ( )'
-    }),
     website: joi_1.default.string()
         .trim()
         .max(255)
@@ -228,38 +218,6 @@ exports.usuarioSchema = joi_1.default.object({
         'string.max': 'Website deve ter no máximo 255 caracteres',
         'string.uri': 'Website deve ser uma URL válida'
     }),
-    social_profile_1: joi_1.default.string()
-        .trim()
-        .max(255)
-        .optional()
-        .allow('')
-        .messages({
-        'string.max': 'Social profile 1 deve ter no máximo 255 caracteres'
-    }),
-    social_profile_2: joi_1.default.string()
-        .trim()
-        .max(255)
-        .optional()
-        .allow('')
-        .messages({
-        'string.max': 'Social profile 2 deve ter no máximo 255 caracteres'
-    }),
-    social_profile_3: joi_1.default.string()
-        .trim()
-        .max(255)
-        .optional()
-        .allow('')
-        .messages({
-        'string.max': 'Social profile 3 deve ter no máximo 255 caracteres'
-    }),
-    social_profile_4: joi_1.default.string()
-        .trim()
-        .max(255)
-        .optional()
-        .allow('')
-        .messages({
-        'string.max': 'Social profile 4 deve ter no máximo 255 caracteres'
-    })
 });
 exports.usuarioUpdateSchema = joi_1.default.object({
     nome: joi_1.default.string()
@@ -283,16 +241,6 @@ exports.usuarioUpdateSchema = joi_1.default.object({
         'string.email': 'Email deve ter um formato válido',
         'string.max': 'Email deve ter no máximo 255 caracteres'
     }),
-    whatsapp: joi_1.default.string()
-        .trim()
-        .max(20)
-        .pattern(/^[0-9\s\-\+\(\)]+$/)
-        .optional()
-        .allow('')
-        .messages({
-        'string.max': 'WhatsApp deve ter no máximo 20 caracteres',
-        'string.pattern.base': 'WhatsApp deve conter apenas números, espaços e caracteres: + - ( )'
-    }),
     website: joi_1.default.string()
         .trim()
         .max(255)
@@ -303,38 +251,6 @@ exports.usuarioUpdateSchema = joi_1.default.object({
         'string.max': 'Website deve ter no máximo 255 caracteres',
         'string.uri': 'Website deve ser uma URL válida'
     }),
-    social_profile_1: joi_1.default.string()
-        .trim()
-        .max(255)
-        .optional()
-        .allow('')
-        .messages({
-        'string.max': 'Social profile 1 deve ter no máximo 255 caracteres'
-    }),
-    social_profile_2: joi_1.default.string()
-        .trim()
-        .max(255)
-        .optional()
-        .allow('')
-        .messages({
-        'string.max': 'Social profile 2 deve ter no máximo 255 caracteres'
-    }),
-    social_profile_3: joi_1.default.string()
-        .trim()
-        .max(255)
-        .optional()
-        .allow('')
-        .messages({
-        'string.max': 'Social profile 3 deve ter no máximo 255 caracteres'
-    }),
-    social_profile_4: joi_1.default.string()
-        .trim()
-        .max(255)
-        .optional()
-        .allow('')
-        .messages({
-        'string.max': 'Social profile 4 deve ter no máximo 255 caracteres'
-    })
 });
 // ID validation schema
 exports.idSchema = joi_1.default.object({
@@ -571,7 +487,7 @@ const FIELD_TEXT_TYPES = {
 // Fields that should NOT be sanitized (passwords, tokens, URLs)
 const SKIP_SANITIZATION_FIELDS = new Set([
     'senha', 'senhaAtual', 'novaSenha', 'token',
-    'website', 'social_profile_1', 'social_profile_2', 'social_profile_3', 'social_profile_4'
+    'website'
 ]);
 // Additional sanitization middleware
 const sanitizeBody = (req, res, next) => {

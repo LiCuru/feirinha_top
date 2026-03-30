@@ -345,6 +345,10 @@ taskRouter.get('/admin/access/revoked-sessions', sessionAuth_1.authenticateSessi
 taskRouter.get('/admin/access/blacklisted-devices-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listBlacklistedDevicesHistory);
 taskRouter.get('/admin/access/globally-blacklisted-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listGloballyBlacklistedDevices);
 taskRouter.get('/admin/access/revoked-grants', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listRevokedGrants);
+taskRouter.get('/admin/access/two-factor-status', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listUsuariosTwoFactorStatus);
+taskRouter.get('/admin/access/two-factor-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.getTwoFactorHistory);
+taskRouter.post('/admin/access/two-factor-required', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.setTwoFactorRequired);
+taskRouter.delete('/admin/access/two-factor/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.adminDisable2FA);
 // Image routes
 taskRouter.post('/imagens', sessionAuth_1.authenticateSession, uploadImageLimiter, imagens_controllers_1.upload.single('file'), imagens_controllers_1.createImagem);
 taskRouter.get('/imagens/user/:userId', (0, validation_1.validateParams)(validation_1.userIdSchema), imagens_controllers_1.getImagensByUserId);

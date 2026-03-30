@@ -18,8 +18,23 @@ const setup2FA = async (req, res) => {
             res.status(401).json({ error: 'Não autenticado' });
             return;
         }
+        const { senha } = req.body;
+        if (!senha) {
+            res.status(400).json({ error: 'Senha é obrigatória para ativar o 2FA' });
+            return;
+        }
         const usuarioId = req.user.id;
         const email = req.user.email;
+        const passwordRecord = await passwordService_1.PasswordService.getLatestPassword(String(usuarioId));
+        if (!passwordRecord) {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+        const validPassword = await passwordService_1.PasswordService.verifyPassword(senha, passwordRecord.senha_hash);
+        if (!validPassword) {
+            res.status(401).json({ error: 'Senha incorreta' });
+            return;
+        }
         const result = await twoFactorService_1.TwoFactorService.setupTwoFactor(usuarioId, email);
         res.status(200).json({
             message: '2FA configurado com sucesso. Escaneie o QR code e verifique com um código.',
@@ -130,10 +145,26 @@ const verify2FALogin = async (req, res) => {
         // Create session after successful 2FA verification, using the device fingerprint
         // so subsequent requests pass the same fingerprint check.
         const loginResult = await userService_1.UserService.completeTwoFactorLogin(email, deviceInfo);
+        // Check whether this device is already trusted for the user so the frontend
+        // knows whether to offer the "trust this device" prompt.
+        let deviceAlreadyTrusted = false;
+        if (loginResult.deviceDetailId) {
+            const trust = await prismaClient_1.prisma.usuarioTrustedDevice.findFirst({
+                where: {
+                    usuario_id: loginResult.userId,
+                    device_detail_id: loginResult.deviceDetailId,
+                    trusted: true,
+                },
+                select: { id: true },
+            });
+            deviceAlreadyTrusted = trust !== null;
+        }
         res.status(200).json({
             message: '2FA verificado com sucesso!',
             sessionToken: loginResult.sessionToken,
-            user: loginResult.user
+            user: loginResult.user,
+            isAdmin: loginResult.isAdmin,
+            deviceAlreadyTrusted,
         });
     }
     catch (error) {
@@ -221,7 +252,22 @@ const regenerateBackupCodes = async (req, res) => {
             res.status(401).json({ error: 'Não autenticado' });
             return;
         }
+        const { senha } = req.body;
+        if (!senha) {
+            res.status(400).json({ error: 'Senha é obrigatória para gerar novos códigos de backup' });
+            return;
+        }
         const usuarioId = req.user.id;
+        const passwordRecord = await passwordService_1.PasswordService.getLatestPassword(String(usuarioId));
+        if (!passwordRecord) {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+        const validPassword = await passwordService_1.PasswordService.verifyPassword(senha, passwordRecord.senha_hash);
+        if (!validPassword) {
+            res.status(401).json({ error: 'Senha incorreta' });
+            return;
+        }
         const backupCodes = await twoFactorService_1.TwoFactorService.regenerateBackupCodes(usuarioId);
         res.status(200).json({
             message: 'Novos códigos de backup gerados com sucesso',

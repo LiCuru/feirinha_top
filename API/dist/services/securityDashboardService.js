@@ -36,6 +36,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.SecurityDashboardService = void 0;
 const prismaClient_1 = require("../prismaClient");
 const client_1 = require("@prisma/client");
+const twoFactorHistoryService_1 = require("./twoFactorHistoryService");
 function resolveRange(range = {}) {
     const end = range.endDate ?? new Date();
     const start = range.startDate ??
@@ -55,7 +56,15 @@ class SecurityDashboardService {
             prismaClient_1.prisma.usuario.count({ where: { created_at: { gte: start, lte: end } } }),
             prismaClient_1.prisma.usuario.count({ where: { banned: true } }),
             prismaClient_1.prisma.usuario.count({ where: { deleted_at: { not: null } } }),
-            prismaClient_1.prisma.usuario.count({ where: { two_factor_enabled: true } }),
+            prismaClient_1.prisma.$queryRaw `
+        SELECT COUNT(DISTINCT u.id)::bigint AS count
+        FROM usuario u
+        INNER JOIN LATERAL (
+          SELECT enabled FROM usuario_two_factor_enabled
+          WHERE usuario_id = u.id
+          ORDER BY modified_at DESC LIMIT 1
+        ) tfe ON tfe.enabled = true
+      `.then(r => Number(r[0]?.count ?? 0)),
             prismaClient_1.prisma.sessao.count({ where: { expires_at: { gt: new Date() }, revoked: false } }),
             prismaClient_1.prisma.sessao.findMany({
                 where: { revoked: true, revoked_at: { gte: start, lte: end } },
@@ -485,20 +494,21 @@ class SecurityDashboardService {
             where: { id: usuarioId },
             select: {
                 id: true, email: true, username_slug: true,
-                banned: true, email_validado: true, two_factor_enabled: true,
+                banned: true, email_validado: true,
                 created_at: true, deleted_at: true,
                 usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
             },
         });
         if (!row)
             return null;
+        const two_factor_enabled = await (0, twoFactorHistoryService_1.getTwoFactorEnabled)(usuarioId);
         return {
             id: row.id,
             email: row.email,
             username_slug: row.username_slug,
             banned: row.banned,
             email_validado: row.email_validado,
-            two_factor_enabled: row.two_factor_enabled,
+            two_factor_enabled,
             created_at: row.created_at,
             deleted_at: row.deleted_at,
             nome: row.usuario_nomes[0]?.nome ?? null,
@@ -535,6 +545,21 @@ class SecurityDashboardService {
       LIMIT 1
     `;
         const pkCol = pkCols[0]?.column_name ?? 'id';
+        // Columns that must never be sent to the client, keyed by table name.
+        const HIDDEN_COLUMNS = {
+            usuario: [
+                'two_factor_secret',
+                'two_factor_backup_codes',
+                'two_factor_used_backup_codes',
+                'two_factor_recovery_token',
+                'two_factor_recovery_expires',
+                'cpf',
+                'pix_key',
+                'pix_key_type',
+            ],
+            usuario_password: ['hash'],
+            password_reset_token: ['token_hash'],
+        };
         // Ordered list of all columns for this table.
         const colRows = await prismaClient_1.prisma.$queryRaw `
       SELECT column_name
@@ -543,7 +568,8 @@ class SecurityDashboardService {
         AND table_name   = ${tableName}
       ORDER BY ordinal_position
     `;
-        const columns = colRows.map(c => c.column_name);
+        const hidden = new Set(HIDDEN_COLUMNS[tableName] ?? []);
+        const columns = colRows.map(c => c.column_name).filter(c => !hidden.has(c));
         if (!columns.length)
             return null;
         // Determine whether the PK is a UUID type so we can cast safely.
@@ -571,6 +597,49 @@ class SecurityDashboardService {
         if (!rows.length)
             return null;
         const row = rows[0];
+        // ── Virtual FK columns for the usuario table ──────────────────────────────
+        // The history tables (usuario_nomes, usuario_two_factor_enabled,
+        // usuario_two_factor_required) don't have back-pointer FKs on the usuario
+        // row itself, so we synthesise virtual columns pointing to the latest record
+        // in each history table so the frontend can drill down into them.
+        if (tableName === 'usuario') {
+            const userId = String(row['id']);
+            const [latestNome, latestEnabled, latestRequired, latestSocialProfile, latestWhatsapp] = await Promise.all([
+                prismaClient_1.prisma.$queryRaw `
+          SELECT id FROM usuario_nome
+          WHERE usuario_id = ${userId}::uuid
+          ORDER BY timestamp DESC LIMIT 1
+        `,
+                prismaClient_1.prisma.$queryRaw `
+          SELECT id FROM usuario_two_factor_enabled
+          WHERE usuario_id = ${userId}::uuid
+          ORDER BY modified_at DESC LIMIT 1
+        `,
+                prismaClient_1.prisma.$queryRaw `
+          SELECT id FROM usuario_two_factor_required
+          WHERE usuario_id = ${userId}::uuid
+          ORDER BY modified_at DESC LIMIT 1
+        `,
+                prismaClient_1.prisma.$queryRaw `
+          SELECT id FROM usuario_social_profile
+          WHERE usuario_id = ${userId}::uuid AND deleted_at IS NULL
+          ORDER BY added_at DESC LIMIT 1
+        `,
+                prismaClient_1.prisma.$queryRaw `
+          SELECT id FROM usuario_whatsapp
+          WHERE usuario_id = ${userId}::uuid AND deleted_at IS NULL
+          ORDER BY added_at DESC LIMIT 1
+        `,
+            ]);
+            // Always push the virtual columns so they appear for every user, even
+            // when no history row exists yet (the value will be null → rendered as "—").
+            row['nome_id'] = latestNome[0]?.id ?? null;
+            row['two_factor_enabled_id'] = latestEnabled[0]?.id ?? null;
+            row['two_factor_required_id'] = latestRequired[0]?.id ?? null;
+            row['social_profile_id'] = latestSocialProfile[0]?.id ?? null;
+            row['whatsapp_id'] = latestWhatsapp[0]?.id ?? null;
+            columns.push('nome_id', 'two_factor_enabled_id', 'two_factor_required_id', 'social_profile_id', 'whatsapp_id');
+        }
         // ── FK label resolution ───────────────────────────────────────────────────
         // For each FK column in this table, try to fetch a human-readable label
         // from the referenced table using a priority-ordered list of label columns.
@@ -598,6 +667,14 @@ class SecurityDashboardService {
             produto_tipo: ['id'],
             post_unidade: ['id'],
             flag_reason: ['id'],
+            usuario_nome: ['nome'],
+            usuario_social_profile: ['social_profile'],
+            usuario_whatsapp: ['whatsapp_number'],
+            usuario_two_factor_enabled: ['id'],
+            usuario_two_factor_required: ['id'],
+            usuario_trusted_device: ['id'],
+            usuario_blacklisted_device: ['id'],
+            usuario_password: ['id'],
         };
         // Query all FK constraints for this table at once.
         const fkRows = await prismaClient_1.prisma.$queryRaw `
@@ -617,10 +694,13 @@ class SecurityDashboardService {
         AND tc.table_name       = ${tableName}
     `;
         const fkLabels = {};
+        const fkMap = {};
         await Promise.all(fkRows.map(async (fk) => {
             const rawVal = row[fk.column_name];
             if (rawVal === null || rawVal === undefined)
                 return;
+            // Always record the FK mapping regardless of whether a label is found.
+            fkMap[fk.column_name] = { foreignTable: fk.foreign_table, foreignColumn: fk.foreign_column };
             const labelCols = LABEL_COLUMNS[fk.foreign_table];
             if (!labelCols)
                 return;
@@ -644,7 +724,50 @@ class SecurityDashboardService {
                 }
             }
         }));
-        return { tableName, tableId, columns, row, fkLabels };
+        // Register the virtual FK columns so the frontend renders them as links.
+        if (tableName === 'usuario') {
+            if (row['nome_id'] != null) {
+                fkMap['nome_id'] = { foreignTable: 'usuario_nome', foreignColumn: 'id' };
+                const nomeRow = await prismaClient_1.prisma.$queryRaw `
+          SELECT nome FROM usuario_nome WHERE id = ${String(row['nome_id'])}::uuid LIMIT 1
+        `.catch(() => []);
+                if (nomeRow[0])
+                    fkLabels['nome_id'] = nomeRow[0].nome;
+            }
+            if (row['two_factor_enabled_id'] != null) {
+                fkMap['two_factor_enabled_id'] = { foreignTable: 'usuario_two_factor_enabled', foreignColumn: 'id' };
+                const enabledRow = await prismaClient_1.prisma.$queryRaw `
+          SELECT enabled FROM usuario_two_factor_enabled WHERE id = ${String(row['two_factor_enabled_id'])}::uuid LIMIT 1
+        `.catch(() => []);
+                if (enabledRow[0])
+                    fkLabels['two_factor_enabled_id'] = enabledRow[0].enabled ? 'Ativo' : 'Inativo';
+            }
+            if (row['two_factor_required_id'] != null) {
+                fkMap['two_factor_required_id'] = { foreignTable: 'usuario_two_factor_required', foreignColumn: 'id' };
+                const requiredRow = await prismaClient_1.prisma.$queryRaw `
+          SELECT required FROM usuario_two_factor_required WHERE id = ${String(row['two_factor_required_id'])}::uuid LIMIT 1
+        `.catch(() => []);
+                if (requiredRow[0])
+                    fkLabels['two_factor_required_id'] = requiredRow[0].required ? 'Obrigatório' : 'Opcional';
+            }
+            if (row['social_profile_id'] != null) {
+                fkMap['social_profile_id'] = { foreignTable: 'usuario_social_profile', foreignColumn: 'id' };
+                const spRow = await prismaClient_1.prisma.$queryRaw `
+          SELECT social_profile FROM usuario_social_profile WHERE id = ${String(row['social_profile_id'])}::uuid LIMIT 1
+        `.catch(() => []);
+                if (spRow[0])
+                    fkLabels['social_profile_id'] = spRow[0].social_profile;
+            }
+            if (row['whatsapp_id'] != null) {
+                fkMap['whatsapp_id'] = { foreignTable: 'usuario_whatsapp', foreignColumn: 'id' };
+                const waRow = await prismaClient_1.prisma.$queryRaw `
+          SELECT whatsapp_number FROM usuario_whatsapp WHERE id = ${String(row['whatsapp_id'])}::uuid LIMIT 1
+        `.catch(() => []);
+                if (waRow[0])
+                    fkLabels['whatsapp_id'] = waRow[0].whatsapp_number;
+            }
+        }
+        return { tableName, tableId, columns, row, fkLabels, fkMap };
     }
     static async getActivityLogs(range = {}, limit = 200, filters = {}) {
         const { start, end } = resolveRange(range);
@@ -686,7 +809,6 @@ class SecurityDashboardService {
                     email: true,
                     banned: true,
                     deleted_at: true,
-                    two_factor_enabled: true,
                 },
             }),
             prismaClient_1.prisma.sessao.count({
@@ -700,12 +822,13 @@ class SecurityDashboardService {
             }),
             ActivityLogService.getUserActivityStats(usuarioId, days),
         ]);
+        const twoFactorEnabled = await (0, twoFactorHistoryService_1.getTwoFactorEnabled)(usuarioId);
         return {
             usuarioId: user.id,
             email: user.email,
             banned: user.banned,
             deleted: user.deleted_at !== null,
-            twoFactorEnabled: user.two_factor_enabled,
+            twoFactorEnabled,
             activeSessions,
             revokedSessions,
             activeBlacklistedDevices: blacklistedDevices,

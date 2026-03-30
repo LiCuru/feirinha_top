@@ -24,26 +24,26 @@ model Usuario {
   data_de_nascimento      DateTime? @db.Date
   email                   String    @unique @db.VarChar(100)
   email_validado          Boolean   @default(false)
-  whatsapp                String?   @db.VarChar(255)
   website                 String?   @db.VarChar(255)
-  social_profile_1        String?   @db.VarChar(255)
-  social_profile_2        String?   @db.VarChar(255)
-  social_profile_3        String?   @db.VarChar(255)
-  social_profile_4        String?   @db.VarChar(255)
   pix_key                 String?   @db.VarChar(255)
   pix_key_type            String?   @db.VarChar(20)
   banned                  Boolean   @default(false)
   banned_by               String?   @db.Uuid
   deleted_at              DateTime? @db.Timestamp(3)
-  two_factor_enabled         Boolean   @default(false)
   two_factor_secret          String?   @db.VarChar(64)
   two_factor_backup_codes    String?   @db.Text
-  two_factor_required        Boolean   @default(false)
+  two_factor_used_backup_codes String? @db.Text
   two_factor_recovery_token  String?   @db.VarChar(64)
   two_factor_recovery_expires DateTime? @db.Timestamp(3)
   created_at                 DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
+  usuario_social_profiles       UsuarioSocialProfile[] @relation("SocialProfileOwner")
+  social_profiles_added_by      UsuarioSocialProfile[] @relation("SocialProfileAdder")
+  social_profiles_deleted_by    UsuarioSocialProfile[] @relation("SocialProfileDeleter")
+  usuario_whatsapps             UsuarioWhatsapp[]      @relation("WhatsappOwner")
+  whatsapps_added_by            UsuarioWhatsapp[]      @relation("WhatsappAdder")
+  whatsapps_deleted_by          UsuarioWhatsapp[]      @relation("WhatsappDeleter")
   usuario_passwords        UsuarioPassword[]                  @relation("UsuarioPasswordOwner")
   created_passwords        UsuarioPassword[]                  @relation("UsuarioPasswordCreator")
   sessoes                  Sessao[]                           @relation("UserSessions")
@@ -68,7 +68,11 @@ model Usuario {
   devices_untrusted_by_user     UsuarioTrustedDevice[]     @relation("UntrustedByUsuario")
   devices_blacklisted_globally  DeviceDetail[]             @relation("DeviceBlacklistedBy")
   two_factor_attempts           TwoFactorAttempt[]
-  two_factor_recoveries    TwoFactorRecovery[]
+  two_factor_recoveries         TwoFactorRecovery[]
+  two_factor_enabled_history    UsuarioTwoFactorEnabled[]  @relation("TwoFactorEnabledOwner")
+  two_factor_enabled_modified   UsuarioTwoFactorEnabled[]  @relation("TwoFactorEnabledModifier")
+  two_factor_required_history   UsuarioTwoFactorRequired[] @relation("TwoFactorRequiredOwner")
+  two_factor_required_modified  UsuarioTwoFactorRequired[] @relation("TwoFactorRequiredModifier")
   password_reset_tokens    PasswordResetToken[]               @relation("UserPasswordResetTokens")
   revoked_password_tokens  PasswordResetToken[]               @relation("RevokedPasswordResetTokens")
   password_reset_attempts  PasswordResetAttempt[]
@@ -138,6 +142,40 @@ model UsuarioNome {
   usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
 
   @@map("usuario_nome")
+}
+
+model UsuarioSocialProfile {
+  id             String    @id @default(uuid()) @db.Uuid
+  usuario_id     String    @db.Uuid
+  social_profile String    @db.VarChar(255)
+  added_by       String    @db.Uuid
+  added_at       DateTime  @default(now()) @db.Timestamp(3)
+  deleted_by     String?   @db.Uuid
+  deleted_at     DateTime? @db.Timestamp(3)
+
+  usuario   Usuario  @relation("SocialProfileOwner",   fields: [usuario_id], references: [id], onDelete: Cascade)
+  adder     Usuario  @relation("SocialProfileAdder",   fields: [added_by],   references: [id], onDelete: Restrict)
+  deleter   Usuario? @relation("SocialProfileDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+
+  @@index([usuario_id, added_at])
+  @@map("usuario_social_profile")
+}
+
+model UsuarioWhatsapp {
+  id               String    @id @default(uuid()) @db.Uuid
+  usuario_id       String    @db.Uuid
+  whatsapp_number  String    @db.VarChar(30)
+  added_by         String    @db.Uuid
+  added_at         DateTime  @default(now()) @db.Timestamp(3)
+  deleted_by       String?   @db.Uuid
+  deleted_at       DateTime? @db.Timestamp(3)
+
+  usuario   Usuario  @relation("WhatsappOwner",   fields: [usuario_id], references: [id], onDelete: Cascade)
+  adder     Usuario  @relation("WhatsappAdder",   fields: [added_by],   references: [id], onDelete: Restrict)
+  deleter   Usuario? @relation("WhatsappDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+
+  @@index([usuario_id, added_at])
+  @@map("usuario_whatsapp")
 }
 
 model Sessao {
@@ -321,7 +359,7 @@ model TwoFactorAttempt {
   id               String   @id @default(uuid()) @db.Uuid
   usuario_id       String   @db.Uuid
   device_detail_id String?  @db.Uuid
-  attempt_type     String   @db.VarChar(20)
+  attempt_type     String   @db.VarChar(30)
   success          Boolean
   created_at       DateTime @default(now()) @db.Timestamp(3)
   failure_reason   String?  @db.VarChar(255)
@@ -349,6 +387,34 @@ model TwoFactorRecovery {
 
   @@index([usuario_id, status])
   @@map("two_factor_recovery")
+}
+
+model UsuarioTwoFactorEnabled {
+  id          String   @id @default(uuid()) @db.Uuid
+  usuario_id  String   @db.Uuid
+  enabled     Boolean
+  modified_by String   @db.Uuid
+  modified_at DateTime @default(now()) @db.Timestamp(3)
+
+  usuario     Usuario  @relation("TwoFactorEnabledOwner",   fields: [usuario_id],  references: [id], onDelete: Cascade)
+  modifier    Usuario  @relation("TwoFactorEnabledModifier", fields: [modified_by], references: [id], onDelete: Restrict)
+
+  @@index([usuario_id, modified_at])
+  @@map("usuario_two_factor_enabled")
+}
+
+model UsuarioTwoFactorRequired {
+  id          String   @id @default(uuid()) @db.Uuid
+  usuario_id  String   @db.Uuid
+  required    Boolean
+  modified_by String   @db.Uuid
+  modified_at DateTime @default(now()) @db.Timestamp(3)
+
+  usuario     Usuario  @relation("TwoFactorRequiredOwner",   fields: [usuario_id],  references: [id], onDelete: Cascade)
+  modifier    Usuario  @relation("TwoFactorRequiredModifier", fields: [modified_by], references: [id], onDelete: Restrict)
+
+  @@index([usuario_id, modified_at])
+  @@map("usuario_two_factor_required")
 }
 
 model PasswordResetToken {

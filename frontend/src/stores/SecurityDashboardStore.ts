@@ -68,11 +68,30 @@ export interface UserDetail {
   created_at: string; deleted_at: string | null; nome: string | null
 }
 
+export interface TwoFactorStatusRow {
+  id: string; email: string; nome: string | null
+  two_factor_enabled: boolean; two_factor_required: boolean
+}
+
+export interface TwoFactorHistoryEntry {
+  id: string
+  kind: 'enabled' | 'required'
+  usuario_id: string
+  email: string
+  nome: string | null
+  value: boolean
+  modified_by: string
+  modified_by_email: string
+  modified_by_nome: string | null
+  modified_at: string
+}
+
 export interface TableRecord {
   tableName: string; tableId: string
   columns: string[]
   row: Record<string, unknown>
   fkLabels: Record<string, string>
+  fkMap: Record<string, { foreignTable: string; foreignColumn: string }>
 }
 
 export interface ActivityLog {
@@ -264,6 +283,11 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   const tableRecord        = ref<TableRecord | null>(null)
   const tableRecordLoading = ref(false)
 
+  // 2FA management
+  const twoFactorStatusList    = ref<TwoFactorStatusRow[]>([])
+  const twoFactorStatusLoading = ref(false)
+  const twoFactorHistory       = ref<TwoFactorHistoryEntry[]>([])
+
   // Detail lists (for drawers)
   const twoFactorAttempts  = ref<TwoFactorAttempt[]>([])
   const suspiciousActivities = ref<SuspiciousActivity[]>([])
@@ -438,7 +462,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     loading.value = true
     error.value = null
     try {
-      const [fRes, acRes, uRes, gRes, sRes, dRes, adRes] = await Promise.all([
+      const [fRes, acRes, uRes, gRes, sRes, dRes, adRes, tfRes] = await Promise.all([
         api.get('/admin/access/funcionalidades'),
         api.get('/admin/access/acessos'),
         api.get('/admin/access/usuarios'),
@@ -446,6 +470,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
         api.get('/admin/access/sessions'),
         api.get('/admin/access/devices'),
         api.get('/admin/access/all-devices'),
+        api.get('/admin/access/two-factor-status'),
       ])
       funcionalidades.value     = await fRes.json()
       acessos.value             = await acRes.json()
@@ -453,6 +478,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       activeGrants.value        = await gRes.json()
       activeSessions.value      = await sRes.json()
       devicesForBlacklist.value = await dRes.json()
+      if (tfRes.ok) twoFactorStatusList.value = await tfRes.json()
       allDevices.value          = await adRes.json()
       await fetchActiveLockoutsAdmin()
     } catch (e: any) {
@@ -679,6 +705,52 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     }
   }
 
+  async function fetchTwoFactorStatus() {
+    twoFactorStatusLoading.value = true
+    try {
+      const res = await api.get('/admin/access/two-factor-status')
+      if (!res.ok) throw new Error(await res.text())
+      twoFactorStatusList.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+    finally { twoFactorStatusLoading.value = false }
+  }
+
+  async function fetchTwoFactorHistory() {
+    historyLoading.value = true
+    try {
+      const res = await api.get('/admin/access/two-factor-history')
+      if (!res.ok) throw new Error(await res.text())
+      twoFactorHistory.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+    finally { historyLoading.value = false }
+  }
+
+  async function adminSetTwoFactorRequired(usuarioId: string, required: boolean): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const res = await api.post('/admin/access/two-factor-required', { usuarioId, required })
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        return { ok: false, error: body.error ?? 'Erro ao atualizar política de 2FA' }
+      }
+      const row = twoFactorStatusList.value.find(u => u.id === usuarioId)
+      if (row) row.two_factor_required = required
+      return { ok: true }
+    } catch (e: any) { return { ok: false, error: e.message } }
+  }
+
+  async function adminDisable2FA(usuarioId: string): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const res = await api.delete(`/admin/access/two-factor/${usuarioId}`)
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        return { ok: false, error: body.error ?? 'Erro ao desativar 2FA' }
+      }
+      const row = twoFactorStatusList.value.find(u => u.id === usuarioId)
+      if (row) row.two_factor_enabled = false
+      return { ok: true }
+    } catch (e: any) { return { ok: false, error: e.message } }
+  }
+
   return {
     days,
     overview, riskUsers, loginTimeline, suspiciousTimeline,
@@ -701,5 +773,8 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     grantAccess, revokeAccess, setOneTimePassword, adminRevokeSession,
     adminBlacklistDevice, adminUnblacklistDevice,
     globalBlacklistDevice, globalUnblacklistDevice,
+    twoFactorStatusList, twoFactorStatusLoading,
+    twoFactorHistory,
+    fetchTwoFactorStatus, fetchTwoFactorHistory, adminSetTwoFactorRequired, adminDisable2FA,
   }
 })

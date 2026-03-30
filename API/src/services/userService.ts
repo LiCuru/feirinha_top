@@ -5,18 +5,14 @@ import { SecureSessionService, computeDeviceFingerprint } from './sessionService
 import { PasswordService, UpdatePasswordData } from './passwordService';
 import { LoginAttemptService } from './loginAttemptService';
 import { DeviceDetailService, DeviceInfo } from './deviceDetailService';
+import { getTwoFactorEnabled, getTwoFactorRequired } from './twoFactorHistoryService';
 
 export interface CreateUserData {
     email: string;
     senha: string;
     username_slug?: string;
     cpf?: string;
-    whatsapp?: string;
     website?: string;
-    social_profile_1?: string;
-    social_profile_2?: string;
-    social_profile_3?: string;
-    social_profile_4?: string;
     bio?: string;
     profile_image?: string;
     telefone?: string;
@@ -28,12 +24,7 @@ export interface CreateUserData {
 export interface UpdateUserData {
     username_slug?: string;
     cpf?: string;
-    whatsapp?: string;
     website?: string;
-    social_profile_1?: string;
-    social_profile_2?: string;
-    social_profile_3?: string;
-    social_profile_4?: string;
     bio?: string;
     profile_image?: string;
     telefone?: string;
@@ -55,12 +46,7 @@ export class UserService {
                 username_slug: true,
                 email: true,
                 email_validado: true,
-                whatsapp: true,
                 website: true,
-                social_profile_1: true,
-                social_profile_2: true,
-                social_profile_3: true,
-                social_profile_4: true,
                 created_at: true,
                 deleted_at: true,
                 // Include the latest name from temporal table
@@ -93,13 +79,8 @@ export class UserService {
                 id: true,
                 username_slug: true,
                 email: true,
-                                email_validado: true,
-                whatsapp: true,
+                email_validado: true,
                 website: true,
-                social_profile_1: true,
-                social_profile_2: true,
-                social_profile_3: true,
-                social_profile_4: true,
                 created_at: true
             }
         });
@@ -135,12 +116,7 @@ export class UserService {
                     email: userData.email,
                     username_slug: userData.username_slug,
                     cpf: userData.cpf,
-                    whatsapp: userData.whatsapp,
                     website: userData.website,
-                    social_profile_1: userData.social_profile_1,
-                    social_profile_2: userData.social_profile_2,
-                    social_profile_3: userData.social_profile_3,
-                    social_profile_4: userData.social_profile_4,
                     email_validado: false
                 }
             });
@@ -185,13 +161,8 @@ export class UserService {
                 id: true,
                 username_slug: true,
                 email: true,
-                                email_validado: true,
-                whatsapp: true,
+                email_validado: true,
                 website: true,
-                social_profile_1: true,
-                social_profile_2: true,
-                social_profile_3: true,
-                social_profile_4: true,
             }
         });
 
@@ -252,7 +223,6 @@ export class UserService {
                 username_slug: true,
                 email_validado: true,
                 deleted_at: true,
-                two_factor_enabled: true
             }
         });
 
@@ -325,15 +295,54 @@ export class UserService {
             throw new EmailNotVerifiedError();
         }
 
-        // Check if 2FA is enabled (stored in Usuario table)
-        if (user.two_factor_enabled) {
-            // Don't record as successful yet - 2FA still required
-            // Return device detail ID so it can be used in 2FA verification
+        // Check if 2FA is enabled — verification required before session is created.
+        const [twoFactorEnabled, twoFactorRequired] = await Promise.all([
+            getTwoFactorEnabled(user.id),
+            getTwoFactorRequired(user.id),
+        ]);
+
+        if (twoFactorEnabled) {
             return {
                 requiresTwoFactor: true,
                 email: user.email,
                 userId: user.id,
                 deviceDetailId
+            };
+        }
+
+        // Check if 2FA is required but not yet set up — user must configure it before proceeding.
+        if (twoFactorRequired) {
+            // Record the login as successful (password was correct), then signal the
+            // frontend to force the user through 2FA setup before granting access.
+            const loginAttempt = await LoginAttemptService.recordLoginAttempt({
+                usuario_id: user.id,
+                email,
+                success: true,
+                device_detail_id: deviceDetailId || undefined
+            });
+
+            if (!deviceInfo?.userAgent) {
+                throw new Error('Device info with userAgent is required to create a session');
+            }
+
+            const { sessionToken } = await SecureSessionService.createSession(
+                user.id,
+                deviceInfo,
+                { loginAttemptId: loginAttempt.id }
+            );
+
+            return {
+                requiresTwoFactor: false,
+                requiresPasswordChange: password.is_one_time,
+                requiresTwoFactorSetup: true,
+                sessionToken,
+                deviceDetailId,
+                user: {
+                    id: user.id,
+                    email: user.email,
+                    username_slug: user.username_slug,
+                    email_validado: user.email_validado
+                }
             };
         }
 
@@ -377,20 +386,19 @@ export class UserService {
     static async completeTwoFactorLogin(
         email: string,
         deviceInfo?: (DeviceInfo & { ip?: string }) | null,
-    ): Promise<{ sessionToken: string; user: { id: string; email: string; username_slug: string | null; email_validado: boolean } }> {
+    ): Promise<{
+        sessionToken: string;
+        userId: string;
+        deviceDetailId: string | null;
+        isAdmin: boolean;
+        user: { id: string; email: string; username_slug: string | null; email_validado: boolean };
+    }> {
         const user = await prisma.usuario.findUnique({
             where: { email },
-            select: {
-                id: true,
-                email: true,
-                username_slug: true,
-                email_validado: true,
-            },
+            select: { id: true, email: true, username_slug: true, email_validado: true },
         });
 
-        if (!user) {
-            throw new NotFoundError('Usuário não encontrado');
-        }
+        if (!user) throw new NotFoundError('Usuário não encontrado');
 
         const loginAttempt = await LoginAttemptService.recordLoginAttempt({
             usuario_id: user.id,
@@ -399,18 +407,39 @@ export class UserService {
             device_detail_id: undefined,
         });
 
-        const { sessionToken } = await SecureSessionService.createSession(
+        const { sessionToken, deviceDetailId } = await SecureSessionService.createSession(
             user.id,
             deviceInfo ?? null,
             { loginAttemptId: loginAttempt.id },
         );
 
+        // Resolve admin status
+        let isAdmin = false;
+        const [funcRow, acessoRow] = await Promise.all([
+            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
+            prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+        ]);
+        if (funcRow && acessoRow) {
+            const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
+                where: {
+                    usuario_id:        user.id,
+                    funcionalidade_id: funcRow.id,
+                    acesso_id:         acessoRow.id,
+                    deleted_at:        null,
+                },
+            });
+            isAdmin = grant !== null;
+        }
+
         return {
             sessionToken,
+            userId:         user.id,
+            deviceDetailId: deviceDetailId ?? null,
+            isAdmin,
             user: {
-                id: user.id,
-                email: user.email,
-                username_slug: user.username_slug,
+                id:             user.id,
+                email:          user.email,
+                username_slug:  user.username_slug,
                 email_validado: user.email_validado,
             },
         };
@@ -426,13 +455,8 @@ export class UserService {
                 id: true,
                 email: true,
                 username_slug: true,
-                                email_validado: true,
-                whatsapp: true,
+                email_validado: true,
                 website: true,
-                social_profile_1: true,
-                social_profile_2: true,
-                social_profile_3: true,
-                social_profile_4: true,
                 created_at: true
             }
         });

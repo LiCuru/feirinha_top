@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import { prisma } from '../../src/prismaClient';
 import { TwoFactorService } from '../../src/services/twoFactorService';
+import bcrypt from 'bcrypt';
+import { setTwoFactorEnabled, getTwoFactorEnabled } from '../../src/services/twoFactorHistoryService';
 
 describe('TwoFactorService', () => {
   let testUserId: string;
@@ -96,16 +98,14 @@ describe('TwoFactorService', () => {
     it('should record a successful disable attempt with device_detail_id', async () => {
       // Setup and manually enable 2FA
       await TwoFactorService.setupTwoFactor(testUserId, testEmail, testDeviceDetailId ?? undefined);
-      await prisma.usuario.update({
-        where: { id: testUserId },
-        data: { two_factor_enabled: true }
-      });
+      await setTwoFactorEnabled(testUserId, true, testUserId);
 
       await TwoFactorService.disableTwoFactor(testUserId, testDeviceDetailId ?? undefined);
 
       // Verify 2FA is disabled
+      const twoFactorEnabled = await getTwoFactorEnabled(testUserId);
+      expect(twoFactorEnabled).toBe(false);
       const user = await prisma.usuario.findUnique({ where: { id: testUserId } });
-      expect(user!.two_factor_enabled).toBe(false);
       expect(user!.two_factor_secret).toBeNull();
       expect(user!.two_factor_backup_codes).toBeNull();
 
@@ -123,10 +123,7 @@ describe('TwoFactorService', () => {
 
     it('should record a successful disable attempt without device_detail_id', async () => {
       await TwoFactorService.setupTwoFactor(testUserId, testEmail);
-      await prisma.usuario.update({
-        where: { id: testUserId },
-        data: { two_factor_enabled: true }
-      });
+      await setTwoFactorEnabled(testUserId, true, testUserId);
 
       await TwoFactorService.disableTwoFactor(testUserId);
 
@@ -146,6 +143,212 @@ describe('TwoFactorService', () => {
       await expect(
         TwoFactorService.disableTwoFactor(fakeUserId)
       ).rejects.toThrow('Usuário não encontrado');
+    });
+  });
+
+  describe('requestTwoFactorRecovery', () => {
+    it('should silently succeed for non-existent email (no enumeration)', async () => {
+      // Should not throw even when the email doesn't exist
+      await expect(
+        TwoFactorService.requestTwoFactorRecovery('nobody@example.com')
+      ).resolves.toBeUndefined();
+    });
+
+    it('should silently succeed when user does not have 2FA enabled', async () => {
+      await expect(
+        TwoFactorService.requestTwoFactorRecovery(testEmail)
+      ).resolves.toBeUndefined();
+
+      // No recovery record should be created
+      const records = await prisma.twoFactorRecovery.findMany({ where: { usuario_id: testUserId } });
+      expect(records).toHaveLength(0);
+    });
+
+    it('should create a pending recovery record when 2FA is enabled', async () => {
+      await setTwoFactorEnabled(testUserId, true, testUserId);
+      await prisma.usuario.update({
+        where: { id: testUserId },
+        data: { two_factor_secret: 'FAKESECRET' }
+      });
+
+      await TwoFactorService.requestTwoFactorRecovery(testEmail);
+
+      const record = await prisma.twoFactorRecovery.findFirst({ where: { usuario_id: testUserId } });
+      expect(record).not.toBeNull();
+      expect(record!.status).toBe('pending');
+      expect(record!.expires_at.getTime()).toBeGreaterThan(Date.now());
+      expect(record!.token_hash).not.toBe(''); // stored as hash, never plain
+    });
+
+    it('should log a recovery_request attempt', async () => {
+      await setTwoFactorEnabled(testUserId, true, testUserId);
+      await prisma.usuario.update({
+        where: { id: testUserId },
+        data: { two_factor_secret: 'FAKESECRET' }
+      });
+
+      await TwoFactorService.requestTwoFactorRecovery(testEmail);
+
+      const attempt = await prisma.twoFactorAttempt.findFirst({
+        where: { usuario_id: testUserId, attempt_type: 'recovery_request' }
+      });
+      expect(attempt).not.toBeNull();
+      expect(attempt!.success).toBe(true);
+    });
+
+    it('should expire existing pending records before creating a new one', async () => {
+      await setTwoFactorEnabled(testUserId, true, testUserId);
+      await prisma.usuario.update({
+        where: { id: testUserId },
+        data: { two_factor_secret: 'FAKESECRET' }
+      });
+
+      // First request
+      await TwoFactorService.requestTwoFactorRecovery(testEmail);
+      // Second request — should expire the first
+      await TwoFactorService.requestTwoFactorRecovery(testEmail);
+
+      const records = await prisma.twoFactorRecovery.findMany({ where: { usuario_id: testUserId } });
+      expect(records).toHaveLength(2);
+
+      const statuses = records.map(r => r.status).sort();
+      expect(statuses).toEqual(['expired', 'pending']);
+    });
+  });
+
+  describe('verifyTwoFactorRecovery', () => {
+    const testPassword = 'TestPass123@';
+
+    beforeEach(async () => {
+      // Give the user a password and enable 2FA
+      const hash = await bcrypt.hash(testPassword, 10);
+      await prisma.usuarioPassword.create({
+        data: { usuario_id: testUserId, senha_hash: hash, created_by: testUserId }
+      });
+      await setTwoFactorEnabled(testUserId, true, testUserId);
+      await prisma.usuario.update({
+        where: { id: testUserId },
+        data: {
+          two_factor_secret:  'FAKESECRET',
+          two_factor_backup_codes: '["hash1","hash2"]',
+        }
+      });
+    });
+
+    afterEach(async () => {
+      await prisma.usuarioPassword.deleteMany({ where: { usuario_id: testUserId } });
+    });
+
+    /** Helper: plant a known plain token as a bcrypt-hashed pending recovery record. */
+    async function plantRecovery(plainToken: string, expiresInMs = 60 * 60 * 1000) {
+      const tokenHash = await bcrypt.hash(plainToken, 10);
+      return prisma.twoFactorRecovery.create({
+        data: {
+          usuario_id: testUserId,
+          token_hash:  tokenHash,
+          status:      'pending',
+          expires_at:  new Date(Date.now() + expiresInMs),
+        }
+      });
+    }
+
+    it('should reject an invalid token', async () => {
+      await plantRecovery('VALIDTOKEN');
+      await expect(
+        TwoFactorService.verifyTwoFactorRecovery('WRONGTOKEN', testPassword)
+      ).rejects.toThrow('Token de recuperação inválido ou expirado');
+    });
+
+    it('should reject an expired token', async () => {
+      await plantRecovery('EXPIREDTOKEN', -1000); // already in the past
+      await expect(
+        TwoFactorService.verifyTwoFactorRecovery('EXPIREDTOKEN', testPassword)
+      ).rejects.toThrow('Token de recuperação inválido ou expirado');
+    });
+
+    it('should reject a wrong password', async () => {
+      await plantRecovery('MYTOKEN');
+      await expect(
+        TwoFactorService.verifyTwoFactorRecovery('MYTOKEN', 'WrongPassword!')
+      ).rejects.toThrow('Senha incorreta');
+
+      // Failure attempt should be logged
+      const attempt = await prisma.twoFactorAttempt.findFirst({
+        where: { usuario_id: testUserId, attempt_type: 'recovery_verify', success: false }
+      });
+      expect(attempt).not.toBeNull();
+      expect(attempt!.failure_reason).toBe('Invalid password');
+    });
+
+    it('should disable 2FA on successful recovery', async () => {
+      await plantRecovery('GOODTOKEN');
+      const result = await TwoFactorService.verifyTwoFactorRecovery('GOODTOKEN', testPassword);
+
+      expect(result.success).toBe(true);
+
+      const twoFactorEnabled = await getTwoFactorEnabled(testUserId);
+      expect(twoFactorEnabled).toBe(false);
+      const user = await prisma.usuario.findUnique({ where: { id: testUserId } });
+      expect(user!.two_factor_secret).toBeNull();
+      expect(user!.two_factor_backup_codes).toBeNull();
+      expect(user!.two_factor_used_backup_codes).toBeNull();
+    });
+
+    it('should mark the recovery record as completed', async () => {
+      const record = await plantRecovery('MYTOKEN2');
+      await TwoFactorService.verifyTwoFactorRecovery('MYTOKEN2', testPassword);
+
+      const updated = await prisma.twoFactorRecovery.findUnique({ where: { id: record.id } });
+      expect(updated!.status).toBe('completed');
+      expect(updated!.completed_at).not.toBeNull();
+    });
+
+    it('should revoke all active sessions on recovery', async () => {
+      // Create a dummy session for the test user
+      const session = await prisma.sessao.create({
+        data: {
+          usuario_id: testUserId,
+          token:      `dummy-recovery-token-${Date.now()}`,
+          expires_at: new Date(Date.now() + 60 * 60 * 1000),
+          revoked:    false,
+        }
+      });
+
+      await plantRecovery('REVOKETOKEN');
+      await TwoFactorService.verifyTwoFactorRecovery('REVOKETOKEN', testPassword);
+
+      const updatedSession = await prisma.sessao.findUnique({ where: { id: session.id } });
+      expect(updatedSession!.revoked).toBe(true);
+      expect(updatedSession!.revoked_reason).toBe('2fa_recovery');
+
+      // Cleanup
+      await prisma.sessao.delete({ where: { id: session.id } }).catch(() => {});
+    });
+
+    it('should log a successful recovery_verify attempt', async () => {
+      await plantRecovery('LOGTOKEN');
+      await TwoFactorService.verifyTwoFactorRecovery('LOGTOKEN', testPassword);
+
+      const attempt = await prisma.twoFactorAttempt.findFirst({
+        where: { usuario_id: testUserId, attempt_type: 'recovery_verify', success: true }
+      });
+      expect(attempt).not.toBeNull();
+    });
+
+    it('should not allow token reuse (already completed)', async () => {
+      await plantRecovery('ONCETOKEN');
+      await TwoFactorService.verifyTwoFactorRecovery('ONCETOKEN', testPassword);
+
+      // Re-enable 2FA so the service doesn't bail out for a different reason
+      await setTwoFactorEnabled(testUserId, true, testUserId);
+      await prisma.usuario.update({
+        where: { id: testUserId },
+        data: { two_factor_secret: 'FAKESECRET' }
+      });
+
+      await expect(
+        TwoFactorService.verifyTwoFactorRecovery('ONCETOKEN', testPassword)
+      ).rejects.toThrow('Token de recuperação inválido ou expirado');
     });
   });
 

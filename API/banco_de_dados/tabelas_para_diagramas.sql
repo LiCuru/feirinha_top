@@ -10,24 +10,38 @@ Table usuario [headercolor: #4B82B0] {
   data_de_nascimento date
   email varchar(100) [not null, unique]
   email_validado boolean [default: false]
-  whatsapp varchar(255)
   website varchar(255)
-  social_profile_1 varchar(255)
-  social_profile_2 varchar(255)
-  social_profile_3 varchar(255)
-  social_profile_4 varchar(255)
   pix_key varchar(255)
   pix_key_type varchar(20)
   banned boolean [not null, default: false]
   banned_by uuid
   deleted_at timestamp(3)
-  two_factor_enabled boolean [default: false]
   two_factor_secret varchar(64)
   two_factor_backup_codes text
-  two_factor_required boolean [default: false]
+  two_factor_used_backup_codes text
   two_factor_recovery_token varchar(64)
   two_factor_recovery_expires timestamp(3)
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table usuario_social_profile [headercolor: #4B82B0] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id]
+  social_profile varchar(255) [not null]
+  added_by uuid [not null, ref: > usuario.id]
+  added_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+}
+
+Table usuario_whatsapp [headercolor: #4B82B0] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id]
+  whatsapp_number varchar(30) [not null]
+  added_by uuid [not null, ref: > usuario.id]
+  added_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
 }
 
 Table usuario_is_vendedor [headercolor: #4B82B0] {
@@ -373,7 +387,7 @@ Table two_factor_attempt [headercolor: #126E7A] {
   id uuid [pk]
   usuario_id uuid [not null]
   device_detail_id uuid
-  attempt_type varchar(20) [not null]
+  attempt_type varchar(30) [not null]
   success boolean [not null]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   failure_reason varchar(255)
@@ -390,6 +404,30 @@ Table two_factor_recovery [headercolor: #126E7A] {
   
   indexes {
     (usuario_id, status) [name: 'idx_two_factor_recovery_usuario_status']
+  }
+}
+
+Table usuario_two_factor_enabled [headercolor: #126E7A] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id]
+  enabled boolean [not null]
+  modified_by uuid [not null, ref: > usuario.id]
+  modified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (usuario_id, modified_at) [name: 'idx_usuario_two_factor_enabled_usuario_id']
+  }
+}
+
+Table usuario_two_factor_required [headercolor: #126E7A] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id]
+  required boolean [not null]
+  modified_by uuid [not null, ref: > usuario.id]
+  modified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (usuario_id, modified_at) [name: 'idx_usuario_two_factor_required_usuario_id']
   }
 }
 
@@ -540,7 +578,7 @@ Table compra [headercolor: #990D0D] {
   grupo_comprador_id uuid
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   endereco_id uuid
-  status varchar(50)
+  status varchar(50) [default: 'pending']
   payment_method varchar(50)
   total_amount decimal(14,4)
   paid_at timestamp(3)
@@ -572,7 +610,7 @@ Table pagamento_pix [headercolor: #990D0D] {
   txid varchar(100) [unique]
   end_to_end_id varchar(100)
   pix_amount decimal(14,4) [not null]
-  pix_status varchar(50)
+  pix_status varchar(50) [default: 'pending']
   expires_at timestamp(3)
   paid_at timestamp(3)
   seller_amount decimal(14,4)

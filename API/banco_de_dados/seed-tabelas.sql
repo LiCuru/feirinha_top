@@ -17,7 +17,7 @@ INSERT INTO tabela (nome) VALUES
     ('usuario_funcionalidade_acesso'),
     ('usuario_lockout'),
     ('usuario_trusted_device'),
-    ('usuario_blacklisted_device'),
+    ('usuario_forbidden_device'),
     ('usuario_two_factor_enabled'),
     ('usuario_two_factor_required'),
     ('sessao'),

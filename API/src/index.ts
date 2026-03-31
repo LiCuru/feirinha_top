@@ -28,7 +28,7 @@ import { createImagem, deleteImagem, upload, getImagensByUserId } from './contro
 // Import security dashboard controllers
 import {
   getSystemOverview, getTopRiskUsers, getLoginTimeline, getSuspiciousTimeline,
-  getRecentlyRevokedSessions, getActiveLockouts, getActiveBlacklistedDevices,
+  getRecentlyRevokedSessions, getActiveLockouts, getActiveBlacklistedDevices as getActiveForbiddenDevices,
   getDeviceDetail, getUserDetail, getTableRecord,
   getTwoFactorAttempts, getSuspiciousActivities,
   getActivityLogs,
@@ -42,7 +42,8 @@ import {
   setOneTimePassword, listActiveSessions, adminRevokeSession,
   listDevicesForBlacklist, blacklistDevice, unblacklistDevice,
   listAllDevices, globalBlacklistDevice, globalUnblacklistDevice,
-  listRevokedSessions, listBlacklistedDevicesHistory, listGloballyBlacklistedDevices, listRevokedGrants,
+  listRevokedSessions, listBlacklistedDevicesHistory as listForbiddenDevicesHistory,
+  listGloballyBlacklistedDevices as listGloballyForbiddenDevices, listRevokedGrants,
   listActiveLockoutsAdmin, lockUser, unlockUser, listLockoutHistory,
   listUsuariosTwoFactorStatus, setTwoFactorRequired, adminDisable2FA, getTwoFactorHistory,
 } from './controllers/accessGrant.controllers';
@@ -477,7 +478,7 @@ taskRouter.get('/admin/security/login-timeline',      authenticateSession, requi
 taskRouter.get('/admin/security/suspicious-timeline', authenticateSession, requireAdmin, getSuspiciousTimeline);
 taskRouter.get('/admin/security/revoked-sessions',    authenticateSession, requireAdmin, getRecentlyRevokedSessions);
 taskRouter.get('/admin/security/lockouts',            authenticateSession, requireAdmin, getActiveLockouts);
-taskRouter.get('/admin/security/blacklisted-devices', authenticateSession, requireAdmin, getActiveBlacklistedDevices);
+taskRouter.get('/admin/security/blacklisted-devices', authenticateSession, requireAdmin, getActiveForbiddenDevices);
 taskRouter.get('/admin/security/device/:deviceId',      authenticateSession, requireAdmin, getDeviceDetail);
 taskRouter.get('/admin/security/two-factor-attempts', authenticateSession, requireAdmin, getTwoFactorAttempts);
 taskRouter.get('/admin/security/suspicious-activities', authenticateSession, requireAdmin, getSuspiciousActivities);
@@ -509,8 +510,8 @@ taskRouter.post('/admin/access/lockouts',                     authenticateSessio
 taskRouter.delete('/admin/access/lockouts/:usuarioId',        authenticateSession, requireAdmin, unlockUser);
 taskRouter.get('/admin/access/lockout-history',               authenticateSession, requireAdmin, listLockoutHistory);
 taskRouter.get('/admin/access/revoked-sessions',              authenticateSession, requireAdmin, listRevokedSessions);
-taskRouter.get('/admin/access/blacklisted-devices-history',   authenticateSession, requireAdmin, listBlacklistedDevicesHistory);
-taskRouter.get('/admin/access/globally-blacklisted-devices',  authenticateSession, requireAdmin, listGloballyBlacklistedDevices);
+taskRouter.get('/admin/access/blacklisted-devices-history',   authenticateSession, requireAdmin, listForbiddenDevicesHistory);
+taskRouter.get('/admin/access/globally-blacklisted-devices',  authenticateSession, requireAdmin, listGloballyForbiddenDevices);
 taskRouter.get('/admin/access/revoked-grants',                authenticateSession, requireAdmin, listRevokedGrants);
 taskRouter.get('/admin/access/two-factor-status',             authenticateSession, requireAdmin, listUsuariosTwoFactorStatus);
 taskRouter.get('/admin/access/two-factor-history',            authenticateSession, requireAdmin, getTwoFactorHistory);

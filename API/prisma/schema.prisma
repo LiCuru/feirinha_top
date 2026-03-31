@@ -60,13 +60,13 @@ model Usuario {
   tags_criadas             Tag[]                              @relation("TagCriador")
   tags_banidas             Tag[]                              @relation("TagBanidor")
   grupos_criados           Grupo[]
-  usuario_blacklisted           UsuarioBlacklistedDevice[]
-  devices_blacklisted_by_user   UsuarioBlacklistedDevice[] @relation("BlacklistedByUsuario")
-  devices_unblacklisted_by_user UsuarioBlacklistedDevice[] @relation("UnblacklistedByUsuario")
+  usuario_forbidden             UsuarioForbiddenDevice[]
+  devices_forbidden_by_user     UsuarioForbiddenDevice[]   @relation("ForbiddenByUsuario")
+  devices_unforbidden_by_user   UsuarioForbiddenDevice[]   @relation("UnforbiddenByUsuario")
   usuario_trusted               UsuarioTrustedDevice[]
   devices_trusted_by_user       UsuarioTrustedDevice[]     @relation("TrustedByUsuario")
   devices_untrusted_by_user     UsuarioTrustedDevice[]     @relation("UntrustedByUsuario")
-  devices_blacklisted_globally  DeviceDetail[]             @relation("DeviceBlacklistedBy")
+  devices_forbidden_globally    DeviceDetail[]             @relation("DeviceGloballyForbiddenBy")
   two_factor_attempts           TwoFactorAttempt[]
   two_factor_recoveries         TwoFactorRecovery[]
   two_factor_enabled_history    UsuarioTwoFactorEnabled[]  @relation("TwoFactorEnabledOwner")
@@ -254,8 +254,8 @@ model DeviceDetail {
   screen_color_depth    Int?
   pixel_ratio           Decimal? @db.Decimal(3, 2)
   created_at            DateTime @default(now()) @db.Timestamp(3)
-  blacklisted           Boolean  @default(false)
-  blacklisted_by        String?  @db.Uuid
+  globally_forbidden        Boolean  @default(false)
+  globally_forbidden_by     String?  @db.Uuid
 
   // Relations
   two_factor_attempts                    TwoFactorAttempt[]
@@ -266,9 +266,9 @@ model DeviceDetail {
   usuario_passwords                      UsuarioPassword[]
   login_attempts                         LoginAttempt[]
   usuario_lockouts                       UsuarioLockout[]
-  usuario_blacklisted                    UsuarioBlacklistedDevice[]
+  usuario_forbidden                      UsuarioForbiddenDevice[]
   usuario_trusted                        UsuarioTrustedDevice[]
-  blacklisted_by_usuario                 Usuario?                    @relation("DeviceBlacklistedBy", fields: [blacklisted_by], references: [id], onDelete: SetNull)
+  globally_forbidden_by_usuario          Usuario?                    @relation("DeviceGloballyForbiddenBy", fields: [globally_forbidden_by], references: [id], onDelete: SetNull)
   user_activity_logs                     UserActivityLog[]
   password_reset_attempts_asking         PasswordResetAttempt[]      @relation("PasswordResetAttemptAsking")
   password_reset_attempts_confirmation   PasswordResetAttempt[]      @relation("PasswordResetAttemptConfirmation")
@@ -317,23 +317,23 @@ model UsuarioLockout {
   @@map("usuario_lockout")
 }
 
-model UsuarioBlacklistedDevice {
+model UsuarioForbiddenDevice {
   id               String   @id @default(uuid()) @db.Uuid
   usuario_id       String   @db.Uuid
   device_detail_id String   @db.Uuid
-  timestamp          DateTime  @default(now()) @db.Timestamp(3)
-  blacklisted_by     String?   @db.Uuid
-  unblacklisted      Boolean   @default(false)
-  unblacklisted_at   DateTime? @db.Timestamp(3)
-  unblacklisted_by   String?   @db.Uuid
+  timestamp        DateTime  @default(now()) @db.Timestamp(3)
+  forbidden_by     String?   @db.Uuid
+  unforbidden      Boolean   @default(false)
+  unforbidden_at   DateTime? @db.Timestamp(3)
+  unforbidden_by   String?   @db.Uuid
 
   // Relations
-  usuario           Usuario      @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  device_detail     DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
-  blacklisted_por   Usuario?     @relation("BlacklistedByUsuario", fields: [blacklisted_by], references: [id], onDelete: SetNull)
-  unblacklisted_por Usuario?     @relation("UnblacklistedByUsuario", fields: [unblacklisted_by], references: [id], onDelete: SetNull)
+  usuario          Usuario      @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail    DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  forbidden_por    Usuario?     @relation("ForbiddenByUsuario",   fields: [forbidden_by],   references: [id], onDelete: SetNull)
+  unforbidden_por  Usuario?     @relation("UnforbiddenByUsuario", fields: [unforbidden_by], references: [id], onDelete: SetNull)
 
-  @@map("usuario_blacklisted_device")
+  @@map("usuario_forbidden_device")
 }
 
 model UsuarioTrustedDevice {

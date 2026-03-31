@@ -20,7 +20,7 @@ describe('DeviceDetailService', () => {
 
   afterEach(async () => {
     if (testDeviceId) {
-      await prisma.usuarioBlacklistedDevice.deleteMany({ where: { device_detail_id: testDeviceId } });
+      await prisma.usuarioForbiddenDevice.deleteMany({ where: { device_detail_id: testDeviceId } });
       await prisma.deviceDetail.delete({ where: { id: testDeviceId } }).catch(() => {});
     }
     await prisma.usuario.delete({ where: { id: testUserId } }).catch(() => {});
@@ -100,9 +100,9 @@ describe('DeviceDetailService', () => {
       });
       testDeviceId = device.id;
 
-      await DeviceDetailService.blacklistDevice(testUserId, testDeviceId);
+      await DeviceDetailService.forbidDevice(testUserId, testDeviceId);
 
-      const isBlacklisted = await DeviceDetailService.isDeviceBlacklisted(testUserId, testDeviceId);
+      const isBlacklisted = await DeviceDetailService.isDeviceForbidden(testUserId, testDeviceId);
       expect(isBlacklisted).toBe(true);
     });
 
@@ -112,10 +112,10 @@ describe('DeviceDetailService', () => {
       });
       testDeviceId = device.id;
 
-      await DeviceDetailService.blacklistDevice(testUserId, testDeviceId);
-      await DeviceDetailService.removeFromBlacklist(testUserId, testDeviceId);
+      await DeviceDetailService.forbidDevice(testUserId, testDeviceId);
+      await DeviceDetailService.unforbidDevice(testUserId, testDeviceId);
 
-      const isBlacklisted = await DeviceDetailService.isDeviceBlacklisted(testUserId, testDeviceId);
+      const isBlacklisted = await DeviceDetailService.isDeviceForbidden(testUserId, testDeviceId);
       expect(isBlacklisted).toBe(false);
     });
 
@@ -125,7 +125,7 @@ describe('DeviceDetailService', () => {
       });
       testDeviceId = device.id;
 
-      const isBlacklisted = await DeviceDetailService.isDeviceBlacklisted(testUserId, testDeviceId);
+      const isBlacklisted = await DeviceDetailService.isDeviceForbidden(testUserId, testDeviceId);
       expect(isBlacklisted).toBe(false);
     });
   });

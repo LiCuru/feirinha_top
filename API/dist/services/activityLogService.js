@@ -256,7 +256,7 @@ class ActivityLogService {
                 }),
                 prismaClient_1.prisma.suspiciousDeviceActivity.findMany({
                     where: {
-                        device_detail: { usuario_blacklisted: { some: { usuario_id: usuarioId } } },
+                        device_detail: { usuario_forbidden: { some: { usuario_id: usuarioId } } },
                         created_at: { gte: startDate },
                     },
                     select: { created_at: true, device_detail_id: true },

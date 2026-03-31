@@ -3,14 +3,14 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.DeviceSecurityService = void 0;
 const prismaClient_1 = require("../prismaClient");
 class DeviceSecurityService {
-    // ─── Blacklist ──────────────────────────────────────────────────────────────
+    // ─── Forbidden devices ──────────────────────────────────────────────────────
     /**
-     * Blacklist a device for a specific user.
+     * Forbid a device for a specific user.
      * Always creates a new record — duplicates are allowed to preserve the full
-     * blacklist history alongside soft-deleted entries.
+     * history alongside soft-deleted entries.
      */
-    static async blacklistDevice(input) {
-        return await prismaClient_1.prisma.usuarioBlacklistedDevice.create({
+    static async forbidDevice(input) {
+        return await prismaClient_1.prisma.usuarioForbiddenDevice.create({
             data: {
                 usuario_id: input.usuarioId,
                 device_detail_id: input.deviceDetailId,
@@ -18,52 +18,52 @@ class DeviceSecurityService {
         });
     }
     /**
-     * Soft-delete a blacklist entry: marks it as unblacklisted and records who did it.
-     * No-op if the device is not actively blacklisted for this user.
+     * Soft-delete a forbidden-device entry: marks it as unforbidden and records who did it.
+     * No-op if the device is not actively forbidden for this user.
      */
-    static async removeFromBlacklist(input) {
-        await prismaClient_1.prisma.usuarioBlacklistedDevice.updateMany({
+    static async unforbidDevice(input) {
+        await prismaClient_1.prisma.usuarioForbiddenDevice.updateMany({
             where: {
                 usuario_id: input.usuarioId,
                 device_detail_id: input.deviceDetailId,
-                unblacklisted: false,
+                unforbidden: false,
             },
             data: {
-                unblacklisted: true,
-                unblacklisted_by: input.unblacklistedBy,
+                unforbidden: true,
+                unforbidden_by: input.unforbiddenBy,
             },
         });
     }
     /**
-     * Check whether a device is actively blacklisted for a specific user
+     * Check whether a device is actively forbidden for a specific user
      * (ignores soft-deleted entries).
      */
-    static async isDeviceBlacklisted(usuarioId, deviceDetailId) {
-        const record = await prismaClient_1.prisma.usuarioBlacklistedDevice.findFirst({
+    static async isDeviceForbidden(usuarioId, deviceDetailId) {
+        const record = await prismaClient_1.prisma.usuarioForbiddenDevice.findFirst({
             where: {
                 usuario_id: usuarioId,
                 device_detail_id: deviceDetailId,
-                unblacklisted: false,
+                unforbidden: false,
             },
         });
         return record !== null;
     }
     /**
-     * Get all actively blacklisted devices for a user, including device details.
+     * Get all actively forbidden devices for a user, including device details.
      */
-    static async getBlacklistedDevicesByUser(usuarioId) {
-        return await prismaClient_1.prisma.usuarioBlacklistedDevice.findMany({
-            where: { usuario_id: usuarioId, unblacklisted: false },
+    static async getForbiddenDevicesByUser(usuarioId) {
+        return await prismaClient_1.prisma.usuarioForbiddenDevice.findMany({
+            where: { usuario_id: usuarioId, unforbidden: false },
             include: { device_detail: true },
             orderBy: { timestamp: 'desc' },
         });
     }
     /**
-     * Get all users who have actively blacklisted a given device.
+     * Get all users who have actively forbidden a given device.
      */
-    static async getUsersWhoBlacklistedDevice(deviceDetailId) {
-        return await prismaClient_1.prisma.usuarioBlacklistedDevice.findMany({
-            where: { device_detail_id: deviceDetailId, unblacklisted: false },
+    static async getUsersWhoForbiddenDevice(deviceDetailId) {
+        return await prismaClient_1.prisma.usuarioForbiddenDevice.findMany({
+            where: { device_detail_id: deviceDetailId, unforbidden: false },
             include: {
                 usuario: {
                     select: {
@@ -81,13 +81,13 @@ class DeviceSecurityService {
         });
     }
     /**
-     * Soft-delete all active blacklist entries for a device across all users.
+     * Soft-delete all active forbidden-device entries for a device across all users.
      * Returns the number of updated records.
      */
-    static async removeDeviceFromAllBlacklists(deviceDetailId, unblacklistedBy) {
-        const result = await prismaClient_1.prisma.usuarioBlacklistedDevice.updateMany({
-            where: { device_detail_id: deviceDetailId, unblacklisted: false },
-            data: { unblacklisted: true, unblacklisted_by: unblacklistedBy },
+    static async unforbidDeviceForAllUsers(deviceDetailId, unforbiddenBy) {
+        const result = await prismaClient_1.prisma.usuarioForbiddenDevice.updateMany({
+            where: { device_detail_id: deviceDetailId, unforbidden: false },
+            data: { unforbidden: true, unforbidden_by: unforbiddenBy },
         });
         return result.count;
     }

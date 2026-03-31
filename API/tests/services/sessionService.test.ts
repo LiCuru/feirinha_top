@@ -594,11 +594,11 @@ describe('SecureSessionService', () => {
       testSessionToken = createResult.sessionToken;
 
       // Blacklist the device
-      await prisma.usuarioBlacklistedDevice.create({
+      await prisma.usuarioForbiddenDevice.create({
         data: {
           usuario_id:       testUserId,
           device_detail_id: createResult.deviceDetailId,
-          unblacklisted:    false,
+          unforbidden:      false,
         },
       });
 
@@ -611,10 +611,10 @@ describe('SecureSessionService', () => {
       // Session must be revoked in the DB with the correct reason
       const session = await prisma.sessao.findUnique({ where: { id: createResult.sessionId } });
       expect(session!.revoked).toBe(true);
-      expect(session!.revoked_reason).toBe('blacklisted_device');
+      expect(session!.revoked_reason).toBe('forbidden_device');
 
       // Cleanup blacklist entry
-      await prisma.usuarioBlacklistedDevice.deleteMany({
+      await prisma.usuarioForbiddenDevice.deleteMany({
         where: { usuario_id: testUserId, device_detail_id: createResult.deviceDetailId },
       });
     });
@@ -624,23 +624,23 @@ describe('SecureSessionService', () => {
       testSessionToken = createResult.sessionToken;
 
       // Blacklist then immediately un-blacklist
-      const entry = await prisma.usuarioBlacklistedDevice.create({
+      const entry = await prisma.usuarioForbiddenDevice.create({
         data: {
           usuario_id:       testUserId,
           device_detail_id: createResult.deviceDetailId,
-          unblacklisted:    false,
+          unforbidden:      false,
         },
       });
-      await prisma.usuarioBlacklistedDevice.update({
+      await prisma.usuarioForbiddenDevice.update({
         where: { id: entry.id },
-        data:  { unblacklisted: true, unblacklisted_by: testUserId },
+        data:  { unforbidden: true, unforbidden_by: testUserId },
       });
 
       const result = await SecureSessionService.validateSession(testSessionToken, desktopDevice);
       expect(result.valid).toBe(true);
 
       // Cleanup
-      await prisma.usuarioBlacklistedDevice.deleteMany({ where: { id: entry.id } });
+      await prisma.usuarioForbiddenDevice.deleteMany({ where: { id: entry.id } });
     });
 
     it('blacklist on one user does not affect a session belonging to a different user on the same device', async () => {
@@ -653,11 +653,11 @@ describe('SecureSessionService', () => {
         testSessionToken = createResult.sessionToken;
 
         // Blacklist the device only for otherUser
-        const entry = await prisma.usuarioBlacklistedDevice.create({
+        const entry = await prisma.usuarioForbiddenDevice.create({
           data: {
             usuario_id:       otherUser.id,
             device_detail_id: createResult.deviceDetailId,
-            unblacklisted:    false,
+            unforbidden:      false,
           },
         });
 
@@ -666,7 +666,7 @@ describe('SecureSessionService', () => {
         expect(result.valid).toBe(true);
 
         // Cleanup
-        await prisma.usuarioBlacklistedDevice.deleteMany({ where: { id: entry.id } });
+        await prisma.usuarioForbiddenDevice.deleteMany({ where: { id: entry.id } });
       } finally {
         await prisma.sessaoDetail.deleteMany({ where: { usuario_id: otherUser.id } });
         await prisma.sessao.deleteMany({ where: { usuario_id: otherUser.id } });
@@ -680,11 +680,11 @@ describe('SecureSessionService', () => {
 
       await SecureSessionService.trustDevice(createResult.sessionId);
 
-      const entry = await prisma.usuarioBlacklistedDevice.create({
+      const entry = await prisma.usuarioForbiddenDevice.create({
         data: {
           usuario_id:       testUserId,
           device_detail_id: createResult.deviceDetailId,
-          unblacklisted:    false,
+          unforbidden:      false,
         },
       });
 
@@ -693,7 +693,7 @@ describe('SecureSessionService', () => {
       expect(result.valid).toBe(false);
       expect(result.requiresReauth).toBe(true);
 
-      await prisma.usuarioBlacklistedDevice.deleteMany({ where: { id: entry.id } });
+      await prisma.usuarioForbiddenDevice.deleteMany({ where: { id: entry.id } });
       await prisma.usuarioTrustedDevice.deleteMany({
         where: { usuario_id: testUserId, device_detail_id: createResult.deviceDetailId },
       });
@@ -707,7 +707,7 @@ describe('SecureSessionService', () => {
 
       await prisma.deviceDetail.update({
         where: { id: createResult.deviceDetailId },
-        data:  { blacklisted: true, blacklisted_by: testUserId },
+        data:  { globally_forbidden: true, globally_forbidden_by: testUserId },
       });
 
       const result = await SecureSessionService.validateSession(testSessionToken, desktopDevice);
@@ -718,12 +718,12 @@ describe('SecureSessionService', () => {
 
       const session = await prisma.sessao.findUnique({ where: { id: createResult.sessionId } });
       expect(session!.revoked).toBe(true);
-      expect(session!.revoked_reason).toBe('global_device_blacklist');
+      expect(session!.revoked_reason).toBe('global_device_forbidden');
 
       // Cleanup
       await prisma.deviceDetail.update({
         where: { id: createResult.deviceDetailId },
-        data:  { blacklisted: false, blacklisted_by: null },
+        data:  { globally_forbidden: false, globally_forbidden_by: null },
       });
     });
 
@@ -745,7 +745,7 @@ describe('SecureSessionService', () => {
         // Globally blacklist
         await prisma.deviceDetail.update({
           where: { id: r1.deviceDetailId },
-          data:  { blacklisted: true, blacklisted_by: testUserId },
+          data:  { globally_forbidden: true, globally_forbidden_by: testUserId },
         });
 
         const res1 = await SecureSessionService.validateSession(r1.sessionToken, desktopDevice);
@@ -757,7 +757,7 @@ describe('SecureSessionService', () => {
         // Cleanup
         await prisma.deviceDetail.update({
           where: { id: r1.deviceDetailId },
-          data:  { blacklisted: false, blacklisted_by: null },
+          data:  { globally_forbidden: false, globally_forbidden_by: null },
         });
         await prisma.sessaoDetail.deleteMany({ where: { usuario_id: otherUser.id } });
         await prisma.sessao.deleteMany({ where: { usuario_id: otherUser.id } });
@@ -773,13 +773,13 @@ describe('SecureSessionService', () => {
       // Set both blacklists simultaneously
       await prisma.deviceDetail.update({
         where: { id: createResult.deviceDetailId },
-        data:  { blacklisted: true, blacklisted_by: testUserId },
+        data:  { globally_forbidden: true, globally_forbidden_by: testUserId },
       });
-      await prisma.usuarioBlacklistedDevice.create({
+      await prisma.usuarioForbiddenDevice.create({
         data: {
           usuario_id:       testUserId,
           device_detail_id: createResult.deviceDetailId,
-          unblacklisted:    false,
+          unforbidden:      false,
         },
       });
 
@@ -790,15 +790,15 @@ describe('SecureSessionService', () => {
       expect(result.reason).toMatch(/globalmente/i);
 
       const session = await prisma.sessao.findUnique({ where: { id: createResult.sessionId } });
-      expect(session!.revoked_reason).toBe('global_device_blacklist');
+      expect(session!.revoked_reason).toBe('global_device_forbidden');
 
       // Cleanup
-      await prisma.usuarioBlacklistedDevice.deleteMany({
+      await prisma.usuarioForbiddenDevice.deleteMany({
         where: { usuario_id: testUserId, device_detail_id: createResult.deviceDetailId },
       });
       await prisma.deviceDetail.update({
         where: { id: createResult.deviceDetailId },
-        data:  { blacklisted: false, blacklisted_by: null },
+        data:  { globally_forbidden: false, globally_forbidden_by: null },
       });
     });
 
@@ -808,7 +808,7 @@ describe('SecureSessionService', () => {
 
       await prisma.deviceDetail.update({
         where: { id: createResult.deviceDetailId },
-        data:  { blacklisted: true, blacklisted_by: testUserId },
+        data:  { globally_forbidden: true, globally_forbidden_by: testUserId },
       });
 
       const rejected = await SecureSessionService.validateSession(testSessionToken, desktopDevice);
@@ -817,7 +817,7 @@ describe('SecureSessionService', () => {
       // Lift the global blacklist and create a new session (old one was revoked)
       await prisma.deviceDetail.update({
         where: { id: createResult.deviceDetailId },
-        data:  { blacklisted: false, blacklisted_by: null },
+        data:  { globally_forbidden: false, globally_forbidden_by: null },
       });
 
       const r2 = await SecureSessionService.createSession(testUserId, desktopDevice);
@@ -898,13 +898,13 @@ describe('SecureSessionService', () => {
       expect(session!.revoked_reason).toMatch(/ip_rotation/);
 
       // Device must be auto-blacklisted for this user
-      const bl = await prisma.usuarioBlacklistedDevice.findFirst({
-        where: { usuario_id: testUserId, device_detail_id: deviceDetailId, unblacklisted: false },
+      const bl = await prisma.usuarioForbiddenDevice.findFirst({
+        where: { usuario_id: testUserId, device_detail_id: deviceDetailId, unforbidden: false },
       });
       expect(bl).not.toBeNull();
 
       // Cleanup
-      await prisma.usuarioBlacklistedDevice.deleteMany({ where: { usuario_id: testUserId, device_detail_id: deviceDetailId } });
+      await prisma.usuarioForbiddenDevice.deleteMany({ where: { usuario_id: testUserId, device_detail_id: deviceDetailId } });
     });
 
     it('auto-blacklists when lifetime IP change count is exceeded', async () => {
@@ -927,7 +927,7 @@ describe('SecureSessionService', () => {
       expect(session!.revoked).toBe(true);
       expect(session!.revoked_reason).toMatch(/ip_rotation/);
 
-      await prisma.usuarioBlacklistedDevice.deleteMany({ where: { usuario_id: testUserId, device_detail_id: deviceDetailId } });
+      await prisma.usuarioForbiddenDevice.deleteMany({ where: { usuario_id: testUserId, device_detail_id: deviceDetailId } });
     });
 
     it('mobile IP changes are not scored — no auto-blacklist regardless of frequency', async () => {
@@ -1003,7 +1003,7 @@ describe('SecureSessionService', () => {
       expect(session!.revoked).toBe(true);
       expect(session!.revoked_reason).toMatch(/ip_rotation/);
 
-      await prisma.usuarioBlacklistedDevice.deleteMany({ where: { usuario_id: testUserId, device_detail_id: deviceDetailId } });
+      await prisma.usuarioForbiddenDevice.deleteMany({ where: { usuario_id: testUserId, device_detail_id: deviceDetailId } });
       await prisma.usuarioTrustedDevice.deleteMany({ where: { usuario_id: testUserId, device_detail_id: deviceDetailId } });
     });
   });
@@ -1096,7 +1096,7 @@ describe('SecureSessionService', () => {
       });
       await prisma.deviceDetail.update({
         where: { id: createResult.deviceDetailId },
-        data:  { blacklisted: true, blacklisted_by: testUserId },
+        data:  { globally_forbidden: true, globally_forbidden_by: testUserId },
       });
 
       try {
@@ -1108,7 +1108,7 @@ describe('SecureSessionService', () => {
         await prisma.usuarioLockout.deleteMany({ where: { id: lockout.id } });
         await prisma.deviceDetail.update({
           where: { id: createResult.deviceDetailId },
-          data:  { blacklisted: false, blacklisted_by: null },
+          data:  { globally_forbidden: false, globally_forbidden_by: null },
         });
       }
     });

@@ -57,7 +57,7 @@ describe('DeviceSecurityService', () => {
     await prisma.suspiciousDeviceActivity.deleteMany({
       where: { device_detail_id: { in: [testDeviceId, testDeviceId2] } },
     });
-    await prisma.usuarioBlacklistedDevice.deleteMany({
+    await prisma.usuarioForbiddenDevice.deleteMany({
       where: { device_detail_id: { in: [testDeviceId, testDeviceId2] } },
     });
     await prisma.loginAttempt.deleteMany({
@@ -78,7 +78,7 @@ describe('DeviceSecurityService', () => {
     await prisma.suspiciousDeviceActivity.deleteMany({
       where: { device_detail_id: { in: [testDeviceId, testDeviceId2] } },
     });
-    await prisma.usuarioBlacklistedDevice.deleteMany({
+    await prisma.usuarioForbiddenDevice.deleteMany({
       where: { device_detail_id: { in: [testDeviceId, testDeviceId2] } },
     });
   });
@@ -87,7 +87,7 @@ describe('DeviceSecurityService', () => {
 
   describe('blacklistDevice', () => {
     it('should create a new blacklist record', async () => {
-      const record = await DeviceSecurityService.blacklistDevice({
+      const record = await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
       });
@@ -95,65 +95,65 @@ describe('DeviceSecurityService', () => {
       expect(record).toBeDefined();
       expect(record.usuario_id).toBe(testUserId);
       expect(record.device_detail_id).toBe(testDeviceId);
-      expect(record.unblacklisted).toBe(false);
-      expect(record.unblacklisted_by).toBeNull();
+      expect(record.unforbidden).toBe(false);
+      expect(record.unforbidden_by).toBeNull();
       expect(record.timestamp).toBeInstanceOf(Date);
     });
 
     it('should always create a new record — including when an active one already exists', async () => {
-      const first = await DeviceSecurityService.blacklistDevice({
+      const first = await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
       });
-      const second = await DeviceSecurityService.blacklistDevice({
+      const second = await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
       });
 
       expect(first.id).not.toBe(second.id);
 
-      const count = await prisma.usuarioBlacklistedDevice.count({
+      const count = await prisma.usuarioForbiddenDevice.count({
         where: { usuario_id: testUserId, device_detail_id: testDeviceId },
       });
       expect(count).toBe(2);
     });
 
     it('should create a new record even after a soft-deleted entry exists', async () => {
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
       });
-      await DeviceSecurityService.removeFromBlacklist({
+      await DeviceSecurityService.unforbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
-        unblacklistedBy: testUserId2,
+        unforbiddenBy: testUserId2,
       });
 
-      const newRecord = await DeviceSecurityService.blacklistDevice({
+      const newRecord = await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
       });
 
-      expect(newRecord.unblacklisted).toBe(false);
+      expect(newRecord.unforbidden).toBe(false);
 
-      const total = await prisma.usuarioBlacklistedDevice.count({
+      const total = await prisma.usuarioForbiddenDevice.count({
         where: { usuario_id: testUserId, device_detail_id: testDeviceId },
       });
       expect(total).toBe(2);
     });
 
     it('should allow different users to blacklist the same device independently', async () => {
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
       });
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId2,
         deviceDetailId: testDeviceId,
       });
 
-      const count = await prisma.usuarioBlacklistedDevice.count({
-        where: { device_detail_id: testDeviceId, unblacklisted: false },
+      const count = await prisma.usuarioForbiddenDevice.count({
+        where: { device_detail_id: testDeviceId, unforbidden: false },
       });
       expect(count).toBe(2);
     });
@@ -161,120 +161,120 @@ describe('DeviceSecurityService', () => {
 
   describe('isDeviceBlacklisted', () => {
     it('should return true for an actively blacklisted device', async () => {
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
       });
 
-      const result = await DeviceSecurityService.isDeviceBlacklisted(testUserId, testDeviceId);
+      const result = await DeviceSecurityService.isDeviceForbidden(testUserId, testDeviceId);
       expect(result).toBe(true);
     });
 
     it('should return false for a device that was never blacklisted', async () => {
-      const result = await DeviceSecurityService.isDeviceBlacklisted(testUserId, testDeviceId);
+      const result = await DeviceSecurityService.isDeviceForbidden(testUserId, testDeviceId);
       expect(result).toBe(false);
     });
 
     it('should return false when all records for the pair are soft-deleted', async () => {
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
       });
-      await DeviceSecurityService.removeFromBlacklist({
+      await DeviceSecurityService.unforbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
-        unblacklistedBy: testUserId2,
+        unforbiddenBy: testUserId2,
       });
 
-      const result = await DeviceSecurityService.isDeviceBlacklisted(testUserId, testDeviceId);
+      const result = await DeviceSecurityService.isDeviceForbidden(testUserId, testDeviceId);
       expect(result).toBe(false);
     });
 
     it('should return true when at least one active record exists among soft-deleted ones', async () => {
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
       });
-      await DeviceSecurityService.removeFromBlacklist({
+      await DeviceSecurityService.unforbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
-        unblacklistedBy: testUserId2,
+        unforbiddenBy: testUserId2,
       });
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
       });
 
-      const result = await DeviceSecurityService.isDeviceBlacklisted(testUserId, testDeviceId);
+      const result = await DeviceSecurityService.isDeviceForbidden(testUserId, testDeviceId);
       expect(result).toBe(true);
     });
 
     it('should be scoped to the user — other user blacklisting should not affect result', async () => {
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId2,
         deviceDetailId: testDeviceId,
       });
 
-      const result = await DeviceSecurityService.isDeviceBlacklisted(testUserId, testDeviceId);
+      const result = await DeviceSecurityService.isDeviceForbidden(testUserId, testDeviceId);
       expect(result).toBe(false);
     });
   });
 
   describe('removeFromBlacklist', () => {
     it('should soft-delete a blacklist entry and record who unblacklisted it', async () => {
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
       });
 
-      await DeviceSecurityService.removeFromBlacklist({
+      await DeviceSecurityService.unforbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
-        unblacklistedBy: testUserId2,
+        unforbiddenBy: testUserId2,
       });
 
-      const record = await prisma.usuarioBlacklistedDevice.findFirst({
+      const record = await prisma.usuarioForbiddenDevice.findFirst({
         where: { usuario_id: testUserId, device_detail_id: testDeviceId },
       });
       expect(record).toBeDefined();
-      expect(record!.unblacklisted).toBe(true);
-      expect(record!.unblacklisted_by).toBe(testUserId2);
+      expect(record!.unforbidden).toBe(true);
+      expect(record!.unforbidden_by).toBe(testUserId2);
     });
 
     it('should not hard-delete the row — it must remain in the DB', async () => {
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
       });
-      await DeviceSecurityService.removeFromBlacklist({
+      await DeviceSecurityService.unforbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
-        unblacklistedBy: testUserId2,
+        unforbiddenBy: testUserId2,
       });
 
-      const count = await prisma.usuarioBlacklistedDevice.count({
+      const count = await prisma.usuarioForbiddenDevice.count({
         where: { usuario_id: testUserId, device_detail_id: testDeviceId },
       });
       expect(count).toBe(1);
     });
 
     it('should not affect other users blacklists when removing', async () => {
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
       });
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId2,
         deviceDetailId: testDeviceId,
       });
 
-      await DeviceSecurityService.removeFromBlacklist({
+      await DeviceSecurityService.unforbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
-        unblacklistedBy: testUserId2,
+        unforbiddenBy: testUserId2,
       });
 
-      const stillBlacklisted = await DeviceSecurityService.isDeviceBlacklisted(
+      const stillBlacklisted = await DeviceSecurityService.isDeviceForbidden(
         testUserId2,
         testDeviceId
       );
@@ -283,10 +283,10 @@ describe('DeviceSecurityService', () => {
 
     it('should be a no-op when device is not actively blacklisted', async () => {
       await expect(
-        DeviceSecurityService.removeFromBlacklist({
+        DeviceSecurityService.unforbidDevice({
           usuarioId: testUserId,
           deviceDetailId: testDeviceId,
-          unblacklistedBy: testUserId2,
+          unforbiddenBy: testUserId2,
         })
       ).resolves.not.toThrow();
     });
@@ -294,21 +294,21 @@ describe('DeviceSecurityService', () => {
 
   describe('getBlacklistedDevicesByUser', () => {
     it('should return only active blacklist entries with device details', async () => {
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
       });
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId2,
       });
-      await DeviceSecurityService.removeFromBlacklist({
+      await DeviceSecurityService.unforbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId2,
-        unblacklistedBy: testUserId2,
+        unforbiddenBy: testUserId2,
       });
 
-      const records = await DeviceSecurityService.getBlacklistedDevicesByUser(testUserId);
+      const records = await DeviceSecurityService.getForbiddenDevicesByUser(testUserId);
 
       expect(records).toHaveLength(1);
       expect(records[0].device_detail_id).toBe(testDeviceId);
@@ -316,70 +316,70 @@ describe('DeviceSecurityService', () => {
     });
 
     it('should return empty array when user has no active blacklisted devices', async () => {
-      const records = await DeviceSecurityService.getBlacklistedDevicesByUser(testUserId);
+      const records = await DeviceSecurityService.getForbiddenDevicesByUser(testUserId);
       expect(records).toHaveLength(0);
     });
   });
 
   describe('getUsersWhoBlacklistedDevice', () => {
     it('should return only users with active blacklist entries', async () => {
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
       });
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId2,
         deviceDetailId: testDeviceId,
       });
-      await DeviceSecurityService.removeFromBlacklist({
+      await DeviceSecurityService.unforbidDevice({
         usuarioId: testUserId2,
         deviceDetailId: testDeviceId,
-        unblacklistedBy: testUserId,
+        unforbiddenBy: testUserId,
       });
 
-      const records = await DeviceSecurityService.getUsersWhoBlacklistedDevice(testDeviceId);
+      const records = await DeviceSecurityService.getUsersWhoForbiddenDevice(testDeviceId);
 
       expect(records).toHaveLength(1);
       expect(records[0].usuario.id).toBe(testUserId);
     });
 
     it('should return empty array when no user actively blacklisted the device', async () => {
-      const records = await DeviceSecurityService.getUsersWhoBlacklistedDevice(testDeviceId);
+      const records = await DeviceSecurityService.getUsersWhoForbiddenDevice(testDeviceId);
       expect(records).toHaveLength(0);
     });
   });
 
   describe('removeDeviceFromAllBlacklists', () => {
     it('should soft-delete all active entries for a device and return count', async () => {
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId,
         deviceDetailId: testDeviceId,
       });
-      await DeviceSecurityService.blacklistDevice({
+      await DeviceSecurityService.forbidDevice({
         usuarioId: testUserId2,
         deviceDetailId: testDeviceId,
       });
 
-      const count = await DeviceSecurityService.removeDeviceFromAllBlacklists(
+      const count = await DeviceSecurityService.unforbidDeviceForAllUsers(
         testDeviceId,
         testUserId
       );
 
       expect(count).toBe(2);
 
-      const remaining = await prisma.usuarioBlacklistedDevice.count({
-        where: { device_detail_id: testDeviceId, unblacklisted: false },
+      const remaining = await prisma.usuarioForbiddenDevice.count({
+        where: { device_detail_id: testDeviceId, unforbidden: false },
       });
       expect(remaining).toBe(0);
 
-      const total = await prisma.usuarioBlacklistedDevice.count({
+      const total = await prisma.usuarioForbiddenDevice.count({
         where: { device_detail_id: testDeviceId },
       });
       expect(total).toBe(2);
     });
 
     it('should return 0 when there are no active blacklist entries', async () => {
-      const count = await DeviceSecurityService.removeDeviceFromAllBlacklists(
+      const count = await DeviceSecurityService.unforbidDeviceForAllUsers(
         testDeviceId,
         testUserId
       );

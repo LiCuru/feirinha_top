@@ -289,17 +289,17 @@ class SecureSessionService {
                             reason: `Conta bloqueada até ${activeLockout.locked_until.toISOString()}`,
                         };
                     }
-                    // Check if device is globally blacklisted (device_detail.blacklisted)
-                    // Global blacklist applies even to trusted devices — the device itself is banned.
+                    // Check if device is globally forbidden (device_detail.globally_forbidden)
+                    // Global forbidden list applies even to trusted devices — the device itself is banned.
                     const deviceId = candidate.device_detail?.id ?? null;
                     if (deviceId) {
                         const globalBl = await prismaClient_1.prisma.deviceDetail.findUnique({
                             where: { id: deviceId },
-                            select: { blacklisted: true },
+                            select: { globally_forbidden: true },
                         });
-                        if (globalBl?.blacklisted) {
-                            console.warn(`[Security] Session ${candidate.id} rejected — device ${deviceId} is globally blacklisted`);
-                            await this.revokeSessionById(candidate.id, 'global_device_blacklist', null);
+                        if (globalBl?.globally_forbidden) {
+                            console.warn(`[Security] Session ${candidate.id} rejected — device ${deviceId} is globally forbidden`);
+                            await this.revokeSessionById(candidate.id, 'global_device_forbidden', null);
                             return {
                                 valid: false,
                                 requiresReauth: true,
@@ -357,19 +357,19 @@ class SecureSessionService {
                             reason: 'Dispositivo não reconhecido. Por favor, faça login novamente.',
                         };
                     }
-                    // ── Per-user device blacklist (applies to ALL sessions, including trusted) ─
+                    // ── Per-user forbidden device check (applies to ALL sessions, including trusted) ─
                     if (deviceId) {
-                        const userBl = await prismaClient_1.prisma.usuarioBlacklistedDevice.findFirst({
+                        const userBl = await prismaClient_1.prisma.usuarioForbiddenDevice.findFirst({
                             where: {
                                 usuario_id: candidate.usuario_id,
                                 device_detail_id: deviceId,
-                                unblacklisted: false,
+                                unforbidden: false,
                             },
                             select: { id: true },
                         });
                         if (userBl) {
-                            console.warn(`[Security] Session ${candidate.id} rejected — device ${deviceId} is blacklisted for user ${candidate.usuario_id}`);
-                            await this.revokeSessionById(candidate.id, 'blacklisted_device', null);
+                            console.warn(`[Security] Session ${candidate.id} rejected — device ${deviceId} is forbidden for user ${candidate.usuario_id}`);
+                            await this.revokeSessionById(candidate.id, 'forbidden_device', null);
                             return {
                                 valid: false,
                                 requiresReauth: true,
@@ -417,21 +417,21 @@ class SecureSessionService {
                             // Desktop / tablet: run rotation detection with trust-aware thresholds.
                             const rotationResult = await this.detectIPRotation(candidate.id, currentIP, candidate, isTrusted);
                             if (rotationResult.autoBlacklist && deviceId) {
-                                // Automatic per-user blacklist for the rotating device
+                                // Automatic per-user forbidden-device entry for the rotating device
                                 const reason = rotationResult.reason ?? 'ip_rotation_detected';
-                                console.warn(`[Security] Auto-blacklisting device ${deviceId} for user ${candidate.usuario_id} — ${reason}`);
+                                console.warn(`[Security] Auto-forbidding device ${deviceId} for user ${candidate.usuario_id} — ${reason}`);
                                 await this.revokeSessionById(candidate.id, reason, null);
-                                // Create the blacklist entry (system-initiated, no human actor)
-                                const alreadyBlacklisted = await prismaClient_1.prisma.usuarioBlacklistedDevice.findFirst({
-                                    where: { usuario_id: candidate.usuario_id, device_detail_id: deviceId, unblacklisted: false },
+                                // Create the forbidden-device entry (system-initiated, no human actor)
+                                const alreadyForbidden = await prismaClient_1.prisma.usuarioForbiddenDevice.findFirst({
+                                    where: { usuario_id: candidate.usuario_id, device_detail_id: deviceId, unforbidden: false },
                                 });
-                                if (!alreadyBlacklisted) {
-                                    await prismaClient_1.prisma.usuarioBlacklistedDevice.create({
+                                if (!alreadyForbidden) {
+                                    await prismaClient_1.prisma.usuarioForbiddenDevice.create({
                                         data: {
                                             usuario_id: candidate.usuario_id,
                                             device_detail_id: deviceId,
-                                            blacklisted_by: null, // system-initiated
-                                            unblacklisted: false,
+                                            forbidden_by: null, // system-initiated
+                                            unforbidden: false,
                                         },
                                     });
                                 }
@@ -641,15 +641,15 @@ class SecureSessionService {
      *
      * Thresholds (all configurable via env vars):
      *   IP_ROTATION_WINDOW_MINUTES      – sliding window (default 10 min)
-     *   IP_ROTATION_MAX_CHANGES         – distinct IPs in window before auto-blacklist (default 4)
+     *   IP_ROTATION_MAX_CHANGES         – distinct IPs in window before auto-forbid (default 4)
      *   IP_ROTATION_WARN_CHANGES        – distinct IPs before flagging as suspicious (default 2)
-     *   IP_ROTATION_SESSION_MAX         – lifetime IP changes before blacklist (default 30)
+     *   IP_ROTATION_SESSION_MAX         – lifetime IP changes before forbid (default 30)
      *
      * Trusted devices get a 3× multiplier on all thresholds, letting them roam across
      * more networks (VPN, office, home, mobile hotspot) before triggering a block.
      *
      * Returns:
-     *   { autoBlacklist: true, reason }  → caller should blacklist and revoke
+     *   { autoBlacklist: true, reason }  → caller should forbid the device and revoke
      *   { suspicious: true }             → caller should flag but allow
      *   {}                               → clean
      */

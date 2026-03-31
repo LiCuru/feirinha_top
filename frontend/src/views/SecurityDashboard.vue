@@ -78,7 +78,7 @@
                     <n-text class="kpi-link-hint" depth="3"> ›</n-text>
                   </div>
                   <div class="kpi-link" @click="openDrawer('blacklist')">
-                    <n-text>Dispositivos na blacklist: {{ store.overview.blacklistedDevices.totalActive }}</n-text>
+                    <n-text>Dispositivos proibidos: {{ store.overview.forbiddenDevices.totalActive }}</n-text>
                     <n-text class="kpi-link-hint" depth="3"> ›</n-text>
                   </div>
                 </n-space>
@@ -159,8 +159,8 @@
             />
           </n-card>
 
-          <!-- Blacklisted devices -->
-          <n-card title="Dispositivos na blacklist" class="section-card" v-if="store.blacklistedDevices.length">
+          <!-- Forbidden devices -->
+          <n-card title="Dispositivos proibidos" class="section-card" v-if="store.blacklistedDevices.length">
             <n-data-table
               :columns="blacklistColumns"
               :data="store.blacklistedDevices"
@@ -295,8 +295,8 @@
             <n-alert v-if="sessionRevokeError" type="error" :title="sessionRevokeError" closable @close="sessionRevokeError = null" style="margin-top:10px" />
           </n-card>
 
-          <!-- Blacklist device card -->
-          <n-card title="Bloqueio (blacklist) de dispositivo por usuário" class="section-card">
+          <!-- Forbidden device card -->
+          <n-card title="Proibição de dispositivo por usuário" class="section-card">
             <template #header-extra>
               <n-button size="small" secondary @click="openHistoryDrawer('blacklistHistory')">
                 Ver histórico
@@ -312,11 +312,11 @@
             <n-alert v-if="deviceBlacklistError" type="error" :title="deviceBlacklistError" closable @close="deviceBlacklistError = null" style="margin-top:10px" />
           </n-card>
 
-          <!-- Global device blacklist card -->
+          <!-- Global device forbidden card -->
           <n-card class="section-card">
             <template #header>
               <div>
-                <div>Bloqueio (blacklist) global de dispositivos</div>
+                <div>Proibição global de dispositivos</div>
                 <n-text depth="3" style="font-size: 0.85rem; font-weight: normal;">Bloqueia o dispositivo para todos os usuários</n-text>
               </div>
             </template>
@@ -511,11 +511,11 @@
     </n-drawer-content>
   </n-drawer>
 
-  <!-- Blacklisted devices -->
+  <!-- Forbidden devices -->
   <n-drawer v-model:show="drawerOpen.blacklist" :width="DRAWER_W_BLACKLIST" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
-        Dispositivos na blacklist
+        Dispositivos proibidos
         <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
           {{ filteredBlacklist.length }} / {{ store.blacklistedDevices.length }}
         </n-text>
@@ -576,11 +576,11 @@
     </n-drawer-content>
   </n-drawer>
 
-  <!-- ── Blacklisted devices history drawer ───────────────────────────────── -->
+  <!-- ── Forbidden devices history drawer ────────────────────────────────── -->
   <n-drawer v-model:show="historyDrawer.blacklistHistory" width="960" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
-        Histórico de bloqueio (blacklist) de dispositivo por usuário
+        Histórico de proibição de dispositivo por usuário
         <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredBlacklistHistory.length }} / {{ store.blacklistedDevicesHistory.length }}</n-text>
       </template>
       <n-spin :show="store.historyLoading">
@@ -598,7 +598,7 @@
     </n-drawer-content>
   </n-drawer>
 
-  <!-- ── Globally blacklisted devices drawer ──────────────────────────────── -->
+  <!-- ── Globally forbidden devices drawer ────────────────────────────────── -->
   <n-drawer v-model:show="historyDrawer.globalBlacklist" width="900" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
@@ -983,7 +983,7 @@ const blacklistColumns: DataTableColumns = [
   { title: 'Email',       key: 'email',           ellipsis: true },
   { title: 'User Agent',  key: 'userAgent',        ellipsis: true, render: (row: any) => row.userAgent ?? '—' },
   { title: 'Fingerprint', key: 'fingerprintHash',  ellipsis: true, render: (row: any) => row.fingerprintHash ? row.fingerprintHash.slice(0, 12) + '…' : '—' },
-  { title: 'Adicionado',  key: 'blacklistedAt',    render: (row: any) => fmtDate(row.blacklistedAt) },
+  { title: 'Adicionado',  key: 'forbiddenAt',    render: (row: any) => fmtDate(row.forbiddenAt) },
 ]
 
 // ─── Per-drawer column filters (multi-column AND logic) ──────────────────────
@@ -1011,7 +1011,7 @@ function matchesAll(row: any, filters: Record<string, string>): boolean {
 const enrichedTwoFactor  = computed(() => splitDatetime(store.twoFactorAttempts,    ['createdAt']))
 const enrichedLockouts   = computed(() => splitDatetime(store.activeLockouts,        ['lockedAt', 'lockedUntil']))
 const enrichedSuspicious = computed(() => splitDatetime(store.suspiciousActivities,  ['createdAt']))
-const enrichedBlacklist  = computed(() => splitDatetime(store.blacklistedDevices,    ['blacklistedAt']))
+const enrichedBlacklist  = computed(() => splitDatetime(store.blacklistedDevices,    ['forbiddenAt']))
 
 const filteredTwoFactor  = computed(() => enrichedTwoFactor.value.filter(r  => matchesAll(r, tfFilters.value)))
 const filteredLockouts   = computed(() => enrichedLockouts.value.filter(r   => matchesAll(r, loFilters.value)))
@@ -1186,8 +1186,8 @@ const blacklistColumnsDrawer = computed<DataTableColumns>(() => [
           onClick: (e: MouseEvent) => { e.stopPropagation(); openDeviceModal(row.deviceDetailId) },
         }, row.fingerprintHash.slice(0, 12) + '…')
       : '—' },
-  dateCol('Data', 'blacklistedAt', blFilters.value, enrichedBlacklist.value),
-  timeCol(blFilters.value)('blacklistedAt'),
+  dateCol('Data', 'forbiddenAt', blFilters.value, enrichedBlacklist.value),
+  timeCol(blFilters.value)('forbiddenAt'),
 ])
 
 // ─── Access grant form ────────────────────────────────────────────────────────
@@ -1322,7 +1322,7 @@ const sessionsColumns = computed<DataTableColumns>(() => [
   },
 ])
 
-// ─── Device blacklist ─────────────────────────────────────────────────────────
+// ─── Device forbidden list ────────────────────────────────────────────────────
 
 const devFilters             = ref<Record<string, string>>({})
 const deviceBlacklistError   = ref<string | null>(null)
@@ -1340,7 +1340,7 @@ function handleBlacklistDevice(row: any) {
     deviceBlacklistError.value   = null
     const result = await store.adminBlacklistDevice(row.usuario_id, row.device_detail_id)
     deviceBlacklistLoading.value = null
-    if (!result.ok) deviceBlacklistError.value = result.error ?? 'Erro ao adicionar à blacklist'
+    if (!result.ok) deviceBlacklistError.value = result.error ?? 'Erro ao adicionar à lista de proibidos'
   }
 
   if (row.is_trusted) {
@@ -1361,7 +1361,7 @@ async function handleUnblacklistDevice(row: any) {
   deviceBlacklistError.value   = null
   const result = await store.adminUnblacklistDevice(row.blacklist_entry_id, row.device_detail_id)
   deviceBlacklistLoading.value = null
-  if (!result.ok) deviceBlacklistError.value = result.error ?? 'Erro ao remover da blacklist'
+  if (!result.ok) deviceBlacklistError.value = result.error ?? 'Erro ao remover da lista de proibidos'
 }
 
 const W_BL_ACTION = 130
@@ -1420,7 +1420,7 @@ const devicesColumns = computed<DataTableColumns>(() => [
   },
 ])
 
-// ─── Global device blacklist ──────────────────────────────────────────────────
+// ─── Global device forbidden list ────────────────────────────────────────────
 
 const gdFilters            = ref<Record<string, string>>({})
 const globalBlacklistError = ref<string | null>(null)
@@ -1514,7 +1514,7 @@ const globalDevicesColumns = computed<DataTableColumns>(() => [
           size: 'small', type: 'default', ghost: true,
           loading: globalBlacklistLoading.value === row.id,
           onClick: () => handleGlobalUnblacklist(row),
-        }, { default: () => 'Remover blacklist' })
+        }, { default: () => 'Remover proibição' })
       : h(NButton, {
           size: 'small', type: 'error', ghost: true,
           loading: globalBlacklistLoading.value === row.id,
@@ -2009,7 +2009,7 @@ async function openHistoryDrawer(key: HistoryDrawerKey) {
 // Per-drawer column filters (same pattern as existing drawers)
 const lohFilters = ref<Record<string, string>>({}) // lockout history
 const rsFilters  = ref<Record<string, string>>({}) // revoked sessions
-const blhFilters = ref<Record<string, string>>({}) // blacklist history
+const blhFilters = ref<Record<string, string>>({}) // forbidden device history
 const gbFilters  = ref<Record<string, string>>({}) // globally blacklisted
 const rgFilters  = ref<Record<string, string>>({}) // revoked grants
 const tfhFilters = ref<Record<string, string>>({}) // 2FA history

@@ -82,7 +82,7 @@ const getActiveBlacklistedDevices = async (req, res) => {
         res.json(data);
     }
     catch (e) {
-        console.error('[securityDashboard] getActiveBlacklistedDevices:', e);
+        console.error('[securityDashboard] getActiveForbiddenDevices:', e);
         res.status(500).json({ error: 'Erro interno do servidor' });
     }
 };

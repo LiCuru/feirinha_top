@@ -227,7 +227,7 @@ async function cleanup() {
   await prisma.twoFactorAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.passwordResetAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.passwordResetToken.deleteMany({ where: { usuario_id: { in: ids } } });
-  await prisma.usuarioBlacklistedDevice.deleteMany({ where: { usuario_id: { in: ids } } });
+  await prisma.usuarioForbiddenDevice.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.usuarioLockout.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.usuarioTwoFactorEnabled.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.usuarioTwoFactorRequired.deleteMany({ where: { usuario_id: { in: ids } } });
@@ -795,25 +795,25 @@ async function main() {
   });
   log('Carlos: completed 2FA recovery (3 days ago, matching recovery_verify attempt)');
 
-  // ── 10. Blacklisted devices ───────────────────────────────────────────────
-  section('10. Blacklisted devices');
+  // ── 10. Forbidden devices ─────────────────────────────────────────────────
+  section('10. Forbidden devices');
 
-  await DeviceSecurityService.blacklistDevice({ usuarioId: alice,  deviceDetailId: attackerDevice.id });
-  await DeviceSecurityService.blacklistDevice({ usuarioId: alice,  deviceDetailId: torDevice.id });
-  log('Alice: blacklisted attacker + Tor devices');
+  await DeviceSecurityService.forbidDevice({ usuarioId: alice,  deviceDetailId: attackerDevice.id });
+  await DeviceSecurityService.forbidDevice({ usuarioId: alice,  deviceDetailId: torDevice.id });
+  log('Alice: forbidden attacker + Tor devices');
 
-  await DeviceSecurityService.blacklistDevice({ usuarioId: carlos, deviceDetailId: attackerDevice.id });
-  log('Carlos: blacklisted attacker device');
+  await DeviceSecurityService.forbidDevice({ usuarioId: carlos, deviceDetailId: attackerDevice.id });
+  log('Carlos: forbidden attacker device');
 
-  await DeviceSecurityService.blacklistDevice({ usuarioId: diana,  deviceDetailId: torDevice.id });
-  log('Diana: blacklisted Tor device');
+  await DeviceSecurityService.forbidDevice({ usuarioId: diana,  deviceDetailId: torDevice.id });
+  log('Diana: forbidden Tor device');
 
-  // Bob blacklisted then unblacklisted (audit trail)
-  await DeviceSecurityService.blacklistDevice({ usuarioId: bob, deviceDetailId: attackerDevice.id });
-  await DeviceSecurityService.removeFromBlacklist({
-    usuarioId: bob, deviceDetailId: attackerDevice.id, unblacklistedBy: bob,
+  // Bob forbid then unforbid (audit trail)
+  await DeviceSecurityService.forbidDevice({ usuarioId: bob, deviceDetailId: attackerDevice.id });
+  await DeviceSecurityService.unforbidDevice({
+    usuarioId: bob, deviceDetailId: attackerDevice.id, unforbiddenBy: bob,
   });
-  log('Bob: blacklisted then unblacklisted attacker device (soft-delete audit trail)');
+  log('Bob: forbidden then unforbidden attacker device (soft-delete audit trail)');
 
   // ── 11. Suspicious activity — historical ──────────────────────────────────
   section('11. Historical suspicious device activity (30 days)');
@@ -1009,7 +1009,7 @@ async function main() {
     'usuario','usuario_social_profile','usuario_whatsapp','usuario_is_vendedor',
     'usuario_nome','usuario_password','usuario_commission',
     'usuario_endereco','usuario_imagem','usuario_funcionalidade_acesso','usuario_lockout',
-    'usuario_trusted_device','usuario_blacklisted_device',
+    'usuario_trusted_device','usuario_forbidden_device',
     'usuario_two_factor_enabled','usuario_two_factor_required',
     'sessao','sessao_detail','sessao_ip_log','device_detail',
     'login_attempt','two_factor_attempt','two_factor_recovery','password_reset_token',
@@ -1359,7 +1359,7 @@ async function main() {
   const [
     usuarioCount, sessaoCount, loginAttemptCount2, lockoutCount,
     tfaCount, tfaRecoveryCount, prtCount, praCount,
-    blacklistCount, suspCount2,
+    forbiddenCount, suspCount2,
     tfeCount, tfrCount,
     socialProfileCount, whatsappCount,
     imagemCount, produtoCount, postCount, compraCount,
@@ -1373,7 +1373,7 @@ async function main() {
     prisma.twoFactorRecovery.count({ where: { usuario_id: { in: allIds } } }),
     prisma.passwordResetToken.count({ where: { usuario_id: { in: allIds } } }),
     prisma.passwordResetAttempt.count({ where: { usuario_id: { in: allIds } } }),
-    prisma.usuarioBlacklistedDevice.count({ where: { usuario_id: { in: allIds } } }),
+    prisma.usuarioForbiddenDevice.count({ where: { usuario_id: { in: allIds } } }),
     prisma.suspiciousDeviceActivity.count(),
     prisma.usuarioTwoFactorEnabled.count({ where: { usuario_id: { in: allIds } } }),
     prisma.usuarioTwoFactorRequired.count({ where: { usuario_id: { in: allIds } } }),
@@ -1399,7 +1399,7 @@ async function main() {
     ['usuario_whatsapp',                whatsappCount],
     ['password_reset_token',            prtCount],
     ['password_reset_attempt',          praCount],
-    ['usuario_blacklisted_device',      blacklistCount],
+    ['usuario_forbidden_device',         forbiddenCount],
     ['suspicious_device_activity',      suspCount2],
     ['imagem',                          imagemCount],
     ['produto',                         produtoCount],

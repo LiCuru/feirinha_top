@@ -163,8 +163,8 @@ Table device_detail [headercolor: #126E7A] {
   screen_color_depth int
   pixel_ratio decimal(3,2)
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
-  blacklisted boolean [not null, default: false]
-  blacklisted_by uuid [ref: > usuario.id]
+  globally_forbidden boolean [not null, default: false]
+  globally_forbidden_by uuid [ref: > usuario.id]
 }
 
 Table sessao_detail [headercolor: #126E7A] {
@@ -372,15 +372,15 @@ Table usuario_trusted_device [headercolor: #126E7A] {
   untrusted_by uuid [ref: > usuario.id]
 }
 
-Table usuario_blacklisted_device [headercolor: #126E7A] {
+Table usuario_forbidden_device [headercolor: #126E7A] {
   id uuid [pk]
   usuario_id uuid [not null]
   device_detail_id uuid [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  blacklisted_by uuid
-  unblacklisted boolean [not null, default: false]
-  unblacklisted_at timestamp(3)
-  unblacklisted_by uuid
+  forbidden_by uuid
+  unforbidden boolean [not null, default: false]
+  unforbidden_at timestamp(3)
+  unforbidden_by uuid
 }
 
 Table two_factor_attempt [headercolor: #126E7A] {
@@ -682,10 +682,10 @@ Ref: login_attempt.usuario_id > usuario.id
 Ref: login_attempt.device_detail_id > device_detail.id
 Ref: usuario_lockout.usuario_id > usuario.id
 Ref: usuario_lockout.device_detail_id > device_detail.id
-Ref: usuario_blacklisted_device.usuario_id > usuario.id
-Ref: usuario_blacklisted_device.device_detail_id > device_detail.id
-Ref: usuario_blacklisted_device.blacklisted_by > usuario.id
-Ref: usuario_blacklisted_device.unblacklisted_by > usuario.id
+Ref: usuario_forbidden_device.usuario_id > usuario.id
+Ref: usuario_forbidden_device.device_detail_id > device_detail.id
+Ref: usuario_forbidden_device.forbidden_by > usuario.id
+Ref: usuario_forbidden_device.unforbidden_by > usuario.id
 Ref: two_factor_attempt.usuario_id > usuario.id
 Ref: two_factor_attempt.device_detail_id > device_detail.id
 Ref: two_factor_recovery.usuario_id > usuario.id

@@ -13,7 +13,7 @@ export interface SystemOverview {
   passwordResets: { total: number; successful: number; failed: number; failureRate: number }
   lockouts: { total: number; activeRightNow: number; uniqueUsers: number }
   suspiciousActivity: { total: number; uniqueDevices: number; uniqueSessionsAffected: number }
-  blacklistedDevices: { totalActive: number; blacklistedInPeriod: number; unblacklistedInPeriod: number }
+  forbiddenDevices: { totalActive: number; forbiddenInPeriod: number; unforbiddenInPeriod: number }
 }
 
 export interface RiskUser {
@@ -35,9 +35,9 @@ export interface ActiveLockout {
   lockedAt: string; lockedUntil: string
 }
 
-export interface BlacklistedDevice {
+export interface ForbiddenDevice {
   entryId: string; usuarioId: string; email: string; deviceDetailId: string
-  fingerprintHash: string | null; userAgent: string | null; blacklistedAt: string
+  fingerprintHash: string | null; userAgent: string | null; forbiddenAt: string
 }
 
 export interface DeviceDetail {
@@ -192,7 +192,7 @@ export interface RevokedSession {
   revoked_by_nome: string | null
 }
 
-export interface BlacklistedDeviceEntry {
+export interface ForbiddenDeviceEntry {
   id: string
   usuario_id: string
   email: string
@@ -212,7 +212,7 @@ export interface BlacklistedDeviceEntry {
   unblacklisted_by_nome: string | null
 }
 
-export interface GloballyBlacklistedDevice {
+export interface GloballyForbiddenDevice {
   id: string
   fingerprint_hash: string | null
   user_agent: string | null
@@ -269,7 +269,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   const suspiciousTimeline = ref<DailySuspiciousStats[]>([])
   const revokedSessions    = ref<SecurityRevokedSession[]>([])
   const activeLockouts     = ref<ActiveLockout[]>([])
-  const blacklistedDevices = ref<BlacklistedDevice[]>([])
+  const blacklistedDevices = ref<ForbiddenDevice[]>([])
 
   // Single-record detail (for device modal)
   const deviceDetail        = ref<DeviceDetail | null>(null)
@@ -313,8 +313,8 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
 
   // Historical / revoked views
   const revokedSessionsHistory      = ref<RevokedSession[]>([])
-  const blacklistedDevicesHistory   = ref<BlacklistedDeviceEntry[]>([])
-  const globallyBlacklistedDevices  = ref<GloballyBlacklistedDevice[]>([])
+  const blacklistedDevicesHistory   = ref<ForbiddenDeviceEntry[]>([])
+  const globallyBlacklistedDevices  = ref<GloballyForbiddenDevice[]>([])
   const revokedGrants               = ref<RevokedGrant[]>([])
   const historyLoading              = ref(false)
 
@@ -493,7 +493,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       const res = await api.post('/admin/access/global-blacklist-device', { deviceDetailId })
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
-        return { ok: false, error: body.error ?? 'Erro ao adicionar dispositivo à blacklist global' }
+        return { ok: false, error: body.error ?? 'Erro ao adicionar dispositivo à lista de proibidos global' }
       }
       const body = await res.json()
       const device = allDevices.value.find(d => d.id === deviceDetailId)
@@ -509,7 +509,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       const res = await api.delete(`/admin/access/global-blacklist-device/${deviceDetailId}`)
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
-        return { ok: false, error: body.error ?? 'Erro ao remover dispositivo da blacklist global' }
+        return { ok: false, error: body.error ?? 'Erro ao remover dispositivo da lista de proibidos global' }
       }
       const device = allDevices.value.find(d => d.id === deviceDetailId)
       if (device) device.blacklisted = false
@@ -524,7 +524,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       const res = await api.post('/admin/access/blacklist-device', { usuarioId, deviceDetailId })
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
-        return { ok: false, error: body.error ?? 'Erro ao adicionar dispositivo à blacklist' }
+        return { ok: false, error: body.error ?? 'Erro ao adicionar dispositivo à lista de proibidos' }
       }
       // Optimistically update local state
       const device = devicesForBlacklist.value.find(d => d.device_detail_id === deviceDetailId)
@@ -545,7 +545,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       const res = await api.delete(`/admin/access/blacklist-device/${entryId}`)
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
-        return { ok: false, error: body.error ?? 'Erro ao remover dispositivo da blacklist' }
+        return { ok: false, error: body.error ?? 'Erro ao remover dispositivo da lista de proibidos' }
       }
       const device = devicesForBlacklist.value.find(d => d.device_detail_id === deviceDetailId)
       if (device) {

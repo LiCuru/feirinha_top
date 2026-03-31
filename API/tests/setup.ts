@@ -159,10 +159,10 @@ async function ensureSchema() {
     console.error('[tests/setup] ensureSchema (usuario_password.created_by) failed (non-fatal):', err);
   }
 
-  // New columns on device_detail (global blacklist)
+  // New columns on device_detail (global forbidden)
   const deviceDetailColumns: [string, string][] = [
-    ['blacklisted',    'BOOLEAN NOT NULL DEFAULT FALSE'],
-    ['blacklisted_by', 'UUID'],
+    ['globally_forbidden',    'BOOLEAN NOT NULL DEFAULT FALSE'],
+    ['globally_forbidden_by', 'UUID'],
   ];
   for (const [col, type] of deviceDetailColumns) {
     try {
@@ -171,7 +171,18 @@ async function ensureSchema() {
       );
       console.log(`[tests/setup] ensureSchema: verified/added device_detail.${col}`);
     } catch (err) {
-      console.error(`[tests/setup] ensureSchema (device_detail.${col}) failed (non-fatal):`, err);
+      // If old column exists, rename it
+      try {
+        if (col === 'globally_forbidden') {
+          await prisma.$executeRawUnsafe(`ALTER TABLE "device_detail" RENAME COLUMN "blacklisted" TO "globally_forbidden"`);
+          console.log(`[tests/setup] ensureSchema: renamed device_detail.blacklisted → globally_forbidden`);
+        } else if (col === 'globally_forbidden_by') {
+          await prisma.$executeRawUnsafe(`ALTER TABLE "device_detail" RENAME COLUMN "blacklisted_by" TO "globally_forbidden_by"`);
+          console.log(`[tests/setup] ensureSchema: renamed device_detail.blacklisted_by → globally_forbidden_by`);
+        }
+      } catch {
+        console.error(`[tests/setup] ensureSchema (device_detail.${col}) failed (non-fatal):`, err);
+      }
     }
   }
 
@@ -189,18 +200,71 @@ async function ensureSchema() {
   }
   console.log('[tests/setup] ensureSchema: verified/added usuario_lockout.locked_by + unlocked_at + unlocked_by');
 
-  // New columns on usuario_blacklisted_device (blacklisted_by, unblacklisted_at)
-  for (const col of [
-    'ALTER TABLE "usuario_blacklisted_device" ADD COLUMN IF NOT EXISTS "blacklisted_by" UUID',
-    'ALTER TABLE "usuario_blacklisted_device" ADD COLUMN IF NOT EXISTS "unblacklisted_at" TIMESTAMP(3)',
-  ]) {
+  // Rename usuario_blacklisted_device → usuario_forbidden_device (if needed) and add/rename columns
+  try {
+    await prisma.$executeRawUnsafe(`
+      DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'usuario_blacklisted_device') THEN
+          ALTER TABLE "usuario_blacklisted_device" RENAME TO "usuario_forbidden_device";
+        END IF;
+      END $$;
+    `);
+    console.log('[tests/setup] ensureSchema: renamed table usuario_blacklisted_device → usuario_forbidden_device (if existed)');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (rename blacklisted_device table) failed (non-fatal):', err);
+  }
+  // Create the table if it doesn't exist yet
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "usuario_forbidden_device" (
+        "id"               UUID         NOT NULL DEFAULT gen_random_uuid(),
+        "usuario_id"       UUID         NOT NULL,
+        "device_detail_id" UUID         NOT NULL,
+        "timestamp"        TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "forbidden_by"     UUID,
+        "unforbidden"      BOOLEAN      NOT NULL DEFAULT FALSE,
+        "unforbidden_at"   TIMESTAMP(3),
+        "unforbidden_by"   UUID,
+        CONSTRAINT "usuario_forbidden_device_pkey" PRIMARY KEY ("id")
+      )
+    `);
+    console.log('[tests/setup] ensureSchema: created/verified usuario_forbidden_device');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (usuario_forbidden_device create) failed (non-fatal):', err);
+  }
+  // Rename old columns if they still have old names
+  for (const [oldCol, newCol] of [
+    ['blacklisted_by', 'forbidden_by'],
+    ['unblacklisted',  'unforbidden'],
+    ['unblacklisted_at', 'unforbidden_at'],
+    ['unblacklisted_by', 'unforbidden_by'],
+  ] as [string, string][]) {
     try {
-      await prisma.$executeRawUnsafe(col);
+      await prisma.$executeRawUnsafe(`
+        DO $$ BEGIN
+          IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='usuario_forbidden_device' AND column_name='${oldCol}') THEN
+            ALTER TABLE "usuario_forbidden_device" RENAME COLUMN "${oldCol}" TO "${newCol}";
+          END IF;
+        END $$;
+      `);
     } catch (err) {
-      console.error('[tests/setup] ensureSchema (usuario_blacklisted_device) failed (non-fatal):', err);
+      console.error(`[tests/setup] ensureSchema (rename ${oldCol}) failed (non-fatal):`, err);
     }
   }
-  console.log('[tests/setup] ensureSchema: verified/added usuario_blacklisted_device.blacklisted_by + unblacklisted_at');
+  // Add any missing columns
+  for (const [col, type] of [
+    ['forbidden_by',   'UUID'],
+    ['unforbidden',    'BOOLEAN NOT NULL DEFAULT FALSE'],
+    ['unforbidden_at', 'TIMESTAMP(3)'],
+    ['unforbidden_by', 'UUID'],
+  ] as [string, string][]) {
+    try {
+      await prisma.$executeRawUnsafe(`ALTER TABLE "usuario_forbidden_device" ADD COLUMN IF NOT EXISTS "${col}" ${type}`);
+    } catch (err) {
+      console.error(`[tests/setup] ensureSchema (usuario_forbidden_device.${col}) failed (non-fatal):`, err);
+    }
+  }
+  console.log('[tests/setup] ensureSchema: verified/added usuario_forbidden_device columns');
 
   // New table: usuario_trusted_device
   try {
@@ -426,7 +490,7 @@ export class TestSetup {
       await prisma.usuarioWhatsapp.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.passwordResetAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.passwordResetToken.deleteMany({ where: { usuario_id: { in: ids } } });
-      await prisma.usuarioBlacklistedDevice.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.usuarioForbiddenDevice.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.usuarioLockout.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.sessaoDetail.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.sessao.deleteMany({ where: { usuario_id: { in: ids } } });

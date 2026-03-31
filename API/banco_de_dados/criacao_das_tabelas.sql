@@ -187,8 +187,8 @@ CREATE TABLE device_detail (
     screen_color_depth INTEGER,
     pixel_ratio DECIMAL(3,2),
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
-    blacklisted BOOLEAN NOT NULL DEFAULT FALSE,
-    blacklisted_by UUID
+    globally_forbidden BOOLEAN NOT NULL DEFAULT FALSE,
+    globally_forbidden_by UUID
 );
 
 -- sessao_detail
@@ -417,16 +417,16 @@ CREATE TABLE usuario_trusted_device (
     untrusted_by UUID
 );
 
--- usuario_blacklisted_device
-CREATE TABLE usuario_blacklisted_device (
+-- usuario_forbidden_device
+CREATE TABLE usuario_forbidden_device (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     device_detail_id UUID NOT NULL,
     timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    blacklisted_by UUID,
-    unblacklisted BOOLEAN NOT NULL DEFAULT FALSE,
-    unblacklisted_at TIMESTAMP(3),
-    unblacklisted_by UUID
+    forbidden_by UUID,
+    unforbidden BOOLEAN NOT NULL DEFAULT FALSE,
+    unforbidden_at TIMESTAMP(3),
+    unforbidden_by UUID
 );
 
 -- two_factor_attempt
@@ -1114,8 +1114,8 @@ ADD CONSTRAINT fk_usuario_lockout_unlocked_by
     ON DELETE SET NULL;
 
 ALTER TABLE device_detail
-ADD CONSTRAINT fk_device_detail_blacklisted_by
-    FOREIGN KEY (blacklisted_by)
+ADD CONSTRAINT fk_device_detail_globally_forbidden_by
+    FOREIGN KEY (globally_forbidden_by)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
@@ -1143,27 +1143,27 @@ ADD CONSTRAINT fk_usuario_trusted_device_untrusted_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
-ALTER TABLE usuario_blacklisted_device
-ADD CONSTRAINT fk_usuario_blacklisted_device_usuario_id
+ALTER TABLE usuario_forbidden_device
+ADD CONSTRAINT fk_usuario_forbidden_device_usuario_id
     FOREIGN KEY (usuario_id)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE usuario_blacklisted_device
-ADD CONSTRAINT fk_usuario_blacklisted_device_device_detail_id
+ALTER TABLE usuario_forbidden_device
+ADD CONSTRAINT fk_usuario_forbidden_device_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
     ON DELETE RESTRICT;
 
-ALTER TABLE usuario_blacklisted_device
-ADD CONSTRAINT fk_usuario_blacklisted_device_blacklisted_by
-    FOREIGN KEY (blacklisted_by)
+ALTER TABLE usuario_forbidden_device
+ADD CONSTRAINT fk_usuario_forbidden_device_forbidden_by
+    FOREIGN KEY (forbidden_by)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
-ALTER TABLE usuario_blacklisted_device
-ADD CONSTRAINT fk_usuario_blacklisted_device_unblacklisted_by
-    FOREIGN KEY (unblacklisted_by)
+ALTER TABLE usuario_forbidden_device
+ADD CONSTRAINT fk_usuario_forbidden_device_unforbidden_by
+    FOREIGN KEY (unforbidden_by)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 

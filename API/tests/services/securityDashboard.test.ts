@@ -103,11 +103,11 @@ beforeAll(async () => {
   });
   suspiciousId = suspicious.id;
 
-  const blacklisted = await prisma.usuarioBlacklistedDevice.create({
+  const blacklisted = await prisma.usuarioForbiddenDevice.create({
     data: {
       usuario_id: userId1,
       device_detail_id: deviceId,
-      unblacklisted: false,
+      unforbidden: false,
     },
   });
   blacklistedEntryId = blacklisted.id;
@@ -121,7 +121,7 @@ afterAll(async () => {
     where: { usuario_id: { in: [userId1, userId2] } },
   });
   await prisma.suspiciousDeviceActivity.deleteMany({ where: { id: suspiciousId } });
-  await prisma.usuarioBlacklistedDevice.deleteMany({ where: { id: blacklistedEntryId } });
+  await prisma.usuarioForbiddenDevice.deleteMany({ where: { id: blacklistedEntryId } });
   await prisma.passwordResetAttempt.deleteMany({ where: { id: prAttemptId } });
   await prisma.twoFactorAttempt.deleteMany({ where: { id: tfaAttemptId } });
   await prisma.usuarioLockout.deleteMany({ where: { id: lockoutId } });
@@ -146,7 +146,7 @@ describe('SecurityDashboardService', () => {
       expect(overview).toHaveProperty('passwordResets');
       expect(overview).toHaveProperty('lockouts');
       expect(overview).toHaveProperty('suspiciousActivity');
-      expect(overview).toHaveProperty('blacklistedDevices');
+      expect(overview).toHaveProperty('forbiddenDevices');
     });
 
     it('counts total accounts correctly (>= 2 test users)', async () => {
@@ -188,7 +188,7 @@ describe('SecurityDashboardService', () => {
 
     it('counts at least one actively blacklisted device', async () => {
       const overview = await SecurityDashboardService.getSystemOverview({ days: 365 });
-      expect(overview.blacklistedDevices.totalActive).toBeGreaterThanOrEqual(1);
+      expect(overview.forbiddenDevices.totalActive).toBeGreaterThanOrEqual(1);
     });
 
     it('twoFactorEnabledPct is >= 0', async () => {
@@ -346,7 +346,7 @@ describe('SecurityDashboardService', () => {
 
     it('counts active blacklisted devices correctly', async () => {
       const profile = await SecurityDashboardService.getUserSecurityProfile(userId1, 365);
-      expect(profile.activeBlacklistedDevices).toBeGreaterThanOrEqual(1);
+      expect(profile.activeForbiddenDevices).toBeGreaterThanOrEqual(1);
     });
 
     it('counts revoked sessions correctly', async () => {

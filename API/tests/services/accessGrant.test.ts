@@ -680,7 +680,7 @@ describe('Admin device blacklist endpoints', () => {
   });
 
   afterAll(async () => {
-    await prisma.usuarioBlacklistedDevice.deleteMany({ where: { usuario_id: targetUserId } });
+    await prisma.usuarioForbiddenDevice.deleteMany({ where: { usuario_id: targetUserId } });
     await prisma.sessaoDetail.deleteMany({ where: { usuario_id: { in: [adminUserId, targetUserId] } } });
     await prisma.sessao.deleteMany({ where: { usuario_id: { in: [adminUserId, targetUserId] } } });
     await prisma.usuarioFuncionalidadeAcesso.deleteMany({ where: { usuario_id: adminUserId } });
@@ -739,11 +739,11 @@ describe('Admin device blacklist endpoints', () => {
         .expect(201);
 
       expect(res.body.id).toBeDefined();
-      expect(res.body.unblacklisted).toBe(false);
+      expect(res.body.unforbidden).toBe(false);
 
       // Verify it's persisted
-      const entry = await prisma.usuarioBlacklistedDevice.findFirst({
-        where: { usuario_id: targetUserId, device_detail_id: deviceDetailId, unblacklisted: false },
+      const entry = await prisma.usuarioForbiddenDevice.findFirst({
+        where: { usuario_id: targetUserId, device_detail_id: deviceDetailId, unforbidden: false },
       });
       expect(entry).not.toBeNull();
     });
@@ -792,7 +792,7 @@ describe('Admin device blacklist endpoints', () => {
 
     it('blacklisting a trusted device revokes the trust record and sets untrusted_by/untrusted_at', async () => {
       // Clean up any existing blacklist entries first
-      await prisma.usuarioBlacklistedDevice.deleteMany({
+      await prisma.usuarioForbiddenDevice.deleteMany({
         where: { usuario_id: targetUserId, device_detail_id: deviceDetailId },
       });
 
@@ -818,18 +818,18 @@ describe('Admin device blacklist endpoints', () => {
 
       // Cleanup
       await prisma.usuarioTrustedDevice.deleteMany({ where: { id: trustEntry.id } });
-      await prisma.usuarioBlacklistedDevice.deleteMany({
+      await prisma.usuarioForbiddenDevice.deleteMany({
         where: { usuario_id: targetUserId, device_detail_id: deviceDetailId },
       });
     });
 
     it('devices list includes is_trusted flag', async () => {
       // Ensure a blacklist entry exists so device shows up
-      await prisma.usuarioBlacklistedDevice.deleteMany({
+      await prisma.usuarioForbiddenDevice.deleteMany({
         where: { usuario_id: targetUserId, device_detail_id: deviceDetailId },
       });
-      await prisma.usuarioBlacklistedDevice.create({
-        data: { usuario_id: targetUserId, device_detail_id: deviceDetailId, blacklisted_by: adminUserId, unblacklisted: false },
+      await prisma.usuarioForbiddenDevice.create({
+        data: { usuario_id: targetUserId, device_detail_id: deviceDetailId, forbidden_by: adminUserId, unforbidden: false },
       });
       await SecureSessionService.createSession(targetUserId, TestSetup.TEST_DEVICE as any);
 
@@ -852,8 +852,8 @@ describe('Admin device blacklist endpoints', () => {
     let entryId: string;
 
     beforeAll(async () => {
-      const entry = await prisma.usuarioBlacklistedDevice.findFirst({
-        where: { usuario_id: targetUserId, device_detail_id: deviceDetailId, unblacklisted: false },
+      const entry = await prisma.usuarioForbiddenDevice.findFirst({
+        where: { usuario_id: targetUserId, device_detail_id: deviceDetailId, unforbidden: false },
       });
       expect(entry).not.toBeNull();
       entryId = entry!.id;
@@ -874,9 +874,9 @@ describe('Admin device blacklist endpoints', () => {
 
       expect(res.body.entryId).toBe(entryId);
 
-      const entry = await prisma.usuarioBlacklistedDevice.findUnique({ where: { id: entryId } });
-      expect(entry!.unblacklisted).toBe(true);
-      expect(entry!.unblacklisted_by).toBe(adminUserId);
+      const entry = await prisma.usuarioForbiddenDevice.findUnique({ where: { id: entryId } });
+      expect(entry!.unforbidden).toBe(true);
+      expect(entry!.unforbidden_by).toBe(adminUserId);
     });
 
     it('returns 404 when trying to un-blacklist an already-removed entry', async () => {
@@ -983,7 +983,7 @@ describe('Global device blacklist endpoints', () => {
     // Ensure the device is no longer globally blacklisted so it doesn't leak into other suites
     await prisma.deviceDetail.updateMany({
       where: { id: deviceDetailId },
-      data:  { blacklisted: false, blacklisted_by: null },
+      data:  { globally_forbidden: false, globally_forbidden_by: null },
     });
     await prisma.sessaoDetail.deleteMany({ where: { usuario_id: { in: [adminUserId, targetUserId] } } });
     await prisma.sessao.deleteMany({ where: { usuario_id: { in: [adminUserId, targetUserId] } } });
@@ -1064,13 +1064,13 @@ describe('Global device blacklist endpoints', () => {
 
       // device_detail row is flagged in the DB
       const dd = await prisma.deviceDetail.findUnique({ where: { id: deviceDetailId } });
-      expect(dd!.blacklisted).toBe(true);
-      expect(dd!.blacklisted_by).toBe(adminUserId);
+      expect(dd!.globally_forbidden).toBe(true);
+      expect(dd!.globally_forbidden_by).toBe(adminUserId);
 
       // The fresh session was revoked
       const sess = await prisma.sessao.findUnique({ where: { id: freshSessionId } });
       expect(sess!.revoked).toBe(true);
-      expect(sess!.revoked_reason).toBe('global_device_blacklist');
+      expect(sess!.revoked_reason).toBe('global_device_forbidden');
     });
 
     it('returns 409 when the device is already globally blacklisted', async () => {
@@ -1113,7 +1113,7 @@ describe('Global device blacklist endpoints', () => {
       // First lift the global blacklist so we can re-apply it
       await prisma.deviceDetail.update({
         where: { id: deviceDetailId },
-        data:  { blacklisted: false, blacklisted_by: null },
+        data:  { globally_forbidden: false, globally_forbidden_by: null },
       });
 
       // Create a trust record for targetUserId on this device
@@ -1183,8 +1183,8 @@ describe('Global device blacklist endpoints', () => {
       expect(res.body.blacklisted).toBe(false);
 
       const dd = await prisma.deviceDetail.findUnique({ where: { id: deviceDetailId } });
-      expect(dd!.blacklisted).toBe(false);
-      expect(dd!.blacklisted_by).toBeNull();
+      expect(dd!.globally_forbidden).toBe(false);
+      expect(dd!.globally_forbidden_by).toBeNull();
     });
 
     it('returns 409 when the device is already off the global blacklist', async () => {

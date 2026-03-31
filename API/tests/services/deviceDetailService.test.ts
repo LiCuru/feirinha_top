@@ -18,7 +18,7 @@ describe('DeviceDetailService', () => {
 
   afterEach(async () => {
     if (testDeviceId) {
-      await prisma.usuarioBlacklistedDevice.deleteMany({
+      await prisma.usuarioForbiddenDevice.deleteMany({
         where: { device_detail_id: testDeviceId }
       });
       await prisma.sessaoDetail.deleteMany({
@@ -190,9 +190,9 @@ describe('DeviceDetailService', () => {
     });
 
     it('should blacklist a device for a user', async () => {
-      await DeviceDetailService.blacklistDevice(testUserId, testDeviceId);
+      await DeviceDetailService.forbidDevice(testUserId, testDeviceId);
 
-      const isBlacklisted = await DeviceDetailService.isDeviceBlacklisted(
+      const isBlacklisted = await DeviceDetailService.isDeviceForbidden(
         testUserId,
         testDeviceId
       );
@@ -201,7 +201,7 @@ describe('DeviceDetailService', () => {
     });
 
     it('should check if device is not blacklisted', async () => {
-      const isBlacklisted = await DeviceDetailService.isDeviceBlacklisted(
+      const isBlacklisted = await DeviceDetailService.isDeviceForbidden(
         testUserId,
         testDeviceId
       );
@@ -210,10 +210,10 @@ describe('DeviceDetailService', () => {
     });
 
     it('should remove device from blacklist', async () => {
-      await DeviceDetailService.blacklistDevice(testUserId, testDeviceId);
-      await DeviceDetailService.removeFromBlacklist(testUserId, testDeviceId);
+      await DeviceDetailService.forbidDevice(testUserId, testDeviceId);
+      await DeviceDetailService.unforbidDevice(testUserId, testDeviceId);
 
-      const isBlacklisted = await DeviceDetailService.isDeviceBlacklisted(
+      const isBlacklisted = await DeviceDetailService.isDeviceForbidden(
         testUserId,
         testDeviceId
       );
@@ -229,9 +229,9 @@ describe('DeviceDetailService', () => {
         }
       });
 
-      await DeviceDetailService.blacklistDevice(testUserId, testDeviceId);
+      await DeviceDetailService.forbidDevice(testUserId, testDeviceId);
 
-      const isBlacklistedForOther = await DeviceDetailService.isDeviceBlacklisted(
+      const isBlacklistedForOther = await DeviceDetailService.isDeviceForbidden(
         otherUser.id,
         testDeviceId
       );

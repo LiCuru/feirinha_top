@@ -75,7 +75,7 @@ export const getActiveBlacklistedDevices = async (req: AuthenticatedRequest, res
     const data = await SecurityDashboardService.getActiveBlacklistedDevices(limit);
     res.json(data);
   } catch (e) {
-    console.error('[securityDashboard] getActiveBlacklistedDevices:', e);
+    console.error('[securityDashboard] getActiveForbiddenDevices:', e);
     res.status(500).json({ error: 'Erro interno do servidor' });
   }
 };

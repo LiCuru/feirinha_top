@@ -104,25 +104,25 @@ class DeviceDetailService {
         });
         return Array.from(deviceMap.values());
     }
-    static async isDeviceBlacklisted(userId, deviceId) {
-        const blacklisted = await prismaClient_1.prisma.usuarioBlacklistedDevice.findFirst({
+    static async isDeviceForbidden(userId, deviceId) {
+        const forbidden = await prismaClient_1.prisma.usuarioForbiddenDevice.findFirst({
             where: {
                 usuario_id: userId,
                 device_detail_id: deviceId
             }
         });
-        return !!blacklisted;
+        return !!forbidden;
     }
-    static async blacklistDevice(userId, deviceId) {
-        return await prismaClient_1.prisma.usuarioBlacklistedDevice.create({
+    static async forbidDevice(userId, deviceId) {
+        return await prismaClient_1.prisma.usuarioForbiddenDevice.create({
             data: {
                 usuario_id: userId,
                 device_detail_id: deviceId
             }
         });
     }
-    static async removeFromBlacklist(userId, deviceId) {
-        await prismaClient_1.prisma.usuarioBlacklistedDevice.deleteMany({
+    static async unforbidDevice(userId, deviceId) {
+        await prismaClient_1.prisma.usuarioForbiddenDevice.deleteMany({
             where: {
                 usuario_id: userId,
                 device_detail_id: deviceId

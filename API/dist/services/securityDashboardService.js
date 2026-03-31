@@ -51,7 +51,7 @@ class SecurityDashboardService {
      */
     static async getSystemOverview(range = {}) {
         const { start, end } = resolveRange(range);
-        const [totalAccounts, newAccounts, bannedAccounts, deletedAccounts, twoFactorEnabledCount, activeSessions, revokedSessions, trustedDeviceSessions, loginAttempts, twoFactorAttempts, passwordResets, lockoutsInPeriod, activeLockouts, uniqueLockedUsers, suspiciousEvents, activeBlacklisted, blacklistedInPeriod, unblacklistedInPeriod,] = await Promise.all([
+        const [totalAccounts, newAccounts, bannedAccounts, deletedAccounts, twoFactorEnabledCount, activeSessions, revokedSessions, trustedDeviceSessions, loginAttempts, twoFactorAttempts, passwordResets, lockoutsInPeriod, activeLockouts, uniqueLockedUsers, suspiciousEvents, activeForbidden, forbiddenInPeriod, unforbiddenInPeriod,] = await Promise.all([
             prismaClient_1.prisma.usuario.count(),
             prismaClient_1.prisma.usuario.count({ where: { created_at: { gte: start, lte: end } } }),
             prismaClient_1.prisma.usuario.count({ where: { banned: true } }),
@@ -96,12 +96,12 @@ class SecurityDashboardService {
                 where: { created_at: { gte: start, lte: end } },
                 select: { device_detail_id: true, sessao_id: true },
             }),
-            prismaClient_1.prisma.usuarioBlacklistedDevice.count({ where: { unblacklisted: false } }),
-            prismaClient_1.prisma.usuarioBlacklistedDevice.count({
+            prismaClient_1.prisma.usuarioForbiddenDevice.count({ where: { unforbidden: false } }),
+            prismaClient_1.prisma.usuarioForbiddenDevice.count({
                 where: { timestamp: { gte: start, lte: end } },
             }),
-            prismaClient_1.prisma.usuarioBlacklistedDevice.count({
-                where: { unblacklisted: true, timestamp: { gte: start, lte: end } },
+            prismaClient_1.prisma.usuarioForbiddenDevice.count({
+                where: { unforbidden: true, timestamp: { gte: start, lte: end } },
             }),
         ]);
         const revocationBreakdown = {};
@@ -188,10 +188,10 @@ class SecurityDashboardService {
                 uniqueDevices: uniqueSuspiciousDevices,
                 uniqueSessionsAffected: uniqueSuspiciousSessions,
             },
-            blacklistedDevices: {
-                totalActive: activeBlacklisted,
-                blacklistedInPeriod,
-                unblacklistedInPeriod,
+            forbiddenDevices: {
+                totalActive: activeForbidden,
+                forbiddenInPeriod,
+                unforbiddenInPeriod,
             },
         };
     }
@@ -374,11 +374,11 @@ class SecurityDashboardService {
         }));
     }
     /**
-     * All actively blacklisted devices across all users, newest first.
+     * All actively forbidden devices across all users, newest first.
      */
     static async getActiveBlacklistedDevices(limit = 100) {
-        const rows = await prismaClient_1.prisma.usuarioBlacklistedDevice.findMany({
-            where: { unblacklisted: false },
+        const rows = await prismaClient_1.prisma.usuarioForbiddenDevice.findMany({
+            where: { unforbidden: false },
             orderBy: { timestamp: 'desc' },
             take: limit,
             include: {
@@ -393,7 +393,7 @@ class SecurityDashboardService {
             deviceDetailId: r.device_detail_id,
             fingerprintHash: r.device_detail.fingerprint_hash,
             userAgent: r.device_detail.user_agent,
-            blacklistedAt: r.timestamp,
+            forbiddenAt: r.timestamp,
         }));
     }
     /**
@@ -673,7 +673,7 @@ class SecurityDashboardService {
             usuario_two_factor_enabled: ['id'],
             usuario_two_factor_required: ['id'],
             usuario_trusted_device: ['id'],
-            usuario_blacklisted_device: ['id'],
+            usuario_forbidden_device: ['id'],
             usuario_password: ['id'],
         };
         // Query all FK constraints for this table at once.
@@ -801,7 +801,7 @@ class SecurityDashboardService {
     }
     static async getUserSecurityProfile(usuarioId, days = 30) {
         const { ActivityLogService } = await Promise.resolve().then(() => __importStar(require('./activityLogService')));
-        const [user, activeSessions, revokedSessions, blacklistedDevices, stats] = await Promise.all([
+        const [user, activeSessions, revokedSessions, forbiddenDevices, stats] = await Promise.all([
             prismaClient_1.prisma.usuario.findUniqueOrThrow({
                 where: { id: usuarioId },
                 select: {
@@ -817,8 +817,8 @@ class SecurityDashboardService {
             prismaClient_1.prisma.sessao.count({
                 where: { usuario_id: usuarioId, revoked: true },
             }),
-            prismaClient_1.prisma.usuarioBlacklistedDevice.count({
-                where: { usuario_id: usuarioId, unblacklisted: false },
+            prismaClient_1.prisma.usuarioForbiddenDevice.count({
+                where: { usuario_id: usuarioId, unforbidden: false },
             }),
             ActivityLogService.getUserActivityStats(usuarioId, days),
         ]);
@@ -831,7 +831,7 @@ class SecurityDashboardService {
             twoFactorEnabled,
             activeSessions,
             revokedSessions,
-            activeBlacklistedDevices: blacklistedDevices,
+            activeForbiddenDevices: forbiddenDevices,
             stats,
         };
     }

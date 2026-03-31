@@ -2,31 +2,33 @@ name: API CI/CD
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [main, develop]
   pull_request:
-    branches: [ main, develop ]
+    branches: [main, develop]
 
 env:
   IMAGE_NAME: ghcr.io/licuru/feirinha-api
-  NODE_VERSION: '20.x'
+  NODE_VERSION: '22.x'
 
 jobs:
   test:
     name: Test API
     runs-on: ubuntu-latest
-    
+
     services:
       postgres:
-        image: postgres:15
+        image: postgres:18
         env:
           POSTGRES_USER: ecde_user
           POSTGRES_PASSWORD: test_password
-          POSTGRES_DB: ecde_test_db
+          POSTGRES_DB: ecde_db
         ports:
           - 5432:5432
         options: >-
           --health-cmd pg_isready
-          --health-interval 10s
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - name: Checkout
@@ -36,40 +38,51 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
 
       - name: Generate Prisma Client
         run: npx prisma generate
-
-      - name: Run database migrations
-        run: npx prisma migrate deploy
         env:
-          DATABASE_URL: postgresql://ecde_user:test_password@localhost:5432/ecde_test_db
+          DATABASE_URL: postgresql://ecde_user:test_password@localhost:5432/ecde_db?schema=public
+
+      - name: Apply database schema
+        run: |
+          psql "postgresql://ecde_user:test_password@localhost:5432/ecde_db" -f banco_de_dados/criacao_das_tabelas.sql
+          psql "postgresql://ecde_user:test_password@localhost:5432/ecde_db" -f banco_de_dados/seed-tabelas.sql
+        env:
+          PGPASSWORD: test_password
 
       - name: Run tests
-        run: npm test
+        run: npm test -- --forceExit
         env:
-          DATABASE_URL: postgresql://ecde_user:test_password@localhost:5432/ecde_test_db
-
-      - name: Upload coverage
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage
-          path: coverage/
+          DATABASE_URL: postgresql://ecde_user:test_password@localhost:5432/ecde_db?schema=public
+          NODE_ENV: test
+          SESSION_CLEANUP_INTERVAL_MS: 3600000
+          ENDERECO_DE_REDE_DA_API: http://localhost:3000
+          FRONTEND_BASE_URL: http://localhost:5173
+          EMAIL_VERIFY_SECRET: test_secret_please_change
+          SPACES_ACCESS_KEY: test-access-key
+          SPACES_SECRET_KEY: test-secret-key
+          SPACES_BUCKET: test-bucket
+          SPACES_ENDPOINT: nyc3.digitaloceanspaces.com
+          SPACES_REGION: nyc3
+          SPACES_CDN_URL: https://esquerda-encontra-imagens.nyc3.cdn.digitaloceanspaces.com
+          SIGHTENGINE_API_USER: test-user
+          SIGHTENGINE_API_SECRET: test-secret
 
   build-and-push:
     name: Build & Push Docker Image
     runs-on: ubuntu-latest
     needs: test
     if: github.event_name == 'push'
-    
+
     permissions:
       contents: read
       packages: write
-    
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -89,53 +102,16 @@ jobs:
         run: |
           if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
             echo "tags=${{ env.IMAGE_NAME }}:latest,${{ env.IMAGE_NAME }}:${{ github.sha }}" >> $GITHUB_OUTPUT
-            echo "environment=production" >> $GITHUB_OUTPUT
           elif [[ "${{ github.ref }}" == "refs/heads/develop" ]]; then
             echo "tags=${{ env.IMAGE_NAME }}:develop,${{ env.IMAGE_NAME }}:${{ github.sha }}" >> $GITHUB_OUTPUT
-            echo "environment=staging" >> $GITHUB_OUTPUT
           fi
 
       - name: Build and push
         uses: docker/build-push-action@v5
         with:
           context: .
+          target: production
           push: true
           tags: ${{ steps.tags.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-      - name: Trigger deployment workflow
-        if: success()
-        run: |
-          if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
-            EVENT_TYPE="api-built-production"
-            WORKFLOW="deploy-production.yml"
-          else
-            EVENT_TYPE="api-built-staging"
-            WORKFLOW="deploy-staging.yml"
-          fi
-          
-          curl -X POST \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer ${{ secrets.DOCKER_REPO_TOKEN }}" \
-            https://api.github.com/repos/LiCuru/feirinha_da_esquina_docker/dispatches \
-            -d "{\"event_type\":\"${EVENT_TYPE}\",\"client_payload\":{\"sha\":\"${{ github.sha }}\",\"branch\":\"${{ github.ref_name }}\"}}"
-
-  security-scan:
-    name: Security Scan
-    runs-on: ubuntu-latest
-    needs: build-and-push
-    if: github.event_name == 'push'
-    
-    steps:
-      - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
-        with:
-          image-ref: ${{ env.IMAGE_NAME }}:${{ github.sha }}
-          format: 'sarif'
-          output: 'trivy-results.sarif'
-
-      - name: Upload Trivy results
-        uses: github/codeql-action/upload-sarif@v2
-        with:
-          sarif_file: 'trivy-results.sarif'

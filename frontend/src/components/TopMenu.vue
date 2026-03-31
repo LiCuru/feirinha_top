@@ -6,7 +6,7 @@
         <div class="menu-header">
             <div class="user-info">
                 <n-text style="color: #fff; font-size: 0.9rem;">
-                    Olá, {{ authStore.user?.nome }}!
+                    {{ authStore.user?.nome }}!
                 </n-text>
             </div>
             <n-button 

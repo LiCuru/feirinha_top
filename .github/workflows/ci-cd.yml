@@ -11,6 +11,10 @@ env:
   API_IMAGE: ghcr.io/licuru/feirinha-api
   FRONTEND_IMAGE: ghcr.io/licuru/feirinha-frontend
 
+permissions:
+  contents: read
+  packages: write
+
 jobs:
   test:
     name: Tests
@@ -132,6 +136,8 @@ jobs:
             type=ref,event=branch
             type=sha
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
 
       - name: Build and push API image
         uses: docker/build-push-action@v5
@@ -153,6 +159,8 @@ jobs:
             type=ref,event=branch
             type=sha
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
 
       - name: Build and push frontend image
         uses: docker/build-push-action@v5

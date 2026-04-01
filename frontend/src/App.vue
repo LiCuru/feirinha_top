@@ -24,7 +24,7 @@
         <AdicionarProduto v-if="topMenuStore.telaPrincipal == 'Adicionar Produto'"/>
         <ProdutosDoMercado v-if="topMenuStore.telaPrincipal == 'Posts'"/>
         <AtualizarPerfil v-if="topMenuStore.telaPrincipal == 'Perfil'"/>
-        <SecurityDashboard v-if="topMenuStore.telaPrincipal == 'Segurança'"/>
+        <SecurityDashboard v-if="topMenuStore.telaPrincipal == 'Segurança' && authStore.isAdmin"/>
       </div>
     </div>
   </n-message-provider>

@@ -808,8 +808,10 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import { useSecurityDashboardStore } from '../stores/SecurityDashboardStore'
+import { useAuthStore } from '../stores/AuthStore'
 
 const store  = useSecurityDashboardStore()
+const authStore = useAuthStore()
 const { dialog } = createDiscreteApi(['dialog'], {
   configProviderProps: { theme: darkTheme },
 })
@@ -823,6 +825,7 @@ const periodOptions = [
 ]
 
 onMounted(() => {
+  if (!authStore.isAdmin) return
   store.fetchAllSecurityData()
   store.fetchAccessData()
 })

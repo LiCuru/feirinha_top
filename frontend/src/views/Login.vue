@@ -725,16 +725,15 @@ async function startForcedSetup() {
   forcedSetupError.value = null;
   showForcedSetup.value = true;
 
-  // The pending session token is already stored; temporarily commit it so
-  // authenticated API calls (setup2FA) work, then restore pending state.
-  authStore.commitPendingSession();
-
-  const result = await authStore.setup2FA(forcedSetupPassword);
+  // Pass the pending token directly so setup2FA can make authenticated requests
+  // without calling commitPendingSession(), which would set isAuthenticated=true
+  // and unmount this component before the modal is shown.
+  const result = await authStore.setup2FA(forcedSetupPassword, authStore.pendingSessionToken ?? undefined);
   forcedSetupLoading.value = false;
 
   if (!result.ok) {
     forcedSetupError.value = result.error ?? 'Erro ao iniciar configuração do 2FA';
-    forcedSetupStep.value = 'verify'; // still show the form with error
+    forcedSetupStep.value = 'verify';
     return;
   }
   forcedSetupQrUrl.value = result.qrCodeUrl!;
@@ -749,7 +748,7 @@ async function confirmForcedSetup() {
   forcedSetupLoading.value = true;
   forcedSetupError.value = null;
 
-  const result = await authStore.verifySetup2FA(forcedSetupVerifyData.value.code);
+  const result = await authStore.verifySetup2FA(forcedSetupVerifyData.value.code, authStore.pendingSessionToken ?? undefined);
   forcedSetupLoading.value = false;
 
   if (!result.ok) {
@@ -772,6 +771,7 @@ function completeForcedSetup() {
   showForcedSetup.value = false;
   forcedSetupVerifyData.value.code = '';
   forcedSetupPassword = '';
+  authStore.commitPendingSession();
   message.success('2FA ativado! Login realizado com sucesso.');
 }
 

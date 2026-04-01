@@ -299,20 +299,26 @@ export const useAuthStore = defineStore('auth', () => {
     } catch { return null; }
   };
 
-  const setup2FA = async (senha: string): Promise<{
+  const setup2FA = async (senha: string, overrideToken?: string): Promise<{
     ok: boolean; secret?: string; qrCodeUrl?: string; backupCodes?: string[]; error?: string
   }> => {
     try {
-      const res = await api.post('/auth/2fa/setup', { senha });
+      const headers: Record<string, string> = overrideToken
+        ? { 'Authorization': `Bearer ${overrideToken}` }
+        : {};
+      const res = await api.post('/auth/2fa/setup', { senha }, { headers });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao configurar 2FA' };
       return { ok: true, secret: data.secret, qrCodeUrl: data.qrCodeUrl, backupCodes: data.backupCodes };
     } catch { return { ok: false, error: 'Erro de conexão' }; }
   };
 
-  const verifySetup2FA = async (token: string): Promise<{ ok: boolean; error?: string }> => {
+  const verifySetup2FA = async (token: string, overrideToken?: string): Promise<{ ok: boolean; error?: string }> => {
     try {
-      const res = await api.post('/auth/2fa/verify-setup', { token });
+      const headers: Record<string, string> = overrideToken
+        ? { 'Authorization': `Bearer ${overrideToken}` }
+        : {};
+      const res = await api.post('/auth/2fa/verify-setup', { token }, { headers });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, error: data?.error ?? 'Código inválido' };
       return { ok: true };

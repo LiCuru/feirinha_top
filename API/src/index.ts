@@ -102,8 +102,8 @@ function recordCors(origin: string | undefined, allowed: boolean, reason: string
 
 const corsOptions = {
     origin: function (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) {
-        const isProd = process.env.NODE_ENV === 'production';
-    const permissive = !isProd && ((process.env.PERMISSIVE_DEV_CORS || '').toLowerCase() === 'true' || (process.env.DEBUG_FORCE_PERMISSIVE || '').toLowerCase() === 'true');
+        const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+        const permissive = !isProd && ((process.env.PERMISSIVE_DEV_CORS || '').toLowerCase() === 'true' || (process.env.DEBUG_FORCE_PERMISSIVE || '').toLowerCase() === 'true');
 
         if (permissive) {
             recordCors(origin, true, 'PERMISSIVE_DEV_CORS');
@@ -117,10 +117,9 @@ const corsOptions = {
         }
 
         const PROD_ORIGINS = [
-            'https://esquerdacompra.com',
-            'https://www.esquerdacompra.com',
-            'https://esquerdacompra.com.br',
-            'https://www.esquerdacompra.com.br'
+            'https://feirinhadaesquina.com',
+            'https://www.feirinhadaesquina.com',
+            'https://staging.feirinhadaesquina.com',
         ];
 
         const extraDev = (process.env.DEV_CORS_ALLOW_ORIGINS || '')

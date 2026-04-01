@@ -21,6 +21,7 @@ const transporter = nodemailer_1.default.createTransport({
         user: process.env.SMTP_USER,
         pass: process.env.SMTP_PASS,
     } : undefined,
+    family: 4,
 });
 async function sendVerificationEmail(to, verifyUrl) {
     if (!canSendEmail()) {

@@ -534,7 +534,7 @@ const setup2FA = async (req, res) => {
         const otpauthUrl = speakeasy_1.default.otpauthURL({
             secret: secret.base32,
             label: displayName,
-            issuer: 'Feirinha da Esquina',
+            issuer: 'Feirinha',
             encoding: 'base32',
         });
         // Generate backup codes (10 codes)

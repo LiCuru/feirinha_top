@@ -579,7 +579,7 @@ export const setup2FA = async (req: Request, res: Response): Promise<void> => {
         const otpauthUrl = speakeasy.otpauthURL({
             secret: secret.base32,
             label: displayName,
-            issuer: 'Feirinha da Esquina',
+            issuer: 'Feirinha',
             encoding: 'base32',
         });
 

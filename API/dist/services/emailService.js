@@ -40,7 +40,7 @@ async function sendPasswordResetEmail(to, resetUrl) {
         console.warn('[email] RESEND_API_KEY not set; skipping password reset email. Reset URL:', resetUrl);
         return;
     }
-    await resend.emails.send({
+    const result = await resend.emails.send({
         from: getFrom(),
         to,
         subject: 'Redefinição de senha - Feirinha da Esquina',
@@ -54,6 +54,7 @@ async function sendPasswordResetEmail(to, resetUrl) {
       <p>Obrigado,<br/>Equipe Feirinha da Esquina</p>
     `,
     });
+    console.log('[email] Resend password reset response:', JSON.stringify(result));
 }
 async function sendTwoFactorRecoveryEmail(to, recoveryUrl) {
     const resend = getResend();

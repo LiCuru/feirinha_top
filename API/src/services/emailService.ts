@@ -40,7 +40,7 @@ export async function sendPasswordResetEmail(to: string, resetUrl: string) {
     return;
   }
 
-  await resend.emails.send({
+  const result = await resend.emails.send({
     from: getFrom(),
     to,
     subject: 'Redefinição de senha - Feirinha da Esquina',
@@ -54,6 +54,7 @@ export async function sendPasswordResetEmail(to: string, resetUrl: string) {
       <p>Obrigado,<br/>Equipe Feirinha da Esquina</p>
     `,
   });
+  console.log('[email] Resend password reset response:', JSON.stringify(result));
 }
 
 export async function sendTwoFactorRecoveryEmail(to: string, recoveryUrl: string) {

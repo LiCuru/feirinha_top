@@ -530,10 +530,12 @@ const setup2FA = async (req, res) => {
         const nameRow = await prismaClient_1.prisma.$queryRawUnsafe(`SELECT nome FROM usuario_nome WHERE usuario_id = $1::uuid ORDER BY timestamp DESC LIMIT 1`, String(req.user.id));
         const displayName = nameRow[0]?.nome || req.user.email;
         // Generate secret
-        const secret = speakeasy_1.default.generateSecret({
-            name: `${displayName} (${req.user.email})`,
+        const secret = speakeasy_1.default.generateSecret({ length: 20 });
+        const otpauthUrl = speakeasy_1.default.otpauthURL({
+            secret: secret.base32,
+            label: displayName,
             issuer: 'Feirinha da Esquina',
-            length: 20
+            encoding: 'base32',
         });
         // Generate backup codes (10 codes)
         const backupCodes = [];
@@ -553,7 +555,7 @@ const setup2FA = async (req, res) => {
             }
         });
         // Generate QR code as Data URL
-        const qrCodeDataURL = await qrcode_1.default.toDataURL(secret.otpauth_url || '');
+        const qrCodeDataURL = await qrcode_1.default.toDataURL(otpauthUrl);
         // Log attempt with device detail
         await prismaClient_1.prisma.twoFactorAttempt.create({
             data: {

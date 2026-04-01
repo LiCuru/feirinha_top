@@ -575,10 +575,12 @@ export const setup2FA = async (req: Request, res: Response): Promise<void> => {
         const displayName = nameRow[0]?.nome || req.user.email;
 
         // Generate secret
-        const secret = speakeasy.generateSecret({
-            name: `${displayName} (${req.user.email})`,
+        const secret = speakeasy.generateSecret({ length: 20 });
+        const otpauthUrl = speakeasy.otpauthURL({
+            secret: secret.base32,
+            label: displayName,
             issuer: 'Feirinha da Esquina',
-            length: 20
+            encoding: 'base32',
         });
 
         // Generate backup codes (10 codes)
@@ -604,7 +606,7 @@ export const setup2FA = async (req: Request, res: Response): Promise<void> => {
         });
 
         // Generate QR code as Data URL
-        const qrCodeDataURL = await QRCode.toDataURL(secret.otpauth_url || '');
+        const qrCodeDataURL = await QRCode.toDataURL(otpauthUrl);
 
         // Log attempt with device detail
         await prisma.twoFactorAttempt.create({

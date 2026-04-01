@@ -569,7 +569,7 @@ export const setup2FA = async (req: Request, res: Response): Promise<void> => {
 
         // Fetch latest name for the authenticator account label
         const nameRow = await prisma.$queryRawUnsafe<Array<{ nome: string }>>(
-            `SELECT nome FROM usuario_nomes WHERE usuario_id = $1::uuid ORDER BY timestamp DESC LIMIT 1`,
+            `SELECT nome FROM usuario_nome WHERE usuario_id = $1::uuid ORDER BY timestamp DESC LIMIT 1`,
             String(req.user!.id)
         );
         const displayName = nameRow[0]?.nome || req.user.email;

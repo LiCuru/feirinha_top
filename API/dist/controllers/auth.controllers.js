@@ -527,7 +527,7 @@ const setup2FA = async (req, res) => {
         // Get device detail for audit trail
         const { deviceDetailId } = await getDeviceDetailFromRequest(req);
         // Fetch latest name for the authenticator account label
-        const nameRow = await prismaClient_1.prisma.$queryRawUnsafe(`SELECT nome FROM usuario_nomes WHERE usuario_id = $1::uuid ORDER BY timestamp DESC LIMIT 1`, String(req.user.id));
+        const nameRow = await prismaClient_1.prisma.$queryRawUnsafe(`SELECT nome FROM usuario_nome WHERE usuario_id = $1::uuid ORDER BY timestamp DESC LIMIT 1`, String(req.user.id));
         const displayName = nameRow[0]?.nome || req.user.email;
         // Generate secret
         const secret = speakeasy_1.default.generateSecret({

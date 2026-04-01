@@ -58,4 +58,4 @@ RUN mkdir -p /usr/public/uploads/imagens && \
 USER node
 
 EXPOSE 3000
-CMD ["node", "/usr/dist/src/index.js"]
+CMD ["node", "/usr/dist/index.js"]

@@ -13,7 +13,7 @@ function canSendEmail() {
         return false;
     return Boolean(process.env.SMTP_HOST);
 }
-const transporter = nodemailer_1.default.createTransport({
+const transportConfig = {
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT || 587),
     secure: (process.env.SMTP_SECURE || 'false').toLowerCase() === 'true',
@@ -22,7 +22,9 @@ const transporter = nodemailer_1.default.createTransport({
         pass: process.env.SMTP_PASS,
     } : undefined,
     family: 4,
-});
+};
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const transporter = nodemailer_1.default.createTransport(transportConfig);
 async function sendVerificationEmail(to, verifyUrl) {
     if (!canSendEmail()) {
         // eslint-disable-next-line no-console

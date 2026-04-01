@@ -17,7 +17,7 @@ export async function sendVerificationEmail(to: string, verifyUrl: string) {
     return;
   }
 
-  await resend.emails.send({
+  const verifyResult = await resend.emails.send({
     from: getFrom(),
     to,
     subject: 'Verifique seu email - Feirinha Da Esquina',
@@ -31,6 +31,7 @@ export async function sendVerificationEmail(to: string, verifyUrl: string) {
       <p>Obrigado,<br/>Equipe Feirinha Da Esquina</p>
     `,
   });
+  if (verifyResult.error) throw new Error(`Resend error: ${verifyResult.error.message}`);
 }
 
 export async function sendPasswordResetEmail(to: string, resetUrl: string) {
@@ -54,7 +55,7 @@ export async function sendPasswordResetEmail(to: string, resetUrl: string) {
       <p>Obrigado,<br/>Equipe Feirinha da Esquina</p>
     `,
   });
-  console.log('[email] Resend password reset response:', JSON.stringify(result));
+  if (result.error) throw new Error(`Resend error: ${result.error.message}`);
 }
 
 export async function sendTwoFactorRecoveryEmail(to: string, recoveryUrl: string) {
@@ -64,7 +65,7 @@ export async function sendTwoFactorRecoveryEmail(to: string, recoveryUrl: string
     return;
   }
 
-  await resend.emails.send({
+  const recoveryResult = await resend.emails.send({
     from: getFrom(),
     to,
     subject: 'Recuperação de acesso 2FA - Feirinha da Esquina',
@@ -80,4 +81,5 @@ export async function sendTwoFactorRecoveryEmail(to: string, recoveryUrl: string
       <p>Obrigado,<br/>Equipe Feirinha da Esquina</p>
     `,
   });
+  if (recoveryResult.error) throw new Error(`Resend error: ${recoveryResult.error.message}`);
 }

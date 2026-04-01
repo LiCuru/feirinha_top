@@ -19,7 +19,7 @@ async function sendVerificationEmail(to, verifyUrl) {
         console.warn('[email] RESEND_API_KEY not set; skipping email send. Verify URL:', verifyUrl);
         return;
     }
-    await resend.emails.send({
+    const verifyResult = await resend.emails.send({
         from: getFrom(),
         to,
         subject: 'Verifique seu email - Feirinha Da Esquina',
@@ -33,6 +33,8 @@ async function sendVerificationEmail(to, verifyUrl) {
       <p>Obrigado,<br/>Equipe Feirinha Da Esquina</p>
     `,
     });
+    if (verifyResult.error)
+        throw new Error(`Resend error: ${verifyResult.error.message}`);
 }
 async function sendPasswordResetEmail(to, resetUrl) {
     const resend = getResend();
@@ -54,7 +56,8 @@ async function sendPasswordResetEmail(to, resetUrl) {
       <p>Obrigado,<br/>Equipe Feirinha da Esquina</p>
     `,
     });
-    console.log('[email] Resend password reset response:', JSON.stringify(result));
+    if (result.error)
+        throw new Error(`Resend error: ${result.error.message}`);
 }
 async function sendTwoFactorRecoveryEmail(to, recoveryUrl) {
     const resend = getResend();
@@ -62,7 +65,7 @@ async function sendTwoFactorRecoveryEmail(to, recoveryUrl) {
         console.warn('[email] RESEND_API_KEY not set; skipping 2FA recovery email. Recovery URL:', recoveryUrl);
         return;
     }
-    await resend.emails.send({
+    const recoveryResult = await resend.emails.send({
         from: getFrom(),
         to,
         subject: 'Recuperação de acesso 2FA - Feirinha da Esquina',
@@ -78,5 +81,7 @@ async function sendTwoFactorRecoveryEmail(to, recoveryUrl) {
       <p>Obrigado,<br/>Equipe Feirinha da Esquina</p>
     `,
     });
+    if (recoveryResult.error)
+        throw new Error(`Resend error: ${recoveryResult.error.message}`);
 }
 //# sourceMappingURL=emailService.js.map

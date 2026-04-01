@@ -190,7 +190,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         // Check if result has sessionToken (login successful)
         if ('sessionToken' in result && result.sessionToken) {
             // Set secure HTTP-only cookie with session token
-            const isProduction = process.env.NODE_ENV === 'production';
+            const isProduction = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
             res.cookie('session', result.sessionToken, {
                 httpOnly: true,      // Prevents JavaScript access (XSS protection)
                 secure: isProduction, // HTTPS only in production
@@ -257,7 +257,7 @@ export const logout = async (req: Request, res: Response): Promise<void> => {
         // Clear the session cookie
         res.clearCookie('session', {
             httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
+            secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
             sameSite: 'strict',
             path: '/'
         });
@@ -284,7 +284,7 @@ export const logoutAll = async (req: Request, res: Response): Promise<void> => {
         // Clear the session cookie on current device
         res.clearCookie('session', {
             httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
+            secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
             sameSite: 'strict',
             path: '/'
         });

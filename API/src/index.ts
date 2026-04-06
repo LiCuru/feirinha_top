@@ -220,7 +220,7 @@ app.use((req, res, next) => {
     // Allow broader connect-src in development so that a mobile device accessing the frontend via a LAN IP
     // can still reach the API (which may be the same host:3000). In production keep it strict (self + primary domains).
     const connectSrc = isProd
-        ? "'self' https://feirinhadaesquina.com.br https://www.feirinhadaesquina.com.br"
+        ? "'self' https://feirinhadaesquina.com https://www.feirinhadaesquina.com"
         : "*"; // In development allow any connect target to simplify LAN/mobile testing
     res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src ${connectSrc}; frame-ancestors 'none';`);
     
@@ -618,11 +618,30 @@ app.use((error: any, req: any, res: any, next: any) => {
 // Use the taskRouter for paths starting with '/api'
 app.use(taskRouter);
 
-// Explicit manual preflight handler (some 500s were occurring before CORS could answer)
+const allowedOrigins = [
+    // Production
+    'https://feirinhadaesquina.com',
+    'https://www.feirinhadaesquina.com',
+    
+    // Staging
+    'https://staging.feirinhadaesquina.com',
+    
+    // Development
+    'http://localhost:5173',
+    'http://localhost:3000'  // If your dev server runs on different port
+];
+
 app.options('*', (req, res) => {
+    const origin = req.headers.origin;
+    const isAllowed = allowedOrigins.includes(origin);
+    
+    if (!isAllowed && origin) {
+        console.warn(`CORS blocked request from origin: ${origin}`);
+    }
+    
     res.status(204)
         .set({
-            'Access-Control-Allow-Origin': req.headers.origin || '*',
+            'Access-Control-Allow-Origin': isAllowed ? origin : 'null',
             'Access-Control-Allow-Credentials': 'true',
             'Access-Control-Allow-Methods': 'GET,POST,DELETE,PUT,OPTIONS',
             'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Requested-With,Accept'

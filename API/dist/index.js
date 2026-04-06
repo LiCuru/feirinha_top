@@ -442,7 +442,12 @@ const allowedOrigins = [
     'http://localhost:3000' // If your dev server runs on different port
 ];
 exports.app.options('*', (req, res) => {
-    const origin = req.headers.origin;
+    if (!req.headers.origin) {
+        const origin = 'denied';
+    }
+    else {
+        const origin = req.headers.origin;
+    }
     const isAllowed = allowedOrigins.includes(origin);
     if (!isAllowed && origin) {
         console.warn(`CORS blocked request from origin: ${origin}`);

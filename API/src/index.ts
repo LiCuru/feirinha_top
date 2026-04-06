@@ -634,7 +634,7 @@ const allowedOrigins = [
 app.options('*', (req, res) => {
     
     if (!req.headers.origin) {
-        const origin = 'denied'
+        const origin = 'null origin'
     } else {
         const origin = req.headers.origin;
     }

@@ -6,7 +6,8 @@ import { ValidationError, UnauthorizedError, NotFoundError } from '../middleware
 import {
     getTwoFactorEnabled,
     getTwoFactorStatus,
-    setTwoFactorEnabled,
+    setMobileEnabled,
+    setMobileRequired,
 } from './twoFactorHistoryService';
 
 interface SetupTwoFactorResult {
@@ -152,8 +153,8 @@ export class TwoFactorService {
             throw new UnauthorizedError('Código 2FA inválido');
         }
 
-        // Enable 2FA (write history row)
-        await setTwoFactorEnabled(usuarioId, true, usuarioId);
+        // Enable mobile 2FA (write history row)
+        await setMobileEnabled(usuarioId, true, usuarioId);
 
         return { attemptId: attempt.id };
     }
@@ -309,7 +310,7 @@ export class TwoFactorService {
             throw new ValidationError('2FA não está habilitado');
         }
 
-        await setTwoFactorEnabled(usuarioId, false, usuarioId);
+        await setMobileEnabled(usuarioId, false, usuarioId);
         await prisma.usuario.update({
             where: { id: usuarioId },
             data: {
@@ -563,12 +564,19 @@ export class TwoFactorService {
                 }
             });
 
-            // Write history rows outside the Prisma transaction (Prisma tx only covers managed models)
-            await tx.usuarioTwoFactorEnabled.create({
-                data: { usuario_id: userId, enabled: false, modified_by: userId }
+            // Write history rows — disable both mobile and email 2FA
+            const now2 = new Date();
+            await tx.usuarioTwoFactorMobileEnabled.create({
+                data: { usuario_id: userId, enabled: false, cancelled_by: userId, cancelled_at: now2 },
             });
-            await tx.usuarioTwoFactorRequired.create({
-                data: { usuario_id: userId, required: false, modified_by: userId }
+            await tx.usuarioTwoFactorMobileRequired.create({
+                data: { usuario_id: userId, required: false, cancelled_by: userId, cancelled_at: now2 },
+            });
+            await tx.usuarioTwoFactorEmailEnabled.create({
+                data: { usuario_id: userId, enabled: false, cancelled_by: userId, cancelled_at: now2 },
+            });
+            await tx.usuarioTwoFactorEmailRequired.create({
+                data: { usuario_id: userId, required: false, cancelled_by: userId, cancelled_at: now2 },
             });
 
             // Mark this recovery record as completed

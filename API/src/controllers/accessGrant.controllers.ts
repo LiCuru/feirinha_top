@@ -7,8 +7,10 @@ import SecureSessionService from '../services/sessionServiceSecure';
 import {
     getTwoFactorEnabled,
     getTwoFactorStatus as get2FAHistoryStatus,
-    setTwoFactorEnabled,
-    setTwoFactorRequired as setTwoFactorRequiredHistory,
+    setMobileEnabled,
+    setMobileRequired,
+    setEmailTwoFactorEnabled,
+    setEmailTwoFactorRequired,
 } from '../services/twoFactorHistoryService';
 
 // ─── Lookup helpers ───────────────────────────────────────────────────────────
@@ -728,13 +730,17 @@ export const listUsuariosTwoFactorStatus = async (_req: AuthenticatedRequest, re
     });
 
     const result = await Promise.all(rows.map(async u => {
-      const { enabled, required } = await get2FAHistoryStatus(u.id);
+      const status = await get2FAHistoryStatus(u.id);
       return {
-        id:                  u.id,
-        email:               u.email,
-        nome:                u.usuario_nomes[0]?.nome ?? null,
-        two_factor_enabled:  enabled,
-        two_factor_required: required,
+        id:                        u.id,
+        email:                     u.email,
+        nome:                      u.usuario_nomes[0]?.nome ?? null,
+        two_factor_enabled:        status.enabled,
+        two_factor_required:       status.required,
+        mobile_2fa_enabled:        status.mobile_enabled,
+        mobile_2fa_required:       status.mobile_required,
+        email_2fa_enabled:         status.email_enabled,
+        email_2fa_required:        status.email_required,
       };
     }));
 
@@ -745,10 +751,14 @@ export const listUsuariosTwoFactorStatus = async (_req: AuthenticatedRequest, re
   }
 };
 
-/** Set (or unset) the two_factor_required flag for a user */
+/**
+ * Set (or unset) the two_factor_required flag for a user.
+ * Body: { usuarioId, required, method?: 'mobile' | 'email' }
+ * Defaults to mobile when method is omitted.
+ */
 export const setTwoFactorRequired = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { usuarioId, required } = req.body;
+    const { usuarioId, required, method } = req.body;
     if (!usuarioId || typeof required !== 'boolean') {
       res.status(400).json({ error: 'usuarioId e required (boolean) são obrigatórios' });
       return;
@@ -756,11 +766,14 @@ export const setTwoFactorRequired = async (req: AuthenticatedRequest, res: Respo
     const user = await prisma.usuario.findUnique({ where: { id: usuarioId } });
     if (!user) { res.status(404).json({ error: 'Usuário não encontrado' }); return; }
 
-    // req.user is available because this route requires authentication
     const adminId = (req as AuthenticatedRequest).user!.id;
-    await setTwoFactorRequiredHistory(usuarioId, required, adminId);
+    if (method === 'email') {
+      await setEmailTwoFactorRequired(usuarioId, required, adminId);
+    } else {
+      await setMobileRequired(usuarioId, required, adminId);
+    }
 
-    res.json({ message: required ? '2FA marcado como obrigatório' : 'Obrigatoriedade de 2FA removida', usuarioId, required });
+    res.json({ message: required ? '2FA marcado como obrigatório' : 'Obrigatoriedade de 2FA removida', usuarioId, required, method: method ?? 'mobile' });
   } catch (e) {
     console.error('[admin] setTwoFactorRequired:', e);
     res.status(500).json({ error: 'Erro interno do servidor' });
@@ -795,8 +808,12 @@ export const adminDisable2FA = async (req: AuthenticatedRequest, res: Response):
           two_factor_used_backup_codes: null,
         },
       });
-      await tx.usuarioTwoFactorEnabled.create({
-        data: { usuario_id: usuarioId, enabled: false, modified_by: adminId },
+      const nowAdmin = new Date();
+      await tx.usuarioTwoFactorMobileEnabled.create({
+        data: { usuario_id: usuarioId, enabled: false, cancelled_by: adminId, cancelled_at: nowAdmin },
+      });
+      await tx.usuarioTwoFactorEmailEnabled.create({
+        data: { usuario_id: usuarioId, enabled: false, cancelled_by: adminId, cancelled_at: nowAdmin },
       });
       // Revoke all active sessions so the user must re-authenticate and re-enroll
       await tx.sessao.updateMany({
@@ -820,55 +837,58 @@ export const adminDisable2FA = async (req: AuthenticatedRequest, res: Response):
   }
 };
 
-/** Full chronological history of two_factor_enabled and two_factor_required changes */
+const userInclude = { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' as const }, take: 1, select: { nome: true } } } };
+
+function mapHistoryRows(
+  rows: Array<{
+    id: string; usuario_id: string; activated_by: string | null; activated_at: Date | null;
+    cancelled_by: string | null; cancelled_at: Date | null;
+    usuario: { id: string; email: string; usuario_nomes: Array<{ nome: string }> };
+    activator:  { id: string; email: string; usuario_nomes: Array<{ nome: string }> } | null;
+    canceller:  { id: string; email: string; usuario_nomes: Array<{ nome: string }> } | null;
+  }>,
+  kind: string,
+  valueKey: 'enabled' | 'required',
+  method: 'mobile' | 'email',
+) {
+  return rows.map((r: any) => ({
+    id:              r.id,
+    kind,
+    method,
+    usuario_id:      r.usuario_id,
+    usuario_email:   r.usuario.email,
+    usuario_nome:    r.usuario.usuario_nomes[0]?.nome ?? null,
+    value:           r[valueKey],
+    activated_by:    r.activated_by,
+    activated_at:    r.activated_at,
+    activated_by_email: r.activator?.email ?? null,
+    activated_by_nome:  r.activator?.usuario_nomes[0]?.nome ?? null,
+    cancelled_by:    r.cancelled_by,
+    cancelled_at:    r.cancelled_at,
+    cancelled_by_email: r.canceller?.email ?? null,
+    cancelled_by_nome:  r.canceller?.usuario_nomes[0]?.nome ?? null,
+    changed_at:      r.activated_at ?? r.cancelled_at,
+  }));
+}
+
+/** Full chronological history of all 2FA enabled/required changes */
 export const getTwoFactorHistory = async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const [enabledRows, requiredRows] = await Promise.all([
-      prisma.usuarioTwoFactorEnabled.findMany({
-        orderBy: { modified_at: 'desc' },
-        include: {
-          usuario:  { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
-          modifier: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
-        },
-      }),
-      prisma.usuarioTwoFactorRequired.findMany({
-        orderBy: { modified_at: 'desc' },
-        include: {
-          usuario:  { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
-          modifier: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
-        },
-      }),
+    const inc = { usuario: userInclude, activator: userInclude, canceller: userInclude };
+    const orderBy = { activated_at: 'desc' as const };
+    const [mobileEnabled, mobileRequired, emailEnabled, emailRequired] = await Promise.all([
+      prisma.usuarioTwoFactorMobileEnabled.findMany({ orderBy, include: inc }),
+      prisma.usuarioTwoFactorMobileRequired.findMany({ orderBy, include: inc }),
+      prisma.usuarioTwoFactorEmailEnabled.findMany({ orderBy, include: inc }),
+      prisma.usuarioTwoFactorEmailRequired.findMany({ orderBy, include: inc }),
     ]);
 
-    const enabled = enabledRows.map(r => ({
-      id:                  r.id,
-      kind:                'enabled' as const,
-      usuario_id:          r.usuario_id,
-      email:               r.usuario.email,
-      nome:                r.usuario.usuario_nomes[0]?.nome ?? null,
-      value:               r.enabled,
-      modified_by:         r.modified_by,
-      modified_by_email:   r.modifier.email,
-      modified_by_nome:    r.modifier.usuario_nomes[0]?.nome ?? null,
-      modified_at:         r.modified_at,
-    }));
-
-    const required = requiredRows.map(r => ({
-      id:                  r.id,
-      kind:                'required' as const,
-      usuario_id:          r.usuario_id,
-      email:               r.usuario.email,
-      nome:                r.usuario.usuario_nomes[0]?.nome ?? null,
-      value:               r.required,
-      modified_by:         r.modified_by,
-      modified_by_email:   r.modifier.email,
-      modified_by_nome:    r.modifier.usuario_nomes[0]?.nome ?? null,
-      modified_at:         r.modified_at,
-    }));
-
-    const combined = [...enabled, ...required].sort(
-      (a, b) => new Date(b.modified_at).getTime() - new Date(a.modified_at).getTime()
-    );
+    const combined = [
+      ...mapHistoryRows(mobileEnabled  as any, 'enabled',  'enabled',  'mobile'),
+      ...mapHistoryRows(mobileRequired as any, 'required', 'required', 'mobile'),
+      ...mapHistoryRows(emailEnabled   as any, 'enabled',  'enabled',  'email'),
+      ...mapHistoryRows(emailRequired  as any, 'required', 'required', 'email'),
+    ].sort((a, b) => new Date(b.changed_at ?? 0).getTime() - new Date(a.changed_at ?? 0).getTime());
 
     res.json(combined);
   } catch (e) {

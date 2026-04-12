@@ -71,10 +71,18 @@ model Usuario {
   two_factor_attempts           TwoFactorAttempt[]
   two_factor_email_otps         TwoFactorEmailOtp[]
   two_factor_recoveries         TwoFactorRecovery[]
-  two_factor_enabled_history    UsuarioTwoFactorEnabled[]  @relation("TwoFactorEnabledOwner")
-  two_factor_enabled_modified   UsuarioTwoFactorEnabled[]  @relation("TwoFactorEnabledModifier")
-  two_factor_required_history   UsuarioTwoFactorRequired[] @relation("TwoFactorRequiredOwner")
-  two_factor_required_modified  UsuarioTwoFactorRequired[] @relation("TwoFactorRequiredModifier")
+  two_factor_mobile_enabled_history     UsuarioTwoFactorMobileEnabled[]  @relation("TFMobileEnabledOwner")
+  two_factor_mobile_enabled_activated   UsuarioTwoFactorMobileEnabled[]  @relation("TFMobileEnabledActivator")
+  two_factor_mobile_enabled_cancelled   UsuarioTwoFactorMobileEnabled[]  @relation("TFMobileEnabledCanceller")
+  two_factor_mobile_required_history    UsuarioTwoFactorMobileRequired[] @relation("TFMobileRequiredOwner")
+  two_factor_mobile_required_activated  UsuarioTwoFactorMobileRequired[] @relation("TFMobileRequiredActivator")
+  two_factor_mobile_required_cancelled  UsuarioTwoFactorMobileRequired[] @relation("TFMobileRequiredCanceller")
+  two_factor_email_enabled_history      UsuarioTwoFactorEmailEnabled[]   @relation("TFEmailEnabledOwner")
+  two_factor_email_enabled_activated    UsuarioTwoFactorEmailEnabled[]   @relation("TFEmailEnabledActivator")
+  two_factor_email_enabled_cancelled    UsuarioTwoFactorEmailEnabled[]   @relation("TFEmailEnabledCanceller")
+  two_factor_email_required_history     UsuarioTwoFactorEmailRequired[]  @relation("TFEmailRequiredOwner")
+  two_factor_email_required_activated   UsuarioTwoFactorEmailRequired[]  @relation("TFEmailRequiredActivator")
+  two_factor_email_required_cancelled   UsuarioTwoFactorEmailRequired[]  @relation("TFEmailRequiredCanceller")
   password_reset_tokens    PasswordResetToken[]               @relation("UserPasswordResetTokens")
   revoked_password_tokens  PasswordResetToken[]               @relation("RevokedPasswordResetTokens")
   password_reset_attempts  PasswordResetAttempt[]
@@ -420,32 +428,72 @@ model TwoFactorRecovery {
   @@map("two_factor_recovery")
 }
 
-model UsuarioTwoFactorEnabled {
-  id          String   @id @default(uuid()) @db.Uuid
-  usuario_id  String   @db.Uuid
-  enabled     Boolean
-  modified_by String   @db.Uuid
-  modified_at DateTime @default(now()) @db.Timestamp(3)
+model UsuarioTwoFactorMobileEnabled {
+  id           String    @id @default(uuid()) @db.Uuid
+  usuario_id   String    @db.Uuid
+  enabled      Boolean
+  activated_by String?   @db.Uuid
+  activated_at DateTime? @db.Timestamp(3)
+  cancelled_by String?   @db.Uuid
+  cancelled_at DateTime? @db.Timestamp(3)
 
-  usuario     Usuario  @relation("TwoFactorEnabledOwner",   fields: [usuario_id],  references: [id], onDelete: Cascade)
-  modifier    Usuario  @relation("TwoFactorEnabledModifier", fields: [modified_by], references: [id], onDelete: Restrict)
+  usuario    Usuario  @relation("TFMobileEnabledOwner",      fields: [usuario_id],   references: [id], onDelete: Cascade)
+  activator  Usuario? @relation("TFMobileEnabledActivator",  fields: [activated_by], references: [id], onDelete: SetNull)
+  canceller  Usuario? @relation("TFMobileEnabledCanceller",  fields: [cancelled_by], references: [id], onDelete: SetNull)
 
-  @@index([usuario_id, modified_at])
-  @@map("usuario_two_factor_enabled")
+  @@index([usuario_id, activated_at])
+  @@map("usuario_two_factor_mobile_enabled")
 }
 
-model UsuarioTwoFactorRequired {
-  id          String   @id @default(uuid()) @db.Uuid
-  usuario_id  String   @db.Uuid
-  required    Boolean
-  modified_by String   @db.Uuid
-  modified_at DateTime @default(now()) @db.Timestamp(3)
+model UsuarioTwoFactorMobileRequired {
+  id           String    @id @default(uuid()) @db.Uuid
+  usuario_id   String    @db.Uuid
+  required     Boolean
+  activated_by String?   @db.Uuid
+  activated_at DateTime? @db.Timestamp(3)
+  cancelled_by String?   @db.Uuid
+  cancelled_at DateTime? @db.Timestamp(3)
 
-  usuario     Usuario  @relation("TwoFactorRequiredOwner",   fields: [usuario_id],  references: [id], onDelete: Cascade)
-  modifier    Usuario  @relation("TwoFactorRequiredModifier", fields: [modified_by], references: [id], onDelete: Restrict)
+  usuario    Usuario  @relation("TFMobileRequiredOwner",      fields: [usuario_id],   references: [id], onDelete: Cascade)
+  activator  Usuario? @relation("TFMobileRequiredActivator",  fields: [activated_by], references: [id], onDelete: SetNull)
+  canceller  Usuario? @relation("TFMobileRequiredCanceller",  fields: [cancelled_by], references: [id], onDelete: SetNull)
 
-  @@index([usuario_id, modified_at])
-  @@map("usuario_two_factor_required")
+  @@index([usuario_id, activated_at])
+  @@map("usuario_two_factor_mobile_required")
+}
+
+model UsuarioTwoFactorEmailEnabled {
+  id           String    @id @default(uuid()) @db.Uuid
+  usuario_id   String    @db.Uuid
+  enabled      Boolean
+  activated_by String?   @db.Uuid
+  activated_at DateTime? @db.Timestamp(3)
+  cancelled_by String?   @db.Uuid
+  cancelled_at DateTime? @db.Timestamp(3)
+
+  usuario    Usuario  @relation("TFEmailEnabledOwner",      fields: [usuario_id],   references: [id], onDelete: Cascade)
+  activator  Usuario? @relation("TFEmailEnabledActivator",  fields: [activated_by], references: [id], onDelete: SetNull)
+  canceller  Usuario? @relation("TFEmailEnabledCanceller",  fields: [cancelled_by], references: [id], onDelete: SetNull)
+
+  @@index([usuario_id, activated_at])
+  @@map("usuario_two_factor_email_enabled")
+}
+
+model UsuarioTwoFactorEmailRequired {
+  id           String    @id @default(uuid()) @db.Uuid
+  usuario_id   String    @db.Uuid
+  required     Boolean
+  activated_by String?   @db.Uuid
+  activated_at DateTime? @db.Timestamp(3)
+  cancelled_by String?   @db.Uuid
+  cancelled_at DateTime? @db.Timestamp(3)
+
+  usuario    Usuario  @relation("TFEmailRequiredOwner",      fields: [usuario_id],   references: [id], onDelete: Cascade)
+  activator  Usuario? @relation("TFEmailRequiredActivator",  fields: [activated_by], references: [id], onDelete: SetNull)
+  canceller  Usuario? @relation("TFEmailRequiredCanceller",  fields: [cancelled_by], references: [id], onDelete: SetNull)
+
+  @@index([usuario_id, activated_at])
+  @@map("usuario_two_factor_email_required")
 }
 
 model PasswordResetToken {

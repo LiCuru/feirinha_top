@@ -802,13 +802,17 @@ const listUsuariosTwoFactorStatus = async (_req, res) => {
             orderBy: { email: 'asc' },
         });
         const result = await Promise.all(rows.map(async (u) => {
-            const { enabled, required } = await (0, twoFactorHistoryService_1.getTwoFactorStatus)(u.id);
+            const status = await (0, twoFactorHistoryService_1.getTwoFactorStatus)(u.id);
             return {
                 id: u.id,
                 email: u.email,
                 nome: u.usuario_nomes[0]?.nome ?? null,
-                two_factor_enabled: enabled,
-                two_factor_required: required,
+                two_factor_enabled: status.enabled,
+                two_factor_required: status.required,
+                mobile_2fa_enabled: status.mobile_enabled,
+                mobile_2fa_required: status.mobile_required,
+                email_2fa_enabled: status.email_enabled,
+                email_2fa_required: status.email_required,
             };
         }));
         res.json(result);
@@ -819,10 +823,14 @@ const listUsuariosTwoFactorStatus = async (_req, res) => {
     }
 };
 exports.listUsuariosTwoFactorStatus = listUsuariosTwoFactorStatus;
-/** Set (or unset) the two_factor_required flag for a user */
+/**
+ * Set (or unset) the two_factor_required flag for a user.
+ * Body: { usuarioId, required, method?: 'mobile' | 'email' }
+ * Defaults to mobile when method is omitted.
+ */
 const setTwoFactorRequired = async (req, res) => {
     try {
-        const { usuarioId, required } = req.body;
+        const { usuarioId, required, method } = req.body;
         if (!usuarioId || typeof required !== 'boolean') {
             res.status(400).json({ error: 'usuarioId e required (boolean) são obrigatórios' });
             return;
@@ -832,10 +840,14 @@ const setTwoFactorRequired = async (req, res) => {
             res.status(404).json({ error: 'Usuário não encontrado' });
             return;
         }
-        // req.user is available because this route requires authentication
         const adminId = req.user.id;
-        await (0, twoFactorHistoryService_1.setTwoFactorRequired)(usuarioId, required, adminId);
-        res.json({ message: required ? '2FA marcado como obrigatório' : 'Obrigatoriedade de 2FA removida', usuarioId, required });
+        if (method === 'email') {
+            await (0, twoFactorHistoryService_1.setEmailTwoFactorRequired)(usuarioId, required, adminId);
+        }
+        else {
+            await (0, twoFactorHistoryService_1.setMobileRequired)(usuarioId, required, adminId);
+        }
+        res.json({ message: required ? '2FA marcado como obrigatório' : 'Obrigatoriedade de 2FA removida', usuarioId, required, method: method ?? 'mobile' });
     }
     catch (e) {
         console.error('[admin] setTwoFactorRequired:', e);
@@ -871,8 +883,12 @@ const adminDisable2FA = async (req, res) => {
                     two_factor_used_backup_codes: null,
                 },
             });
-            await tx.usuarioTwoFactorEnabled.create({
-                data: { usuario_id: usuarioId, enabled: false, modified_by: adminId },
+            const nowAdmin = new Date();
+            await tx.usuarioTwoFactorMobileEnabled.create({
+                data: { usuario_id: usuarioId, enabled: false, cancelled_by: adminId, cancelled_at: nowAdmin },
+            });
+            await tx.usuarioTwoFactorEmailEnabled.create({
+                data: { usuario_id: usuarioId, enabled: false, cancelled_by: adminId, cancelled_at: nowAdmin },
             });
             // Revoke all active sessions so the user must re-authenticate and re-enroll
             await tx.sessao.updateMany({
@@ -896,50 +912,44 @@ const adminDisable2FA = async (req, res) => {
     }
 };
 exports.adminDisable2FA = adminDisable2FA;
-/** Full chronological history of two_factor_enabled and two_factor_required changes */
+const userInclude = { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } };
+function mapHistoryRows(rows, kind, valueKey, method) {
+    return rows.map((r) => ({
+        id: r.id,
+        kind,
+        method,
+        usuario_id: r.usuario_id,
+        usuario_email: r.usuario.email,
+        usuario_nome: r.usuario.usuario_nomes[0]?.nome ?? null,
+        value: r[valueKey],
+        activated_by: r.activated_by,
+        activated_at: r.activated_at,
+        activated_by_email: r.activator?.email ?? null,
+        activated_by_nome: r.activator?.usuario_nomes[0]?.nome ?? null,
+        cancelled_by: r.cancelled_by,
+        cancelled_at: r.cancelled_at,
+        cancelled_by_email: r.canceller?.email ?? null,
+        cancelled_by_nome: r.canceller?.usuario_nomes[0]?.nome ?? null,
+        changed_at: r.activated_at ?? r.cancelled_at,
+    }));
+}
+/** Full chronological history of all 2FA enabled/required changes */
 const getTwoFactorHistory = async (_req, res) => {
     try {
-        const [enabledRows, requiredRows] = await Promise.all([
-            prismaClient_1.prisma.usuarioTwoFactorEnabled.findMany({
-                orderBy: { modified_at: 'desc' },
-                include: {
-                    usuario: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
-                    modifier: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
-                },
-            }),
-            prismaClient_1.prisma.usuarioTwoFactorRequired.findMany({
-                orderBy: { modified_at: 'desc' },
-                include: {
-                    usuario: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
-                    modifier: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
-                },
-            }),
+        const inc = { usuario: userInclude, activator: userInclude, canceller: userInclude };
+        const orderBy = { activated_at: 'desc' };
+        const [mobileEnabled, mobileRequired, emailEnabled, emailRequired] = await Promise.all([
+            prismaClient_1.prisma.usuarioTwoFactorMobileEnabled.findMany({ orderBy, include: inc }),
+            prismaClient_1.prisma.usuarioTwoFactorMobileRequired.findMany({ orderBy, include: inc }),
+            prismaClient_1.prisma.usuarioTwoFactorEmailEnabled.findMany({ orderBy, include: inc }),
+            prismaClient_1.prisma.usuarioTwoFactorEmailRequired.findMany({ orderBy, include: inc }),
         ]);
-        const enabled = enabledRows.map(r => ({
-            id: r.id,
-            kind: 'enabled',
-            usuario_id: r.usuario_id,
-            email: r.usuario.email,
-            nome: r.usuario.usuario_nomes[0]?.nome ?? null,
-            value: r.enabled,
-            modified_by: r.modified_by,
-            modified_by_email: r.modifier.email,
-            modified_by_nome: r.modifier.usuario_nomes[0]?.nome ?? null,
-            modified_at: r.modified_at,
-        }));
-        const required = requiredRows.map(r => ({
-            id: r.id,
-            kind: 'required',
-            usuario_id: r.usuario_id,
-            email: r.usuario.email,
-            nome: r.usuario.usuario_nomes[0]?.nome ?? null,
-            value: r.required,
-            modified_by: r.modified_by,
-            modified_by_email: r.modifier.email,
-            modified_by_nome: r.modifier.usuario_nomes[0]?.nome ?? null,
-            modified_at: r.modified_at,
-        }));
-        const combined = [...enabled, ...required].sort((a, b) => new Date(b.modified_at).getTime() - new Date(a.modified_at).getTime());
+        const combined = [
+            ...mapHistoryRows(mobileEnabled, 'enabled', 'enabled', 'mobile'),
+            ...mapHistoryRows(mobileRequired, 'required', 'required', 'mobile'),
+            ...mapHistoryRows(emailEnabled, 'enabled', 'enabled', 'email'),
+            ...mapHistoryRows(emailRequired, 'required', 'required', 'email'),
+        ].sort((a, b) => new Date(b.changed_at ?? 0).getTime() - new Date(a.changed_at ?? 0).getTime());
         res.json(combined);
     }
     catch (e) {

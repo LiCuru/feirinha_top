@@ -349,8 +349,12 @@ export class PasswordService {
                     two_factor_backup_codes: null,
                 },
             });
-            await tx.usuarioTwoFactorEnabled.create({
-                data: { usuario_id: targetUserId, enabled: false, modified_by: adminId },
+            const nowPwd = new Date();
+            await tx.usuarioTwoFactorMobileEnabled.create({
+                data: { usuario_id: targetUserId, enabled: false, cancelled_by: adminId, cancelled_at: nowPwd },
+            });
+            await tx.usuarioTwoFactorEmailEnabled.create({
+                data: { usuario_id: targetUserId, enabled: false, cancelled_by: adminId, cancelled_at: nowPwd },
             });
         });
 

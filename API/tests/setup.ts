@@ -347,42 +347,54 @@ async function ensureSchema() {
     }
   }
 
-  // Create usuario_two_factor_enabled history table
-  try {
-    await prisma.$executeRawUnsafe(`
-      CREATE TABLE IF NOT EXISTS "usuario_two_factor_enabled" (
-        "id"          UUID         NOT NULL DEFAULT gen_random_uuid(),
-        "usuario_id"  UUID         NOT NULL,
-        "enabled"     BOOLEAN      NOT NULL,
-        "modified_by" UUID         NOT NULL,
-        "modified_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        CONSTRAINT "pk_usuario_two_factor_enabled" PRIMARY KEY ("id"),
-        CONSTRAINT "fk_utfe_usuario_id" FOREIGN KEY ("usuario_id") REFERENCES "usuario"("id") ON DELETE CASCADE,
-        CONSTRAINT "fk_utfe_modified_by" FOREIGN KEY ("modified_by") REFERENCES "usuario"("id") ON DELETE RESTRICT
-      )
-    `);
-    console.log('[tests/setup] ensureSchema: verified/created usuario_two_factor_enabled');
-  } catch (err) {
-    console.error('[tests/setup] ensureSchema (usuario_two_factor_enabled) failed (non-fatal):', err);
+  // Rename legacy tables if they still exist under the old names
+  for (const [oldName, newName] of [
+    ['usuario_two_factor_enabled',  'usuario_two_factor_mobile_enabled'],
+    ['usuario_two_factor_required', 'usuario_two_factor_mobile_required'],
+  ]) {
+    try {
+      await prisma.$executeRawUnsafe(`
+        DO $$ BEGIN
+          IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = '${oldName}')
+          AND NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = '${newName}') THEN
+            ALTER TABLE "${oldName}" RENAME TO "${newName}";
+          END IF;
+        END $$;
+      `);
+    } catch { /* non-fatal */ }
   }
 
-  // Create usuario_two_factor_required history table
-  try {
-    await prisma.$executeRawUnsafe(`
-      CREATE TABLE IF NOT EXISTS "usuario_two_factor_required" (
-        "id"          UUID         NOT NULL DEFAULT gen_random_uuid(),
-        "usuario_id"  UUID         NOT NULL,
-        "required"    BOOLEAN      NOT NULL,
-        "modified_by" UUID         NOT NULL,
-        "modified_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        CONSTRAINT "pk_usuario_two_factor_required" PRIMARY KEY ("id"),
-        CONSTRAINT "fk_utfr_usuario_id" FOREIGN KEY ("usuario_id") REFERENCES "usuario"("id") ON DELETE CASCADE,
-        CONSTRAINT "fk_utfr_modified_by" FOREIGN KEY ("modified_by") REFERENCES "usuario"("id") ON DELETE RESTRICT
-      )
-    `);
-    console.log('[tests/setup] ensureSchema: verified/created usuario_two_factor_required');
-  } catch (err) {
-    console.error('[tests/setup] ensureSchema (usuario_two_factor_required) failed (non-fatal):', err);
+  // Create mobile 2FA tables
+  for (const [tableName, valueCol, pk] of [
+    ['usuario_two_factor_mobile_enabled',  'enabled BOOLEAN NOT NULL',  'pk_utfme'],
+    ['usuario_two_factor_mobile_required', 'required BOOLEAN NOT NULL', 'pk_utfmr'],
+    ['usuario_two_factor_email_enabled',   'enabled BOOLEAN NOT NULL',  'pk_utfee'],
+    ['usuario_two_factor_email_required',  'required BOOLEAN NOT NULL', 'pk_utfer'],
+  ] as [string, string, string][]) {
+    try {
+      await prisma.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS "${tableName}" (
+          "id"           UUID         NOT NULL DEFAULT gen_random_uuid(),
+          "usuario_id"   UUID         NOT NULL,
+          ${valueCol},
+          "activated_by" UUID,
+          "activated_at" TIMESTAMP(3),
+          "cancelled_by" UUID,
+          "cancelled_at" TIMESTAMP(3),
+          CONSTRAINT "${pk}" PRIMARY KEY ("id"),
+          CONSTRAINT "${pk}_usuario_id" FOREIGN KEY ("usuario_id") REFERENCES "usuario"("id") ON DELETE CASCADE
+        )
+      `);
+      // If the table was just renamed from the old schema it still has modified_by/modified_at;
+      // add the new columns if missing and leave the old ones (they are harmless).
+      await prisma.$executeRawUnsafe(`ALTER TABLE "${tableName}" ADD COLUMN IF NOT EXISTS "activated_by" UUID`);
+      await prisma.$executeRawUnsafe(`ALTER TABLE "${tableName}" ADD COLUMN IF NOT EXISTS "activated_at" TIMESTAMP(3)`);
+      await prisma.$executeRawUnsafe(`ALTER TABLE "${tableName}" ADD COLUMN IF NOT EXISTS "cancelled_by" UUID`);
+      await prisma.$executeRawUnsafe(`ALTER TABLE "${tableName}" ADD COLUMN IF NOT EXISTS "cancelled_at" TIMESTAMP(3)`);
+      console.log(`[tests/setup] ensureSchema: verified/created ${tableName}`);
+    } catch (err) {
+      console.error(`[tests/setup] ensureSchema (${tableName}) failed (non-fatal):`, err);
+    }
   }
 
   // sessao_ip_log — per-session timestamped IP change history
@@ -512,8 +524,10 @@ export class TestSetup {
       `;
       await prisma.twoFactorRecovery.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.twoFactorAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
-      await prisma.usuarioTwoFactorEnabled.deleteMany({ where: { usuario_id: { in: ids } } });
-      await prisma.usuarioTwoFactorRequired.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.usuarioTwoFactorMobileEnabled.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.usuarioTwoFactorMobileRequired.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.usuarioTwoFactorEmailEnabled.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.usuarioTwoFactorEmailRequired.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.usuarioSocialProfile.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.usuarioWhatsapp.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.passwordResetAttempt.deleteMany({ where: { usuario_id: { in: ids } } });

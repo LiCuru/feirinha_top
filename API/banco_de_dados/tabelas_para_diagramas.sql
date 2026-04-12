@@ -167,12 +167,12 @@ Table device_detail [headercolor: #126E7A] {
 
 Table forbidden_device [headercolor: #126E7A] {
   id uuid [pk]
-  device_detail_id uuid [not null, ref: > device_detail.id]
+  device_detail_id uuid [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  forbidden_by uuid [ref: > usuario.id]
+  forbidden_by uuid
   unforbidden boolean [not null, default: false]
   unforbidden_at timestamp(3)
-  unforbidden_by uuid [ref: > usuario.id]
+  unforbidden_by uuid
 }
 
 Table sessao_detail [headercolor: #126E7A] {
@@ -404,7 +404,7 @@ Table two_factor_attempt [headercolor: #126E7A] {
 
 Table two_factor_email_otp [headercolor: #126E7A] {
   id uuid [pk]
-  usuario_id uuid [not null, ref: > usuario.id]
+  usuario_id uuid [not null]
   code_hash varchar(255) [not null]
   expires_at timestamp(3) [not null]
   used_at timestamp(3)
@@ -425,27 +425,59 @@ Table two_factor_recovery [headercolor: #126E7A] {
   }
 }
 
-Table usuario_two_factor_enabled [headercolor: #126E7A] {
+Table usuario_two_factor_mobile_enabled [headercolor: #126E7A] {
   id uuid [pk]
-  usuario_id uuid [not null, ref: > usuario.id]
+  usuario_id uuid [not null]
   enabled boolean [not null]
-  modified_by uuid [not null, ref: > usuario.id]
-  modified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  activated_by uuid
+  activated_at timestamp(3)
+  cancelled_by uuid
+  cancelled_at timestamp(3)
 
   indexes {
-    (usuario_id, modified_at) [name: 'idx_usuario_two_factor_enabled_usuario_id']
+    (usuario_id, activated_at) [name: 'idx_utfme_usuario_id']
   }
 }
 
-Table usuario_two_factor_required [headercolor: #126E7A] {
+Table usuario_two_factor_mobile_required [headercolor: #126E7A] {
   id uuid [pk]
-  usuario_id uuid [not null, ref: > usuario.id]
+  usuario_id uuid [not null]
   required boolean [not null]
-  modified_by uuid [not null, ref: > usuario.id]
-  modified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  activated_by uuid
+  activated_at timestamp(3)
+  cancelled_by uuid
+  cancelled_at timestamp(3)
 
   indexes {
-    (usuario_id, modified_at) [name: 'idx_usuario_two_factor_required_usuario_id']
+    (usuario_id, activated_at) [name: 'idx_utfmr_usuario_id']
+  }
+}
+
+Table usuario_two_factor_email_enabled [headercolor: #126E7A] {
+  id uuid [pk]
+  usuario_id uuid [not null]
+  enabled boolean [not null]
+  activated_by uuid
+  activated_at timestamp(3)
+  cancelled_by uuid
+  cancelled_at timestamp(3)
+
+  indexes {
+    (usuario_id, activated_at) [name: 'idx_utfee_usuario_id']
+  }
+}
+
+Table usuario_two_factor_email_required [headercolor: #126E7A] {
+  id uuid [pk]
+  usuario_id uuid [not null]
+  required boolean [not null]
+  activated_by uuid
+  activated_at timestamp(3)
+  cancelled_by uuid
+  cancelled_at timestamp(3)
+
+  indexes {
+    (usuario_id, activated_at) [name: 'idx_utfer_usuario_id']
   }
 }
 
@@ -711,6 +743,18 @@ Ref: two_factor_attempt.usuario_id > usuario.id
 Ref: two_factor_attempt.device_detail_id > device_detail.id
 Ref: two_factor_email_otp.usuario_id > usuario.id
 Ref: two_factor_recovery.usuario_id > usuario.id
+Ref: usuario_two_factor_mobile_enabled.usuario_id > usuario.id
+Ref: usuario_two_factor_mobile_enabled.activated_by > usuario.id
+Ref: usuario_two_factor_mobile_enabled.cancelled_by > usuario.id
+Ref: usuario_two_factor_mobile_required.usuario_id > usuario.id
+Ref: usuario_two_factor_mobile_required.activated_by > usuario.id
+Ref: usuario_two_factor_mobile_required.cancelled_by > usuario.id
+Ref: usuario_two_factor_email_enabled.usuario_id > usuario.id
+Ref: usuario_two_factor_email_enabled.activated_by > usuario.id
+Ref: usuario_two_factor_email_enabled.cancelled_by > usuario.id
+Ref: usuario_two_factor_email_required.usuario_id > usuario.id
+Ref: usuario_two_factor_email_required.activated_by > usuario.id
+Ref: usuario_two_factor_email_required.cancelled_by > usuario.id
 Ref: password_reset_token.usuario_id > usuario.id
 Ref: password_reset_attempt.usuario_id > usuario.id
 Ref: usuario_password.usuario_id > usuario.id

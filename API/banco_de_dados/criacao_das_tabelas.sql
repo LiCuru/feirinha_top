@@ -471,22 +471,48 @@ CREATE TABLE two_factor_recovery (
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- usuario_two_factor_enabled
-CREATE TABLE usuario_two_factor_enabled (
+-- usuario_two_factor_mobile_enabled
+CREATE TABLE usuario_two_factor_mobile_enabled (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     enabled BOOLEAN NOT NULL,
-    modified_by UUID NOT NULL,
-    modified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    activated_by UUID,
+    activated_at TIMESTAMP(3),
+    cancelled_by UUID,
+    cancelled_at TIMESTAMP(3)
 );
 
--- usuario_two_factor_required
-CREATE TABLE usuario_two_factor_required (
+-- usuario_two_factor_mobile_required
+CREATE TABLE usuario_two_factor_mobile_required (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     required BOOLEAN NOT NULL,
-    modified_by UUID NOT NULL,
-    modified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    activated_by UUID,
+    activated_at TIMESTAMP(3),
+    cancelled_by UUID,
+    cancelled_at TIMESTAMP(3)
+);
+
+-- usuario_two_factor_email_enabled
+CREATE TABLE usuario_two_factor_email_enabled (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    enabled BOOLEAN NOT NULL,
+    activated_by UUID,
+    activated_at TIMESTAMP(3),
+    cancelled_by UUID,
+    cancelled_at TIMESTAMP(3)
+);
+
+-- usuario_two_factor_email_required
+CREATE TABLE usuario_two_factor_email_required (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    required BOOLEAN NOT NULL,
+    activated_by UUID,
+    activated_at TIMESTAMP(3),
+    cancelled_by UUID,
+    cancelled_at TIMESTAMP(3)
 );
 
 -- password_reset_token
@@ -1225,33 +1251,53 @@ ADD CONSTRAINT fk_two_factor_recovery_usuario_id
 
 CREATE INDEX idx_two_factor_recovery_usuario_status ON two_factor_recovery(usuario_id, status);
 
-ALTER TABLE usuario_two_factor_enabled
-ADD CONSTRAINT fk_usuario_two_factor_enabled_usuario_id
-    FOREIGN KEY (usuario_id)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
+-- usuario_two_factor_mobile_enabled FKs
+ALTER TABLE usuario_two_factor_mobile_enabled
+ADD CONSTRAINT fk_utfme_usuario_id
+    FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE usuario_two_factor_mobile_enabled
+ADD CONSTRAINT fk_utfme_activated_by
+    FOREIGN KEY (activated_by) REFERENCES usuario(id) ON DELETE SET NULL;
+ALTER TABLE usuario_two_factor_mobile_enabled
+ADD CONSTRAINT fk_utfme_cancelled_by
+    FOREIGN KEY (cancelled_by) REFERENCES usuario(id) ON DELETE SET NULL;
+CREATE INDEX idx_utfme_usuario_id ON usuario_two_factor_mobile_enabled(usuario_id, activated_at DESC);
 
-ALTER TABLE usuario_two_factor_enabled
-ADD CONSTRAINT fk_usuario_two_factor_enabled_modified_by
-    FOREIGN KEY (modified_by)
-    REFERENCES usuario(id)
-    ON DELETE RESTRICT;
+-- usuario_two_factor_mobile_required FKs
+ALTER TABLE usuario_two_factor_mobile_required
+ADD CONSTRAINT fk_utfmr_usuario_id
+    FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE usuario_two_factor_mobile_required
+ADD CONSTRAINT fk_utfmr_activated_by
+    FOREIGN KEY (activated_by) REFERENCES usuario(id) ON DELETE SET NULL;
+ALTER TABLE usuario_two_factor_mobile_required
+ADD CONSTRAINT fk_utfmr_cancelled_by
+    FOREIGN KEY (cancelled_by) REFERENCES usuario(id) ON DELETE SET NULL;
+CREATE INDEX idx_utfmr_usuario_id ON usuario_two_factor_mobile_required(usuario_id, activated_at DESC);
 
-CREATE INDEX idx_usuario_two_factor_enabled_usuario_id ON usuario_two_factor_enabled(usuario_id, modified_at DESC);
+-- usuario_two_factor_email_enabled FKs
+ALTER TABLE usuario_two_factor_email_enabled
+ADD CONSTRAINT fk_utfee_usuario_id
+    FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE usuario_two_factor_email_enabled
+ADD CONSTRAINT fk_utfee_activated_by
+    FOREIGN KEY (activated_by) REFERENCES usuario(id) ON DELETE SET NULL;
+ALTER TABLE usuario_two_factor_email_enabled
+ADD CONSTRAINT fk_utfee_cancelled_by
+    FOREIGN KEY (cancelled_by) REFERENCES usuario(id) ON DELETE SET NULL;
+CREATE INDEX idx_utfee_usuario_id ON usuario_two_factor_email_enabled(usuario_id, activated_at DESC);
 
-ALTER TABLE usuario_two_factor_required
-ADD CONSTRAINT fk_usuario_two_factor_required_usuario_id
-    FOREIGN KEY (usuario_id)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE usuario_two_factor_required
-ADD CONSTRAINT fk_usuario_two_factor_required_modified_by
-    FOREIGN KEY (modified_by)
-    REFERENCES usuario(id)
-    ON DELETE RESTRICT;
-
-CREATE INDEX idx_usuario_two_factor_required_usuario_id ON usuario_two_factor_required(usuario_id, modified_at DESC);
+-- usuario_two_factor_email_required FKs
+ALTER TABLE usuario_two_factor_email_required
+ADD CONSTRAINT fk_utfer_usuario_id
+    FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE usuario_two_factor_email_required
+ADD CONSTRAINT fk_utfer_activated_by
+    FOREIGN KEY (activated_by) REFERENCES usuario(id) ON DELETE SET NULL;
+ALTER TABLE usuario_two_factor_email_required
+ADD CONSTRAINT fk_utfer_cancelled_by
+    FOREIGN KEY (cancelled_by) REFERENCES usuario(id) ON DELETE SET NULL;
+CREATE INDEX idx_utfer_usuario_id ON usuario_two_factor_email_required(usuario_id, activated_at DESC);
 
 ALTER TABLE password_reset_token
 ADD CONSTRAINT fk_password_reset_token_usuario_id

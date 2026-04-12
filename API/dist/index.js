@@ -70,6 +70,11 @@ const passwordResetTokenCleanupService_1 = require("./services/passwordResetToke
 require('dotenv').config({ path: __dirname + '/./../../.env' });
 // Create an Express application
 exports.app = (0, express_1.default)();
+// Trust the nginx ingress proxy so req.ip reflects the real client IP from
+// the X-Forwarded-For header rather than the internal cluster proxy address.
+// '1' means trust exactly one hop (the ingress); increase if there are
+// additional load-balancers in front of nginx.
+exports.app.set('trust proxy', 1);
 // Custom CORS configuration with support for private network development access.
 // Problem: Mobile devices on the same LAN often access the frontend via a different 192.168.x.x host
 // or the host machine changes IP. Hard-coding a single LAN IP breaks connectivity producing a fetch error
@@ -449,7 +454,7 @@ exports.app.options('*', (req, res) => {
         const origin = req.headers.origin;
     }
     const isAllowed = allowedOrigins.includes(origin);
-    if (!isAllowed && origin) {
+    if (!isAllowed) {
         console.warn(`CORS blocked request from origin: ${origin}`);
     }
     res.status(204)

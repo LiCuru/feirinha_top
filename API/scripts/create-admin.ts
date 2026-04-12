@@ -62,10 +62,22 @@ async function main() {
   }
 
   // 2. Upsert the usuario row
-  let user = await prisma.usuario.findUnique({ where: { email: ADMIN_EMAIL } });
+  let user = await prisma.usuario.findUnique({
+    where: { email: ADMIN_EMAIL },
+    select: { id: true, email_validado: true },
+  });
 
   if (user) {
     console.log(`[create-admin] Usuario already exists: ${user.id}`);
+    if (!user.email_validado) {
+      await prisma.usuario.update({
+        where: { id: user.id },
+        data: { email_validado: true },
+      });
+      console.log('[create-admin] Email marked as verified');
+    } else {
+      console.log('[create-admin] Email already verified — skipping');
+    }
   } else {
     user = await prisma.usuario.create({
       data: {

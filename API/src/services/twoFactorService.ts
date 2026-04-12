@@ -575,9 +575,6 @@ export class TwoFactorService {
             await tx.usuarioTwoFactorEmailEnabled.create({
                 data: { usuario_id: userId, enabled: false, cancelled_by: userId, cancelled_at: now2 },
             });
-            await tx.usuarioTwoFactorEmailRequired.create({
-                data: { usuario_id: userId, required: false, cancelled_by: userId, cancelled_at: now2 },
-            });
 
             // Mark this recovery record as completed
             await tx.twoFactorRecovery.update({

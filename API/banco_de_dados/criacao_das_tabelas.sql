@@ -444,9 +444,20 @@ CREATE TABLE two_factor_attempt (
     usuario_id UUID NOT NULL,
     device_detail_id UUID,
     attempt_type VARCHAR(30) NOT NULL,
+    method VARCHAR(20),
     success BOOLEAN NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     failure_reason VARCHAR(255)
+);
+
+-- two_factor_email_otp
+CREATE TABLE two_factor_email_otp (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    code_hash VARCHAR(255) NOT NULL,
+    expires_at TIMESTAMP(3) NOT NULL,
+    used_at TIMESTAMP(3),
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- two_factor_recovery
@@ -1199,6 +1210,12 @@ ADD CONSTRAINT fk_two_factor_attempt_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
     ON DELETE RESTRICT;
+
+ALTER TABLE two_factor_email_otp
+ADD CONSTRAINT fk_two_factor_email_otp_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
 
 ALTER TABLE two_factor_recovery
 ADD CONSTRAINT fk_two_factor_recovery_usuario_id

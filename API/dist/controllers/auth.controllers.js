@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.verifySetup2FA = exports.setup2FA = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.forceChangePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.login = exports.register = void 0;
+exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.requestEmailOtp = exports.verifySetup2FA = exports.setup2FA = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.forceChangePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.login = exports.register = void 0;
 const userService_1 = require("../services/userService");
 const passwordService_1 = require("../services/passwordService");
 const sessionServiceSecure_1 = require("../services/sessionServiceSecure");
@@ -639,9 +639,52 @@ const verifySetup2FA = async (req, res) => {
     }
 };
 exports.verifySetup2FA = verifySetup2FA;
+/**
+ * Request a one-time 2FA code sent to the user's email.
+ * POST /auth/2fa/request-email-otp
+ * Public — caller must supply the login email to identify the account.
+ */
+const requestEmailOtp = async (req, res) => {
+    try {
+        const { email } = req.body;
+        if (!email) {
+            res.status(400).json({ error: 'Email é obrigatório' });
+            return;
+        }
+        const normalizedEmail = String(email).trim().toLowerCase();
+        const user = await prismaClient_1.prisma.usuario.findUnique({
+            where: { email: normalizedEmail },
+            select: { id: true, email: true },
+        });
+        const twoFactorEnabled = user ? await (0, twoFactorHistoryService_1.getTwoFactorEnabled)(user.id) : false;
+        if (!user || !twoFactorEnabled) {
+            // Return 200 regardless to avoid user enumeration
+            res.status(200).json({ message: 'Se o email estiver cadastrado com 2FA ativo, um código foi enviado.' });
+            return;
+        }
+        // Invalidate any existing unused OTPs for this user
+        await prismaClient_1.prisma.twoFactorEmailOtp.updateMany({
+            where: { usuario_id: user.id, used_at: null },
+            data: { used_at: new Date() },
+        });
+        // Generate a 6-digit code
+        const code = String(Math.floor(100000 + Math.random() * 900000));
+        const codeHash = await bcrypt_1.default.hash(code, 10);
+        const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+        await prismaClient_1.prisma.twoFactorEmailOtp.create({
+            data: { usuario_id: user.id, code_hash: codeHash, expires_at: expiresAt },
+        });
+        await (0, emailService_1.sendTwoFactorOtpEmail)(user.email, code);
+        res.status(200).json({ message: 'Se o email estiver cadastrado com 2FA ativo, um código foi enviado.' });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.requestEmailOtp = requestEmailOtp;
 const verifyLogin2FA = async (req, res) => {
     try {
-        const { email, token } = req.body;
+        const { email, token, method: requestedMethod } = req.body;
         if (!email || !token) {
             res.status(400).json({ error: 'Email e token são obrigatórios' });
             return;
@@ -661,54 +704,80 @@ const verifyLogin2FA = async (req, res) => {
             }
         });
         const twoFactorEnabled = user ? await (0, twoFactorHistoryService_1.getTwoFactorEnabled)(user.id) : false;
-        if (!user || !twoFactorEnabled || !user.two_factor_secret) {
+        if (!user || !twoFactorEnabled) {
             res.status(401).json({ error: 'Credenciais inválidas para 2FA' });
             return;
         }
         let verified = false;
         let method = 'totp';
-        // Try TOTP first
-        verified = speakeasy_1.default.totp.verify({
-            secret: user.two_factor_secret,
-            encoding: 'base32',
-            token: token,
-            window: 2
-        });
-        // If TOTP fails, check active backup codes
-        if (!verified && user.two_factor_backup_codes) {
-            const storedCodes = JSON.parse(user.two_factor_backup_codes);
-            for (let i = 0; i < storedCodes.length; i++) {
-                const match = await bcrypt_1.default.compare(token, storedCodes[i]);
+        if (requestedMethod === 'email') {
+            // ── Email OTP path ──────────────────────────────────────────────
+            const otpRecord = await prismaClient_1.prisma.twoFactorEmailOtp.findFirst({
+                where: {
+                    usuario_id: user.id,
+                    used_at: null,
+                    expires_at: { gt: new Date() },
+                },
+                orderBy: { created_at: 'desc' },
+            });
+            if (otpRecord) {
+                const match = await bcrypt_1.default.compare(String(token), otpRecord.code_hash);
                 if (match) {
                     verified = true;
-                    method = 'backup_code';
-                    // Remove from active codes
-                    storedCodes.splice(i, 1);
-                    // Record a hash of the used plaintext token so we can detect replay attempts
-                    const usedHash = await bcrypt_1.default.hash(token, 10);
-                    const updatedUsed = [
-                        ...(user.two_factor_used_backup_codes ? JSON.parse(user.two_factor_used_backup_codes) : []),
-                        usedHash,
-                    ];
-                    await prismaClient_1.prisma.usuario.update({
-                        where: { id: user.id },
-                        data: {
-                            two_factor_backup_codes: JSON.stringify(storedCodes),
-                            two_factor_used_backup_codes: JSON.stringify(updatedUsed),
-                        }
+                    method = 'email_otp';
+                    await prismaClient_1.prisma.twoFactorEmailOtp.update({
+                        where: { id: otpRecord.id },
+                        data: { used_at: new Date() },
                     });
-                    break;
                 }
             }
         }
-        // If still not verified, check whether the token is a previously used backup code
-        // (runs independently so it catches replay even when active list is empty/null)
-        if (!verified && user.two_factor_used_backup_codes) {
-            const usedCodes = JSON.parse(user.two_factor_used_backup_codes);
-            for (const usedHash of usedCodes) {
-                if (await bcrypt_1.default.compare(token, usedHash)) {
-                    res.status(401).json({ error: 'Este código de backup já foi utilizado. Use outro código de backup ou o seu aplicativo autenticador.' });
-                    return;
+        else {
+            // ── Authenticator app / backup code path ─────────────────────────
+            if (!user.two_factor_secret) {
+                res.status(401).json({ error: 'Credenciais inválidas para 2FA' });
+                return;
+            }
+            // Try TOTP first
+            verified = speakeasy_1.default.totp.verify({
+                secret: user.two_factor_secret,
+                encoding: 'base32',
+                token: token,
+                window: 2,
+            });
+            // If TOTP fails, check active backup codes
+            if (!verified && user.two_factor_backup_codes) {
+                const storedCodes = JSON.parse(user.two_factor_backup_codes);
+                for (let i = 0; i < storedCodes.length; i++) {
+                    const match = await bcrypt_1.default.compare(token, storedCodes[i]);
+                    if (match) {
+                        verified = true;
+                        method = 'backup_code';
+                        storedCodes.splice(i, 1);
+                        const usedHash = await bcrypt_1.default.hash(token, 10);
+                        const updatedUsed = [
+                            ...(user.two_factor_used_backup_codes ? JSON.parse(user.two_factor_used_backup_codes) : []),
+                            usedHash,
+                        ];
+                        await prismaClient_1.prisma.usuario.update({
+                            where: { id: user.id },
+                            data: {
+                                two_factor_backup_codes: JSON.stringify(storedCodes),
+                                two_factor_used_backup_codes: JSON.stringify(updatedUsed),
+                            }
+                        });
+                        break;
+                    }
+                }
+            }
+            // Replay check for used backup codes
+            if (!verified && user.two_factor_used_backup_codes) {
+                const usedCodes = JSON.parse(user.two_factor_used_backup_codes);
+                for (const usedHash of usedCodes) {
+                    if (await bcrypt_1.default.compare(token, usedHash)) {
+                        res.status(401).json({ error: 'Este código de backup já foi utilizado. Use outro código de backup ou o seu aplicativo autenticador.' });
+                        return;
+                    }
                 }
             }
         }
@@ -718,8 +787,9 @@ const verifyLogin2FA = async (req, res) => {
                     usuario_id: String(user.id),
                     device_detail_id: deviceDetailId,
                     attempt_type: 'login',
+                    method: requestedMethod === 'email' ? 'email' : 'app',
                     success: false,
-                    failure_reason: 'Invalid 2FA token'
+                    failure_reason: 'Invalid 2FA token',
                 }
             });
             activityLogService_1.ActivityLogService.logActivity({
@@ -740,13 +810,15 @@ const verifyLogin2FA = async (req, res) => {
             success: true,
             device_detail_id: deviceDetailId || undefined
         });
-        // Record successful 2FA attempt with device detail
+        // Record successful 2FA attempt with method
+        const attemptType = method === 'backup_code' ? 'backup_code_login' : 'login';
         const twoFactorAttempt = await prismaClient_1.prisma.twoFactorAttempt.create({
             data: {
                 usuario_id: String(user.id),
                 device_detail_id: deviceDetailId,
-                attempt_type: method === 'backup_code' ? 'backup_code_login' : 'login',
-                success: true
+                attempt_type: attemptType,
+                method: method === 'email_otp' ? 'email' : method === 'backup_code' ? 'backup_code' : 'app',
+                success: true,
             }
         });
         if (!deviceInfo?.userAgent) {

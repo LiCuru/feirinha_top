@@ -17,7 +17,7 @@ import {
 } from './controllers/usuarios.controllers';
 
 // Import authentication controllers
-import { register, login, logout, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, deleteMyAccount, setup2FA, verifySetup2FA, verifyLogin2FA, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession } from './controllers/auth.controllers';
+import { register, login, logout, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, deleteMyAccount, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession } from './controllers/auth.controllers';
 
 // Import 2FA specific controllers
 import { request2FARecovery, verify2FARecovery, get2FARecoveryStatus } from './controllers/twoFactor.controllers';
@@ -390,6 +390,12 @@ taskRouter.post('/auth/2fa/verify-setup',
     authenticateSession,
     verify2FASetupLimiter,
     verifySetup2FA
+);
+
+// Request an email OTP code for 2FA (public — called during login flow)
+taskRouter.post('/auth/2fa/request-email-otp',
+    loginLimiter,
+    requestEmailOtp
 );
 
 // Verify 2FA during login (no authentication required - called after password verification)

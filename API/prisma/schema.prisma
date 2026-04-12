@@ -69,6 +69,7 @@ model Usuario {
   forbidden_devices_globally    ForbiddenDevice[]          @relation("ForbiddenDeviceBy")
   unforbidden_devices_globally  ForbiddenDevice[]          @relation("UnforbiddenDeviceBy")
   two_factor_attempts           TwoFactorAttempt[]
+  two_factor_email_otps         TwoFactorEmailOtp[]
   two_factor_recoveries         TwoFactorRecovery[]
   two_factor_enabled_history    UsuarioTwoFactorEnabled[]  @relation("TwoFactorEnabledOwner")
   two_factor_enabled_modified   UsuarioTwoFactorEnabled[]  @relation("TwoFactorEnabledModifier")
@@ -376,6 +377,7 @@ model TwoFactorAttempt {
   usuario_id       String   @db.Uuid
   device_detail_id String?  @db.Uuid
   attempt_type     String   @db.VarChar(30)
+  method           String?  @db.VarChar(20)
   success          Boolean
   created_at       DateTime @default(now()) @db.Timestamp(3)
   failure_reason   String?  @db.VarChar(255)
@@ -387,6 +389,19 @@ model TwoFactorAttempt {
   suspicious_device_activity SuspiciousDeviceActivity[]
 
   @@map("two_factor_attempt")
+}
+
+model TwoFactorEmailOtp {
+  id         String   @id @default(uuid()) @db.Uuid
+  usuario_id String   @db.Uuid
+  code_hash  String   @db.VarChar(255)
+  expires_at DateTime @db.Timestamp(3)
+  used_at    DateTime? @db.Timestamp(3)
+  created_at DateTime @default(now()) @db.Timestamp(3)
+
+  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+
+  @@map("two_factor_email_otp")
 }
 
 model TwoFactorRecovery {

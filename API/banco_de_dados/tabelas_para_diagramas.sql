@@ -396,9 +396,19 @@ Table two_factor_attempt [headercolor: #126E7A] {
   usuario_id uuid [not null]
   device_detail_id uuid
   attempt_type varchar(30) [not null]
+  method varchar(20)
   success boolean [not null]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   failure_reason varchar(255)
+}
+
+Table two_factor_email_otp [headercolor: #126E7A] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id]
+  code_hash varchar(255) [not null]
+  expires_at timestamp(3) [not null]
+  used_at timestamp(3)
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 Table two_factor_recovery [headercolor: #126E7A] {
@@ -699,6 +709,7 @@ Ref: forbidden_device.forbidden_by > usuario.id
 Ref: forbidden_device.unforbidden_by > usuario.id
 Ref: two_factor_attempt.usuario_id > usuario.id
 Ref: two_factor_attempt.device_detail_id > device_detail.id
+Ref: two_factor_email_otp.usuario_id > usuario.id
 Ref: two_factor_recovery.usuario_id > usuario.id
 Ref: password_reset_token.usuario_id > usuario.id
 Ref: password_reset_attempt.usuario_id > usuario.id

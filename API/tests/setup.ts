@@ -159,6 +159,32 @@ async function ensureSchema() {
     console.error('[tests/setup] ensureSchema (usuario_password.created_by) failed (non-fatal):', err);
   }
 
+  // two_factor_attempt.method column
+  try {
+    await prisma.$executeRawUnsafe(`ALTER TABLE "two_factor_attempt" ADD COLUMN IF NOT EXISTS "method" VARCHAR(20)`);
+    console.log('[tests/setup] ensureSchema: verified/added two_factor_attempt.method');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (two_factor_attempt.method) failed (non-fatal):', err);
+  }
+
+  // New table: two_factor_email_otp
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "two_factor_email_otp" (
+        "id"         UUID         NOT NULL DEFAULT gen_random_uuid(),
+        "usuario_id" UUID         NOT NULL,
+        "code_hash"  VARCHAR(255) NOT NULL,
+        "expires_at" TIMESTAMP(3) NOT NULL,
+        "used_at"    TIMESTAMP(3),
+        "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "two_factor_email_otp_pkey" PRIMARY KEY ("id")
+      )
+    `);
+    console.log('[tests/setup] ensureSchema: created/verified two_factor_email_otp');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (two_factor_email_otp) failed (non-fatal):', err);
+  }
+
   // Drop legacy globally_forbidden columns from device_detail if they still exist
   for (const col of ['globally_forbidden', 'globally_forbidden_by', 'blacklisted', 'blacklisted_by']) {
     try {
@@ -492,6 +518,7 @@ export class TestSetup {
       await prisma.usuarioWhatsapp.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.passwordResetAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.passwordResetToken.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.twoFactorEmailOtp.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.usuarioForbiddenDevice.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.usuarioLockout.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.sessaoDetail.deleteMany({ where: { usuario_id: { in: ids } } });

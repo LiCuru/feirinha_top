@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.sendVerificationEmail = sendVerificationEmail;
 exports.sendPasswordResetEmail = sendPasswordResetEmail;
+exports.sendTwoFactorOtpEmail = sendTwoFactorOtpEmail;
 exports.sendTwoFactorRecoveryEmail = sendTwoFactorRecoveryEmail;
 const resend_1 = require("resend");
 function getResend() {
@@ -53,6 +54,28 @@ async function sendPasswordResetEmail(to, resetUrl) {
       <p>Ou copie e cole este link no seu navegador:</p>
       <p><a href="${resetUrl}">${resetUrl}</a></p>
       <p>Se você não solicitou a redefinição, ignore este email.</p>
+      <p>Obrigado,<br/>Equipe Feirinha da Esquina</p>
+    `,
+    });
+    if (result.error)
+        throw new Error(`Resend error: ${result.error.message}`);
+}
+async function sendTwoFactorOtpEmail(to, code) {
+    const resend = getResend();
+    if (!resend) {
+        console.warn('[email] RESEND_API_KEY not set; skipping 2FA OTP email. Code:', code);
+        return;
+    }
+    const result = await resend.emails.send({
+        from: getFrom(),
+        to,
+        subject: 'Código de verificação - Feirinha da Esquina',
+        html: `
+      <p>Olá!</p>
+      <p>Seu código de verificação em duas etapas é:</p>
+      <p style="font-size:32px;font-weight:bold;letter-spacing:8px;color:#4f46e5">${code}</p>
+      <p><strong>Este código é válido por 10 minutos e só pode ser usado uma vez.</strong></p>
+      <p>Se você não solicitou este código, ignore este email. Sua conta permanece segura.</p>
       <p>Obrigado,<br/>Equipe Feirinha da Esquina</p>
     `,
     });

@@ -282,6 +282,8 @@ taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, deviceVerificat
 taskRouter.post('/auth/2fa/setup', sessionAuth_1.authenticateSession, setup2FALimiter, auth_controllers_1.setup2FA);
 // Verify setup token and enable 2FA (requires authentication)
 taskRouter.post('/auth/2fa/verify-setup', sessionAuth_1.authenticateSession, verify2FASetupLimiter, auth_controllers_1.verifySetup2FA);
+// Request an email OTP code for 2FA (public — called during login flow)
+taskRouter.post('/auth/2fa/request-email-otp', loginLimiter, auth_controllers_1.requestEmailOtp);
 // Verify 2FA during login (no authentication required - called after password verification)
 taskRouter.post('/auth/2fa/verify-login', loginLimiter, auth_controllers_1.verifyLogin2FA);
 // Disable 2FA (requires authentication and password)

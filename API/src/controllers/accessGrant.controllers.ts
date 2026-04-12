@@ -317,7 +317,7 @@ export const unblacklistDevice = async (req: AuthenticatedRequest, res: Response
   }
 };
 
-// ─── Global device forbidden list (device_detail level) ───────────────────────
+// ─── Global device forbidden list (forbidden_device table) ────────────────────
 
 /** List every known device with its global forbidden status */
 export const listAllDevices = async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
@@ -325,22 +325,31 @@ export const listAllDevices = async (_req: AuthenticatedRequest, res: Response):
     const rows = await prisma.deviceDetail.findMany({
       orderBy: { created_at: 'desc' },
       include: {
-        globally_forbidden_by_usuario: { select: { id: true, email: true } },
-        usuario_trusted:               { where: { trusted: true }, select: { id: true }, take: 1 },
+        forbidden_devices: {
+          where:   { unforbidden: false },
+          select:  { id: true, forbidden_by: true, timestamp: true,
+                     forbidden_por: { select: { id: true, email: true } } },
+          orderBy: { timestamp: 'desc' },
+          take:    1,
+        },
+        usuario_trusted: { where: { trusted: true }, select: { id: true }, take: 1 },
       },
     });
-    res.json(rows.map(d => ({
-      id:               d.id,
-      fingerprint_hash: d.fingerprint_hash,
-      user_agent:       d.user_agent,
-      device_type:      d.device_type,
-      mac_address:      d.mac_address,
-      created_at:       d.created_at,
-      blacklisted:      d.globally_forbidden,
-      blacklisted_by:   d.globally_forbidden_by ?? null,
-      blacklisted_by_email: d.globally_forbidden_by_usuario?.email ?? null,
-      is_trusted:       d.usuario_trusted.length > 0,
-    })));
+    res.json(rows.map(d => {
+      const active = d.forbidden_devices[0] ?? null;
+      return {
+        id:               d.id,
+        fingerprint_hash: d.fingerprint_hash,
+        user_agent:       d.user_agent,
+        device_type:      d.device_type,
+        mac_address:      d.mac_address,
+        created_at:       d.created_at,
+        blacklisted:      !!active,
+        blacklisted_by:       active?.forbidden_by ?? null,
+        blacklisted_by_email: active?.forbidden_por?.email ?? null,
+        is_trusted:       d.usuario_trusted.length > 0,
+      };
+    }));
   } catch (e) {
     console.error('[admin] listAllDevices:', e);
     res.status(500).json({ error: 'Erro interno do servidor' });
@@ -358,7 +367,11 @@ export const globalBlacklistDevice = async (req: AuthenticatedRequest, res: Resp
 
     const device = await prisma.deviceDetail.findUnique({ where: { id: deviceDetailId } });
     if (!device) { res.status(404).json({ error: 'Dispositivo não encontrado' }); return; }
-    if (device.globally_forbidden) { res.status(409).json({ error: 'Dispositivo já está na lista de proibidos global' }); return; }
+
+    const alreadyForbidden = await prisma.forbiddenDevice.findFirst({
+      where: { device_detail_id: deviceDetailId, unforbidden: false },
+    });
+    if (alreadyForbidden) { res.status(409).json({ error: 'Dispositivo já está na lista de proibidos global' }); return; }
 
     const now = new Date();
 
@@ -372,16 +385,15 @@ export const globalBlacklistDevice = async (req: AuthenticatedRequest, res: Resp
         where: { device_detail_id: deviceDetailId, trusted: true },
         data:  { trusted: false, untrusted_at: now, untrusted_by: req.user!.id },
       });
-      // Flip trusted_device flag on all active sessions for this device
       await prisma.sessao.updateMany({
         where: { device_detail_id: deviceDetailId, revoked: false },
         data:  { trusted_device: false },
       });
     }
 
-    const updated = await prisma.deviceDetail.update({
-      where: { id: deviceDetailId },
-      data:  { globally_forbidden: true, globally_forbidden_by: req.user!.id },
+    // Create the historical forbidden_device record
+    await prisma.forbiddenDevice.create({
+      data: { device_detail_id: deviceDetailId, forbidden_by: req.user!.id },
     });
 
     // Revoke every active session on this device
@@ -401,7 +413,7 @@ export const globalBlacklistDevice = async (req: AuthenticatedRequest, res: Resp
     }
 
     res.status(200).json({
-      id: updated.id,
+      id: deviceDetailId,
       blacklisted: true,
       sessionsRevoked: sessions.length,
       trustsRevoked: trustedEntries.length,
@@ -412,17 +424,22 @@ export const globalBlacklistDevice = async (req: AuthenticatedRequest, res: Resp
   }
 };
 
-/** Remove a device from the global forbidden list */
+/** Remove a device from the global forbidden list (soft-unforbid) */
 export const globalUnblacklistDevice = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { deviceDetailId } = req.params;
     const device = await prisma.deviceDetail.findUnique({ where: { id: deviceDetailId } });
     if (!device) { res.status(404).json({ error: 'Dispositivo não encontrado' }); return; }
-    if (!device.globally_forbidden) { res.status(409).json({ error: 'Dispositivo não está na lista de proibidos global' }); return; }
 
-    await prisma.deviceDetail.update({
-      where: { id: deviceDetailId },
-      data:  { globally_forbidden: false, globally_forbidden_by: null },
+    const activeForbidden = await prisma.forbiddenDevice.findFirst({
+      where: { device_detail_id: deviceDetailId, unforbidden: false },
+    });
+    if (!activeForbidden) { res.status(409).json({ error: 'Dispositivo não está na lista de proibidos global' }); return; }
+
+    const now = new Date();
+    await prisma.forbiddenDevice.updateMany({
+      where: { device_detail_id: deviceDetailId, unforbidden: false },
+      data:  { unforbidden: true, unforbidden_at: now, unforbidden_by: req.user!.id },
     });
     res.json({ id: deviceDetailId, blacklisted: false });
   } catch (e) {
@@ -629,23 +646,26 @@ export const listBlacklistedDevicesHistory = async (_req: AuthenticatedRequest, 
 /** All globally forbidden devices (device_detail.globally_forbidden = true) */
 export const listGloballyBlacklistedDevices = async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const rows = await prisma.deviceDetail.findMany({
-      where: { globally_forbidden: true },
-      orderBy: { created_at: 'desc' },
+    const records = await prisma.forbiddenDevice.findMany({
+      where:   { unforbidden: false },
+      orderBy: { timestamp: 'desc' },
       include: {
-        globally_forbidden_by_usuario: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+        device_detail: true,
+        forbidden_por: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
       },
     });
-    res.json(rows.map(d => ({
-      id:                   d.id,
-      fingerprint_hash:     d.fingerprint_hash,
-      user_agent:           d.user_agent,
-      device_type:          d.device_type,
-      mac_address:          d.mac_address,
-      created_at:           d.created_at,
-      blacklisted_by:       d.globally_forbidden_by ?? null,
-      blacklisted_by_email: d.globally_forbidden_by_usuario?.email ?? null,
-      blacklisted_by_nome:  d.globally_forbidden_by_usuario?.usuario_nomes[0]?.nome ?? null,
+    res.json(records.map(r => ({
+      id:                   r.device_detail.id,
+      fingerprint_hash:     r.device_detail.fingerprint_hash,
+      user_agent:           r.device_detail.user_agent,
+      device_type:          r.device_detail.device_type,
+      mac_address:          r.device_detail.mac_address,
+      created_at:           r.device_detail.created_at,
+      forbidden_record_id:  r.id,
+      blacklisted_at:       r.timestamp,
+      blacklisted_by:       r.forbidden_by ?? null,
+      blacklisted_by_email: r.forbidden_por?.email ?? null,
+      blacklisted_by_nome:  r.forbidden_por?.usuario_nomes[0]?.nome ?? null,
     })));
   } catch (e) {
     console.error('[admin] listGloballyBlacklistedDevices:', e);

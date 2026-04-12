@@ -66,7 +66,8 @@ model Usuario {
   usuario_trusted               UsuarioTrustedDevice[]
   devices_trusted_by_user       UsuarioTrustedDevice[]     @relation("TrustedByUsuario")
   devices_untrusted_by_user     UsuarioTrustedDevice[]     @relation("UntrustedByUsuario")
-  devices_forbidden_globally    DeviceDetail[]             @relation("DeviceGloballyForbiddenBy")
+  forbidden_devices_globally    ForbiddenDevice[]          @relation("ForbiddenDeviceBy")
+  unforbidden_devices_globally  ForbiddenDevice[]          @relation("UnforbiddenDeviceBy")
   two_factor_attempts           TwoFactorAttempt[]
   two_factor_recoveries         TwoFactorRecovery[]
   two_factor_enabled_history    UsuarioTwoFactorEnabled[]  @relation("TwoFactorEnabledOwner")
@@ -254,8 +255,6 @@ model DeviceDetail {
   screen_color_depth    Int?
   pixel_ratio           Decimal? @db.Decimal(3, 2)
   created_at            DateTime @default(now()) @db.Timestamp(3)
-  globally_forbidden        Boolean  @default(false)
-  globally_forbidden_by     String?  @db.Uuid
 
   // Relations
   two_factor_attempts                    TwoFactorAttempt[]
@@ -268,7 +267,7 @@ model DeviceDetail {
   usuario_lockouts                       UsuarioLockout[]
   usuario_forbidden                      UsuarioForbiddenDevice[]
   usuario_trusted                        UsuarioTrustedDevice[]
-  globally_forbidden_by_usuario          Usuario?                    @relation("DeviceGloballyForbiddenBy", fields: [globally_forbidden_by], references: [id], onDelete: SetNull)
+  forbidden_devices                      ForbiddenDevice[]
   user_activity_logs                     UserActivityLog[]
   password_reset_attempts_asking         PasswordResetAttempt[]      @relation("PasswordResetAttemptAsking")
   password_reset_attempts_confirmation   PasswordResetAttempt[]      @relation("PasswordResetAttemptConfirmation")
@@ -334,6 +333,23 @@ model UsuarioForbiddenDevice {
   unforbidden_por  Usuario?     @relation("UnforbiddenByUsuario", fields: [unforbidden_by], references: [id], onDelete: SetNull)
 
   @@map("usuario_forbidden_device")
+}
+
+model ForbiddenDevice {
+  id               String    @id @default(uuid()) @db.Uuid
+  device_detail_id String    @db.Uuid
+  timestamp        DateTime  @default(now()) @db.Timestamp(3)
+  forbidden_by     String?   @db.Uuid
+  unforbidden      Boolean   @default(false)
+  unforbidden_at   DateTime? @db.Timestamp(3)
+  unforbidden_by   String?   @db.Uuid
+
+  // Relations
+  device_detail    DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  forbidden_por    Usuario?     @relation("ForbiddenDeviceBy",   fields: [forbidden_by],   references: [id], onDelete: SetNull)
+  unforbidden_por  Usuario?     @relation("UnforbiddenDeviceBy", fields: [unforbidden_by], references: [id], onDelete: SetNull)
+
+  @@map("forbidden_device")
 }
 
 model UsuarioTrustedDevice {

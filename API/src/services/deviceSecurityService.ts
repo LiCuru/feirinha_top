@@ -5,6 +5,17 @@ import { prisma } from '../prismaClient';
 export interface ForbidDeviceInput {
   usuarioId: string;
   deviceDetailId: string;
+  forbiddenBy?: string | null;
+}
+
+export interface GlobalForbidDeviceInput {
+  deviceDetailId: string;
+  forbiddenBy?: string | null;
+}
+
+export interface GlobalUnforbidDeviceInput {
+  deviceDetailId: string;
+  unforbiddenBy: string;
 }
 
 export interface UnforbidDeviceInput {
@@ -39,10 +50,50 @@ export class DeviceSecurityService {
   static async forbidDevice(input: ForbidDeviceInput) {
     return await prisma.usuarioForbiddenDevice.create({
       data: {
-        usuario_id: input.usuarioId,
+        usuario_id:       input.usuarioId,
         device_detail_id: input.deviceDetailId,
+        forbidden_by:     input.forbiddenBy ?? null,
       },
     });
+  }
+
+  /**
+   * Globally forbid a device (affects ALL users).
+   * Creates a new history record in forbidden_device.
+   */
+  static async globalForbidDevice(input: GlobalForbidDeviceInput) {
+    return await prisma.forbiddenDevice.create({
+      data: {
+        device_detail_id: input.deviceDetailId,
+        forbidden_by:     input.forbiddenBy ?? null,
+      },
+    });
+  }
+
+  /**
+   * Soft-unforbid a globally forbidden device.
+   * Marks all active global forbidden records as unforbidden.
+   */
+  static async globalUnforbidDevice(input: GlobalUnforbidDeviceInput): Promise<number> {
+    const result = await prisma.forbiddenDevice.updateMany({
+      where: { device_detail_id: input.deviceDetailId, unforbidden: false },
+      data: {
+        unforbidden:    true,
+        unforbidden_at: new Date(),
+        unforbidden_by: input.unforbiddenBy,
+      },
+    });
+    return result.count;
+  }
+
+  /**
+   * Check whether a device is globally forbidden (has any active forbidden_device record).
+   */
+  static async isDeviceGloballyForbidden(deviceDetailId: string): Promise<boolean> {
+    const record = await prisma.forbiddenDevice.findFirst({
+      where: { device_detail_id: deviceDetailId, unforbidden: false },
+    });
+    return record !== null;
   }
 
   /**

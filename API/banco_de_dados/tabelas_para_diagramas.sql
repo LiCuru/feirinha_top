@@ -163,8 +163,16 @@ Table device_detail [headercolor: #126E7A] {
   screen_color_depth int
   pixel_ratio decimal(3,2)
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
-  globally_forbidden boolean [not null, default: false]
-  globally_forbidden_by uuid [ref: > usuario.id]
+}
+
+Table forbidden_device [headercolor: #126E7A] {
+  id uuid [pk]
+  device_detail_id uuid [not null, ref: > device_detail.id]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  forbidden_by uuid [ref: > usuario.id]
+  unforbidden boolean [not null, default: false]
+  unforbidden_at timestamp(3)
+  unforbidden_by uuid [ref: > usuario.id]
 }
 
 Table sessao_detail [headercolor: #126E7A] {
@@ -686,6 +694,9 @@ Ref: usuario_forbidden_device.usuario_id > usuario.id
 Ref: usuario_forbidden_device.device_detail_id > device_detail.id
 Ref: usuario_forbidden_device.forbidden_by > usuario.id
 Ref: usuario_forbidden_device.unforbidden_by > usuario.id
+Ref: forbidden_device.device_detail_id > device_detail.id
+Ref: forbidden_device.forbidden_by > usuario.id
+Ref: forbidden_device.unforbidden_by > usuario.id
 Ref: two_factor_attempt.usuario_id > usuario.id
 Ref: two_factor_attempt.device_detail_id > device_detail.id
 Ref: two_factor_recovery.usuario_id > usuario.id

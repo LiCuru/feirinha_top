@@ -1804,7 +1804,7 @@ const activityColumns = computed<DataTableColumns>(() => [
 
   {
     key: 'tableName', width: AL_TABLE,
-    title: () => colHeaderSelect('Tabela(s)', 'tableName', alFilters.value,
+    title: () => colHeaderSelect('Tabela(s) Modificada(s)', 'tableName', alFilters.value,
       distinctOpts(enrichedActivityLogs.value, 'tableName')),
     render: (row: any) => renderTableTags(row.tables ?? []),
   },

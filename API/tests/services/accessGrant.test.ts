@@ -981,9 +981,9 @@ describe('Global device blacklist endpoints', () => {
 
   afterAll(async () => {
     // Ensure the device is no longer globally blacklisted so it doesn't leak into other suites
-    await prisma.deviceDetail.updateMany({
-      where: { id: deviceDetailId },
-      data:  { globally_forbidden: false, globally_forbidden_by: null },
+    await prisma.forbiddenDevice.updateMany({
+      where: { device_detail_id: deviceDetailId, unforbidden: false },
+      data:  { unforbidden: true, unforbidden_at: new Date(), unforbidden_by: adminUserId },
     });
     await prisma.sessaoDetail.deleteMany({ where: { usuario_id: { in: [adminUserId, targetUserId] } } });
     await prisma.sessao.deleteMany({ where: { usuario_id: { in: [adminUserId, targetUserId] } } });
@@ -1062,10 +1062,12 @@ describe('Global device blacklist endpoints', () => {
       expect(typeof res.body.sessionsRevoked).toBe('number');
       expect(res.body.sessionsRevoked).toBeGreaterThanOrEqual(1);
 
-      // device_detail row is flagged in the DB
-      const dd = await prisma.deviceDetail.findUnique({ where: { id: deviceDetailId } });
-      expect(dd!.globally_forbidden).toBe(true);
-      expect(dd!.globally_forbidden_by).toBe(adminUserId);
+      // a forbidden_device record exists for this device
+      const fd = await prisma.forbiddenDevice.findFirst({
+        where: { device_detail_id: deviceDetailId, unforbidden: false },
+      });
+      expect(fd).not.toBeNull();
+      expect(fd!.forbidden_by).toBe(adminUserId);
 
       // The fresh session was revoked
       const sess = await prisma.sessao.findUnique({ where: { id: freshSessionId } });
@@ -1111,9 +1113,9 @@ describe('Global device blacklist endpoints', () => {
 
     it('globally blacklisting a trusted device revokes all trust records with untrusted_by/untrusted_at', async () => {
       // First lift the global blacklist so we can re-apply it
-      await prisma.deviceDetail.update({
-        where: { id: deviceDetailId },
-        data:  { globally_forbidden: false, globally_forbidden_by: null },
+      await prisma.forbiddenDevice.updateMany({
+        where: { device_detail_id: deviceDetailId, unforbidden: false },
+        data:  { unforbidden: true, unforbidden_at: new Date(), unforbidden_by: adminUserId },
       });
 
       // Create a trust record for targetUserId on this device
@@ -1182,9 +1184,10 @@ describe('Global device blacklist endpoints', () => {
       expect(res.body.id).toBe(deviceDetailId);
       expect(res.body.blacklisted).toBe(false);
 
-      const dd = await prisma.deviceDetail.findUnique({ where: { id: deviceDetailId } });
-      expect(dd!.globally_forbidden).toBe(false);
-      expect(dd!.globally_forbidden_by).toBeNull();
+      const fd = await prisma.forbiddenDevice.findFirst({
+        where: { device_detail_id: deviceDetailId, unforbidden: false },
+      });
+      expect(fd).toBeNull();
     });
 
     it('returns 409 when the device is already off the global blacklist', async () => {

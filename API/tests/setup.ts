@@ -159,31 +159,33 @@ async function ensureSchema() {
     console.error('[tests/setup] ensureSchema (usuario_password.created_by) failed (non-fatal):', err);
   }
 
-  // New columns on device_detail (global forbidden)
-  const deviceDetailColumns: [string, string][] = [
-    ['globally_forbidden',    'BOOLEAN NOT NULL DEFAULT FALSE'],
-    ['globally_forbidden_by', 'UUID'],
-  ];
-  for (const [col, type] of deviceDetailColumns) {
+  // Drop legacy globally_forbidden columns from device_detail if they still exist
+  for (const col of ['globally_forbidden', 'globally_forbidden_by', 'blacklisted', 'blacklisted_by']) {
     try {
-      await prisma.$executeRawUnsafe(
-        `ALTER TABLE "device_detail" ADD COLUMN IF NOT EXISTS "${col}" ${type}`
-      );
-      console.log(`[tests/setup] ensureSchema: verified/added device_detail.${col}`);
-    } catch (err) {
-      // If old column exists, rename it
-      try {
-        if (col === 'globally_forbidden') {
-          await prisma.$executeRawUnsafe(`ALTER TABLE "device_detail" RENAME COLUMN "blacklisted" TO "globally_forbidden"`);
-          console.log(`[tests/setup] ensureSchema: renamed device_detail.blacklisted → globally_forbidden`);
-        } else if (col === 'globally_forbidden_by') {
-          await prisma.$executeRawUnsafe(`ALTER TABLE "device_detail" RENAME COLUMN "blacklisted_by" TO "globally_forbidden_by"`);
-          console.log(`[tests/setup] ensureSchema: renamed device_detail.blacklisted_by → globally_forbidden_by`);
-        }
-      } catch {
-        console.error(`[tests/setup] ensureSchema (device_detail.${col}) failed (non-fatal):`, err);
-      }
+      await prisma.$executeRawUnsafe(`ALTER TABLE "device_detail" DROP COLUMN IF EXISTS "${col}"`);
+    } catch {
+      // non-fatal
     }
+  }
+  console.log('[tests/setup] ensureSchema: dropped legacy globally_forbidden cols from device_detail (if any)');
+
+  // New table: forbidden_device (global device blacklist history)
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "forbidden_device" (
+        "id"               UUID         NOT NULL DEFAULT gen_random_uuid(),
+        "device_detail_id" UUID         NOT NULL,
+        "timestamp"        TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "forbidden_by"     UUID,
+        "unforbidden"      BOOLEAN      NOT NULL DEFAULT FALSE,
+        "unforbidden_at"   TIMESTAMP(3),
+        "unforbidden_by"   UUID,
+        CONSTRAINT "forbidden_device_pkey" PRIMARY KEY ("id")
+      )
+    `);
+    console.log('[tests/setup] ensureSchema: created/verified forbidden_device');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (forbidden_device) failed (non-fatal):', err);
   }
 
   // New columns on usuario_lockout (locked_by, unlocked_at, unlocked_by)

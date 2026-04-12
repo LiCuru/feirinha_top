@@ -336,15 +336,15 @@ export class SecureSessionService {
                         };
                     }
 
-                    // Check if device is globally forbidden (device_detail.globally_forbidden)
+                    // Check if device is globally forbidden (forbidden_device table).
                     // Global forbidden list applies even to trusted devices — the device itself is banned.
                     const deviceId = candidate.device_detail?.id ?? null;
                     if (deviceId) {
-                        const globalBl = await prisma.deviceDetail.findUnique({
-                            where:  { id: deviceId },
-                            select: { globally_forbidden: true },
+                        const globalBl = await prisma.forbiddenDevice.findFirst({
+                            where:  { device_detail_id: deviceId, unforbidden: false },
+                            select: { id: true },
                         });
-                        if (globalBl?.globally_forbidden) {
+                        if (globalBl) {
                             console.warn(`[Security] Session ${candidate.id} rejected — device ${deviceId} is globally forbidden`);
                             await this.revokeSessionById(candidate.id, 'global_device_forbidden', null);
                             return {

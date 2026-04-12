@@ -14,8 +14,45 @@ class DeviceSecurityService {
             data: {
                 usuario_id: input.usuarioId,
                 device_detail_id: input.deviceDetailId,
+                forbidden_by: input.forbiddenBy ?? null,
             },
         });
+    }
+    /**
+     * Globally forbid a device (affects ALL users).
+     * Creates a new history record in forbidden_device.
+     */
+    static async globalForbidDevice(input) {
+        return await prismaClient_1.prisma.forbiddenDevice.create({
+            data: {
+                device_detail_id: input.deviceDetailId,
+                forbidden_by: input.forbiddenBy ?? null,
+            },
+        });
+    }
+    /**
+     * Soft-unforbid a globally forbidden device.
+     * Marks all active global forbidden records as unforbidden.
+     */
+    static async globalUnforbidDevice(input) {
+        const result = await prismaClient_1.prisma.forbiddenDevice.updateMany({
+            where: { device_detail_id: input.deviceDetailId, unforbidden: false },
+            data: {
+                unforbidden: true,
+                unforbidden_at: new Date(),
+                unforbidden_by: input.unforbiddenBy,
+            },
+        });
+        return result.count;
+    }
+    /**
+     * Check whether a device is globally forbidden (has any active forbidden_device record).
+     */
+    static async isDeviceGloballyForbidden(deviceDetailId) {
+        const record = await prismaClient_1.prisma.forbiddenDevice.findFirst({
+            where: { device_detail_id: deviceDetailId, unforbidden: false },
+        });
+        return record !== null;
     }
     /**
      * Soft-delete a forbidden-device entry: marks it as unforbidden and records who did it.

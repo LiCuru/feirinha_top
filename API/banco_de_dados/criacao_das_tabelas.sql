@@ -186,9 +186,7 @@ CREATE TABLE device_detail (
     screen_resolution VARCHAR(20),
     screen_color_depth INTEGER,
     pixel_ratio DECIMAL(3,2),
-    created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
-    globally_forbidden BOOLEAN NOT NULL DEFAULT FALSE,
-    globally_forbidden_by UUID
+    created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
 );
 
 -- sessao_detail
@@ -421,6 +419,17 @@ CREATE TABLE usuario_trusted_device (
 CREATE TABLE usuario_forbidden_device (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
+    device_detail_id UUID NOT NULL,
+    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    forbidden_by UUID,
+    unforbidden BOOLEAN NOT NULL DEFAULT FALSE,
+    unforbidden_at TIMESTAMP(3),
+    unforbidden_by UUID
+);
+
+-- forbidden_device
+CREATE TABLE forbidden_device (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     device_detail_id UUID NOT NULL,
     timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     forbidden_by UUID,
@@ -1113,9 +1122,21 @@ ADD CONSTRAINT fk_usuario_lockout_unlocked_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
-ALTER TABLE device_detail
-ADD CONSTRAINT fk_device_detail_globally_forbidden_by
-    FOREIGN KEY (globally_forbidden_by)
+ALTER TABLE forbidden_device
+ADD CONSTRAINT fk_forbidden_device_device_detail_id
+    FOREIGN KEY (device_detail_id)
+    REFERENCES device_detail(id)
+    ON DELETE RESTRICT;
+
+ALTER TABLE forbidden_device
+ADD CONSTRAINT fk_forbidden_device_forbidden_by
+    FOREIGN KEY (forbidden_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE forbidden_device
+ADD CONSTRAINT fk_forbidden_device_unforbidden_by
+    FOREIGN KEY (unforbidden_by)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 

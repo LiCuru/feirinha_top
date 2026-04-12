@@ -63,5 +63,6 @@ INSERT INTO tabela (nome) VALUES
     ('post_tag'),
     ('compra'),
     ('compra_produto'),
-    ('pagamento_pix')
+    ('pagamento_pix'),
+    ('forbidden_device')
 ON CONFLICT (nome) DO NOTHING;

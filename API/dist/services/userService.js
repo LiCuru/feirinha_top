@@ -248,11 +248,21 @@ class UserService {
             (0, twoFactorHistoryService_1.getTwoFactorRequired)(user.id),
         ]);
         if (twoFactorEnabled) {
+            const [mobileEnabled, emailEnabled] = await Promise.all([
+                (0, twoFactorHistoryService_1.getMobileEnabled)(user.id),
+                (0, twoFactorHistoryService_1.getEmailTwoFactorEnabled)(user.id),
+            ]);
+            const twoFactorMethods = [];
+            if (mobileEnabled)
+                twoFactorMethods.push('mobile');
+            if (emailEnabled)
+                twoFactorMethods.push('email');
             return {
                 requiresTwoFactor: true,
                 email: user.email,
                 userId: user.id,
-                deviceDetailId
+                deviceDetailId,
+                twoFactorMethods,
             };
         }
         // Check if 2FA is required but not yet set up — user must configure it before proceeding.

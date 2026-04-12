@@ -504,17 +504,6 @@ CREATE TABLE usuario_two_factor_email_enabled (
     cancelled_at TIMESTAMP(3)
 );
 
--- usuario_two_factor_email_required
-CREATE TABLE usuario_two_factor_email_required (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    usuario_id UUID NOT NULL,
-    required BOOLEAN NOT NULL,
-    activated_by UUID,
-    activated_at TIMESTAMP(3),
-    cancelled_by UUID,
-    cancelled_at TIMESTAMP(3)
-);
-
 -- password_reset_token
 CREATE TABLE password_reset_token (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1286,18 +1275,6 @@ ALTER TABLE usuario_two_factor_email_enabled
 ADD CONSTRAINT fk_utfee_cancelled_by
     FOREIGN KEY (cancelled_by) REFERENCES usuario(id) ON DELETE SET NULL;
 CREATE INDEX idx_utfee_usuario_id ON usuario_two_factor_email_enabled(usuario_id, activated_at DESC);
-
--- usuario_two_factor_email_required FKs
-ALTER TABLE usuario_two_factor_email_required
-ADD CONSTRAINT fk_utfer_usuario_id
-    FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
-ALTER TABLE usuario_two_factor_email_required
-ADD CONSTRAINT fk_utfer_activated_by
-    FOREIGN KEY (activated_by) REFERENCES usuario(id) ON DELETE SET NULL;
-ALTER TABLE usuario_two_factor_email_required
-ADD CONSTRAINT fk_utfer_cancelled_by
-    FOREIGN KEY (cancelled_by) REFERENCES usuario(id) ON DELETE SET NULL;
-CREATE INDEX idx_utfer_usuario_id ON usuario_two_factor_email_required(usuario_id, activated_at DESC);
 
 ALTER TABLE password_reset_token
 ADD CONSTRAINT fk_password_reset_token_usuario_id

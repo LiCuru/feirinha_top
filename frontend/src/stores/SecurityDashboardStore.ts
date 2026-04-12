@@ -71,6 +71,8 @@ export interface UserDetail {
 export interface TwoFactorStatusRow {
   id: string; email: string; nome: string | null
   two_factor_enabled: boolean; two_factor_required: boolean
+  mobile_2fa_enabled: boolean; mobile_2fa_required: boolean
+  email_2fa_enabled:  boolean
 }
 
 export interface TwoFactorHistoryEntry {
@@ -122,6 +124,12 @@ export interface ActiveSession {
   trusted_device:   boolean
 }
 
+export interface LinkedUser {
+  id:    string
+  email: string
+  nome:  string | null
+}
+
 export interface GlobalDevice {
   id:                  string
   fingerprint_hash:    string | null
@@ -133,6 +141,33 @@ export interface GlobalDevice {
   blacklisted_by:      string | null
   blacklisted_by_email: string | null
   is_trusted:          boolean
+  linked_users:        LinkedUser[]
+}
+
+export interface ForbiddenDeviceHistoryEntry {
+  id:                   string
+  device_detail_id:     string
+  user_agent:           string | null
+  device_type:          string | null
+  fingerprint_hash:     string | null
+  timestamp:            string
+  forbidden_by:         string | null
+  forbidden_by_email:   string | null
+  forbidden_by_nome:    string | null
+  unforbidden:          boolean
+  unforbidden_at:       string | null
+  unforbidden_by:       string | null
+  unforbidden_by_email: string | null
+  unforbidden_by_nome:  string | null
+  linked_users:         LinkedUser[]
+}
+
+export interface ForbiddenDeviceHistoryPage {
+  total:      number
+  page:       number
+  pageSize:   number
+  totalPages: number
+  data:       ForbiddenDeviceHistoryEntry[]
 }
 
 export interface DeviceForBlacklist {
@@ -317,6 +352,12 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   const globallyBlacklistedDevices  = ref<GloballyForbiddenDevice[]>([])
   const revokedGrants               = ref<RevokedGrant[]>([])
   const historyLoading              = ref(false)
+
+  // Forbidden device history (server-side paginated)
+  const forbiddenDeviceHistory      = ref<ForbiddenDeviceHistoryEntry[]>([])
+  const forbiddenDeviceHistoryTotal = ref(0)
+  const forbiddenDeviceHistoryPages = ref(1)
+  const forbiddenDeviceHistoryLoading = ref(false)
 
   const loading   = ref(false)
   const error     = ref<string | null>(null)
@@ -725,15 +766,53 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     finally { historyLoading.value = false }
   }
 
+  async function fetchForbiddenDeviceHistory(opts: {
+    page?: number
+    pageSize?: number
+    deviceDetailId?: string
+    forbiddenBy?: string
+    unforbidden?: 'true' | 'false' | ''
+  } = {}): Promise<void> {
+    forbiddenDeviceHistoryLoading.value = true
+    try {
+      const params = new URLSearchParams()
+      params.set('page',     String(opts.page     ?? 1))
+      params.set('pageSize', String(opts.pageSize ?? 25))
+      if (opts.deviceDetailId) params.set('deviceDetailId', opts.deviceDetailId)
+      if (opts.forbiddenBy)    params.set('forbiddenBy',    opts.forbiddenBy)
+      if (opts.unforbidden)    params.set('unforbidden',    opts.unforbidden)
+      const res = await api.get(`/admin/access/forbidden-device-history?${params}`)
+      if (!res.ok) throw new Error(await res.text())
+      const body: ForbiddenDeviceHistoryPage = await res.json()
+      forbiddenDeviceHistory.value      = body.data
+      forbiddenDeviceHistoryTotal.value = body.total
+      forbiddenDeviceHistoryPages.value = body.totalPages
+    } catch (e: any) { error.value = e.message }
+    finally { forbiddenDeviceHistoryLoading.value = false }
+  }
+
   async function adminSetTwoFactorRequired(usuarioId: string, required: boolean): Promise<{ ok: boolean; error?: string }> {
     try {
-      const res = await api.post('/admin/access/two-factor-required', { usuarioId, required })
+      const res = await api.post('/admin/access/two-factor-required', { usuarioId, required, method: 'mobile' })
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
         return { ok: false, error: body.error ?? 'Erro ao atualizar política de 2FA' }
       }
       const row = twoFactorStatusList.value.find(u => u.id === usuarioId)
-      if (row) row.two_factor_required = required
+      if (row) { row.two_factor_required = required; row.mobile_2fa_required = required }
+      return { ok: true }
+    } catch (e: any) { return { ok: false, error: e.message } }
+  }
+
+  async function adminSetEmailTwoFactorEnabled(usuarioId: string, enabled: boolean): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const res = await api.patch(`/admin/access/two-factor/email/${usuarioId}`, { enabled })
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        return { ok: false, error: body.error ?? 'Erro ao atualizar 2FA por email' }
+      }
+      const row = twoFactorStatusList.value.find(u => u.id === usuarioId)
+      if (row) row.email_2fa_enabled = enabled
       return { ok: true }
     } catch (e: any) { return { ok: false, error: e.message } }
   }
@@ -775,6 +854,8 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     globalBlacklistDevice, globalUnblacklistDevice,
     twoFactorStatusList, twoFactorStatusLoading,
     twoFactorHistory,
-    fetchTwoFactorStatus, fetchTwoFactorHistory, adminSetTwoFactorRequired, adminDisable2FA,
+    fetchTwoFactorStatus, fetchTwoFactorHistory, adminSetTwoFactorRequired, adminSetEmailTwoFactorEnabled, adminDisable2FA,
+    forbiddenDeviceHistory, forbiddenDeviceHistoryTotal, forbiddenDeviceHistoryPages, forbiddenDeviceHistoryLoading,
+    fetchForbiddenDeviceHistory,
   }
 })

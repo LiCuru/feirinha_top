@@ -29,8 +29,9 @@ import { DeviceSecurityService } from '../src/services/deviceSecurityService';
 import { ActivityLogService }    from '../src/services/activityLogService';
 import { createPasswordResetToken } from '../src/services/passwordResetService';
 import {
-  setTwoFactorEnabled,
-  setTwoFactorRequired,
+  setMobileEnabled,
+  setMobileRequired,
+  setEmailTwoFactorEnabled,
 } from '../src/services/twoFactorHistoryService';
 import { prisma } from '../src/prismaClient';
 import bcrypt from 'bcrypt';
@@ -229,8 +230,10 @@ async function cleanup() {
   await prisma.passwordResetToken.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.usuarioForbiddenDevice.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.usuarioLockout.deleteMany({ where: { usuario_id: { in: ids } } });
-  await prisma.usuarioTwoFactorEnabled.deleteMany({ where: { usuario_id: { in: ids } } });
-  await prisma.usuarioTwoFactorRequired.deleteMany({ where: { usuario_id: { in: ids } } });
+  await prisma.usuarioTwoFactorMobileEnabled.deleteMany({ where: { usuario_id: { in: ids } } });
+  await prisma.usuarioTwoFactorMobileRequired.deleteMany({ where: { usuario_id: { in: ids } } });
+  await prisma.usuarioTwoFactorEmailEnabled.deleteMany({ where: { usuario_id: { in: ids } } });
+  await prisma.twoFactorEmailOtp.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.sessaoDetail.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.sessao.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.loginAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
@@ -333,44 +336,55 @@ async function main() {
   log('Eve banned (demonstrates banned account metric)');
 
   // ── 1b. Two-factor enabled / required history ──────────────────────────────
-  section('1b. usuario_two_factor_enabled & usuario_two_factor_required history');
+  section('1b. 2FA mobile & email enabled/required history');
 
-  // Alice: enabled 2FA 20 days ago (self), then briefly disabled 10 days ago (admin: diana),
-  //        then re-enabled 5 days ago (self).
-  await prisma.usuarioTwoFactorEnabled.createMany({ data: [
-    { usuario_id: alice, enabled: true,  modified_by: alice,  modified_at: daysAgo(20) },
-    { usuario_id: alice, enabled: false, modified_by: diana,  modified_at: daysAgo(10) },
-    { usuario_id: alice, enabled: true,  modified_by: alice,  modified_at: daysAgo(5)  },
+  // ── Alice: mobile 2FA history ─────────────────────────────────────────────
+  // Enabled 20d ago (self), disabled by admin (diana) 10d ago, re-enabled 5d ago (self).
+  await prisma.usuarioTwoFactorMobileEnabled.createMany({ data: [
+    { usuario_id: alice, enabled: true,  activated_by: alice, activated_at: daysAgo(20) },
+    { usuario_id: alice, enabled: false, cancelled_by: diana, cancelled_at: daysAgo(10) },
+    { usuario_id: alice, enabled: true,  activated_by: alice, activated_at: daysAgo(5)  },
   ]});
-  log('Alice: 2FA enabled history (20d ago → disabled by admin 10d ago → re-enabled 5d ago)');
+  // Alice also activated email 2FA 3 days ago as a backup.
+  await prisma.usuarioTwoFactorEmailEnabled.createMany({ data: [
+    { usuario_id: alice, enabled: true, activated_by: alice, activated_at: daysAgo(3) },
+  ]});
+  log('Alice: mobile 2FA (20d enabled → 10d disabled by admin → 5d re-enabled); email 2FA enabled 3d ago');
 
-  // Bob: never enabled 2FA, but required policy set 15 days ago by alice (admin),
-  //      policy removed 7 days ago and re-applied 2 days ago.
-  await prisma.usuarioTwoFactorRequired.createMany({ data: [
-    { usuario_id: bob, required: true,  modified_by: alice, modified_at: daysAgo(15) },
-    { usuario_id: bob, required: false, modified_by: alice, modified_at: daysAgo(7)  },
-    { usuario_id: bob, required: true,  modified_by: alice, modified_at: daysAgo(2)  },
+  // ── Bob: email 2FA only ────────────────────────────────────────────────────
+  // Bob never set up mobile 2FA; uses email OTP instead (enabled 14d ago).
+  await prisma.usuarioTwoFactorEmailEnabled.createMany({ data: [
+    { usuario_id: bob, enabled: true, activated_by: bob, activated_at: daysAgo(14) },
   ]});
-  log('Bob: 2FA required policy toggled 3 times (currently required)');
+  // Mobile required policy toggled 3 times by alice (admin).
+  await prisma.usuarioTwoFactorMobileRequired.createMany({ data: [
+    { usuario_id: bob, required: true,  activated_by: alice, activated_at: daysAgo(15) },
+    { usuario_id: bob, required: false, cancelled_by: alice, cancelled_at: daysAgo(7)  },
+    { usuario_id: bob, required: true,  activated_by: alice, activated_at: daysAgo(2)  },
+  ]});
+  log('Bob: email 2FA enabled 14d ago; mobile required policy toggled 3× (currently required)');
 
-  // Carlos: enabled 2FA 25 days ago (self), disabled via recovery 3 days ago (self).
-  await prisma.usuarioTwoFactorEnabled.createMany({ data: [
-    { usuario_id: carlos, enabled: true,  modified_by: carlos, modified_at: daysAgo(25) },
-    { usuario_id: carlos, enabled: false, modified_by: carlos, modified_at: daysAgo(3)  },
+  // ── Carlos: mobile 2FA enabled then disabled via recovery ─────────────────
+  await prisma.usuarioTwoFactorMobileEnabled.createMany({ data: [
+    { usuario_id: carlos, enabled: true,  activated_by: carlos, activated_at: daysAgo(25) },
+    { usuario_id: carlos, enabled: false, cancelled_by: carlos, cancelled_at: daysAgo(3)  },
   ]});
-  // Admin (alice) set required policy for carlos 12 days ago.
-  await prisma.usuarioTwoFactorRequired.createMany({ data: [
-    { usuario_id: carlos, required: true,  modified_by: alice, modified_at: daysAgo(12) },
+  // Admin (alice) enforced mobile 2FA requirement 12 days ago.
+  await prisma.usuarioTwoFactorMobileRequired.createMany({ data: [
+    { usuario_id: carlos, required: true, activated_by: alice, activated_at: daysAgo(12) },
   ]});
-  log('Carlos: 2FA enabled then disabled via recovery; required policy enforced by admin');
+  log('Carlos: mobile 2FA enabled then disabled via recovery; mobile required policy enforced by admin');
 
-  // Diana: enabled 2FA 8 days ago, still active. No required policy set.
-  await prisma.usuarioTwoFactorEnabled.createMany({ data: [
-    { usuario_id: diana, enabled: true, modified_by: diana, modified_at: daysAgo(8) },
+  // ── Diana: mobile 2FA active + email 2FA active ───────────────────────────
+  await prisma.usuarioTwoFactorMobileEnabled.createMany({ data: [
+    { usuario_id: diana, enabled: true, activated_by: diana, activated_at: daysAgo(8) },
   ]});
-  log('Diana: 2FA enabled 8 days ago (currently active)');
+  await prisma.usuarioTwoFactorEmailEnabled.createMany({ data: [
+    { usuario_id: diana, enabled: true, activated_by: diana, activated_at: daysAgo(6) },
+  ]});
+  log('Diana: mobile 2FA enabled 8d ago + email 2FA enabled 6d ago (both active)');
 
-  // Eve: never had 2FA (no rows = defaults to false, consistent with history pattern).
+  // ── Eve: no 2FA (banned account — no rows needed).
 
   // ── 1c. Social profiles & WhatsApp numbers ────────────────────────────────
   section('1c. usuario_social_profile & usuario_whatsapp');
@@ -600,57 +614,74 @@ async function main() {
   // ── 7. Two-factor attempts ─────────────────────────────────────────────────
   section('7. Two-factor attempts');
 
-  // Alice: setup 20 days ago, verify to activate, regular logins, 1 disable (admin), re-setup 5d ago
+  // ── Alice: mobile app 2FA lifecycle ───────────────────────────────────────
   await prisma.twoFactorAttempt.createMany({ data: [
     { usuario_id: alice, device_detail_id: desktopDevice.id, attempt_type: 'setup',
-      success: true, created_at: daysAgo(20) },
+      method: 'app', success: true, created_at: daysAgo(20) },
     { usuario_id: alice, device_detail_id: desktopDevice.id, attempt_type: 'verify',
-      success: true, created_at: daysAgo(20, 2 * 60_000) },
+      method: 'app', success: true, created_at: daysAgo(20, 2 * 60_000) },
     { usuario_id: alice, device_detail_id: desktopDevice.id, attempt_type: 'disable',
-      success: true, created_at: daysAgo(10) },
+      method: 'app', success: true, created_at: daysAgo(10) },
     { usuario_id: alice, device_detail_id: desktopDevice.id, attempt_type: 'setup',
-      success: true, created_at: daysAgo(5) },
+      method: 'app', success: true, created_at: daysAgo(5) },
     { usuario_id: alice, device_detail_id: desktopDevice.id, attempt_type: 'verify',
-      success: true, created_at: daysAgo(5, 2 * 60_000) },
+      method: 'app', success: true, created_at: daysAgo(5, 2 * 60_000) },
     { usuario_id: alice, device_detail_id: desktopDevice.id, attempt_type: 'regenerate_backup_codes',
-      success: true, created_at: daysAgo(4) },
+      method: 'app', success: true, created_at: daysAgo(4) },
   ]});
-  // Regular successful logins spread over the last 30 days
+  // Regular app logins spread over last 30 days
   for (let day = DAYS; day >= 1; day -= rand(3, 7)) {
     await prisma.twoFactorAttempt.create({
       data: { usuario_id: alice, device_detail_id: desktopDevice.id,
-              attempt_type: 'login', success: true,
+              attempt_type: 'login', method: 'app', success: true,
               created_at: daysAgo(day, rand(0, 43_200_000)) },
     });
   }
-  log('Alice: setup → verify → logins → disable → re-setup → regenerate_backup_codes');
+  // Alice also uses email OTP occasionally (last 3 days)
+  for (let day = 3; day >= 1; day--) {
+    await prisma.twoFactorAttempt.create({
+      data: { usuario_id: alice, device_detail_id: desktopDevice.id,
+              attempt_type: 'login', method: 'email', success: true,
+              created_at: daysAgo(day, rand(0, 43_200_000)) },
+    });
+  }
+  log('Alice: mobile setup→verify→logins (app) + email OTP logins (last 3d)');
 
-  // Bob: failed 2FA login brute-force from attacker (last 7 days)
+  // ── Bob: email OTP only — attacker tries to brute-force it ────────────────
+  // Bob's legitimate email OTP logins (last 14 days)
+  for (let day = 14; day >= 1; day -= rand(2, 4)) {
+    await prisma.twoFactorAttempt.create({
+      data: { usuario_id: bob, device_detail_id: mobileDevice.id,
+              attempt_type: 'login', method: 'email', success: true,
+              created_at: daysAgo(day, rand(0, 43_200_000)) },
+    });
+  }
+  // Attacker tries email OTP brute-force (last 7 days)
   for (let day = 7; day >= 0; day--) {
     const count = rand(1, 4);
     for (let i = 0; i < count; i++) {
       await prisma.twoFactorAttempt.create({
         data: { usuario_id: bob, device_detail_id: attackerDevice.id,
-                attempt_type: 'login', success: false,
-                failure_reason: 'Invalid TOTP token',
+                attempt_type: 'login', method: 'email', success: false,
+                failure_reason: 'Invalid email OTP',
                 created_at: daysAgo(day, rand(0, 86_400_000)) },
       });
     }
   }
-  log('Bob: failed 2FA brute-force from attacker device (last 7 days)');
+  log('Bob: email OTP logins (legitimate) + failed email OTP brute-force from attacker (last 7d)');
 
-  // Carlos: setup 25 days ago, then recovery_request + recovery_verify 3 days ago
+  // ── Carlos: mobile 2FA with backup codes + recovery ───────────────────────
   await prisma.twoFactorAttempt.createMany({ data: [
     { usuario_id: carlos, device_detail_id: desktopDevice.id, attempt_type: 'setup',
-      success: true, created_at: daysAgo(25) },
+      method: 'app', success: true, created_at: daysAgo(25) },
     { usuario_id: carlos, device_detail_id: desktopDevice.id, attempt_type: 'verify',
-      success: true, created_at: daysAgo(25, 2 * 60_000) },
+      method: 'app', success: true, created_at: daysAgo(25, 2 * 60_000) },
   ]});
   // Failed backup code attempts during the attack window
   for (let i = 0; i < 3; i++) {
     await prisma.twoFactorAttempt.create({
       data: { usuario_id: carlos, device_detail_id: attackerDevice.id,
-              attempt_type: 'backup_code_login', success: false,
+              attempt_type: 'backup_code_login', method: 'backup_code', success: false,
               failure_reason: 'Invalid backup code',
               created_at: daysAgo(rand(4, 5), rand(0, 86_400_000)) },
     });
@@ -658,32 +689,38 @@ async function main() {
   // One used (consumed) backup code login
   await prisma.twoFactorAttempt.create({
     data: { usuario_id: carlos, device_detail_id: desktopDevice.id,
-            attempt_type: 'backup_code_used', success: true, created_at: daysAgo(3, 1 * 60_000) },
+            attempt_type: 'backup_code_used', method: 'backup_code',
+            success: true, created_at: daysAgo(3, 1 * 60_000) },
   });
   // Recovery flow
   await prisma.twoFactorAttempt.createMany({ data: [
     { usuario_id: carlos, device_detail_id: null, attempt_type: 'recovery_request',
-      success: true, created_at: daysAgo(3, 5 * 60_000) },
+      method: 'app', success: true, created_at: daysAgo(3, 5 * 60_000) },
     { usuario_id: carlos, device_detail_id: null, attempt_type: 'recovery_verify',
-      success: false, failure_reason: 'Invalid password',
+      method: 'app', success: false, failure_reason: 'Invalid password',
       created_at: daysAgo(3, 8 * 60_000) },
     { usuario_id: carlos, device_detail_id: null, attempt_type: 'recovery_verify',
-      success: true, created_at: daysAgo(3, 10 * 60_000) },
+      method: 'app', success: true, created_at: daysAgo(3, 10 * 60_000) },
   ]});
-  log('Carlos: setup → backup code attacks → used backup code → recovery_request → recovery_verify');
+  log('Carlos: mobile setup → backup code attacks → backup code used → recovery');
 
-  // Diana: setup 8 days ago + regular successful logins
+  // ── Diana: both mobile app + email OTP ────────────────────────────────────
   await prisma.twoFactorAttempt.createMany({ data: [
     { usuario_id: diana, device_detail_id: mobileDevice.id, attempt_type: 'setup',
-      success: true, created_at: daysAgo(8) },
+      method: 'app', success: true, created_at: daysAgo(8) },
     { usuario_id: diana, device_detail_id: mobileDevice.id, attempt_type: 'verify',
-      success: true, created_at: daysAgo(8, 2 * 60_000) },
+      method: 'app', success: true, created_at: daysAgo(8, 2 * 60_000) },
+    // Email 2FA setup
     { usuario_id: diana, device_detail_id: mobileDevice.id, attempt_type: 'login',
-      success: true, created_at: daysAgo(5) },
+      method: 'app', success: true, created_at: daysAgo(5) },
     { usuario_id: diana, device_detail_id: mobileDevice.id, attempt_type: 'login',
-      success: true, created_at: daysAgo(1) },
+      method: 'email', success: true, created_at: daysAgo(3) },
+    { usuario_id: diana, device_detail_id: laptopDevice.id, attempt_type: 'login',
+      method: 'email', success: true, created_at: daysAgo(1) },
+    { usuario_id: diana, device_detail_id: laptopDevice.id, attempt_type: 'login',
+      method: 'app', success: true, created_at: daysAgo(0, -3_600_000) },
   ]});
-  log('Diana: setup → verify → 2 successful logins');
+  log('Diana: mobile setup → logins via app + email OTP alternating');
 
   // ── 8. Password resets ────────────────────────────────────────────────────
   section('8. Password reset tokens & attempts');
@@ -1010,7 +1047,9 @@ async function main() {
     'usuario_nome','usuario_password','usuario_commission',
     'usuario_endereco','usuario_imagem','usuario_funcionalidade_acesso','usuario_lockout',
     'usuario_trusted_device','usuario_forbidden_device',
-    'usuario_two_factor_enabled','usuario_two_factor_required',
+    'usuario_two_factor_mobile_enabled','usuario_two_factor_mobile_required',
+    'usuario_two_factor_email_enabled',
+    'two_factor_email_otp',
     'sessao','sessao_detail','sessao_ip_log','device_detail',
     'login_attempt','two_factor_attempt','two_factor_recovery','password_reset_token',
     'password_reset_attempt','user_activity_log','tabela','tabela_modificada',
@@ -1031,7 +1070,9 @@ async function main() {
     SELECT id, nome FROM tabela WHERE nome IN (
       'post','produto','imagem','compra','usuario','sessao_detail',
       'login_attempt','two_factor_attempt','two_factor_recovery',
-      'usuario_lockout','usuario_two_factor_enabled','usuario_two_factor_required',
+      'usuario_lockout',
+      'usuario_two_factor_mobile_enabled','usuario_two_factor_mobile_required',
+      'usuario_two_factor_email_enabled',
       'password_reset_attempt'
     )
   `;
@@ -1080,12 +1121,16 @@ async function main() {
   }
 
   // Fetch IDs of the history rows seeded above for activity log references.
-  const twoFactorEnabledRows = await prisma.usuarioTwoFactorEnabled.findMany({
+  const twoFactorMobileEnabledRows = await prisma.usuarioTwoFactorMobileEnabled.findMany({
     where: { usuario_id: { in: [alice, carlos, diana] } },
     select: { id: true },
   });
-  const twoFactorRequiredRows = await prisma.usuarioTwoFactorRequired.findMany({
+  const twoFactorMobileRequiredRows = await prisma.usuarioTwoFactorMobileRequired.findMany({
     where: { usuario_id: { in: [bob, carlos] } },
+    select: { id: true },
+  });
+  const twoFactorEmailEnabledRows = await prisma.usuarioTwoFactorEmailEnabled.findMany({
+    where: { usuario_id: { in: [alice, bob, diana] } },
     select: { id: true },
   });
   const twoFactorRecoveryRows = await prisma.twoFactorRecovery.findMany({
@@ -1100,9 +1145,10 @@ async function main() {
     imagem:  seedImagens,
     compra:  seedCompras,
     usuario: [alice, bob, carlos, diana],
-    usuario_two_factor_enabled:  twoFactorEnabledRows.map(r => r.id),
-    usuario_two_factor_required: twoFactorRequiredRows.map(r => r.id),
-    two_factor_recovery:         twoFactorRecoveryRows.map(r => r.id),
+    usuario_two_factor_mobile_enabled:  twoFactorMobileEnabledRows.map(r => r.id),
+    usuario_two_factor_mobile_required: twoFactorMobileRequiredRows.map(r => r.id),
+    usuario_two_factor_email_enabled:   twoFactorEmailEnabledRows.map(r => r.id),
+    two_factor_recovery:                twoFactorRecoveryRows.map(r => r.id),
   };
 
   const endpoints: { method: string; path: string; table: string | null; status: number }[] = [
@@ -1288,48 +1334,76 @@ async function main() {
   }
   log(`  Password reset attempts logged: ${resetLogCount}`);
 
-  // 2FA enabled/disabled history changes → usuario_two_factor_enabled rows
-  const allTfeRows = await prisma.usuarioTwoFactorEnabled.findMany({
+  // Mobile 2FA enabled/disabled history → usuario_two_factor_mobile_enabled rows
+  const allMobileEnabledRows = await prisma.usuarioTwoFactorMobileEnabled.findMany({
     where: { usuario_id: { in: [alice, carlos, diana] } },
-    select: { id: true, usuario_id: true, enabled: true, modified_by: true, modified_at: true },
-    orderBy: { modified_at: 'asc' },
+    select: { id: true, usuario_id: true, enabled: true, activated_by: true, activated_at: true, cancelled_by: true, cancelled_at: true },
+    orderBy: { activated_at: { sort: 'asc', nulls: 'last' } },
   });
   let tfeLogCount = 0;
-  for (const row of allTfeRows) {
+  for (const row of allMobileEnabledRows) {
+    const actorId  = row.enabled ? (row.activated_by ?? row.usuario_id) : (row.cancelled_by ?? row.usuario_id);
+    const ts       = row.enabled ? (row.activated_at ?? new Date()) : (row.cancelled_at ?? new Date());
     const deviceId = row.usuario_id === diana ? mobileDevice.id : desktopDevice.id;
     const ip       = row.usuario_id === diana ? DEVICES.mobile_android.ip : DEVICES.desktop_chrome.ip;
     const endpoint = row.enabled ? '/auth/2fa/verify-setup' : '/auth/2fa/disable';
-    const tabelaModificadaId = await insertTabelaModificada('usuario_two_factor_enabled', row.id);
+    const tabelaModificadaId = await insertTabelaModificada('usuario_two_factor_mobile_enabled', row.id);
     await insertActivityLog({
-      uid: row.modified_by, deviceId, ip,
+      uid: actorId, deviceId, ip,
       sessaoDetailId: null,
       method: 'POST', endpoint,
-      status: 200, tabelaModificadaId, ts: row.modified_at,
+      status: 200, tabelaModificadaId, ts,
     });
     tfeLogCount++;
     securityLogCount++;
   }
-  log(`  2FA enabled/disabled history logged: ${tfeLogCount}`);
+  log(`  Mobile 2FA enabled/disabled history logged: ${tfeLogCount}`);
 
-  // 2FA required policy changes → usuario_two_factor_required rows
-  const allTfrRows = await prisma.usuarioTwoFactorRequired.findMany({
+  // Email 2FA enabled history → usuario_two_factor_email_enabled rows
+  const allEmailEnabledRows = await prisma.usuarioTwoFactorEmailEnabled.findMany({
+    where: { usuario_id: { in: [alice, bob, diana] } },
+    select: { id: true, usuario_id: true, enabled: true, activated_by: true, activated_at: true, cancelled_by: true, cancelled_at: true },
+    orderBy: { activated_at: { sort: 'asc', nulls: 'last' } },
+  });
+  let emailEnabledLogCount = 0;
+  for (const row of allEmailEnabledRows) {
+    const actorId  = row.enabled ? (row.activated_by ?? row.usuario_id) : (row.cancelled_by ?? row.usuario_id);
+    const ts       = row.enabled ? (row.activated_at ?? new Date()) : (row.cancelled_at ?? new Date());
+    const deviceId = row.usuario_id === bob ? mobileDevice.id : desktopDevice.id;
+    const ip       = row.usuario_id === bob ? DEVICES.mobile_android.ip : DEVICES.desktop_chrome.ip;
+    const tabelaModificadaId = await insertTabelaModificada('usuario_two_factor_email_enabled', row.id);
+    await insertActivityLog({
+      uid: actorId, deviceId, ip,
+      sessaoDetailId: null,
+      method: 'POST', endpoint: '/auth/2fa/email/enable',
+      status: 200, tabelaModificadaId, ts,
+    });
+    emailEnabledLogCount++;
+    securityLogCount++;
+  }
+  log(`  Email 2FA enabled history logged: ${emailEnabledLogCount}`);
+
+  // Mobile 2FA required policy changes → usuario_two_factor_mobile_required rows
+  const allMobileRequiredRows = await prisma.usuarioTwoFactorMobileRequired.findMany({
     where: { usuario_id: { in: [bob, carlos] } },
-    select: { id: true, usuario_id: true, modified_by: true, modified_at: true },
-    orderBy: { modified_at: 'asc' },
+    select: { id: true, usuario_id: true, required: true, activated_by: true, activated_at: true, cancelled_by: true, cancelled_at: true },
+    orderBy: { activated_at: { sort: 'asc', nulls: 'last' } },
   });
   let tfrLogCount = 0;
-  for (const row of allTfrRows) {
-    const tabelaModificadaId = await insertTabelaModificada('usuario_two_factor_required', row.id);
+  for (const row of allMobileRequiredRows) {
+    const actorId = row.required ? (row.activated_by ?? alice) : (row.cancelled_by ?? alice);
+    const ts      = row.required ? (row.activated_at ?? new Date()) : (row.cancelled_at ?? new Date());
+    const tabelaModificadaId = await insertTabelaModificada('usuario_two_factor_mobile_required', row.id);
     await insertActivityLog({
-      uid: row.modified_by, deviceId: desktopDevice.id, ip: DEVICES.desktop_chrome.ip,
+      uid: actorId, deviceId: desktopDevice.id, ip: DEVICES.desktop_chrome.ip,
       sessaoDetailId: null,
       method: 'POST', endpoint: '/admin/access/two-factor-required',
-      status: 200, tabelaModificadaId, ts: row.modified_at,
+      status: 200, tabelaModificadaId, ts,
     });
     tfrLogCount++;
     securityLogCount++;
   }
-  log(`  2FA required policy changes logged: ${tfrLogCount}`);
+  log(`  Mobile 2FA required policy changes logged: ${tfrLogCount}`);
 
   // 2FA recovery requests/completions → two_factor_recovery rows
   const allRecoveryRows = await prisma.twoFactorRecovery.findMany({
@@ -1360,7 +1434,8 @@ async function main() {
     usuarioCount, sessaoCount, loginAttemptCount2, lockoutCount,
     tfaCount, tfaRecoveryCount, prtCount, praCount,
     forbiddenCount, suspCount2,
-    tfeCount, tfrCount,
+    mobileEnabledCount, mobileRequiredCount,
+    emailEnabledCount,
     socialProfileCount, whatsappCount,
     imagemCount, produtoCount, postCount, compraCount,
     activityLogTotal,
@@ -1375,8 +1450,9 @@ async function main() {
     prisma.passwordResetAttempt.count({ where: { usuario_id: { in: allIds } } }),
     prisma.usuarioForbiddenDevice.count({ where: { usuario_id: { in: allIds } } }),
     prisma.suspiciousDeviceActivity.count(),
-    prisma.usuarioTwoFactorEnabled.count({ where: { usuario_id: { in: allIds } } }),
-    prisma.usuarioTwoFactorRequired.count({ where: { usuario_id: { in: allIds } } }),
+    prisma.usuarioTwoFactorMobileEnabled.count({ where: { usuario_id: { in: allIds } } }),
+    prisma.usuarioTwoFactorMobileRequired.count({ where: { usuario_id: { in: allIds } } }),
+    prisma.usuarioTwoFactorEmailEnabled.count({ where: { usuario_id: { in: allIds } } }),
     prisma.usuarioSocialProfile.count({ where: { usuario_id: { in: allIds } } }),
     prisma.usuarioWhatsapp.count({ where: { usuario_id: { in: allIds } } }),
     prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM imagem WHERE uploaded_by = ANY(${allIds}::uuid[])`.then(r => Number(r[0].c)),
@@ -1387,27 +1463,28 @@ async function main() {
   ]);
 
   const rows: [string, number][] = [
-    ['usuarios',                        usuarioCount],
-    ['sessao (total incl. revoked)',     sessaoCount],
-    ['login_attempt',                   loginAttemptCount2],
-    ['usuario_lockout',                 lockoutCount],
-    ['two_factor_attempt',              tfaCount],
-    ['two_factor_recovery',             tfaRecoveryCount],
-    ['usuario_two_factor_enabled',      tfeCount],
-    ['usuario_two_factor_required',     tfrCount],
-    ['usuario_social_profile',          socialProfileCount],
-    ['usuario_whatsapp',                whatsappCount],
-    ['password_reset_token',            prtCount],
-    ['password_reset_attempt',          praCount],
-    ['usuario_forbidden_device',         forbiddenCount],
-    ['suspicious_device_activity',      suspCount2],
-    ['imagem',                          imagemCount],
-    ['produto',                         produtoCount],
-    ['post',                            postCount],
-    ['compra',                          compraCount],
-    ['user_activity_log (total)',        activityLogTotal],
-    ['  ↳ regular endpoint logs',       activityCount],
-    ['  ↳ security event logs',         securityLogCount],
+    ['usuarios',                              usuarioCount],
+    ['sessao (total incl. revoked)',          sessaoCount],
+    ['login_attempt',                         loginAttemptCount2],
+    ['usuario_lockout',                       lockoutCount],
+    ['two_factor_attempt',                    tfaCount],
+    ['two_factor_recovery',                   tfaRecoveryCount],
+    ['usuario_two_factor_mobile_enabled',     mobileEnabledCount],
+    ['usuario_two_factor_mobile_required',    mobileRequiredCount],
+    ['usuario_two_factor_email_enabled',      emailEnabledCount],
+    ['usuario_social_profile',                socialProfileCount],
+    ['usuario_whatsapp',                      whatsappCount],
+    ['password_reset_token',                  prtCount],
+    ['password_reset_attempt',                praCount],
+    ['usuario_forbidden_device',              forbiddenCount],
+    ['suspicious_device_activity',            suspCount2],
+    ['imagem',                                imagemCount],
+    ['produto',                               produtoCount],
+    ['post',                                  postCount],
+    ['compra',                                compraCount],
+    ['user_activity_log (total)',             activityLogTotal],
+    ['  ↳ regular endpoint logs',            activityCount],
+    ['  ↳ security event logs',              securityLogCount],
   ];
   console.log('');
   rows.forEach(([label, count]) => console.log(`  ${label.padEnd(36)} ${String(count).padStart(5)} rows`));

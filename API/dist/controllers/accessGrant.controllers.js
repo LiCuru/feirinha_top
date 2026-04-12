@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getAllActiveGrants = exports.getTwoFactorHistory = exports.adminDisable2FA = exports.setTwoFactorRequired = exports.listUsuariosTwoFactorStatus = exports.listRevokedGrants = exports.listGloballyBlacklistedDevices = exports.listBlacklistedDevicesHistory = exports.listRevokedSessions = exports.listLockoutHistory = exports.unlockUser = exports.lockUser = exports.listActiveLockoutsAdmin = exports.globalUnblacklistDevice = exports.globalBlacklistDevice = exports.listAllDevices = exports.unblacklistDevice = exports.blacklistDevice = exports.listDevicesForBlacklist = exports.adminRevokeSession = exports.listActiveSessions = exports.setOneTimePassword = exports.getUserGrantHistory = exports.getUserGrants = exports.revokeUserAccess = exports.grantUserAccess = exports.listUsuarios = exports.listAcessos = exports.listFuncionalidades = void 0;
+exports.getAllActiveGrants = exports.getTwoFactorHistory = exports.adminSetEmailTwoFactorEnabled = exports.adminDisable2FA = exports.setTwoFactorRequired = exports.listUsuariosTwoFactorStatus = exports.listRevokedGrants = exports.listGloballyBlacklistedDevices = exports.listForbiddenDeviceHistory = exports.listBlacklistedDevicesHistory = exports.listRevokedSessions = exports.listLockoutHistory = exports.unlockUser = exports.lockUser = exports.listActiveLockoutsAdmin = exports.globalUnblacklistDevice = exports.globalBlacklistDevice = exports.listAllDevices = exports.unblacklistDevice = exports.blacklistDevice = exports.listDevicesForBlacklist = exports.adminRevokeSession = exports.listActiveSessions = exports.setOneTimePassword = exports.getUserGrantHistory = exports.getUserGrants = exports.revokeUserAccess = exports.grantUserAccess = exports.listUsuarios = exports.listAcessos = exports.listFuncionalidades = void 0;
 const prismaClient_1 = require("../prismaClient");
 const accessGrantService_1 = __importStar(require("../services/accessGrantService"));
 const passwordService_1 = require("../services/passwordService");
@@ -374,7 +374,7 @@ const unblacklistDevice = async (req, res) => {
 };
 exports.unblacklistDevice = unblacklistDevice;
 // ─── Global device forbidden list (forbidden_device table) ────────────────────
-/** List every known device with its global forbidden status */
+/** List every known device with its global forbidden status and linked users */
 const listAllDevices = async (_req, res) => {
     try {
         const rows = await prismaClient_1.prisma.deviceDetail.findMany({
@@ -388,10 +388,40 @@ const listAllDevices = async (_req, res) => {
                     take: 1,
                 },
                 usuario_trusted: { where: { trusted: true }, select: { id: true }, take: 1 },
+                sessoes: {
+                    where: { revoked: false },
+                    select: { usuario_id: true, usuario: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } } },
+                    distinct: ['usuario_id'],
+                },
+                usuario_forbidden: {
+                    where: { unforbidden: false },
+                    select: { usuario_id: true, usuario: { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } } },
+                    distinct: ['usuario_id'],
+                },
             },
         });
         res.json(rows.map(d => {
             const active = d.forbidden_devices[0] ?? null;
+            // Merge users from active sessions + per-user forbidden entries, deduplicate
+            const userMap = new Map();
+            for (const s of d.sessoes) {
+                if (!userMap.has(s.usuario_id)) {
+                    userMap.set(s.usuario_id, {
+                        id: s.usuario.id,
+                        email: s.usuario.email,
+                        nome: s.usuario.usuario_nomes[0]?.nome ?? null,
+                    });
+                }
+            }
+            for (const f of d.usuario_forbidden) {
+                if (!userMap.has(f.usuario_id)) {
+                    userMap.set(f.usuario_id, {
+                        id: f.usuario.id,
+                        email: f.usuario.email,
+                        nome: f.usuario.usuario_nomes[0]?.nome ?? null,
+                    });
+                }
+            }
             return {
                 id: d.id,
                 fingerprint_hash: d.fingerprint_hash,
@@ -403,6 +433,7 @@ const listAllDevices = async (_req, res) => {
                 blacklisted_by: active?.forbidden_by ?? null,
                 blacklisted_by_email: active?.forbidden_por?.email ?? null,
                 is_trusted: d.usuario_trusted.length > 0,
+                linked_users: Array.from(userMap.values()),
             };
         }));
     }
@@ -717,6 +748,95 @@ const listBlacklistedDevicesHistory = async (_req, res) => {
     }
 };
 exports.listBlacklistedDevicesHistory = listBlacklistedDevicesHistory;
+/**
+ * Paginated full history of the forbidden_device table.
+ * GET /admin/access/forbidden-device-history?page=1&pageSize=25&deviceDetailId=&forbiddenBy=&unforbidden=
+ */
+const listForbiddenDeviceHistory = async (req, res) => {
+    try {
+        const page = Math.max(1, parseInt(String(req.query.page ?? 1)));
+        const pageSize = Math.min(100, Math.max(1, parseInt(String(req.query.pageSize ?? 25))));
+        const skip = (page - 1) * pageSize;
+        const { deviceDetailId, forbiddenBy, unforbidden } = req.query;
+        const where = {};
+        if (deviceDetailId)
+            where.device_detail_id = deviceDetailId;
+        if (forbiddenBy)
+            where.forbidden_by = forbiddenBy;
+        if (unforbidden === 'true')
+            where.unforbidden = true;
+        if (unforbidden === 'false')
+            where.unforbidden = false;
+        const userIncludeLocal = {
+            select: {
+                id: true, email: true,
+                usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
+            },
+        };
+        const [total, rows] = await Promise.all([
+            prismaClient_1.prisma.forbiddenDevice.count({ where }),
+            prismaClient_1.prisma.forbiddenDevice.findMany({
+                where,
+                orderBy: { timestamp: 'desc' },
+                skip,
+                take: pageSize,
+                include: {
+                    device_detail: {
+                        select: {
+                            id: true, user_agent: true, device_type: true, fingerprint_hash: true,
+                            sessoes: {
+                                where: { revoked: false },
+                                select: { usuario_id: true, usuario: userIncludeLocal },
+                                distinct: ['usuario_id'],
+                            },
+                            usuario_forbidden: {
+                                where: { unforbidden: false },
+                                select: { usuario_id: true, usuario: userIncludeLocal },
+                                distinct: ['usuario_id'],
+                            },
+                        },
+                    },
+                    forbidden_por: userIncludeLocal,
+                    unforbidden_por: userIncludeLocal,
+                },
+            }),
+        ]);
+        const data = rows.map(r => {
+            const userMap = new Map();
+            for (const s of r.device_detail.sessoes) {
+                if (!userMap.has(s.usuario_id))
+                    userMap.set(s.usuario_id, { id: s.usuario.id, email: s.usuario.email, nome: s.usuario.usuario_nomes[0]?.nome ?? null });
+            }
+            for (const f of r.device_detail.usuario_forbidden) {
+                if (!userMap.has(f.usuario_id))
+                    userMap.set(f.usuario_id, { id: f.usuario.id, email: f.usuario.email, nome: f.usuario.usuario_nomes[0]?.nome ?? null });
+            }
+            return {
+                id: r.id,
+                device_detail_id: r.device_detail_id,
+                user_agent: r.device_detail.user_agent ?? null,
+                device_type: r.device_detail.device_type ?? null,
+                fingerprint_hash: r.device_detail.fingerprint_hash ?? null,
+                timestamp: r.timestamp,
+                forbidden_by: r.forbidden_by ?? null,
+                forbidden_by_email: r.forbidden_por?.email ?? null,
+                forbidden_by_nome: r.forbidden_por?.usuario_nomes[0]?.nome ?? null,
+                unforbidden: r.unforbidden,
+                unforbidden_at: r.unforbidden_at ?? null,
+                unforbidden_by: r.unforbidden_by ?? null,
+                unforbidden_by_email: r.unforbidden_por?.email ?? null,
+                unforbidden_by_nome: r.unforbidden_por?.usuario_nomes[0]?.nome ?? null,
+                linked_users: Array.from(userMap.values()),
+            };
+        });
+        res.json({ total, page, pageSize, totalPages: Math.ceil(total / pageSize), data });
+    }
+    catch (e) {
+        console.error('[admin] listForbiddenDeviceHistory:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.listForbiddenDeviceHistory = listForbiddenDeviceHistory;
 /** All globally forbidden devices (device_detail.globally_forbidden = true) */
 const listGloballyBlacklistedDevices = async (_req, res) => {
     try {
@@ -812,7 +932,6 @@ const listUsuariosTwoFactorStatus = async (_req, res) => {
                 mobile_2fa_enabled: status.mobile_enabled,
                 mobile_2fa_required: status.mobile_required,
                 email_2fa_enabled: status.email_enabled,
-                email_2fa_required: status.email_required,
             };
         }));
         res.json(result);
@@ -841,13 +960,8 @@ const setTwoFactorRequired = async (req, res) => {
             return;
         }
         const adminId = req.user.id;
-        if (method === 'email') {
-            await (0, twoFactorHistoryService_1.setEmailTwoFactorRequired)(usuarioId, required, adminId);
-        }
-        else {
-            await (0, twoFactorHistoryService_1.setMobileRequired)(usuarioId, required, adminId);
-        }
-        res.json({ message: required ? '2FA marcado como obrigatório' : 'Obrigatoriedade de 2FA removida', usuarioId, required, method: method ?? 'mobile' });
+        await (0, twoFactorHistoryService_1.setMobileRequired)(usuarioId, required, adminId);
+        res.json({ message: required ? '2FA marcado como obrigatório' : 'Obrigatoriedade de 2FA removida', usuarioId, required, method: 'mobile' });
     }
     catch (e) {
         console.error('[admin] setTwoFactorRequired:', e);
@@ -912,6 +1026,38 @@ const adminDisable2FA = async (req, res) => {
     }
 };
 exports.adminDisable2FA = adminDisable2FA;
+/**
+ * Admin toggle email 2FA for any user (enable or disable).
+ * Body: { enabled: boolean }
+ * PATCH /admin/access/two-factor/email/:usuarioId
+ */
+const adminSetEmailTwoFactorEnabled = async (req, res) => {
+    try {
+        const { usuarioId } = req.params;
+        const { enabled } = req.body;
+        if (typeof enabled !== 'boolean') {
+            res.status(400).json({ error: 'enabled (boolean) é obrigatório' });
+            return;
+        }
+        const user = await prismaClient_1.prisma.usuario.findUnique({ where: { id: usuarioId }, select: { id: true } });
+        if (!user) {
+            res.status(404).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+        const adminId = req.user.id;
+        await (0, twoFactorHistoryService_1.setEmailTwoFactorEnabled)(usuarioId, enabled, adminId);
+        res.json({
+            message: enabled ? '2FA por email ativado pelo administrador' : '2FA por email desativado pelo administrador',
+            usuarioId,
+            enabled,
+        });
+    }
+    catch (e) {
+        console.error('[admin] adminSetEmailTwoFactorEnabled:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.adminSetEmailTwoFactorEnabled = adminSetEmailTwoFactorEnabled;
 const userInclude = { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } };
 function mapHistoryRows(rows, kind, valueKey, method) {
     return rows.map((r) => ({
@@ -938,17 +1084,15 @@ const getTwoFactorHistory = async (_req, res) => {
     try {
         const inc = { usuario: userInclude, activator: userInclude, canceller: userInclude };
         const orderBy = { activated_at: 'desc' };
-        const [mobileEnabled, mobileRequired, emailEnabled, emailRequired] = await Promise.all([
+        const [mobileEnabled, mobileRequired, emailEnabled] = await Promise.all([
             prismaClient_1.prisma.usuarioTwoFactorMobileEnabled.findMany({ orderBy, include: inc }),
             prismaClient_1.prisma.usuarioTwoFactorMobileRequired.findMany({ orderBy, include: inc }),
             prismaClient_1.prisma.usuarioTwoFactorEmailEnabled.findMany({ orderBy, include: inc }),
-            prismaClient_1.prisma.usuarioTwoFactorEmailRequired.findMany({ orderBy, include: inc }),
         ]);
         const combined = [
             ...mapHistoryRows(mobileEnabled, 'enabled', 'enabled', 'mobile'),
             ...mapHistoryRows(mobileRequired, 'required', 'required', 'mobile'),
             ...mapHistoryRows(emailEnabled, 'enabled', 'enabled', 'email'),
-            ...mapHistoryRows(emailRequired, 'required', 'required', 'email'),
         ].sort((a, b) => new Date(b.changed_at ?? 0).getTime() - new Date(a.changed_at ?? 0).getTime());
         res.json(combined);
     }

@@ -7,7 +7,7 @@ import { createEmailVerifyToken } from '../src/services/emailVerificationService
 import { SecureSessionService } from '../src/services/sessionServiceSecure';
 import { createUserWithPassword } from './helpers/testHelpers';
 import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
-import { setTwoFactorEnabled, getTwoFactorEnabled } from '../src/services/twoFactorHistoryService';
+import { setTwoFactorEnabled, getTwoFactorEnabled, setEmailTwoFactorEnabled, getEmailTwoFactorEnabled } from '../src/services/twoFactorHistoryService';
 
 // Must produce the same fingerprint as TestSetup.createTestSession.
 // Fields map 1-to-1 to sessionServiceSecure.generateDeviceFingerprint inputs.
@@ -833,6 +833,253 @@ describe('Authentication Endpoints', () => {
         .post('/auth/2fa/disable')
         .send({ senha: 'TestPass123@' })
         .expect(401);
+    });
+  });
+
+  // ── GET /auth/2fa/status — per-method breakdown ─────────────────────────────
+
+  describe('GET /auth/2fa/status', () => {
+    it('returns all-false status for a user with no 2FA configured', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+
+      const res = await request(app)
+        .get('/auth/2fa/status')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(200);
+
+      expect(res.body.enabled).toBe(false);
+      expect(res.body.required).toBe(false);
+      expect(res.body.mobile_enabled).toBe(false);
+      expect(res.body.mobile_required).toBe(false);
+      expect(res.body.email_enabled).toBe(false);
+      expect(res.body.backupCodesRemaining).toBe(0);
+    });
+
+    it('reflects mobile_enabled = true when mobile 2FA is set', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+
+      await setTwoFactorEnabled(testUser.id, true, testUser.id);
+
+      const res = await request(app)
+        .get('/auth/2fa/status')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(200);
+
+      expect(res.body.mobile_enabled).toBe(true);
+      expect(res.body.email_enabled).toBe(false);
+      expect(res.body.enabled).toBe(true);
+    });
+
+    it('reflects email_enabled = true when email 2FA is set', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+
+      await setEmailTwoFactorEnabled(testUser.id, true, testUser.id);
+
+      const res = await request(app)
+        .get('/auth/2fa/status')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(200);
+
+      expect(res.body.email_enabled).toBe(true);
+      expect(res.body.mobile_enabled).toBe(false);
+      expect(res.body.enabled).toBe(true);
+    });
+
+    it('returns 401 without authentication', async () => {
+      await request(app)
+        .get('/auth/2fa/status')
+        .expect(401);
+    });
+  });
+
+  // ── POST /auth/2fa/email/enable ──────────────────────────────────────────────
+
+  describe('POST /auth/2fa/email/enable', () => {
+    it('should enable email 2FA for an authenticated user', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+
+      const res = await request(app)
+        .post('/auth/2fa/email/enable')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(200);
+
+      expect(res.body).toHaveProperty('message');
+
+      const enabled = await getEmailTwoFactorEnabled(testUser.id);
+      expect(enabled).toBe(true);
+    });
+
+    it('should return 409 when email 2FA is already enabled', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+
+      await setEmailTwoFactorEnabled(testUser.id, true, testUser.id);
+
+      await request(app)
+        .post('/auth/2fa/email/enable')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(409);
+    });
+
+    it('should return 401 without authentication', async () => {
+      await request(app)
+        .post('/auth/2fa/email/enable')
+        .expect(401);
+    });
+  });
+
+  // ── POST /auth/2fa/email/disable ─────────────────────────────────────────────
+
+  describe('POST /auth/2fa/email/disable', () => {
+    it('should disable email 2FA with correct password', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+
+      await setEmailTwoFactorEnabled(testUser.id, true, testUser.id);
+
+      const res = await request(app)
+        .post('/auth/2fa/email/disable')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ senha: 'TestPass123@' })
+        .expect(200);
+
+      expect(res.body).toHaveProperty('message');
+
+      const enabled = await getEmailTwoFactorEnabled(testUser.id);
+      expect(enabled).toBe(false);
+    });
+
+    it('should return 401 with wrong password', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+
+      await setEmailTwoFactorEnabled(testUser.id, true, testUser.id);
+
+      await request(app)
+        .post('/auth/2fa/email/disable')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ senha: 'WrongPassword123@' })
+        .expect(401);
+
+      const enabled = await getEmailTwoFactorEnabled(testUser.id);
+      expect(enabled).toBe(true);
+    });
+
+    it('should return 400 without password', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+
+      const res = await request(app)
+        .post('/auth/2fa/email/disable')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({})
+        .expect(400);
+
+      expect(res.body).toHaveProperty('error');
+    });
+
+    it('should return 409 when email 2FA is not enabled', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+
+      await request(app)
+        .post('/auth/2fa/email/disable')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ senha: 'TestPass123@' })
+        .expect(409);
+    });
+
+    it('should return 401 without authentication', async () => {
+      await request(app)
+        .post('/auth/2fa/email/disable')
+        .send({ senha: 'TestPass123@' })
+        .expect(401);
+    });
+  });
+
+  // ── POST /auth/2fa/request-email-otp ─────────────────────────────────────────
+
+  describe('POST /auth/2fa/request-email-otp', () => {
+    it('should respond 200 even for non-existent email (no enumeration)', async () => {
+      const res = await request(app)
+        .post('/auth/2fa/request-email-otp')
+        .send({ email: 'nobody@example.com' })
+        .expect(200);
+
+      expect(res.body).toHaveProperty('message');
+    });
+
+    it('should respond 200 for a user without email 2FA enabled (no enumeration)', async () => {
+      const testUser = testData.users[0];
+
+      const res = await request(app)
+        .post('/auth/2fa/request-email-otp')
+        .send({ email: testUser.email })
+        .expect(200);
+
+      expect(res.body).toHaveProperty('message');
+
+      const otpCount = await prisma.twoFactorEmailOtp.count({
+        where: { usuario_id: testUser.id },
+      });
+      expect(otpCount).toBe(0);
+    });
+
+    it('should create a TwoFactorEmailOtp record when email 2FA is enabled', async () => {
+      const testUser = testData.users[0];
+      await setEmailTwoFactorEnabled(testUser.id, true, testUser.id);
+
+      await request(app)
+        .post('/auth/2fa/request-email-otp')
+        .send({ email: testUser.email })
+        .expect(200);
+
+      const otp = await prisma.twoFactorEmailOtp.findFirst({
+        where: { usuario_id: testUser.id, used_at: null },
+        orderBy: { created_at: 'desc' },
+      });
+      expect(otp).not.toBeNull();
+      expect(otp!.expires_at.getTime()).toBeGreaterThan(Date.now());
+    });
+
+    it('should invalidate previous OTPs when a new one is requested', async () => {
+      const testUser = testData.users[0];
+      await setEmailTwoFactorEnabled(testUser.id, true, testUser.id);
+
+      await request(app)
+        .post('/auth/2fa/request-email-otp')
+        .send({ email: testUser.email })
+        .expect(200);
+
+      await request(app)
+        .post('/auth/2fa/request-email-otp')
+        .send({ email: testUser.email })
+        .expect(200);
+
+      const unusedCount = await prisma.twoFactorEmailOtp.count({
+        where: { usuario_id: testUser.id, used_at: null },
+      });
+      expect(unusedCount).toBe(1);
+    });
+
+    it('should return 400 when email is missing', async () => {
+      await request(app)
+        .post('/auth/2fa/request-email-otp')
+        .send({})
+        .expect(400);
     });
   });
 

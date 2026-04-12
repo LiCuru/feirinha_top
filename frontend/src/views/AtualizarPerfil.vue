@@ -31,30 +31,31 @@
             <h1 class='titulo'>Autenticação em dois fatores (2FA)</h1>
         </div>
 
+        <!-- Mobile (celular) 2FA card -->
         <div class='container'>
             <n-card class="twofa-card" size="small">
+                <template #header>2FA via celular (aplicativo autenticador)</template>
                 <n-spin v-if="statusLoading" />
 
                 <template v-else>
-                    <!-- Status row -->
                     <n-space align="center" justify="space-between" style="flex-wrap: wrap; gap: 12px;">
                         <n-space align="center">
-                            <n-tag :type="twoFAEnabled ? 'success' : 'warning'" size="large">
-                                {{ twoFAEnabled ? '2FA ativado' : '2FA desativado' }}
+                            <n-tag :type="mobileEnabled ? 'success' : 'warning'" size="large">
+                                {{ mobileEnabled ? '2FA via celular ativado' : '2FA via celular desativado' }}
                             </n-tag>
-                            <n-text v-if="twoFAEnabled" depth="3">
-                                {{ backupCodesCount }} código(s) de backup restante(s)
+                            <n-text v-if="mobileEnabled" depth="3">
+                                {{ backupCodesRemaining }} código(s) de backup restante(s)
                             </n-text>
                         </n-space>
                         <n-space>
                             <n-button
-                                v-if="!twoFAEnabled"
+                                v-if="!mobileEnabled"
                                 type="primary"
                                 size="small"
                                 :loading="actionLoading"
                                 @click="startSetup"
                             >
-                                Ativar 2FA
+                                Ativar 2FA via celular
                             </n-button>
                             <template v-else>
                                 <n-button
@@ -70,16 +71,65 @@
                                     :loading="actionLoading"
                                     @click="startDisable"
                                 >
-                                    Desativar 2FA
+                                    Desativar 2FA via celular
                                 </n-button>
                             </template>
                         </n-space>
                     </n-space>
 
-                    <n-alert v-if="twoFAEnabled" type="info" style="margin-top: 14px" :show-icon="false">
+                    <n-alert v-if="mobileEnabled" type="info" style="margin-top: 14px" :show-icon="false">
                         <n-text>
-                            O 2FA protege sua conta mesmo que sua senha seja comprometida.
+                            O 2FA via celular protege sua conta mesmo que sua senha seja comprometida.
                             Guarde seus códigos de backup em local seguro — eles permitem acesso de emergência caso perca o dispositivo autenticador.
+                        </n-text>
+                    </n-alert>
+                </template>
+            </n-card>
+        </div>
+
+        <!-- Email 2FA card -->
+        <div class='container'>
+            <n-card class="twofa-card" size="small">
+                <template #header>2FA via email</template>
+                <n-spin v-if="statusLoading" />
+
+                <template v-else>
+                    <n-space align="center" justify="space-between" style="flex-wrap: wrap; gap: 12px;">
+                        <n-space align="center">
+                            <n-tag :type="emailEnabled ? 'success' : 'warning'" size="large">
+                                {{ emailEnabled ? '2FA via email ativado' : '2FA via email desativado' }}
+                            </n-tag>
+                        </n-space>
+                        <n-space>
+                            <n-button
+                                v-if="!emailEnabled"
+                                type="primary"
+                                size="small"
+                                :loading="emailActionLoading"
+                                @click="startEnableEmail"
+                            >
+                                Ativar 2FA via email
+                            </n-button>
+                            <n-button
+                                v-else
+                                type="error"
+                                size="small"
+                                :loading="emailActionLoading"
+                                @click="startDisableEmail"
+                            >
+                                Desativar 2FA via email
+                            </n-button>
+                        </n-space>
+                    </n-space>
+
+                    <n-alert v-if="emailEnabled" type="info" style="margin-top: 14px" :show-icon="false">
+                        <n-text>
+                            A cada login será enviado um código de verificação para o seu email cadastrado.
+                        </n-text>
+                    </n-alert>
+                    <n-alert v-else type="default" style="margin-top: 14px" :show-icon="false">
+                        <n-text depth="3">
+                            Ao ativar, um código será enviado ao seu email em cada login. Não é necessário aplicativo autenticador.
                         </n-text>
                     </n-alert>
                 </template>
@@ -228,6 +278,51 @@
             </n-card>
         </n-modal>
 
+        <!-- ── Modal: Confirmar ativação de email 2FA ── -->
+        <n-modal v-model:show="showEnableEmailModal" :mask-closable="false" :closable="false">
+            <n-card style="width: 400px" title="Ativar 2FA via email" :bordered="false" size="huge" role="dialog" aria-modal="true">
+                <n-space vertical size="large">
+                    <n-text depth="3">
+                        Ao ativar, um código de verificação será enviado ao seu email em cada login.
+                        Você não precisará de um aplicativo autenticador.
+                    </n-text>
+                    <n-alert v-if="enableEmailError" type="error" :title="enableEmailError" closable @close="enableEmailError = null" />
+                    <n-space justify="end">
+                        <n-button :disabled="emailActionLoading" @click="showEnableEmailModal = false; enableEmailError = null">Cancelar</n-button>
+                        <n-button type="primary" :loading="emailActionLoading" @click="confirmEnableEmail">Ativar 2FA via email</n-button>
+                    </n-space>
+                </n-space>
+            </n-card>
+        </n-modal>
+
+        <!-- ── Modal: Desativar email 2FA (confirmação de senha) ── -->
+        <n-modal v-model:show="showDisableEmailModal" :mask-closable="false" :closable="false">
+            <n-card style="width: 400px" title="Desativar 2FA via email" :bordered="false" size="huge" role="dialog" aria-modal="true">
+                <n-space vertical size="large">
+                    <n-alert type="warning" title="Atenção">
+                        Desativar o 2FA por email reduz a segurança da sua conta.
+                        Confirme sua senha para continuar.
+                    </n-alert>
+                    <n-form ref="disableEmailFormRef" :model="disableEmailData" :rules="disableEmailRules" @submit.prevent="confirmDisableEmail">
+                        <n-form-item label="Sua senha" path="senha">
+                            <n-input
+                                v-model:value="disableEmailData.senha"
+                                type="password"
+                                show-password-on="click"
+                                placeholder="Digite sua senha atual"
+                                @keyup.enter="confirmDisableEmail"
+                            />
+                        </n-form-item>
+                    </n-form>
+                    <n-alert v-if="disableEmailError" type="error" :title="disableEmailError" closable @close="disableEmailError = null" />
+                    <n-space justify="end">
+                        <n-button :disabled="emailActionLoading" @click="showDisableEmailModal = false; disableEmailData.senha = ''; disableEmailError = null">Cancelar</n-button>
+                        <n-button type="error" :loading="emailActionLoading" @click="confirmDisableEmail">Desativar 2FA via email</n-button>
+                    </n-space>
+                </n-space>
+            </n-card>
+        </n-modal>
+
         <!-- ── Modal: Confirmar senha para novos códigos de backup ── -->
         <n-modal v-model:show="showBackupConfirmModal" :mask-closable="false" :closable="false">
             <n-card style="width: 400px" title="Confirmar identidade" :bordered="false" size="huge" role="dialog" aria-modal="true">
@@ -295,10 +390,12 @@ const authStore = useAuthStore()
 const message = useMessage()
 
 // ── 2FA state ────────────────────────────────────────────────────────────────
-const statusLoading   = ref(true)
-const actionLoading   = ref(false)
-const twoFAEnabled    = ref(false)
-const backupCodesCount = ref(0)
+const statusLoading     = ref(true)
+const actionLoading     = ref(false)
+const emailActionLoading = ref(false)
+const mobileEnabled     = ref(false)
+const emailEnabled      = ref(false)
+const backupCodesRemaining = ref(0)
 
 // Setup password-confirm modal
 const showSetupPasswordModal  = ref(false)
@@ -321,12 +418,23 @@ const setupError      = ref<string | null>(null)
 const verifyFormRef   = ref<FormInst | null>(null)
 const verifyData      = ref({ code: '' })
 
-// Disable modal
+// Disable mobile 2FA modal
 const showDisableModal = ref(false)
 const disableLoading   = ref(false)
 const disableError     = ref<string | null>(null)
 const disableFormRef   = ref<FormInst | null>(null)
 const disableData      = ref({ senha: '' })
+
+// Enable/disable email 2FA modals
+const showEnableEmailModal  = ref(false)
+const enableEmailError      = ref<string | null>(null)
+const showDisableEmailModal = ref(false)
+const disableEmailError     = ref<string | null>(null)
+const disableEmailFormRef   = ref<FormInst | null>(null)
+const disableEmailData      = ref({ senha: '' })
+const disableEmailRules: FormRules = {
+  senha: [{ required: true, message: 'Senha é obrigatória', trigger: 'blur' }],
+}
 
 // Backup codes password-confirm modal
 const showBackupConfirmModal = ref(false)
@@ -359,8 +467,9 @@ async function refreshStatus() {
   statusLoading.value = true
   const status = await authStore.get2FAStatus()
   if (status) {
-    twoFAEnabled.value    = status.enabled
-    backupCodesCount.value = status.backupCodesCount
+    mobileEnabled.value        = status.mobile_enabled
+    emailEnabled.value         = status.email_enabled
+    backupCodesRemaining.value = status.backupCodesRemaining
   }
   statusLoading.value = false
 }
@@ -408,9 +517,9 @@ async function confirmSetup() {
     setupError.value = result.error ?? 'Código inválido'
     return
   }
-  setupStep.value  = 'done'
-  twoFAEnabled.value = true
-  backupCodesCount.value = setupBackupCodes.value.length
+  setupStep.value            = 'done'
+  mobileEnabled.value        = true
+  backupCodesRemaining.value = setupBackupCodes.value.length
 }
 
 function cancelSetup() {
@@ -451,11 +560,55 @@ async function confirmDisable() {
     disableError.value = result.error ?? 'Erro ao desativar 2FA'
     return
   }
-  showDisableModal.value  = false
-  disableData.value.senha = ''
-  twoFAEnabled.value      = false
-  backupCodesCount.value  = 0
-  message.success('2FA desativado com sucesso')
+  showDisableModal.value     = false
+  disableData.value.senha    = ''
+  mobileEnabled.value        = false
+  backupCodesRemaining.value = 0
+  message.success('2FA via celular desativado com sucesso')
+}
+
+// ── Email 2FA flow ────────────────────────────────────────────────────────────
+
+function startEnableEmail() {
+  enableEmailError.value     = null
+  showEnableEmailModal.value = true
+}
+
+async function confirmEnableEmail() {
+  emailActionLoading.value = true
+  enableEmailError.value   = null
+  const result = await authStore.enableEmail2FA()
+  emailActionLoading.value = false
+  if (!result.ok) {
+    enableEmailError.value = result.error ?? 'Erro ao ativar 2FA por email'
+    return
+  }
+  showEnableEmailModal.value = false
+  emailEnabled.value         = true
+  message.success('2FA via email ativado com sucesso')
+}
+
+function startDisableEmail() {
+  disableEmailData.value.senha = ''
+  disableEmailError.value      = null
+  showDisableEmailModal.value  = true
+}
+
+async function confirmDisableEmail() {
+  if (!disableEmailFormRef.value) return
+  try { await disableEmailFormRef.value.validate() } catch { return }
+  emailActionLoading.value    = true
+  disableEmailError.value     = null
+  const result = await authStore.disableEmail2FA(disableEmailData.value.senha)
+  emailActionLoading.value    = false
+  if (!result.ok) {
+    disableEmailError.value = result.error ?? 'Erro ao desativar 2FA por email'
+    return
+  }
+  showDisableEmailModal.value  = false
+  disableEmailData.value.senha = ''
+  emailEnabled.value           = false
+  message.success('2FA via email desativado com sucesso')
 }
 
 // ── Regenerate backup codes ───────────────────────────────────────────────────

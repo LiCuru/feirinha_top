@@ -321,8 +321,8 @@
               </div>
             </template>
             <template #header-extra>
-              <n-button size="small" secondary @click="openHistoryDrawer('globalBlacklist')">
-                Ver bloqueados globalmente
+              <n-button size="small" secondary @click="openForbiddenDeviceHistory()">
+                Histórico de proibição de dispositivo
               </n-button>
             </template>
             <n-data-table
@@ -339,7 +339,7 @@
           <n-card class="section-card">
             <template #header>
               <div>
-                <div>Política de 2FA por usuário</div>
+                <div>2FA via celular por usuário</div>
                 <n-text depth="3" style="font-size:0.85rem;font-weight:normal;">
                   Define quais contas são obrigadas a usar autenticação em dois fatores
                 </n-text>
@@ -347,11 +347,11 @@
             </template>
             <template #header-extra>
               <n-space>
-                <n-button size="small" secondary :loading="store.twoFactorStatusLoading" @click="store.fetchTwoFactorStatus()">
-                  Atualizar
+                <n-button size="small" secondary @click="openMobileEnabledHistory()">
+                  Histórico de ativação
                 </n-button>
-                <n-button size="small" secondary @click="openHistoryDrawer('twoFactorHistory')">
-                  Ver histórico
+                <n-button size="small" secondary @click="openMobileRequiredHistory()">
+                  Histórico de obrigatoriedade
                 </n-button>
               </n-space>
             </template>
@@ -369,6 +369,37 @@
               striped
             />
             <n-alert v-if="tfaActionError" type="error" :title="tfaActionError" closable @close="tfaActionError = null" style="margin-top:8px" />
+          </n-card>
+
+          <!-- Email 2FA Management -->
+          <n-card class="section-card">
+            <template #header>
+              <div>
+                <div>2FA via email por usuário</div>
+                <n-text depth="3" style="font-size:0.85rem;font-weight:normal;">
+                  Ative ou desative o 2FA via email para cada conta
+                </n-text>
+              </div>
+            </template>
+            <template #header-extra>
+              <n-button size="small" secondary @click="openEmailEnabledHistory()">
+                Histórico de ativação
+              </n-button>
+            </template>
+            <n-input
+              v-model:value="emailTfaFilter"
+              placeholder="Filtrar por nome ou email…"
+              clearable
+              class="filter-input"
+            />
+            <n-data-table
+              :columns="emailTfaPolicyColumns"
+              :data="filteredEmailTfaStatus"
+              :pagination="{ pageSize: 15 }"
+              size="small"
+              striped
+            />
+            <n-alert v-if="emailTfaActionError" type="error" :title="emailTfaActionError" closable @close="emailTfaActionError = null" style="margin-top:8px" />
           </n-card>
 
           <!-- Active grants table -->
@@ -620,6 +651,80 @@
     </n-drawer-content>
   </n-drawer>
 
+  <!-- ── Forbidden device history drawer (server-side paginated) ──────────── -->
+  <n-drawer v-model:show="fdHistoryDrawerOpen" width="1100" placement="right" class="detail-drawer">
+    <n-drawer-content closable class="detail-drawer-content">
+      <template #header>
+        Histórico de proibição de dispositivo
+        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+          {{ store.forbiddenDeviceHistoryTotal }} registro(s)
+        </n-text>
+      </template>
+
+      <!-- Filters row -->
+      <n-space align="center" style="margin-bottom:12px;flex-wrap:wrap">
+        <n-input
+          v-model:value="fdHistoryFilterDevice"
+          placeholder="Filtrar por Device ID…"
+          clearable
+          style="width:220px"
+          @keyup.enter="applyFdHistoryFilters"
+          @clear="applyFdHistoryFilters"
+        />
+        <n-input
+          v-model:value="fdHistoryFilterForbiddenBy"
+          placeholder="Filtrar por proibido por (ID)…"
+          clearable
+          style="width:230px"
+          @keyup.enter="applyFdHistoryFilters"
+          @clear="applyFdHistoryFilters"
+        />
+        <n-select
+          v-model:value="fdHistoryFilterStatus"
+          :options="[
+            { label: 'Todos', value: '' },
+            { label: 'Proibição ativa', value: 'false' },
+            { label: 'Removido', value: 'true' },
+          ]"
+          style="width:180px"
+          @update:value="applyFdHistoryFilters"
+        />
+        <n-button type="primary" size="small" :loading="store.forbiddenDeviceHistoryLoading" @click="applyFdHistoryFilters">
+          Filtrar
+        </n-button>
+      </n-space>
+
+      <n-spin :show="store.forbiddenDeviceHistoryLoading">
+        <n-empty
+          v-if="!store.forbiddenDeviceHistory.length && !store.forbiddenDeviceHistoryLoading"
+          description="Nenhum registro encontrado"
+          style="margin-top:2rem"
+        />
+        <template v-else>
+          <n-data-table
+            :columns="fdHistoryColumns"
+            :data="enrichedFdHistory"
+            :pagination="false"
+            size="small"
+            striped
+            :max-height="drawerTableHeight - 80"
+          />
+          <div style="display:flex;justify-content:flex-end;margin-top:12px">
+            <n-pagination
+              v-model:page="fdHistoryPage"
+              :page-count="store.forbiddenDeviceHistoryPages"
+              :page-size="fdHistoryPageSize"
+              :page-sizes="[10, 25, 50, 100]"
+              show-size-picker
+              @update:page="onFdHistoryPageChange"
+              @update:page-size="(size: number) => { fdHistoryPageSize.value = size; applyFdHistoryFilters() }"
+            />
+          </div>
+        </template>
+      </n-spin>
+    </n-drawer-content>
+  </n-drawer>
+
   <!-- ── Revoked grants history drawer ────────────────────────────────────── -->
   <n-drawer v-model:show="historyDrawer.revokedGrants" width="960" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
@@ -656,6 +761,78 @@
           :columns="twoFactorHistoryColumns"
           :data="filteredTwoFactorHistory"
           :pagination="{ pageSize: 15 }"
+          size="small"
+          striped
+          :max-height="drawerTableHeight"
+        />
+      </n-spin>
+    </n-drawer-content>
+  </n-drawer>
+
+  <!-- ── Mobile 2FA enabled history drawer ───────────────────────────────── -->
+  <n-drawer v-model:show="mobileEnabledHistoryOpen" width="1000" placement="right" class="detail-drawer">
+    <n-drawer-content closable class="detail-drawer-content">
+      <template #header>
+        Histórico de ativação de 2FA via celular
+        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+          {{ filteredMobileEnabled.length }} / {{ mobileTfaEnabledRows.length }}
+        </n-text>
+      </template>
+      <n-spin :show="store.historyLoading">
+        <n-empty v-if="!mobileTfaEnabledRows.length && !store.historyLoading" description="Nenhum registro encontrado" style="margin-top:2rem" />
+        <n-data-table
+          v-else
+          :columns="mobileEnabledColumns"
+          :data="filteredMobileEnabled"
+          :pagination="{ pageSize: 20 }"
+          size="small"
+          striped
+          :max-height="drawerTableHeight"
+        />
+      </n-spin>
+    </n-drawer-content>
+  </n-drawer>
+
+  <!-- ── Mobile 2FA required history drawer ───────────────────────────────── -->
+  <n-drawer v-model:show="mobileRequiredHistoryOpen" width="1000" placement="right" class="detail-drawer">
+    <n-drawer-content closable class="detail-drawer-content">
+      <template #header>
+        Histórico de obrigatoriedade de 2FA via celular
+        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+          {{ filteredMobileRequired.length }} / {{ mobileTfaRequiredRows.length }}
+        </n-text>
+      </template>
+      <n-spin :show="store.historyLoading">
+        <n-empty v-if="!mobileTfaRequiredRows.length && !store.historyLoading" description="Nenhum registro encontrado" style="margin-top:2rem" />
+        <n-data-table
+          v-else
+          :columns="mobileRequiredColumns"
+          :data="filteredMobileRequired"
+          :pagination="{ pageSize: 20 }"
+          size="small"
+          striped
+          :max-height="drawerTableHeight"
+        />
+      </n-spin>
+    </n-drawer-content>
+  </n-drawer>
+
+  <!-- ── Email 2FA enabled history drawer ─────────────────────────────────── -->
+  <n-drawer v-model:show="emailEnabledHistoryOpen" width="1000" placement="right" class="detail-drawer">
+    <n-drawer-content closable class="detail-drawer-content">
+      <template #header>
+        Histórico de ativação de 2FA via email
+        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+          {{ filteredEmailEnabled.length }} / {{ emailTfaEnabledRows.length }}
+        </n-text>
+      </template>
+      <n-spin :show="store.historyLoading">
+        <n-empty v-if="!emailTfaEnabledRows.length && !store.historyLoading" description="Nenhum registro encontrado" style="margin-top:2rem" />
+        <n-data-table
+          v-else
+          :columns="emailEnabledColumns"
+          :data="filteredEmailEnabled"
+          :pagination="{ pageSize: 20 }"
           size="small"
           striped
           :max-height="drawerTableHeight"
@@ -803,7 +980,7 @@ import TableTagsCell from '../components/TableTagsCell.vue'
 import {
   NTabs, NTabPane, NCard, NGrid, NGi, NStatistic, NText, NSpace, NTag,
   NDataTable, NButton, NSelect, NSpin, NEmpty, NForm, NFormItem,
-  NAlert, NInput, NInputNumber, NDrawer, NDrawerContent, NModal, NDivider,
+  NAlert, NInput, NInputNumber, NDrawer, NDrawerContent, NModal, NDivider, NPagination,
   NDialogProvider, createDiscreteApi, darkTheme,
   type DataTableColumns,
 } from 'naive-ui'
@@ -1510,6 +1687,28 @@ const globalDevicesColumns = computed<DataTableColumns>(() => [
     render: (row: any) => row.blacklisted_by_email ?? '—',
   },
   {
+    key: 'linked_users', width: 200, ellipsis: true,
+    title: 'Usuários vinculados',
+    render: (row: any) => {
+      const users: { id: string; email: string; nome: string | null }[] = row.linked_users ?? []
+      if (!users.length) return h('span', { style: 'color:#999' }, '—')
+      return h('div', { style: 'display:flex;flex-direction:column;gap:2px' },
+        users.slice(0, 3).map(u =>
+          h('span', {
+            class: 'fp-link',
+            style: 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px;display:block',
+            title: u.email,
+            onClick: (e: MouseEvent) => { e.stopPropagation(); openUserModal(u.id) },
+          }, u.nome ? `${u.nome} (${u.email})` : u.email)
+        ).concat(
+          users.length > 3
+            ? [h('span', { style: 'color:#999;font-size:0.8rem' }, `+${users.length - 3} mais`)]
+            : []
+        )
+      )
+    },
+  },
+  {
     key: 'actions', width: W_GD_ACTION,
     title: 'Ações',
     render: (row: any) => row.blacklisted
@@ -2004,6 +2203,136 @@ const historyFetchMap: Record<HistoryDrawerKey, () => Promise<void>> = {
   twoFactorHistory:  store.fetchTwoFactorHistory,
 }
 
+// ─── Forbidden device history drawer (server-side paginated) ──────────────────
+
+const fdHistoryDrawerOpen      = ref(false)
+const fdHistoryPage            = ref(1)
+const fdHistoryPageSize        = ref(25)
+const fdHistoryFilterDevice    = ref('')
+const fdHistoryFilterForbiddenBy = ref('')
+const fdHistoryFilterStatus    = ref<'' | 'true' | 'false'>('')
+
+async function openForbiddenDeviceHistory() {
+  fdHistoryDrawerOpen.value = true
+  fdHistoryPage.value = 1
+  await loadForbiddenDeviceHistory()
+}
+
+async function loadForbiddenDeviceHistory() {
+  await store.fetchForbiddenDeviceHistory({
+    page:           fdHistoryPage.value,
+    pageSize:       fdHistoryPageSize.value,
+    deviceDetailId: fdHistoryFilterDevice.value || undefined,
+    forbiddenBy:    fdHistoryFilterForbiddenBy.value || undefined,
+    unforbidden:    fdHistoryFilterStatus.value || undefined,
+  })
+}
+
+async function onFdHistoryPageChange(page: number) {
+  fdHistoryPage.value = page
+  await loadForbiddenDeviceHistory()
+}
+
+async function applyFdHistoryFilters() {
+  fdHistoryPage.value = 1
+  await loadForbiddenDeviceHistory()
+}
+
+const enrichedFdHistory = computed(() =>
+  splitDatetime(store.forbiddenDeviceHistory, ['timestamp', 'unforbidden_at'])
+)
+
+const fdHistoryColumns = computed<DataTableColumns>(() => [
+  {
+    key: 'device_detail_id', width: 115,
+    title: 'Device ID',
+    render: (row: any) => h('span', {
+      class: 'fp-link',
+      title: row.device_detail_id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openDeviceModal(row.device_detail_id) },
+    }, row.device_detail_id.slice(0, 8) + '…'),
+  },
+  {
+    key: 'device_type', width: 110,
+    title: 'Tipo',
+    render: (row: any) => row.device_type ?? '—',
+  },
+  {
+    key: 'fingerprint_hash', width: 135, ellipsis: true,
+    title: 'Fingerprint',
+    render: (row: any) => row.fingerprint_hash ? row.fingerprint_hash.slice(0, 12) + '…' : '—',
+  },
+  {
+    key: 'user_agent', ellipsis: true,
+    title: 'User Agent',
+    render: (row: any) => row.user_agent ?? '—',
+  },
+  {
+    key: 'linked_users', width: 200, ellipsis: true,
+    title: 'Usuários vinculados',
+    render: (row: any) => {
+      const users: { id: string; email: string; nome: string | null }[] = row.linked_users ?? []
+      if (!users.length) return h('span', { style: 'color:#999' }, '—')
+      return h('div', { style: 'display:flex;flex-direction:column;gap:2px' },
+        users.slice(0, 3).map(u =>
+          h('span', {
+            class: 'fp-link',
+            style: 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px;display:block',
+            title: u.email,
+            onClick: (e: MouseEvent) => { e.stopPropagation(); openUserModal(u.id) },
+          }, u.nome ? `${u.nome} (${u.email})` : u.email)
+        ).concat(
+          users.length > 3
+            ? [h('span', { style: 'color:#999;font-size:0.8rem' }, `+${users.length - 3} mais`)]
+            : []
+        )
+      )
+    },
+  },
+  {
+    key: 'timestamp_date', width: W_DATE_COL,
+    title: 'Data proibição',
+    render: (row: any) => row.timestamp_date ?? '—',
+  },
+  {
+    key: 'timestamp_time', width: W_TIME_COL,
+    title: 'Hora',
+    render: (row: any) => row.timestamp_time ?? '—',
+  },
+  {
+    key: 'forbidden_by_email', width: 180, ellipsis: true,
+    title: 'Proibido por',
+    render: (row: any) => row.forbidden_by
+      ? userCell(row.forbidden_by, row.forbidden_by_nome, row.forbidden_by_email ?? row.forbidden_by)
+      : '—',
+  },
+  {
+    key: 'unforbidden', width: 110,
+    title: 'Status',
+    render: (row: any) => h(NTag, {
+      size: 'small',
+      type: row.unforbidden ? 'success' : 'error',
+    }, { default: () => row.unforbidden ? 'Removido' : 'Ativo' }),
+  },
+  {
+    key: 'unforbidden_at_date', width: W_DATE_COL,
+    title: 'Data remoção',
+    render: (row: any) => row.unforbidden_at_date ?? '—',
+  },
+  {
+    key: 'unforbidden_at_time', width: W_TIME_COL,
+    title: 'Hora remoção',
+    render: (row: any) => row.unforbidden_at_time ?? '—',
+  },
+  {
+    key: 'unforbidden_by_email', width: 180, ellipsis: true,
+    title: 'Removido por',
+    render: (row: any) => row.unforbidden_by
+      ? userCell(row.unforbidden_by, row.unforbidden_by_nome, row.unforbidden_by_email ?? row.unforbidden_by)
+      : '—',
+  },
+])
+
 async function openHistoryDrawer(key: HistoryDrawerKey) {
   historyDrawer.value[key] = true
   await historyFetchMap[key]()
@@ -2054,7 +2383,7 @@ const filteredRevokedGrants = computed(() =>
 )
 
 const enrichedTwoFactorHistory = computed(() =>
-  splitDatetime(store.twoFactorHistory, ['modified_at'])
+  splitDatetime(store.twoFactorHistory, ['activated_at', 'cancelled_at'])
 )
 const filteredTwoFactorHistory = computed(() =>
   enrichedTwoFactorHistory.value.filter(r => matchesAll(r, tfhFilters.value))
@@ -2274,22 +2603,196 @@ const revokedGrantsColumns = computed<DataTableColumns>(() => [
   },
 ])
 
-// ── 2FA history columns ───────────────────────────────────────────────────────
+// ── Mobile 2FA enabled / required history ─────────────────────────────────────
+
+const mobileEnabledHistoryOpen  = ref(false)
+const mobileRequiredHistoryOpen = ref(false)
+const mefFilters = ref<Record<string, string>>({}) // mobile enabled filters
+const mrfFilters = ref<Record<string, string>>({}) // mobile required filters
+
+// Derive mobile-only rows from the combined twoFactorHistory store array
+const mobileTfaEnabledRows = computed(() =>
+  store.twoFactorHistory.filter((r: any) => r.method === 'mobile' && r.kind === 'enabled')
+)
+const mobileTfaRequiredRows = computed(() =>
+  store.twoFactorHistory.filter((r: any) => r.method === 'mobile' && r.kind === 'required')
+)
+
+const enrichedMobileEnabled = computed(() =>
+  splitDatetime(mobileTfaEnabledRows.value, ['activated_at', 'cancelled_at'])
+)
+const enrichedMobileRequired = computed(() =>
+  splitDatetime(mobileTfaRequiredRows.value, ['activated_at', 'cancelled_at'])
+)
+
+const filteredMobileEnabled = computed(() =>
+  enrichedMobileEnabled.value.filter(r => matchesAll(r, mefFilters.value))
+)
+const filteredMobileRequired = computed(() =>
+  enrichedMobileRequired.value.filter(r => matchesAll(r, mrfFilters.value))
+)
+
+async function openMobileEnabledHistory() {
+  mobileEnabledHistoryOpen.value = true
+  await store.fetchTwoFactorHistory()
+}
+async function openMobileRequiredHistory() {
+  mobileRequiredHistoryOpen.value = true
+  await store.fetchTwoFactorHistory()
+}
+
+/** Shared column builder for mobile 2FA history tables. */
+function mobileHistoryColumns(
+  filters: Record<string, string>,
+  enriched: ReturnType<typeof computed<any[]>>['value'],
+  valueLabel: string,
+): DataTableColumns {
+  return [
+    {
+      key: 'usuario_email', width: 200, ellipsis: true,
+      title: () => colHeader('Usuário', 'usuario_email', filters),
+      render: (row: any) => userCell(row.usuario_id, row.usuario_nome, row.usuario_email),
+    },
+    {
+      key: 'value', width: 110,
+      title: () => colHeaderSelect(valueLabel, 'value', filters, [
+        { label: 'Sim', value: 'true'  },
+        { label: 'Não', value: 'false' },
+      ]),
+      render: (row: any) => h(NTag, { size: 'small', type: row.value ? 'success' : 'default' },
+        { default: () => row.value ? 'Sim' : 'Não' }),
+    },
+    {
+      key: 'activated_by_email', width: 200, ellipsis: true,
+      title: () => colHeader('Ativado por', 'activated_by_email', filters),
+      render: (row: any) => row.activated_by
+        ? userCell(row.activated_by, row.activated_by_nome, row.activated_by_email ?? row.activated_by)
+        : h('span', { style: 'opacity:.5' }, '—'),
+    },
+    dateCol('Data ativação', 'activated_at', filters, enriched),
+    { key: 'activated_at_time', width: W_TIME_COL,
+      title: () => colHeader('Hora ativação', 'activated_at_time', filters),
+      render: (row: any) => row.activated_at_time ?? '—' },
+    {
+      key: 'cancelled_by_email', width: 200, ellipsis: true,
+      title: () => colHeader('Cancelado por', 'cancelled_by_email', filters),
+      render: (row: any) => row.cancelled_by
+        ? userCell(row.cancelled_by, row.cancelled_by_nome, row.cancelled_by_email ?? row.cancelled_by)
+        : h('span', { style: 'opacity:.5' }, '—'),
+    },
+    dateCol('Data cancelamento', 'cancelled_at', filters, enriched),
+    { key: 'cancelled_at_time', width: W_TIME_COL,
+      title: () => colHeader('Hora cancelamento', 'cancelled_at_time', filters),
+      render: (row: any) => row.cancelled_at_time ?? '—' },
+  ]
+}
+
+const mobileEnabledColumns = computed<DataTableColumns>(() =>
+  mobileHistoryColumns(mefFilters.value, enrichedMobileEnabled.value, 'Ativo')
+)
+const mobileRequiredColumns = computed<DataTableColumns>(() =>
+  mobileHistoryColumns(mrfFilters.value, enrichedMobileRequired.value, 'Obrigatório')
+)
+
+// ── Email 2FA card ─────────────────────────────────────────────────────────────
+
+const emailTfaFilter = ref('')
+
+const filteredEmailTfaStatus = computed(() => {
+  const q = emailTfaFilter.value.toLowerCase()
+  if (!q) return store.twoFactorStatusList
+  return store.twoFactorStatusList.filter(u =>
+    u.email.toLowerCase().includes(q) || (u.nome ?? '').toLowerCase().includes(q)
+  )
+})
+
+const emailTfaActionError = ref<string | null>(null)
+
+async function handleAdminSetEmailEnabled(row: any, enabled: boolean) {
+  const result = await store.adminSetEmailTwoFactorEnabled(row.id, enabled)
+  if (!result.ok) emailTfaActionError.value = result.error ?? 'Erro ao atualizar 2FA por email'
+}
+
+const emailTfaPolicyColumns = computed<DataTableColumns>(() => [
+  {
+    key: 'nome', width: 180, ellipsis: true,
+    title: 'Usuário',
+    render: (row: any) => userCell(row.id, row.nome, row.email),
+  },
+  {
+    key: 'email_2fa_enabled', width: 145,
+    title: 'Estado',
+    render: (row: any) => h(NTag, {
+      size: 'small',
+      type: row.email_2fa_enabled ? 'success' : 'default',
+    }, { default: () => row.email_2fa_enabled ? 'Ativo' : 'Inativo' }),
+  },
+  {
+    key: 'actions', width: 180,
+    title: 'Ações',
+    render: (row: any) => row.email_2fa_enabled
+      ? h(NButton, {
+          size: 'small', ghost: true, type: 'error',
+          onClick: () => handleAdminSetEmailEnabled(row, false),
+        }, { default: () => 'Desativar 2FA por email' })
+      : h(NButton, {
+          size: 'small', ghost: true, type: 'primary',
+          onClick: () => handleAdminSetEmailEnabled(row, true),
+        }, { default: () => 'Ativar 2FA por email' }),
+  },
+])
+
+// ── Email 2FA enabled history ──────────────────────────────────────────────────
+
+const emailEnabledHistoryOpen = ref(false)
+const eefFilters = ref<Record<string, string>>({})
+
+const emailTfaEnabledRows = computed(() =>
+  store.twoFactorHistory.filter((r: any) => r.method === 'email' && r.kind === 'enabled')
+)
+
+const enrichedEmailEnabled = computed(() =>
+  splitDatetime(emailTfaEnabledRows.value, ['activated_at', 'cancelled_at'])
+)
+
+const filteredEmailEnabled = computed(() =>
+  enrichedEmailEnabled.value.filter(r => matchesAll(r, eefFilters.value))
+)
+
+async function openEmailEnabledHistory() {
+  emailEnabledHistoryOpen.value = true
+  await store.fetchTwoFactorHistory()
+}
+
+const emailEnabledColumns = computed<DataTableColumns>(() =>
+  mobileHistoryColumns(eefFilters.value, enrichedEmailEnabled.value, 'Ativo')
+)
+
+// ── 2FA history columns (combined view — kept for the existing globalBlacklist drawer) ──
 
 const twoFactorHistoryColumns = computed<DataTableColumns>(() => [
   {
-    key: 'email', width: 190, ellipsis: true,
-    title: () => colHeader('Usuário', 'email', tfhFilters.value),
-    render: (row: any) => userCell(row.usuario_id, row.nome, row.email),
+    key: 'usuario_email', width: 190, ellipsis: true,
+    title: () => colHeader('Usuário', 'usuario_email', tfhFilters.value),
+    render: (row: any) => userCell(row.usuario_id, row.usuario_nome, row.usuario_email),
   },
   {
     key: 'kind', width: 130,
     title: () => colHeaderSelect('Campo', 'kind', tfhFilters.value, [
-      { label: '2FA Ativo',      value: 'enabled'  },
+      { label: '2FA Ativo',       value: 'enabled'  },
       { label: '2FA Obrigatório', value: 'required' },
     ]),
     render: (row: any) => h(NTag, { size: 'small', type: row.kind === 'enabled' ? 'info' : 'warning' },
       { default: () => row.kind === 'enabled' ? '2FA Ativo' : '2FA Obrigatório' }),
+  },
+  {
+    key: 'method', width: 100,
+    title: () => colHeaderSelect('Método', 'method', tfhFilters.value, [
+      { label: 'Celular', value: 'mobile' },
+      { label: 'Email',   value: 'email'  },
+    ]),
+    render: (row: any) => h(NTag, { size: 'small', type: row.method === 'mobile' ? 'info' : 'warning' },
+      { default: () => row.method === 'mobile' ? 'Celular' : 'Email' }),
   },
   {
     key: 'value', width: 100,
@@ -2301,12 +2804,27 @@ const twoFactorHistoryColumns = computed<DataTableColumns>(() => [
       { default: () => row.value ? 'Sim' : 'Não' }),
   },
   {
-    key: 'modified_by_email', width: 190, ellipsis: true,
-    title: () => colHeader('Modificado por', 'modified_by_email', tfhFilters.value),
-    render: (row: any) => userCell(row.modified_by, row.modified_by_nome, row.modified_by_email),
+    key: 'activated_by_email', width: 190, ellipsis: true,
+    title: () => colHeader('Ativado por', 'activated_by_email', tfhFilters.value),
+    render: (row: any) => row.activated_by
+      ? userCell(row.activated_by, row.activated_by_nome, row.activated_by_email ?? row.activated_by)
+      : h('span', { style: 'opacity:.5' }, '—'),
   },
-  dateCol('Data', 'modified_at', tfhFilters.value, enrichedTwoFactorHistory.value),
-  { key: 'modified_at_time', width: W_TIME_COL, title: () => colHeader('Hora', 'modified_at_time', tfhFilters.value), render: (row: any) => row.modified_at_time ?? '—' },
+  dateCol('Data ativação', 'activated_at', tfhFilters.value, enrichedTwoFactorHistory.value),
+  { key: 'activated_at_time', width: W_TIME_COL,
+    title: () => colHeader('Hora ativação', 'activated_at_time', tfhFilters.value),
+    render: (row: any) => row.activated_at_time ?? '—' },
+  {
+    key: 'cancelled_by_email', width: 190, ellipsis: true,
+    title: () => colHeader('Cancelado por', 'cancelled_by_email', tfhFilters.value),
+    render: (row: any) => row.cancelled_by
+      ? userCell(row.cancelled_by, row.cancelled_by_nome, row.cancelled_by_email ?? row.cancelled_by)
+      : h('span', { style: 'opacity:.5' }, '—'),
+  },
+  dateCol('Data cancelamento', 'cancelled_at', tfhFilters.value, enrichedTwoFactorHistory.value),
+  { key: 'cancelled_at_time', width: W_TIME_COL,
+    title: () => colHeader('Hora cancelamento', 'cancelled_at_time', tfhFilters.value),
+    render: (row: any) => row.cancelled_at_time ?? '—' },
 ])
 </script>
 

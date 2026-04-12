@@ -42,6 +42,8 @@ export const useAuthStore = defineStore('auth', () => {
   const pendingIsAdmin = ref(false)
   // Holds the email while 2FA verification is pending
   const pendingTwoFactorEmail = ref<string | null>(null)
+  // Available 2FA methods returned by the login endpoint
+  const pendingTwoFactorMethods = ref<('mobile' | 'email')[]>([])
 
   // Computed
   const isAuthenticated = computed(() => !!sessionToken.value && !!user.value)
@@ -72,7 +74,7 @@ export const useAuthStore = defineStore('auth', () => {
       });
 
   // Use a typed structure with optional known fields to avoid 'any'
-  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string } = {};
+  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[] } = {};
       const contentType = response.headers.get('content-type');
       try {
         if (contentType && contentType.includes('application/json')) {
@@ -89,6 +91,7 @@ export const useAuthStore = defineStore('auth', () => {
 
       if (response.ok && data.requiresTwoFactor) {
         pendingTwoFactorEmail.value = data.email ?? null;
+        pendingTwoFactorMethods.value = data.twoFactorMethods ?? ['mobile'];
         return { success: true, requiresTwoFactor: true };
       }
 
@@ -290,13 +293,34 @@ export const useAuthStore = defineStore('auth', () => {
   // ── 2FA management (authenticated) ──────────────────────────────────────
 
   const get2FAStatus = async (): Promise<{
-    enabled: boolean; required: boolean; backupCodesCount: number
+    enabled: boolean; required: boolean;
+    mobile_enabled: boolean; mobile_required: boolean;
+    email_enabled: boolean; email_required: boolean;
+    backupCodesRemaining: number;
   } | null> => {
     try {
       const res = await api.get('/auth/2fa/status');
       if (!res.ok) return null;
       return await res.json();
     } catch { return null; }
+  };
+
+  const enableEmail2FA = async (): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await api.post('/auth/2fa/email/enable', {});
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao ativar 2FA por email' };
+      return { ok: true };
+    } catch { return { ok: false, error: 'Erro de conexão' }; }
+  };
+
+  const disableEmail2FA = async (senha: string): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await api.post('/auth/2fa/email/disable', { senha });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao desativar 2FA por email' };
+      return { ok: true };
+    } catch { return { ok: false, error: 'Erro de conexão' }; }
   };
 
   const setup2FA = async (senha: string, overrideToken?: string): Promise<{
@@ -368,7 +392,20 @@ export const useAuthStore = defineStore('auth', () => {
     } catch { return { ok: false, error: 'Erro de conexão' }; }
   };
 
-  const verify2FA = async (token: string): Promise<LoginResponse> => {
+  const requestEmailOtp = async (): Promise<{ ok: boolean; error?: string }> => {
+    const email = pendingTwoFactorEmail.value;
+    if (!email) return { ok: false, error: 'Sessão expirada' };
+    try {
+      const res = await fetch(`${apiBase}/auth/2fa/request-email-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      return { ok: res.ok };
+    } catch { return { ok: false, error: 'Erro de conexão' }; }
+  };
+
+  const verify2FA = async (token: string, method: 'mobile' | 'email' = 'mobile'): Promise<LoginResponse> => {
     const email = pendingTwoFactorEmail.value;
     if (!email) return { success: false, error: 'Sessão de 2FA expirada, faça login novamente' };
     isLoading.value = true;
@@ -388,7 +425,7 @@ export const useAuthStore = defineStore('auth', () => {
             fingerprint_hash:   deviceInfo.fingerprint_hash,
           }),
         },
-        body: JSON.stringify({ email, token }),
+        body: JSON.stringify({ email, token, method }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -463,8 +500,12 @@ export const useAuthStore = defineStore('auth', () => {
     regenerateBackupCodes,
     request2FARecovery,
     verify2FARecovery,
+    enableEmail2FA,
+    disableEmail2FA,
     pendingSessionToken: readonly(pendingSessionToken),
     pendingTwoFactorEmail: readonly(pendingTwoFactorEmail),
+    pendingTwoFactorMethods: readonly(pendingTwoFactorMethods),
+    requestEmailOtp,
     apiBase
   };
 });

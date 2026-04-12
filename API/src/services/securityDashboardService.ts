@@ -848,7 +848,7 @@ export class SecurityDashboardService {
     if (tableName === 'usuario') {
       const userId = String(row['id']);
 
-      const [latestNome, latestMobileEnabled, latestMobileRequired, latestEmailEnabled, latestEmailRequired, latestSocialProfile, latestWhatsapp] = await Promise.all([
+      const [latestNome, latestMobileEnabled, latestMobileRequired, latestEmailEnabled, latestSocialProfile, latestWhatsapp] = await Promise.all([
         prisma.$queryRaw<{ id: string }[]>`
           SELECT id FROM usuario_nome
           WHERE usuario_id = ${userId}::uuid
@@ -870,11 +870,6 @@ export class SecurityDashboardService {
           ORDER BY activated_at DESC NULLS LAST LIMIT 1
         `,
         prisma.$queryRaw<{ id: string }[]>`
-          SELECT id FROM usuario_two_factor_email_required
-          WHERE usuario_id = ${userId}::uuid
-          ORDER BY activated_at DESC NULLS LAST LIMIT 1
-        `,
-        prisma.$queryRaw<{ id: string }[]>`
           SELECT id FROM usuario_social_profile
           WHERE usuario_id = ${userId}::uuid AND deleted_at IS NULL
           ORDER BY added_at DESC LIMIT 1
@@ -890,10 +885,9 @@ export class SecurityDashboardService {
       row['mobile_2fa_enabled_id']          = latestMobileEnabled[0]?.id       ?? null;
       row['mobile_2fa_required_id']         = latestMobileRequired[0]?.id      ?? null;
       row['email_2fa_enabled_id']           = latestEmailEnabled[0]?.id        ?? null;
-      row['email_2fa_required_id']          = latestEmailRequired[0]?.id       ?? null;
       row['social_profile_id']              = latestSocialProfile[0]?.id       ?? null;
       row['whatsapp_id']                    = latestWhatsapp[0]?.id            ?? null;
-      columns.push('nome_id', 'mobile_2fa_enabled_id', 'mobile_2fa_required_id', 'email_2fa_enabled_id', 'email_2fa_required_id', 'social_profile_id', 'whatsapp_id');
+      columns.push('nome_id', 'mobile_2fa_enabled_id', 'mobile_2fa_required_id', 'email_2fa_enabled_id', 'social_profile_id', 'whatsapp_id');
     }
 
     // ── FK label resolution ───────────────────────────────────────────────────
@@ -929,7 +923,6 @@ export class SecurityDashboardService {
       usuario_two_factor_mobile_enabled:  ['id'],
       usuario_two_factor_mobile_required: ['id'],
       usuario_two_factor_email_enabled:   ['id'],
-      usuario_two_factor_email_required:  ['id'],
       usuario_trusted_device:         ['id'],
       usuario_forbidden_device:        ['id'],
       usuario_password:               ['id'],
@@ -1021,13 +1014,6 @@ export class SecurityDashboardService {
           SELECT enabled FROM usuario_two_factor_email_enabled WHERE id = ${String(row['email_2fa_enabled_id'])}::uuid LIMIT 1
         `.catch(() => [] as { enabled: boolean }[]);
         if (r[0]) fkLabels['email_2fa_enabled_id'] = r[0].enabled ? 'Email: Ativo' : 'Email: Inativo';
-      }
-      if (row['email_2fa_required_id'] != null) {
-        fkMap['email_2fa_required_id'] = { foreignTable: 'usuario_two_factor_email_required', foreignColumn: 'id' };
-        const r = await prisma.$queryRaw<{ required: boolean }[]>`
-          SELECT required FROM usuario_two_factor_email_required WHERE id = ${String(row['email_2fa_required_id'])}::uuid LIMIT 1
-        `.catch(() => [] as { required: boolean }[]);
-        if (r[0]) fkLabels['email_2fa_required_id'] = r[0].required ? 'Email: Obrigatório' : 'Email: Opcional';
       }
       if (row['social_profile_id'] != null) {
         fkMap['social_profile_id'] = { foreignTable: 'usuario_social_profile', foreignColumn: 'id' };

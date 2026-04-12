@@ -290,6 +290,10 @@ taskRouter.post('/auth/2fa/verify-login', loginLimiter, auth_controllers_1.verif
 taskRouter.post('/auth/2fa/disable', sessionAuth_1.authenticateSession, disable2FALimiter, auth_controllers_1.disable2FA);
 // Regenerate backup codes (requires authentication)
 taskRouter.post('/auth/2fa/regenerate-backup-codes', sessionAuth_1.authenticateSession, regenerateBackupCodesLimiter, auth_controllers_1.regenerateBackupCodes);
+// Enable email 2FA (requires authentication)
+taskRouter.post('/auth/2fa/email/enable', sessionAuth_1.authenticateSession, auth_controllers_1.enableEmail2FA);
+// Disable email 2FA (requires authentication + password)
+taskRouter.post('/auth/2fa/email/disable', sessionAuth_1.authenticateSession, disable2FALimiter, auth_controllers_1.disableEmail2FA);
 // Get 2FA status (requires authentication)
 taskRouter.get('/auth/2fa/status', sessionAuth_1.authenticateSession, auth_controllers_1.get2FAStatus);
 // Request 2FA account recovery (no authentication - user is locked out)
@@ -350,11 +354,13 @@ taskRouter.get('/admin/access/lockout-history', sessionAuth_1.authenticateSessio
 taskRouter.get('/admin/access/revoked-sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listRevokedSessions);
 taskRouter.get('/admin/access/blacklisted-devices-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listBlacklistedDevicesHistory);
 taskRouter.get('/admin/access/globally-blacklisted-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listGloballyBlacklistedDevices);
+taskRouter.get('/admin/access/forbidden-device-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listForbiddenDeviceHistory);
 taskRouter.get('/admin/access/revoked-grants', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listRevokedGrants);
 taskRouter.get('/admin/access/two-factor-status', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listUsuariosTwoFactorStatus);
 taskRouter.get('/admin/access/two-factor-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.getTwoFactorHistory);
 taskRouter.post('/admin/access/two-factor-required', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.setTwoFactorRequired);
 taskRouter.delete('/admin/access/two-factor/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.adminDisable2FA);
+taskRouter.patch('/admin/access/two-factor/email/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.adminSetEmailTwoFactorEnabled);
 // Image routes
 taskRouter.post('/imagens', sessionAuth_1.authenticateSession, uploadImageLimiter, imagens_controllers_1.upload.single('file'), imagens_controllers_1.createImagem);
 taskRouter.get('/imagens/user/:userId', (0, validation_1.validateParams)(validation_1.userIdSchema), imagens_controllers_1.getImagensByUserId);

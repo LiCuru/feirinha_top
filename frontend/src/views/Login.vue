@@ -206,7 +206,7 @@
     <!-- 2FA Verification Modal -->
     <n-modal v-model:show="showTwoFactor" :mask-closable="false" :closable="false">
       <n-card
-        style="width: 400px"
+        style="width: 420px"
         title="Verificação em duas etapas"
         :bordered="false"
         size="huge"
@@ -214,28 +214,94 @@
         aria-modal="true"
       >
         <n-space vertical size="large">
-          <n-text depth="3">
-            Digite o código de 6 dígitos do seu aplicativo autenticador, ou um código de backup de 8 caracteres.
-          </n-text>
-          <n-form ref="twoFactorFormRef" :model="twoFactorData" :rules="twoFactorRules" @submit.prevent="handleVerify2FA">
-            <n-form-item label="Código 2FA ou código de backup" path="token">
-              <n-input
-                v-model:value="twoFactorData.token"
-                placeholder="000000 ou XXXXXXXX"
-                maxlength="8"
-                :disabled="authStore.isLoading"
-                @keyup.enter="handleVerify2FA"
-              />
-            </n-form-item>
-          </n-form>
-          <n-alert v-if="authStore.error" type="error" :title="authStore.error" closable @close="authStore.clearError" />
-          <n-space justify="space-between" align="center">
-            <n-button text type="default" size="small" @click="openRecovery">Não consigo acessar</n-button>
-            <n-space>
-              <n-button :disabled="authStore.isLoading" @click="cancelTwoFactor">Cancelar</n-button>
-              <n-button type="primary" :loading="authStore.isLoading" @click="handleVerify2FA">Verificar</n-button>
+
+          <!-- Step 1: pick method (only shown when both are available) -->
+          <template v-if="twoFactorStep === 'pick'">
+            <n-text depth="3">
+              Esta conta tem dois métodos de verificação disponíveis. Escolha como deseja receber o código:
+            </n-text>
+            <n-space vertical size="medium">
+              <n-button block type="primary" size="large" @click="chooseMobile">
+                📱 Usar aplicativo autenticador (celular)
+              </n-button>
+              <n-button block secondary size="large" :loading="emailOtpSending" @click="chooseEmail">
+                📧 Receber código por email
+              </n-button>
             </n-space>
-          </n-space>
+            <n-alert v-if="emailOtpError" type="error" :title="emailOtpError" closable @close="emailOtpError = null" />
+            <n-space justify="end">
+              <n-button :disabled="emailOtpSending" @click="cancelTwoFactor">Cancelar</n-button>
+            </n-space>
+          </template>
+
+          <!-- Step 2: enter code -->
+          <template v-else>
+            <!-- Mobile authenticator -->
+            <template v-if="twoFactorMethod === 'mobile'">
+              <n-text depth="3">
+                Digite o código de 6 dígitos do seu aplicativo autenticador, ou um código de backup de 8 caracteres.
+              </n-text>
+              <n-form ref="twoFactorFormRef" :model="twoFactorData" :rules="twoFactorRules" @submit.prevent="handleVerify2FA">
+                <n-form-item label="Código do aplicativo ou código de backup" path="token">
+                  <n-input
+                    v-model:value="twoFactorData.token"
+                    placeholder="000000 ou XXXXXXXX"
+                    maxlength="8"
+                    :disabled="authStore.isLoading"
+                    @keyup.enter="handleVerify2FA"
+                  />
+                </n-form-item>
+              </n-form>
+            </template>
+
+            <!-- Email OTP -->
+            <template v-else>
+              <n-alert type="success" :show-icon="false" style="margin-bottom:4px">
+                Um código de 6 dígitos foi enviado para o email da sua conta.
+              </n-alert>
+              <n-text depth="3">O código expira em 10 minutos.</n-text>
+              <n-form ref="twoFactorFormRef" :model="twoFactorData" :rules="twoFactorEmailRules" @submit.prevent="handleVerify2FA">
+                <n-form-item label="Código recebido por email" path="token">
+                  <n-input
+                    v-model:value="twoFactorData.token"
+                    placeholder="000000"
+                    maxlength="6"
+                    :disabled="authStore.isLoading"
+                    @keyup.enter="handleVerify2FA"
+                  />
+                </n-form-item>
+              </n-form>
+              <n-button text size="small" :loading="emailOtpSending" @click="resendEmailOtp">
+                Reenviar código
+              </n-button>
+            </template>
+
+            <n-alert v-if="authStore.error" type="error" :title="authStore.error" closable @close="authStore.clearError" />
+            <n-space justify="space-between" align="center">
+              <n-space>
+                <n-button
+                  v-if="authStore.pendingTwoFactorMethods.length > 1"
+                  text size="small"
+                  :disabled="authStore.isLoading"
+                  @click="twoFactorStep = 'pick'; twoFactorData.token = ''; authStore.clearError()"
+                >
+                  ← Voltar
+                </n-button>
+                <n-button
+                  v-if="twoFactorMethod === 'mobile'"
+                  text type="default" size="small"
+                  @click="openRecovery"
+                >
+                  Não consigo acessar
+                </n-button>
+              </n-space>
+              <n-space>
+                <n-button :disabled="authStore.isLoading" @click="cancelTwoFactor">Cancelar</n-button>
+                <n-button type="primary" :loading="authStore.isLoading" @click="handleVerify2FA">Verificar</n-button>
+              </n-space>
+            </n-space>
+          </template>
+
         </n-space>
       </n-card>
     </n-modal>
@@ -476,6 +542,10 @@ const showForceChange = ref(false);
 const showTwoFactor = ref(false);
 const twoFactorFormRef = ref<FormInst | null>(null);
 const twoFactorData = ref({ token: '' });
+const twoFactorStep = ref<'pick' | 'code'>('code');
+const twoFactorMethod = ref<'mobile' | 'email'>('mobile');
+const emailOtpSending = ref(false);
+const emailOtpError = ref<string | null>(null);
 
 const showRecovery = ref(false);
 const recoveryFormRef = ref<FormInst | null>(null);
@@ -500,6 +570,12 @@ const twoFactorRules: FormRules = {
       },
       trigger: ['blur', 'input'],
     },
+  ]
+};
+const twoFactorEmailRules: FormRules = {
+  token: [
+    { required: true, message: 'Código é obrigatório', trigger: 'blur' },
+    { pattern: /^\d{6}$/, message: 'O código deve ter 6 dígitos numéricos', trigger: ['blur', 'input'] },
   ]
 };
 const showTrustDevice = ref(false);
@@ -624,6 +700,15 @@ const handleLogin = async () => {
     
     if (result.success) {
       if (result.requiresTwoFactor) {
+        twoFactorData.value.token = '';
+        emailOtpError.value = null;
+        const methods = authStore.pendingTwoFactorMethods;
+        if (methods.length > 1) {
+          twoFactorStep.value = 'pick';
+        } else {
+          twoFactorMethod.value = methods[0] ?? 'mobile';
+          twoFactorStep.value = 'code';
+        }
         showTwoFactor.value = true;
       } else if (result.requiresTwoFactorSetup) {
         forcedSetupPassword = formData.value.senha;
@@ -697,7 +782,7 @@ async function handleVerify2FA() {
   } catch {
     return;
   }
-  const result = await authStore.verify2FA(twoFactorData.value.token);
+  const result = await authStore.verify2FA(twoFactorData.value.token, twoFactorMethod.value);
   if (result.success) {
     showTwoFactor.value = false;
     twoFactorData.value.token = '';
@@ -714,7 +799,40 @@ async function handleVerify2FA() {
 function cancelTwoFactor() {
   showTwoFactor.value = false;
   twoFactorData.value.token = '';
+  twoFactorStep.value = 'code';
+  twoFactorMethod.value = 'mobile';
+  emailOtpError.value = null;
   authStore.clearError();
+}
+
+async function chooseMobile() {
+  twoFactorMethod.value = 'mobile';
+  twoFactorStep.value = 'code';
+  twoFactorData.value.token = '';
+  authStore.clearError();
+}
+
+async function chooseEmail() {
+  emailOtpSending.value = true;
+  emailOtpError.value = null;
+  const result = await authStore.requestEmailOtp();
+  emailOtpSending.value = false;
+  if (!result.ok) {
+    emailOtpError.value = result.error ?? 'Erro ao enviar código por email';
+    return;
+  }
+  twoFactorMethod.value = 'email';
+  twoFactorStep.value = 'code';
+  twoFactorData.value.token = '';
+  authStore.clearError();
+}
+
+async function resendEmailOtp() {
+  emailOtpSending.value = true;
+  emailOtpError.value = null;
+  await authStore.requestEmailOtp();
+  emailOtpSending.value = false;
+  message.success('Código reenviado!');
 }
 
 // ── Forced 2FA setup handlers ────────────────────────────────────────────────

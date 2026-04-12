@@ -80,9 +80,6 @@ model Usuario {
   two_factor_email_enabled_history      UsuarioTwoFactorEmailEnabled[]   @relation("TFEmailEnabledOwner")
   two_factor_email_enabled_activated    UsuarioTwoFactorEmailEnabled[]   @relation("TFEmailEnabledActivator")
   two_factor_email_enabled_cancelled    UsuarioTwoFactorEmailEnabled[]   @relation("TFEmailEnabledCanceller")
-  two_factor_email_required_history     UsuarioTwoFactorEmailRequired[]  @relation("TFEmailRequiredOwner")
-  two_factor_email_required_activated   UsuarioTwoFactorEmailRequired[]  @relation("TFEmailRequiredActivator")
-  two_factor_email_required_cancelled   UsuarioTwoFactorEmailRequired[]  @relation("TFEmailRequiredCanceller")
   password_reset_tokens    PasswordResetToken[]               @relation("UserPasswordResetTokens")
   revoked_password_tokens  PasswordResetToken[]               @relation("RevokedPasswordResetTokens")
   password_reset_attempts  PasswordResetAttempt[]
@@ -477,23 +474,6 @@ model UsuarioTwoFactorEmailEnabled {
 
   @@index([usuario_id, activated_at])
   @@map("usuario_two_factor_email_enabled")
-}
-
-model UsuarioTwoFactorEmailRequired {
-  id           String    @id @default(uuid()) @db.Uuid
-  usuario_id   String    @db.Uuid
-  required     Boolean
-  activated_by String?   @db.Uuid
-  activated_at DateTime? @db.Timestamp(3)
-  cancelled_by String?   @db.Uuid
-  cancelled_at DateTime? @db.Timestamp(3)
-
-  usuario    Usuario  @relation("TFEmailRequiredOwner",      fields: [usuario_id],   references: [id], onDelete: Cascade)
-  activator  Usuario? @relation("TFEmailRequiredActivator",  fields: [activated_by], references: [id], onDelete: SetNull)
-  canceller  Usuario? @relation("TFEmailRequiredCanceller",  fields: [cancelled_by], references: [id], onDelete: SetNull)
-
-  @@index([usuario_id, activated_at])
-  @@map("usuario_two_factor_email_required")
 }
 
 model PasswordResetToken {

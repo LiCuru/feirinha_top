@@ -17,7 +17,7 @@ import {
 } from './controllers/usuarios.controllers';
 
 // Import authentication controllers
-import { register, login, logout, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, deleteMyAccount, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession } from './controllers/auth.controllers';
+import { register, login, logout, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, deleteMyAccount, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession, enableEmail2FA, disableEmail2FA } from './controllers/auth.controllers';
 
 // Import 2FA specific controllers
 import { request2FARecovery, verify2FARecovery, get2FARecoveryStatus } from './controllers/twoFactor.controllers';
@@ -43,9 +43,10 @@ import {
   listDevicesForBlacklist, blacklistDevice, unblacklistDevice,
   listAllDevices, globalBlacklistDevice, globalUnblacklistDevice,
   listRevokedSessions, listBlacklistedDevicesHistory as listForbiddenDevicesHistory,
-  listGloballyBlacklistedDevices as listGloballyForbiddenDevices, listRevokedGrants,
+  listGloballyBlacklistedDevices as listGloballyForbiddenDevices, listForbiddenDeviceHistory, listRevokedGrants,
   listActiveLockoutsAdmin, lockUser, unlockUser, listLockoutHistory,
   listUsuariosTwoFactorStatus, setTwoFactorRequired, adminDisable2FA, getTwoFactorHistory,
+  adminSetEmailTwoFactorEnabled,
 } from './controllers/accessGrant.controllers';
 
 // Import validation middleware
@@ -418,6 +419,19 @@ taskRouter.post('/auth/2fa/regenerate-backup-codes',
     regenerateBackupCodes
 );
 
+// Enable email 2FA (requires authentication)
+taskRouter.post('/auth/2fa/email/enable',
+    authenticateSession,
+    enableEmail2FA
+);
+
+// Disable email 2FA (requires authentication + password)
+taskRouter.post('/auth/2fa/email/disable',
+    authenticateSession,
+    disable2FALimiter,
+    disableEmail2FA
+);
+
 // Get 2FA status (requires authentication)
 taskRouter.get('/auth/2fa/status',
     authenticateSession,
@@ -523,11 +537,13 @@ taskRouter.get('/admin/access/lockout-history',               authenticateSessio
 taskRouter.get('/admin/access/revoked-sessions',              authenticateSession, requireAdmin, listRevokedSessions);
 taskRouter.get('/admin/access/blacklisted-devices-history',   authenticateSession, requireAdmin, listForbiddenDevicesHistory);
 taskRouter.get('/admin/access/globally-blacklisted-devices',  authenticateSession, requireAdmin, listGloballyForbiddenDevices);
+taskRouter.get('/admin/access/forbidden-device-history',       authenticateSession, requireAdmin, listForbiddenDeviceHistory);
 taskRouter.get('/admin/access/revoked-grants',                authenticateSession, requireAdmin, listRevokedGrants);
 taskRouter.get('/admin/access/two-factor-status',             authenticateSession, requireAdmin, listUsuariosTwoFactorStatus);
 taskRouter.get('/admin/access/two-factor-history',            authenticateSession, requireAdmin, getTwoFactorHistory);
 taskRouter.post('/admin/access/two-factor-required',          authenticateSession, requireAdmin, setTwoFactorRequired);
 taskRouter.delete('/admin/access/two-factor/:usuarioId',      authenticateSession, requireAdmin, adminDisable2FA);
+taskRouter.patch('/admin/access/two-factor/email/:usuarioId', authenticateSession, requireAdmin, adminSetEmailTwoFactorEnabled);
 
 // Image routes
 

@@ -5,7 +5,7 @@ import { SecureSessionService, computeDeviceFingerprint } from './sessionService
 import { PasswordService, UpdatePasswordData } from './passwordService';
 import { LoginAttemptService } from './loginAttemptService';
 import { DeviceDetailService, DeviceInfo } from './deviceDetailService';
-import { getTwoFactorEnabled, getTwoFactorRequired } from './twoFactorHistoryService';
+import { getTwoFactorEnabled, getTwoFactorRequired, getMobileEnabled, getEmailTwoFactorEnabled } from './twoFactorHistoryService';
 
 export interface CreateUserData {
     email: string;
@@ -302,11 +302,19 @@ export class UserService {
         ]);
 
         if (twoFactorEnabled) {
+            const [mobileEnabled, emailEnabled] = await Promise.all([
+                getMobileEnabled(user.id),
+                getEmailTwoFactorEnabled(user.id),
+            ]);
+            const twoFactorMethods: ('mobile' | 'email')[] = [];
+            if (mobileEnabled) twoFactorMethods.push('mobile');
+            if (emailEnabled)  twoFactorMethods.push('email');
             return {
                 requiresTwoFactor: true,
                 email: user.email,
                 userId: user.id,
-                deviceDetailId
+                deviceDetailId,
+                twoFactorMethods,
             };
         }
 

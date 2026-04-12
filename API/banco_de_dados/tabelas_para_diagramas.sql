@@ -467,20 +467,6 @@ Table usuario_two_factor_email_enabled [headercolor: #126E7A] {
   }
 }
 
-Table usuario_two_factor_email_required [headercolor: #126E7A] {
-  id uuid [pk]
-  usuario_id uuid [not null]
-  required boolean [not null]
-  activated_by uuid
-  activated_at timestamp(3)
-  cancelled_by uuid
-  cancelled_at timestamp(3)
-
-  indexes {
-    (usuario_id, activated_at) [name: 'idx_utfer_usuario_id']
-  }
-}
-
 Table password_reset_token [headercolor: #126E7A] {
   id uuid [pk]
   usuario_id uuid [not null]
@@ -752,9 +738,6 @@ Ref: usuario_two_factor_mobile_required.cancelled_by > usuario.id
 Ref: usuario_two_factor_email_enabled.usuario_id > usuario.id
 Ref: usuario_two_factor_email_enabled.activated_by > usuario.id
 Ref: usuario_two_factor_email_enabled.cancelled_by > usuario.id
-Ref: usuario_two_factor_email_required.usuario_id > usuario.id
-Ref: usuario_two_factor_email_required.activated_by > usuario.id
-Ref: usuario_two_factor_email_required.cancelled_by > usuario.id
 Ref: password_reset_token.usuario_id > usuario.id
 Ref: password_reset_attempt.usuario_id > usuario.id
 Ref: usuario_password.usuario_id > usuario.id

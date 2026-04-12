@@ -21,7 +21,6 @@ INSERT INTO tabela (nome) VALUES
     ('usuario_two_factor_mobile_enabled'),
     ('usuario_two_factor_mobile_required'),
     ('usuario_two_factor_email_enabled'),
-    ('usuario_two_factor_email_required'),
     ('sessao'),
     ('sessao_detail'),
     ('sessao_ip_log'),

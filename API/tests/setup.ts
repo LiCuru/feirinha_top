@@ -369,7 +369,6 @@ async function ensureSchema() {
     ['usuario_two_factor_mobile_enabled',  'enabled BOOLEAN NOT NULL',  'pk_utfme'],
     ['usuario_two_factor_mobile_required', 'required BOOLEAN NOT NULL', 'pk_utfmr'],
     ['usuario_two_factor_email_enabled',   'enabled BOOLEAN NOT NULL',  'pk_utfee'],
-    ['usuario_two_factor_email_required',  'required BOOLEAN NOT NULL', 'pk_utfer'],
   ] as [string, string, string][]) {
     try {
       await prisma.$executeRawUnsafe(`
@@ -527,7 +526,6 @@ export class TestSetup {
       await prisma.usuarioTwoFactorMobileEnabled.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.usuarioTwoFactorMobileRequired.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.usuarioTwoFactorEmailEnabled.deleteMany({ where: { usuario_id: { in: ids } } });
-      await prisma.usuarioTwoFactorEmailRequired.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.usuarioSocialProfile.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.usuarioWhatsapp.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.passwordResetAttempt.deleteMany({ where: { usuario_id: { in: ids } } });

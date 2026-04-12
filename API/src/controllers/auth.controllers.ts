@@ -16,6 +16,8 @@ import {
     getTwoFactorEnabled,
     getTwoFactorStatus as get2FAHistoryStatus,
     setTwoFactorEnabled,
+    setEmailTwoFactorEnabled,
+    getEmailTwoFactorEnabled,
 } from '../services/twoFactorHistoryService';
 import { logAuthenticatedAction } from '../middleware/activityLogger';
 // Import 2FA libraries
@@ -182,7 +184,8 @@ export const login = async (req: Request, res: Response): Promise<void> => {
             res.status(200).json({
                 message: 'Login requer verificação em duas etapas',
                 requiresTwoFactor: true,
-                email: result.email
+                email: result.email,
+                twoFactorMethods: (result as any).twoFactorMethods ?? ['mobile'],
             });
             return;
         }
@@ -1148,16 +1151,72 @@ export const get2FAStatus = async (req: Request, res: Response): Promise<void> =
             return;
         }
 
-        const { enabled, required } = await get2FAHistoryStatus(String(req.user!.id));
+        const status = await get2FAHistoryStatus(String(req.user!.id));
         const backupCodesCount = user.two_factor_backup_codes 
             ? JSON.parse(user.two_factor_backup_codes).length 
             : 0;
 
         res.status(200).json({
-            enabled,
-            required,
-            backupCodesRemaining: backupCodesCount
+            enabled:          status.enabled,
+            required:         status.required,
+            mobile_enabled:   status.mobile_enabled,
+            mobile_required:  status.mobile_required,
+            email_enabled:    status.email_enabled,
+            backupCodesRemaining: backupCodesCount,
         });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+/**
+ * Enable email 2FA for the authenticated user.
+ * POST /auth/2fa/email/enable
+ * Requires authentication + password confirmation.
+ */
+export const enableEmail2FA = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Não autenticado' }); return; }
+        const userId = String(req.user.id);
+
+        const alreadyEnabled = await getEmailTwoFactorEnabled(userId);
+        if (alreadyEnabled) {
+            res.status(409).json({ error: '2FA por email já está ativado' });
+            return;
+        }
+
+        await setEmailTwoFactorEnabled(userId, true, userId);
+        res.status(200).json({ message: '2FA por email ativado com sucesso' });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+/**
+ * Disable email 2FA for the authenticated user.
+ * POST /auth/2fa/email/disable
+ * Requires authentication + password confirmation.
+ */
+export const disableEmail2FA = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Não autenticado' }); return; }
+        const userId = String(req.user.id);
+
+        // Verify current password before allowing disable
+        const { senha } = req.body;
+        if (!senha) { res.status(400).json({ error: 'Senha é obrigatória' }); return; }
+
+        const passwordRecord = await PasswordService.getLatestPassword(userId);
+        if (!passwordRecord) { res.status(404).json({ error: 'Usuário não encontrado' }); return; }
+
+        const passwordValid = await PasswordService.verifyPassword(senha, passwordRecord.senha_hash);
+        if (!passwordValid) { res.status(401).json({ error: 'Senha incorreta' }); return; }
+
+        const enabled = await getEmailTwoFactorEnabled(userId);
+        if (!enabled) { res.status(409).json({ error: '2FA por email já está desativado' }); return; }
+
+        await setEmailTwoFactorEnabled(userId, false, userId);
+        res.status(200).json({ message: '2FA por email desativado com sucesso' });
     } catch (error) {
         handleServiceError(error, res);
     }

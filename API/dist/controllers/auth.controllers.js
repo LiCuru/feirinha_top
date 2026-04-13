@@ -546,7 +546,10 @@ const setup2FA = async (req, res) => {
         }
         // Hash backup codes before storing
         const hashedCodes = await Promise.all(backupCodes.map(code => bcrypt_1.default.hash(code, 10)));
-        // Store secret and hashed backup codes (not enabled yet); clear any previously used list
+        // Store secret and hashed backup codes (not enabled yet); clear any previously used list.
+        // Also write an explicit enabled=false history row so the legacy two_factor_secret
+        // fallback in getMobileEnabled cannot incorrectly report mobile 2FA as active before
+        // the user completes verifySetup2FA.
         await prismaClient_1.prisma.usuario.update({
             where: { id: req.user.id },
             data: {
@@ -555,6 +558,7 @@ const setup2FA = async (req, res) => {
                 two_factor_used_backup_codes: null,
             }
         });
+        await (0, twoFactorHistoryService_1.setTwoFactorEnabled)(String(req.user.id), false, String(req.user.id));
         // Generate QR code as Data URL
         const qrCodeDataURL = await qrcode_1.default.toDataURL(otpauthUrl);
         // Log attempt with device detail

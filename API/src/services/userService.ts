@@ -5,7 +5,7 @@ import { SecureSessionService, computeDeviceFingerprint } from './sessionService
 import { PasswordService, UpdatePasswordData } from './passwordService';
 import { LoginAttemptService } from './loginAttemptService';
 import { DeviceDetailService, DeviceInfo } from './deviceDetailService';
-import { getTwoFactorEnabled, getTwoFactorRequired, getMobileEnabled, getEmailTwoFactorEnabled } from './twoFactorHistoryService';
+import { getTwoFactorEnabled, getTwoFactorRequired, getMobileEnabled, getMobileRequired, getEmailTwoFactorEnabled } from './twoFactorHistoryService';
 
 export interface CreateUserData {
     email: string;
@@ -295,33 +295,18 @@ export class UserService {
             throw new EmailNotVerifiedError();
         }
 
-        // Check if 2FA is enabled — verification required before session is created.
-        const [twoFactorEnabled, twoFactorRequired] = await Promise.all([
-            getTwoFactorEnabled(user.id),
-            getTwoFactorRequired(user.id),
+        // Fetch all 2FA flags in one round-trip.
+        const [mobileEnabled, mobileRequired, emailEnabled] = await Promise.all([
+            getMobileEnabled(user.id),
+            getMobileRequired(user.id),
+            getEmailTwoFactorEnabled(user.id),
         ]);
 
-        if (twoFactorEnabled) {
-            const [mobileEnabled, emailEnabled] = await Promise.all([
-                getMobileEnabled(user.id),
-                getEmailTwoFactorEnabled(user.id),
-            ]);
-            const twoFactorMethods: ('mobile' | 'email')[] = [];
-            if (mobileEnabled) twoFactorMethods.push('mobile');
-            if (emailEnabled)  twoFactorMethods.push('email');
-            return {
-                requiresTwoFactor: true,
-                email: user.email,
-                userId: user.id,
-                deviceDetailId,
-                twoFactorMethods,
-            };
-        }
-
-        // Check if 2FA is required but not yet set up — user must configure it before proceeding.
-        if (twoFactorRequired) {
+        // Mobile 2FA is required but NOT yet configured → force setup regardless of
+        // whether email 2FA is active (email OTP must not be used to bypass the policy).
+        if (mobileRequired && !mobileEnabled) {
             // Record the login as successful (password was correct), then signal the
-            // frontend to force the user through 2FA setup before granting access.
+            // frontend to force the user through mobile 2FA setup before granting access.
             const loginAttempt = await LoginAttemptService.recordLoginAttempt({
                 usuario_id: user.id,
                 email,
@@ -351,6 +336,20 @@ export class UserService {
                     username_slug: user.username_slug,
                     email_validado: user.email_validado
                 }
+            };
+        }
+
+        // If any 2FA method is enabled, require verification before granting access.
+        if (mobileEnabled || emailEnabled) {
+            const twoFactorMethods: ('mobile' | 'email')[] = [];
+            if (mobileEnabled) twoFactorMethods.push('mobile');
+            if (emailEnabled)  twoFactorMethods.push('email');
+            return {
+                requiresTwoFactor: true,
+                email: user.email,
+                userId: user.id,
+                deviceDetailId,
+                twoFactorMethods,
             };
         }
 

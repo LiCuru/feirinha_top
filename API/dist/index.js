@@ -145,7 +145,7 @@ const corsOptions = {
         console.info('Explicit dev origins:', DEV_EXPLICIT, 'LAN enabled:', allowLan, 'flex ports:', privateAnyPort);
         return callback(new Error('Not allowed by CORS'));
     },
-    methods: 'GET,POST,DELETE,PUT,OPTIONS',
+    methods: 'GET,POST,DELETE,PUT,PATCH,OPTIONS',
     allowedHeaders: 'Content-Type,Authorization,X-Requested-With,Accept,x-device-info',
     credentials: true
 };

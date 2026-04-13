@@ -39,14 +39,20 @@ function getFrom() {
 async function sendEmail(to, subject, html) {
     const resend = getResend();
     if (resend) {
+        console.log(`[email] Sending via Resend → to: ${to} | subject: ${subject}`);
         const result = await resend.emails.send({ from: getFrom(), to, subject, html });
-        if (result.error)
+        if (result.error) {
+            console.error('[email] Resend error:', result.error);
             throw new Error(`Resend error: ${result.error.message}`);
+        }
+        console.log('[email] Resend sent OK, id:', result.data?.id);
         return;
     }
     const smtp = getSmtpTransport();
     if (smtp) {
-        await smtp.sendMail({ from: getFrom(), to, subject, html });
+        console.log(`[email] Sending via SMTP (${process.env.SMTP_HOST}) → to: ${to} | subject: ${subject}`);
+        const info = await smtp.sendMail({ from: getFrom(), to, subject, html });
+        console.log('[email] SMTP sent OK, messageId:', info.messageId);
         return;
     }
     console.warn('[email] No email transport configured (set RESEND_API_KEY or SMTP_HOST/USER/PASS). Email skipped. To:', to, '| Subject:', subject);

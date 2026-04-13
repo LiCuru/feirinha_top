@@ -33,14 +33,21 @@ function getFrom(): string {
 async function sendEmail(to: string, subject: string, html: string): Promise<void> {
   const resend = getResend();
   if (resend) {
+    console.log(`[email] Sending via Resend → to: ${to} | subject: ${subject}`);
     const result = await resend.emails.send({ from: getFrom(), to, subject, html });
-    if (result.error) throw new Error(`Resend error: ${result.error.message}`);
+    if (result.error) {
+      console.error('[email] Resend error:', result.error);
+      throw new Error(`Resend error: ${result.error.message}`);
+    }
+    console.log('[email] Resend sent OK, id:', result.data?.id);
     return;
   }
 
   const smtp = getSmtpTransport();
   if (smtp) {
-    await smtp.sendMail({ from: getFrom(), to, subject, html });
+    console.log(`[email] Sending via SMTP (${process.env.SMTP_HOST}) → to: ${to} | subject: ${subject}`);
+    const info = await smtp.sendMail({ from: getFrom(), to, subject, html });
+    console.log('[email] SMTP sent OK, messageId:', info.messageId);
     return;
   }
 

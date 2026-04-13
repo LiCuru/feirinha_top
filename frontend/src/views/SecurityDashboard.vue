@@ -1763,26 +1763,26 @@ const tfaPolicyColumns = computed<DataTableColumns>(() => [
     render: (row: any) => userCell(row.id, row.nome, row.email),
   },
   {
-    key: 'two_factor_required', width: 140,
+    key: 'mobile_2fa_required', width: 140,
     title: 'Obrigatório (política)',
     render: (row: any) => h(NTag, {
       size: 'small',
-      type: row.two_factor_required ? 'warning' : 'default',
-    }, { default: () => row.two_factor_required ? 'Obrigatório' : 'Opcional' }),
+      type: row.mobile_2fa_required ? 'warning' : 'default',
+    }, { default: () => row.mobile_2fa_required ? 'Obrigatório' : 'Opcional' }),
   },
   {
-    key: 'two_factor_enabled', width: 140,
+    key: 'mobile_2fa_enabled', width: 140,
     title: 'Configurado (estado)',
     render: (row: any) => h(NTag, {
       size: 'small',
-      type: row.two_factor_enabled ? 'success' : (row.two_factor_required ? 'error' : 'default'),
-    }, { default: () => row.two_factor_enabled ? 'Ativo' : 'Inativo' }),
+      type: row.mobile_2fa_enabled ? 'success' : (row.mobile_2fa_required ? 'error' : 'default'),
+    }, { default: () => row.mobile_2fa_enabled ? 'Ativo' : 'Inativo' }),
   },
   {
     key: 'actions', width: 260,
     title: 'Ações',
     render: (row: any) => h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, [
-      row.two_factor_required
+      row.mobile_2fa_required
         ? h(NButton, {
             size: 'small', ghost: true, type: 'default',
             onClick: () => handleSetRequired(row, false),
@@ -1791,7 +1791,7 @@ const tfaPolicyColumns = computed<DataTableColumns>(() => [
             size: 'small', ghost: true, type: 'warning',
             onClick: () => handleSetRequired(row, true),
           }, { default: () => 'Tornar obrigatório' }),
-      row.two_factor_enabled
+      row.mobile_2fa_enabled
         ? h(NButton, {
             size: 'small', ghost: true, type: 'error',
             onClick: () => handleAdminDisable2FA(row),

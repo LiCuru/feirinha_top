@@ -274,6 +274,7 @@
               <n-button text size="small" :loading="emailOtpSending" @click="resendEmailOtp">
                 Reenviar código
               </n-button>
+              <n-alert v-if="emailOtpError" type="error" :title="emailOtpError" closable @close="emailOtpError = null" style="margin-top:4px" />
             </template>
 
             <n-alert v-if="authStore.error" type="error" :title="authStore.error" closable @close="authStore.clearError" />
@@ -704,12 +705,26 @@ const handleLogin = async () => {
         emailOtpError.value = null;
         const methods = authStore.pendingTwoFactorMethods;
         if (methods.length > 1) {
+          // Both methods available — let user pick; OTP sent only when they choose email
           twoFactorStep.value = 'pick';
-        } else {
-          twoFactorMethod.value = methods[0] ?? 'mobile';
+          showTwoFactor.value = true;
+        } else if (methods[0] === 'email') {
+          // Email is the only method — send OTP immediately, then show code entry
+          twoFactorMethod.value = 'email';
           twoFactorStep.value = 'code';
+          showTwoFactor.value = true;
+          emailOtpSending.value = true;
+          const otpResult = await authStore.requestEmailOtp();
+          emailOtpSending.value = false;
+          if (!otpResult.ok) {
+            emailOtpError.value = otpResult.error ?? 'Erro ao enviar código por email';
+          }
+        } else {
+          // Mobile (TOTP) only
+          twoFactorMethod.value = 'mobile';
+          twoFactorStep.value = 'code';
+          showTwoFactor.value = true;
         }
-        showTwoFactor.value = true;
       } else if (result.requiresTwoFactorSetup) {
         forcedSetupPassword = formData.value.senha;
         await startForcedSetup();
@@ -830,9 +845,13 @@ async function chooseEmail() {
 async function resendEmailOtp() {
   emailOtpSending.value = true;
   emailOtpError.value = null;
-  await authStore.requestEmailOtp();
+  const result = await authStore.requestEmailOtp();
   emailOtpSending.value = false;
-  message.success('Código reenviado!');
+  if (!result.ok) {
+    emailOtpError.value = result.error ?? 'Erro ao reenviar código';
+  } else {
+    message.success('Código reenviado!');
+  }
 }
 
 // ── Forced 2FA setup handlers ────────────────────────────────────────────────

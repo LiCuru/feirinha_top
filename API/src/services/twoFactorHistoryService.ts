@@ -141,23 +141,11 @@ export async function getTwoFactorStatus(usuarioId: string): Promise<{
     /** true when mobile 2FA is required */
     required:        boolean;
 }> {
-    const [mobileEnabledRow, mobileRequiredRow, emailEnabledRow, user] =
-        await Promise.all([
-            prisma.usuarioTwoFactorMobileEnabled.findFirst({
-                where: { usuario_id: usuarioId }, orderBy: { activated_at: 'desc' }, select: { enabled: true },
-            }),
-            prisma.usuarioTwoFactorMobileRequired.findFirst({
-                where: { usuario_id: usuarioId }, orderBy: { activated_at: 'desc' }, select: { required: true },
-            }),
-            prisma.usuarioTwoFactorEmailEnabled.findFirst({
-                where: { usuario_id: usuarioId }, orderBy: { activated_at: 'desc' }, select: { enabled: true },
-            }),
-            prisma.usuario.findUnique({ where: { id: usuarioId }, select: { two_factor_secret: true } }),
-        ]);
-
-    const mobile_enabled  = mobileEnabledRow  !== null ? mobileEnabledRow.enabled  : user?.two_factor_secret != null;
-    const mobile_required = mobileRequiredRow?.required ?? false;
-    const email_enabled   = emailEnabledRow?.enabled    ?? false;
+    const [mobile_enabled, mobile_required, email_enabled] = await Promise.all([
+        getMobileEnabled(usuarioId),
+        getMobileRequired(usuarioId),
+        getEmailTwoFactorEnabled(usuarioId),
+    ]);
 
     return {
         mobile_enabled,

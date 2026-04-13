@@ -121,21 +121,11 @@ async function getTwoFactorRequired(usuarioId) {
  * Full status snapshot for one user.
  */
 async function getTwoFactorStatus(usuarioId) {
-    const [mobileEnabledRow, mobileRequiredRow, emailEnabledRow, user] = await Promise.all([
-        prismaClient_1.prisma.usuarioTwoFactorMobileEnabled.findFirst({
-            where: { usuario_id: usuarioId }, orderBy: { activated_at: 'desc' }, select: { enabled: true },
-        }),
-        prismaClient_1.prisma.usuarioTwoFactorMobileRequired.findFirst({
-            where: { usuario_id: usuarioId }, orderBy: { activated_at: 'desc' }, select: { required: true },
-        }),
-        prismaClient_1.prisma.usuarioTwoFactorEmailEnabled.findFirst({
-            where: { usuario_id: usuarioId }, orderBy: { activated_at: 'desc' }, select: { enabled: true },
-        }),
-        prismaClient_1.prisma.usuario.findUnique({ where: { id: usuarioId }, select: { two_factor_secret: true } }),
+    const [mobile_enabled, mobile_required, email_enabled] = await Promise.all([
+        getMobileEnabled(usuarioId),
+        getMobileRequired(usuarioId),
+        getEmailTwoFactorEnabled(usuarioId),
     ]);
-    const mobile_enabled = mobileEnabledRow !== null ? mobileEnabledRow.enabled : user?.two_factor_secret != null;
-    const mobile_required = mobileRequiredRow?.required ?? false;
-    const email_enabled = emailEnabledRow?.enabled ?? false;
     return {
         mobile_enabled,
         mobile_required,

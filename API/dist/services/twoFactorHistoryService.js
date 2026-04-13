@@ -3,8 +3,9 @@
  * Helpers for reading and writing 2FA enabled/required status via history tables.
  *
  * Each of the three tables (mobile_enabled, mobile_required, email_enabled)
- * is append-only. The "current" value is the most-recent row ordered by activated_at DESC
- * (falling back to id for rows with null activated_at).
+ * is append-only. The "current" value is the most-recent row, ordered by
+ * COALESCE(activated_at, cancelled_at) DESC so that disable rows (which only
+ * have cancelled_at set) sort correctly alongside enable rows.
  *
  * Terminology:
  *   mobile = authenticator-app (TOTP) 2FA
@@ -24,13 +25,14 @@ exports.getTwoFactorStatus = getTwoFactorStatus;
 const prismaClient_1 = require("../prismaClient");
 // ── Mobile (TOTP) ─────────────────────────────────────────────────────────────
 async function getMobileEnabled(usuarioId) {
-    const row = await prismaClient_1.prisma.usuarioTwoFactorMobileEnabled.findFirst({
-        where: { usuario_id: usuarioId },
-        orderBy: { activated_at: 'desc' },
-        select: { enabled: true },
-    });
-    if (row !== null)
-        return row.enabled;
+    const rows = await prismaClient_1.prisma.$queryRaw `
+        SELECT enabled FROM usuario_two_factor_mobile_enabled
+        WHERE usuario_id = ${usuarioId}::uuid
+        ORDER BY COALESCE(activated_at, cancelled_at) DESC NULLS LAST
+        LIMIT 1
+    `;
+    if (rows.length > 0)
+        return rows[0].enabled;
     // Legacy fallback: presence of a TOTP secret means mobile 2FA was enabled.
     const user = await prismaClient_1.prisma.usuario.findUnique({
         where: { id: usuarioId },
@@ -39,12 +41,13 @@ async function getMobileEnabled(usuarioId) {
     return user?.two_factor_secret != null;
 }
 async function getMobileRequired(usuarioId) {
-    const row = await prismaClient_1.prisma.usuarioTwoFactorMobileRequired.findFirst({
-        where: { usuario_id: usuarioId },
-        orderBy: { activated_at: 'desc' },
-        select: { required: true },
-    });
-    return row?.required ?? false;
+    const rows = await prismaClient_1.prisma.$queryRaw `
+        SELECT required FROM usuario_two_factor_mobile_required
+        WHERE usuario_id = ${usuarioId}::uuid
+        ORDER BY COALESCE(activated_at, cancelled_at) DESC NULLS LAST
+        LIMIT 1
+    `;
+    return rows[0]?.required ?? false;
 }
 async function setMobileEnabled(usuarioId, enabled, changedBy) {
     const now = new Date();
@@ -74,12 +77,13 @@ async function setMobileRequired(usuarioId, required, changedBy) {
 }
 // ── Email OTP ─────────────────────────────────────────────────────────────────
 async function getEmailTwoFactorEnabled(usuarioId) {
-    const row = await prismaClient_1.prisma.usuarioTwoFactorEmailEnabled.findFirst({
-        where: { usuario_id: usuarioId },
-        orderBy: { activated_at: 'desc' },
-        select: { enabled: true },
-    });
-    return row?.enabled ?? false;
+    const rows = await prismaClient_1.prisma.$queryRaw `
+        SELECT enabled FROM usuario_two_factor_email_enabled
+        WHERE usuario_id = ${usuarioId}::uuid
+        ORDER BY COALESCE(activated_at, cancelled_at) DESC NULLS LAST
+        LIMIT 1
+    `;
+    return rows[0]?.enabled ?? false;
 }
 async function setEmailTwoFactorEnabled(usuarioId, enabled, changedBy) {
     const now = new Date();

@@ -1,30 +1,59 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.sendVerificationEmail = sendVerificationEmail;
 exports.sendPasswordResetEmail = sendPasswordResetEmail;
 exports.sendTwoFactorOtpEmail = sendTwoFactorOtpEmail;
 exports.sendTwoFactorRecoveryEmail = sendTwoFactorRecoveryEmail;
 const resend_1 = require("resend");
+const nodemailer_1 = __importDefault(require("nodemailer"));
+// ── Transport selection ────────────────────────────────────────────────────
 function getResend() {
     const apiKey = process.env.RESEND_API_KEY;
     if (!apiKey)
         return null;
     return new resend_1.Resend(apiKey);
 }
+function getSmtpTransport() {
+    const host = process.env.SMTP_HOST;
+    const user = process.env.SMTP_USER;
+    const pass = process.env.SMTP_PASS;
+    if (!host || !user || !pass)
+        return null;
+    return nodemailer_1.default.createTransport({
+        host,
+        port: parseInt(process.env.SMTP_PORT || '587'),
+        secure: process.env.SMTP_SECURE === 'true',
+        auth: { user, pass },
+    });
+}
 function getFrom() {
     return process.env.SMTP_FROM || 'Feirinha da Esquina <noreply@feirinhadaesquina.com>';
 }
-async function sendVerificationEmail(to, verifyUrl) {
+/**
+ * Sends an email using Resend if RESEND_API_KEY is set, otherwise falls back
+ * to SMTP via nodemailer. Throws if neither transport is configured.
+ */
+async function sendEmail(to, subject, html) {
     const resend = getResend();
-    if (!resend) {
-        console.warn('[email] RESEND_API_KEY not set; skipping email send. Verify URL:', verifyUrl);
+    if (resend) {
+        const result = await resend.emails.send({ from: getFrom(), to, subject, html });
+        if (result.error)
+            throw new Error(`Resend error: ${result.error.message}`);
         return;
     }
-    const verifyResult = await resend.emails.send({
-        from: getFrom(),
-        to,
-        subject: 'Verifique seu email - Feirinha Da Esquina',
-        html: `
+    const smtp = getSmtpTransport();
+    if (smtp) {
+        await smtp.sendMail({ from: getFrom(), to, subject, html });
+        return;
+    }
+    console.warn('[email] No email transport configured (set RESEND_API_KEY or SMTP_HOST/USER/PASS). Email skipped. To:', to, '| Subject:', subject);
+}
+// ── Public send functions ──────────────────────────────────────────────────
+async function sendVerificationEmail(to, verifyUrl) {
+    await sendEmail(to, 'Verifique seu email - Feirinha Da Esquina', `
       <p>Olá!</p>
       <p>Para concluir seu cadastro, por favor <strong>verifique seu email</strong> clicando no botão abaixo:</p>
       <p><a href="${verifyUrl}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px">Verificar Email</a></p>
@@ -32,22 +61,10 @@ async function sendVerificationEmail(to, verifyUrl) {
       <p><a href="${verifyUrl}">${verifyUrl}</a></p>
       <p>Se você não solicitou este cadastro, ignore esta mensagem.</p>
       <p>Obrigado,<br/>Equipe Feirinha Da Esquina</p>
-    `,
-    });
-    if (verifyResult.error)
-        throw new Error(`Resend error: ${verifyResult.error.message}`);
+    `);
 }
 async function sendPasswordResetEmail(to, resetUrl) {
-    const resend = getResend();
-    if (!resend) {
-        console.warn('[email] RESEND_API_KEY not set; skipping password reset email. Reset URL:', resetUrl);
-        return;
-    }
-    const result = await resend.emails.send({
-        from: getFrom(),
-        to,
-        subject: 'Redefinição de senha - Feirinha da Esquina',
-        html: `
+    await sendEmail(to, 'Redefinição de senha - Feirinha da Esquina', `
       <p>Olá!</p>
       <p>Recebemos uma solicitação para <strong>redefinir sua senha</strong>. Se foi você, clique no botão abaixo:</p>
       <p><a href="${resetUrl}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px">Redefinir Senha</a></p>
@@ -55,44 +72,20 @@ async function sendPasswordResetEmail(to, resetUrl) {
       <p><a href="${resetUrl}">${resetUrl}</a></p>
       <p>Se você não solicitou a redefinição, ignore este email.</p>
       <p>Obrigado,<br/>Equipe Feirinha da Esquina</p>
-    `,
-    });
-    if (result.error)
-        throw new Error(`Resend error: ${result.error.message}`);
+    `);
 }
 async function sendTwoFactorOtpEmail(to, code) {
-    const resend = getResend();
-    if (!resend) {
-        console.warn('[email] RESEND_API_KEY not set; skipping 2FA OTP email. Code:', code);
-        return;
-    }
-    const result = await resend.emails.send({
-        from: getFrom(),
-        to,
-        subject: 'Código de verificação - Feirinha da Esquina',
-        html: `
+    await sendEmail(to, 'Código de verificação - Feirinha da Esquina', `
       <p>Olá!</p>
       <p>Seu código de verificação em duas etapas é:</p>
       <p style="font-size:32px;font-weight:bold;letter-spacing:8px;color:#4f46e5">${code}</p>
       <p><strong>Este código é válido por 10 minutos e só pode ser usado uma vez.</strong></p>
       <p>Se você não solicitou este código, ignore este email. Sua conta permanece segura.</p>
       <p>Obrigado,<br/>Equipe Feirinha da Esquina</p>
-    `,
-    });
-    if (result.error)
-        throw new Error(`Resend error: ${result.error.message}`);
+    `);
 }
 async function sendTwoFactorRecoveryEmail(to, recoveryUrl) {
-    const resend = getResend();
-    if (!resend) {
-        console.warn('[email] RESEND_API_KEY not set; skipping 2FA recovery email. Recovery URL:', recoveryUrl);
-        return;
-    }
-    const recoveryResult = await resend.emails.send({
-        from: getFrom(),
-        to,
-        subject: 'Recuperação de acesso 2FA - Feirinha da Esquina',
-        html: `
+    await sendEmail(to, 'Recuperação de acesso 2FA - Feirinha da Esquina', `
       <p>Olá!</p>
       <p>Recebemos uma solicitação para <strong>desativar o 2FA</strong> da sua conta.</p>
       <p>Se foi você, clique no botão abaixo. Você também precisará informar sua <strong>senha</strong> para confirmar:</p>
@@ -102,9 +95,6 @@ async function sendTwoFactorRecoveryEmail(to, recoveryUrl) {
       <p><strong>Este link é válido por 1 hora e só pode ser usado uma vez.</strong></p>
       <p>Se você não solicitou a recuperação, ignore este email. Sua conta permanece segura.</p>
       <p>Obrigado,<br/>Equipe Feirinha da Esquina</p>
-    `,
-    });
-    if (recoveryResult.error)
-        throw new Error(`Resend error: ${recoveryResult.error.message}`);
+    `);
 }
 //# sourceMappingURL=emailService.js.map

@@ -542,6 +542,7 @@ export class SecureSessionService {
 
     /**
      * Delete a specific session and record logout time in sessao_detail.
+     * Now marks session as revoked instead of deleting to prevent "zombie" sessions.
      * Revoked sessions are not deleted — their audit records must be preserved.
      */
     static async deleteSession(token: string): Promise<boolean> {
@@ -553,16 +554,34 @@ export class SecureSessionService {
         for (const session of sessions) {
             const matches = await verifySessionToken(session.token, token);
             if (matches) {
-                // Record logout time before deleting — only if not already set.
+                const now = new Date();
+                
+                // Record logout time — only if not already set.
                 await prisma.sessaoDetail.updateMany({
                     where: { 
                         sessao_id: session.id,
                         logout_time: null
                     },
-                    data: { logout_time: new Date() }
+                    data: { 
+                        logout_time: now,
+                        revoked: true,
+                        revoked_at: now,
+                        revoked_reason: 'user_logout'
+                    }
                 });
                 
-                await prisma.sessao.delete({ where: { id: session.id } });
+                // Mark session as revoked instead of deleting
+                await prisma.sessao.update({ 
+                    where: { id: session.id },
+                    data: {
+                        revoked: true,
+                        revoked_by: session.usuario_id,
+                        revoked_at: now,
+                        revoked_reason: 'user_logout'
+                    }
+                });
+                
+                console.log(`[Session] User ${session.usuario_id} logged out — session ${session.id} revoked`);
                 return true;
             }
         }
@@ -572,8 +591,8 @@ export class SecureSessionService {
 
     /**
      * Delete all active (non-revoked) sessions for a user and record logout time in
-     * sessao_detail. Revoked sessions are intentionally excluded — their audit records
-     * must remain intact.
+     * sessao_detail. Now marks sessions as revoked instead of deleting.
+     * Revoked sessions are intentionally excluded — their audit records must remain intact.
      */
     static async deleteAllUserSessions(userId: string): Promise<number> {
         // Only touch non-revoked sessions — revoked audit records must be preserved.
@@ -585,19 +604,34 @@ export class SecureSessionService {
         const sessionIds = sessions.map(s => s.id);
         if (sessionIds.length === 0) return 0;
 
+        const now = new Date();
+
         // Record logout time for detail rows that don't have one yet.
         await prisma.sessaoDetail.updateMany({
             where: { 
                 sessao_id: { in: sessionIds },
                 logout_time: null
             },
-            data: { logout_time: new Date() }
+            data: { 
+                logout_time: now,
+                revoked: true,
+                revoked_at: now,
+                revoked_reason: 'user_logout_all'
+            }
         });
         
-        const result = await prisma.sessao.deleteMany({
-            where: { id: { in: sessionIds } }
+        // Mark all sessions as revoked instead of deleting
+        const result = await prisma.sessao.updateMany({
+            where: { id: { in: sessionIds } },
+            data: {
+                revoked: true,
+                revoked_by: userId,
+                revoked_at: now,
+                revoked_reason: 'user_logout_all'
+            }
         });
         
+        console.log(`[Session] User ${userId} logged out from all devices — ${result.count} sessions revoked`);
         return result.count;
     }
 
@@ -632,16 +666,35 @@ export class SecureSessionService {
     }
 
     /**
-     * Clean up expired sessions
+     * Clean up expired and old revoked sessions
+     * - Deletes expired sessions (past their expiration date)
+     * - Deletes revoked sessions older than 90 days (to keep audit trail for reasonable period)
      */
     static async cleanupExpiredSessions(): Promise<number> {
-        const result = await prisma.sessao.deleteMany({
+        const now = new Date();
+        const ninetyDaysAgo = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+        
+        // Delete expired sessions
+        const expiredResult = await prisma.sessao.deleteMany({
             where: {
-                expires_at: { lt: new Date() }
+                expires_at: { lt: now }
             }
         });
         
-        return result.count;
+        // Delete old revoked sessions (older than 90 days)
+        const revokedResult = await prisma.sessao.deleteMany({
+            where: {
+                revoked: true,
+                revoked_at: { lt: ninetyDaysAgo }
+            }
+        });
+        
+        const totalDeleted = expiredResult.count + revokedResult.count;
+        if (totalDeleted > 0) {
+            console.log(`[Session Cleanup] Deleted ${expiredResult.count} expired and ${revokedResult.count} old revoked sessions`);
+        }
+        
+        return totalDeleted;
     }
 
     /**

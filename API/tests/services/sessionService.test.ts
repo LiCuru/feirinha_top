@@ -150,20 +150,23 @@ describe('SecureSessionService', () => {
       expect(session!.revoked).toBe(true);
     });
 
-    it('should reject and revoke when pixelRatio changes (different hardware)', async () => {
+    it('should NOT reject when pixelRatio changes (normalized to prevent browser zoom issues)', async () => {
+      // pixelRatio is normalized to 1 to prevent false-positive revocations from browser zoom
       const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = createResult.sessionToken;
 
       const validationResult = await SecureSessionService.validateSession(
         testSessionToken,
-        { ...desktopDevice, pixelRatio: 2 }
+        { ...desktopDevice, pixelRatio: 2 } // Different pixelRatio (e.g., user zoomed browser)
       );
 
-      expect(validationResult.valid).toBe(false);
-      expect(validationResult.requiresReauth).toBe(true);
+      // Should remain valid because pixelRatio is normalized
+      expect(validationResult.valid).toBe(true);
+      expect(validationResult.session).toBeDefined();
+      expect(validationResult.session!.id).toBe(createResult.sessionId);
 
       const session = await prisma.sessao.findUnique({ where: { id: createResult.sessionId } });
-      expect(session!.revoked).toBe(true);
+      expect(session!.revoked).toBe(false); // Should NOT be revoked
     });
 
     it('should reject and revoke when screenColorDepth changes (different display)', async () => {
@@ -252,10 +255,12 @@ describe('SecureSessionService', () => {
       const deletedCount = await SecureSessionService.deleteAllUserSessions(testUserId);
       expect(deletedCount).toBeGreaterThanOrEqual(2);
 
+      // Verify sessions are revoked, not deleted (preserves audit trail)
       const sessions = await prisma.sessao.findMany({
         where: { usuario_id: testUserId }
       });
-      expect(sessions.length).toBe(0);
+      expect(sessions.length).toBeGreaterThan(0); // Sessions still exist
+      expect(sessions.every(s => s.revoked === true)).toBe(true); // All are revoked
     });
   });
 
@@ -518,12 +523,21 @@ describe('SecureSessionService', () => {
 
       await SecureSessionService.deleteSession(result.sessionToken);
 
-      const detailAfter = await prisma.sessaoDetail.findUnique({
-        where: { id: detailBefore!.id }
+      // Session is revoked, not deleted (preserves audit trail)
+      const detailAfter = await prisma.sessaoDetail.findFirst({
+        where: { sessao_id: sessionId }
       });
       expect(detailAfter).not.toBeNull();
       expect(detailAfter!.logout_time).not.toBeNull();
-      expect(detailAfter!.sessao_id).toBeNull();
+      expect(detailAfter!.revoked).toBe(true);
+      expect(detailAfter!.revoked_reason).toBe('user_logout');
+      
+      // Verify session is revoked
+      const sessionAfter = await prisma.sessao.findUnique({
+        where: { id: sessionId }
+      });
+      expect(sessionAfter).not.toBeNull();
+      expect(sessionAfter!.revoked).toBe(true);
     });
 
     it('should set logout_time for all sessaoDetails when deleteAllUserSessions called', async () => {
@@ -542,12 +556,21 @@ describe('SecureSessionService', () => {
 
       await SecureSessionService.deleteAllUserSessions(testUserId);
 
+      // Sessions are revoked, not deleted (preserves audit trail)
       const detailsAfter = await prisma.sessaoDetail.findMany({
-        where: { id: { in: detailIds } }
+        where: { sessao_id: { in: [session1.sessionId, session2.sessionId] } }
       });
       expect(detailsAfter.length).toBe(2);
       expect(detailsAfter.every(d => d.logout_time !== null)).toBe(true);
-      expect(detailsAfter.every(d => d.sessao_id === null)).toBe(true);
+      expect(detailsAfter.every(d => d.revoked === true)).toBe(true);
+      expect(detailsAfter.every(d => d.revoked_reason === 'user_logout_all')).toBe(true);
+      
+      // Verify sessions are revoked
+      const sessionsAfter = await prisma.sessao.findMany({
+        where: { id: { in: [session1.sessionId, session2.sessionId] } }
+      });
+      expect(sessionsAfter.length).toBe(2);
+      expect(sessionsAfter.every(s => s.revoked === true)).toBe(true);
     });
 
     it('should preserve existing logout_time when deleting sessions', async () => {

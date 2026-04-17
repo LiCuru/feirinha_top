@@ -336,11 +336,13 @@ describe('Authentication Endpoints', () => {
 
       expect(response.body).toHaveProperty('message', 'Logout realizado de todos os dispositivos com sucesso');
 
-      // Verify all sessions are deleted
+      // Verify all sessions are revoked (not deleted - preserves audit trail)
       const sessions = await prisma.sessao.findMany({
         where: { usuario_id: userId }
       });
-      expect(sessions).toHaveLength(0);
+      expect(sessions.length).toBeGreaterThan(0); // Sessions exist
+      expect(sessions.every(s => s.revoked === true)).toBe(true); // All revoked
+      expect(sessions.every(s => s.revoked_reason === 'user_logout_all')).toBe(true);
     });
   });
 
@@ -622,11 +624,12 @@ describe('Authentication Endpoints', () => {
         .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
-      // Verify all sessions are deleted
+      // Verify all sessions are revoked (not deleted - preserves audit trail)
       const sessions = await prisma.sessao.findMany({
         where: { usuario_id: user.id }
       });
-      expect(sessions.length).toBe(0);
+      expect(sessions.length).toBeGreaterThan(0); // Sessions exist
+      expect(sessions.every(s => s.revoked === true)).toBe(true); // All revoked
 
       // Verify cannot use old session token
       const response = await request(app)
@@ -1193,20 +1196,28 @@ describe('Authentication Endpoints', () => {
       expect(sessaoDetailBefore).not.toBeNull();
       expect(sessaoDetailBefore!.logout_time).toBeNull();
 
-      // Perform logout (deletes sessao, which SET NULLs sessao_detail.sessao_id)
+      // Perform logout (revokes session instead of deleting for audit trail)
       await request(app)
         .post('/auth/logout')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
-      // Look up by the sessao_detail's own id (sessao_id is now NULL after session deletion)
-      const sessaoDetailAfter = await prisma.sessaoDetail.findUnique({
-        where: { id: sessaoDetailBefore!.id }
+      // Verify sessao_detail has logout_time set
+      const sessaoDetailAfter = await prisma.sessaoDetail.findFirst({
+        where: { sessao_id: sessionId }
       });
       expect(sessaoDetailAfter).not.toBeNull();
       expect(sessaoDetailAfter!.logout_time).not.toBeNull();
-      expect(sessaoDetailAfter!.sessao_id).toBeNull();
+      expect(sessaoDetailAfter!.revoked).toBe(true);
+      expect(sessaoDetailAfter!.revoked_reason).toBe('user_logout');
+      
+      // Verify session is revoked, not deleted
+      const sessaoAfter = await prisma.sessao.findUnique({
+        where: { id: sessionId }
+      });
+      expect(sessaoAfter).not.toBeNull();
+      expect(sessaoAfter!.revoked).toBe(true);
     });
 
     it('should set logout_time for all sessions on logout-all', async () => {
@@ -1227,20 +1238,28 @@ describe('Authentication Endpoints', () => {
 
       const detailIds = detailsBefore.map(d => d.id);
 
-      // Perform logout-all (deletes sessoes, which SET NULLs sessao_detail.sessao_id)
+      // Perform logout-all (revokes sessions instead of deleting for audit trail)
       await request(app)
         .post('/auth/logout-all')
         .set('Authorization', `Bearer ${session1.sessionToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
-      // Look up by the sessao_detail's own ids (sessao_id is now NULL)
+      // Verify logout_time is set for all session details
       const detailsAfter = await prisma.sessaoDetail.findMany({
-        where: { id: { in: detailIds } }
+        where: { sessao_id: { in: [session1.sessionId, session2.sessionId] } }
       });
       expect(detailsAfter.length).toBe(2);
       expect(detailsAfter.every(d => d.logout_time !== null)).toBe(true);
-      expect(detailsAfter.every(d => d.sessao_id === null)).toBe(true);
+      expect(detailsAfter.every(d => d.revoked === true)).toBe(true);
+      expect(detailsAfter.every(d => d.revoked_reason === 'user_logout_all')).toBe(true);
+      
+      // Verify sessions are revoked, not deleted
+      const sessionsAfter = await prisma.sessao.findMany({
+        where: { id: { in: [session1.sessionId, session2.sessionId] } }
+      });
+      expect(sessionsAfter.length).toBe(2);
+      expect(sessionsAfter.every(s => s.revoked === true)).toBe(true);
     });
   });
 

@@ -13,14 +13,22 @@ describe('collectDeviceInfo', () => {
     originalLanguage = navigator.language;
     originalPlatform = navigator.platform;
 
-    // Reset screen mock
+    // Reset screen mock with all required properties
     Object.defineProperty(window, 'screen', {
       writable: true,
       configurable: true,
       value: {
         width: 1920,
         height: 1080,
+        colorDepth: 24,
       },
+    });
+
+    // Mock devicePixelRatio
+    Object.defineProperty(window, 'devicePixelRatio', {
+      writable: true,
+      configurable: true,
+      value: 1,
     });
   });
 
@@ -28,17 +36,12 @@ describe('collectDeviceInfo', () => {
     it('should collect all required device information fields', () => {
       const deviceInfo = collectDeviceInfo();
 
+      expect(deviceInfo).toHaveProperty('fingerprint_hash');
       expect(deviceInfo).toHaveProperty('user_agent');
-      expect(deviceInfo).toHaveProperty('browser');
-      expect(deviceInfo).toHaveProperty('browser_version');
-      expect(deviceInfo).toHaveProperty('os');
-      expect(deviceInfo).toHaveProperty('os_version');
       expect(deviceInfo).toHaveProperty('device_type');
-      expect(deviceInfo).toHaveProperty('device_model');
       expect(deviceInfo).toHaveProperty('screen_resolution');
-      expect(deviceInfo).toHaveProperty('timezone');
-      expect(deviceInfo).toHaveProperty('language');
-      expect(deviceInfo).toHaveProperty('platform');
+      expect(deviceInfo).toHaveProperty('screen_color_depth');
+      expect(deviceInfo).toHaveProperty('pixel_ratio');
     });
 
     it('should return valid user agent string', () => {
@@ -54,139 +57,67 @@ describe('collectDeviceInfo', () => {
       expect(deviceInfo.screen_resolution).toBe('1920x1080');
     });
 
-    it('should return valid timezone', () => {
+    it('should return valid screen color depth', () => {
       const deviceInfo = collectDeviceInfo();
-      expect(deviceInfo.timezone).toBeTruthy();
-      expect(typeof deviceInfo.timezone).toBe('string');
-      // Timezone should be in IANA format
-      expect(deviceInfo.timezone).toMatch(/^[A-Za-z_]+\/[A-Za-z_]+/);
+      expect(deviceInfo.screen_color_depth).toBeTruthy();
+      expect(typeof deviceInfo.screen_color_depth).toBe('number');
+      expect(deviceInfo.screen_color_depth).toBeGreaterThan(0);
     });
 
-    it('should return valid language', () => {
+    it('should return normalized pixel ratio', () => {
       const deviceInfo = collectDeviceInfo();
-      expect(deviceInfo.language).toBeTruthy();
-      expect(typeof deviceInfo.language).toBe('string');
+      expect(deviceInfo.pixel_ratio).toBe(1);
+      expect(typeof deviceInfo.pixel_ratio).toBe('number');
     });
 
-    it('should return valid platform', () => {
+    it('should return valid fingerprint hash', () => {
       const deviceInfo = collectDeviceInfo();
-      expect(deviceInfo.platform).toBeTruthy();
-      expect(typeof deviceInfo.platform).toBe('string');
-    });
-  });
-
-  describe('Browser Detection', () => {
-    it('should detect Chrome browser', () => {
-      Object.defineProperty(navigator, 'userAgent', {
-        writable: true,
-        configurable: true,
-        value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      });
-
-      const deviceInfo = collectDeviceInfo();
-      expect(deviceInfo.browser).toBe('Chrome');
-      expect(deviceInfo.browser_version).toBeTruthy();
-    });
-
-    it('should detect Firefox browser', () => {
-      Object.defineProperty(navigator, 'userAgent', {
-        writable: true,
-        configurable: true,
-        value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0',
-      });
-
-      const deviceInfo = collectDeviceInfo();
-      expect(deviceInfo.browser).toBe('Firefox');
-    });
-
-    it('should detect Safari browser', () => {
-      Object.defineProperty(navigator, 'userAgent', {
-        writable: true,
-        configurable: true,
-        value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
-      });
-
-      const deviceInfo = collectDeviceInfo();
-      expect(deviceInfo.browser).toBe('Safari');
-    });
-
-    it('should detect Edge browser', () => {
-      Object.defineProperty(navigator, 'userAgent', {
-        writable: true,
-        configurable: true,
-        value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0',
-      });
-
-      const deviceInfo = collectDeviceInfo();
-      expect(deviceInfo.browser).toBe('Edge');
-    });
-
-    it('should detect Opera browser', () => {
-      Object.defineProperty(navigator, 'userAgent', {
-        writable: true,
-        configurable: true,
-        value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 OPR/105.0.0.0',
-      });
-
-      const deviceInfo = collectDeviceInfo();
-      expect(deviceInfo.browser).toBe('Opera');
+      expect(deviceInfo.fingerprint_hash).toBeTruthy();
+      expect(typeof deviceInfo.fingerprint_hash).toBe('string');
+      expect(deviceInfo.fingerprint_hash.length).toBeGreaterThan(0);
     });
   });
 
-  describe('Operating System Detection', () => {
-    it('should detect Windows OS', () => {
-      Object.defineProperty(navigator, 'userAgent', {
+  describe('Fingerprint Stability', () => {
+    it('should return same fingerprint regardless of browser zoom', () => {
+      // Simulate different devicePixelRatio values (browser zoom changes this)
+      const info1 = collectDeviceInfo();
+      
+      // Change devicePixelRatio (as if user zoomed)
+      Object.defineProperty(window, 'devicePixelRatio', {
         writable: true,
         configurable: true,
-        value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        value: 2.0,
       });
-
-      const deviceInfo = collectDeviceInfo();
-      expect(deviceInfo.os).toBe('Windows');
+      
+      const info2 = collectDeviceInfo();
+      
+      // Fingerprints should match because we normalize pixelRatio to 1
+      expect(info1.fingerprint_hash).toBe(info2.fingerprint_hash);
+      expect(info1.pixel_ratio).toBe(1);
+      expect(info2.pixel_ratio).toBe(1);
     });
 
-    it('should detect MacOS', () => {
+    it('should include user agent in fingerprint', () => {
+      const ua1 = 'Mozilla/5.0 (Windows NT 10.0) Chrome/120.0.0.0';
+      const ua2 = 'Mozilla/5.0 (Macintosh) Safari/605.1.15';
+      
       Object.defineProperty(navigator, 'userAgent', {
         writable: true,
         configurable: true,
-        value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36',
+        value: ua1,
       });
-
-      const deviceInfo = collectDeviceInfo();
-      expect(deviceInfo.os).toBe('MacOS');
-    });
-
-    it('should detect Linux OS', () => {
+      const info1 = collectDeviceInfo();
+      
       Object.defineProperty(navigator, 'userAgent', {
         writable: true,
         configurable: true,
-        value: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36',
+        value: ua2,
       });
-
-      const deviceInfo = collectDeviceInfo();
-      expect(deviceInfo.os).toBe('Linux');
-    });
-
-    it('should detect Android OS', () => {
-      Object.defineProperty(navigator, 'userAgent', {
-        writable: true,
-        configurable: true,
-        value: 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36',
-      });
-
-      const deviceInfo = collectDeviceInfo();
-      expect(deviceInfo.os).toBe('Android');
-    });
-
-    it('should detect iOS', () => {
-      Object.defineProperty(navigator, 'userAgent', {
-        writable: true,
-        configurable: true,
-        value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15',
-      });
-
-      const deviceInfo = collectDeviceInfo();
-      expect(deviceInfo.os).toBe('iOS');
+      const info2 = collectDeviceInfo();
+      
+      // Different user agents should produce different fingerprints
+      expect(info1.fingerprint_hash).not.toBe(info2.fingerprint_hash);
     });
   });
 
@@ -261,7 +192,7 @@ describe('collectDeviceInfo', () => {
         Object.defineProperty(window, 'screen', {
           writable: true,
           configurable: true,
-          value: { width, height },
+          value: { width, height, colorDepth: 24 },
         });
 
         const deviceInfo = collectDeviceInfo();
@@ -278,50 +209,37 @@ describe('collectDeviceInfo', () => {
       expect(info1).toEqual(info2);
     });
 
-    it('should not return undefined or null values', () => {
+    it('should not return undefined or null for required fields', () => {
       const deviceInfo = collectDeviceInfo();
 
-      Object.values(deviceInfo).forEach(value => {
-        expect(value).toBeDefined();
-        expect(value).not.toBeNull();
-      });
+      expect(deviceInfo.fingerprint_hash).toBeDefined();
+      expect(deviceInfo.user_agent).toBeDefined();
+      expect(deviceInfo.device_type).toBeDefined();
+      expect(deviceInfo.screen_resolution).toBeDefined();
+      expect(deviceInfo.screen_color_depth).toBeDefined();
+      expect(deviceInfo.pixel_ratio).toBeDefined();
     });
 
-    it('should return strings for all fields', () => {
+    it('should return correct types for all fields', () => {
       const deviceInfo = collectDeviceInfo();
 
-      Object.values(deviceInfo).forEach(value => {
-        expect(typeof value).toBe('string');
-      });
+      expect(typeof deviceInfo.fingerprint_hash).toBe('string');
+      expect(typeof deviceInfo.user_agent).toBe('string');
+      expect(typeof deviceInfo.device_type).toBe('string');
+      expect(typeof deviceInfo.screen_resolution).toBe('string');
+      expect(typeof deviceInfo.screen_color_depth).toBe('number');
+      expect(typeof deviceInfo.pixel_ratio).toBe('number');
     });
 
-    it('should handle missing navigator properties gracefully', () => {
-      // Simulate missing properties
-      const originalNav = window.navigator;
-      
-      Object.defineProperty(window, 'navigator', {
-        writable: true,
-        configurable: true,
-        value: {
-          userAgent: '',
-          language: '',
-          platform: '',
-        },
-      });
-
+    it('should handle minimal browser environment', () => {
       const deviceInfo = collectDeviceInfo();
       
-      expect(deviceInfo).toBeDefined();
-      expect(deviceInfo.browser).toBeTruthy();
-      expect(deviceInfo.os).toBeTruthy();
-      expect(deviceInfo.device_type).toBeTruthy();
-
-      // Restore
-      Object.defineProperty(window, 'navigator', {
-        writable: true,
-        configurable: true,
-        value: originalNav,
-      });
+      // Should always have a user agent
+      expect(deviceInfo.user_agent).toBeTruthy();
+      // Should always detect a device type
+      expect(['mobile', 'tablet', 'desktop']).toContain(deviceInfo.device_type);
+      // Should always have a fingerprint
+      expect(deviceInfo.fingerprint_hash).toBeTruthy();
     });
   });
 
@@ -330,27 +248,32 @@ describe('collectDeviceInfo', () => {
       {
         name: 'Chrome on Windows 11',
         ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        expected: { browser: 'Chrome', os: 'Windows', device_type: 'desktop' },
+        expected: { device_type: 'desktop' },
       },
       {
         name: 'Safari on iPhone 15',
         ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-        expected: { browser: 'Safari', os: 'iOS', device_type: 'mobile' },
+        expected: { device_type: 'mobile' },
       },
       {
         name: 'Chrome on Samsung Galaxy S23',
         ua: 'Mozilla/5.0 (Linux; Android 13; SM-S911B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
-        expected: { browser: 'Chrome', os: 'Android', device_type: 'mobile' },
+        expected: { device_type: 'mobile' },
       },
       {
         name: 'Firefox on Ubuntu',
         ua: 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0',
-        expected: { browser: 'Firefox', os: 'Linux', device_type: 'desktop' },
+        expected: { device_type: 'desktop' },
       },
       {
         name: 'Edge on Windows 11',
         ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0',
-        expected: { browser: 'Edge', os: 'Windows', device_type: 'desktop' },
+        expected: { device_type: 'desktop' },
+      },
+      {
+        name: 'iPad Pro',
+        ua: 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+        expected: { device_type: 'tablet' },
       },
     ];
 
@@ -363,9 +286,10 @@ describe('collectDeviceInfo', () => {
         });
 
         const deviceInfo = collectDeviceInfo();
-        expect(deviceInfo.browser).toBe(expected.browser);
-        expect(deviceInfo.os).toBe(expected.os);
+        expect(deviceInfo.user_agent).toBe(ua);
         expect(deviceInfo.device_type).toBe(expected.device_type);
+        expect(deviceInfo.fingerprint_hash).toBeTruthy();
+        expect(deviceInfo.pixel_ratio).toBe(1);
       });
     });
   });

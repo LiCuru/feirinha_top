@@ -570,6 +570,14 @@
         Histórico de bloqueio de conta
         <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredLockoutHistory.length }} / {{ store.lockoutHistory.length }}</n-text>
       </template>
+      <n-space vertical style="margin-bottom:12px">
+        <n-space align="center">
+          <n-text strong>Período:</n-text>
+          <n-date-picker v-model:value="lohDateRange" type="daterange" clearable placeholder="Últimos 7 dias" style="width:280px" @update:value="() => {}" />
+          <n-button secondary size="small" @click="clearLohFilters">Limpar filtros</n-button>
+          <n-text depth="3" style="font-size:0.85rem">(Padrão: últimos 7 dias)</n-text>
+        </n-space>
+      </n-space>
       <n-spin :show="store.historyLoading">
         <n-empty v-if="!store.lockoutHistory.length && !store.historyLoading" description="Nenhum bloqueio encontrado" style="margin-top:2rem" />
         <n-data-table
@@ -592,6 +600,14 @@
         Sessões revogadas
         <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredRevokedSessions.length }} / {{ store.revokedSessionsHistory.length }}</n-text>
       </template>
+      <n-space vertical style="margin-bottom:12px">
+        <n-space align="center">
+          <n-text strong>Período:</n-text>
+          <n-date-picker v-model:value="rsDateRange" type="daterange" clearable placeholder="Últimos 7 dias" style="width:280px" @update:value="() => {}" />
+          <n-button secondary size="small" @click="clearRsFilters">Limpar filtros</n-button>
+          <n-text depth="3" style="font-size:0.85rem">(Padrão: últimos 7 dias)</n-text>
+        </n-space>
+      </n-space>
       <n-spin :show="store.historyLoading">
         <n-empty v-if="!store.revokedSessionsHistory.length && !store.historyLoading" description="Nenhuma sessão revogada encontrada" style="margin-top:2rem" />
         <n-data-table
@@ -614,6 +630,14 @@
         Histórico de proibição de dispositivo por usuário
         <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredBlacklistHistory.length }} / {{ store.blacklistedDevicesHistory.length }}</n-text>
       </template>
+      <n-space vertical style="margin-bottom:12px">
+        <n-space align="center">
+          <n-text strong>Período:</n-text>
+          <n-date-picker v-model:value="blhDateRange" type="daterange" clearable placeholder="Últimos 7 dias" style="width:280px" @update:value="() => {}" />
+          <n-button secondary size="small" @click="clearBlhFilters">Limpar filtros</n-button>
+          <n-text depth="3" style="font-size:0.85rem">(Padrão: últimos 7 dias)</n-text>
+        </n-space>
+      </n-space>
       <n-spin :show="store.historyLoading">
         <n-empty v-if="!store.blacklistedDevicesHistory.length && !store.historyLoading" description="Nenhuma entrada encontrada" style="margin-top:2rem" />
         <n-data-table
@@ -636,6 +660,14 @@
         Dispositivos bloqueados globalmente
         <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredGloballyBlacklisted.length }} / {{ store.globallyBlacklistedDevices.length }}</n-text>
       </template>
+      <n-space vertical style="margin-bottom:12px">
+        <n-space align="center">
+          <n-text strong>Período:</n-text>
+          <n-date-picker v-model:value="gbDateRange" type="daterange" clearable placeholder="Últimos 7 dias" style="width:280px" @update:value="() => {}" />
+          <n-button secondary size="small" @click="clearGbFilters">Limpar filtros</n-button>
+          <n-text depth="3" style="font-size:0.85rem">(Padrão: últimos 7 dias)</n-text>
+        </n-space>
+      </n-space>
       <n-spin :show="store.historyLoading">
         <n-empty v-if="!store.globallyBlacklistedDevices.length && !store.historyLoading" description="Nenhum dispositivo bloqueado globalmente" style="margin-top:2rem" />
         <n-data-table
@@ -732,6 +764,14 @@
         Permissões revogadas
         <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredRevokedGrants.length }} / {{ store.revokedGrants.length }}</n-text>
       </template>
+      <n-space vertical style="margin-bottom:12px">
+        <n-space align="center">
+          <n-text strong>Período:</n-text>
+          <n-date-picker v-model:value="rgDateRange" type="daterange" clearable placeholder="Últimos 7 dias" style="width:280px" @update:value="() => {}" />
+          <n-button secondary size="small" @click="clearRgFilters">Limpar filtros</n-button>
+          <n-text depth="3" style="font-size:0.85rem">(Padrão: últimos 7 dias)</n-text>
+        </n-space>
+      </n-space>
       <n-spin :show="store.historyLoading">
         <n-empty v-if="!store.revokedGrants.length && !store.historyLoading" description="Nenhuma permissão revogada encontrada" style="margin-top:2rem" />
         <n-data-table
@@ -981,7 +1021,7 @@ import {
   NTabs, NTabPane, NCard, NGrid, NGi, NStatistic, NText, NSpace, NTag,
   NDataTable, NButton, NSelect, NSpin, NEmpty, NForm, NFormItem,
   NAlert, NInput, NInputNumber, NDrawer, NDrawerContent, NModal, NDivider, NPagination,
-  NDialogProvider, createDiscreteApi, darkTheme,
+  NDialogProvider, createDiscreteApi, darkTheme, NDatePicker,
   type DataTableColumns,
 } from 'naive-ui'
 import { useSecurityDashboardStore } from '../stores/SecurityDashboardStore'
@@ -2353,43 +2393,160 @@ const rsFilters  = ref<Record<string, string>>({}) // revoked sessions
 const blhFilters = ref<Record<string, string>>({}) // forbidden device history
 const gbFilters  = ref<Record<string, string>>({}) // globally blacklisted
 const rgFilters  = ref<Record<string, string>>({}) // revoked grants
+
+// Date range filters for history drawers
+// Configuration: Change DEFAULT_HISTORY_DAYS to 3 if 7 days is too much data
+const DEFAULT_HISTORY_DAYS = 7 // Change to 3 if needed
+
+const getDefaultDateRange = (): [number, number] => {
+  const end = new Date()
+  const start = new Date()
+  start.setDate(start.getDate() - DEFAULT_HISTORY_DAYS)
+  return [start.getTime(), end.getTime()]
+}
+
+const lohDateRange = ref<[number, number] | null>(getDefaultDateRange())
+const rsDateRange  = ref<[number, number] | null>(getDefaultDateRange())
+const blhDateRange = ref<[number, number] | null>(getDefaultDateRange())
+const gbDateRange  = ref<[number, number] | null>(getDefaultDateRange())
+const rgDateRange  = ref<[number, number] | null>(getDefaultDateRange())
 const tfhFilters = ref<Record<string, string>>({}) // 2FA history
 
 // Enriched (split datetime virtual fields) + filtered datasets
 const enrichedLockoutHistory = computed(() =>
   splitDatetime(store.lockoutHistory, ['locked_at', 'locked_until', 'unlocked_at'])
 )
-const filteredLockoutHistory = computed(() =>
-  enrichedLockoutHistory.value.filter(r => matchesAll(r, lohFilters.value))
-)
+const filteredLockoutHistory = computed(() => {
+  let filtered = enrichedLockoutHistory.value.filter(r => matchesAll(r, lohFilters.value))
+  
+  // Apply date range filter on locked_at
+  if (lohDateRange.value) {
+    const [start, end] = lohDateRange.value
+    const startDate = new Date(start).setHours(0, 0, 0, 0)
+    const endDate = new Date(end).setHours(23, 59, 59, 999)
+    
+    filtered = filtered.filter(r => {
+      if (!r.locked_at) return false
+      const lockedDate = new Date(r.locked_at).getTime()
+      return lockedDate >= startDate && lockedDate <= endDate
+    })
+  }
+  
+  return filtered
+})
+
+function clearLohFilters() {
+  lohFilters.value = {}
+  lohDateRange.value = getDefaultDateRange()
+}
 
 const enrichedRevokedSessions = computed(() =>
   splitDatetime(store.revokedSessionsHistory, ['created_at', 'revoked_at'])
 )
-const filteredRevokedSessions = computed(() =>
-  enrichedRevokedSessions.value.filter(r => matchesAll(r, rsFilters.value))
-)
+const filteredRevokedSessions = computed(() => {
+  let filtered = enrichedRevokedSessions.value.filter(r => matchesAll(r, rsFilters.value))
+  
+  // Apply date range filter on revoked_at
+  if (rsDateRange.value) {
+    const [start, end] = rsDateRange.value
+    const startDate = new Date(start).setHours(0, 0, 0, 0)
+    const endDate = new Date(end).setHours(23, 59, 59, 999)
+    
+    filtered = filtered.filter(r => {
+      if (!r.revoked_at) return false
+      const revokedDate = new Date(r.revoked_at).getTime()
+      return revokedDate >= startDate && revokedDate <= endDate
+    })
+  }
+  
+  return filtered
+})
+
+function clearRsFilters() {
+  rsFilters.value = {}
+  rsDateRange.value = getDefaultDateRange()
+}
 
 const enrichedBlacklistHistory = computed(() =>
   splitDatetime(store.blacklistedDevicesHistory, ['blacklisted_at', 'unblacklisted_at'])
 )
-const filteredBlacklistHistory = computed(() =>
-  enrichedBlacklistHistory.value.filter(r => matchesAll(r, blhFilters.value))
-)
+const filteredBlacklistHistory = computed(() => {
+  let filtered = enrichedBlacklistHistory.value.filter(r => matchesAll(r, blhFilters.value))
+  
+  // Apply date range filter on blacklisted_at
+  if (blhDateRange.value) {
+    const [start, end] = blhDateRange.value
+    const startDate = new Date(start).setHours(0, 0, 0, 0)
+    const endDate = new Date(end).setHours(23, 59, 59, 999)
+    
+    filtered = filtered.filter(r => {
+      if (!r.blacklisted_at) return false
+      const blacklistedDate = new Date(r.blacklisted_at).getTime()
+      return blacklistedDate >= startDate && blacklistedDate <= endDate
+    })
+  }
+  
+  return filtered
+})
+
+function clearBlhFilters() {
+  blhFilters.value = {}
+  blhDateRange.value = getDefaultDateRange()
+}
 
 const enrichedGloballyBlacklisted = computed(() =>
   splitDatetime(store.globallyBlacklistedDevices, ['created_at'])
 )
-const filteredGloballyBlacklisted = computed(() =>
-  enrichedGloballyBlacklisted.value.filter(r => matchesAll(r, gbFilters.value))
-)
+const filteredGloballyBlacklisted = computed(() => {
+  let filtered = enrichedGloballyBlacklisted.value.filter(r => matchesAll(r, gbFilters.value))
+  
+  // Apply date range filter on created_at
+  if (gbDateRange.value) {
+    const [start, end] = gbDateRange.value
+    const startDate = new Date(start).setHours(0, 0, 0, 0)
+    const endDate = new Date(end).setHours(23, 59, 59, 999)
+    
+    filtered = filtered.filter(r => {
+      if (!r.created_at) return false
+      const createdDate = new Date(r.created_at).getTime()
+      return createdDate >= startDate && createdDate <= endDate
+    })
+  }
+  
+  return filtered
+})
+
+function clearGbFilters() {
+  gbFilters.value = {}
+  gbDateRange.value = getDefaultDateRange()
+}
 
 const enrichedRevokedGrants = computed(() =>
   splitDatetime(store.revokedGrants, ['granted_at', 'deleted_at'])
 )
-const filteredRevokedGrants = computed(() =>
-  enrichedRevokedGrants.value.filter(r => matchesAll(r, rgFilters.value))
-)
+const filteredRevokedGrants = computed(() => {
+  let filtered = enrichedRevokedGrants.value.filter(r => matchesAll(r, rgFilters.value))
+  
+  // Apply date range filter on deleted_at
+  if (rgDateRange.value) {
+    const [start, end] = rgDateRange.value
+    const startDate = new Date(start).setHours(0, 0, 0, 0)
+    const endDate = new Date(end).setHours(23, 59, 59, 999)
+    
+    filtered = filtered.filter(r => {
+      if (!r.deleted_at) return false
+      const deletedDate = new Date(r.deleted_at).getTime()
+      return deletedDate >= startDate && deletedDate <= endDate
+    })
+  }
+  
+  return filtered
+})
+
+function clearRgFilters() {
+  rgFilters.value = {}
+  rgDateRange.value = getDefaultDateRange()
+}
 
 const enrichedTwoFactorHistory = computed(() =>
   splitDatetime(store.twoFactorHistory, ['activated_at', 'cancelled_at'])
@@ -2456,9 +2613,9 @@ const revokedSessionsHistoryColumns = computed<DataTableColumns>(() => [
     title: () => colHeader('Session ID', 'id', rsFilters.value),
     render: (row: any) => h('span', { 
       class: 'fp-link',
-      style: 'font-family:monospace;font-size:0.85rem;cursor:pointer',
       title: row.id,
-      onClick: () => handleCopyId(row.id, 'Session ID')
+      onClick: (e: MouseEvent) => { e.stopPropagation(); handleCopyId(row.id, 'Session ID') },
+      style: 'font-family:monospace;font-size:0.9rem'
     }, row.id?.substring(0, 8) + '…'),
   },
   {

@@ -212,11 +212,20 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       // Call logout endpoint if we have a session token
       if (sessionToken.value) {
+        const deviceInfo = getDeviceInfo();
+        
         await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/logout`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${sessionToken.value}`,
+            'x-device-info': JSON.stringify({
+              user_agent:         deviceInfo.user_agent,
+              device_type:        deviceInfo.device_type,
+              screen_resolution:  deviceInfo.screen_resolution,
+              screen_color_depth: deviceInfo.screen_color_depth,
+              pixel_ratio:        deviceInfo.pixel_ratio,
+            }),
           },
         });
       }

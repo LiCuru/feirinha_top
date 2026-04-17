@@ -18,13 +18,17 @@ export interface DeviceInfo {
  * Collects stable device fields from browser APIs.
  * Uses a simple synchronous hash so this works on non-secure origins
  * (LAN IPs accessed over HTTP) where crypto.subtle is unavailable.
+ * 
+ * NOTE: We normalize pixelRatio to 1 and use screen dimensions (not window)
+ * to ensure the fingerprint remains stable across browser zoom and window resizes.
  */
 export function collectDeviceInfo(): DeviceInfo {
   const userAgent = navigator.userAgent;
   const deviceType = getDeviceType();
   const screenResolution = getScreenResolution();
   const screenColorDepth = window.screen.colorDepth;
-  const pixelRatio = window.devicePixelRatio || 1;
+  // Always use pixelRatio = 1 to prevent fingerprint mismatch on browser zoom
+  const pixelRatio = 1;
 
   const fingerprintString = [userAgent, deviceType, screenResolution, screenColorDepth, pixelRatio].join('|');
 

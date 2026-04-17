@@ -1431,6 +1431,15 @@ async function handleSetOneTimePassword() {
   }
 }
 
+async function handleCopyId(id: string, label: string = 'ID') {
+  try {
+    await navigator.clipboard.writeText(id)
+    window.$message?.success(`${label} copiado para a área de transferência`)
+  } catch (e) {
+    window.$message?.error(`Erro ao copiar ${label}`)
+  }
+}
+
 async function copyOtp() {
   if (!otpResult.value) return
   try {
@@ -2442,6 +2451,16 @@ const lockoutHistoryColumns = computed<DataTableColumns>(() => [
 // ── Revoked sessions history columns ─────────────────────────────────────────
 
 const revokedSessionsHistoryColumns = computed<DataTableColumns>(() => [
+  {
+    key: 'id', width: 115,
+    title: () => colHeader('Session ID', 'id', rsFilters.value),
+    render: (row: any) => h('span', { 
+      class: 'fp-link',
+      style: 'font-family:monospace;font-size:0.85rem;cursor:pointer',
+      title: row.id,
+      onClick: () => handleCopyId(row.id, 'Session ID')
+    }, row.id?.substring(0, 8) + '…'),
+  },
   {
     key: 'email', width: 190, ellipsis: true,
     title: () => colHeader('Usuário', 'email', rsFilters.value),

@@ -52,15 +52,22 @@ export { generateDeviceFingerprint as computeDeviceFingerprint };
 // screen_color_depth, pixel_ratio.  mac_address is excluded from the hash because it is
 // unavailable in many browsers; it is stored separately for informational purposes only.
 // Used by both createSession and validateSession — single source of truth for the hash.
+// 
+// NOTE: pixelRatio is normalized to 1 (or omitted) to prevent fingerprint mismatch when
+// users zoom their browser. screenResolution uses screen dimensions (not window) so it
+// remains stable across window resizes.
 function generateDeviceFingerprint(fields: DeviceInfo): string | null {
     if (!fields.userAgent) return null;
+
+    // Normalize pixelRatio to 1 to prevent zoom-related fingerprint mismatches
+    const normalizedPixelRatio = 1;
 
     const characteristics = [
         fields.userAgent,
         fields.deviceType        ?? '',
         fields.screenResolution  ?? '',
         fields.screenColorDepth != null ? fields.screenColorDepth.toString() : '',
-        fields.pixelRatio       != null ? fields.pixelRatio.toString()       : '',
+        normalizedPixelRatio.toString(),
     ];
 
     return crypto.createHash('sha256').update(characteristics.join('|')).digest('hex');

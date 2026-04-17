@@ -348,6 +348,15 @@ class SecureSessionService {
                     }
                     if (incomingFingerprint !== storedFingerprint) {
                         console.warn(`[Security] Device fingerprint mismatch for session ${candidate.id} — revoking (trusted=${candidate.trusted_device})`);
+                        console.warn(`[Security] Stored fingerprint:  ${storedFingerprint}`);
+                        console.warn(`[Security] Incoming fingerprint: ${incomingFingerprint}`);
+                        console.warn(`[Security] Incoming device info: ${JSON.stringify({
+                            userAgent: currentDeviceInfo.userAgent?.substring(0, 50) + '...',
+                            deviceType: currentDeviceInfo.deviceType,
+                            screenResolution: currentDeviceInfo.screenResolution,
+                            screenColorDepth: currentDeviceInfo.screenColorDepth,
+                            pixelRatio: currentDeviceInfo.pixelRatio
+                        })}`);
                         let suspiciousDeviceId = null;
                         try {
                             const suspiciousDevice = await deviceDetailService_1.DeviceDetailService.findOrCreate(incomingFingerprint, currentDeviceInfo);

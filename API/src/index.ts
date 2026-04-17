@@ -48,6 +48,7 @@ import {
   listUsuariosTwoFactorStatus, setTwoFactorRequired, adminDisable2FA, getTwoFactorHistory,
   adminSetEmailTwoFactorEnabled,
 } from './controllers/accessGrant.controllers';
+import { debugFingerprintCheck, debugDeploymentInfo } from './controllers/debug.controllers';
 
 // Import validation middleware
 import { 
@@ -544,6 +545,10 @@ taskRouter.get('/admin/access/two-factor-history',            authenticateSessio
 taskRouter.post('/admin/access/two-factor-required',          authenticateSession, requireAdmin, setTwoFactorRequired);
 taskRouter.delete('/admin/access/two-factor/:usuarioId',      authenticateSession, requireAdmin, adminDisable2FA);
 taskRouter.patch('/admin/access/two-factor/email/:usuarioId', authenticateSession, requireAdmin, adminSetEmailTwoFactorEnabled);
+
+// Debug routes (only for troubleshooting)
+taskRouter.get('/debug/fingerprint-check', authenticateSession, debugFingerprintCheck);
+taskRouter.get('/debug/deployment-info', debugDeploymentInfo);
 
 // Image routes
 

@@ -54,6 +54,7 @@ const imagens_controllers_1 = require("./controllers/imagens.controllers");
 const securityDashboard_controllers_1 = require("./controllers/securityDashboard.controllers");
 // Import access grant controllers
 const accessGrant_controllers_1 = require("./controllers/accessGrant.controllers");
+const debug_controllers_1 = require("./controllers/debug.controllers");
 // Import validation middleware
 const validation_1 = require("./middleware/validation");
 // Import session authentication middleware
@@ -361,6 +362,9 @@ taskRouter.get('/admin/access/two-factor-history', sessionAuth_1.authenticateSes
 taskRouter.post('/admin/access/two-factor-required', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.setTwoFactorRequired);
 taskRouter.delete('/admin/access/two-factor/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.adminDisable2FA);
 taskRouter.patch('/admin/access/two-factor/email/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.adminSetEmailTwoFactorEnabled);
+// Debug routes (only for troubleshooting)
+taskRouter.get('/debug/fingerprint-check', sessionAuth_1.authenticateSession, debug_controllers_1.debugFingerprintCheck);
+taskRouter.get('/debug/deployment-info', debug_controllers_1.debugDeploymentInfo);
 // Image routes
 taskRouter.post('/imagens', sessionAuth_1.authenticateSession, uploadImageLimiter, imagens_controllers_1.upload.single('file'), imagens_controllers_1.createImagem);
 taskRouter.get('/imagens/user/:userId', (0, validation_1.validateParams)(validation_1.userIdSchema), imagens_controllers_1.getImagensByUserId);

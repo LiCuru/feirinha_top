@@ -818,6 +818,14 @@
           {{ filteredMobileEnabled.length }} / {{ mobileTfaEnabledRows.length }}
         </n-text>
       </template>
+      <n-space vertical style="margin-bottom:12px">
+        <n-space align="center">
+          <n-text strong>Período:</n-text>
+          <n-date-picker v-model:value="mobileEnabledDateRange" type="daterange" clearable placeholder="Últimos 7 dias" style="width:280px" @update:value="() => {}" />
+          <n-button secondary size="small" @click="clearMobileEnabledFilters">Limpar filtros</n-button>
+          <n-text depth="3" style="font-size:0.85rem">(Padrão: últimos 7 dias)</n-text>
+        </n-space>
+      </n-space>
       <n-spin :show="store.historyLoading">
         <n-empty v-if="!mobileTfaEnabledRows.length && !store.historyLoading" description="Nenhum registro encontrado" style="margin-top:2rem" />
         <n-data-table
@@ -842,6 +850,14 @@
           {{ filteredMobileRequired.length }} / {{ mobileTfaRequiredRows.length }}
         </n-text>
       </template>
+      <n-space vertical style="margin-bottom:12px">
+        <n-space align="center">
+          <n-text strong>Período:</n-text>
+          <n-date-picker v-model:value="mobileRequiredDateRange" type="daterange" clearable placeholder="Últimos 7 dias" style="width:280px" @update:value="() => {}" />
+          <n-button secondary size="small" @click="clearMobileRequiredFilters">Limpar filtros</n-button>
+          <n-text depth="3" style="font-size:0.85rem">(Padrão: últimos 7 dias)</n-text>
+        </n-space>
+      </n-space>
       <n-spin :show="store.historyLoading">
         <n-empty v-if="!mobileTfaRequiredRows.length && !store.historyLoading" description="Nenhum registro encontrado" style="margin-top:2rem" />
         <n-data-table
@@ -866,6 +882,14 @@
           {{ filteredEmailEnabled.length }} / {{ emailTfaEnabledRows.length }}
         </n-text>
       </template>
+      <n-space vertical style="margin-bottom:12px">
+        <n-space align="center">
+          <n-text strong>Período:</n-text>
+          <n-date-picker v-model:value="emailEnabledDateRange" type="daterange" clearable placeholder="Últimos 7 dias" style="width:280px" @update:value="() => {}" />
+          <n-button secondary size="small" @click="clearEmailEnabledFilters">Limpar filtros</n-button>
+          <n-text depth="3" style="font-size:0.85rem">(Padrão: últimos 7 dias)</n-text>
+        </n-space>
+      </n-space>
       <n-spin :show="store.historyLoading">
         <n-empty v-if="!emailTfaEnabledRows.length && !store.historyLoading" description="Nenhum registro encontrado" style="margin-top:2rem" />
         <n-data-table
@@ -2785,6 +2809,8 @@ const mobileEnabledHistoryOpen  = ref(false)
 const mobileRequiredHistoryOpen = ref(false)
 const mefFilters = ref<Record<string, string>>({}) // mobile enabled filters
 const mrfFilters = ref<Record<string, string>>({}) // mobile required filters
+const mobileEnabledDateRange  = ref<[number, number] | null>(getDefaultDateRange())
+const mobileRequiredDateRange = ref<[number, number] | null>(getDefaultDateRange())
 
 // Derive mobile-only rows from the combined twoFactorHistory store array
 const mobileTfaEnabledRows = computed(() =>
@@ -2801,12 +2827,44 @@ const enrichedMobileRequired = computed(() =>
   splitDatetime(mobileTfaRequiredRows.value, ['activated_at', 'cancelled_at'])
 )
 
-const filteredMobileEnabled = computed(() =>
-  enrichedMobileEnabled.value.filter(r => matchesAll(r, mefFilters.value))
-)
-const filteredMobileRequired = computed(() =>
-  enrichedMobileRequired.value.filter(r => matchesAll(r, mrfFilters.value))
-)
+const filteredMobileEnabled = computed(() => {
+  let filtered = enrichedMobileEnabled.value.filter(r => matchesAll(r, mefFilters.value))
+  
+  // Apply date range filter on activated_at
+  if (mobileEnabledDateRange.value) {
+    const [start, end] = mobileEnabledDateRange.value
+    const startDate = new Date(start).setHours(0, 0, 0, 0)
+    const endDate = new Date(end).setHours(23, 59, 59, 999)
+    
+    filtered = filtered.filter(r => {
+      const timestamp = r.activated_at || r.cancelled_at
+      if (!timestamp) return false
+      const recordDate = new Date(timestamp).getTime()
+      return recordDate >= startDate && recordDate <= endDate
+    })
+  }
+  
+  return filtered
+})
+const filteredMobileRequired = computed(() => {
+  let filtered = enrichedMobileRequired.value.filter(r => matchesAll(r, mrfFilters.value))
+  
+  // Apply date range filter on activated_at
+  if (mobileRequiredDateRange.value) {
+    const [start, end] = mobileRequiredDateRange.value
+    const startDate = new Date(start).setHours(0, 0, 0, 0)
+    const endDate = new Date(end).setHours(23, 59, 59, 999)
+    
+    filtered = filtered.filter(r => {
+      const timestamp = r.activated_at || r.cancelled_at
+      if (!timestamp) return false
+      const recordDate = new Date(timestamp).getTime()
+      return recordDate >= startDate && recordDate <= endDate
+    })
+  }
+  
+  return filtered
+})
 
 async function openMobileEnabledHistory() {
   mobileEnabledHistoryOpen.value = true
@@ -2815,6 +2873,21 @@ async function openMobileEnabledHistory() {
 async function openMobileRequiredHistory() {
   mobileRequiredHistoryOpen.value = true
   await store.fetchTwoFactorHistory()
+}
+
+function clearMobileEnabledFilters() {
+  mefFilters.value = {}
+  mobileEnabledDateRange.value = getDefaultDateRange()
+}
+
+function clearMobileRequiredFilters() {
+  mrfFilters.value = {}
+  mobileRequiredDateRange.value = getDefaultDateRange()
+}
+
+function clearEmailEnabledFilters() {
+  eefFilters.value = {}
+  emailEnabledDateRange.value = getDefaultDateRange()
 }
 
 /** Shared column builder for mobile 2FA history tables. */
@@ -2922,6 +2995,7 @@ const emailTfaPolicyColumns = computed<DataTableColumns>(() => [
 
 const emailEnabledHistoryOpen = ref(false)
 const eefFilters = ref<Record<string, string>>({})
+const emailEnabledDateRange = ref<[number, number] | null>(getDefaultDateRange())
 
 const emailTfaEnabledRows = computed(() =>
   store.twoFactorHistory.filter((r: any) => r.method === 'email' && r.kind === 'enabled')
@@ -2931,9 +3005,25 @@ const enrichedEmailEnabled = computed(() =>
   splitDatetime(emailTfaEnabledRows.value, ['activated_at', 'cancelled_at'])
 )
 
-const filteredEmailEnabled = computed(() =>
-  enrichedEmailEnabled.value.filter(r => matchesAll(r, eefFilters.value))
-)
+const filteredEmailEnabled = computed(() => {
+  let filtered = enrichedEmailEnabled.value.filter(r => matchesAll(r, eefFilters.value))
+  
+  // Apply date range filter on activated_at
+  if (emailEnabledDateRange.value) {
+    const [start, end] = emailEnabledDateRange.value
+    const startDate = new Date(start).setHours(0, 0, 0, 0)
+    const endDate = new Date(end).setHours(23, 59, 59, 999)
+    
+    filtered = filtered.filter(r => {
+      const timestamp = r.activated_at || r.cancelled_at
+      if (!timestamp) return false
+      const recordDate = new Date(timestamp).getTime()
+      return recordDate >= startDate && recordDate <= endDate
+    })
+  }
+  
+  return filtered
+})
 
 async function openEmailEnabledHistory() {
   emailEnabledHistoryOpen.value = true

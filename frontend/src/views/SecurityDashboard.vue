@@ -439,6 +439,24 @@
             style="width: 160px"
             @update:value="store.fetchActivityLogs()"
           />
+          <n-select
+            v-model:value="store.activityLogsFilter.usuarioId"
+            placeholder="Filtrar por usuário"
+            clearable
+            filterable
+            :options="activityUserOptions"
+            style="width: 200px"
+            @update:value="store.fetchActivityLogs()"
+          />
+          <n-select
+            v-model:value="store.activityLogsFilter.deviceDetailId"
+            placeholder="Filtrar por device"
+            clearable
+            filterable
+            :options="activityDeviceOptions"
+            style="width: 180px"
+            @update:value="store.fetchActivityLogs()"
+          />
           <n-input
             v-model:value="store.activityLogsFilter.ipAddress"
             placeholder="Filtrar por IP"
@@ -484,7 +502,7 @@
         <div v-if="hasActivityFilters" style="display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap;">
           <n-tag v-if="store.activityLogsFilter.usuarioId" closable type="info" size="small"
             @close="store.activityLogsFilter.usuarioId = ''; store.fetchActivityLogs()">
-            Usuário: {{ store.activityLogsFilter.usuarioId.slice(0, 8) }}…
+            Usuário: {{ getActivityUserLabel(store.activityLogsFilter.usuarioId) }}
           </n-tag>
           <n-tag v-if="store.activityLogsFilter.deviceDetailId" closable type="warning" size="small"
             @close="store.activityLogsFilter.deviceDetailId = ''; store.fetchActivityLogs()">
@@ -1087,7 +1105,7 @@ import {
   NTabs, NTabPane, NCard, NGrid, NGi, NStatistic, NText, NSpace, NTag,
   NDataTable, NButton, NSelect, NSpin, NEmpty, NForm, NFormItem,
   NAlert, NInput, NInputNumber, NDrawer, NDrawerContent, NModal, NDivider, NPagination,
-  NDialogProvider, createDiscreteApi, darkTheme, NDatePicker, NCheckbox,
+  NDialogProvider, createDiscreteApi, darkTheme, NDatePicker,
   type DataTableColumns,
 } from 'naive-ui'
 import { useSecurityDashboardStore } from '../stores/SecurityDashboardStore'
@@ -1131,6 +1149,55 @@ const statusCodeOptions = [
   { label: '404 Not Found',     value: '404' },
   { label: '500 Server Error',  value: '500' },
 ]
+
+const activityUserOptions = computed(() => {
+  const uniqueUsers = new Map<string, { email?: string | null; nome?: string | null }>()
+  
+  for (const log of store.activityLogs) {
+    if (log.usuarioId && !uniqueUsers.has(log.usuarioId)) {
+      uniqueUsers.set(log.usuarioId, { email: log.email, nome: null })
+    }
+  }
+  
+  for (const user of store.usuarios) {
+    if (user.id && !uniqueUsers.has(user.id)) {
+      uniqueUsers.set(user.id, { email: user.email, nome: user.nome })
+    }
+  }
+  
+  return Array.from(uniqueUsers.entries()).map(([id, info]) => ({
+    label: info.nome || info.email || id.slice(0, 8) + '…',
+    value: id
+  })).sort((a, b) => a.label.localeCompare(b.label))
+})
+
+const activityDeviceOptions = computed(() => {
+  const uniqueDevices = new Map<string, string>()
+  
+  for (const log of store.activityLogs) {
+    if (log.deviceDetailId && !uniqueDevices.has(log.deviceDetailId)) {
+      const label = log.deviceDetailId.slice(0, 8) + '…'
+      uniqueDevices.set(log.deviceDetailId, label)
+    }
+  }
+  
+  for (const device of store.allDevices) {
+    if (device.id && !uniqueDevices.has(device.id)) {
+      const label = `${device.id.slice(0, 8)}… (${device.device_type || 'unknown'})`
+      uniqueDevices.set(device.id, label)
+    }
+  }
+  
+  return Array.from(uniqueDevices.entries()).map(([id, label]) => ({
+    label,
+    value: id
+  }))
+})
+
+function getActivityUserLabel(userId: string): string {
+  const option = activityUserOptions.value.find(opt => opt.value === userId)
+  return option?.label || userId.slice(0, 8) + '…'
+}
 
 onMounted(() => {
   if (!authStore.isAdmin) return
@@ -2167,16 +2234,16 @@ const activityColumns = computed<DataTableColumns>(() => [
     render: (row: any) => {
       const tables = row.tables ?? []
       return h('div', { style: 'display:flex;gap:4px;flex-wrap:wrap' }, 
-        tables.map((t: string) => h(NTag, {
+        tables.map((t: any) => h(NTag, {
           size: 'small',
           type: 'info',
           style: 'cursor:pointer',
           onClick: (e: MouseEvent) => {
             e.stopPropagation()
-            store.activityLogsFilter.tableName = t
+            store.activityLogsFilter.tableName = t.tableName
             store.fetchActivityLogs()
           },
-        }, { default: () => t }))
+        }, { default: () => t.tableName }))
       )
     },
   },
@@ -2251,7 +2318,6 @@ const lockoutActionError = ref<string | null>(null)
 
 // Per-row duration (minutes) for the lock action — keyed by usuario_id
 const lockDuration = ref<Record<string, number>>({})
-const lockIndefinite = ref<Record<string, boolean>>({})
 
 /** All users merged with their current lockout status — one row per user */
 const allUsersLockout = computed(() => {
@@ -2279,9 +2345,8 @@ const filteredAllUsersLockout = computed(() =>
   enrichedAllUsersLockout.value.filter(r => matchesAll(r, loAdminFilters.value))
 )
 
-async function handleLockUser(row: any) {
-  const isIndefinite = lockIndefinite.value[row.usuario_id] ?? false
-  const duration = isIndefinite ? -1 : (lockDuration.value[row.usuario_id] ?? 60)
+async function handleLockUser(row: any, indefinite: boolean = false) {
+  const duration = indefinite ? -1 : (lockDuration.value[row.usuario_id] ?? 60)
   const result = await store.adminLockUser(row.usuario_id, duration)
   if (!result.ok) lockoutActionError.value = result.error ?? 'Erro ao bloquear usuário'
 }
@@ -2341,37 +2406,35 @@ const adminLockoutColumns = computed<DataTableColumns>(() => [
           loading: store.lockoutLoading === row.usuario_id,
           onClick: () => handleUnlockUser(row),
         }, { default: () => 'Desbloquear' })
-      : h('div', { style: 'display:flex;flex-direction:column;gap:6px' }, [
-          h('div', { style: 'display:flex;align-items:center;gap:4px' }, [
-            h(NInputNumber, {
-              value: lockDuration.value[row.usuario_id] ?? null,
-              min: 1, max: 10080, size: 'small',
-              showButton: false,
-              style: 'width:80px',
-              placeholder: 'duração',
-              title: 'Duração do bloqueio em minutos (ex: 60 = 1h, 1440 = 1 dia)',
-              disabled: lockIndefinite.value[row.usuario_id] ?? false,
-              onUpdateValue: (v: number | null) => {
-                lockDuration.value[row.usuario_id] = v ?? 60
-              },
-              onClick: (e: MouseEvent) => e.stopPropagation(),
-            }),
-            h('span', { style: 'font-size:0.75rem;color:var(--n-text-color-disabled,#aaa);white-space:nowrap' }, 'min'),
-            h(NButton, {
-              size: 'small', 
-              type: (lockIndefinite.value[row.usuario_id] ?? false) ? 'error' : 'warning',
-              ghost: true,
-              loading: store.lockoutLoading === row.usuario_id,
-              onClick: () => handleLockUser(row),
-            }, { default: () => (lockIndefinite.value[row.usuario_id] ?? false) ? 'Bloquear ∞' : 'Bloquear' }),
-          ]),
-          h(NCheckbox, {
-            checked: lockIndefinite.value[row.usuario_id] ?? false,
-            onUpdateChecked: (v: boolean) => {
-              lockIndefinite.value[row.usuario_id] = v
+      : h('div', { style: 'display:flex;align-items:center;gap:4px' }, [
+          h(NInputNumber, {
+            value: lockDuration.value[row.usuario_id] ?? null,
+            min: 1, max: 10080, size: 'small',
+            showButton: false,
+            style: 'width:80px',
+            placeholder: 'duração',
+            title: 'Duração do bloqueio em minutos (ex: 60 = 1h, 1440 = 1 dia)',
+            onUpdateValue: (v: number | null) => {
+              lockDuration.value[row.usuario_id] = v ?? 60
             },
             onClick: (e: MouseEvent) => e.stopPropagation(),
-          }, { default: () => h('span', { style: 'font-size:0.8rem' }, 'Bloqueio permanente') }),
+          }),
+          h('span', { style: 'font-size:0.75rem;color:var(--n-text-color-disabled,#aaa);white-space:nowrap' }, 'min'),
+          h(NButton, {
+            size: 'small', 
+            type: 'warning',
+            ghost: true,
+            loading: store.lockoutLoading === row.usuario_id,
+            onClick: () => handleLockUser(row, false),
+          }, { default: () => 'Bloquear' }),
+          h(NButton, {
+            size: 'small', 
+            type: 'error',
+            ghost: true,
+            loading: store.lockoutLoading === row.usuario_id,
+            onClick: () => handleLockUser(row, true),
+            title: 'Bloqueio permanente (100 anos)',
+          }, { default: () => 'Bloquear ∞' }),
         ]),
   },
 ])

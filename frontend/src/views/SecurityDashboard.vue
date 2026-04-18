@@ -2047,6 +2047,41 @@ function handleTableClick(tableName: string, tableId: string | null) {
   })
 }
 
+function handleUsuarioClick(usuarioId: string, email: string | null) {
+  const displayName = email || usuarioId.slice(0, 8) + '…'
+  dialog.info({
+    title: `Usuário: ${displayName}`,
+    content: 'O que você deseja fazer?',
+    positiveText: 'Filtrar por este usuário',
+    negativeText: 'Ver detalhes do usuário',
+    closable: true,
+    onPositiveClick: () => {
+      store.activityLogsFilter.usuarioId = usuarioId
+      store.fetchActivityLogs()
+    },
+    onNegativeClick: () => {
+      openTableRecordModal('usuario', usuarioId)
+    },
+  })
+}
+
+function handleDeviceClick(deviceDetailId: string) {
+  dialog.info({
+    title: `Device: ${deviceDetailId.slice(0, 8)}…`,
+    content: 'O que você deseja fazer?',
+    positiveText: 'Filtrar por este device',
+    negativeText: 'Ver detalhes do device',
+    closable: true,
+    onPositiveClick: () => {
+      store.activityLogsFilter.deviceDetailId = deviceDetailId
+      store.fetchActivityLogs()
+    },
+    onNegativeClick: () => {
+      openDeviceModal(deviceDetailId)
+    },
+  })
+}
+
 // Group the per-table rows that the backend emits into one display row per
 // logical request. Rows sharing the same user + method + endpoint + status +
 // minute-truncated timestamp are merged; their tables become an array.
@@ -2141,11 +2176,10 @@ const activityColumns = computed<DataTableColumns>(() => [
     key: 'usuarioId', width: AL_UUID_SHORT, title: 'Usuário',
     render: (row: any) => h('span', {
       class: 'fp-link',
-      title: `${row.email ?? ''}\n${row.usuarioId}\nClique para filtrar`,
+      title: `${row.email ?? ''}\n${row.usuarioId}\nClique para opções`,
       onClick: (e: MouseEvent) => {
         e.stopPropagation()
-        filterByUsuario(row.usuarioId)
-        openTableRecordModal('usuario', row.usuarioId)
+        handleUsuarioClick(row.usuarioId, row.email)
       },
     }, row.email ? row.email.split('@')[0] : row.usuarioId.slice(0, 8) + '…'),
   },
@@ -2155,11 +2189,10 @@ const activityColumns = computed<DataTableColumns>(() => [
     render: (row: any) => row.deviceDetailId
       ? h('span', {
           class: 'fp-link',
-          title: row.deviceDetailId,
+          title: `${row.deviceDetailId}\nClique para opções`,
           onClick: (e: MouseEvent) => {
             e.stopPropagation()
-            filterByDevice(row.deviceDetailId)
-            openDeviceModal(row.deviceDetailId)
+            handleDeviceClick(row.deviceDetailId)
           },
         }, row.deviceDetailId.slice(0, 8) + '…')
       : '—',

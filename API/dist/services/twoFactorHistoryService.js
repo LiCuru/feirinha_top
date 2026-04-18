@@ -3,9 +3,12 @@
  * Helpers for reading and writing 2FA enabled/required status via history tables.
  *
  * Each of the three tables (mobile_enabled, mobile_required, email_enabled)
- * is append-only. The "current" value is the most-recent row, ordered by
- * COALESCE(activated_at, cancelled_at) DESC so that disable rows (which only
- * have cancelled_at set) sort correctly alongside enable rows.
+ * tracks the history of changes. When enabling/enforcing, a new row is created
+ * with activated_at set. When disabling/cancelling, the existing active row is
+ * updated with cancelled_at set. This prevents duplicate rows for cancel operations.
+ *
+ * The "current" value is the most-recent row, ordered by
+ * COALESCE(activated_at, cancelled_at) DESC.
  *
  * Terminology:
  *   mobile = authenticator-app (TOTP) 2FA
@@ -51,29 +54,77 @@ async function getMobileRequired(usuarioId) {
 }
 async function setMobileEnabled(usuarioId, enabled, changedBy) {
     const now = new Date();
-    await prismaClient_1.prisma.usuarioTwoFactorMobileEnabled.create({
-        data: {
-            usuario_id: usuarioId,
-            enabled,
-            activated_by: enabled ? changedBy : null,
-            activated_at: enabled ? now : null,
-            cancelled_by: !enabled ? changedBy : null,
-            cancelled_at: !enabled ? now : null,
-        },
-    });
+    if (enabled) {
+        // Enabling: create a new row
+        await prismaClient_1.prisma.usuarioTwoFactorMobileEnabled.create({
+            data: {
+                usuario_id: usuarioId,
+                enabled: true,
+                activated_by: changedBy,
+                activated_at: now,
+                cancelled_by: null,
+                cancelled_at: null,
+            },
+        });
+    }
+    else {
+        // Disabling: update the existing active row
+        const activeRows = await prismaClient_1.prisma.$queryRaw `
+            SELECT id FROM usuario_two_factor_mobile_enabled
+            WHERE usuario_id = ${usuarioId}::uuid
+              AND enabled = true
+              AND cancelled_at IS NULL
+            ORDER BY activated_at DESC NULLS LAST
+            LIMIT 1
+        `;
+        if (activeRows.length > 0) {
+            await prismaClient_1.prisma.usuarioTwoFactorMobileEnabled.update({
+                where: { id: activeRows[0].id },
+                data: {
+                    cancelled_by: changedBy,
+                    cancelled_at: now,
+                },
+            });
+        }
+        // If no active row exists, do nothing (already disabled or never enabled)
+    }
 }
 async function setMobileRequired(usuarioId, required, changedBy) {
     const now = new Date();
-    await prismaClient_1.prisma.usuarioTwoFactorMobileRequired.create({
-        data: {
-            usuario_id: usuarioId,
-            required,
-            activated_by: required ? changedBy : null,
-            activated_at: required ? now : null,
-            cancelled_by: !required ? changedBy : null,
-            cancelled_at: !required ? now : null,
-        },
-    });
+    if (required) {
+        // Enforcing requirement: create a new row
+        await prismaClient_1.prisma.usuarioTwoFactorMobileRequired.create({
+            data: {
+                usuario_id: usuarioId,
+                required: true,
+                activated_by: changedBy,
+                activated_at: now,
+                cancelled_by: null,
+                cancelled_at: null,
+            },
+        });
+    }
+    else {
+        // Cancelling requirement: update the existing active row
+        const activeRows = await prismaClient_1.prisma.$queryRaw `
+            SELECT id FROM usuario_two_factor_mobile_required
+            WHERE usuario_id = ${usuarioId}::uuid
+              AND required = true
+              AND cancelled_at IS NULL
+            ORDER BY activated_at DESC NULLS LAST
+            LIMIT 1
+        `;
+        if (activeRows.length > 0) {
+            await prismaClient_1.prisma.usuarioTwoFactorMobileRequired.update({
+                where: { id: activeRows[0].id },
+                data: {
+                    cancelled_by: changedBy,
+                    cancelled_at: now,
+                },
+            });
+        }
+        // If no active row exists, do nothing (already cancelled or never required)
+    }
 }
 // ── Email OTP ─────────────────────────────────────────────────────────────────
 async function getEmailTwoFactorEnabled(usuarioId) {
@@ -87,16 +138,40 @@ async function getEmailTwoFactorEnabled(usuarioId) {
 }
 async function setEmailTwoFactorEnabled(usuarioId, enabled, changedBy) {
     const now = new Date();
-    await prismaClient_1.prisma.usuarioTwoFactorEmailEnabled.create({
-        data: {
-            usuario_id: usuarioId,
-            enabled,
-            activated_by: enabled ? changedBy : null,
-            activated_at: enabled ? now : null,
-            cancelled_by: !enabled ? changedBy : null,
-            cancelled_at: !enabled ? now : null,
-        },
-    });
+    if (enabled) {
+        // Enabling: create a new row
+        await prismaClient_1.prisma.usuarioTwoFactorEmailEnabled.create({
+            data: {
+                usuario_id: usuarioId,
+                enabled: true,
+                activated_by: changedBy,
+                activated_at: now,
+                cancelled_by: null,
+                cancelled_at: null,
+            },
+        });
+    }
+    else {
+        // Disabling: update the existing active row
+        const activeRows = await prismaClient_1.prisma.$queryRaw `
+            SELECT id FROM usuario_two_factor_email_enabled
+            WHERE usuario_id = ${usuarioId}::uuid
+              AND enabled = true
+              AND cancelled_at IS NULL
+            ORDER BY activated_at DESC NULLS LAST
+            LIMIT 1
+        `;
+        if (activeRows.length > 0) {
+            await prismaClient_1.prisma.usuarioTwoFactorEmailEnabled.update({
+                where: { id: activeRows[0].id },
+                data: {
+                    cancelled_by: changedBy,
+                    cancelled_at: now,
+                },
+            });
+        }
+        // If no active row exists, do nothing (already disabled or never enabled)
+    }
 }
 // ── Combined read helpers ─────────────────────────────────────────────────────
 /**

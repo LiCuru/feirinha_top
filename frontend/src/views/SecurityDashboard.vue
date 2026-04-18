@@ -439,23 +439,19 @@
             style="width: 160px"
             @update:value="store.fetchActivityLogs()"
           />
-          <n-select
+          <n-input
             v-model:value="store.activityLogsFilter.usuarioId"
-            placeholder="Filtrar por usuário"
+            placeholder="Email do usuário"
             clearable
-            filterable
-            :options="activityUserOptions"
             style="width: 200px"
-            @update:value="store.fetchActivityLogs()"
+            @update:value="debouncedFetchActivityLogs"
           />
-          <n-select
+          <n-input
             v-model:value="store.activityLogsFilter.deviceDetailId"
-            placeholder="Filtrar por device"
+            placeholder="Device Id"
             clearable
-            filterable
-            :options="activityDeviceOptions"
-            style="width: 180px"
-            @update:value="store.fetchActivityLogs()"
+            style="width: 220px"
+            @update:value="debouncedFetchActivityLogs"
           />
           <n-input
             v-model:value="store.activityLogsFilter.ipAddress"
@@ -502,11 +498,11 @@
         <div v-if="hasActivityFilters" style="display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap;">
           <n-tag v-if="store.activityLogsFilter.usuarioId" closable type="info" size="small"
             @close="store.activityLogsFilter.usuarioId = ''; store.fetchActivityLogs()">
-            Usuário: {{ getActivityUserLabel(store.activityLogsFilter.usuarioId) }}
+            Usuário: {{ store.activityLogsFilter.usuarioId }}
           </n-tag>
           <n-tag v-if="store.activityLogsFilter.deviceDetailId" closable type="warning" size="small"
             @close="store.activityLogsFilter.deviceDetailId = ''; store.fetchActivityLogs()">
-            Device: {{ store.activityLogsFilter.deviceDetailId.slice(0, 8) }}…
+            Device: {{ store.activityLogsFilter.deviceDetailId }}
           </n-tag>
           <n-tag v-if="store.activityLogsFilter.tableName" closable type="info" size="small"
             @close="store.activityLogsFilter.tableName = ''; store.fetchActivityLogs()">
@@ -1149,55 +1145,6 @@ const statusCodeOptions = [
   { label: '404 Not Found',     value: '404' },
   { label: '500 Server Error',  value: '500' },
 ]
-
-const activityUserOptions = computed(() => {
-  const uniqueUsers = new Map<string, { email?: string | null; nome?: string | null }>()
-  
-  for (const log of store.activityLogs) {
-    if (log.usuarioId && !uniqueUsers.has(log.usuarioId)) {
-      uniqueUsers.set(log.usuarioId, { email: log.email, nome: null })
-    }
-  }
-  
-  for (const user of store.usuarios) {
-    if (user.id && !uniqueUsers.has(user.id)) {
-      uniqueUsers.set(user.id, { email: user.email, nome: user.nome })
-    }
-  }
-  
-  return Array.from(uniqueUsers.entries()).map(([id, info]) => ({
-    label: info.nome || info.email || id.slice(0, 8) + '…',
-    value: id
-  })).sort((a, b) => a.label.localeCompare(b.label))
-})
-
-const activityDeviceOptions = computed(() => {
-  const uniqueDevices = new Map<string, string>()
-  
-  for (const log of store.activityLogs) {
-    if (log.deviceDetailId && !uniqueDevices.has(log.deviceDetailId)) {
-      const label = log.deviceDetailId.slice(0, 8) + '…'
-      uniqueDevices.set(log.deviceDetailId, label)
-    }
-  }
-  
-  for (const device of store.allDevices) {
-    if (device.id && !uniqueDevices.has(device.id)) {
-      const label = `${device.id.slice(0, 8)}… (${device.device_type || 'unknown'})`
-      uniqueDevices.set(device.id, label)
-    }
-  }
-  
-  return Array.from(uniqueDevices.entries()).map(([id, label]) => ({
-    label,
-    value: id
-  }))
-})
-
-function getActivityUserLabel(userId: string): string {
-  const option = activityUserOptions.value.find(opt => opt.value === userId)
-  return option?.label || userId.slice(0, 8) + '…'
-}
 
 onMounted(() => {
   if (!authStore.isAdmin) return
@@ -2083,6 +2030,23 @@ function filterByDevice(deviceDetailId: string) {
   store.fetchActivityLogs()
 }
 
+function handleTableClick(tableName: string, tableId: string | null) {
+  dialog.info({
+    title: `Tabela: ${tableName}`,
+    content: 'O que você deseja fazer?',
+    positiveText: 'Filtrar por esta tabela',
+    negativeText: tableId ? 'Ver registro da tabela' : undefined,
+    closable: true,
+    onPositiveClick: () => {
+      store.activityLogsFilter.tableName = tableName
+      store.fetchActivityLogs()
+    },
+    onNegativeClick: tableId ? () => {
+      openTableRecordModal(tableName, tableId)
+    } : undefined,
+  })
+}
+
 // Group the per-table rows that the backend emits into one display row per
 // logical request. Rows sharing the same user + method + endpoint + status +
 // minute-truncated timestamp are merged; their tables become an array.
@@ -2229,7 +2193,7 @@ const activityColumns = computed<DataTableColumns>(() => [
     key: 'tableName', width: AL_TABLE,
     title: () => h('div', [
       h('div', 'Tabela(s) Modificada(s)'),
-      h('div', { style: 'font-size:0.7rem;color:var(--n-text-color-disabled,#aaa);font-weight:normal' }, 'clique para filtrar'),
+      h('div', { style: 'font-size:0.7rem;color:var(--n-text-color-disabled,#aaa);font-weight:normal' }, 'clique para opções'),
     ]),
     render: (row: any) => {
       const tables = row.tables ?? []
@@ -2240,8 +2204,7 @@ const activityColumns = computed<DataTableColumns>(() => [
           style: 'cursor:pointer',
           onClick: (e: MouseEvent) => {
             e.stopPropagation()
-            store.activityLogsFilter.tableName = t.tableName
-            store.fetchActivityLogs()
+            handleTableClick(t.tableName, t.tableId)
           },
         }, { default: () => t.tableName }))
       )

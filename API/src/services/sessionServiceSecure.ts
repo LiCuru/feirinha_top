@@ -1007,7 +1007,12 @@ export class SecureSessionService {
                     sessao_id: sessionId,
                     logout_time: null
                 },
-                data: { logout_time: now }
+                data: { 
+                    logout_time: now,
+                    revoked: true,
+                    revoked_at: now,
+                    revoked_reason: 'admin_revoked'
+                }
             });
             
             // Mark session as revoked by admin
@@ -1016,7 +1021,8 @@ export class SecureSessionService {
                 data: {
                     revoked: true,
                     revoked_by: adminUserId,
-                    revoked_at: now
+                    revoked_at: now,
+                    revoked_reason: 'admin_revoked'
                 }
             });
             

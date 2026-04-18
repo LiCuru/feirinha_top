@@ -877,7 +877,12 @@ class SecureSessionService {
                     sessao_id: sessionId,
                     logout_time: null
                 },
-                data: { logout_time: now }
+                data: {
+                    logout_time: now,
+                    revoked: true,
+                    revoked_at: now,
+                    revoked_reason: 'admin_revoked'
+                }
             });
             // Mark session as revoked by admin
             await prismaClient_1.prisma.sessao.update({
@@ -885,7 +890,8 @@ class SecureSessionService {
                 data: {
                     revoked: true,
                     revoked_by: adminUserId,
-                    revoked_at: now
+                    revoked_at: now,
+                    revoked_reason: 'admin_revoked'
                 }
             });
             console.log(`[Session] Admin ${adminUserId} revoked session ${sessionId} for user ${session.usuario_id}`);

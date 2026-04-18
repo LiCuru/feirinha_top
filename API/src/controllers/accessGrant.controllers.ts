@@ -738,13 +738,19 @@ export const listForbiddenDeviceHistory = async (req: AuthenticatedRequest, res:
     const pageSize   = Math.min(100, Math.max(1, parseInt(String(req.query.pageSize ?? 25))));
     const skip       = (page - 1) * pageSize;
 
-    const { deviceDetailId, forbiddenBy, unforbidden } = req.query as Record<string, string | undefined>;
+    const { deviceDetailId, forbiddenBy, unforbidden, startDate, endDate } = req.query as Record<string, string | undefined>;
 
     const where: any = {};
     if (deviceDetailId) where.device_detail_id = deviceDetailId;
     if (forbiddenBy)    where.forbidden_by      = forbiddenBy;
     if (unforbidden === 'true')  where.unforbidden = true;
     if (unforbidden === 'false') where.unforbidden = false;
+    
+    if (startDate || endDate) {
+      where.timestamp = {};
+      if (startDate) where.timestamp.gte = new Date(startDate);
+      if (endDate)   where.timestamp.lte = new Date(endDate);
+    }
 
     const userIncludeLocal = {
       select: {

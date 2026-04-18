@@ -766,36 +766,50 @@
       </template>
 
       <!-- Filters row -->
-      <n-space align="center" style="margin-bottom:12px;flex-wrap:wrap">
-        <n-input
-          v-model:value="fdHistoryFilterDevice"
-          placeholder="Filtrar por Device ID…"
-          clearable
-          style="width:220px"
-          @keyup.enter="applyFdHistoryFilters"
-          @clear="applyFdHistoryFilters"
-        />
-        <n-input
-          v-model:value="fdHistoryFilterForbiddenBy"
-          placeholder="Filtrar por proibido por (ID)…"
-          clearable
-          style="width:230px"
-          @keyup.enter="applyFdHistoryFilters"
-          @clear="applyFdHistoryFilters"
-        />
-        <n-select
-          v-model:value="fdHistoryFilterStatus"
-          :options="[
-            { label: 'Todos', value: '' },
-            { label: 'Proibição ativa', value: 'false' },
-            { label: 'Removido', value: 'true' },
-          ]"
-          style="width:180px"
-          @update:value="applyFdHistoryFilters"
-        />
-        <n-button type="primary" size="small" :loading="store.forbiddenDeviceHistoryLoading" @click="applyFdHistoryFilters">
-          Filtrar
-        </n-button>
+      <n-space vertical style="margin-bottom:12px">
+        <n-space align="center">
+          <n-text strong>Período:</n-text>
+          <n-date-picker 
+            v-model:value="fdHistoryDateRange" 
+            type="daterange" 
+            clearable 
+            placeholder="Selecione o período" 
+            style="width:280px" 
+          />
+          <n-button secondary size="small" @click="clearFdHistoryFilters">Limpar filtros</n-button>
+          <n-text depth="3" style="font-size:0.85rem">(Opcional)</n-text>
+        </n-space>
+        <n-space align="center" style="flex-wrap:wrap">
+          <n-input
+            v-model:value="fdHistoryFilterDevice"
+            placeholder="Filtrar por Device ID…"
+            clearable
+            style="width:220px"
+            @keyup.enter="applyFdHistoryFilters"
+            @clear="applyFdHistoryFilters"
+          />
+          <n-input
+            v-model:value="fdHistoryFilterForbiddenBy"
+            placeholder="Filtrar por proibido por (ID)…"
+            clearable
+            style="width:230px"
+            @keyup.enter="applyFdHistoryFilters"
+            @clear="applyFdHistoryFilters"
+          />
+          <n-select
+            v-model:value="fdHistoryFilterStatus"
+            :options="[
+              { label: 'Todos', value: '' },
+              { label: 'Proibição ativa', value: 'false' },
+              { label: 'Removido', value: 'true' },
+            ]"
+            style="width:180px"
+            @update:value="applyFdHistoryFilters"
+          />
+          <n-button type="primary" size="small" :loading="store.forbiddenDeviceHistoryLoading" @click="applyFdHistoryFilters">
+            Filtrar
+          </n-button>
+        </n-space>
       </n-space>
 
       <n-spin :show="store.forbiddenDeviceHistoryLoading">
@@ -2540,6 +2554,7 @@ const fdHistoryPageSize        = ref(25)
 const fdHistoryFilterDevice    = ref('')
 const fdHistoryFilterForbiddenBy = ref('')
 const fdHistoryFilterStatus    = ref<'' | 'true' | 'false'>('')
+const fdHistoryDateRange       = ref<[number, number] | null>(null)
 
 async function openForbiddenDeviceHistory() {
   fdHistoryDrawerOpen.value = true
@@ -2548,13 +2563,20 @@ async function openForbiddenDeviceHistory() {
 }
 
 async function loadForbiddenDeviceHistory() {
-  await store.fetchForbiddenDeviceHistory({
+  const params: any = {
     page:           fdHistoryPage.value,
     pageSize:       fdHistoryPageSize.value,
     deviceDetailId: fdHistoryFilterDevice.value || undefined,
     forbiddenBy:    fdHistoryFilterForbiddenBy.value || undefined,
     unforbidden:    fdHistoryFilterStatus.value || undefined,
-  })
+  }
+  
+  if (fdHistoryDateRange.value) {
+    params.startDate = new Date(fdHistoryDateRange.value[0]).toISOString()
+    params.endDate = new Date(fdHistoryDateRange.value[1]).toISOString()
+  }
+  
+  await store.fetchForbiddenDeviceHistory(params)
 }
 
 async function onFdHistoryPageChange(page: number) {
@@ -2565,6 +2587,14 @@ async function onFdHistoryPageChange(page: number) {
 async function applyFdHistoryFilters() {
   fdHistoryPage.value = 1
   await loadForbiddenDeviceHistory()
+}
+
+function clearFdHistoryFilters() {
+  fdHistoryFilterDevice.value = ''
+  fdHistoryFilterForbiddenBy.value = ''
+  fdHistoryFilterStatus.value = ''
+  fdHistoryDateRange.value = null
+  applyFdHistoryFilters()
 }
 
 const enrichedFdHistory = computed(() =>

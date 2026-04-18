@@ -794,6 +794,8 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     deviceDetailId?: string
     forbiddenBy?: string
     unforbidden?: 'true' | 'false' | ''
+    startDate?: string
+    endDate?: string
   } = {}): Promise<void> {
     forbiddenDeviceHistoryLoading.value = true
     try {
@@ -803,6 +805,8 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       if (opts.deviceDetailId) params.set('deviceDetailId', opts.deviceDetailId)
       if (opts.forbiddenBy)    params.set('forbiddenBy',    opts.forbiddenBy)
       if (opts.unforbidden)    params.set('unforbidden',    opts.unforbidden)
+      if (opts.startDate)      params.set('startDate',      opts.startDate)
+      if (opts.endDate)        params.set('endDate',        opts.endDate)
       const res = await api.get(`/admin/access/forbidden-device-history?${params}`)
       if (!res.ok) throw new Error(await res.text())
       const body: ForbiddenDeviceHistoryPage = await res.json()

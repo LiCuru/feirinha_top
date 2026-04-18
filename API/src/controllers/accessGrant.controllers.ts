@@ -531,12 +531,29 @@ export const lockUser = async (req: AuthenticatedRequest, res: Response): Promis
     });
     if (existing) { res.status(409).json({ error: 'Usuário já está bloqueado' }); return; }
 
-    const lockedUntil = new Date(Date.now() + durationMinutes * 60 * 1000);
+    // Support indefinite lockout: durationMinutes = -1 or null means 100 years (effectively permanent)
+    let lockedUntil: Date;
+    let isIndefinite = false;
+    
+    if (durationMinutes === -1 || durationMinutes === null) {
+      // Indefinite lockout: set to 100 years from now
+      lockedUntil = new Date();
+      lockedUntil.setFullYear(lockedUntil.getFullYear() + 100);
+      isIndefinite = true;
+    } else {
+      lockedUntil = new Date(Date.now() + durationMinutes * 60 * 1000);
+    }
+    
     const adminId: string | undefined = req.user?.id;
     const lockout = await prisma.usuarioLockout.create({
       data: { usuario_id: usuarioId, locked_until: lockedUntil, locked_by: adminId ?? null },
     });
-    res.status(201).json({ id: lockout.id, usuario_id: usuarioId, locked_until: lockedUntil });
+    res.status(201).json({ 
+      id: lockout.id, 
+      usuario_id: usuarioId, 
+      locked_until: lockedUntil,
+      indefinite: isIndefinite,
+    });
   } catch (e) {
     console.error('[admin] lockUser:', e);
     res.status(500).json({ error: 'Erro interno do servidor' });

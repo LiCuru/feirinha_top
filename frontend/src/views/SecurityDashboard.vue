@@ -1045,7 +1045,7 @@ import {
   NTabs, NTabPane, NCard, NGrid, NGi, NStatistic, NText, NSpace, NTag,
   NDataTable, NButton, NSelect, NSpin, NEmpty, NForm, NFormItem,
   NAlert, NInput, NInputNumber, NDrawer, NDrawerContent, NModal, NDivider, NPagination,
-  NDialogProvider, createDiscreteApi, darkTheme, NDatePicker,
+  NDialogProvider, createDiscreteApi, darkTheme, NDatePicker, NCheckbox,
   type DataTableColumns,
 } from 'naive-ui'
 import { useSecurityDashboardStore } from '../stores/SecurityDashboardStore'
@@ -2151,6 +2151,7 @@ const lockoutActionError = ref<string | null>(null)
 
 // Per-row duration (minutes) for the lock action — keyed by usuario_id
 const lockDuration = ref<Record<string, number>>({})
+const lockIndefinite = ref<Record<string, boolean>>({})
 
 /** All users merged with their current lockout status — one row per user */
 const allUsersLockout = computed(() => {
@@ -2179,7 +2180,8 @@ const filteredAllUsersLockout = computed(() =>
 )
 
 async function handleLockUser(row: any) {
-  const duration = lockDuration.value[row.usuario_id] ?? 60
+  const isIndefinite = lockIndefinite.value[row.usuario_id] ?? false
+  const duration = isIndefinite ? -1 : (lockDuration.value[row.usuario_id] ?? 60)
   const result = await store.adminLockUser(row.usuario_id, duration)
   if (!result.ok) lockoutActionError.value = result.error ?? 'Erro ao bloquear usuário'
 }
@@ -2207,7 +2209,15 @@ const adminLockoutColumns = computed<DataTableColumns>(() => [
   {
     key: 'locked_until', width: 135,
     title: () => colHeader('Até', 'locked_until', loAdminFilters.value),
-    render: (row: any) => row.locked_until ? fmtDate(row.locked_until) : '—',
+    render: (row: any) => {
+      if (!row.locked_until) return '—'
+      const lockDate = new Date(row.locked_until)
+      const farFuture = new Date()
+      farFuture.setFullYear(farFuture.getFullYear() + 50)
+      return lockDate > farFuture 
+        ? h('span', { style: 'color:#e88;font-weight:500' }, 'Permanente')
+        : fmtDate(row.locked_until)
+    },
   },
   {
     key: 'locked', width: 115,
@@ -2231,25 +2241,37 @@ const adminLockoutColumns = computed<DataTableColumns>(() => [
           loading: store.lockoutLoading === row.usuario_id,
           onClick: () => handleUnlockUser(row),
         }, { default: () => 'Desbloquear' })
-      : h('div', { style: 'display:flex;align-items:center;gap:4px' }, [
-          h(NInputNumber, {
-            value: lockDuration.value[row.usuario_id] ?? null,
-            min: 1, max: 10080, size: 'small',
-            showButton: false,
-            style: 'width:80px',
-            placeholder: 'duração',
-            title: 'Duração do bloqueio em minutos (ex: 60 = 1h, 1440 = 1 dia)',
-            onUpdateValue: (v: number | null) => {
-              lockDuration.value[row.usuario_id] = v ?? 60
+      : h('div', { style: 'display:flex;flex-direction:column;gap:6px' }, [
+          h('div', { style: 'display:flex;align-items:center;gap:4px' }, [
+            h(NInputNumber, {
+              value: lockDuration.value[row.usuario_id] ?? null,
+              min: 1, max: 10080, size: 'small',
+              showButton: false,
+              style: 'width:80px',
+              placeholder: 'duração',
+              title: 'Duração do bloqueio em minutos (ex: 60 = 1h, 1440 = 1 dia)',
+              disabled: lockIndefinite.value[row.usuario_id] ?? false,
+              onUpdateValue: (v: number | null) => {
+                lockDuration.value[row.usuario_id] = v ?? 60
+              },
+              onClick: (e: MouseEvent) => e.stopPropagation(),
+            }),
+            h('span', { style: 'font-size:0.75rem;color:var(--n-text-color-disabled,#aaa);white-space:nowrap' }, 'min'),
+            h(NButton, {
+              size: 'small', 
+              type: (lockIndefinite.value[row.usuario_id] ?? false) ? 'error' : 'warning',
+              ghost: true,
+              loading: store.lockoutLoading === row.usuario_id,
+              onClick: () => handleLockUser(row),
+            }, { default: () => (lockIndefinite.value[row.usuario_id] ?? false) ? 'Bloquear ∞' : 'Bloquear' }),
+          ]),
+          h(NCheckbox, {
+            checked: lockIndefinite.value[row.usuario_id] ?? false,
+            onUpdateChecked: (v: boolean) => {
+              lockIndefinite.value[row.usuario_id] = v
             },
             onClick: (e: MouseEvent) => e.stopPropagation(),
-          }),
-          h('span', { style: 'font-size:0.75rem;color:var(--n-text-color-disabled,#aaa);white-space:nowrap' }, 'min'),
-          h(NButton, {
-            size: 'small', type: 'warning', ghost: true,
-            loading: store.lockoutLoading === row.usuario_id,
-            onClick: () => handleLockUser(row),
-          }, { default: () => 'Bloquear' }),
+          }, { default: () => h('span', { style: 'font-size:0.8rem' }, 'Bloqueio permanente') }),
         ]),
   },
 ])

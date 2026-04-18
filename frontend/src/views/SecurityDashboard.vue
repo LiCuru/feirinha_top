@@ -504,6 +504,22 @@
             @close="store.activityLogsFilter.deviceDetailId = ''; store.fetchActivityLogs()">
             Device: {{ store.activityLogsFilter.deviceDetailId }}
           </n-tag>
+          <n-tag v-if="store.activityLogsFilter.ipAddress" closable type="info" size="small"
+            @close="store.activityLogsFilter.ipAddress = ''; store.fetchActivityLogs()">
+            IP: {{ store.activityLogsFilter.ipAddress }}
+          </n-tag>
+          <n-tag v-if="store.activityLogsFilter.httpMethod" closable type="success" size="small"
+            @close="store.activityLogsFilter.httpMethod = ''; store.fetchActivityLogs()">
+            Método: {{ store.activityLogsFilter.httpMethod }}
+          </n-tag>
+          <n-tag v-if="store.activityLogsFilter.statusCode" closable type="warning" size="small"
+            @close="store.activityLogsFilter.statusCode = ''; store.fetchActivityLogs()">
+            Status: {{ store.activityLogsFilter.statusCode }}
+          </n-tag>
+          <n-tag v-if="store.activityLogsFilter.endpoint" closable type="info" size="small"
+            @close="store.activityLogsFilter.endpoint = ''; store.fetchActivityLogs()">
+            Endpoint: {{ store.activityLogsFilter.endpoint }}
+          </n-tag>
           <n-tag v-if="store.activityLogsFilter.tableName" closable type="info" size="small"
             @close="store.activityLogsFilter.tableName = ''; store.fetchActivityLogs()">
             Tabela: {{ store.activityLogsFilter.tableName }}
@@ -2200,26 +2216,64 @@ const activityColumns = computed<DataTableColumns>(() => [
 
   {
     key: 'ipAddress', width: AL_IP, title: 'IP',
-    render: (row: any) => row.ipAddress ?? '—',
+    render: (row: any) => row.ipAddress
+      ? h('span', {
+          class: 'fp-link',
+          title: `${row.ipAddress}\nClique para filtrar`,
+          onClick: (e: MouseEvent) => {
+            e.stopPropagation()
+            store.activityLogsFilter.ipAddress = row.ipAddress
+            store.fetchActivityLogs()
+          },
+        }, row.ipAddress)
+      : '—',
   },
 
   {
     key: 'httpMethod', width: AL_METHOD, title: 'Método',
     render: (row: any) => row.httpMethod
-      ? h(NTag, { size: 'small', type: methodTagType(row.httpMethod) }, { default: () => row.httpMethod })
+      ? h(NTag, {
+          size: 'small',
+          type: methodTagType(row.httpMethod),
+          style: 'cursor:pointer',
+          onClick: (e: MouseEvent) => {
+            e.stopPropagation()
+            store.activityLogsFilter.httpMethod = row.httpMethod
+            store.fetchActivityLogs()
+          },
+        }, { default: () => row.httpMethod })
       : '—',
   },
 
   {
     key: 'statusCode', width: AL_STATUS, title: 'Status',
     render: (row: any) => row.statusCode != null
-      ? h(NTag, { size: 'small', type: statusTagType(row.statusCode) }, { default: () => String(row.statusCode) })
+      ? h(NTag, {
+          size: 'small',
+          type: statusTagType(row.statusCode),
+          style: 'cursor:pointer',
+          onClick: (e: MouseEvent) => {
+            e.stopPropagation()
+            store.activityLogsFilter.statusCode = String(row.statusCode)
+            store.fetchActivityLogs()
+          },
+        }, { default: () => String(row.statusCode) })
       : '—',
   },
 
   {
     key: 'endpoint', width: AL_ENDPOINT, ellipsis: true, title: 'Endpoint',
-    render: (row: any) => row.endpoint ?? '—',
+    render: (row: any) => row.endpoint
+      ? h('span', {
+          class: 'fp-link',
+          title: `${row.endpoint}\nClique para filtrar`,
+          onClick: (e: MouseEvent) => {
+            e.stopPropagation()
+            store.activityLogsFilter.endpoint = row.endpoint
+            store.fetchActivityLogs()
+          },
+        }, row.endpoint)
+      : '—',
   },
 
   {

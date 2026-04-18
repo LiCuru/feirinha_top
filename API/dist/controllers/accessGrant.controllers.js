@@ -38,6 +38,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getAllActiveGrants = exports.getTwoFactorHistory = exports.adminSetEmailTwoFactorEnabled = exports.adminDisable2FA = exports.setTwoFactorRequired = exports.listUsuariosTwoFactorStatus = exports.listRevokedGrants = exports.listGloballyBlacklistedDevices = exports.listForbiddenDeviceHistory = exports.listBlacklistedDevicesHistory = exports.listRevokedSessions = exports.listLockoutHistory = exports.unlockUser = exports.lockUser = exports.listActiveLockoutsAdmin = exports.globalUnblacklistDevice = exports.globalBlacklistDevice = exports.listAllDevices = exports.unblacklistDevice = exports.blacklistDevice = exports.listDevicesForBlacklist = exports.adminRevokeSession = exports.listActiveSessions = exports.setOneTimePassword = exports.getUserGrantHistory = exports.getUserGrants = exports.revokeUserAccess = exports.grantUserAccess = exports.listUsuarios = exports.listAcessos = exports.listFuncionalidades = void 0;
 const prismaClient_1 = require("../prismaClient");
+const requestContext_1 = require("../requestContext");
 const accessGrantService_1 = __importStar(require("../services/accessGrantService"));
 const passwordService_1 = require("../services/passwordService");
 const sessionServiceSecure_1 = __importDefault(require("../services/sessionServiceSecure"));
@@ -611,6 +612,15 @@ const lockUser = async (req, res) => {
         const lockout = await prismaClient_1.prisma.usuarioLockout.create({
             data: { usuario_id: usuarioId, locked_until: lockedUntil, locked_by: adminId ?? null },
         });
+        // Ensure the lockout is tracked in the request context for activity logging
+        const ctx = requestContext_1.requestContext.getStore();
+        if (ctx) {
+            ctx.touchedTables.push({
+                tableName: 'usuario_lockout',
+                rowId: lockout.id,
+                operation: 'create',
+            });
+        }
         res.status(201).json({
             id: lockout.id,
             usuario_id: usuarioId,
@@ -629,17 +639,31 @@ const unlockUser = async (req, res) => {
     try {
         const { usuarioId } = req.params;
         const now = new Date();
-        const active = await prismaClient_1.prisma.usuarioLockout.findFirst({
+        // First, find all active lockouts to get their IDs for activity logging
+        const activeLockouts = await prismaClient_1.prisma.usuarioLockout.findMany({
             where: { usuario_id: usuarioId, locked_until: { gt: now } },
+            select: { id: true },
         });
-        if (!active) {
+        if (activeLockouts.length === 0) {
             res.status(404).json({ error: 'Nenhum bloqueio ativo encontrado para este usuário' });
             return;
         }
+        // Update all active lockouts
         const result = await prismaClient_1.prisma.usuarioLockout.updateMany({
             where: { usuario_id: usuarioId, locked_until: { gt: now } },
             data: { locked_until: now, unlocked_at: now, unlocked_by: req.user.id },
         });
+        // Log activity for each unlocked entry
+        const ctx = requestContext_1.requestContext.getStore();
+        if (ctx) {
+            for (const lockout of activeLockouts) {
+                ctx.touchedTables.push({
+                    tableName: 'usuario_lockout',
+                    rowId: lockout.id,
+                    operation: 'update',
+                });
+            }
+        }
         res.json({ message: 'Usuário desbloqueado com sucesso', usuarioId, entriesExpired: result.count });
     }
     catch (e) {

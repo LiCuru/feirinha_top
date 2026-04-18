@@ -1084,19 +1084,36 @@ export class SecurityDashboardService {
       rows = rows.filter(r => r.tabela_modificada?.tabela?.nome === filters.tableName);
     }
 
-    return rows.map(r => ({
-      id:             r.id,
-      timestamp:      r.timestamp,
-      usuarioId:      r.usuario_id,
-      email:          r.usuario.email,
-      deviceDetailId: r.device_detail_id,
-      ipAddress:      r.ip_address,
-      httpMethod:     r.http_method,
-      endpoint:       r.endpoint,
-      statusCode:     r.status_code,
-      tableName:      r.tabela_modificada?.tabela?.nome ?? null,
-      tableId:        r.tabela_modificada?.id_na_tabela_modificada ?? null,
-    }));
+    return rows.map(r => {
+      const tableId = r.tabela_modificada?.id_na_tabela_modificada ?? null;
+      const tableName = r.tabela_modificada?.tabela?.nome ?? null;
+      
+      // Debug logging for specific table
+      if (tableName === 'usuario_lockout' && !tableId) {
+        console.warn('[getActivityLogs] Missing tableId for usuario_lockout:', {
+          activityLogId: r.id,
+          tabelaModificada: r.tabela_modificada ? {
+            id: r.tabela_modificada.id,
+            id_na_tabela_modificada: r.tabela_modificada.id_na_tabela_modificada,
+            tabela_id: (r.tabela_modificada as any).tabela_id,
+          } : null,
+        });
+      }
+      
+      return {
+        id:             r.id,
+        timestamp:      r.timestamp,
+        usuarioId:      r.usuario_id,
+        email:          r.usuario.email,
+        deviceDetailId: r.device_detail_id,
+        ipAddress:      r.ip_address,
+        httpMethod:     r.http_method,
+        endpoint:       r.endpoint,
+        statusCode:     r.status_code,
+        tableName,
+        tableId,
+      };
+    });
   }
 
   static async getUserSecurityProfile(

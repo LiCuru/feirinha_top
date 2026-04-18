@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/sessionAuth';
 import { prisma } from '../prismaClient';
+import { requestContext } from '../requestContext';
 import AccessGrantService, { AccessDeniedError, AlreadyGrantedError, ProtectedPermissionError } from '../services/accessGrantService';
 import { PasswordService } from '../services/passwordService';
 import SecureSessionService from '../services/sessionServiceSecure';
@@ -548,6 +549,17 @@ export const lockUser = async (req: AuthenticatedRequest, res: Response): Promis
     const lockout = await prisma.usuarioLockout.create({
       data: { usuario_id: usuarioId, locked_until: lockedUntil, locked_by: adminId ?? null },
     });
+    
+    // Ensure the lockout is tracked in the request context for activity logging
+    const ctx = requestContext.getStore();
+    if (ctx) {
+      ctx.touchedTables.push({
+        tableName: 'usuario_lockout',
+        rowId: lockout.id,
+        operation: 'create',
+      });
+    }
+    
     res.status(201).json({ 
       id: lockout.id, 
       usuario_id: usuarioId, 
@@ -565,14 +577,36 @@ export const unlockUser = async (req: AuthenticatedRequest, res: Response): Prom
   try {
     const { usuarioId } = req.params;
     const now = new Date();
-    const active = await prisma.usuarioLockout.findFirst({
+    
+    // First, find all active lockouts to get their IDs for activity logging
+    const activeLockouts = await prisma.usuarioLockout.findMany({
       where: { usuario_id: usuarioId, locked_until: { gt: now } },
+      select: { id: true },
     });
-    if (!active) { res.status(404).json({ error: 'Nenhum bloqueio ativo encontrado para este usuário' }); return; }
+    
+    if (activeLockouts.length === 0) { 
+      res.status(404).json({ error: 'Nenhum bloqueio ativo encontrado para este usuário' }); 
+      return; 
+    }
+    
+    // Update all active lockouts
     const result = await prisma.usuarioLockout.updateMany({
       where: { usuario_id: usuarioId, locked_until: { gt: now } },
       data:  { locked_until: now, unlocked_at: now, unlocked_by: req.user!.id },
     });
+    
+    // Log activity for each unlocked entry
+    const ctx = requestContext.getStore();
+    if (ctx) {
+      for (const lockout of activeLockouts) {
+        ctx.touchedTables.push({
+          tableName: 'usuario_lockout',
+          rowId: lockout.id,
+          operation: 'update',
+        });
+      }
+    }
+    
     res.json({ message: 'Usuário desbloqueado com sucesso', usuarioId, entriesExpired: result.count });
   } catch (e) {
     console.error('[admin] unlockUser:', e);

@@ -1071,6 +1071,9 @@
     </div>
 
     <n-spin :show="store.tableRecordLoading">
+      <n-alert v-if="store.error && !store.tableRecordLoading && !store.tableRecord" type="error" style="margin-bottom: 12px">
+        {{ store.error }}
+      </n-alert>
       <template v-if="store.tableRecord">
         <table class="record-kv-table">
           <tbody>
@@ -2047,19 +2050,36 @@ function filterByDevice(deviceDetailId: string) {
 }
 
 function handleTableClick(tableName: string, tableId: string | null) {
+  console.log('[handleTableClick]', { tableName, tableId })
+  
+  if (!tableId) {
+    dialog.warning({
+      title: `Tabela: ${tableName}`,
+      content: 'ID do registro não disponível. Deseja filtrar por esta tabela?',
+      positiveText: 'Filtrar por esta tabela',
+      closable: true,
+      onPositiveClick: () => {
+        store.activityLogsFilter.tableName = tableName
+        store.fetchActivityLogs()
+      },
+    })
+    return
+  }
+
   dialog.info({
     title: `Tabela: ${tableName}`,
-    content: 'O que você deseja fazer?',
+    content: `O que você deseja fazer?\n\nID: ${tableId.slice(0, 16)}...`,
     positiveText: 'Filtrar por esta tabela',
-    negativeText: tableId ? 'Ver registro da tabela' : undefined,
+    negativeText: 'Ver registro da tabela',
     closable: true,
     onPositiveClick: () => {
       store.activityLogsFilter.tableName = tableName
       store.fetchActivityLogs()
     },
-    onNegativeClick: tableId ? () => {
+    onNegativeClick: () => {
+      console.log('[openTableRecordModal]', { tableName, tableId })
       openTableRecordModal(tableName, tableId)
-    } : undefined,
+    },
   })
 }
 
@@ -2283,7 +2303,8 @@ const activityColumns = computed<DataTableColumns>(() => [
       h('div', { style: 'font-size:0.7rem;color:var(--n-text-color-disabled,#aaa);font-weight:normal' }, 'clique para opções'),
     ]),
     render: (row: any) => {
-      const tables = row.tables ?? []
+      const tables = (row.tables ?? []).filter((t: any) => t.tableId !== null)
+      if (tables.length === 0) return '—'
       return h('div', { style: 'display:flex;gap:4px;flex-wrap:wrap' }, 
         tables.map((t: any) => h(NTag, {
           size: 'small',

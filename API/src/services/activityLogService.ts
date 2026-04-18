@@ -120,12 +120,23 @@ export class ActivityLogService {
         const tabelaId = await resolveTabelaId(entry.tableName);
         let tabelaModificadaId: string | null = null;
         if (tabelaId) {
+          console.log(`[ActivityLogService] Inserting tabela_modificada for ${entry.tableName}:`, {
+            tableName: entry.tableName,
+            rowId: entry.rowId,
+            tabelaId,
+          });
           const tmRows = await prisma.$queryRaw<{ id: string }[]>`
             INSERT INTO tabela_modificada (tabela_id, id_na_tabela_modificada)
             VALUES (${tabelaId}::uuid, ${entry.rowId ?? null}::uuid)
             RETURNING id
           `;
           tabelaModificadaId = tmRows[0]?.id ?? null;
+          console.log(`[ActivityLogService] Created tabela_modificada:`, {
+            tabelaModificadaId,
+            returnedRows: tmRows.length,
+          });
+        } else {
+          console.warn(`[ActivityLogService] Could not resolve tabelaId for table: ${entry.tableName}`);
         }
         const logRows = await insertLog(tabelaModificadaId);
         if (!firstId && logRows[0]) firstId = logRows[0].id;

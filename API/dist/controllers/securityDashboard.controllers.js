@@ -172,7 +172,11 @@ const getActivityLogs = async (req, res) => {
         const statusCode = req.query.statusCode ? parseInt(req.query.statusCode) : undefined;
         const endpoint = req.query.endpoint;
         const tableName = req.query.tableName;
+        console.log('[getActivityLogs] Fetching logs with filters:', {
+            days, limit, usuarioId, deviceDetailId, ipAddress, httpMethod, statusCode, endpoint, tableName
+        });
         const data = await securityDashboardService_1.SecurityDashboardService.getActivityLogs({ days }, limit, { usuarioId, deviceDetailId, ipAddress, httpMethod, statusCode, endpoint, tableName });
+        console.log(`[getActivityLogs] Returning ${data.length} activity logs`);
         res.json(data);
     }
     catch (e) {

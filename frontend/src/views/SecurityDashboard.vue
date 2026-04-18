@@ -2622,7 +2622,24 @@ const enrichedLockoutHistory = computed(() =>
   splitDatetime(store.lockoutHistory, ['locked_at', 'locked_until', 'unlocked_at'])
 )
 const filteredLockoutHistory = computed(() => {
-  let filtered = enrichedLockoutHistory.value.filter(r => matchesAll(r, lohFilters.value))
+  // Separate status filter from other filters
+  const { expired: statusFilter, ...otherFilters } = lohFilters.value
+  
+  let filtered = enrichedLockoutHistory.value.filter(r => matchesAll(r, otherFilters))
+  
+  // Apply custom status filter
+  if (statusFilter) {
+    filtered = filtered.filter(r => {
+      if (statusFilter === 'unlocked') {
+        return r.unlocked_at != null
+      } else if (statusFilter === 'expired') {
+        return !r.unlocked_at && r.expired
+      } else if (statusFilter === 'active') {
+        return !r.unlocked_at && !r.expired
+      }
+      return true
+    })
+  }
   
   // Apply date range filter on locked_at
   if (lohDateRange.value) {
@@ -2787,13 +2804,26 @@ const lockoutHistoryColumns = computed<DataTableColumns>(() => [
       : h('span', { style: 'color:var(--n-text-color-disabled,#aaa)' }, '—'),
   },
   {
-    key: 'expired', width: 100,
+    key: 'expired', width: 130,
     title: () => colHeaderSelect('Status', 'expired', lohFilters.value, [
-      { label: 'Ativo',    value: 'false' },
-      { label: 'Expirado', value: 'true'  },
+      { label: 'Bloqueio Ativo', value: 'active' },
+      { label: 'Desbloqueado',   value: 'unlocked' },
+      { label: 'Expirado',       value: 'expired' },
     ]),
-    render: (row: any) => h(NTag, { size: 'small', type: row.expired ? 'default' : 'warning' },
-      { default: () => row.expired ? 'Expirado' : 'Ativo' }),
+    render: (row: any) => {
+      let status, tagType
+      if (row.unlocked_at) {
+        status = 'Desbloqueado'
+        tagType = 'success'
+      } else if (row.expired) {
+        status = 'Expirado'
+        tagType = 'default'
+      } else {
+        status = 'Bloqueio Ativo'
+        tagType = 'warning'
+      }
+      return h(NTag, { size: 'small', type: tagType }, { default: () => status })
+    },
   },
   dateCol('Data do bloqueio', 'locked_at', lohFilters.value, enrichedLockoutHistory.value),
   { key: 'locked_at_time',    width: W_TIME_COL, title: () => colHeader('Hora do bloqueio',  'locked_at_time',    lohFilters.value), render: (row: any) => row.locked_at_time    ?? '—' },

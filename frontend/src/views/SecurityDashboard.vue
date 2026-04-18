@@ -432,23 +432,56 @@
       ═══════════════════════════════════════════════════════════════════════ -->
       <n-tab-pane name="activity" tab="📋 Logs de Atividade" @click="onActivityTabClick">
 
-        <div class="toolbar">
+        <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
           <n-select
-            v-model:value="store.days"
-            :options="periodOptions"
+            v-model:value="store.activityLogsDays"
+            :options="activityPeriodOptions"
             style="width: 160px"
             @update:value="store.fetchActivityLogs()"
+          />
+          <n-input
+            v-model:value="store.activityLogsFilter.ipAddress"
+            placeholder="Filtrar por IP"
+            clearable
+            style="width: 140px"
+            @update:value="debouncedFetchActivityLogs"
+          />
+          <n-select
+            v-model:value="store.activityLogsFilter.httpMethod"
+            placeholder="Método HTTP"
+            clearable
+            :options="httpMethodOptions"
+            style="width: 120px"
+            @update:value="store.fetchActivityLogs()"
+          />
+          <n-select
+            v-model:value="store.activityLogsFilter.statusCode"
+            placeholder="Status"
+            clearable
+            :options="statusCodeOptions"
+            style="width: 100px"
+            @update:value="store.fetchActivityLogs()"
+          />
+          <n-input
+            v-model:value="store.activityLogsFilter.endpoint"
+            placeholder="Filtrar por endpoint"
+            clearable
+            style="width: 180px"
+            @update:value="debouncedFetchActivityLogs"
           />
           <n-button :loading="store.loading" @click="store.fetchActivityLogs()" type="primary" ghost>
             Atualizar
           </n-button>
           <n-button
-            v-if="store.activityLogsFilter.usuarioId || store.activityLogsFilter.deviceDetailId"
+            v-if="hasActivityFilters"
             @click="clearActivityFilters"
             secondary
           >
             Limpar filtros
           </n-button>
+        </div>
+
+        <div v-if="hasActivityFilters" style="display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap;">
           <n-tag v-if="store.activityLogsFilter.usuarioId" closable type="info" size="small"
             @close="store.activityLogsFilter.usuarioId = ''; store.fetchActivityLogs()">
             Usuário: {{ store.activityLogsFilter.usuarioId.slice(0, 8) }}…
@@ -457,9 +490,18 @@
             @close="store.activityLogsFilter.deviceDetailId = ''; store.fetchActivityLogs()">
             Device: {{ store.activityLogsFilter.deviceDetailId.slice(0, 8) }}…
           </n-tag>
+          <n-tag v-if="store.activityLogsFilter.tableName" closable type="info" size="small"
+            @close="store.activityLogsFilter.tableName = ''; store.fetchActivityLogs()">
+            Tabela: {{ store.activityLogsFilter.tableName }}
+          </n-tag>
         </div>
 
         <n-card class="section-card">
+          <template #header>
+            <n-text depth="3" style="font-size:0.9rem">
+              {{ enrichedActivityLogs.length }} registros (últimas {{ store.activityLogsDays === 1 ? '24 horas' : `${store.activityLogsDays} dias` }})
+            </n-text>
+          </template>
           <n-data-table
             :columns="activityColumns"
             :data="enrichedActivityLogs"
@@ -1063,6 +1105,31 @@ const periodOptions = [
   { label: 'Últimos 7 dias',  value: 7  },
   { label: 'Últimos 30 dias', value: 30 },
   { label: 'Últimos 90 dias', value: 90 },
+]
+
+const activityPeriodOptions = [
+  { label: 'Últimas 24 horas', value: 1 },
+  { label: 'Últimos 3 dias',   value: 3 },
+  { label: 'Últimos 7 dias',   value: 7 },
+  { label: 'Últimos 30 dias',  value: 30 },
+]
+
+const httpMethodOptions = [
+  { label: 'GET',    value: 'GET' },
+  { label: 'POST',   value: 'POST' },
+  { label: 'PUT',    value: 'PUT' },
+  { label: 'PATCH',  value: 'PATCH' },
+  { label: 'DELETE', value: 'DELETE' },
+]
+
+const statusCodeOptions = [
+  { label: '200 OK',            value: '200' },
+  { label: '201 Created',       value: '201' },
+  { label: '400 Bad Request',   value: '400' },
+  { label: '401 Unauthorized',  value: '401' },
+  { label: '403 Forbidden',     value: '403' },
+  { label: '404 Not Found',     value: '404' },
+  { label: '500 Server Error',  value: '500' },
 ]
 
 onMounted(() => {
@@ -1910,9 +1977,32 @@ async function handleRevoke(row: any) {
 
 const alFilters = ref<Record<string, string>>({})
 
+const hasActivityFilters = computed(() => 
+  store.activityLogsFilter.usuarioId || 
+  store.activityLogsFilter.deviceDetailId || 
+  store.activityLogsFilter.ipAddress ||
+  store.activityLogsFilter.httpMethod ||
+  store.activityLogsFilter.statusCode ||
+  store.activityLogsFilter.endpoint ||
+  store.activityLogsFilter.tableName
+)
+
+let activityLogsDebounceTimer: ReturnType<typeof setTimeout> | null = null
+function debouncedFetchActivityLogs() {
+  if (activityLogsDebounceTimer) clearTimeout(activityLogsDebounceTimer)
+  activityLogsDebounceTimer = setTimeout(() => {
+    store.fetchActivityLogs()
+  }, 500)
+}
+
 function clearActivityFilters() {
   store.activityLogsFilter.usuarioId      = ''
   store.activityLogsFilter.deviceDetailId = ''
+  store.activityLogsFilter.ipAddress      = ''
+  store.activityLogsFilter.httpMethod     = ''
+  store.activityLogsFilter.statusCode     = ''
+  store.activityLogsFilter.endpoint       = ''
+  store.activityLogsFilter.tableName      = ''
   store.fetchActivityLogs()
 }
 
@@ -1989,8 +2079,8 @@ const enrichedActivityLogs = computed((): ActivityLogRow[] => {
     }
   }
 
-  // Apply filters against the merged row
-  return [...groups.values()].filter(r => matchesAll(r, alFilters.value))
+  // No client-side filtering needed - backend handles all filters
+  return [...groups.values()]
 })
 
 const AL_UUID_SHORT = 115
@@ -2007,30 +2097,30 @@ const AL_COLS = colSum(
 )
 
 const activityColumns = computed<DataTableColumns>(() => [
-  dateCol('Data',  'timestamp', alFilters.value, enrichedActivityLogs.value),
-  timeCol(alFilters.value)('timestamp'),
+  {
+    key: 'timestamp', width: W_DATE_COL, title: 'Data',
+    render: (row: any) => row.timestamp_date ?? '—',
+  },
+  {
+    key: 'time', width: W_TIME_COL, title: 'Hora',
+    render: (row: any) => row.timestamp_time ?? '—',
+  },
 
   {
-    key: 'usuarioId', width: AL_UUID_SHORT,
-    title: () => colHeader('Usuário', 'email', alFilters.value),
+    key: 'usuarioId', width: AL_UUID_SHORT, title: 'Usuário',
     render: (row: any) => h('span', {
       class: 'fp-link',
-      title: `${row.email ?? ''}\n${row.usuarioId}\nClique para filtrar · Ctrl+Clique para ver detalhes`,
+      title: `${row.email ?? ''}\n${row.usuarioId}\nClique para filtrar`,
       onClick: (e: MouseEvent) => {
         e.stopPropagation()
-        if (e.ctrlKey || e.metaKey) {
-          openTableRecordModal('usuario', row.usuarioId)
-        } else {
-          filterByUsuario(row.usuarioId)
-          openTableRecordModal('usuario', row.usuarioId)
-        }
+        filterByUsuario(row.usuarioId)
+        openTableRecordModal('usuario', row.usuarioId)
       },
     }, row.email ? row.email.split('@')[0] : row.usuarioId.slice(0, 8) + '…'),
   },
 
   {
-    key: 'deviceDetailId', width: AL_UUID_SHORT,
-    title: () => colHeader('Device', 'deviceDetailId', alFilters.value),
+    key: 'deviceDetailId', width: AL_UUID_SHORT, title: 'Device',
     render: (row: any) => row.deviceDetailId
       ? h('span', {
           class: 'fp-link',
@@ -2045,40 +2135,50 @@ const activityColumns = computed<DataTableColumns>(() => [
   },
 
   {
-    key: 'ipAddress', width: AL_IP,
-    title: () => colHeader('IP', 'ipAddress', alFilters.value),
+    key: 'ipAddress', width: AL_IP, title: 'IP',
     render: (row: any) => row.ipAddress ?? '—',
   },
 
   {
-    key: 'httpMethod', width: AL_METHOD,
-    title: () => colHeaderSelect('Método', 'httpMethod', alFilters.value,
-      distinctOpts(enrichedActivityLogs.value, 'httpMethod')),
+    key: 'httpMethod', width: AL_METHOD, title: 'Método',
     render: (row: any) => row.httpMethod
       ? h(NTag, { size: 'small', type: methodTagType(row.httpMethod) }, { default: () => row.httpMethod })
       : '—',
   },
 
   {
-    key: 'statusCode', width: AL_STATUS,
-    title: () => colHeaderSelect('Status', 'statusCode', alFilters.value,
-      distinctOpts(enrichedActivityLogs.value, 'statusCode')),
+    key: 'statusCode', width: AL_STATUS, title: 'Status',
     render: (row: any) => row.statusCode != null
       ? h(NTag, { size: 'small', type: statusTagType(row.statusCode) }, { default: () => String(row.statusCode) })
       : '—',
   },
 
   {
-    key: 'endpoint', width: AL_ENDPOINT, ellipsis: true,
-    title: () => colHeader('Endpoint', 'endpoint', alFilters.value),
+    key: 'endpoint', width: AL_ENDPOINT, ellipsis: true, title: 'Endpoint',
     render: (row: any) => row.endpoint ?? '—',
   },
 
   {
     key: 'tableName', width: AL_TABLE,
-    title: () => colHeaderSelect('Tabela(s) Modificada(s)', 'tableName', alFilters.value,
-      distinctOpts(enrichedActivityLogs.value, 'tableName')),
-    render: (row: any) => renderTableTags(row.tables ?? []),
+    title: () => h('div', [
+      h('div', 'Tabela(s) Modificada(s)'),
+      h('div', { style: 'font-size:0.7rem;color:var(--n-text-color-disabled,#aaa);font-weight:normal' }, 'clique para filtrar'),
+    ]),
+    render: (row: any) => {
+      const tables = row.tables ?? []
+      return h('div', { style: 'display:flex;gap:4px;flex-wrap:wrap' }, 
+        tables.map((t: string) => h(NTag, {
+          size: 'small',
+          type: 'info',
+          style: 'cursor:pointer',
+          onClick: (e: MouseEvent) => {
+            e.stopPropagation()
+            store.activityLogsFilter.tableName = t
+            store.fetchActivityLogs()
+          },
+        }, { default: () => t }))
+      )
+    },
   },
 ])
 

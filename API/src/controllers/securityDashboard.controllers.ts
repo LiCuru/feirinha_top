@@ -142,11 +142,21 @@ export const getTableRecord = async (req: AuthenticatedRequest, res: Response): 
 
 export const getActivityLogs = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const days           = req.query.days           ? parseInt(req.query.days           as string) : 30;
-    const limit          = req.query.limit          ? parseInt(req.query.limit          as string) : 200;
+    const days           = req.query.days           ? parseInt(req.query.days           as string) : 1;
+    const limit          = req.query.limit          ? parseInt(req.query.limit          as string) : 500;
     const usuarioId      = req.query.usuarioId      as string | undefined;
     const deviceDetailId = req.query.deviceDetailId as string | undefined;
-    const data = await SecurityDashboardService.getActivityLogs({ days }, limit, { usuarioId, deviceDetailId });
+    const ipAddress      = req.query.ipAddress      as string | undefined;
+    const httpMethod     = req.query.httpMethod     as string | undefined;
+    const statusCode     = req.query.statusCode     ? parseInt(req.query.statusCode as string) : undefined;
+    const endpoint       = req.query.endpoint       as string | undefined;
+    const tableName      = req.query.tableName      as string | undefined;
+    
+    const data = await SecurityDashboardService.getActivityLogs(
+      { days }, 
+      limit, 
+      { usuarioId, deviceDetailId, ipAddress, httpMethod, statusCode, endpoint, tableName }
+    );
     res.json(data);
   } catch (e) {
     console.error('[securityDashboard] getActivityLogs:', e);

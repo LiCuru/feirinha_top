@@ -329,7 +329,24 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
 
   // Activity logs
   const activityLogs       = ref<ActivityLog[]>([])
-  const activityLogsFilter = ref<{ usuarioId: string; deviceDetailId: string }>({ usuarioId: '', deviceDetailId: '' })
+  const activityLogsFilter = ref<{ 
+    usuarioId: string; 
+    deviceDetailId: string;
+    ipAddress: string;
+    httpMethod: string;
+    statusCode: string;
+    endpoint: string;
+    tableName: string;
+  }>({ 
+    usuarioId: '', 
+    deviceDetailId: '',
+    ipAddress: '',
+    httpMethod: '',
+    statusCode: '',
+    endpoint: '',
+    tableName: '',
+  })
+  const activityLogsDays = ref(1)
 
   // Access management
   const funcionalidades       = ref<Funcionalidade[]>([])
@@ -463,9 +480,14 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
 
   async function fetchActivityLogs() {
     try {
-      const params = new URLSearchParams({ days: String(days.value), limit: '500' })
+      const params = new URLSearchParams({ days: String(activityLogsDays.value), limit: '500' })
       if (activityLogsFilter.value.usuarioId)      params.set('usuarioId',      activityLogsFilter.value.usuarioId)
       if (activityLogsFilter.value.deviceDetailId) params.set('deviceDetailId', activityLogsFilter.value.deviceDetailId)
+      if (activityLogsFilter.value.ipAddress)      params.set('ipAddress',      activityLogsFilter.value.ipAddress)
+      if (activityLogsFilter.value.httpMethod)     params.set('httpMethod',     activityLogsFilter.value.httpMethod)
+      if (activityLogsFilter.value.statusCode)     params.set('statusCode',     activityLogsFilter.value.statusCode)
+      if (activityLogsFilter.value.endpoint)       params.set('endpoint',       activityLogsFilter.value.endpoint)
+      if (activityLogsFilter.value.tableName)      params.set('tableName',      activityLogsFilter.value.tableName)
       const res = await api.get(`/admin/security/activity-logs?${params}`)
       if (!res.ok) throw new Error(await res.text())
       activityLogs.value = await res.json()
@@ -836,7 +858,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     revokedSessions, activeLockouts, blacklistedDevices,
     deviceDetail, deviceDetailLoading, fetchDeviceDetail,
     twoFactorAttempts, suspiciousActivities,
-    activityLogs, activityLogsFilter, fetchActivityLogs,
+    activityLogs, activityLogsFilter, activityLogsDays, fetchActivityLogs,
     userDetail, userDetailLoading, fetchUserDetail,
     tableRecord, tableRecordLoading, fetchTableRecord,
     funcionalidades, acessos, usuarios, activeGrants, activeSessions, devicesForBlacklist, allDevices,

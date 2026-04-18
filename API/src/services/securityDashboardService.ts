@@ -1036,8 +1036,16 @@ export class SecurityDashboardService {
 
   static async getActivityLogs(
     range: DashboardTimeRange = {},
-    limit = 200,
-    filters: { usuarioId?: string; deviceDetailId?: string } = {}
+    limit = 500,
+    filters: { 
+      usuarioId?: string; 
+      deviceDetailId?: string;
+      ipAddress?: string;
+      httpMethod?: string;
+      statusCode?: number;
+      endpoint?: string;
+      tableName?: string;
+    } = {}
   ): Promise<{
     id: string;
     timestamp: Date;
@@ -1056,8 +1064,12 @@ export class SecurityDashboardService {
     const where: any = { timestamp: { gte: start, lte: end } };
     if (filters.usuarioId)      where.usuario_id       = filters.usuarioId;
     if (filters.deviceDetailId) where.device_detail_id = filters.deviceDetailId;
+    if (filters.ipAddress)      where.ip_address       = filters.ipAddress;
+    if (filters.httpMethod)     where.http_method      = filters.httpMethod;
+    if (filters.statusCode != null) where.status_code  = filters.statusCode;
+    if (filters.endpoint)       where.endpoint         = { contains: filters.endpoint, mode: 'insensitive' };
 
-    const rows = await prisma.userActivityLog.findMany({
+    let rows = await prisma.userActivityLog.findMany({
       where,
       orderBy: { timestamp: 'desc' },
       take: limit,
@@ -1066,6 +1078,11 @@ export class SecurityDashboardService {
         tabela_modificada: { include: { tabela: true } },
       },
     });
+
+    // Filter by tableName after fetching (since it's a nested field)
+    if (filters.tableName) {
+      rows = rows.filter(r => r.tabela_modificada?.tabela?.nome === filters.tableName);
+    }
 
     return rows.map(r => ({
       id:             r.id,

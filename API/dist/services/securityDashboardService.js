@@ -786,14 +786,22 @@ class SecurityDashboardService {
         }
         return { tableName, tableId, columns, row, fkLabels, fkMap };
     }
-    static async getActivityLogs(range = {}, limit = 200, filters = {}) {
+    static async getActivityLogs(range = {}, limit = 500, filters = {}) {
         const { start, end } = resolveRange(range);
         const where = { timestamp: { gte: start, lte: end } };
         if (filters.usuarioId)
             where.usuario_id = filters.usuarioId;
         if (filters.deviceDetailId)
             where.device_detail_id = filters.deviceDetailId;
-        const rows = await prismaClient_1.prisma.userActivityLog.findMany({
+        if (filters.ipAddress)
+            where.ip_address = filters.ipAddress;
+        if (filters.httpMethod)
+            where.http_method = filters.httpMethod;
+        if (filters.statusCode != null)
+            where.status_code = filters.statusCode;
+        if (filters.endpoint)
+            where.endpoint = { contains: filters.endpoint, mode: 'insensitive' };
+        let rows = await prismaClient_1.prisma.userActivityLog.findMany({
             where,
             orderBy: { timestamp: 'desc' },
             take: limit,
@@ -802,6 +810,10 @@ class SecurityDashboardService {
                 tabela_modificada: { include: { tabela: true } },
             },
         });
+        // Filter by tableName after fetching (since it's a nested field)
+        if (filters.tableName) {
+            rows = rows.filter(r => r.tabela_modificada?.tabela?.nome === filters.tableName);
+        }
         return rows.map(r => ({
             id: r.id,
             timestamp: r.timestamp,

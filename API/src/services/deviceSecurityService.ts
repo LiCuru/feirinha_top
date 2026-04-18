@@ -37,6 +37,11 @@ export interface SuspiciousActivityInput {
   twoFactorAttemptId?: string | null;
   passwordResetAttemptId?: string | null;
   forbiddenUserActivityLogId?: string | null;
+  riskScore?: number | null;
+  reason?: string | null;
+  autoActionTaken?: string | null;
+  reviewedBy?: string | null;
+  reviewedAt?: Date | null;
 }
 
 export class DeviceSecurityService {
@@ -213,6 +218,11 @@ export class DeviceSecurityService {
         two_factor_attempt_id:           input.twoFactorAttemptId ?? null,
         password_reset_attempt_id:       input.passwordResetAttemptId ?? null,
         forbidden_user_activity_log_id:  input.forbiddenUserActivityLogId ?? null,
+        risk_score:                      input.riskScore ?? null,
+        reason:                          input.reason ?? null,
+        auto_action_taken:               input.autoActionTaken ?? null,
+        reviewed_by:                     input.reviewedBy ?? null,
+        reviewed_at:                     input.reviewedAt ?? null,
       },
     });
   }

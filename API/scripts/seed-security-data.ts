@@ -163,11 +163,22 @@ async function insertLoginAttempt(
   });
 }
 
-/** Insert a suspicious_device_activity row with a historical timestamp. */
+/** Insert a suspicious_device_activity row with a historical timestamp and security metadata. */
 async function insertSuspiciousActivity(
   deviceDetailId: string,
   createdAt: Date,
-  opts: { loginAttemptId?: string; sessaoId?: string; twoFactorAttemptId?: string },
+  opts: {
+    loginAttemptId?: string;
+    sessaoId?: string;
+    twoFactorAttemptId?: string;
+    passwordResetAttemptId?: string;
+    forbiddenUserActivityLogId?: string;
+    riskScore?: number;
+    reason?: string;
+    autoActionTaken?: string;
+    reviewedBy?: string;
+    reviewedAt?: Date;
+  },
 ) {
   return prisma.suspiciousDeviceActivity.create({
     data: {
@@ -175,6 +186,13 @@ async function insertSuspiciousActivity(
       login_attempt_id: opts.loginAttemptId ?? null,
       sessao_id: opts.sessaoId ?? null,
       two_factor_attempt_id: opts.twoFactorAttemptId ?? null,
+      password_reset_attempt_id: opts.passwordResetAttemptId ?? null,
+      forbidden_user_activity_log_id: opts.forbiddenUserActivityLogId ?? null,
+      risk_score: opts.riskScore ?? null,
+      reason: opts.reason ?? null,
+      auto_action_taken: opts.autoActionTaken ?? null,
+      reviewed_by: opts.reviewedBy ?? null,
+      reviewed_at: opts.reviewedAt ?? null,
       created_at: createdAt,
     },
   });
@@ -905,69 +923,551 @@ async function main() {
   log('Bob: forbidden then unforbidden attacker device (soft-delete audit trail)');
 
   // ── 11. Suspicious activity — historical ──────────────────────────────────
-  section('11. Historical suspicious device activity (30 days)');
-
-  // Pull login attempts so we can link suspicious events to them
-  const recentAttackerLogins = await prisma.loginAttempt.findMany({
-    where: { device_detail_id: attackerDevice.id, success: false },
-    orderBy: { attempt_time: 'desc' },
-    take: 40,
-    select: { id: true, attempt_time: true },
-  });
-  const recentTorLogins = await prisma.loginAttempt.findMany({
-    where: { device_detail_id: torDevice.id, success: false },
-    orderBy: { attempt_time: 'desc' },
-    take: 20,
-    select: { id: true, attempt_time: true },
-  });
-  const recentSessions = await prisma.sessao.findMany({
-    where: { usuario_id: { in: [alice, bob, diana] }, revoked: true },
-    orderBy: { revoked_at: 'desc' },
-    take: 20,
-    select: { id: true, revoked_at: true },
-  });
+  section('11. Historical suspicious device activity (30 days) — comprehensive threat scenarios');
 
   let suspCount = 0;
 
-  // Link suspicious events to attacker login attempts spread over 30 days
-  for (const la of recentAttackerLogins) {
-    if (rand(0, 1) === 0) { // ~50 % of failed logins get a suspicious event
-      await insertSuspiciousActivity(attackerDevice.id, la.attempt_time,
-        { loginAttemptId: la.id });
-      suspCount++;
-    }
-  }
-
-  // Link suspicious events to Tor login attempts (last 7 days)
-  for (const la of recentTorLogins) {
-    await insertSuspiciousActivity(torDevice.id, la.attempt_time,
-      { loginAttemptId: la.id });
-    suspCount++;
-  }
-
-  // Link suspicious events to revoked sessions
-  for (const sess of recentSessions) {
-    if (sess.revoked_at && rand(0, 1) === 0) {
-      await insertSuspiciousActivity(attackerDevice.id, sess.revoked_at,
-        { sessaoId: sess.id });
-      suspCount++;
-    }
-  }
-
-  // Link to 2FA failures (last 7 days)
-  const failedTfa = await prisma.twoFactorAttempt.findMany({
-    where: { success: false, device_detail_id: attackerDevice.id },
-    orderBy: { created_at: 'desc' },
-    take: 10,
-    select: { id: true, created_at: true },
+  // ═══ 11.1 Brute Force Attack Pattern (Carlos) — HIGH SEVERITY ═══
+  const carlosBruteForceLogins = await prisma.loginAttempt.findMany({
+    where: { 
+      usuario_id: carlos, 
+      device_detail_id: attackerDevice.id, 
+      success: false,
+      attempt_time: { gte: daysAgo(7) },
+    },
+    orderBy: { attempt_time: 'asc' },
+    take: 35,
+    select: { id: true, attempt_time: true },
   });
-  for (const tfa of failedTfa) {
-    await insertSuspiciousActivity(attackerDevice.id, tfa.created_at,
-      { twoFactorAttemptId: tfa.id });
+
+  // Early attempts (days 7-5): lower risk, pattern detection phase
+  for (let i = 0; i < Math.min(10, carlosBruteForceLogins.length); i++) {
+    const la = carlosBruteForceLogins[i];
+    await insertSuspiciousActivity(attackerDevice.id, la.attempt_time, {
+      loginAttemptId: la.id,
+      riskScore: rand(4, 6),
+      reason: 'brute_force_pattern_detected',
+      autoActionTaken: 'rate_limited',
+    });
     suspCount++;
   }
 
-  log(`Inserted ${suspCount} suspicious device activity events`);
+  // Middle attempts (days 4-2): escalating severity
+  for (let i = 10; i < Math.min(20, carlosBruteForceLogins.length); i++) {
+    const la = carlosBruteForceLogins[i];
+    await insertSuspiciousActivity(attackerDevice.id, la.attempt_time, {
+      loginAttemptId: la.id,
+      riskScore: rand(7, 8),
+      reason: 'brute_force_attack',
+      autoActionTaken: 'temporary_ip_block',
+    });
+    suspCount++;
+  }
+
+  // Final attempts (last 2 days): critical severity, device blacklisted
+  for (let i = 20; i < carlosBruteForceLogins.length; i++) {
+    const la = carlosBruteForceLogins[i];
+    const isReviewed = rand(0, 2) === 0; // ~33% reviewed by admin
+    await insertSuspiciousActivity(attackerDevice.id, la.attempt_time, {
+      loginAttemptId: la.id,
+      riskScore: rand(9, 10),
+      reason: 'brute_force_critical',
+      autoActionTaken: 'device_blacklisted',
+      reviewedBy: isReviewed ? alice : undefined,
+      reviewedAt: isReviewed ? new Date(la.attempt_time.getTime() + rand(3600_000, 86400_000)) : undefined,
+    });
+    suspCount++;
+  }
+  log(`  Brute force pattern (Carlos): ${carlosBruteForceLogins.length} events (risk 4-10)`);
+
+  // ═══ 11.2 Tor Network Access (Bob) — MEDIUM-HIGH SEVERITY ═══
+  const bobTorLogins = await prisma.loginAttempt.findMany({
+    where: { 
+      usuario_id: bob, 
+      device_detail_id: torDevice.id, 
+      success: false,
+      attempt_time: { gte: daysAgo(7) },
+    },
+    orderBy: { attempt_time: 'asc' },
+    select: { id: true, attempt_time: true },
+  });
+
+  for (const la of bobTorLogins) {
+    const isReviewed = rand(0, 3) === 0; // ~25% reviewed
+    await insertSuspiciousActivity(torDevice.id, la.attempt_time, {
+      loginAttemptId: la.id,
+      riskScore: rand(6, 8),
+      reason: 'tor_network_access',
+      autoActionTaken: 'additional_verification_required',
+      reviewedBy: isReviewed ? diana : undefined,
+      reviewedAt: isReviewed ? new Date(la.attempt_time.getTime() + rand(7200_000, 172800_000)) : undefined,
+    });
+    suspCount++;
+  }
+  log(`  Tor network access (Bob): ${bobTorLogins.length} events (risk 6-8)`);
+
+  // ═══ 11.3 Credential Stuffing — CRITICAL SEVERITY ═══
+  const credentialStuffingLogins = await prisma.loginAttempt.findMany({
+    where: { 
+      usuario_id: null,
+      failure_reason: 'user_not_found',
+      device_detail_id: attackerDevice.id,
+      attempt_time: { gte: daysAgo(30) },
+    },
+    orderBy: { attempt_time: 'asc' },
+    take: 50,
+    select: { id: true, attempt_time: true },
+  });
+
+  for (const la of credentialStuffingLogins) {
+    const isLast7Days = la.attempt_time >= daysAgo(7);
+    await insertSuspiciousActivity(attackerDevice.id, la.attempt_time, {
+      loginAttemptId: la.id,
+      riskScore: isLast7Days ? rand(8, 10) : rand(5, 7),
+      reason: 'credential_stuffing',
+      autoActionTaken: isLast7Days ? 'account_enumeration_blocked' : 'rate_limited',
+      reviewedBy: isLast7Days && rand(0, 1) === 0 ? alice : undefined,
+      reviewedAt: isLast7Days && rand(0, 1) === 0 ? new Date(la.attempt_time.getTime() + rand(3600_000, 43200_000)) : undefined,
+    });
+    suspCount++;
+  }
+  log(`  Credential stuffing: ${credentialStuffingLogins.length} events (risk 5-10)`);
+
+  // ═══ 11.4 2FA Bypass Attempts — HIGH SEVERITY ═══
+  const failedTfa = await prisma.twoFactorAttempt.findMany({
+    where: { 
+      success: false, 
+      device_detail_id: attackerDevice.id,
+      created_at: { gte: daysAgo(7) },
+    },
+    orderBy: { created_at: 'asc' },
+    select: { id: true, created_at: true, attempt_type: true },
+  });
+
+  for (const tfa of failedTfa) {
+    const isCritical = tfa.attempt_type === 'backup_code_login';
+    await insertSuspiciousActivity(attackerDevice.id, tfa.created_at, {
+      twoFactorAttemptId: tfa.id,
+      riskScore: isCritical ? rand(8, 9) : rand(6, 7),
+      reason: isCritical ? '2fa_backup_code_brute_force' : '2fa_bypass_attempt',
+      autoActionTaken: isCritical ? 'account_locked' : 'rate_limited',
+      reviewedBy: isCritical ? diana : undefined,
+      reviewedAt: isCritical ? new Date(tfa.created_at.getTime() + rand(1800_000, 7200_000)) : undefined,
+    });
+    suspCount++;
+  }
+  log(`  2FA bypass attempts: ${failedTfa.length} events (risk 6-9)`);
+
+  // ═══ 11.5 Password Reset Abuse — MEDIUM SEVERITY ═══
+  const suspiciousResets = await prisma.passwordResetAttempt.findMany({
+    where: { 
+      usuario_id: carlos,
+      success: false,
+      device_detail_asking_id: attackerDevice.id,
+      attempted_at: { gte: daysAgo(7) },
+    },
+    orderBy: { attempted_at: 'asc' },
+    select: { id: true, attempted_at: true },
+  });
+
+  for (const pra of suspiciousResets) {
+    await insertSuspiciousActivity(attackerDevice.id, pra.attempted_at, {
+      passwordResetAttemptId: pra.id,
+      riskScore: rand(5, 7),
+      reason: 'password_reset_abuse',
+      autoActionTaken: 'rate_limited',
+    });
+    suspCount++;
+  }
+  log(`  Password reset abuse: ${suspiciousResets.length} events (risk 5-7)`);
+
+  // ═══ 11.6 Session Hijacking / IP Rotation — CRITICAL SEVERITY ═══
+  const revokedSessions = await prisma.sessao.findMany({
+    where: { 
+      revoked: true,
+      revoked_reason: { in: ['ip_change', 'suspicious_device'] },
+      revoked_at: { gte: daysAgo(30) },
+    },
+    orderBy: { revoked_at: 'asc' },
+    take: 25,
+    select: { id: true, revoked_at: true, revoked_reason: true },
+  });
+
+  for (const sess of revokedSessions) {
+    const isCritical = sess.revoked_reason === 'suspicious_device';
+    await insertSuspiciousActivity(attackerDevice.id, sess.revoked_at!, {
+      sessaoId: sess.id,
+      riskScore: isCritical ? rand(9, 10) : rand(7, 8),
+      reason: isCritical ? 'session_hijacking_detected' : 'ip_rotation',
+      autoActionTaken: 'session_revoked',
+      reviewedBy: rand(0, 2) === 0 ? alice : undefined,
+      reviewedAt: rand(0, 2) === 0 ? new Date(sess.revoked_at!.getTime() + rand(3600_000, 14400_000)) : undefined,
+    });
+    suspCount++;
+  }
+  log(`  Session hijacking/IP rotation: ${revokedSessions.length} events (risk 7-10)`);
+
+  // ═══ 11.7 Account Enumeration — LOW-MEDIUM SEVERITY ═══
+  const enumerationAttempts = await prisma.loginAttempt.findMany({
+    where: { 
+      usuario_id: null,
+      success: false,
+      device_detail_id: attackerDevice.id,
+      attempt_time: { gte: daysAgo(14), lte: daysAgo(8) },
+    },
+    orderBy: { attempt_time: 'asc' },
+    take: 20,
+    select: { id: true, attempt_time: true },
+  });
+
+  for (const la of enumerationAttempts) {
+    await insertSuspiciousActivity(attackerDevice.id, la.attempt_time, {
+      loginAttemptId: la.id,
+      riskScore: rand(3, 5),
+      reason: 'account_enumeration',
+      autoActionTaken: 'captcha_required',
+    });
+    suspCount++;
+  }
+  log(`  Account enumeration: ${enumerationAttempts.length} events (risk 3-5)`);
+
+  // ═══ 11.8 Rapid-Fire Requests (API Abuse) — MEDIUM SEVERITY ═══
+  // Link to user_activity_log entries with 403/429 status codes
+  const forbiddenActivities = await prisma.userActivityLog.findMany({
+    where: { 
+      device_detail_id: attackerDevice.id,
+      status_code: { in: [403, 429] },
+      timestamp: { gte: daysAgo(7) },
+    },
+    orderBy: { timestamp: 'asc' },
+    take: 15,
+    select: { id: true, timestamp: true, status_code: true },
+  });
+
+  for (const activity of forbiddenActivities) {
+    await insertSuspiciousActivity(attackerDevice.id, activity.timestamp, {
+      forbiddenUserActivityLogId: activity.id,
+      riskScore: activity.status_code === 429 ? rand(6, 7) : rand(5, 6),
+      reason: activity.status_code === 429 ? 'rate_limit_exceeded' : 'unauthorized_access_attempt',
+      autoActionTaken: activity.status_code === 429 ? 'rate_limited' : 'request_blocked',
+    });
+    suspCount++;
+  }
+  log(`  API abuse (403/429): ${forbiddenActivities.length} events (risk 5-7)`);
+
+  // ═══ 11.9 Geolocation Anomaly (simulated) — MEDIUM SEVERITY ═══
+  // Legitimate users suddenly accessing from known malicious IPs
+  const legitimateUsers = [alice, bob, diana];
+  for (let day = 15; day >= 8; day--) {
+    if (rand(0, 2) === 0) { // ~33% of days have geo anomalies
+      const targetUser = legitimateUsers[rand(0, legitimateUsers.length - 1)];
+      const loginAttempt = await prisma.loginAttempt.findFirst({
+        where: { 
+          usuario_id: targetUser,
+          success: true,
+          attempt_time: { 
+            gte: daysAgo(day),
+            lte: daysAgo(day - 1),
+          },
+        },
+        orderBy: { attempt_time: 'desc' },
+        select: { id: true, attempt_time: true },
+      });
+
+      if (loginAttempt) {
+        await insertSuspiciousActivity(attackerDevice.id, loginAttempt.attempt_time, {
+          loginAttemptId: loginAttempt.id,
+          riskScore: rand(5, 7),
+          reason: 'geolocation_anomaly',
+          autoActionTaken: 'additional_verification_required',
+        });
+        suspCount++;
+      }
+    }
+  }
+  log(`  Geolocation anomalies: ~${Math.floor(suspCount * 0.05)} events (risk 5-7)`);
+
+  // ═══ 11.10 Impossible Travel Detection — HIGH SEVERITY ═══
+  // User appears to log in from two distant locations within minutes
+  for (let i = 0; i < 3; i++) {
+    const targetUser = legitimateUsers[rand(0, legitimateUsers.length - 1)];
+    const baseTime = daysAgo(rand(10, 20), rand(0, 43200_000));
+    
+    // First login (legitimate location)
+    const login1 = await insertLoginAttempt(
+      targetUser,
+      SEED_USERS.find(u => createdUsers[u.email] === targetUser)!.email,
+      true,
+      null,
+      desktopDevice.id,
+      baseTime,
+    );
+
+    // Second login (suspicious location, 10 minutes later)
+    const login2 = await insertLoginAttempt(
+      targetUser,
+      SEED_USERS.find(u => createdUsers[u.email] === targetUser)!.email,
+      true,
+      null,
+      attackerDevice.id,
+      new Date(baseTime.getTime() + 600_000),
+    );
+
+    // Create suspicious activity for the impossible travel
+    await insertSuspiciousActivity(attackerDevice.id, login2.attempt_time, {
+      loginAttemptId: login2.id,
+      riskScore: rand(8, 9),
+      reason: 'impossible_travel',
+      autoActionTaken: 'session_revoked',
+      reviewedBy: alice,
+      reviewedAt: new Date(login2.attempt_time.getTime() + rand(3600_000, 10800_000)),
+    });
+    suspCount++;
+  }
+  log(`  Impossible travel: 3 events (risk 8-9)`);
+
+  // ═══ 11.11 Suspicious User Agent / Automation Detection — MEDIUM SEVERITY ═══
+  // Detecting headless browsers, bots, or automation tools
+  for (let day = 10; day >= 1; day -= 2) {
+    const targetUser = legitimateUsers[rand(0, legitimateUsers.length - 1)];
+    const baseTime = daysAgo(day, rand(0, 43200_000));
+    
+    // Rapid-fire requests with suspicious User-Agent patterns
+    const suspiciousUA = await insertLoginAttempt(
+      targetUser,
+      SEED_USERS.find(u => createdUsers[u.email] === targetUser)!.email,
+      false,
+      'rate_limit_exceeded',
+      attackerDevice.id,
+      baseTime,
+    );
+
+    await insertSuspiciousActivity(attackerDevice.id, baseTime, {
+      loginAttemptId: suspiciousUA.id,
+      riskScore: rand(5, 7),
+      reason: 'bot_detected',
+      autoActionTaken: 'captcha_required',
+    });
+    suspCount++;
+  }
+  log(`  Bot/automation detection: 5 events (risk 5-7)`);
+
+  // ═══ 11.12 Password Spray Attack — HIGH SEVERITY ═══
+  // Attacker tries common password across multiple accounts
+  for (let i = 0; i < 4; i++) {
+    const targetUser = legitimateUsers[rand(0, legitimateUsers.length - 1)];
+    const baseTime = daysAgo(rand(5, 10), rand(0, 43200_000));
+    
+    const sprayAttempt = await insertLoginAttempt(
+      targetUser,
+      SEED_USERS.find(u => createdUsers[u.email] === targetUser)!.email,
+      false,
+      'Invalid password',
+      attackerDevice.id,
+      baseTime,
+    );
+
+    await insertSuspiciousActivity(attackerDevice.id, baseTime, {
+      loginAttemptId: sprayAttempt.id,
+      riskScore: rand(7, 9),
+      reason: 'password_spray_attack',
+      autoActionTaken: 'temporary_ip_block',
+      reviewedBy: rand(0, 1) === 0 ? alice : undefined,
+      reviewedAt: rand(0, 1) === 0 ? new Date(baseTime.getTime() + rand(3600_000, 86400_000)) : undefined,
+    });
+    suspCount++;
+  }
+  log(`  Password spray attack: 4 events (risk 7-9)`);
+
+  // ═══ 11.13 Time-Based Anomaly — MEDIUM SEVERITY ═══
+  // Access at unusual hours (3-5 AM) for typically day-active users
+  for (let i = 0; i < 3; i++) {
+    const targetUser = legitimateUsers[rand(0, legitimateUsers.length - 1)];
+    const unusualTime = daysAgo(rand(5, 15));
+    unusualTime.setHours(rand(2, 5), rand(0, 59), 0, 0); // 2-5 AM
+    
+    const nightLogin = await insertLoginAttempt(
+      targetUser,
+      SEED_USERS.find(u => createdUsers[u.email] === targetUser)!.email,
+      true,
+      null,
+      desktopDevice.id,
+      unusualTime,
+    );
+
+    await insertSuspiciousActivity(desktopDevice.id, unusualTime, {
+      loginAttemptId: nightLogin.id,
+      riskScore: rand(4, 6),
+      reason: 'unusual_access_time',
+      autoActionTaken: 'additional_verification_required',
+    });
+    suspCount++;
+  }
+  log(`  Unusual access time: 3 events (risk 4-6)`);
+
+  // ═══ 11.14 Concurrent Session Anomaly — HIGH SEVERITY ═══
+  // User has active sessions from multiple distant locations simultaneously
+  for (let i = 0; i < 2; i++) {
+    const targetUser = legitimateUsers[rand(0, legitimateUsers.length - 1)];
+    const baseTime = daysAgo(rand(8, 18), rand(0, 43200_000));
+    
+    // Second login while first session still active (suspicious overlap)
+    const concurrentLogin = await insertLoginAttempt(
+      targetUser,
+      SEED_USERS.find(u => createdUsers[u.email] === targetUser)!.email,
+      true,
+      null,
+      attackerDevice.id,
+      baseTime,
+    );
+
+    await insertSuspiciousActivity(attackerDevice.id, baseTime, {
+      loginAttemptId: concurrentLogin.id,
+      riskScore: rand(7, 8),
+      reason: 'concurrent_session_anomaly',
+      autoActionTaken: 'additional_verification_required',
+      reviewedBy: diana,
+      reviewedAt: new Date(baseTime.getTime() + rand(3600_000, 7200_000)),
+    });
+    suspCount++;
+  }
+  log(`  Concurrent session anomaly: 2 events (risk 7-8)`);
+
+  // ═══ 11.15 Account Takeover Indicators — CRITICAL SEVERITY ═══
+  // Successful login followed by immediate profile/security changes
+  for (let i = 0; i < 2; i++) {
+    const targetUser = legitimateUsers[rand(0, legitimateUsers.length - 1)];
+    const baseTime = daysAgo(rand(12, 20), rand(0, 43200_000));
+    
+    const suspiciousLogin = await insertLoginAttempt(
+      targetUser,
+      SEED_USERS.find(u => createdUsers[u.email] === targetUser)!.email,
+      true,
+      null,
+      attackerDevice.id,
+      baseTime,
+    );
+
+    // Immediate password change or 2FA disable after suspicious login
+    await insertSuspiciousActivity(attackerDevice.id, baseTime, {
+      loginAttemptId: suspiciousLogin.id,
+      riskScore: rand(9, 10),
+      reason: 'account_takeover_indicator',
+      autoActionTaken: 'session_revoked',
+      reviewedBy: alice,
+      reviewedAt: new Date(baseTime.getTime() + rand(1800_000, 3600_000)),
+    });
+    suspCount++;
+  }
+  log(`  Account takeover indicators: 2 events (risk 9-10)`);
+
+  // ═══ 11.16 VPN/Proxy Detection — MEDIUM SEVERITY ═══
+  // Known VPN/proxy IP ranges being used
+  for (let day = 18; day >= 10; day -= 3) {
+    const targetUser = legitimateUsers[rand(0, legitimateUsers.length - 1)];
+    const baseTime = daysAgo(day, rand(0, 43200_000));
+    
+    const vpnLogin = await insertLoginAttempt(
+      targetUser,
+      SEED_USERS.find(u => createdUsers[u.email] === targetUser)!.email,
+      true,
+      null,
+      attackerDevice.id,
+      baseTime,
+    );
+
+    await insertSuspiciousActivity(attackerDevice.id, baseTime, {
+      loginAttemptId: vpnLogin.id,
+      riskScore: rand(5, 6),
+      reason: 'vpn_proxy_detected',
+      autoActionTaken: 'additional_verification_required',
+    });
+    suspCount++;
+  }
+  log(`  VPN/Proxy detection: 3 events (risk 5-6)`);
+
+  // ═══ 11.17 Device Fingerprint Mismatch — HIGH SEVERITY ═══
+  // Valid session token used from device with different fingerprint
+  const fingerprintMismatchSessions = await prisma.sessao.findMany({
+    where: { 
+      revoked: true,
+      revoked_reason: 'fingerprint_mismatch',
+      revoked_at: { gte: daysAgo(30) },
+    },
+    orderBy: { revoked_at: 'asc' },
+    take: 10,
+    select: { id: true, revoked_at: true, usuario_id: true },
+  });
+
+  for (const sess of fingerprintMismatchSessions) {
+    if (sess.revoked_at && sess.usuario_id) {
+      await insertSuspiciousActivity(attackerDevice.id, sess.revoked_at, {
+        sessaoId: sess.id,
+        riskScore: rand(8, 9),
+        reason: 'device_fingerprint_mismatch',
+        autoActionTaken: 'session_revoked',
+      });
+      suspCount++;
+    }
+  }
+  log(`  Device fingerprint mismatch: ${fingerprintMismatchSessions.length} events (risk 8-9)`);
+
+  // ═══ 11.18 Failed 2FA Recovery Abuse — CRITICAL SEVERITY ═══
+  // Multiple failed recovery attempts suggesting account takeover attempt
+  for (let i = 0; i < 2; i++) {
+    const targetUser = legitimateUsers[rand(0, legitimateUsers.length - 1)];
+    const baseTime = daysAgo(rand(6, 14), rand(0, 43200_000));
+    
+    const failedRecovery = await prisma.twoFactorAttempt.create({
+      data: {
+        usuario_id: targetUser,
+        device_detail_id: attackerDevice.id,
+        attempt_type: 'recovery_verify',
+        method: 'app',
+        success: false,
+        failure_reason: 'Invalid password',
+        created_at: baseTime,
+      },
+    });
+
+    await insertSuspiciousActivity(attackerDevice.id, baseTime, {
+      twoFactorAttemptId: failedRecovery.id,
+      riskScore: rand(9, 10),
+      reason: '2fa_recovery_abuse',
+      autoActionTaken: 'account_locked',
+      reviewedBy: diana,
+      reviewedAt: new Date(baseTime.getTime() + rand(1800_000, 5400_000)),
+    });
+    suspCount++;
+  }
+  log(`  2FA recovery abuse: 2 events (risk 9-10)`);
+
+  // ═══ Summary of suspicious activity categories ═══
+  const reviewedCount = await prisma.suspiciousDeviceActivity.count({
+    where: { reviewed_by: { not: null } },
+  });
+  log(`\nTotal suspicious events: ${suspCount}`);
+  log(`  Reviewed by admin: ${reviewedCount} (${Math.round(reviewedCount / suspCount * 100)}%)`);
+  log(`  Auto-mitigated: ${suspCount - reviewedCount} (${Math.round((suspCount - reviewedCount) / suspCount * 100)}%)`);
+  log(`\nSuspicious Activity Categories:`);
+  log(`  • Brute force patterns`);
+  log(`  • Tor network access`);
+  log(`  • Credential stuffing`);
+  log(`  • 2FA bypass attempts`);
+  log(`  • Password reset abuse`);
+  log(`  • Session hijacking`);
+  log(`  • Account enumeration`);
+  log(`  • API abuse (rate limiting)`);
+  log(`  • Geolocation anomalies`);
+  log(`  • Impossible travel`);
+  log(`  • Bot/automation detection`);
+  log(`  • Password spray attacks`);
+  log(`  • Unusual access times`);
+  log(`  • Concurrent session anomalies`);
+  log(`  • Account takeover indicators`);
+  log(`  • VPN/Proxy detection`);
+  log(`  • Device fingerprint mismatches`);
+  log(`  • 2FA recovery abuse`);
 
   // ── 12a. Domain records (imagem, produto, post, compra) ───────────────────
   // Raw SQL is used throughout because the live DB schema diverges from the
@@ -1125,7 +1625,7 @@ async function main() {
       'usuario_lockout',
       'usuario_two_factor_mobile_enabled','usuario_two_factor_mobile_required',
       'usuario_two_factor_email_enabled',
-      'password_reset_attempt'
+      'password_reset_attempt','suspicious_device_activity'
     )
   `;
   const tabelaIdByName = Object.fromEntries(tabelaRows.map(r => [r.nome, r.id]));
@@ -1505,6 +2005,65 @@ async function main() {
     securityLogCount++;
   }
   log(`  2FA recovery records logged: ${recoveryLogCount}`);
+
+  // Suspicious device activity → suspicious_device_activity rows
+  const allSuspiciousActivities = await prisma.suspiciousDeviceActivity.findMany({
+    where: { created_at: { gte: daysAgo(30) } },
+    select: { 
+      id: true, 
+      device_detail_id: true, 
+      created_at: true, 
+      reason: true,
+      risk_score: true,
+      sessao: { select: { usuario_id: true } },
+      login_attempt: { select: { usuario_id: true } },
+      two_factor_attempt: { select: { usuario_id: true } },
+      password_reset_attempt: { select: { usuario_id: true } },
+    },
+    orderBy: { created_at: 'asc' },
+  });
+
+  let suspiciousLogCount = 0;
+  for (const susp of allSuspiciousActivities) {
+    // Determine usuario_id from the linked event
+    const usuarioId = 
+      susp.sessao?.usuario_id || 
+      susp.login_attempt?.usuario_id || 
+      susp.two_factor_attempt?.usuario_id || 
+      susp.password_reset_attempt?.usuario_id ||
+      alice; // fallback to admin
+
+    const deviceId = susp.device_detail_id;
+    const ip = deviceId === torDevice.id ? DEVICES.tor_device.ip : DEVICES.attacker_device.ip;
+    
+    // Determine endpoint based on reason
+    let endpoint = '/admin/security/suspicious-activities';
+    if (susp.reason?.includes('login') || susp.reason?.includes('brute_force')) {
+      endpoint = '/auth/login';
+    } else if (susp.reason?.includes('2fa')) {
+      endpoint = '/auth/2fa/verify-login';
+    } else if (susp.reason?.includes('password_reset')) {
+      endpoint = '/auth/reset-password';
+    } else if (susp.reason?.includes('session')) {
+      endpoint = '/auth/session';
+    }
+
+    const tabelaModificadaId = await insertTabelaModificada('suspicious_device_activity', susp.id);
+    await insertActivityLog({
+      uid: usuarioId,
+      deviceId,
+      ip,
+      sessaoDetailId: null,
+      method: 'POST',
+      endpoint,
+      status: susp.risk_score && susp.risk_score >= 8 ? 429 : 403, // High risk = rate limited
+      tabelaModificadaId,
+      ts: susp.created_at,
+    });
+    suspiciousLogCount++;
+    securityLogCount++;
+  }
+  log(`  Suspicious device activities logged: ${suspiciousLogCount}`);
 
   log(`Security event logs total: ${securityLogCount}`);
 

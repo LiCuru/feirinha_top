@@ -424,6 +424,54 @@ describe('DeviceSecurityService', () => {
       expect(record.login_attempt_id).toBe(testLoginAttemptId);
     });
 
+    it('should record with risk score and reason when provided', async () => {
+      const record = await DeviceSecurityService.recordSuspiciousActivity({
+        deviceDetailId: testDeviceId,
+        loginAttemptId: testLoginAttemptId,
+        riskScore: 8,
+        reason: 'brute_force_attack',
+        autoActionTaken: 'device_blacklisted',
+      });
+
+      expect(record.risk_score).toBe(8);
+      expect(record.reason).toBe('brute_force_attack');
+      expect(record.auto_action_taken).toBe('device_blacklisted');
+      expect(record.reviewed_by).toBeNull();
+      expect(record.reviewed_at).toBeNull();
+    });
+
+    it('should record admin review information when provided', async () => {
+      const reviewedAt = new Date();
+      const record = await DeviceSecurityService.recordSuspiciousActivity({
+        deviceDetailId: testDeviceId,
+        sessaoId: testSessaoId,
+        riskScore: 9,
+        reason: 'session_hijacking_detected',
+        autoActionTaken: 'session_revoked',
+        reviewedBy: testUserId,
+        reviewedAt: reviewedAt,
+      });
+
+      expect(record.risk_score).toBe(9);
+      expect(record.reason).toBe('session_hijacking_detected');
+      expect(record.auto_action_taken).toBe('session_revoked');
+      expect(record.reviewed_by).toBe(testUserId);
+      expect(record.reviewed_at).toBeInstanceOf(Date);
+    });
+
+    it('should allow null/undefined for optional security fields', async () => {
+      const record = await DeviceSecurityService.recordSuspiciousActivity({
+        deviceDetailId: testDeviceId,
+        loginAttemptId: testLoginAttemptId,
+      });
+
+      expect(record.risk_score).toBeNull();
+      expect(record.reason).toBeNull();
+      expect(record.auto_action_taken).toBeNull();
+      expect(record.reviewed_by).toBeNull();
+      expect(record.reviewed_at).toBeNull();
+    });
+
     it('should throw when no FK link is provided', async () => {
       await expect(
         DeviceSecurityService.recordSuspiciousActivity({

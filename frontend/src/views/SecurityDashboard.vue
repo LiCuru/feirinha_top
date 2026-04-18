@@ -483,6 +483,13 @@
             style="width: 180px"
             @update:value="debouncedFetchActivityLogs"
           />
+          <n-input
+            v-model:value="store.activityLogsFilter.tableName"
+            placeholder="Filtrar por tabela"
+            clearable
+            style="width: 200px"
+            @update:value="debouncedFetchActivityLogs"
+          />
           <n-button :loading="store.loading" @click="store.fetchActivityLogs()" type="primary" ghost>
             Atualizar
           </n-button>

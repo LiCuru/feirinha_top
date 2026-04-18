@@ -118,6 +118,7 @@ model Usuario {
   lockouts_unlocked        UsuarioLockout[]                   @relation("unlocker")
   blocked_users            UsuarioBlocked[]                   @relation("BlockerRelation")
   blocked_by_users         UsuarioBlocked[]                   @relation("BlockedRelation")
+  reviewed_suspicious_activities SuspiciousDeviceActivity[]   @relation("SuspiciousActivityReviewer")
 
   @@map("usuario")
 }
@@ -577,14 +578,19 @@ model UserActivityLog {
 
 
 model SuspiciousDeviceActivity {
-  id                              String   @id @default(uuid()) @db.Uuid
-  device_detail_id                String   @db.Uuid
-  sessao_id                       String?  @db.Uuid
-  login_attempt_id                String?  @db.Uuid
-  two_factor_attempt_id           String?  @db.Uuid
-  password_reset_attempt_id       String?  @db.Uuid
-  forbidden_user_activity_log_id  String?  @db.Uuid
-  created_at                      DateTime @default(now()) @db.Timestamp(3)
+  id                              String    @id @default(uuid()) @db.Uuid
+  device_detail_id                String    @db.Uuid
+  sessao_id                       String?   @db.Uuid
+  login_attempt_id                String?   @db.Uuid
+  two_factor_attempt_id           String?   @db.Uuid
+  password_reset_attempt_id       String?   @db.Uuid
+  forbidden_user_activity_log_id  String?   @db.Uuid
+  risk_score                      Int?
+  reason                          String?   @db.VarChar(255)
+  auto_action_taken               String?   @db.VarChar(100)
+  reviewed_by                     String?   @db.Uuid
+  reviewed_at                     DateTime? @db.Timestamp(3)
+  created_at                      DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
   device_detail              DeviceDetail          @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
@@ -593,9 +599,12 @@ model SuspiciousDeviceActivity {
   two_factor_attempt         TwoFactorAttempt?     @relation(fields: [two_factor_attempt_id], references: [id], onDelete: Restrict)
   password_reset_attempt     PasswordResetAttempt? @relation(fields: [password_reset_attempt_id], references: [id], onDelete: Cascade)
   forbidden_activity_log     UserActivityLog?      @relation(fields: [forbidden_user_activity_log_id], references: [id], onDelete: Cascade)
+  reviewer                   Usuario?              @relation("SuspiciousActivityReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
 
   @@index([created_at(sort: Desc)])
   @@index([device_detail_id, created_at(sort: Desc)])
+  @@index([risk_score, created_at(sort: Desc)])
+  @@index([reviewed_by])
   @@map("suspicious_device_activity")
 }
 

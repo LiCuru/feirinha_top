@@ -223,6 +223,11 @@ CREATE TABLE suspicious_device_activity (
     two_factor_attempt_id UUID,
     password_reset_attempt_id UUID,
     forbidden_user_activity_log_id UUID,
+    risk_score INTEGER,
+    reason VARCHAR(255),
+    auto_action_taken VARCHAR(100),
+    reviewed_by UUID,
+    reviewed_at TIMESTAMP(3),
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -892,6 +897,12 @@ ADD CONSTRAINT fk_suspicious_device_activity_forbidden_user_activity_log_id
     FOREIGN KEY (forbidden_user_activity_log_id)
     REFERENCES user_activity_log(id)
     ON DELETE CASCADE;
+
+ALTER TABLE suspicious_device_activity
+ADD CONSTRAINT fk_suspicious_device_activity_reviewed_by
+    FOREIGN KEY (reviewed_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE tabela_modificada
 ADD CONSTRAINT fk_tabela_modificada_tabela_id
@@ -1646,6 +1657,10 @@ CREATE INDEX IF NOT EXISTS idx_two_factor_attempt_method_created ON two_factor_a
 -- SuspiciousDeviceActivity indexes
 CREATE INDEX IF NOT EXISTS idx_suspicious_activity_created ON suspicious_device_activity(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_suspicious_activity_device_created ON suspicious_device_activity(device_detail_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_suspicious_activity_risk_score ON suspicious_device_activity(risk_score DESC) WHERE risk_score IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_suspicious_activity_reason ON suspicious_device_activity(reason) WHERE reason IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_suspicious_activity_reviewed ON suspicious_device_activity(reviewed_by, reviewed_at DESC) WHERE reviewed_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_suspicious_activity_unreviewed ON suspicious_device_activity(created_at DESC) WHERE reviewed_by IS NULL;
 
 -- UsuarioLockout indexes
 CREATE INDEX IF NOT EXISTS idx_usuario_lockout_usuario_locked_until ON usuario_lockout(usuario_id, locked_until DESC);
@@ -1657,7 +1672,7 @@ CREATE INDEX IF NOT EXISTS idx_sessao_expires ON sessao(expires_at DESC);
 
 -- ForbiddenDevice indexes
 CREATE INDEX IF NOT EXISTS idx_forbidden_device_unforbidden ON forbidden_device(unforbidden);
-CREATE INDEX IF NOT EXISTS idx_forbidden_device_usuario_unforbidden ON forbidden_device(usuario_id, unforbidden);
+CREATE INDEX IF NOT EXISTS idx_usuario_forbidden_device_usuario_unforbidden ON usuario_forbidden_device(usuario_id, unforbidden);
 
 -- TabelaModificada index for activity log joins
 CREATE INDEX IF NOT EXISTS idx_tabela_modificada_tabela_id ON tabela_modificada(tabela_id);

@@ -99,6 +99,9 @@ beforeAll(async () => {
       device_detail_id: deviceId,
       sessao_id: sessaoId,
       login_attempt_id: loginAttemptId,
+      risk_score: 7,
+      reason: 'brute_force_pattern_detected',
+      auto_action_taken: 'rate_limited',
     },
   });
   suspiciousId = suspicious.id;
@@ -367,6 +370,25 @@ describe('SecurityDashboardService', () => {
       await expect(
         SecurityDashboardService.getUserSecurityProfile('00000000-0000-0000-0000-000000000000', 7)
       ).rejects.toThrow();
+    });
+  });
+
+  describe('getSuspiciousActivities', () => {
+    it('returns an array', async () => {
+      const activities = await SecurityDashboardService.getSuspiciousActivities({ days: 365 });
+      expect(Array.isArray(activities)).toBe(true);
+    });
+
+    it('includes the test suspicious activity with security metadata', async () => {
+      const activities = await SecurityDashboardService.getSuspiciousActivities({ days: 365 });
+      const entry = activities.find(a => a.id === suspiciousId);
+      expect(entry).toBeDefined();
+      expect(entry!.deviceType).toBe('desktop');
+    });
+
+    it('respects the limit parameter', async () => {
+      const activities = await SecurityDashboardService.getSuspiciousActivities({ days: 365 }, 1);
+      expect(activities.length).toBeLessThanOrEqual(1);
     });
   });
 

@@ -64,26 +64,17 @@ export async function setMobileEnabled(
             },
         });
     } else {
-        // Disabling: update the existing active row
-        const activeRows = await prisma.$queryRaw<{ id: string }[]>`
-            SELECT id FROM usuario_two_factor_mobile_enabled
-            WHERE usuario_id = ${usuarioId}::uuid
-              AND enabled = true
-              AND cancelled_at IS NULL
-            ORDER BY activated_at DESC NULLS LAST
-            LIMIT 1
-        `;
-        
-        if (activeRows.length > 0) {
-            await prisma.usuarioTwoFactorMobileEnabled.update({
-                where: { id: activeRows[0].id },
-                data: {
-                    cancelled_by: changedBy,
-                    cancelled_at: now,
-                },
-            });
-        }
-        // If no active row exists, do nothing (already disabled or never enabled)
+        // Disabling: create a new row with enabled: false
+        await prisma.usuarioTwoFactorMobileEnabled.create({
+            data: {
+                usuario_id:   usuarioId,
+                enabled:      false,
+                cancelled_by: changedBy,
+                cancelled_at: now,
+                activated_by: null,
+                activated_at: null,
+            },
+        });
     }
 }
 
@@ -107,26 +98,17 @@ export async function setMobileRequired(
             },
         });
     } else {
-        // Cancelling requirement: update the existing active row
-        const activeRows = await prisma.$queryRaw<{ id: string }[]>`
-            SELECT id FROM usuario_two_factor_mobile_required
-            WHERE usuario_id = ${usuarioId}::uuid
-              AND required = true
-              AND cancelled_at IS NULL
-            ORDER BY activated_at DESC NULLS LAST
-            LIMIT 1
-        `;
-        
-        if (activeRows.length > 0) {
-            await prisma.usuarioTwoFactorMobileRequired.update({
-                where: { id: activeRows[0].id },
-                data: {
-                    cancelled_by: changedBy,
-                    cancelled_at: now,
-                },
-            });
-        }
-        // If no active row exists, do nothing (already cancelled or never required)
+        // Cancelling requirement: create a new row with required: false
+        await prisma.usuarioTwoFactorMobileRequired.create({
+            data: {
+                usuario_id:   usuarioId,
+                required:     false,
+                cancelled_by: changedBy,
+                cancelled_at: now,
+                activated_by: null,
+                activated_at: null,
+            },
+        });
     }
 }
 
@@ -162,26 +144,17 @@ export async function setEmailTwoFactorEnabled(
             },
         });
     } else {
-        // Disabling: update the existing active row
-        const activeRows = await prisma.$queryRaw<{ id: string }[]>`
-            SELECT id FROM usuario_two_factor_email_enabled
-            WHERE usuario_id = ${usuarioId}::uuid
-              AND enabled = true
-              AND cancelled_at IS NULL
-            ORDER BY activated_at DESC NULLS LAST
-            LIMIT 1
-        `;
-        
-        if (activeRows.length > 0) {
-            await prisma.usuarioTwoFactorEmailEnabled.update({
-                where: { id: activeRows[0].id },
-                data: {
-                    cancelled_by: changedBy,
-                    cancelled_at: now,
-                },
-            });
-        }
-        // If no active row exists, do nothing (already disabled or never enabled)
+        // Disabling: create a new row with enabled: false
+        await prisma.usuarioTwoFactorEmailEnabled.create({
+            data: {
+                usuario_id:   usuarioId,
+                enabled:      false,
+                cancelled_by: changedBy,
+                cancelled_at: now,
+                activated_by: null,
+                activated_at: null,
+            },
+        });
     }
 }
 

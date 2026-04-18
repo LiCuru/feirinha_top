@@ -1624,6 +1624,54 @@ ADD CONSTRAINT fk_pagamento_pix_compra_id
     REFERENCES compra(id)
     ON DELETE CASCADE;
 
+
+-- Run this with: psql $DATABASE_URL -f prisma/migrations/add_performance_indexes.sql
+
+-- UserActivityLog indexes (heavily queried)
+CREATE INDEX IF NOT EXISTS idx_user_activity_log_timestamp ON user_activity_log(timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_user_activity_log_usuario_timestamp ON user_activity_log(usuario_id, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_user_activity_log_device_timestamp ON user_activity_log(device_detail_id, timestamp DESC) WHERE device_detail_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_user_activity_log_tabela_modificada ON user_activity_log(tabela_modificada_id) WHERE tabela_modificada_id IS NOT NULL;
+
+-- LoginAttempt indexes
+CREATE INDEX IF NOT EXISTS idx_login_attempt_time ON login_attempt(attempt_time DESC);
+CREATE INDEX IF NOT EXISTS idx_login_attempt_usuario_time ON login_attempt(usuario_id, attempt_time DESC) WHERE usuario_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_login_attempt_success_time ON login_attempt(success, attempt_time DESC);
+
+-- TwoFactorAttempt indexes
+CREATE INDEX IF NOT EXISTS idx_two_factor_attempt_created ON two_factor_attempt(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_two_factor_attempt_usuario_created ON two_factor_attempt(usuario_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_two_factor_attempt_method_created ON two_factor_attempt(method, created_at DESC) WHERE method IS NOT NULL;
+
+-- SuspiciousDeviceActivity indexes
+CREATE INDEX IF NOT EXISTS idx_suspicious_activity_created ON suspicious_device_activity(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_suspicious_activity_device_created ON suspicious_device_activity(device_detail_id, created_at DESC);
+
+-- UsuarioLockout indexes
+CREATE INDEX IF NOT EXISTS idx_usuario_lockout_usuario_locked_until ON usuario_lockout(usuario_id, locked_until DESC);
+CREATE INDEX IF NOT EXISTS idx_usuario_lockout_locked_until ON usuario_lockout(locked_until DESC);
+
+-- Sessao indexes for active session queries
+CREATE INDEX IF NOT EXISTS idx_sessao_usuario_revoked ON sessao(usuario_id, revoked);
+CREATE INDEX IF NOT EXISTS idx_sessao_expires ON sessao(expires_at DESC);
+
+-- ForbiddenDevice indexes
+CREATE INDEX IF NOT EXISTS idx_forbidden_device_unforbidden ON forbidden_device(unforbidden);
+CREATE INDEX IF NOT EXISTS idx_forbidden_device_usuario_unforbidden ON forbidden_device(usuario_id, unforbidden);
+
+-- TabelaModificada index for activity log joins
+CREATE INDEX IF NOT EXISTS idx_tabela_modificada_tabela_id ON tabela_modificada(tabela_id);
+
+ANALYZE user_activity_log;
+ANALYZE login_attempt;
+ANALYZE two_factor_attempt;
+ANALYZE suspicious_device_activity;
+ANALYZE usuario_lockout;
+ANALYZE sessao;
+ANALYZE forbidden_device;
+ANALYZE tabela_modificada;
+
+
 -- =============================================================================
 -- SEED: funcionalidade & acesso
 -- =============================================================================

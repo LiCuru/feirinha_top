@@ -210,6 +210,9 @@ model Sessao {
   suspicious_device_activity SuspiciousDeviceActivity[]
   ip_logs                    SessaoIpLog[]
 
+  @@index([usuario_id, revoked])
+  @@index([expires_at(sort: Desc)])
+  @@index([revoked, created_at(sort: Desc)])
   @@map("sessao")
 }
 
@@ -300,6 +303,9 @@ model LoginAttempt {
   sessao_details             SessaoDetail[]
   suspicious_device_activity SuspiciousDeviceActivity[]
 
+  @@index([attempt_time(sort: Desc)])
+  @@index([usuario_id, attempt_time(sort: Desc)])
+  @@index([success, attempt_time(sort: Desc)])
   @@map("login_attempt")
 }
 
@@ -319,6 +325,8 @@ model UsuarioLockout {
   locker        Usuario?      @relation("locker",   fields: [locked_by],   references: [id], onDelete: SetNull)
   unlocker      Usuario?      @relation("unlocker", fields: [unlocked_by], references: [id], onDelete: SetNull)
 
+  @@index([usuario_id, locked_until(sort: Desc)])
+  @@index([locked_until(sort: Desc)])
   @@map("usuario_lockout")
 }
 
@@ -338,6 +346,7 @@ model UsuarioForbiddenDevice {
   forbidden_por    Usuario?     @relation("ForbiddenByUsuario",   fields: [forbidden_by],   references: [id], onDelete: SetNull)
   unforbidden_por  Usuario?     @relation("UnforbiddenByUsuario", fields: [unforbidden_by], references: [id], onDelete: SetNull)
 
+  @@index([usuario_id, unforbidden])
   @@map("usuario_forbidden_device")
 }
 
@@ -355,6 +364,8 @@ model ForbiddenDevice {
   forbidden_por    Usuario?     @relation("ForbiddenDeviceBy",   fields: [forbidden_by],   references: [id], onDelete: SetNull)
   unforbidden_por  Usuario?     @relation("UnforbiddenDeviceBy", fields: [unforbidden_by], references: [id], onDelete: SetNull)
 
+  @@index([unforbidden, timestamp(sort: Desc)])
+  @@index([device_detail_id])
   @@map("forbidden_device")
 }
 
@@ -393,6 +404,9 @@ model TwoFactorAttempt {
   sessao_details             SessaoDetail[]
   suspicious_device_activity SuspiciousDeviceActivity[]
 
+  @@index([created_at(sort: Desc)])
+  @@index([usuario_id, created_at(sort: Desc)])
+  @@index([method, created_at(sort: Desc)])
   @@map("two_factor_attempt")
 }
 
@@ -555,6 +569,9 @@ model UserActivityLog {
   tabela_modificada          TabelaModificada?          @relation(fields: [tabela_modificada_id], references: [id], onDelete: SetNull)
   suspicious_device_activity SuspiciousDeviceActivity[]
 
+  @@index([timestamp(sort: Desc)])
+  @@index([usuario_id, timestamp(sort: Desc)])
+  @@index([device_detail_id, timestamp(sort: Desc)])
   @@map("user_activity_log")
 }
 
@@ -577,6 +594,8 @@ model SuspiciousDeviceActivity {
   password_reset_attempt     PasswordResetAttempt? @relation(fields: [password_reset_attempt_id], references: [id], onDelete: Cascade)
   forbidden_activity_log     UserActivityLog?      @relation(fields: [forbidden_user_activity_log_id], references: [id], onDelete: Cascade)
 
+  @@index([created_at(sort: Desc)])
+  @@index([device_detail_id, created_at(sort: Desc)])
   @@map("suspicious_device_activity")
 }
 

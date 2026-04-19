@@ -1135,7 +1135,7 @@ async function main() {
     },
     orderBy: { revoked_at: 'asc' },
     take: 25,
-    select: { id: true, revoked_at: true, revoked_reason: true },
+    select: { id: true, revoked_at: true, revoked_reason: true, usuario_id: true, ip_address: true },
   });
 
   for (const sess of revokedSessions) {
@@ -1189,7 +1189,7 @@ async function main() {
     },
     orderBy: { timestamp: 'asc' },
     take: 15,
-    select: { id: true, timestamp: true, status_code: true },
+    select: { id: true, timestamp: true, status_code: true, usuario_id: true, ip_address: true },
   });
 
   for (const activity of forbiddenActivities) {
@@ -1461,7 +1461,7 @@ async function main() {
     },
     orderBy: { revoked_at: 'asc' },
     take: 10,
-    select: { id: true, revoked_at: true, usuario_id: true },
+    select: { id: true, revoked_at: true, usuario_id: true, ip_address: true },
   });
 
   for (const sess of fingerprintMismatchSessions) {

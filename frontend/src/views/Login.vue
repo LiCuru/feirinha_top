@@ -28,7 +28,16 @@
           />
         </n-form-item>
 
-        
+        <n-form-item>
+          <div 
+            ref="captchaRef"
+            class="cf-turnstile"
+            data-sitekey="1x00000000000000000000AA"
+            data-callback="onCaptchaSuccess"
+            data-error-callback="onCaptchaError"
+            data-theme="dark"
+          ></div>
+        </n-form-item>
 
         <n-form-item>
           <n-button
@@ -36,6 +45,7 @@
             size="large"
             block
             :loading="authStore.isLoading"
+            :disabled="!captchaToken"
             @click="handleLogin"
           >
             Entrar
@@ -519,12 +529,25 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import { useAuthStore } from '../stores/AuthStore'
 import { api } from '../utils/api'
+
+// Cloudflare Turnstile type declaration
+declare global {
+  interface Window {
+    turnstile?: {
+      render: (element: HTMLElement | string, options: any) => string;
+      reset: (widgetId: string) => void;
+      remove: (widgetId: string) => void;
+    };
+    onCaptchaSuccess?: (token: string) => void;
+    onCaptchaError?: (error: any) => void;
+  }
+}
 
 // Component name for multi-word requirement
 defineOptions({
@@ -547,6 +570,11 @@ const twoFactorStep = ref<'pick' | 'code'>('code');
 const twoFactorMethod = ref<'mobile' | 'email'>('mobile');
 const emailOtpSending = ref(false);
 const emailOtpError = ref<string | null>(null);
+
+// Captcha state
+const captchaRef = ref<HTMLElement | null>(null);
+const captchaToken = ref<string | null>(null);
+let turnstileWidgetId: string | null = null;
 
 const showRecovery = ref(false);
 const recoveryFormRef = ref<FormInst | null>(null);
@@ -695,9 +723,18 @@ const registerRules: FormRules = {
 const handleLogin = async () => {
   if (!formRef.value) return;
   
+  if (!captchaToken.value) {
+    message.error('Por favor, complete a verificação de segurança');
+    return;
+  }
+  
   try {
     await formRef.value.validate();
-    const result = await authStore.login(formData.value.email, formData.value.senha);
+    const result = await authStore.login(
+      formData.value.email, 
+      formData.value.senha,
+      captchaToken.value
+    );
     
     if (result.success) {
       if (result.requiresTwoFactor) {
@@ -733,12 +770,18 @@ const handleLogin = async () => {
       } else {
         message.success('Login realizado com sucesso!');
       }
+      
+      // Reset captcha for next attempt
+      resetCaptcha();
     } else {
       message.error(result.error || 'Erro ao fazer login');
+      // Reset captcha on error
+      resetCaptcha();
     }
   } catch (error) {
     // Form validation failed
     console.log('Validation failed:', error);
+    resetCaptcha();
   }
 };
 
@@ -989,9 +1032,42 @@ const handleRegister = async () => {
   }
 };
 
+// Captcha functions
+function initCaptcha() {
+  // Make callbacks globally available
+  window.onCaptchaSuccess = (token: string) => {
+    captchaToken.value = token;
+  };
+  
+  window.onCaptchaError = (error: any) => {
+    console.error('Captcha error:', error);
+    captchaToken.value = null;
+  };
+
+  // Load Turnstile script
+  const script = document.createElement('script');
+  script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+  script.async = true;
+  script.defer = true;
+  document.head.appendChild(script);
+}
+
+function resetCaptcha() {
+  captchaToken.value = null;
+  if (window.turnstile && turnstileWidgetId) {
+    try {
+      window.turnstile.reset(turnstileWidgetId);
+    } catch (e) {
+      console.warn('Failed to reset captcha:', e);
+    }
+  }
+}
+
 // Clear any existing errors when component mounts
 onMounted(() => {
   authStore.clearError();
+  initCaptcha();
+  
   // If coming from reset page with forgot=1, open the forgot modal
   if (route.query.forgot === '1') {
     showForgot.value = true
@@ -999,6 +1075,19 @@ onMounted(() => {
     // remove the query to avoid reopening on refresh
     router.replace({ query: { ...route.query, forgot: undefined } })
   }
+});
+
+onUnmounted(() => {
+  // Cleanup
+  if (window.turnstile && turnstileWidgetId) {
+    try {
+      window.turnstile.remove(turnstileWidgetId);
+    } catch (e) {
+      console.warn('Failed to remove captcha:', e);
+    }
+  }
+  delete window.onCaptchaSuccess;
+  delete window.onCaptchaError;
 });
 </script>
 
@@ -1055,6 +1144,12 @@ onMounted(() => {
 
 .error-alert
   margin-top: 1rem
+
+.cf-turnstile
+  display: flex
+  justify-content: center
+  align-items: center
+  min-height: 65px
 
 @media (max-width: 640px)
   .login-container

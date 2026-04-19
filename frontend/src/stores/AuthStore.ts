@@ -49,7 +49,7 @@ export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated = computed(() => !!sessionToken.value && !!user.value)
 
   // Actions
-  const login = async (email: string, senha: string): Promise<LoginResponse> => {
+  const login = async (email: string, senha: string, captchaToken?: string): Promise<LoginResponse> => {
     isLoading.value = true;
     error.value = null;
     
@@ -70,7 +70,7 @@ export const useAuthStore = defineStore('auth', () => {
             pixel_ratio:        deviceInfo.pixel_ratio,
           }),
         },
-        body: JSON.stringify({ email, senha }),
+        body: JSON.stringify({ email, senha, captchaToken }),
       });
 
   // Use a typed structure with optional known fields to avoid 'any'

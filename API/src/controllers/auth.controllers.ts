@@ -150,12 +150,26 @@ export const register = async (req: Request, res: Response): Promise<void> => {
  */
 export const login = async (req: Request, res: Response): Promise<void> => {
     try {
-        const { email, senha } = req.body;
+        const { email, senha, captchaToken } = req.body;
 
         if (!email || !senha) {
             res.status(400).json({
                 error: 'Dados obrigatórios ausentes',
                 details: ['Email e senha são obrigatórios']
+            });
+            return;
+        }
+
+        // Verify captcha token
+        const { validateCaptcha } = await import('../services/captchaService');
+        const captchaResult = await validateCaptcha(
+            captchaToken,
+            req.ip || req.socket.remoteAddress || undefined
+        );
+        
+        if (!captchaResult.valid) {
+            res.status(400).json({
+                error: captchaResult.error || 'Verificação de segurança falhou'
             });
             return;
         }

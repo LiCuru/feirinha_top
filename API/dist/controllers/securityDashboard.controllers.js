@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getUserSecurityProfile = exports.getActivityLogTableSuggestions = exports.getActivityLogUserSuggestions = exports.getActivityLogs = exports.getTableRecord = exports.getUserDetail = exports.getSuspiciousActivities = exports.getTwoFactorAttempts = exports.getDeviceDetail = exports.getActiveBlacklistedDevices = exports.getActiveLockouts = exports.getRecentlyRevokedSessions = exports.getSuspiciousTimeline = exports.getLoginTimeline = exports.getTopRiskUsers = exports.getSystemOverview = void 0;
+exports.getUserSecurityProfile = exports.getAutoActionTypeSuggestions = exports.getSuspiciousActivityReasonSuggestions = exports.getAutoActionLogs = exports.getSuspiciousActivityLogs = exports.getActivityLogTableSuggestions = exports.getActivityLogUserSuggestions = exports.getActivityLogs = exports.getTableRecord = exports.getUserDetail = exports.getSuspiciousActivities = exports.getTwoFactorAttempts = exports.getDeviceDetail = exports.getActiveBlacklistedDevices = exports.getActiveLockouts = exports.getRecentlyRevokedSessions = exports.getSuspiciousTimeline = exports.getLoginTimeline = exports.getTopRiskUsers = exports.getSystemOverview = void 0;
 const securityDashboardService_1 = require("../services/securityDashboardService");
 const getSystemOverview = async (req, res) => {
     try {
@@ -210,6 +210,76 @@ const getActivityLogTableSuggestions = async (req, res) => {
     }
 };
 exports.getActivityLogTableSuggestions = getActivityLogTableSuggestions;
+const getSuspiciousActivityLogs = async (req, res) => {
+    try {
+        const days = req.query.days ? parseInt(req.query.days) : 7;
+        const limit = req.query.limit ? parseInt(req.query.limit) : 500;
+        const deviceDetailId = req.query.deviceDetailId;
+        const ipAddress = req.query.ipAddress;
+        const reason = req.query.reason;
+        const autoAction = req.query.autoAction;
+        const riskScore = req.query.riskScore ? parseInt(req.query.riskScore) : undefined;
+        const reviewed = req.query.reviewed;
+        console.log('[getSuspiciousActivityLogs] Fetching logs with filters:', {
+            days, limit, deviceDetailId, ipAddress, reason, autoAction, riskScore, reviewed
+        });
+        const data = await securityDashboardService_1.SecurityDashboardService.getSuspiciousActivityLogs({ days }, limit, { deviceDetailId, ipAddress, reason, autoAction, riskScore, reviewed });
+        console.log(`[getSuspiciousActivityLogs] Returning ${data.length} suspicious activity logs`);
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getSuspiciousActivityLogs:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getSuspiciousActivityLogs = getSuspiciousActivityLogs;
+const getAutoActionLogs = async (req, res) => {
+    try {
+        const days = req.query.days ? parseInt(req.query.days) : 7;
+        const limit = req.query.limit ? parseInt(req.query.limit) : 500;
+        const actionType = req.query.actionType;
+        const actionStatus = req.query.actionStatus;
+        const deviceDetailId = req.query.deviceDetailId;
+        const usuarioId = req.query.usuarioId;
+        const riskScore = req.query.riskScore ? parseInt(req.query.riskScore) : undefined;
+        const threatReason = req.query.threatReason;
+        console.log('[getAutoActionLogs] Fetching logs with filters:', {
+            days, limit, actionType, actionStatus, deviceDetailId, usuarioId, riskScore, threatReason
+        });
+        const data = await securityDashboardService_1.SecurityDashboardService.getAutoActionLogs({ days }, limit, { actionType, actionStatus, deviceDetailId, usuarioId, riskScore, threatReason });
+        console.log(`[getAutoActionLogs] Returning ${data.length} auto-action logs`);
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getAutoActionLogs:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getAutoActionLogs = getAutoActionLogs;
+const getSuspiciousActivityReasonSuggestions = async (req, res) => {
+    try {
+        const query = req.query.q || '';
+        const data = await securityDashboardService_1.SecurityDashboardService.getSuspiciousActivityReasonSuggestions(query);
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getSuspiciousActivityReasonSuggestions:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getSuspiciousActivityReasonSuggestions = getSuspiciousActivityReasonSuggestions;
+const getAutoActionTypeSuggestions = async (req, res) => {
+    try {
+        const query = req.query.q || '';
+        const data = await securityDashboardService_1.SecurityDashboardService.getAutoActionTypeSuggestions(query);
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getAutoActionTypeSuggestions:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getAutoActionTypeSuggestions = getAutoActionTypeSuggestions;
 const getUserSecurityProfile = async (req, res) => {
     try {
         const { usuarioId } = req.params;

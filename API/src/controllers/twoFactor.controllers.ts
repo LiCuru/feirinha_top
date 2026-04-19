@@ -1,6 +1,7 @@
 // Two-Factor Authentication controller
 import { Request, Response } from 'express';
 import { TwoFactorService } from '../services/twoFactorService';
+import { getClientIP } from '../utils/getClientIP';
 import { handleServiceError } from '../middleware/errorHandler';
 import { prisma } from '../prismaClient';
 import { PasswordService } from '../services/passwordService';
@@ -121,7 +122,7 @@ export const verify2FALogin = async (req: Request, res: Response): Promise<void>
         }
 
         const usuarioId = user.id;
-        const ip = req.ip || req.socket.remoteAddress;
+        const ip = getClientIP(req);
         const ipCountry = req.headers['cf-ipcountry'] as string;
         const ipRegion = req.headers['cf-region'] as string;
         const ipCity = req.headers['cf-ipcity'] as string;

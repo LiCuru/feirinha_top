@@ -2,9 +2,10 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.optionalAuth = exports.authenticateSession = void 0;
 const sessionServiceSecure_1 = require("../services/sessionServiceSecure");
+const getClientIP_1 = require("../utils/getClientIP");
 /** Parse the x-device-info header (or body.deviceInfo) into a DeviceInfo object. */
 function parseDeviceInfo(req) {
-    const ip = req.ip || req.socket.remoteAddress;
+    const ip = (0, getClientIP_1.getClientIP)(req);
     const rawUA = req.headers['user-agent'];
     const header = req.headers['x-device-info'];
     if (header) {

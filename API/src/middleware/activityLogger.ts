@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import ActivityLogService from '../services/activityLogService';
 import { AuthenticatedRequest } from './sessionAuth';
 import { requestContext } from '../requestContext';
+import { getClientIP } from '../utils/getClientIP';
 
 /**
  * Activity Logger Middleware
@@ -44,7 +45,7 @@ export const activityLogger = (req: AuthenticatedRequest, res: Response, next: N
             sessaoDetailId:  (req as any).sessionDetailId || null,
             usuarioId:       req.user!.id,
             deviceDetailId:  (req as any).deviceDetailId  || null,
-            ipAddress:       req.ip || req.socket.remoteAddress || null,
+            ipAddress:       getClientIP(req) || null,
             httpMethod:      req.method,
             endpoint:        req.path,
             statusCode:      res.statusCode,
@@ -81,7 +82,7 @@ export const logAuthenticatedAction = async (
     await ActivityLogService.logActivity({
       usuarioId,
       deviceDetailId: opts.deviceDetailId ?? (req as any).deviceDetailId ?? null,
-      ipAddress:      req.ip || req.socket?.remoteAddress || null,
+      ipAddress:      getClientIP(req) || null,
       httpMethod:     req.method,
       endpoint:       req.path,
       statusCode,

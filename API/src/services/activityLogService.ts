@@ -1,6 +1,7 @@
 import { prisma } from '../prismaClient';
 import { AuthenticatedRequest } from '../middleware/sessionAuth';
 import { TouchedTable } from '../requestContext';
+import { getClientIP } from '../utils/getClientIP';
 
 /**
  * Activity Log Service
@@ -454,7 +455,7 @@ export function buildLogFromRequest(req: AuthenticatedRequest, extra: RequestLog
   return {
     usuarioId:      String(req.user.id),
     deviceDetailId: (req as any).deviceDetailId ?? null,
-    ipAddress:      req.ip ?? req.socket?.remoteAddress ?? null,
+    ipAddress:      getClientIP(req) || null,
     httpMethod:     req.method,
     endpoint:       req.originalUrl,
     statusCode:     extra.statusCode ?? null,

@@ -2,6 +2,7 @@
 // Validates that requests come from authorized frontend(s)
 
 import { Request, Response, NextFunction } from 'express';
+import { getClientIP } from '../utils/getClientIP';
 
 /**
  * Middleware to validate API key from frontend
@@ -29,7 +30,7 @@ export const validateApiKey = (req: Request, res: Response, next: NextFunction):
     
     // Check if API key was provided
     if (!apiKey) {
-        console.warn('[Security] Request without API key from:', req.ip, req.path);
+        console.warn('[Security] Request without API key from:', getClientIP(req), req.path);
         res.status(401).json({ 
             error: 'Authentication required',
             details: ['API key is required']
@@ -40,7 +41,7 @@ export const validateApiKey = (req: Request, res: Response, next: NextFunction):
     // Validate API key
     if (apiKey !== validApiKey) {
         console.warn('[Security] Invalid API key attempt:', {
-            ip: req.ip,
+            ip: getClientIP(req),
             path: req.path,
             origin: req.headers.origin,
             userAgent: req.headers['user-agent'],

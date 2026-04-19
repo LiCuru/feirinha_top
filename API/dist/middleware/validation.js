@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.createRateLimiter = exports.createHybridRateLimiter = exports.createUserRateLimiter = exports.createIPRateLimiter = exports.sanitizeBody = exports.validateParams = exports.validateBody = exports.registerSchema = exports.passwordResetSchema = exports.passwordResetRequestSchema = exports.changePasswordSchema = exports.loginSchema = exports.usernameSlugSchema = exports.postIdSchema = exports.userIdSchema = exports.uuidSchema = exports.idSchema = exports.usuarioUpdateSchema = exports.usuarioSchema = exports.sanitizePhoneE164 = exports.PHONE_E164_REGEX = exports.sanitizeNumeric = exports.sanitizeEmail = exports.validateImageFile = exports.imageUploadSchema = exports.sanitizePrice = exports.sanitizeSlug = exports.sanitizePostName = exports.sanitizeName = exports.sanitizeString = exports.sanitizeText = void 0;
 const joi_1 = __importDefault(require("joi"));
 const validator_1 = __importDefault(require("validator"));
+const getClientIP_1 = require("../utils/getClientIP");
 // Simple HTML sanitization function (without DOMPurify for server-side simplicity)
 const sanitizeHtml = (input) => {
     return input
@@ -530,7 +531,7 @@ const createIPRateLimiter = (windowMs, max, message) => {
     }
     const requests = new Map();
     return (req, res, next) => {
-        const clientIP = req.ip || req.connection.remoteAddress || 'unknown';
+        const clientIP = (0, getClientIP_1.getClientIP)(req) || 'unknown';
         const now = Date.now();
         const clientData = requests.get(clientIP);
         if (!clientData || now > clientData.resetTime) {
@@ -592,7 +593,7 @@ const createHybridRateLimiter = (windowMs, maxPerUser, maxPerIP, messageUser, me
     const userRequests = new Map();
     const ipRequests = new Map();
     return (req, res, next) => {
-        const clientIP = req.ip || req.connection.remoteAddress || 'unknown';
+        const clientIP = (0, getClientIP_1.getClientIP)(req) || 'unknown';
         const now = Date.now();
         // Check IP limit (always)
         const ipData = ipRequests.get(clientIP);

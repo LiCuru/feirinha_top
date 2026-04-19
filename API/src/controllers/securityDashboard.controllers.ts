@@ -193,6 +193,86 @@ export const getActivityLogTableSuggestions = async (req: AuthenticatedRequest, 
   }
 };
 
+export const getSuspiciousActivityLogs = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const days           = req.query.days           ? parseInt(req.query.days           as string) : 7;
+    const limit          = req.query.limit          ? parseInt(req.query.limit          as string) : 500;
+    const deviceDetailId = req.query.deviceDetailId as string | undefined;
+    const ipAddress      = req.query.ipAddress      as string | undefined;
+    const reason         = req.query.reason         as string | undefined;
+    const autoAction     = req.query.autoAction     as string | undefined;
+    const riskScore      = req.query.riskScore      ? parseInt(req.query.riskScore as string) : undefined;
+    const reviewed       = req.query.reviewed       as 'true' | 'false' | undefined;
+    
+    console.log('[getSuspiciousActivityLogs] Fetching logs with filters:', { 
+      days, limit, deviceDetailId, ipAddress, reason, autoAction, riskScore, reviewed 
+    });
+    
+    const data = await SecurityDashboardService.getSuspiciousActivityLogs(
+      { days }, 
+      limit, 
+      { deviceDetailId, ipAddress, reason, autoAction, riskScore, reviewed }
+    );
+    
+    console.log(`[getSuspiciousActivityLogs] Returning ${data.length} suspicious activity logs`);
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getSuspiciousActivityLogs:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const getAutoActionLogs = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const days           = req.query.days           ? parseInt(req.query.days           as string) : 7;
+    const limit          = req.query.limit          ? parseInt(req.query.limit          as string) : 500;
+    const actionType     = req.query.actionType     as string | undefined;
+    const actionStatus   = req.query.actionStatus   as string | undefined;
+    const deviceDetailId = req.query.deviceDetailId as string | undefined;
+    const usuarioId      = req.query.usuarioId      as string | undefined;
+    const riskScore      = req.query.riskScore      ? parseInt(req.query.riskScore as string) : undefined;
+    const threatReason   = req.query.threatReason   as string | undefined;
+    
+    console.log('[getAutoActionLogs] Fetching logs with filters:', { 
+      days, limit, actionType, actionStatus, deviceDetailId, usuarioId, riskScore, threatReason 
+    });
+    
+    const data = await SecurityDashboardService.getAutoActionLogs(
+      { days }, 
+      limit, 
+      { actionType, actionStatus, deviceDetailId, usuarioId, riskScore, threatReason }
+    );
+    
+    console.log(`[getAutoActionLogs] Returning ${data.length} auto-action logs`);
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getAutoActionLogs:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const getSuspiciousActivityReasonSuggestions = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const query = (req.query.q as string) || '';
+    const data = await SecurityDashboardService.getSuspiciousActivityReasonSuggestions(query);
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getSuspiciousActivityReasonSuggestions:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const getAutoActionTypeSuggestions = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const query = (req.query.q as string) || '';
+    const data = await SecurityDashboardService.getAutoActionTypeSuggestions(query);
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getAutoActionTypeSuggestions:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
 export const getUserSecurityProfile = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { usuarioId } = req.params;

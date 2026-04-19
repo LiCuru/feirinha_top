@@ -12,6 +12,7 @@ import { sendVerificationEmail, sendTwoFactorOtpEmail } from '../services/emailS
 import { prisma } from '../prismaClient';
 import { TwoFactorService } from '../services/twoFactorService';
 import { ActivityLogService } from '../services/activityLogService';
+import { getClientIP } from '../utils/getClientIP';
 import {
     getTwoFactorEnabled,
     getTwoFactorStatus as get2FAHistoryStatus,
@@ -32,7 +33,7 @@ import '../middleware/sessionAuth';
  * Returns a DeviceInfo object (plus ip) or null when no device data is present.
  */
 function getDeviceInfoFromRequest(req: Request): (DeviceInfo & { ip?: string }) | null {
-    const ip = req.ip || req.socket?.remoteAddress;
+    const ip = getClientIP(req);
     const rawUA = req.headers['user-agent'];
     const headerRaw = req.headers['x-device-info'];
 
@@ -164,7 +165,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         const { validateCaptcha } = await import('../services/captchaService');
         const captchaResult = await validateCaptcha(
             captchaToken,
-            req.ip || req.socket.remoteAddress || undefined
+            getClientIP(req)
         );
         
         if (!captchaResult.valid) {
@@ -183,7 +184,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
             }
         }
         const deviceInfo = {
-            ip: req.ip || req.socket.remoteAddress,
+            ip: getClientIP(req),
             userAgent:        (clientDeviceInfo.user_agent as string | undefined) || req.headers['user-agent'],
             deviceType:       clientDeviceInfo.device_type        as string | undefined,
             screenResolution: clientDeviceInfo.screen_resolution  as string | undefined,
@@ -898,7 +899,7 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
 
             ActivityLogService.logActivity({
                 usuarioId:     String(user.id),
-                ipAddress:     req.ip || req.socket.remoteAddress || null,
+                ipAddress:     getClientIP(req) || null,
                 httpMethod:    req.method,
                 endpoint:      req.path,
                 statusCode:    401,
@@ -1034,7 +1035,7 @@ export const disable2FA = async (req: Request, res: Response): Promise<void> => 
 
             ActivityLogService.logActivity({
                 usuarioId,
-                ipAddress:     req.ip || req.socket.remoteAddress || null,
+                ipAddress:     getClientIP(req) || null,
                 httpMethod:    req.method,
                 endpoint:      req.path,
                 statusCode:    401,
@@ -1058,7 +1059,7 @@ export const disable2FA = async (req: Request, res: Response): Promise<void> => 
 
         ActivityLogService.logActivity({
             usuarioId,
-            ipAddress:     req.ip || req.socket.remoteAddress || null,
+            ipAddress:     getClientIP(req) || null,
             httpMethod:    req.method,
             endpoint:      req.path,
             statusCode:    200,
@@ -1136,7 +1137,7 @@ export const regenerateBackupCodes = async (req: Request, res: Response): Promis
 
         ActivityLogService.logActivity({
             usuarioId:     String(req.user!.id),
-            ipAddress:     req.ip || req.socket.remoteAddress || null,
+            ipAddress:     getClientIP(req) || null,
             httpMethod:    req.method,
             endpoint:      req.path,
             statusCode:    200,

@@ -32,6 +32,8 @@ import {
   getDeviceDetail, getUserDetail, getTableRecord,
   getTwoFactorAttempts, getSuspiciousActivities,
   getActivityLogs, getActivityLogUserSuggestions, getActivityLogTableSuggestions,
+  getSuspiciousActivityLogs, getSuspiciousActivityReasonSuggestions,
+  getAutoActionLogs, getAutoActionTypeSuggestions,
   getUserSecurityProfile,
 } from './controllers/securityDashboard.controllers';
 
@@ -90,11 +92,12 @@ require('dotenv').config({path:__dirname+'/./../../.env'})
 // Create an Express application
 export const app = express();
 
-// Trust the nginx ingress proxy so req.ip reflects the real client IP from
-// the X-Forwarded-For header rather than the internal cluster proxy address.
-// '1' means trust exactly one hop (the ingress); increase if there are
-// additional load-balancers in front of nginx.
-app.set('trust proxy', 1);
+// Trust proxy configuration
+// - Cloudflare acts as a reverse proxy, so we need to trust it to get real client IPs
+// - 'true' trusts all proxies (necessary when using Cloudflare + potential load balancers)
+// - The getClientIP() utility prioritizes CF-Connecting-IP header for accurate IP detection
+// - Alternative: Set to number of proxy hops, but 'true' is safer with Cloudflare
+app.set('trust proxy', true);
 
 // Custom CORS configuration with support for private network development access.
 // Problem: Mobile devices on the same LAN often access the frontend via a different 192.168.x.x host
@@ -511,6 +514,10 @@ taskRouter.get('/admin/security/suspicious-activities', authenticateSession, req
 taskRouter.get('/admin/security/activity-logs',              authenticateSession, requireAdmin, getActivityLogs);
 taskRouter.get('/admin/security/activity-logs/user-suggestions',  authenticateSession, requireAdmin, getActivityLogUserSuggestions);
 taskRouter.get('/admin/security/activity-logs/table-suggestions', authenticateSession, requireAdmin, getActivityLogTableSuggestions);
+taskRouter.get('/admin/security/suspicious-activity-logs',        authenticateSession, requireAdmin, getSuspiciousActivityLogs);
+taskRouter.get('/admin/security/suspicious-activity-logs/reason-suggestions', authenticateSession, requireAdmin, getSuspiciousActivityReasonSuggestions);
+taskRouter.get('/admin/security/auto-action-logs',                authenticateSession, requireAdmin, getAutoActionLogs);
+taskRouter.get('/admin/security/auto-action-logs/type-suggestions', authenticateSession, requireAdmin, getAutoActionTypeSuggestions);
 taskRouter.get('/admin/security/usuario/:usuarioId',         authenticateSession, requireAdmin, getUserDetail);
 taskRouter.get('/admin/security/record/:tableName/:tableId', authenticateSession, requireAdmin, getTableRecord);
 taskRouter.get('/admin/security/users/:usuarioId',           authenticateSession, requireAdmin, getUserSecurityProfile);

@@ -3,6 +3,7 @@
 // Validates that requests come from authorized frontend(s)
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.skipApiKeyForHealthChecks = exports.optionalApiKey = exports.validateApiKey = void 0;
+const getClientIP_1 = require("../utils/getClientIP");
 /**
  * Middleware to validate API key from frontend
  * Adds an extra layer of security beyond CORS
@@ -26,7 +27,7 @@ const validateApiKey = (req, res, next) => {
     }
     // Check if API key was provided
     if (!apiKey) {
-        console.warn('[Security] Request without API key from:', req.ip, req.path);
+        console.warn('[Security] Request without API key from:', (0, getClientIP_1.getClientIP)(req), req.path);
         res.status(401).json({
             error: 'Authentication required',
             details: ['API key is required']
@@ -36,7 +37,7 @@ const validateApiKey = (req, res, next) => {
     // Validate API key
     if (apiKey !== validApiKey) {
         console.warn('[Security] Invalid API key attempt:', {
-            ip: req.ip,
+            ip: (0, getClientIP_1.getClientIP)(req),
             path: req.path,
             origin: req.headers.origin,
             userAgent: req.headers['user-agent'],

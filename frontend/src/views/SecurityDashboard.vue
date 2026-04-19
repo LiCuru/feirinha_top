@@ -557,6 +557,232 @@
 
       </n-tab-pane>
 
+      <!-- ══════════════════════════════════════════════════════════════════════
+           TAB 4 — LOGS DE ATIVIDADES SUSPEITAS
+      ═══════════════════════════════════════════════════════════════════════ -->
+      <n-tab-pane name="suspicious-logs" tab="⚠️ Logs de Atividades Suspeitas" @click="onSuspiciousLogsTabClick">
+
+        <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
+          <n-select
+            v-model:value="store.suspiciousActivityLogsDays"
+            :options="suspiciousPeriodOptions"
+            style="width: 160px"
+            @update:value="store.fetchSuspiciousActivityLogs()"
+          />
+          <n-input
+            v-model:value="store.suspiciousActivityLogsFilter.deviceDetailId"
+            placeholder="Device ID"
+            clearable
+            style="width: 220px"
+            @update:value="debouncedFetchSuspiciousActivityLogs"
+          />
+          <n-input
+            v-model:value="store.suspiciousActivityLogsFilter.ipAddress"
+            placeholder="Filtrar por IP"
+            clearable
+            style="width: 140px"
+            @update:value="debouncedFetchSuspiciousActivityLogs"
+          />
+          <n-auto-complete
+            v-model:value="store.suspiciousActivityLogsFilter.reason"
+            :options="suspiciousReasonSuggestions"
+            :get-show="() => suspiciousReasonSuggestions.length > 0"
+            placeholder="Filtrar por razão"
+            clearable
+            style="width: 220px"
+            @update:value="handleSuspiciousReasonInput"
+            @select="debouncedFetchSuspiciousActivityLogs"
+          />
+          <n-input
+            v-model:value="store.suspiciousActivityLogsFilter.autoAction"
+            placeholder="Ação automática"
+            clearable
+            style="width: 180px"
+            @update:value="debouncedFetchSuspiciousActivityLogs"
+          />
+          <n-input-number
+            v-model:value="store.suspiciousActivityLogsFilter.riskScore"
+            placeholder="Risco mínimo"
+            clearable
+            :min="0"
+            :max="10"
+            style="width: 140px"
+            @update:value="debouncedFetchSuspiciousActivityLogs"
+          />
+          <n-select
+            v-model:value="store.suspiciousActivityLogsFilter.reviewed"
+            placeholder="Revisado?"
+            clearable
+            :options="reviewedOptions"
+            style="width: 130px"
+            @update:value="store.fetchSuspiciousActivityLogs()"
+          />
+          <n-button :loading="store.loading" @click="store.fetchSuspiciousActivityLogs()" type="primary" ghost>
+            Atualizar
+          </n-button>
+          <n-button @click="clearSuspiciousFilters()" secondary>
+            Limpar filtros
+          </n-button>
+        </div>
+
+        <div v-if="hasSuspiciousFilters" style="display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap;">
+          <n-tag v-if="store.suspiciousActivityLogsFilter.deviceDetailId" closable type="warning" size="small"
+            @close="store.suspiciousActivityLogsFilter.deviceDetailId = ''; store.fetchSuspiciousActivityLogs()">
+            Device: {{ store.suspiciousActivityLogsFilter.deviceDetailId.slice(0, 8) }}...
+          </n-tag>
+          <n-tag v-if="store.suspiciousActivityLogsFilter.ipAddress" closable type="info" size="small"
+            @close="store.suspiciousActivityLogsFilter.ipAddress = ''; store.fetchSuspiciousActivityLogs()">
+            IP: {{ store.suspiciousActivityLogsFilter.ipAddress }}
+          </n-tag>
+          <n-tag v-if="store.suspiciousActivityLogsFilter.reason" closable type="error" size="small"
+            @close="store.suspiciousActivityLogsFilter.reason = ''; store.fetchSuspiciousActivityLogs()">
+            Razão: {{ store.suspiciousActivityLogsFilter.reason }}
+          </n-tag>
+          <n-tag v-if="store.suspiciousActivityLogsFilter.autoAction" closable type="success" size="small"
+            @close="store.suspiciousActivityLogsFilter.autoAction = ''; store.fetchSuspiciousActivityLogs()">
+            Ação: {{ store.suspiciousActivityLogsFilter.autoAction }}
+          </n-tag>
+          <n-tag v-if="store.suspiciousActivityLogsFilter.riskScore" closable type="warning" size="small"
+            @close="store.suspiciousActivityLogsFilter.riskScore = ''; store.fetchSuspiciousActivityLogs()">
+            Risco ≥ {{ store.suspiciousActivityLogsFilter.riskScore }}
+          </n-tag>
+          <n-tag v-if="store.suspiciousActivityLogsFilter.reviewed" closable type="info" size="small"
+            @close="store.suspiciousActivityLogsFilter.reviewed = ''; store.fetchSuspiciousActivityLogs()">
+            Revisado: {{ store.suspiciousActivityLogsFilter.reviewed === 'true' ? 'Sim' : 'Não' }}
+          </n-tag>
+        </div>
+
+        <n-card class="section-card">
+          <template #header>
+            <n-text depth="3" style="font-size:0.9rem">
+              {{ enrichedSuspiciousActivityLogs.length }} registros (últimos {{ store.suspiciousActivityLogsDays }} dias)
+            </n-text>
+          </template>
+          <n-data-table
+            :columns="suspiciousActivityColumns"
+            :data="enrichedSuspiciousActivityLogs"
+            :pagination="{ pageSize: 25 }"
+            size="small"
+            striped
+            :scroll-x="1600"
+          />
+        </n-card>
+
+      </n-tab-pane>
+
+      <!-- ══════════════════════════════════════════════════════════════════════
+           TAB 5 — LOG DE AÇÃO AUTOMÁTICA
+      ═══════════════════════════════════════════════════════════════════════ -->
+      <n-tab-pane name="auto-action-logs" tab="🤖 Log de ação automática" @click="onAutoActionLogsTabClick">
+
+        <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
+          <n-select
+            v-model:value="store.autoActionLogsDays"
+            :options="autoActionPeriodOptions"
+            style="width: 160px"
+            @update:value="store.fetchAutoActionLogs()"
+          />
+          <n-auto-complete
+            v-model:value="store.autoActionLogsFilter.actionType"
+            :options="autoActionTypeSuggestions"
+            :get-show="() => autoActionTypeSuggestions.length > 0"
+            placeholder="Tipo de ação"
+            clearable
+            style="width: 200px"
+            @update:value="handleAutoActionTypeInput"
+            @select="debouncedFetchAutoActionLogs"
+          />
+          <n-select
+            v-model:value="store.autoActionLogsFilter.actionStatus"
+            placeholder="Status"
+            clearable
+            :options="actionStatusOptions"
+            style="width: 130px"
+            @update:value="store.fetchAutoActionLogs()"
+          />
+          <n-input
+            v-model:value="store.autoActionLogsFilter.deviceDetailId"
+            placeholder="Device ID"
+            clearable
+            style="width: 220px"
+            @update:value="debouncedFetchAutoActionLogs"
+          />
+          <n-input
+            v-model:value="store.autoActionLogsFilter.usuarioId"
+            placeholder="Usuário ID"
+            clearable
+            style="width: 220px"
+            @update:value="debouncedFetchAutoActionLogs"
+          />
+          <n-input-number
+            v-model:value="store.autoActionLogsFilter.riskScore"
+            placeholder="Risco mínimo"
+            clearable
+            :min="0"
+            :max="10"
+            style="width: 140px"
+            @update:value="debouncedFetchAutoActionLogs"
+          />
+          <n-input
+            v-model:value="store.autoActionLogsFilter.threatReason"
+            placeholder="Razão da ameaça"
+            clearable
+            style="width: 180px"
+            @update:value="debouncedFetchAutoActionLogs"
+          />
+          <n-button :loading="store.loading" @click="store.fetchAutoActionLogs()" type="primary" ghost>
+            Atualizar
+          </n-button>
+          <n-button @click="clearAutoActionFilters()" secondary>
+            Limpar filtros
+          </n-button>
+        </div>
+
+        <div v-if="hasAutoActionFilters" style="display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap;">
+          <n-tag v-if="store.autoActionLogsFilter.actionType" closable type="success" size="small"
+            @close="store.autoActionLogsFilter.actionType = ''; store.fetchAutoActionLogs()">
+            Tipo: {{ store.autoActionLogsFilter.actionType }}
+          </n-tag>
+          <n-tag v-if="store.autoActionLogsFilter.actionStatus" closable type="info" size="small"
+            @close="store.autoActionLogsFilter.actionStatus = ''; store.fetchAutoActionLogs()">
+            Status: {{ store.autoActionLogsFilter.actionStatus }}
+          </n-tag>
+          <n-tag v-if="store.autoActionLogsFilter.deviceDetailId" closable type="warning" size="small"
+            @close="store.autoActionLogsFilter.deviceDetailId = ''; store.fetchAutoActionLogs()">
+            Device: {{ store.autoActionLogsFilter.deviceDetailId.slice(0, 8) }}...
+          </n-tag>
+          <n-tag v-if="store.autoActionLogsFilter.usuarioId" closable type="info" size="small"
+            @close="store.autoActionLogsFilter.usuarioId = ''; store.fetchAutoActionLogs()">
+            Usuário: {{ store.autoActionLogsFilter.usuarioId.slice(0, 8) }}...
+          </n-tag>
+          <n-tag v-if="store.autoActionLogsFilter.riskScore" closable type="warning" size="small"
+            @close="store.autoActionLogsFilter.riskScore = ''; store.fetchAutoActionLogs()">
+            Risco ≥ {{ store.autoActionLogsFilter.riskScore }}
+          </n-tag>
+          <n-tag v-if="store.autoActionLogsFilter.threatReason" closable type="error" size="small"
+            @close="store.autoActionLogsFilter.threatReason = ''; store.fetchAutoActionLogs()">
+            Ameaça: {{ store.autoActionLogsFilter.threatReason }}
+          </n-tag>
+        </div>
+
+        <n-card class="section-card">
+          <template #header>
+            <n-text depth="3" style="font-size:0.9rem">
+              {{ enrichedAutoActionLogs.length }} registros (últimos {{ store.autoActionLogsDays }} dias)
+            </n-text>
+          </template>
+          <n-data-table
+            :columns="autoActionColumns"
+            :data="enrichedAutoActionLogs"
+            :pagination="{ pageSize: 25 }"
+            size="small"
+            striped
+            :scroll-x="1800"
+          />
+        </n-card>
+
+      </n-tab-pane>
+
     </n-tabs>
   </div>
 
@@ -1174,6 +1400,33 @@ const activityPeriodOptions = [
   { label: 'Últimos 30 dias',  value: 30 },
 ]
 
+const suspiciousPeriodOptions = [
+  { label: 'Últimas 24 horas', value: 1 },
+  { label: 'Últimos 3 dias',   value: 3 },
+  { label: 'Últimos 7 dias',   value: 7 },
+  { label: 'Últimos 15 dias',  value: 15 },
+  { label: 'Últimos 30 dias',  value: 30 },
+]
+
+const autoActionPeriodOptions = [
+  { label: 'Últimas 24 horas', value: 1 },
+  { label: 'Últimos 3 dias',   value: 3 },
+  { label: 'Últimos 7 dias',   value: 7 },
+  { label: 'Últimos 15 dias',  value: 15 },
+  { label: 'Últimos 30 dias',  value: 30 },
+]
+
+const reviewedOptions = [
+  { label: 'Sim', value: 'true' },
+  { label: 'Não', value: 'false' },
+]
+
+const actionStatusOptions = [
+  { label: 'Executado', value: 'executed' },
+  { label: 'Falhou', value: 'failed' },
+  { label: 'Ignorado', value: 'skipped' },
+]
+
 const httpMethodOptions = [
   { label: 'GET',    value: 'GET' },
   { label: 'POST',   value: 'POST' },
@@ -1271,6 +1524,14 @@ function fmtFieldValue(val: unknown): string {
 // Load activity logs when switching to that tab (lazy — avoids an extra call on mount)
 function onActivityTabClick() {
   if (!store.activityLogs.length) store.fetchActivityLogs()
+}
+
+function onSuspiciousLogsTabClick() {
+  if (!store.suspiciousActivityLogs.length) store.fetchSuspiciousActivityLogs()
+}
+
+function onAutoActionLogsTabClick() {
+  if (!store.autoActionLogs.length) store.fetchAutoActionLogs()
 }
 
 type DrawerKey = 'twoFactor' | 'lockouts' | 'suspicious' | 'blacklist'
@@ -2047,9 +2308,29 @@ const hasActivityFilters = computed(() =>
   store.activityLogsFilter.tableName
 )
 
+const hasSuspiciousFilters = computed(() =>
+  store.suspiciousActivityLogsFilter.deviceDetailId ||
+  store.suspiciousActivityLogsFilter.ipAddress ||
+  store.suspiciousActivityLogsFilter.reason ||
+  store.suspiciousActivityLogsFilter.autoAction ||
+  store.suspiciousActivityLogsFilter.riskScore ||
+  store.suspiciousActivityLogsFilter.reviewed
+)
+
+const hasAutoActionFilters = computed(() =>
+  store.autoActionLogsFilter.actionType ||
+  store.autoActionLogsFilter.actionStatus ||
+  store.autoActionLogsFilter.deviceDetailId ||
+  store.autoActionLogsFilter.usuarioId ||
+  store.autoActionLogsFilter.riskScore ||
+  store.autoActionLogsFilter.threatReason
+)
+
 // Autocomplete suggestions
 const userSuggestions = ref<AutoCompleteOption[]>([])
 const tableSuggestions = ref<AutoCompleteOption[]>([])
+const suspiciousReasonSuggestions = ref<AutoCompleteOption[]>([])
+const autoActionTypeSuggestions = ref<AutoCompleteOption[]>([])
 
 let userSuggestionsTimer: ReturnType<typeof setTimeout> | null = null
 async function handleUserInput(value: string) {
@@ -2106,6 +2387,76 @@ function clearActivityFilters() {
   userSuggestions.value = []
   tableSuggestions.value = []
   store.fetchActivityLogs()
+}
+
+function clearSuspiciousFilters() {
+  store.suspiciousActivityLogsFilter.deviceDetailId = ''
+  store.suspiciousActivityLogsFilter.ipAddress      = ''
+  store.suspiciousActivityLogsFilter.reason         = ''
+  store.suspiciousActivityLogsFilter.autoAction     = ''
+  store.suspiciousActivityLogsFilter.riskScore      = ''
+  store.suspiciousActivityLogsFilter.reviewed       = ''
+  suspiciousReasonSuggestions.value = []
+  store.fetchSuspiciousActivityLogs()
+}
+
+function clearAutoActionFilters() {
+  store.autoActionLogsFilter.actionType     = ''
+  store.autoActionLogsFilter.actionStatus   = ''
+  store.autoActionLogsFilter.deviceDetailId = ''
+  store.autoActionLogsFilter.usuarioId      = ''
+  store.autoActionLogsFilter.riskScore      = ''
+  store.autoActionLogsFilter.threatReason   = ''
+  autoActionTypeSuggestions.value = []
+  store.fetchAutoActionLogs()
+}
+
+// Suspicious activity logs - autocomplete and debounced fetch
+let suspiciousReasonTimer: ReturnType<typeof setTimeout> | null = null
+async function handleSuspiciousReasonInput(value: string) {
+  if (suspiciousReasonTimer) clearTimeout(suspiciousReasonTimer)
+  
+  if (!value || value.length < 2) {
+    suspiciousReasonSuggestions.value = []
+    return
+  }
+  
+  suspiciousReasonTimer = setTimeout(async () => {
+    const suggestions = await store.fetchSuspiciousActivityReasonSuggestions(value)
+    suspiciousReasonSuggestions.value = suggestions.map(s => ({ label: s, value: s }))
+  }, 300)
+}
+
+let suspiciousLogsDebounceTimer: ReturnType<typeof setTimeout> | null = null
+function debouncedFetchSuspiciousActivityLogs() {
+  if (suspiciousLogsDebounceTimer) clearTimeout(suspiciousLogsDebounceTimer)
+  suspiciousLogsDebounceTimer = setTimeout(() => {
+    store.fetchSuspiciousActivityLogs()
+  }, 500)
+}
+
+// Auto-action logs - autocomplete and debounced fetch
+let autoActionTypeTimer: ReturnType<typeof setTimeout> | null = null
+async function handleAutoActionTypeInput(value: string) {
+  if (autoActionTypeTimer) clearTimeout(autoActionTypeTimer)
+  
+  if (!value || value.length < 2) {
+    autoActionTypeSuggestions.value = []
+    return
+  }
+  
+  autoActionTypeTimer = setTimeout(async () => {
+    const suggestions = await store.fetchAutoActionTypeSuggestions(value)
+    autoActionTypeSuggestions.value = suggestions.map(s => ({ label: s, value: s }))
+  }, 300)
+}
+
+let autoActionLogsDebounceTimer: ReturnType<typeof setTimeout> | null = null
+function debouncedFetchAutoActionLogs() {
+  if (autoActionLogsDebounceTimer) clearTimeout(autoActionLogsDebounceTimer)
+  autoActionLogsDebounceTimer = setTimeout(() => {
+    store.fetchAutoActionLogs()
+  }, 500)
 }
 
 function filterByUsuario(usuarioId: string) {
@@ -2254,6 +2605,14 @@ const enrichedActivityLogs = computed((): ActivityLogRow[] => {
   return [...groups.values()]
 })
 
+const enrichedSuspiciousActivityLogs = computed(() => {
+  return splitDatetime(store.suspiciousActivityLogs, ['createdAt', 'reviewedAt'])
+})
+
+const enrichedAutoActionLogs = computed(() => {
+  return splitDatetime(store.autoActionLogs, ['executedAt'])
+})
+
 const AL_UUID_SHORT = 115
 const AL_METHOD     =  85
 const AL_STATUS     =  75
@@ -2386,6 +2745,193 @@ const activityColumns = computed<DataTableColumns>(() => [
         }, { default: () => t.tableName }))
       )
     },
+  },
+])
+
+// Suspicious Activity Logs columns
+const suspiciousActivityColumns = computed<DataTableColumns>(() => [
+  { key: 'createdAt_date', width: W_DATE_COL, title: 'Data', render: (row: any) => row.createdAt_date ?? '—' },
+  { key: 'createdAt_time', width: W_TIME_COL, title: 'Hora', render: (row: any) => row.createdAt_time ?? '—' },
+  {
+    key: 'riskScore', width: 85, title: 'Risco',
+    render: (row: any) => {
+      const score = row.riskScore
+      if (score == null) return '—'
+      return h(NTag, {
+        type: score >= 8 ? 'error' : score >= 6 ? 'warning' : 'info',
+        size: 'small',
+        round: true,
+      }, { default: () => score })
+    }
+  },
+  {
+    key: 'reason', width: 240, title: 'Razão', ellipsis: true,
+    render: (row: any) => row.reason ? h('span', {
+      class: 'fp-link',
+      title: row.reason,
+      onClick: () => {
+        store.suspiciousActivityLogsFilter.reason = row.reason
+        store.fetchSuspiciousActivityLogs()
+      }
+    }, row.reason) : '—'
+  },
+  {
+    key: 'autoActionTaken', width: 200, title: 'Ação Automática', ellipsis: true,
+    render: (row: any) => row.autoActionTaken ? h(NTag, {
+      type: 'success',
+      size: 'small',
+      style: 'cursor:pointer',
+      onClick: () => {
+        store.suspiciousActivityLogsFilter.autoAction = row.autoActionTaken
+        store.fetchSuspiciousActivityLogs()
+      }
+    }, { default: () => row.autoActionTaken }) : '—'
+  },
+  {
+    key: 'deviceDetailId', width: 130, title: 'Device', ellipsis: true,
+    render: (row: any) => row.deviceDetailId ? h('span', {
+      class: 'fp-link',
+      title: `${row.deviceDetailId}\nClique para filtrar ou visualizar`,
+      onClick: () => {
+        dialog.info({
+          title: 'Device Detail',
+          content: `Device ID: ${row.deviceDetailId}`,
+          positiveText: 'Filtrar por este device',
+          negativeText: 'Visualizar device',
+          onPositiveClick: () => {
+            store.suspiciousActivityLogsFilter.deviceDetailId = row.deviceDetailId
+            store.fetchSuspiciousActivityLogs()
+          },
+          onNegativeClick: () => openDeviceModal(row.deviceDetailId)
+        })
+      }
+    }, row.deviceDetailId.slice(0, 8) + '…') : '—'
+  },
+  {
+    key: 'reviewed', width: 120, title: 'Revisado',
+    render: (row: any) => {
+      if (row.reviewedBy) {
+        return h('div', [
+          h(NTag, { type: 'success', size: 'small' }, { default: () => '✓ Sim' }),
+          row.reviewedByEmail ? h('div', { style: 'font-size:0.7rem;color:var(--n-text-color-disabled)' }, row.reviewedByEmail) : null
+        ])
+      }
+      return h(NTag, { type: 'default', size: 'small' }, { default: () => 'Não' })
+    }
+  },
+  {
+    key: 'reviewedAt_date', width: 110, title: 'Revisado em',
+    render: (row: any) => row.reviewedAt_date ?? '—'
+  },
+])
+
+// Auto-Action Logs columns
+const autoActionColumns = computed<DataTableColumns>(() => [
+  { key: 'executedAt_date', width: W_DATE_COL, title: 'Data', render: (row: any) => row.executedAt_date ?? '—' },
+  { key: 'executedAt_time', width: W_TIME_COL, title: 'Hora', render: (row: any) => row.executedAt_time ?? '—' },
+  {
+    key: 'actionType', width: 200, title: 'Tipo de Ação', ellipsis: true,
+    render: (row: any) => row.actionType ? h('span', {
+      class: 'fp-link',
+      title: row.actionType,
+      onClick: () => {
+        store.autoActionLogsFilter.actionType = row.actionType
+        store.fetchAutoActionLogs()
+      }
+    }, row.actionType) : '—'
+  },
+  {
+    key: 'actionStatus', width: 100, title: 'Status',
+    render: (row: any) => {
+      const type = row.actionStatus === 'executed' ? 'success' : row.actionStatus === 'failed' ? 'error' : 'warning'
+      return h(NTag, {
+        type,
+        size: 'small',
+        style: 'cursor:pointer',
+        onClick: () => {
+          store.autoActionLogsFilter.actionStatus = row.actionStatus
+          store.fetchAutoActionLogs()
+        }
+      }, { default: () => row.actionStatus })
+    }
+  },
+  {
+    key: 'riskScore', width: 85, title: 'Risco',
+    render: (row: any) => {
+      const score = row.riskScore
+      if (score == null) return '—'
+      return h(NTag, {
+        type: score >= 8 ? 'error' : score >= 6 ? 'warning' : 'info',
+        size: 'small',
+        round: true,
+      }, { default: () => score })
+    }
+  },
+  {
+    key: 'threatReason', width: 240, title: 'Razão da Ameaça', ellipsis: true,
+    render: (row: any) => row.threatReason ? h('span', {
+      class: 'fp-link',
+      title: row.threatReason,
+      onClick: () => {
+        store.autoActionLogsFilter.threatReason = row.threatReason
+        store.fetchAutoActionLogs()
+      }
+    }, row.threatReason) : '—'
+  },
+  {
+    key: 'usuarioId', width: 130, title: 'Usuário', ellipsis: true,
+    render: (row: any) => row.usuarioId ? h('span', {
+      class: 'fp-link',
+      title: `${row.usuarioEmail ?? ''}\n${row.usuarioId}\nClique para filtrar ou visualizar`,
+      onClick: () => {
+        dialog.info({
+          title: 'Usuário',
+          content: `Email: ${row.usuarioEmail ?? 'N/A'}\nID: ${row.usuarioId}`,
+          positiveText: 'Filtrar por este usuário',
+          negativeText: 'Visualizar usuário',
+          onPositiveClick: () => {
+            store.autoActionLogsFilter.usuarioId = row.usuarioId
+            store.fetchAutoActionLogs()
+          },
+          onNegativeClick: () => openTableRecordModal('usuario', row.usuarioId)
+        })
+      }
+    }, row.usuarioEmail ? row.usuarioEmail.split('@')[0] : row.usuarioId.slice(0, 8) + '…') : '—'
+  },
+  {
+    key: 'deviceDetailId', width: 130, title: 'Device', ellipsis: true,
+    render: (row: any) => row.deviceDetailId ? h('span', {
+      class: 'fp-link',
+      title: `${row.deviceDetailId}\nClique para filtrar ou visualizar`,
+      onClick: () => {
+        dialog.info({
+          title: 'Device Detail',
+          content: `Device ID: ${row.deviceDetailId}`,
+          positiveText: 'Filtrar por este device',
+          negativeText: 'Visualizar device',
+          onPositiveClick: () => {
+            store.autoActionLogsFilter.deviceDetailId = row.deviceDetailId
+            store.fetchAutoActionLogs()
+          },
+          onNegativeClick: () => openDeviceModal(row.deviceDetailId)
+        })
+      }
+    }, row.deviceDetailId.slice(0, 8) + '…') : '—'
+  },
+  {
+    key: 'ipAddress', width: 140, title: 'IP',
+    render: (row: any) => row.ipAddress ?? '—'
+  },
+  {
+    key: 'executionTimeMs', width: 100, title: 'Tempo (ms)',
+    render: (row: any) => row.executionTimeMs != null ? String(row.executionTimeMs) : '—'
+  },
+  {
+    key: 'errorMessage', width: 200, title: 'Erro', ellipsis: true,
+    render: (row: any) => row.errorMessage ? h('span', {
+      class: 'text-error',
+      title: row.errorMessage
+    }, row.errorMessage) : '—'
   },
 ])
 

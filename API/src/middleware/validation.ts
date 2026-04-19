@@ -1,6 +1,7 @@
 import Joi from 'joi';
 import validator from 'validator';
 import { Request, Response, NextFunction } from 'express';
+import { getClientIP } from '../utils/getClientIP';
 
 // Simple HTML sanitization function (without DOMPurify for server-side simplicity)
 const sanitizeHtml = (input: string): string => {
@@ -580,7 +581,7 @@ export const createIPRateLimiter = (windowMs: number, max: number, message: stri
     const requests = new Map<string, { count: number; resetTime: number }>();
     
     return (req: Request, res: Response, next: NextFunction): void => {
-        const clientIP = req.ip || req.connection.remoteAddress || 'unknown';
+        const clientIP = getClientIP(req) || 'unknown';
         const now = Date.now();
         
         const clientData = requests.get(clientIP);
@@ -661,7 +662,7 @@ export const createHybridRateLimiter = (
     const ipRequests = new Map<string, { count: number; resetTime: number }>();
     
     return (req: Request, res: Response, next: NextFunction): void => {
-        const clientIP = req.ip || req.connection.remoteAddress || 'unknown';
+        const clientIP = getClientIP(req) || 'unknown';
         const now = Date.now();
         
         // Check IP limit (always)

@@ -4,6 +4,7 @@ exports.ActivityLogService = void 0;
 exports.buildLogFromRequest = buildLogFromRequest;
 exports.safeLog = safeLog;
 const prismaClient_1 = require("../prismaClient");
+const getClientIP_1 = require("../utils/getClientIP");
 // In-memory cache: SQL table name → tabela.id  (populated lazily, survives restarts only in process)
 const tabelaIdCache = new Map();
 /**
@@ -394,7 +395,7 @@ function buildLogFromRequest(req, extra = {}) {
     return {
         usuarioId: String(req.user.id),
         deviceDetailId: req.deviceDetailId ?? null,
-        ipAddress: req.ip ?? req.socket?.remoteAddress ?? null,
+        ipAddress: (0, getClientIP_1.getClientIP)(req) || null,
         httpMethod: req.method,
         endpoint: req.originalUrl,
         statusCode: extra.statusCode ?? null,

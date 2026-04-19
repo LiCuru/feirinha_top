@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { SecureSessionService } from '../services/sessionServiceSecure';
 import { DeviceInfo } from '../services/deviceDetailService';
+import { getClientIP } from '../utils/getClientIP';
 
 // Extend Express Request interface to include user
 declare global {
@@ -26,7 +27,7 @@ declare global {
 
 /** Parse the x-device-info header (or body.deviceInfo) into a DeviceInfo object. */
 function parseDeviceInfo(req: Request): DeviceInfo & { ip?: string } {
-    const ip = req.ip || req.socket.remoteAddress;
+    const ip = getClientIP(req);
     const rawUA = req.headers['user-agent'];
 
     const header = req.headers['x-device-info'];

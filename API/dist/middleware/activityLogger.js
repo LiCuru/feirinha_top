@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.logAuthenticatedAction = exports.activityLogger = exports.initRequestContext = void 0;
 const activityLogService_1 = __importDefault(require("../services/activityLogService"));
 const requestContext_1 = require("../requestContext");
+const getClientIP_1 = require("../utils/getClientIP");
 /**
  * Activity Logger Middleware
  *
@@ -43,7 +44,7 @@ const activityLogger = (req, res, next) => {
                         sessaoDetailId: req.sessionDetailId || null,
                         usuarioId: req.user.id,
                         deviceDetailId: req.deviceDetailId || null,
-                        ipAddress: req.ip || req.socket.remoteAddress || null,
+                        ipAddress: (0, getClientIP_1.getClientIP)(req) || null,
                         httpMethod: req.method,
                         endpoint: req.path,
                         statusCode: res.statusCode,
@@ -73,7 +74,7 @@ const logAuthenticatedAction = async (usuarioId, req, statusCode, opts = {}) => 
         await activityLogService_1.default.logActivity({
             usuarioId,
             deviceDetailId: opts.deviceDetailId ?? req.deviceDetailId ?? null,
-            ipAddress: req.ip || req.socket?.remoteAddress || null,
+            ipAddress: (0, getClientIP_1.getClientIP)(req) || null,
             httpMethod: req.method,
             endpoint: req.path,
             statusCode,

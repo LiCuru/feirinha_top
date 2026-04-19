@@ -348,6 +348,44 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   })
   const activityLogsDays = ref(1)
 
+  // Suspicious activity logs
+  const suspiciousActivityLogs = ref<any[]>([])
+  const suspiciousActivityLogsFilter = ref<{
+    deviceDetailId: string;
+    ipAddress: string;
+    reason: string;
+    autoAction: string;
+    riskScore: string;
+    reviewed: string;
+  }>({
+    deviceDetailId: '',
+    ipAddress: '',
+    reason: '',
+    autoAction: '',
+    riskScore: '',
+    reviewed: '',
+  })
+  const suspiciousActivityLogsDays = ref(7)
+
+  // Auto-action logs
+  const autoActionLogs = ref<any[]>([])
+  const autoActionLogsFilter = ref<{
+    actionType: string;
+    actionStatus: string;
+    deviceDetailId: string;
+    usuarioId: string;
+    riskScore: string;
+    threatReason: string;
+  }>({
+    actionType: '',
+    actionStatus: '',
+    deviceDetailId: '',
+    usuarioId: '',
+    riskScore: '',
+    threatReason: '',
+  })
+  const autoActionLogsDays = ref(7)
+
   // Access management
   const funcionalidades       = ref<Funcionalidade[]>([])
   const acessos               = ref<Acesso[]>([])
@@ -515,6 +553,60 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       return await res.json()
     } catch (e: any) {
       console.error('Error fetching table suggestions:', e)
+      return []
+    }
+  }
+
+  async function fetchSuspiciousActivityLogs() {
+    try {
+      const params = new URLSearchParams({ days: String(suspiciousActivityLogsDays.value), limit: '500' })
+      if (suspiciousActivityLogsFilter.value.deviceDetailId) params.set('deviceDetailId', suspiciousActivityLogsFilter.value.deviceDetailId)
+      if (suspiciousActivityLogsFilter.value.ipAddress)      params.set('ipAddress',      suspiciousActivityLogsFilter.value.ipAddress)
+      if (suspiciousActivityLogsFilter.value.reason)         params.set('reason',         suspiciousActivityLogsFilter.value.reason)
+      if (suspiciousActivityLogsFilter.value.autoAction)     params.set('autoAction',     suspiciousActivityLogsFilter.value.autoAction)
+      if (suspiciousActivityLogsFilter.value.riskScore)      params.set('riskScore',      suspiciousActivityLogsFilter.value.riskScore)
+      if (suspiciousActivityLogsFilter.value.reviewed)       params.set('reviewed',       suspiciousActivityLogsFilter.value.reviewed)
+      const res = await api.get(`/admin/security/suspicious-activity-logs?${params}`)
+      if (!res.ok) throw new Error(await res.text())
+      suspiciousActivityLogs.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+  }
+
+  async function fetchSuspiciousActivityReasonSuggestions(query: string): Promise<string[]> {
+    try {
+      const params = new URLSearchParams({ q: query, limit: '10' })
+      const res = await api.get(`/admin/security/suspicious-activity-logs/reason-suggestions?${params}`)
+      if (!res.ok) throw new Error(await res.text())
+      return await res.json()
+    } catch (e: any) {
+      console.error('Error fetching reason suggestions:', e)
+      return []
+    }
+  }
+
+  async function fetchAutoActionLogs() {
+    try {
+      const params = new URLSearchParams({ days: String(autoActionLogsDays.value), limit: '500' })
+      if (autoActionLogsFilter.value.actionType)     params.set('actionType',     autoActionLogsFilter.value.actionType)
+      if (autoActionLogsFilter.value.actionStatus)   params.set('actionStatus',   autoActionLogsFilter.value.actionStatus)
+      if (autoActionLogsFilter.value.deviceDetailId) params.set('deviceDetailId', autoActionLogsFilter.value.deviceDetailId)
+      if (autoActionLogsFilter.value.usuarioId)      params.set('usuarioId',      autoActionLogsFilter.value.usuarioId)
+      if (autoActionLogsFilter.value.riskScore)      params.set('riskScore',      autoActionLogsFilter.value.riskScore)
+      if (autoActionLogsFilter.value.threatReason)   params.set('threatReason',   autoActionLogsFilter.value.threatReason)
+      const res = await api.get(`/admin/security/auto-action-logs?${params}`)
+      if (!res.ok) throw new Error(await res.text())
+      autoActionLogs.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+  }
+
+  async function fetchAutoActionTypeSuggestions(query: string): Promise<string[]> {
+    try {
+      const params = new URLSearchParams({ q: query, limit: '10' })
+      const res = await api.get(`/admin/security/auto-action-logs/type-suggestions?${params}`)
+      if (!res.ok) throw new Error(await res.text())
+      return await res.json()
+    } catch (e: any) {
+      console.error('Error fetching action type suggestions:', e)
       return []
     }
   }
@@ -889,6 +981,10 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     twoFactorAttempts, suspiciousActivities,
     activityLogs, activityLogsFilter, activityLogsDays, fetchActivityLogs,
     fetchActivityLogUserSuggestions, fetchActivityLogTableSuggestions,
+    suspiciousActivityLogs, suspiciousActivityLogsFilter, suspiciousActivityLogsDays, fetchSuspiciousActivityLogs,
+    fetchSuspiciousActivityReasonSuggestions,
+    autoActionLogs, autoActionLogsFilter, autoActionLogsDays, fetchAutoActionLogs,
+    fetchAutoActionTypeSuggestions,
     userDetail, userDetailLoading, fetchUserDetail,
     tableRecord, tableRecordLoading, fetchTableRecord,
     funcionalidades, acessos, usuarios, activeGrants, activeSessions, devicesForBlacklist, allDevices,

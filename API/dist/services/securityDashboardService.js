@@ -905,6 +905,126 @@ class SecurityDashboardService {
             stats,
         };
     }
+    static async getSuspiciousActivityLogs(range = {}, limit = 500, filters = {}) {
+        const { start, end } = resolveRange(range);
+        const where = { created_at: { gte: start, lte: end } };
+        if (filters.deviceDetailId)
+            where.device_detail_id = filters.deviceDetailId;
+        if (filters.reason)
+            where.reason = { contains: filters.reason, mode: 'insensitive' };
+        if (filters.autoAction)
+            where.auto_action_taken = { contains: filters.autoAction, mode: 'insensitive' };
+        if (filters.riskScore != null)
+            where.risk_score = { gte: filters.riskScore };
+        if (filters.reviewed === 'true')
+            where.reviewed_by = { not: null };
+        if (filters.reviewed === 'false')
+            where.reviewed_by = null;
+        const rows = await prismaClient_1.prisma.suspiciousActivityLog.findMany({
+            where,
+            orderBy: { created_at: 'desc' },
+            take: limit,
+            include: {
+                reviewer: { select: { email: true } },
+            },
+        });
+        // Filter by ipAddress if needed (it's in related tables, so we need a different approach)
+        let filteredRows = rows;
+        if (filters.ipAddress) {
+            const sessionsWithIp = await prismaClient_1.prisma.sessao.findMany({
+                where: { ip_address: filters.ipAddress },
+                select: { id: true },
+            });
+            const sessionIds = new Set(sessionsWithIp.map(s => s.id));
+            filteredRows = rows.filter(r => r.sessao_id && sessionIds.has(r.sessao_id));
+        }
+        return filteredRows.map(r => ({
+            id: r.id,
+            createdAt: r.created_at,
+            deviceDetailId: r.device_detail_id,
+            sessionId: r.sessao_id,
+            loginAttemptId: r.login_attempt_id,
+            twoFactorAttemptId: r.two_factor_attempt_id,
+            passwordResetAttemptId: r.password_reset_attempt_id,
+            forbiddenActivityLogId: r.forbidden_user_activity_log_id,
+            riskScore: r.risk_score,
+            reason: r.reason,
+            autoActionTaken: r.auto_action_taken,
+            reviewedBy: r.reviewed_by,
+            reviewedByEmail: r.reviewer?.email ?? null,
+            reviewedAt: r.reviewed_at,
+        }));
+    }
+    static async getAutoActionLogs(range = {}, limit = 500, filters = {}) {
+        const { start, end } = resolveRange(range);
+        const where = { executed_at: { gte: start, lte: end } };
+        if (filters.actionType)
+            where.action_type = { contains: filters.actionType, mode: 'insensitive' };
+        if (filters.actionStatus)
+            where.action_status = filters.actionStatus;
+        if (filters.deviceDetailId)
+            where.device_detail_id = filters.deviceDetailId;
+        if (filters.usuarioId)
+            where.usuario_id = filters.usuarioId;
+        if (filters.riskScore != null)
+            where.risk_score = { gte: filters.riskScore };
+        if (filters.threatReason)
+            where.threat_reason = { contains: filters.threatReason, mode: 'insensitive' };
+        const rows = await prismaClient_1.prisma.autoActionLog.findMany({
+            where,
+            orderBy: { executed_at: 'desc' },
+            take: limit,
+            include: {
+                usuario: { select: { email: true } },
+            },
+        });
+        return rows.map(r => ({
+            id: r.id,
+            executedAt: r.executed_at,
+            suspiciousActivityLogId: r.suspicious_activity_log_id,
+            actionType: r.action_type,
+            actionStatus: r.action_status,
+            deviceDetailId: r.device_detail_id,
+            usuarioId: r.usuario_id,
+            usuarioEmail: r.usuario?.email ?? null,
+            ipAddress: r.ip_address,
+            riskScore: r.risk_score,
+            threatReason: r.threat_reason,
+            actionResult: r.action_result,
+            sessionId: r.sessao_id,
+            loginAttemptId: r.login_attempt_id,
+            twoFactorAttemptId: r.two_factor_attempt_id,
+            passwordResetAttemptId: r.password_reset_attempt_id,
+            executionTimeMs: r.execution_time_ms,
+            errorMessage: r.error_message,
+        }));
+    }
+    static async getSuspiciousActivityReasonSuggestions(query) {
+        if (!query || query.length < 1)
+            return [];
+        const reasons = await prismaClient_1.prisma.$queryRaw `
+      SELECT DISTINCT reason
+      FROM suspicious_activity_log
+      WHERE reason ILIKE ${'%' + query + '%'}
+        AND created_at >= NOW() - INTERVAL '90 days'
+      ORDER BY reason
+      LIMIT 10
+    `;
+        return reasons.map(r => r.reason);
+    }
+    static async getAutoActionTypeSuggestions(query) {
+        if (!query || query.length < 1)
+            return [];
+        const types = await prismaClient_1.prisma.$queryRaw `
+      SELECT DISTINCT action_type
+      FROM auto_action_log
+      WHERE action_type ILIKE ${'%' + query + '%'}
+        AND executed_at >= NOW() - INTERVAL '90 days'
+      ORDER BY action_type
+      LIMIT 10
+    `;
+        return types.map(t => t.action_type);
+    }
 }
 exports.SecurityDashboardService = SecurityDashboardService;
 exports.default = SecurityDashboardService;

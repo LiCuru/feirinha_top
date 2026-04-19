@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.get2FARecoveryStatus = exports.verify2FARecovery = exports.request2FARecovery = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verify2FALogin = exports.verifySetup2FA = exports.setup2FA = void 0;
 const twoFactorService_1 = require("../services/twoFactorService");
+const getClientIP_1 = require("../utils/getClientIP");
 const errorHandler_1 = require("../middleware/errorHandler");
 const prismaClient_1 = require("../prismaClient");
 const passwordService_1 = require("../services/passwordService");
@@ -108,7 +109,7 @@ const verify2FALogin = async (req, res) => {
             return;
         }
         const usuarioId = user.id;
-        const ip = req.ip || req.socket.remoteAddress;
+        const ip = (0, getClientIP_1.getClientIP)(req);
         const ipCountry = req.headers['cf-ipcountry'];
         const ipRegion = req.headers['cf-region'];
         const ipCity = req.headers['cf-ipcity'];

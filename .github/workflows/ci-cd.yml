@@ -60,7 +60,6 @@ jobs:
         working-directory: ./API
         run: |
           psql "postgresql://ecde_user:test_password@localhost:5432/ecde_db" -f banco_de_dados/criacao_das_tabelas.sql
-          psql "postgresql://ecde_user:test_password@localhost:5432/ecde_db" -f banco_de_dados/seed-tabelas.sql
         env:
           PGPASSWORD: test_password
 

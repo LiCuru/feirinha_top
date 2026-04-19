@@ -32,7 +32,7 @@
           <div 
             ref="captchaRef"
             class="cf-turnstile"
-            data-sitekey="1x00000000000000000000AA"
+            :data-sitekey="turnstileSiteKey"
             data-callback="onCaptchaSuccess"
             data-error-callback="onCaptchaError"
             data-theme="dark"
@@ -553,6 +553,9 @@ declare global {
 defineOptions({
   name: 'LoginPage'
 })
+
+// Cloudflare Turnstile site key from environment
+const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA'
 
 const authStore = useAuthStore();
 const message = useMessage();

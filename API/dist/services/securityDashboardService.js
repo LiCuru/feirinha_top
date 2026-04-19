@@ -96,7 +96,7 @@ class SecurityDashboardService {
                 select: { usuario_id: true },
                 distinct: ['usuario_id'],
             }),
-            prismaClient_1.prisma.suspiciousDeviceActivity.findMany({
+            prismaClient_1.prisma.suspiciousActivityLog.findMany({
                 where: { created_at: { gte: start, lte: end } },
                 select: { device_detail_id: true, sessao_id: true },
             }),
@@ -229,9 +229,9 @@ class SecurityDashboardService {
                 _count: { _all: true },
             }),
         ]);
-        // suspicious_device_activity links to device_detail, not directly to usuario —
+        // suspicious_activity_log links to device_detail, not directly to usuario —
         // resolve via linked session or login attempt
-        const suspiciousRaw = await prismaClient_1.prisma.suspiciousDeviceActivity.findMany({
+        const suspiciousRaw = await prismaClient_1.prisma.suspiciousActivityLog.findMany({
             where: { created_at: { gte: start, lte: end } },
             select: {
                 sessao: { select: { usuario_id: true } },
@@ -312,7 +312,7 @@ class SecurityDashboardService {
      */
     static async getSuspiciousActivityTimeline(range = {}) {
         const { start, end } = resolveRange(range);
-        const events = await prismaClient_1.prisma.suspiciousDeviceActivity.findMany({
+        const events = await prismaClient_1.prisma.suspiciousActivityLog.findMany({
             where: { created_at: { gte: start, lte: end } },
             select: { created_at: true, device_detail_id: true },
             orderBy: { created_at: 'asc' },
@@ -442,7 +442,7 @@ class SecurityDashboardService {
     }
     static async getSuspiciousActivities(range = {}, limit = 200) {
         const { start, end } = resolveRange(range);
-        const rows = await prismaClient_1.prisma.suspiciousDeviceActivity.findMany({
+        const rows = await prismaClient_1.prisma.suspiciousActivityLog.findMany({
             where: { created_at: { gte: start, lte: end } },
             orderBy: { created_at: 'desc' },
             take: limit,
@@ -842,6 +842,32 @@ class SecurityDashboardService {
                 tableId,
             };
         });
+    }
+    static async getActivityLogUserSuggestions(query, limit = 10) {
+        // Get unique users from recent activity logs matching the query
+        const users = await prismaClient_1.prisma.$queryRaw `
+      SELECT DISTINCT u.email, 
+        (SELECT nome FROM usuario_nome WHERE usuario_id = u.id ORDER BY timestamp DESC LIMIT 1) as nome
+      FROM usuario u
+      INNER JOIN user_activity_log ual ON ual.usuario_id = u.id
+      WHERE u.email ILIKE ${`%${query}%`}
+      ORDER BY u.email
+      LIMIT ${limit}
+    `;
+        return users;
+    }
+    static async getActivityLogTableSuggestions(query) {
+        // Get unique table names from activity logs matching the query
+        const tables = await prismaClient_1.prisma.$queryRaw `
+      SELECT DISTINCT t.nome
+      FROM tabela t
+      INNER JOIN tabela_modificada tm ON tm.tabela_id = t.id
+      INNER JOIN user_activity_log ual ON ual.tabela_modificada_id = tm.id
+      WHERE t.nome ILIKE ${`%${query}%`}
+      ORDER BY t.nome
+      LIMIT 20
+    `;
+        return tables.map(t => t.nome);
     }
     static async getUserSecurityProfile(usuarioId, days = 30) {
         const { ActivityLogService } = await Promise.resolve().then(() => __importStar(require('./activityLogService')));

@@ -66,7 +66,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
   });
 
   afterAll(async () => {
-    await prisma.suspiciousDeviceActivity.deleteMany({
+    await prisma.suspiciousActivityLog.deleteMany({
       where: { device_detail_id: deviceId },
     });
     await prisma.sessao.deleteMany({ where: { id: sessaoId } });
@@ -81,7 +81,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
 
   describe('Risk Scoring', () => {
     afterEach(async () => {
-      await prisma.suspiciousDeviceActivity.deleteMany({
+      await prisma.suspiciousActivityLog.deleteMany({
         where: { device_detail_id: deviceId },
       });
     });
@@ -145,7 +145,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
 
   describe('Attack Pattern Detection', () => {
     afterEach(async () => {
-      await prisma.suspiciousDeviceActivity.deleteMany({
+      await prisma.suspiciousActivityLog.deleteMany({
         where: { device_detail_id: deviceId },
       });
     });
@@ -242,7 +242,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
 
   describe('Automated Security Actions', () => {
     afterEach(async () => {
-      await prisma.suspiciousDeviceActivity.deleteMany({
+      await prisma.suspiciousActivityLog.deleteMany({
         where: { device_detail_id: deviceId },
       });
     });
@@ -278,7 +278,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
 
   describe('Admin Review Workflow', () => {
     afterEach(async () => {
-      await prisma.suspiciousDeviceActivity.deleteMany({
+      await prisma.suspiciousActivityLog.deleteMany({
         where: { device_detail_id: deviceId },
       });
     });
@@ -334,7 +334,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
         autoActionTaken: 'rate_limited',
       });
 
-      const allEvents = await prisma.suspiciousDeviceActivity.findMany({
+      const allEvents = await prisma.suspiciousActivityLog.findMany({
         where: { device_detail_id: deviceId },
       });
 
@@ -358,7 +358,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
       expect(record.reviewed_by).toBeNull();
 
       // Simulate admin review
-      const reviewedRecord = await prisma.suspiciousDeviceActivity.update({
+      const reviewedRecord = await prisma.suspiciousActivityLog.update({
         where: { id: record.id },
         data: {
           reviewed_by: adminUserId,
@@ -397,13 +397,13 @@ describe('Suspicious Activity Detection - Enhanced', () => {
     });
 
     afterAll(async () => {
-      await prisma.suspiciousDeviceActivity.deleteMany({
+      await prisma.suspiciousActivityLog.deleteMany({
         where: { device_detail_id: deviceId },
       });
     });
 
     it('should filter by risk score range', async () => {
-      const highRisk = await prisma.suspiciousDeviceActivity.findMany({
+      const highRisk = await prisma.suspiciousActivityLog.findMany({
         where: {
           device_detail_id: deviceId,
           risk_score: { gte: 8 },
@@ -415,7 +415,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
     });
 
     it('should filter by reason pattern', async () => {
-      const bruteForce = await prisma.suspiciousDeviceActivity.findMany({
+      const bruteForce = await prisma.suspiciousActivityLog.findMany({
         where: {
           device_detail_id: deviceId,
           reason: { contains: 'brute_force' },
@@ -427,7 +427,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
     });
 
     it('should filter by review status', async () => {
-      const unreviewed = await prisma.suspiciousDeviceActivity.findMany({
+      const unreviewed = await prisma.suspiciousActivityLog.findMany({
         where: {
           device_detail_id: deviceId,
           reviewed_by: null,
@@ -439,7 +439,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
     });
 
     it('should sort by risk score descending', async () => {
-      const sorted = await prisma.suspiciousDeviceActivity.findMany({
+      const sorted = await prisma.suspiciousActivityLog.findMany({
         where: { device_detail_id: deviceId },
         orderBy: { risk_score: 'desc' },
       });
@@ -450,7 +450,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
     });
 
     it('should count events by automated action', async () => {
-      const actionGroups = await prisma.suspiciousDeviceActivity.groupBy({
+      const actionGroups = await prisma.suspiciousActivityLog.groupBy({
         by: ['auto_action_taken'],
         where: { device_detail_id: deviceId },
         _count: true,
@@ -468,7 +468,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
 
   describe('Data Integrity', () => {
     afterEach(async () => {
-      await prisma.suspiciousDeviceActivity.deleteMany({
+      await prisma.suspiciousActivityLog.deleteMany({
         where: { device_detail_id: deviceId },
       });
     });
@@ -482,7 +482,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
         autoActionTaken: 'test',
       });
 
-      const withDevice = await prisma.suspiciousDeviceActivity.findUnique({
+      const withDevice = await prisma.suspiciousActivityLog.findUnique({
         where: { id: record.id },
         include: { device_detail: true },
       });
@@ -500,7 +500,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
         autoActionTaken: 'test',
       });
 
-      const withLogin = await prisma.suspiciousDeviceActivity.findUnique({
+      const withLogin = await prisma.suspiciousActivityLog.findUnique({
         where: { id: record.id },
         include: { login_attempt: true },
       });
@@ -520,7 +520,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
         reviewedAt: new Date(),
       });
 
-      const withReviewer = await prisma.suspiciousDeviceActivity.findUnique({
+      const withReviewer = await prisma.suspiciousActivityLog.findUnique({
         where: { id: record.id },
         include: { reviewer: true },
       });
@@ -538,7 +538,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
         autoActionTaken: 'test',
       });
 
-      const withReviewer = await prisma.suspiciousDeviceActivity.findUnique({
+      const withReviewer = await prisma.suspiciousActivityLog.findUnique({
         where: { id: record.id },
         include: { reviewer: true },
       });

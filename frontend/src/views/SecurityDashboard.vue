@@ -439,12 +439,15 @@
             style="width: 160px"
             @update:value="store.fetchActivityLogs()"
           />
-          <n-input
+          <n-auto-complete
             v-model:value="store.activityLogsFilter.usuarioId"
+            :options="userSuggestions"
+            :get-show="() => userSuggestions.length > 0"
             placeholder="Email do usuário"
             clearable
             style="width: 200px"
-            @update:value="debouncedFetchActivityLogs"
+            @update:value="handleUserInput"
+            @select="debouncedFetchActivityLogs"
           />
           <n-input
             v-model:value="store.activityLogsFilter.deviceDetailId"
@@ -483,12 +486,15 @@
             style="width: 180px"
             @update:value="debouncedFetchActivityLogs"
           />
-          <n-input
+          <n-auto-complete
             v-model:value="store.activityLogsFilter.tableName"
+            :options="tableSuggestions"
+            :get-show="() => tableSuggestions.length > 0"
             placeholder="Filtrar por tabela"
             clearable
             style="width: 200px"
-            @update:value="debouncedFetchActivityLogs"
+            @update:value="handleTableInput"
+            @select="debouncedFetchActivityLogs"
           />
           <n-button :loading="store.loading" @click="store.fetchActivityLogs()" type="primary" ghost>
             Atualizar
@@ -1141,8 +1147,8 @@ import {
   NTabs, NTabPane, NCard, NGrid, NGi, NStatistic, NText, NSpace, NTag,
   NDataTable, NButton, NSelect, NSpin, NEmpty, NForm, NFormItem,
   NAlert, NInput, NInputNumber, NDrawer, NDrawerContent, NModal, NDivider, NPagination,
-  NDialogProvider, createDiscreteApi, darkTheme, NDatePicker,
-  type DataTableColumns,
+  NDialogProvider, createDiscreteApi, darkTheme, NDatePicker, NAutoComplete,
+  type DataTableColumns, type AutoCompleteOption,
 } from 'naive-ui'
 import { useSecurityDashboardStore } from '../stores/SecurityDashboardStore'
 import { useAuthStore } from '../stores/AuthStore'
@@ -2041,6 +2047,46 @@ const hasActivityFilters = computed(() =>
   store.activityLogsFilter.tableName
 )
 
+// Autocomplete suggestions
+const userSuggestions = ref<AutoCompleteOption[]>([])
+const tableSuggestions = ref<AutoCompleteOption[]>([])
+
+let userSuggestionsTimer: ReturnType<typeof setTimeout> | null = null
+async function handleUserInput(value: string) {
+  if (userSuggestionsTimer) clearTimeout(userSuggestionsTimer)
+  
+  if (!value || value.length < 2) {
+    userSuggestions.value = []
+    debouncedFetchActivityLogs()
+    return
+  }
+  
+  userSuggestionsTimer = setTimeout(async () => {
+    const suggestions = await store.fetchActivityLogUserSuggestions(value)
+    userSuggestions.value = suggestions.map(email => ({ label: email, value: email }))
+  }, 300)
+  
+  debouncedFetchActivityLogs()
+}
+
+let tableSuggestionsTimer: ReturnType<typeof setTimeout> | null = null
+async function handleTableInput(value: string) {
+  if (tableSuggestionsTimer) clearTimeout(tableSuggestionsTimer)
+  
+  if (!value) {
+    tableSuggestions.value = []
+    debouncedFetchActivityLogs()
+    return
+  }
+  
+  tableSuggestionsTimer = setTimeout(async () => {
+    const suggestions = await store.fetchActivityLogTableSuggestions(value)
+    tableSuggestions.value = suggestions.map(name => ({ label: name, value: name }))
+  }, 300)
+  
+  debouncedFetchActivityLogs()
+}
+
 let activityLogsDebounceTimer: ReturnType<typeof setTimeout> | null = null
 function debouncedFetchActivityLogs() {
   if (activityLogsDebounceTimer) clearTimeout(activityLogsDebounceTimer)
@@ -2057,6 +2103,8 @@ function clearActivityFilters() {
   store.activityLogsFilter.statusCode     = ''
   store.activityLogsFilter.endpoint       = ''
   store.activityLogsFilter.tableName      = ''
+  userSuggestions.value = []
+  tableSuggestions.value = []
   store.fetchActivityLogs()
 }
 

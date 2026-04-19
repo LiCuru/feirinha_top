@@ -1,0 +1,277 @@
+"use strict";
+/**
+ * Suspicious Activity Auto-Action Service
+ *
+ * Executes automated security actions based on suspicious activity detection.
+ * All actions are logged to user_activity_log for complete audit trail.
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.SuspiciousActivityAutoActionService = void 0;
+const prismaClient_1 = require("../prismaClient");
+class SuspiciousActivityAutoActionService {
+    /**
+     * Execute the appropriate auto-action based on suspicious activity detection
+     */
+    static async executeAutoAction(context) {
+        const startTime = Date.now();
+        const result = {
+            executed: false,
+            action: context.action,
+            details: {},
+        };
+        let errorMessage = null;
+        try {
+            switch (context.action) {
+                case 'session_revoked':
+                    await this.revokeSession(context, result);
+                    break;
+                case 'device_blacklisted':
+                    await this.blacklistDevice(context, result);
+                    break;
+                case 'account_locked':
+                    await this.lockAccount(context, result);
+                    break;
+                case 'rate_limited':
+                    await this.applyRateLimit(context, result);
+                    break;
+                case 'temporary_ip_block':
+                    await this.blockIP(context, result);
+                    break;
+                case 'additional_verification_required':
+                case 'captcha_required':
+                case 'account_enumeration_blocked':
+                case 'request_blocked':
+                    // These are passive flags - no direct action needed
+                    result.executed = true;
+                    break;
+                case 'none':
+                default:
+                    result.executed = false;
+                    return result;
+            }
+            result.executed = true;
+        }
+        catch (error) {
+            console.error(`[AutoAction] Failed to execute ${context.action}:`, error.message);
+            result.executed = false;
+            errorMessage = error.message;
+        }
+        // Calculate execution time
+        const executionTimeMs = Date.now() - startTime;
+        // Log the auto-action to dedicated auto_action_log table
+        await this.logAutoAction(context, result, executionTimeMs, errorMessage);
+        return result;
+    }
+    /**
+     * Revoke the session associated with suspicious activity
+     */
+    static async revokeSession(context, result) {
+        if (!context.sessaoId) {
+            console.warn(`[AutoAction] session_revoked requested but no sessaoId provided`);
+            return;
+        }
+        try {
+            const updated = await prismaClient_1.prisma.sessao.updateMany({
+                where: {
+                    id: context.sessaoId,
+                    revoked: false,
+                },
+                data: {
+                    revoked: true,
+                    revoked_at: new Date(),
+                    revoked_reason: context.reason,
+                    revoked_by: null, // Auto-revoked by system
+                },
+            });
+            result.details.sessionRevoked = updated.count > 0;
+            result.details.sessionsRevokedCount = updated.count;
+        }
+        catch (error) {
+            console.error(`[AutoAction] Failed to revoke session:`, error.message);
+            result.details.sessionRevoked = false;
+            result.details.sessionsRevokedCount = 0;
+        }
+    }
+    /**
+     * Globally blacklist the device (forbid for all users)
+     */
+    static async blacklistDevice(context, result) {
+        await prismaClient_1.prisma.forbiddenDevice.create({
+            data: {
+                device_detail_id: context.deviceDetailId,
+                forbidden_by: null, // Auto-forbidden by system
+                timestamp: new Date(),
+            },
+        });
+        result.details.deviceBlacklisted = true;
+        // Also revoke all active sessions from this device
+        const revoked = await prismaClient_1.prisma.sessao.updateMany({
+            where: {
+                device_detail_id: context.deviceDetailId,
+                revoked: false,
+            },
+            data: {
+                revoked: true,
+                revoked_at: new Date(),
+                revoked_reason: 'device_blacklisted',
+                revoked_by: null,
+            },
+        });
+        result.details.sessionsRevokedCount = revoked.count;
+    }
+    /**
+     * Lock the user account
+     */
+    static async lockAccount(context, result) {
+        if (!context.usuarioId) {
+            console.warn(`[AutoAction] account_locked requested but no usuarioId provided`);
+            return;
+        }
+        // Lock account for 24 hours
+        const lockoutUntil = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        await prismaClient_1.prisma.usuarioLockout.create({
+            data: {
+                usuario_id: context.usuarioId,
+                locked_until: lockoutUntil,
+                reason: context.reason,
+                locked_by: null, // Auto-locked by system
+            },
+        });
+        result.details.accountLocked = true;
+        result.details.lockoutUntil = lockoutUntil;
+        // Revoke all active sessions
+        const revoked = await prismaClient_1.prisma.sessao.updateMany({
+            where: {
+                usuario_id: context.usuarioId,
+                revoked: false,
+            },
+            data: {
+                revoked: true,
+                revoked_at: new Date(),
+                revoked_reason: 'account_locked',
+                revoked_by: null,
+            },
+        });
+        result.details.sessionsRevokedCount = revoked.count;
+    }
+    /**
+     * Apply rate limiting (logged for monitoring, actual enforcement in middleware)
+     */
+    static async applyRateLimit(context, result) {
+        // Rate limiting is enforced by middleware based on suspicious_activity_log records
+        // This just marks that rate limiting should be applied
+        result.details.rateLimitApplied = true;
+    }
+    /**
+     * Block IP address temporarily (logged for monitoring, actual enforcement in middleware)
+     */
+    static async blockIP(context, result) {
+        // IP blocking is enforced by middleware based on suspicious_activity_log records
+        // This just marks that IP should be blocked
+        result.details.ipBlocked = true;
+    }
+    /**
+     * Log the auto-action to dedicated auto_action_log table
+     */
+    static async logAutoAction(context, result, executionTimeMs, errorMessage) {
+        try {
+            const autoActionLog = await prismaClient_1.prisma.autoActionLog.create({
+                data: {
+                    suspicious_activity_log_id: context.suspiciousActivityId,
+                    action_type: context.action,
+                    action_status: result.executed ? 'executed' : 'failed',
+                    device_detail_id: context.deviceDetailId,
+                    usuario_id: context.usuarioId || null,
+                    ip_address: context.ipAddress || null,
+                    risk_score: context.riskScore,
+                    threat_reason: context.reason,
+                    action_result: result.details,
+                    sessao_id: context.sessaoId || null,
+                    login_attempt_id: context.loginAttemptId || null,
+                    two_factor_attempt_id: context.twoFactorAttemptId || null,
+                    password_reset_attempt_id: context.passwordResetAttemptId || null,
+                    executed_at: new Date(),
+                    execution_time_ms: executionTimeMs,
+                    error_message: errorMessage,
+                },
+            });
+            result.activityLogId = autoActionLog.id;
+        }
+        catch (error) {
+            console.error('[AutoAction] Failed to log action:', error.message);
+            // Don't throw - action was already executed
+        }
+    }
+    /**
+     * Batch execute auto-actions for multiple suspicious activities
+     */
+    static async executeBatchAutoActions(contexts) {
+        const results = [];
+        for (const context of contexts) {
+            const result = await this.executeAutoAction(context);
+            results.push(result);
+        }
+        return results;
+    }
+    /**
+     * Check if a device is currently rate-limited based on recent suspicious activity
+     */
+    static async isDeviceRateLimited(deviceDetailId) {
+        const recentActivity = await prismaClient_1.prisma.suspiciousActivityLog.findFirst({
+            where: {
+                device_detail_id: deviceDetailId,
+                auto_action_taken: 'rate_limited',
+                created_at: {
+                    gte: new Date(Date.now() - 15 * 60 * 1000), // Last 15 minutes
+                },
+            },
+        });
+        return recentActivity !== null;
+    }
+    /**
+     * Check if an IP is currently blocked based on recent suspicious activity
+     */
+    static async isIPBlocked(ipAddress) {
+        // Find device(s) from this IP with temporary blocks
+        const blockedActivities = await prismaClient_1.prisma.suspiciousActivityLog.findMany({
+            where: {
+                auto_action_taken: 'temporary_ip_block',
+                created_at: {
+                    gte: new Date(Date.now() - 60 * 60 * 1000), // Last hour
+                },
+                login_attempt_id: { not: null },
+            },
+        });
+        // For now, return true if any blocks exist for this timeframe
+        // In production, enhance this with proper IP address tracking
+        return blockedActivities.length > 0;
+    }
+    /**
+     * Get statistics on auto-actions taken in the last N days
+     */
+    static async getAutoActionStats(days = 30) {
+        const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+        const activities = await prismaClient_1.prisma.suspiciousActivityLog.findMany({
+            where: {
+                created_at: { gte: cutoff },
+                auto_action_taken: { not: null },
+            },
+            select: {
+                auto_action_taken: true,
+            },
+        });
+        const actionsByType = {};
+        activities.forEach(activity => {
+            const action = activity.auto_action_taken || 'none';
+            actionsByType[action] = (actionsByType[action] || 0) + 1;
+        });
+        return {
+            totalActions: activities.length,
+            actionsByType: actionsByType,
+            executionRate: activities.length / Math.max(days, 1),
+        };
+    }
+}
+exports.SuspiciousActivityAutoActionService = SuspiciousActivityAutoActionService;
+exports.default = SuspiciousActivityAutoActionService;
+//# sourceMappingURL=suspiciousActivityAutoActionService.js.map

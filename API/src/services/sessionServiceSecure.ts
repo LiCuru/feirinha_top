@@ -514,8 +514,8 @@ export class SecureSessionService {
                                     });
                                 }
 
-                                // Log to suspicious_device_activity
-                                await prisma.suspiciousDeviceActivity.create({
+                                // Log to suspicious_activity_log
+                                await prisma.suspiciousActivityLog.create({
                                     data: { device_detail_id: deviceId, sessao_id: candidate.id },
                                 }).catch(() => {});
 

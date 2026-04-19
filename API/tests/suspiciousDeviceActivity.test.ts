@@ -5,7 +5,7 @@ import { SecureSessionService, computeDeviceFingerprint } from '../src/services/
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
 
 /**
- * Comprehensive tests for suspicious_device_activity
+ * Comprehensive tests for suspicious_activity_log
  * Tests all 18 suspicious activity types from SUSPICIOUS_ACTIVITY_CATALOG.md
  */
 
@@ -65,7 +65,7 @@ describe('Suspicious Device Activity Detection', () => {
   afterAll(async () => {
     // Cleanup
     if (testUser?.id) {
-      await prisma.suspiciousDeviceActivity.deleteMany({
+      await prisma.suspiciousActivityLog.deleteMany({
         where: {
           OR: [
             { login_attempt: { usuario_id: testUser.id } },
@@ -89,7 +89,7 @@ describe('Suspicious Device Activity Detection', () => {
 
   beforeEach(async () => {
     // Clear suspicious activities between tests
-    await prisma.suspiciousDeviceActivity.deleteMany({
+    await prisma.suspiciousActivityLog.deleteMany({
       where: {
         OR: [
           { login_attempt: { usuario_id: testUser.id } },
@@ -128,7 +128,7 @@ describe('Suspicious Device Activity Detection', () => {
       expect(recentAttempts.length).toBeGreaterThanOrEqual(5);
       
       // Should trigger brute force detection
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           login_attempt_id: recentAttempts[0].id,
@@ -161,7 +161,7 @@ describe('Suspicious Device Activity Detection', () => {
         attempts.push(attempt);
       }
 
-      const criticalActivity = await prisma.suspiciousDeviceActivity.create({
+      const criticalActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           login_attempt_id: attempts[attempts.length - 1].id,
@@ -189,7 +189,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: torDeviceId,
           login_attempt_id: torAttempt.id,
@@ -223,7 +223,7 @@ describe('Suspicious Device Activity Detection', () => {
         unknownAttempts.push(attempt);
       }
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           login_attempt_id: unknownAttempts[0].id,
@@ -256,7 +256,7 @@ describe('Suspicious Device Activity Detection', () => {
         failed2FA.push(attempt);
       }
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           two_factor_attempt_id: failed2FA[0].id,
@@ -283,7 +283,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           two_factor_attempt_id: backupAttempt.id,
@@ -315,7 +315,7 @@ describe('Suspicious Device Activity Detection', () => {
         resetAttempts.push(attempt);
       }
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           password_reset_attempt_id: resetAttempts[0].id,
@@ -347,7 +347,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           sessao_id: session.id,
@@ -377,7 +377,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           sessao_id: session.id,
@@ -409,7 +409,7 @@ describe('Suspicious Device Activity Detection', () => {
         enumerationAttempts.push(attempt);
       }
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           login_attempt_id: enumerationAttempts[0].id,
@@ -439,7 +439,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           forbidden_user_activity_log_id: activityLog.id,
@@ -467,7 +467,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           forbidden_user_activity_log_id: activityLog.id,
@@ -494,7 +494,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           login_attempt_id: loginAttempt.id,
@@ -536,7 +536,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           login_attempt_id: login2.id,
@@ -565,7 +565,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           login_attempt_id: loginAttempt.id,
@@ -601,7 +601,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           login_attempt_id: sprayAttempt.id,
@@ -616,7 +616,7 @@ describe('Suspicious Device Activity Detection', () => {
       expect(suspiciousActivity.reason).toBe('password_spray_attack');
 
       // Cleanup
-      await prisma.suspiciousDeviceActivity.delete({ where: { id: suspiciousActivity.id } });
+      await prisma.suspiciousActivityLog.delete({ where: { id: suspiciousActivity.id } });
       await prisma.loginAttempt.delete({ where: { id: sprayAttempt.id } });
       await prisma.usuarioPassword.deleteMany({ where: { usuario_id: targetUser.id } });
       await prisma.usuarioNome.deleteMany({ where: { usuario_id: targetUser.id } });
@@ -639,7 +639,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: testDeviceId,
           login_attempt_id: loginAttempt.id,
@@ -667,7 +667,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           login_attempt_id: loginAttempt.id,
@@ -695,7 +695,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           login_attempt_id: loginAttempt.id,
@@ -724,7 +724,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           login_attempt_id: loginAttempt.id,
@@ -756,7 +756,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           sessao_id: session.id,
@@ -785,7 +785,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           two_factor_attempt_id: recoveryAttempt.id,
@@ -822,7 +822,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           login_attempt_id: loginAttempt.id,
@@ -833,7 +833,7 @@ describe('Suspicious Device Activity Detection', () => {
       });
 
       // Admin reviews the activity
-      const reviewed = await prisma.suspiciousDeviceActivity.update({
+      const reviewed = await prisma.suspiciousActivityLog.update({
         where: { id: suspiciousActivity.id },
         data: {
           reviewed_by: admin.id,
@@ -864,7 +864,7 @@ describe('Suspicious Device Activity Detection', () => {
           },
         });
 
-        await prisma.suspiciousDeviceActivity.create({
+        await prisma.suspiciousActivityLog.create({
           data: {
             device_detail_id: attackerDeviceId,
             login_attempt_id: attempt.id,
@@ -876,7 +876,7 @@ describe('Suspicious Device Activity Detection', () => {
       }
 
       // Query unreviewed high-risk events
-      const unreviewedHighRisk = await prisma.suspiciousDeviceActivity.findMany({
+      const unreviewedHighRisk = await prisma.suspiciousActivityLog.findMany({
         where: {
           risk_score: { gte: 8 },
           reviewed_by: null,
@@ -905,7 +905,7 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      const suspiciousActivity = await prisma.suspiciousDeviceActivity.create({
+      const suspiciousActivity = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           login_attempt_id: loginAttempt.id,
@@ -915,9 +915,9 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      // Get tabela_id for suspicious_device_activity
+      // Get tabela_id for suspicious_activity_log
       const tabela = await prisma.tabela.findFirst({
-        where: { nome: 'suspicious_device_activity' },
+        where: { nome: 'suspicious_activity_log' },
       });
 
       expect(tabela).toBeDefined();
@@ -952,7 +952,7 @@ describe('Suspicious Device Activity Detection', () => {
         where: {
           usuario_id: testUser.id,
           tabela_modificada: {
-            tabela: { nome: 'suspicious_device_activity' },
+            tabela: { nome: 'suspicious_activity_log' },
           },
         },
         include: {
@@ -963,7 +963,7 @@ describe('Suspicious Device Activity Detection', () => {
       });
 
       expect(logsWithSuspicious.length).toBeGreaterThan(0);
-      expect(logsWithSuspicious[0].tabela_modificada?.tabela?.nome).toBe('suspicious_device_activity');
+      expect(logsWithSuspicious[0].tabela_modificada?.tabela?.nome).toBe('suspicious_activity_log');
     });
   });
 });

@@ -266,7 +266,7 @@ class ActivityLogService {
                     select: { locked_at: true, locked_until: true },
                     orderBy: { locked_at: 'desc' },
                 }),
-                prismaClient_1.prisma.suspiciousDeviceActivity.findMany({
+                prismaClient_1.prisma.suspiciousActivityLog.findMany({
                     where: {
                         device_detail: { usuario_forbidden: { some: { usuario_id: usuarioId } } },
                         created_at: { gte: startDate },

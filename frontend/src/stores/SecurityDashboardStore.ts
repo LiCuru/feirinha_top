@@ -494,6 +494,31 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     } catch (e: any) { error.value = e.message }
   }
 
+  async function fetchActivityLogUserSuggestions(query: string): Promise<string[]> {
+    try {
+      const params = new URLSearchParams({ q: query, limit: '10' })
+      const res = await api.get(`/admin/security/activity-logs/user-suggestions?${params}`)
+      if (!res.ok) throw new Error(await res.text())
+      const data: { email: string; nome: string | null }[] = await res.json()
+      return data.map(u => u.email)
+    } catch (e: any) {
+      console.error('Error fetching user suggestions:', e)
+      return []
+    }
+  }
+
+  async function fetchActivityLogTableSuggestions(query: string): Promise<string[]> {
+    try {
+      const params = new URLSearchParams({ q: query })
+      const res = await api.get(`/admin/security/activity-logs/table-suggestions?${params}`)
+      if (!res.ok) throw new Error(await res.text())
+      return await res.json()
+    } catch (e: any) {
+      console.error('Error fetching table suggestions:', e)
+      return []
+    }
+  }
+
   async function fetchBlacklistedDevices() {
     try {
       const res = await api.get(`/admin/security/blacklisted-devices`)
@@ -863,6 +888,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     deviceDetail, deviceDetailLoading, fetchDeviceDetail,
     twoFactorAttempts, suspiciousActivities,
     activityLogs, activityLogsFilter, activityLogsDays, fetchActivityLogs,
+    fetchActivityLogUserSuggestions, fetchActivityLogTableSuggestions,
     userDetail, userDetailLoading, fetchUserDetail,
     tableRecord, tableRecordLoading, fetchTableRecord,
     funcionalidades, acessos, usuarios, activeGrants, activeSessions, devicesForBlacklist, allDevices,

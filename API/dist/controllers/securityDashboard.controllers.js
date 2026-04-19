@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getUserSecurityProfile = exports.getActivityLogs = exports.getTableRecord = exports.getUserDetail = exports.getSuspiciousActivities = exports.getTwoFactorAttempts = exports.getDeviceDetail = exports.getActiveBlacklistedDevices = exports.getActiveLockouts = exports.getRecentlyRevokedSessions = exports.getSuspiciousTimeline = exports.getLoginTimeline = exports.getTopRiskUsers = exports.getSystemOverview = void 0;
+exports.getUserSecurityProfile = exports.getActivityLogTableSuggestions = exports.getActivityLogUserSuggestions = exports.getActivityLogs = exports.getTableRecord = exports.getUserDetail = exports.getSuspiciousActivities = exports.getTwoFactorAttempts = exports.getDeviceDetail = exports.getActiveBlacklistedDevices = exports.getActiveLockouts = exports.getRecentlyRevokedSessions = exports.getSuspiciousTimeline = exports.getLoginTimeline = exports.getTopRiskUsers = exports.getSystemOverview = void 0;
 const securityDashboardService_1 = require("../services/securityDashboardService");
 const getSystemOverview = async (req, res) => {
     try {
@@ -185,6 +185,31 @@ const getActivityLogs = async (req, res) => {
     }
 };
 exports.getActivityLogs = getActivityLogs;
+const getActivityLogUserSuggestions = async (req, res) => {
+    try {
+        const query = req.query.q || '';
+        const limit = req.query.limit ? parseInt(req.query.limit) : 10;
+        const data = await securityDashboardService_1.SecurityDashboardService.getActivityLogUserSuggestions(query, limit);
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getActivityLogUserSuggestions:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getActivityLogUserSuggestions = getActivityLogUserSuggestions;
+const getActivityLogTableSuggestions = async (req, res) => {
+    try {
+        const query = req.query.q || '';
+        const data = await securityDashboardService_1.SecurityDashboardService.getActivityLogTableSuggestions(query);
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getActivityLogTableSuggestions:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getActivityLogTableSuggestions = getActivityLogTableSuggestions;
 const getUserSecurityProfile = async (req, res) => {
     try {
         const { usuarioId } = req.params;

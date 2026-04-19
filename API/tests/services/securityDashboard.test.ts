@@ -94,7 +94,7 @@ beforeAll(async () => {
   });
   prAttemptId = pr.id;
 
-  const suspicious = await prisma.suspiciousDeviceActivity.create({
+  const suspicious = await prisma.suspiciousActivityLog.create({
     data: {
       device_detail_id: deviceId,
       sessao_id: sessaoId,
@@ -123,7 +123,7 @@ afterAll(async () => {
   await prisma.userActivityLog.deleteMany({
     where: { usuario_id: { in: [userId1, userId2] } },
   });
-  await prisma.suspiciousDeviceActivity.deleteMany({ where: { id: suspiciousId } });
+  await prisma.suspiciousActivityLog.deleteMany({ where: { id: suspiciousId } });
   await prisma.usuarioForbiddenDevice.deleteMany({ where: { id: blacklistedEntryId } });
   await prisma.passwordResetAttempt.deleteMany({ where: { id: prAttemptId } });
   await prisma.twoFactorAttempt.deleteMany({ where: { id: tfaAttemptId } });

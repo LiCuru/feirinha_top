@@ -198,15 +198,60 @@ Table sessao_ip_log [headercolor: #126E7A] {
   recorded_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Table suspicious_device_activity [headercolor: #126E7A] {
+Table suspicious_activity_log [headercolor: #16a085, note: 'Security threat detection log'] {
   id uuid [pk]
-  device_detail_id uuid [not null]
-  sessao_id uuid
-  login_attempt_id uuid
-  two_factor_attempt_id uuid
-  password_reset_attempt_id uuid
-  forbidden_user_activity_log_id uuid
+  device_detail_id uuid [not null, ref: > device_detail.id]
+  sessao_id uuid [ref: > sessao.id]
+  login_attempt_id uuid [ref: > login_attempt.id]
+  two_factor_attempt_id uuid [ref: > two_factor_attempt.id]
+  password_reset_attempt_id uuid [ref: > password_reset_attempt.id]
+  forbidden_user_activity_log_id uuid [ref: > user_activity_log.id]
+  risk_score integer [note: 'Risk severity: 3-10']
+  reason varchar(255) [note: 'brute_force_attack, tor_network_access, credential_stuffing, etc.']
+  auto_action_taken varchar(100) [note: 'session_revoked, device_blacklisted, account_locked, etc.']
+  reviewed_by uuid [ref: > usuario.id, note: 'Admin who reviewed this threat']
+  reviewed_at timestamp(3) [note: 'When admin reviewed']
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
+  
+  indexes {
+    (created_at) [name: 'idx_suspicious_activity_created']
+    (device_detail_id, created_at) [name: 'idx_suspicious_activity_device_created']
+    (risk_score) [name: 'idx_suspicious_activity_risk_score']
+    (reason) [name: 'idx_suspicious_activity_reason']
+    (reviewed_by, reviewed_at) [name: 'idx_suspicious_activity_reviewed']
+  }
+}
+
+Table auto_action_log [headercolor: #16a085, note: 'Dedicated audit log for automated security actions'] {
+  id uuid [pk]
+  suspicious_activity_log_id uuid [not null, ref: > suspicious_activity_log.id, note: 'Threat that triggered this action']
+  action_type varchar(50) [not null, note: 'session_revoked, device_blacklisted, account_locked, rate_limited, etc.']
+  action_status varchar(20) [not null, default: 'executed', note: 'executed, failed, or skipped']
+  device_detail_id uuid [not null, ref: > device_detail.id]
+  usuario_id uuid [ref: > usuario.id]
+  ip_address varchar(45)
+  risk_score integer [not null, note: 'Risk score: 3-10']
+  threat_reason varchar(255) [not null, note: 'brute_force_attack, session_hijacking_detected, etc.']
+  action_result jsonb [not null, default: '{}', note: 'JSON with execution details: sessionRevoked, lockoutUntil, etc.']
+  sessao_id uuid [ref: > sessao.id]
+  login_attempt_id uuid [ref: > login_attempt.id]
+  two_factor_attempt_id uuid [ref: > two_factor_attempt.id]
+  password_reset_attempt_id uuid [ref: > password_reset_attempt.id]
+  executed_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  execution_time_ms integer [note: 'How long action took to execute (ms)']
+  error_message text [note: 'Error details if action failed']
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  
+  indexes {
+    (suspicious_activity_log_id) [name: 'idx_auto_action_log_suspicious_activity']
+    (action_type) [name: 'idx_auto_action_log_action_type']
+    (device_detail_id) [name: 'idx_auto_action_log_device']
+    (usuario_id) [name: 'idx_auto_action_log_usuario']
+    (action_status) [name: 'idx_auto_action_log_action_status']
+    (executed_at) [name: 'idx_auto_action_log_executed_at']
+    (risk_score) [name: 'idx_auto_action_log_risk_score']
+    (action_type, action_status, executed_at) [name: 'idx_auto_action_log_stats']
+  }
 }
 
 Table tabela [headercolor: #126E7A] {
@@ -220,7 +265,7 @@ Table tabela_modificada [headercolor: #126E7A] {
   id_na_tabela_modificada uuid
 }
 
-Table user_activity_log [headercolor: #126E7A] {
+Table user_activity_log [headercolor: #16a085] {
   id uuid [pk]
   sessao_detail_id uuid
   usuario_id uuid
@@ -363,6 +408,7 @@ Table usuario_lockout [headercolor: #126E7A] {
   usuario_id uuid [not null]
   locked_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   locked_until timestamp(3) [not null]
+  reason varchar(255) [note: 'Why the account was locked']
   device_detail_id uuid
   locked_by uuid [ref: > usuario.id]
   unlocked_at timestamp(3)
@@ -677,12 +723,6 @@ Ref: sessao_detail.sessao_id > sessao.id
 Ref: sessao_detail.device_detail_id > device_detail.id
 Ref: sessao_detail.two_factor_attempt_id > two_factor_attempt.id
 Ref: sessao_detail.login_attempt_id > login_attempt.id
-Ref: suspicious_device_activity.device_detail_id > device_detail.id
-Ref: suspicious_device_activity.sessao_id > sessao.id
-Ref: suspicious_device_activity.login_attempt_id > login_attempt.id
-Ref: suspicious_device_activity.two_factor_attempt_id > two_factor_attempt.id
-Ref: suspicious_device_activity.password_reset_attempt_id > password_reset_attempt.id
-Ref: suspicious_device_activity.forbidden_user_activity_log_id > user_activity_log.id
 Ref: user_activity_log.sessao_detail_id > sessao_detail.id
 Ref: user_activity_log.usuario_id > usuario.id
 Ref: user_activity_log.device_detail_id > device_detail.id

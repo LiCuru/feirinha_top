@@ -54,7 +54,7 @@ describe('DeviceSecurityService', () => {
   });
 
   afterAll(async () => {
-    await prisma.suspiciousDeviceActivity.deleteMany({
+    await prisma.suspiciousActivityLog.deleteMany({
       where: { device_detail_id: { in: [testDeviceId, testDeviceId2] } },
     });
     await prisma.usuarioForbiddenDevice.deleteMany({
@@ -75,7 +75,7 @@ describe('DeviceSecurityService', () => {
   });
 
   afterEach(async () => {
-    await prisma.suspiciousDeviceActivity.deleteMany({
+    await prisma.suspiciousActivityLog.deleteMany({
       where: { device_detail_id: { in: [testDeviceId, testDeviceId2] } },
     });
     await prisma.usuarioForbiddenDevice.deleteMany({
@@ -493,7 +493,7 @@ describe('DeviceSecurityService', () => {
         loginAttemptId: testLoginAttemptId,
       });
 
-      const records = await prisma.suspiciousDeviceActivity.findMany({
+      const records = await prisma.suspiciousActivityLog.findMany({
         where: { device_detail_id: testDeviceId },
       });
       expect(records).toHaveLength(2);
@@ -676,7 +676,7 @@ describe('DeviceSecurityService', () => {
 
       await DeviceSecurityService.cleanupOldSuspiciousActivity(90);
 
-      const remaining = await prisma.suspiciousDeviceActivity.count({
+      const remaining = await prisma.suspiciousActivityLog.count({
         where: { device_detail_id: testDeviceId },
       });
       expect(remaining).toBe(1);

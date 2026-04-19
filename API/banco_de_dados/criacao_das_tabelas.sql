@@ -214,8 +214,8 @@ CREATE TABLE sessao_ip_log (
     recorded_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- suspicious_device_activity
-CREATE TABLE suspicious_device_activity (
+-- suspicious_activity_log
+CREATE TABLE suspicious_activity_log (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     device_detail_id UUID NOT NULL,
     sessao_id UUID,
@@ -229,6 +229,44 @@ CREATE TABLE suspicious_device_activity (
     reviewed_by UUID,
     reviewed_at TIMESTAMP(3),
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
+);
+
+-- auto_action_log: Dedicated audit log for automated security actions
+CREATE TABLE auto_action_log (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    
+    -- Link to suspicious activity that triggered this action
+    suspicious_activity_log_id UUID NOT NULL,
+    
+    -- Action details
+    action_type VARCHAR(50) NOT NULL,
+    action_status VARCHAR(20) NOT NULL DEFAULT 'executed',
+    
+    -- Context
+    device_detail_id UUID NOT NULL,
+    usuario_id UUID,
+    ip_address VARCHAR(45),
+    
+    -- Security details
+    risk_score INTEGER NOT NULL,
+    threat_reason VARCHAR(255) NOT NULL,
+    
+    -- Action results (JSONB for flexibility)
+    action_result JSONB NOT NULL DEFAULT '{}',
+    
+    -- Linked security events (for traceability)
+    sessao_id UUID,
+    login_attempt_id UUID,
+    two_factor_attempt_id UUID,
+    password_reset_attempt_id UUID,
+    
+    -- Execution details
+    executed_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    execution_time_ms INTEGER,
+    error_message TEXT,
+    
+    -- Timestamps
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- tabela
@@ -402,6 +440,7 @@ CREATE TABLE usuario_lockout (
     usuario_id UUID NOT NULL,
     locked_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     locked_until TIMESTAMP(3) NOT NULL,
+    reason VARCHAR(255),
     device_detail_id UUID,
     locked_by UUID,
     unlocked_at TIMESTAMP(3),
@@ -862,46 +901,89 @@ ADD CONSTRAINT fk_sessao_detail_suspicious_device_id
     REFERENCES device_detail(id)
     ON DELETE RESTRICT;
 
-ALTER TABLE suspicious_device_activity
-ADD CONSTRAINT fk_suspicious_device_activity_device_detail_id
+ALTER TABLE suspicious_activity_log
+ADD CONSTRAINT fk_suspicious_activity_log_device_detail_id
     FOREIGN KEY (device_detail_id)
     REFERENCES device_detail(id)
     ON DELETE RESTRICT;
 
-ALTER TABLE suspicious_device_activity
-ADD CONSTRAINT fk_suspicious_device_activity_sessao_id
+ALTER TABLE suspicious_activity_log
+ADD CONSTRAINT fk_suspicious_activity_log_sessao_id
     FOREIGN KEY (sessao_id)
     REFERENCES sessao(id)
     ON DELETE CASCADE;
 
-ALTER TABLE suspicious_device_activity
-ADD CONSTRAINT fk_suspicious_device_activity_login_attempt_id
+ALTER TABLE suspicious_activity_log
+ADD CONSTRAINT fk_suspicious_activity_log_login_attempt_id
     FOREIGN KEY (login_attempt_id)
     REFERENCES login_attempt(id)
     ON DELETE RESTRICT;
 
-ALTER TABLE suspicious_device_activity
-ADD CONSTRAINT fk_suspicious_device_activity_two_factor_attempt_id
+ALTER TABLE suspicious_activity_log
+ADD CONSTRAINT fk_suspicious_activity_log_two_factor_attempt_id
     FOREIGN KEY (two_factor_attempt_id)
     REFERENCES two_factor_attempt(id)
     ON DELETE RESTRICT;
 
-ALTER TABLE suspicious_device_activity
-ADD CONSTRAINT fk_suspicious_device_activity_password_reset_attempt_id
+ALTER TABLE suspicious_activity_log
+ADD CONSTRAINT fk_suspicious_activity_log_password_reset_attempt_id
     FOREIGN KEY (password_reset_attempt_id)
     REFERENCES password_reset_attempt(id)
     ON DELETE CASCADE;
 
-ALTER TABLE suspicious_device_activity
-ADD CONSTRAINT fk_suspicious_device_activity_forbidden_user_activity_log_id
+ALTER TABLE suspicious_activity_log
+ADD CONSTRAINT fk_suspicious_activity_log_forbidden_user_activity_log_id
     FOREIGN KEY (forbidden_user_activity_log_id)
     REFERENCES user_activity_log(id)
     ON DELETE CASCADE;
 
-ALTER TABLE suspicious_device_activity
-ADD CONSTRAINT fk_suspicious_device_activity_reviewed_by
+ALTER TABLE suspicious_activity_log
+ADD CONSTRAINT fk_suspicious_activity_log_reviewed_by
     FOREIGN KEY (reviewed_by)
     REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+-- auto_action_log foreign keys
+ALTER TABLE auto_action_log
+ADD CONSTRAINT fk_auto_action_log_suspicious_activity
+    FOREIGN KEY (suspicious_activity_log_id)
+    REFERENCES suspicious_activity_log(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE auto_action_log
+ADD CONSTRAINT fk_auto_action_log_device_detail
+    FOREIGN KEY (device_detail_id)
+    REFERENCES device_detail(id)
+    ON DELETE RESTRICT;
+
+ALTER TABLE auto_action_log
+ADD CONSTRAINT fk_auto_action_log_usuario
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE auto_action_log
+ADD CONSTRAINT fk_auto_action_log_sessao
+    FOREIGN KEY (sessao_id)
+    REFERENCES sessao(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE auto_action_log
+ADD CONSTRAINT fk_auto_action_log_login_attempt
+    FOREIGN KEY (login_attempt_id)
+    REFERENCES login_attempt(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE auto_action_log
+ADD CONSTRAINT fk_auto_action_log_two_factor_attempt
+    FOREIGN KEY (two_factor_attempt_id)
+    REFERENCES two_factor_attempt(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE auto_action_log
+ADD CONSTRAINT fk_auto_action_log_password_reset_attempt
+    FOREIGN KEY (password_reset_attempt_id)
+    REFERENCES password_reset_attempt(id)
     ON DELETE SET NULL;
 
 ALTER TABLE tabela_modificada
@@ -1654,13 +1736,23 @@ CREATE INDEX IF NOT EXISTS idx_two_factor_attempt_created ON two_factor_attempt(
 CREATE INDEX IF NOT EXISTS idx_two_factor_attempt_usuario_created ON two_factor_attempt(usuario_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_two_factor_attempt_method_created ON two_factor_attempt(method, created_at DESC) WHERE method IS NOT NULL;
 
--- SuspiciousDeviceActivity indexes
-CREATE INDEX IF NOT EXISTS idx_suspicious_activity_created ON suspicious_device_activity(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_suspicious_activity_device_created ON suspicious_device_activity(device_detail_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_suspicious_activity_risk_score ON suspicious_device_activity(risk_score DESC) WHERE risk_score IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_suspicious_activity_reason ON suspicious_device_activity(reason) WHERE reason IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_suspicious_activity_reviewed ON suspicious_device_activity(reviewed_by, reviewed_at DESC) WHERE reviewed_by IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_suspicious_activity_unreviewed ON suspicious_device_activity(created_at DESC) WHERE reviewed_by IS NULL;
+-- SuspiciousActivityLog indexes
+CREATE INDEX IF NOT EXISTS idx_suspicious_activity_created ON suspicious_activity_log(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_suspicious_activity_device_created ON suspicious_activity_log(device_detail_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_suspicious_activity_risk_score ON suspicious_activity_log(risk_score DESC) WHERE risk_score IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_suspicious_activity_reason ON suspicious_activity_log(reason) WHERE reason IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_suspicious_activity_reviewed ON suspicious_activity_log(reviewed_by, reviewed_at DESC) WHERE reviewed_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_suspicious_activity_unreviewed ON suspicious_activity_log(created_at DESC) WHERE reviewed_by IS NULL;
+
+-- AutoActionLog indexes
+CREATE INDEX IF NOT EXISTS idx_auto_action_log_suspicious_activity ON auto_action_log(suspicious_activity_log_id);
+CREATE INDEX IF NOT EXISTS idx_auto_action_log_action_type ON auto_action_log(action_type);
+CREATE INDEX IF NOT EXISTS idx_auto_action_log_device ON auto_action_log(device_detail_id);
+CREATE INDEX IF NOT EXISTS idx_auto_action_log_usuario ON auto_action_log(usuario_id) WHERE usuario_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_auto_action_log_action_status ON auto_action_log(action_status);
+CREATE INDEX IF NOT EXISTS idx_auto_action_log_executed_at ON auto_action_log(executed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_auto_action_log_risk_score ON auto_action_log(risk_score DESC);
+CREATE INDEX IF NOT EXISTS idx_auto_action_log_stats ON auto_action_log(action_type, action_status, executed_at);
 
 -- UsuarioLockout indexes
 CREATE INDEX IF NOT EXISTS idx_usuario_lockout_usuario_locked_until ON usuario_lockout(usuario_id, locked_until DESC);
@@ -1680,7 +1772,8 @@ CREATE INDEX IF NOT EXISTS idx_tabela_modificada_tabela_id ON tabela_modificada(
 ANALYZE user_activity_log;
 ANALYZE login_attempt;
 ANALYZE two_factor_attempt;
-ANALYZE suspicious_device_activity;
+ANALYZE suspicious_activity_log;
+ANALYZE auto_action_log;
 ANALYZE usuario_lockout;
 ANALYZE sessao;
 ANALYZE forbidden_device;
@@ -1715,4 +1808,76 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('sessoes'),
     ('seguranca')
 ON CONFLICT (funcionalidade) DO NOTHING;
+
+-- =============================================================================
+-- SEED: tabela (metadata for all tables in the database)
+-- =============================================================================
+-- This table is used for activity logging and table references.
+-- It lists all tables that should be tracked in the user_activity_log system.
+
+INSERT INTO tabela (nome) VALUES
+    ('usuario'),
+    ('usuario_social_profile'),
+    ('usuario_whatsapp'),
+    ('usuario_is_vendedor'),
+    ('usuario_nome'),
+    ('usuario_password'),
+    ('usuario_commission'),
+    ('usuario_endereco'),
+    ('usuario_imagem'),
+    ('usuario_funcionalidade_acesso'),
+    ('usuario_lockout'),
+    ('usuario_trusted_device'),
+    ('usuario_forbidden_device'),
+    ('usuario_two_factor_mobile_enabled'),
+    ('usuario_two_factor_mobile_required'),
+    ('usuario_two_factor_email_enabled'),
+    ('sessao'),
+    ('sessao_detail'),
+    ('sessao_ip_log'),
+    ('device_detail'),
+    ('forbidden_device'),
+    ('suspicious_activity_log'),
+    ('auto_action_log'),
+    ('login_attempt'),
+    ('two_factor_attempt'),
+    ('two_factor_email_otp'),
+    ('two_factor_recovery'),
+    ('password_reset_token'),
+    ('password_reset_attempt'),
+    ('grupo'),
+    ('grupo_nome'),
+    ('grupo_descricao'),
+    ('grupo_commission'),
+    ('grupo_endereco'),
+    ('grupo_imagem'),
+    ('grupo_usuario_funcionalidade_acesso'),
+    ('grupo_ou_usuario_fornece'),
+    ('produto'),
+    ('produto_tipo'),
+    ('produto_categoria'),
+    ('produto_nome'),
+    ('produto_descricao'),
+    ('produto_imagem'),
+    ('especie'),
+    ('post'),
+    ('post_unidade'),
+    ('post_nome'),
+    ('post_descricao'),
+    ('post_preco'),
+    ('post_tag'),
+    ('post_imagem'),
+    ('tag'),
+    ('imagem'),
+    ('endereco'),
+    ('flag_reason'),
+    ('compra'),
+    ('compra_produto'),
+    ('pagamento_pix'),
+    ('funcionalidade'),
+    ('acesso'),
+    ('tabela'),
+    ('tabela_modificada'),
+    ('user_activity_log')
+ON CONFLICT (nome) DO NOTHING;
 

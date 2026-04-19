@@ -239,7 +239,7 @@ export class SecurityDashboardService {
         distinct: ['usuario_id'],
       }),
 
-      prisma.suspiciousDeviceActivity.findMany({
+      prisma.suspiciousActivityLog.findMany({
         where: { created_at: { gte: start, lte: end } },
         select: { device_detail_id: true, sessao_id: true },
       }),
@@ -407,9 +407,9 @@ export class SecurityDashboardService {
       }),
     ]);
 
-    // suspicious_device_activity links to device_detail, not directly to usuario —
+    // suspicious_activity_log links to device_detail, not directly to usuario —
     // resolve via linked session or login attempt
-    const suspiciousRaw = await prisma.suspiciousDeviceActivity.findMany({
+    const suspiciousRaw = await prisma.suspiciousActivityLog.findMany({
       where: { created_at: { gte: start, lte: end } },
       select: {
         sessao: { select: { usuario_id: true } },
@@ -498,7 +498,7 @@ export class SecurityDashboardService {
   ): Promise<DailySuspiciousStats[]> {
     const { start, end } = resolveRange(range);
 
-    const events = await prisma.suspiciousDeviceActivity.findMany({
+    const events = await prisma.suspiciousActivityLog.findMany({
       where: { created_at: { gte: start, lte: end } },
       select: { created_at: true, device_detail_id: true },
       orderBy: { created_at: 'asc' },
@@ -662,7 +662,7 @@ export class SecurityDashboardService {
     createdAt: Date;
   }[]> {
     const { start, end } = resolveRange(range);
-    const rows = await prisma.suspiciousDeviceActivity.findMany({
+    const rows = await prisma.suspiciousActivityLog.findMany({
       where: { created_at: { gte: start, lte: end } },
       orderBy: { created_at: 'desc' },
       take: limit,
@@ -1114,6 +1114,39 @@ export class SecurityDashboardService {
         tableId,
       };
     });
+  }
+
+  static async getActivityLogUserSuggestions(
+    query: string,
+    limit: number = 10
+  ): Promise<{ email: string; nome: string | null }[]> {
+    // Get unique users from recent activity logs matching the query
+    const users = await prisma.$queryRaw<{ email: string; nome: string | null }[]>`
+      SELECT DISTINCT u.email, 
+        (SELECT nome FROM usuario_nome WHERE usuario_id = u.id ORDER BY timestamp DESC LIMIT 1) as nome
+      FROM usuario u
+      INNER JOIN user_activity_log ual ON ual.usuario_id = u.id
+      WHERE u.email ILIKE ${`%${query}%`}
+      ORDER BY u.email
+      LIMIT ${limit}
+    `;
+    return users;
+  }
+
+  static async getActivityLogTableSuggestions(
+    query: string
+  ): Promise<string[]> {
+    // Get unique table names from activity logs matching the query
+    const tables = await prisma.$queryRaw<{ nome: string }[]>`
+      SELECT DISTINCT t.nome
+      FROM tabela t
+      INNER JOIN tabela_modificada tm ON tm.tabela_id = t.id
+      INNER JOIN user_activity_log ual ON ual.tabela_modificada_id = tm.id
+      WHERE t.nome ILIKE ${`%${query}%`}
+      ORDER BY t.nome
+      LIMIT 20
+    `;
+    return tables.map(t => t.nome);
   }
 
   static async getUserSecurityProfile(

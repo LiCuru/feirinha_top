@@ -33,6 +33,11 @@ import {
   setMobileRequired,
   setEmailTwoFactorEnabled,
 } from '../src/services/twoFactorHistoryService';
+import { 
+  SuspiciousActivityAutoActionService,
+  type AutoActionType,
+  type AutoActionContext
+} from '../src/services/suspiciousActivityAutoActionService';
 import { prisma } from '../src/prismaClient';
 import bcrypt from 'bcrypt';
 
@@ -163,7 +168,7 @@ async function insertLoginAttempt(
   });
 }
 
-/** Insert a suspicious_device_activity row with a historical timestamp and security metadata. */
+/** Insert a suspicious_activity_log row with a historical timestamp and security metadata. */
 async function insertSuspiciousActivity(
   deviceDetailId: string,
   createdAt: Date,
@@ -178,9 +183,11 @@ async function insertSuspiciousActivity(
     autoActionTaken?: string;
     reviewedBy?: string;
     reviewedAt?: Date;
+    usuarioId?: string;
+    ipAddress?: string;
   },
 ) {
-  return prisma.suspiciousDeviceActivity.create({
+  const activity = await prisma.suspiciousActivityLog.create({
     data: {
       device_detail_id: deviceDetailId,
       login_attempt_id: opts.loginAttemptId ?? null,
@@ -196,6 +203,32 @@ async function insertSuspiciousActivity(
       created_at: createdAt,
     },
   });
+
+  // Execute the auto-action if specified (creates entry in auto_action_log)
+  if (opts.autoActionTaken && opts.autoActionTaken !== 'none' && opts.riskScore) {
+    try {
+      const context: AutoActionContext = {
+        suspiciousActivityId: activity.id,
+        deviceDetailId,
+        usuarioId: opts.usuarioId ?? null,
+        ipAddress: opts.ipAddress ?? null,
+        riskScore: opts.riskScore,
+        reason: opts.reason ?? 'unknown_threat',
+        action: opts.autoActionTaken as AutoActionType,
+        sessaoId: opts.sessaoId ?? null,
+        loginAttemptId: opts.loginAttemptId ?? null,
+        twoFactorAttemptId: opts.twoFactorAttemptId ?? null,
+        passwordResetAttemptId: opts.passwordResetAttemptId ?? null,
+      };
+      
+      await SuspiciousActivityAutoActionService.executeAutoAction(context);
+    } catch (error: any) {
+      // Log but don't fail the seed - some actions may fail due to missing references
+      console.warn(`[seed] Failed to execute auto-action ${opts.autoActionTaken}:`, error.message);
+    }
+  }
+
+  return activity;
 }
 
 // ─── Cleanup ──────────────────────────────────────────────────────────────────
@@ -210,8 +243,8 @@ async function cleanup() {
   const ids = users.map(u => u.id);
   if (ids.length === 0) { log('Nothing to clean up.'); return; }
 
-  // suspicious_device_activity holds RESTRICT FKs — delete first.
-  await prisma.suspiciousDeviceActivity.deleteMany({
+  // suspicious_activity_log holds RESTRICT FKs — delete first.
+  await prisma.suspiciousActivityLog.deleteMany({
     where: {
       OR: [
         { sessao:                 { usuario_id: { in: ids } } },
@@ -945,6 +978,8 @@ async function main() {
     const la = carlosBruteForceLogins[i];
     await insertSuspiciousActivity(attackerDevice.id, la.attempt_time, {
       loginAttemptId: la.id,
+      usuarioId: carlos,
+      ipAddress: DEVICES.attacker_device.ip,
       riskScore: rand(4, 6),
       reason: 'brute_force_pattern_detected',
       autoActionTaken: 'rate_limited',
@@ -957,6 +992,8 @@ async function main() {
     const la = carlosBruteForceLogins[i];
     await insertSuspiciousActivity(attackerDevice.id, la.attempt_time, {
       loginAttemptId: la.id,
+      usuarioId: carlos,
+      ipAddress: DEVICES.attacker_device.ip,
       riskScore: rand(7, 8),
       reason: 'brute_force_attack',
       autoActionTaken: 'temporary_ip_block',
@@ -970,6 +1007,8 @@ async function main() {
     const isReviewed = rand(0, 2) === 0; // ~33% reviewed by admin
     await insertSuspiciousActivity(attackerDevice.id, la.attempt_time, {
       loginAttemptId: la.id,
+      usuarioId: carlos,
+      ipAddress: DEVICES.attacker_device.ip,
       riskScore: rand(9, 10),
       reason: 'brute_force_critical',
       autoActionTaken: 'device_blacklisted',
@@ -996,6 +1035,8 @@ async function main() {
     const isReviewed = rand(0, 3) === 0; // ~25% reviewed
     await insertSuspiciousActivity(torDevice.id, la.attempt_time, {
       loginAttemptId: la.id,
+      usuarioId: bob,
+      ipAddress: DEVICES.tor_device.ip,
       riskScore: rand(6, 8),
       reason: 'tor_network_access',
       autoActionTaken: 'additional_verification_required',
@@ -1023,6 +1064,7 @@ async function main() {
     const isLast7Days = la.attempt_time >= daysAgo(7);
     await insertSuspiciousActivity(attackerDevice.id, la.attempt_time, {
       loginAttemptId: la.id,
+      ipAddress: DEVICES.attacker_device.ip,
       riskScore: isLast7Days ? rand(8, 10) : rand(5, 7),
       reason: 'credential_stuffing',
       autoActionTaken: isLast7Days ? 'account_enumeration_blocked' : 'rate_limited',
@@ -1048,6 +1090,8 @@ async function main() {
     const isCritical = tfa.attempt_type === 'backup_code_login';
     await insertSuspiciousActivity(attackerDevice.id, tfa.created_at, {
       twoFactorAttemptId: tfa.id,
+      usuarioId: alice,
+      ipAddress: DEVICES.attacker_device.ip,
       riskScore: isCritical ? rand(8, 9) : rand(6, 7),
       reason: isCritical ? '2fa_backup_code_brute_force' : '2fa_bypass_attempt',
       autoActionTaken: isCritical ? 'account_locked' : 'rate_limited',
@@ -1073,6 +1117,7 @@ async function main() {
   for (const pra of suspiciousResets) {
     await insertSuspiciousActivity(attackerDevice.id, pra.attempted_at, {
       passwordResetAttemptId: pra.id,
+      ipAddress: DEVICES.attacker_device.ip,
       riskScore: rand(5, 7),
       reason: 'password_reset_abuse',
       autoActionTaken: 'rate_limited',
@@ -1097,6 +1142,8 @@ async function main() {
     const isCritical = sess.revoked_reason === 'suspicious_device';
     await insertSuspiciousActivity(attackerDevice.id, sess.revoked_at!, {
       sessaoId: sess.id,
+      usuarioId: sess.usuario_id,
+      ipAddress: sess.ip_address ?? DEVICES.attacker_device.ip,
       riskScore: isCritical ? rand(9, 10) : rand(7, 8),
       reason: isCritical ? 'session_hijacking_detected' : 'ip_rotation',
       autoActionTaken: 'session_revoked',
@@ -1123,6 +1170,7 @@ async function main() {
   for (const la of enumerationAttempts) {
     await insertSuspiciousActivity(attackerDevice.id, la.attempt_time, {
       loginAttemptId: la.id,
+      ipAddress: DEVICES.attacker_device.ip,
       riskScore: rand(3, 5),
       reason: 'account_enumeration',
       autoActionTaken: 'captcha_required',
@@ -1147,6 +1195,8 @@ async function main() {
   for (const activity of forbiddenActivities) {
     await insertSuspiciousActivity(attackerDevice.id, activity.timestamp, {
       forbiddenUserActivityLogId: activity.id,
+      usuarioId: activity.usuario_id ?? undefined,
+      ipAddress: activity.ip_address ?? DEVICES.attacker_device.ip,
       riskScore: activity.status_code === 429 ? rand(6, 7) : rand(5, 6),
       reason: activity.status_code === 429 ? 'rate_limit_exceeded' : 'unauthorized_access_attempt',
       autoActionTaken: activity.status_code === 429 ? 'rate_limited' : 'request_blocked',
@@ -1177,6 +1227,8 @@ async function main() {
       if (loginAttempt) {
         await insertSuspiciousActivity(attackerDevice.id, loginAttempt.attempt_time, {
           loginAttemptId: loginAttempt.id,
+          usuarioId: diana,
+          ipAddress: DEVICES.attacker_device.ip,
           riskScore: rand(5, 7),
           reason: 'geolocation_anomaly',
           autoActionTaken: 'additional_verification_required',
@@ -1216,6 +1268,8 @@ async function main() {
     // Create suspicious activity for the impossible travel
     await insertSuspiciousActivity(attackerDevice.id, login2.attempt_time, {
       loginAttemptId: login2.id,
+      usuarioId: eve,
+      ipAddress: DEVICES.attacker_device.ip,
       riskScore: rand(8, 9),
       reason: 'impossible_travel',
       autoActionTaken: 'session_revoked',
@@ -1244,6 +1298,8 @@ async function main() {
 
     await insertSuspiciousActivity(attackerDevice.id, baseTime, {
       loginAttemptId: suspiciousUA.id,
+      usuarioId: bob,
+      ipAddress: DEVICES.attacker_device.ip,
       riskScore: rand(5, 7),
       reason: 'bot_detected',
       autoActionTaken: 'captcha_required',
@@ -1269,6 +1325,7 @@ async function main() {
 
     await insertSuspiciousActivity(attackerDevice.id, baseTime, {
       loginAttemptId: sprayAttempt.id,
+      ipAddress: DEVICES.attacker_device.ip,
       riskScore: rand(7, 9),
       reason: 'password_spray_attack',
       autoActionTaken: 'temporary_ip_block',
@@ -1297,6 +1354,8 @@ async function main() {
 
     await insertSuspiciousActivity(desktopDevice.id, unusualTime, {
       loginAttemptId: nightLogin.id,
+      usuarioId: alice,
+      ipAddress: DEVICES.desktop_chrome.ip,
       riskScore: rand(4, 6),
       reason: 'unusual_access_time',
       autoActionTaken: 'additional_verification_required',
@@ -1323,6 +1382,8 @@ async function main() {
 
     await insertSuspiciousActivity(attackerDevice.id, baseTime, {
       loginAttemptId: concurrentLogin.id,
+      usuarioId: carlos,
+      ipAddress: DEVICES.attacker_device.ip,
       riskScore: rand(7, 8),
       reason: 'concurrent_session_anomaly',
       autoActionTaken: 'additional_verification_required',
@@ -1351,6 +1412,8 @@ async function main() {
     // Immediate password change or 2FA disable after suspicious login
     await insertSuspiciousActivity(attackerDevice.id, baseTime, {
       loginAttemptId: suspiciousLogin.id,
+      usuarioId: diana,
+      ipAddress: DEVICES.attacker_device.ip,
       riskScore: rand(9, 10),
       reason: 'account_takeover_indicator',
       autoActionTaken: 'session_revoked',
@@ -1378,6 +1441,8 @@ async function main() {
 
     await insertSuspiciousActivity(attackerDevice.id, baseTime, {
       loginAttemptId: vpnLogin.id,
+      usuarioId: eve,
+      ipAddress: DEVICES.attacker_device.ip,
       riskScore: rand(5, 6),
       reason: 'vpn_proxy_detected',
       autoActionTaken: 'additional_verification_required',
@@ -1403,6 +1468,8 @@ async function main() {
     if (sess.revoked_at && sess.usuario_id) {
       await insertSuspiciousActivity(attackerDevice.id, sess.revoked_at, {
         sessaoId: sess.id,
+        usuarioId: sess.usuario_id,
+        ipAddress: sess.ip_address ?? DEVICES.attacker_device.ip,
         riskScore: rand(8, 9),
         reason: 'device_fingerprint_mismatch',
         autoActionTaken: 'session_revoked',
@@ -1432,6 +1499,8 @@ async function main() {
 
     await insertSuspiciousActivity(attackerDevice.id, baseTime, {
       twoFactorAttemptId: failedRecovery.id,
+      usuarioId: alice,
+      ipAddress: DEVICES.attacker_device.ip,
       riskScore: rand(9, 10),
       reason: '2fa_recovery_abuse',
       autoActionTaken: 'account_locked',
@@ -1443,7 +1512,7 @@ async function main() {
   log(`  2FA recovery abuse: 2 events (risk 9-10)`);
 
   // ═══ Summary of suspicious activity categories ═══
-  const reviewedCount = await prisma.suspiciousDeviceActivity.count({
+  const reviewedCount = await prisma.suspiciousActivityLog.count({
     where: { reviewed_by: { not: null } },
   });
   log(`\nTotal suspicious events: ${suspCount}`);
@@ -1605,7 +1674,7 @@ async function main() {
     'sessao','sessao_detail','sessao_ip_log','device_detail',
     'login_attempt','two_factor_attempt','two_factor_recovery','password_reset_token',
     'password_reset_attempt','user_activity_log','tabela','tabela_modificada',
-    'suspicious_device_activity','tag','grupo','grupo_nome','grupo_descricao',
+    'suspicious_activity_log','tag','grupo','grupo_nome','grupo_descricao',
     'grupo_commission','grupo_endereco','grupo_imagem','grupo_usuario_funcionalidade_acesso',
     'grupo_ou_usuario_fornece','funcionalidade','acesso','imagem','endereco','flag_reason',
     'especie','produto','produto_tipo','produto_categoria','produto_nome','produto_descricao',
@@ -1625,7 +1694,7 @@ async function main() {
       'usuario_lockout',
       'usuario_two_factor_mobile_enabled','usuario_two_factor_mobile_required',
       'usuario_two_factor_email_enabled',
-      'password_reset_attempt','suspicious_device_activity'
+      'password_reset_attempt','suspicious_activity_log'
     )
   `;
   const tabelaIdByName = Object.fromEntries(tabelaRows.map(r => [r.nome, r.id]));
@@ -2006,8 +2075,8 @@ async function main() {
   }
   log(`  2FA recovery records logged: ${recoveryLogCount}`);
 
-  // Suspicious device activity → suspicious_device_activity rows
-  const allSuspiciousActivities = await prisma.suspiciousDeviceActivity.findMany({
+  // Suspicious device activity → suspicious_activity_log rows
+  const allSuspiciousActivities = await prisma.suspiciousActivityLog.findMany({
     where: { created_at: { gte: daysAgo(30) } },
     select: { 
       id: true, 
@@ -2048,7 +2117,7 @@ async function main() {
       endpoint = '/auth/session';
     }
 
-    const tabelaModificadaId = await insertTabelaModificada('suspicious_device_activity', susp.id);
+    const tabelaModificadaId = await insertTabelaModificada('suspicious_activity_log', susp.id);
     await insertActivityLog({
       uid: usuarioId,
       deviceId,
@@ -2089,7 +2158,7 @@ async function main() {
     prisma.passwordResetToken.count({ where: { usuario_id: { in: allIds } } }),
     prisma.passwordResetAttempt.count({ where: { usuario_id: { in: allIds } } }),
     prisma.usuarioForbiddenDevice.count({ where: { usuario_id: { in: allIds } } }),
-    prisma.suspiciousDeviceActivity.count(),
+    prisma.suspiciousActivityLog.count(),
     prisma.usuarioTwoFactorMobileEnabled.count({ where: { usuario_id: { in: allIds } } }),
     prisma.usuarioTwoFactorMobileRequired.count({ where: { usuario_id: { in: allIds } } }),
     prisma.usuarioTwoFactorEmailEnabled.count({ where: { usuario_id: { in: allIds } } }),
@@ -2119,7 +2188,7 @@ async function main() {
     ['password_reset_token',                  prtCount],
     ['password_reset_attempt',                praCount],
     ['usuario_forbidden_device',              forbiddenCount],
-    ['suspicious_device_activity',            suspCount2],
+    ['suspicious_activity_log',               suspCount2],
     ['imagem',                                imagemCount],
     ['produto',                               produtoCount],
     ['post',                                  postCount],

@@ -118,7 +118,8 @@ model Usuario {
   lockouts_unlocked        UsuarioLockout[]                   @relation("unlocker")
   blocked_users            UsuarioBlocked[]                   @relation("BlockerRelation")
   blocked_by_users         UsuarioBlocked[]                   @relation("BlockedRelation")
-  reviewed_suspicious_activities SuspiciousDeviceActivity[]   @relation("SuspiciousActivityReviewer")
+  reviewed_suspicious_activities SuspiciousActivityLog[]      @relation("SuspiciousActivityReviewer")
+  auto_action_logs         AutoActionLog[]
 
   @@map("usuario")
 }
@@ -208,8 +209,9 @@ model Sessao {
   device_detail              DeviceDetail?              @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
   revoker                    Usuario?                   @relation("RevokedSessions", fields: [revoked_by], references: [id], onDelete: Restrict)
   sessao_details             SessaoDetail[]
-  suspicious_device_activity SuspiciousDeviceActivity[]
+  suspicious_activity_logs   SuspiciousActivityLog[]
   ip_logs                    SessaoIpLog[]
+  auto_action_logs           AutoActionLog[]
 
   @@index([usuario_id, revoked])
   @@index([expires_at(sort: Desc)])
@@ -268,7 +270,7 @@ model DeviceDetail {
 
   // Relations
   two_factor_attempts                    TwoFactorAttempt[]
-  suspicious_device_activity             SuspiciousDeviceActivity[]
+  suspicious_activity_logs               SuspiciousActivityLog[]
   sessao_details                         SessaoDetail[]              @relation("SessaoDetailDevice")
   sessao_details_suspicious              SessaoDetail[]              @relation("SessaoDetailSuspiciousDevice")
   sessoes                                Sessao[]
@@ -281,6 +283,7 @@ model DeviceDetail {
   user_activity_logs                     UserActivityLog[]
   password_reset_attempts_asking         PasswordResetAttempt[]      @relation("PasswordResetAttemptAsking")
   password_reset_attempts_confirmation   PasswordResetAttempt[]      @relation("PasswordResetAttemptConfirmation")
+  auto_action_logs                       AutoActionLog[]
 
   @@map("device_detail")
 }
@@ -302,7 +305,8 @@ model LoginAttempt {
   usuario                    Usuario?                   @relation(fields: [usuario_id], references: [id], onDelete: Restrict)
   device_detail              DeviceDetail?              @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
   sessao_details             SessaoDetail[]
-  suspicious_device_activity SuspiciousDeviceActivity[]
+  suspicious_activity_logs   SuspiciousActivityLog[]
+  auto_action_logs           AutoActionLog[]
 
   @@index([attempt_time(sort: Desc)])
   @@index([usuario_id, attempt_time(sort: Desc)])
@@ -315,6 +319,7 @@ model UsuarioLockout {
   usuario_id            String   @db.Uuid
   locked_at             DateTime @default(now()) @db.Timestamp(3)
   locked_until          DateTime @db.Timestamp(3)
+  reason                String?  @db.VarChar(255)
   device_detail_id      String?   @db.Uuid
   locked_by             String?   @db.Uuid
   unlocked_at           DateTime? @db.Timestamp(3)
@@ -403,7 +408,8 @@ model TwoFactorAttempt {
   usuario                    Usuario                    @relation(fields: [usuario_id], references: [id], onDelete: Restrict)
   device_detail              DeviceDetail?              @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
   sessao_details             SessaoDetail[]
-  suspicious_device_activity SuspiciousDeviceActivity[]
+  suspicious_activity_logs   SuspiciousActivityLog[]
+  auto_action_logs           AutoActionLog[]
 
   @@index([created_at(sort: Desc)])
   @@index([usuario_id, created_at(sort: Desc)])
@@ -524,7 +530,8 @@ model PasswordResetAttempt {
   usuario                    Usuario?                   @relation(fields: [usuario_id], references: [id], onDelete: SetNull)
   device_detail_asking       DeviceDetail?              @relation("PasswordResetAttemptAsking", fields: [device_detail_asking_id], references: [id], onDelete: Restrict)
   device_detail_confirmation DeviceDetail?              @relation("PasswordResetAttemptConfirmation", fields: [device_detail_confirmation_id], references: [id], onDelete: Restrict)
-  suspicious_device_activity SuspiciousDeviceActivity[]
+  suspicious_activity_logs   SuspiciousActivityLog[]
+  auto_action_logs           AutoActionLog[]
 
   @@map("password_reset_attempt")
 }
@@ -568,7 +575,7 @@ model UserActivityLog {
   usuario                    Usuario                    @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
   device_detail              DeviceDetail?              @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
   tabela_modificada          TabelaModificada?          @relation(fields: [tabela_modificada_id], references: [id], onDelete: SetNull)
-  suspicious_device_activity SuspiciousDeviceActivity[]
+  suspicious_activity_logs   SuspiciousActivityLog[]
 
   @@index([timestamp(sort: Desc)])
   @@index([usuario_id, timestamp(sort: Desc)])
@@ -577,7 +584,7 @@ model UserActivityLog {
 }
 
 
-model SuspiciousDeviceActivity {
+model SuspiciousActivityLog {
   id                              String    @id @default(uuid()) @db.Uuid
   device_detail_id                String    @db.Uuid
   sessao_id                       String?   @db.Uuid
@@ -600,12 +607,53 @@ model SuspiciousDeviceActivity {
   password_reset_attempt     PasswordResetAttempt? @relation(fields: [password_reset_attempt_id], references: [id], onDelete: Cascade)
   forbidden_activity_log     UserActivityLog?      @relation(fields: [forbidden_user_activity_log_id], references: [id], onDelete: Cascade)
   reviewer                   Usuario?              @relation("SuspiciousActivityReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
+  auto_action_logs           AutoActionLog[]
 
   @@index([created_at(sort: Desc)])
   @@index([device_detail_id, created_at(sort: Desc)])
   @@index([risk_score, created_at(sort: Desc)])
   @@index([reviewed_by])
-  @@map("suspicious_device_activity")
+  @@map("suspicious_activity_log")
+}
+
+model AutoActionLog {
+  id                          String    @id @default(uuid()) @db.Uuid
+  suspicious_activity_log_id  String    @db.Uuid
+  action_type                 String    @db.VarChar(50)
+  action_status               String    @default("executed") @db.VarChar(20)
+  device_detail_id            String    @db.Uuid
+  usuario_id                  String?   @db.Uuid
+  ip_address                  String?   @db.VarChar(45)
+  risk_score                  Int
+  threat_reason               String    @db.VarChar(255)
+  action_result               Json      @default("{}")
+  sessao_id                   String?   @db.Uuid
+  login_attempt_id            String?   @db.Uuid
+  two_factor_attempt_id       String?   @db.Uuid
+  password_reset_attempt_id   String?   @db.Uuid
+  executed_at                 DateTime  @default(now()) @db.Timestamp(3)
+  execution_time_ms           Int?
+  error_message               String?   @db.Text
+  created_at                  DateTime  @default(now()) @db.Timestamp(3)
+
+  // Relations
+  suspicious_activity_log  SuspiciousActivityLog @relation(fields: [suspicious_activity_log_id], references: [id], onDelete: Cascade)
+  device_detail            DeviceDetail          @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  usuario                  Usuario?              @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  sessao                   Sessao?               @relation(fields: [sessao_id], references: [id], onDelete: SetNull)
+  login_attempt            LoginAttempt?         @relation(fields: [login_attempt_id], references: [id], onDelete: SetNull)
+  two_factor_attempt       TwoFactorAttempt?     @relation(fields: [two_factor_attempt_id], references: [id], onDelete: SetNull)
+  password_reset_attempt   PasswordResetAttempt? @relation(fields: [password_reset_attempt_id], references: [id], onDelete: SetNull)
+
+  @@index([suspicious_activity_log_id])
+  @@index([action_type])
+  @@index([device_detail_id])
+  @@index([usuario_id])
+  @@index([action_status])
+  @@index([executed_at(sort: Desc)])
+  @@index([risk_score(sort: Desc)])
+  @@index([action_type, action_status, executed_at])
+  @@map("auto_action_log")
 }
 
 // =============================================================================

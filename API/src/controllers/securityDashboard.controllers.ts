@@ -170,6 +170,29 @@ export const getActivityLogs = async (req: AuthenticatedRequest, res: Response):
   }
 };
 
+export const getActivityLogUserSuggestions = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const query = (req.query.q as string) || '';
+    const limit = req.query.limit ? parseInt(req.query.limit as string) : 10;
+    const data = await SecurityDashboardService.getActivityLogUserSuggestions(query, limit);
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getActivityLogUserSuggestions:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const getActivityLogTableSuggestions = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const query = (req.query.q as string) || '';
+    const data = await SecurityDashboardService.getActivityLogTableSuggestions(query);
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getActivityLogTableSuggestions:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
 export const getUserSecurityProfile = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { usuarioId } = req.params;

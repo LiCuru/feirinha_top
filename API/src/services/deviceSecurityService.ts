@@ -194,8 +194,14 @@ export class DeviceSecurityService {
    * Record a suspicious device activity event linked to one or more security
    * event FKs (session, login attempt, 2FA attempt, password reset attempt,
    * or a forbidden activity log entry).
+   * 
+   * If autoActionTaken is specified and executeAction is true, the action will
+   * be executed immediately and logged to user_activity_log.
    */
-  static async recordSuspiciousActivity(input: SuspiciousActivityInput) {
+  static async recordSuspiciousActivity(
+    input: SuspiciousActivityInput,
+    options: { executeAction?: boolean; ipAddress?: string; usuarioId?: string } = {}
+  ) {
     const hasAtLeastOneLink =
       input.sessaoId ||
       input.loginAttemptId ||
@@ -210,7 +216,7 @@ export class DeviceSecurityService {
       );
     }
 
-    return await prisma.suspiciousDeviceActivity.create({
+    const activity = await prisma.suspiciousActivityLog.create({
       data: {
         device_detail_id:               input.deviceDetailId,
         sessao_id:                       input.sessaoId ?? null,
@@ -225,6 +231,32 @@ export class DeviceSecurityService {
         reviewed_at:                     input.reviewedAt ?? null,
       },
     });
+
+    // Execute auto-action if requested and action is specified
+    if (options.executeAction && input.autoActionTaken && input.autoActionTaken !== 'none') {
+      try {
+        const { SuspiciousActivityAutoActionService } = await import('./suspiciousActivityAutoActionService');
+        
+        await SuspiciousActivityAutoActionService.executeAutoAction({
+          suspiciousActivityId: activity.id,
+          deviceDetailId: input.deviceDetailId,
+          usuarioId: options.usuarioId || null,
+          ipAddress: options.ipAddress || null,
+          riskScore: input.riskScore || 0,
+          reason: input.reason || 'unknown',
+          action: input.autoActionTaken as any,
+          sessaoId: input.sessaoId,
+          loginAttemptId: input.loginAttemptId,
+          twoFactorAttemptId: input.twoFactorAttemptId,
+          passwordResetAttemptId: input.passwordResetAttemptId,
+        });
+      } catch (error: any) {
+        console.error('[DeviceSecurityService] Failed to execute auto-action:', error.message);
+        // Don't throw - recording the activity is more important than executing the action
+      }
+    }
+
+    return activity;
   }
 
   /**
@@ -238,7 +270,7 @@ export class DeviceSecurityService {
     limit: number = 50,
     offset: number = 0
   ) {
-    return await prisma.suspiciousDeviceActivity.findMany({
+    return await prisma.suspiciousActivityLog.findMany({
       where: { device_detail_id: deviceDetailId },
       orderBy: { created_at: 'desc' },
       take: limit,
@@ -306,7 +338,7 @@ export class DeviceSecurityService {
    * Get suspicious activity records linked to a specific session.
    */
   static async getSuspiciousActivitiesBySessao(sessaoId: string) {
-    return await prisma.suspiciousDeviceActivity.findMany({
+    return await prisma.suspiciousActivityLog.findMany({
       where: { sessao_id: sessaoId },
       orderBy: { created_at: 'desc' },
       include: { device_detail: true },
@@ -317,7 +349,7 @@ export class DeviceSecurityService {
    * Get suspicious activity records linked to a specific login attempt.
    */
   static async getSuspiciousActivitiesByLoginAttempt(loginAttemptId: string) {
-    return await prisma.suspiciousDeviceActivity.findMany({
+    return await prisma.suspiciousActivityLog.findMany({
       where: { login_attempt_id: loginAttemptId },
       orderBy: { created_at: 'desc' },
       include: { device_detail: true },
@@ -328,7 +360,7 @@ export class DeviceSecurityService {
    * Get the total count of suspicious events flagged for a device.
    */
   static async getDeviceSuspiciousEventCount(deviceDetailId: string): Promise<number> {
-    return await prisma.suspiciousDeviceActivity.count({
+    return await prisma.suspiciousActivityLog.count({
       where: { device_detail_id: deviceDetailId },
     });
   }
@@ -340,7 +372,7 @@ export class DeviceSecurityService {
   static async cleanupOldSuspiciousActivity(daysToKeep: number = 90): Promise<number> {
     const cutoff = new Date(Date.now() - daysToKeep * 24 * 60 * 60 * 1000);
 
-    const result = await prisma.suspiciousDeviceActivity.deleteMany({
+    const result = await prisma.suspiciousActivityLog.deleteMany({
       where: { created_at: { lt: cutoff } },
     });
 

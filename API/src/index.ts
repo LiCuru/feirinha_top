@@ -31,7 +31,7 @@ import {
   getRecentlyRevokedSessions, getActiveLockouts, getActiveBlacklistedDevices as getActiveForbiddenDevices,
   getDeviceDetail, getUserDetail, getTableRecord,
   getTwoFactorAttempts, getSuspiciousActivities,
-  getActivityLogs,
+  getActivityLogs, getActivityLogUserSuggestions, getActivityLogTableSuggestions,
   getUserSecurityProfile,
 } from './controllers/securityDashboard.controllers';
 
@@ -509,6 +509,8 @@ taskRouter.get('/admin/security/device/:deviceId',      authenticateSession, req
 taskRouter.get('/admin/security/two-factor-attempts', authenticateSession, requireAdmin, getTwoFactorAttempts);
 taskRouter.get('/admin/security/suspicious-activities', authenticateSession, requireAdmin, getSuspiciousActivities);
 taskRouter.get('/admin/security/activity-logs',              authenticateSession, requireAdmin, getActivityLogs);
+taskRouter.get('/admin/security/activity-logs/user-suggestions',  authenticateSession, requireAdmin, getActivityLogUserSuggestions);
+taskRouter.get('/admin/security/activity-logs/table-suggestions', authenticateSession, requireAdmin, getActivityLogTableSuggestions);
 taskRouter.get('/admin/security/usuario/:usuarioId',         authenticateSession, requireAdmin, getUserDetail);
 taskRouter.get('/admin/security/record/:tableName/:tableId', authenticateSession, requireAdmin, getTableRecord);
 taskRouter.get('/admin/security/users/:usuarioId',           authenticateSession, requireAdmin, getUserSecurityProfile);

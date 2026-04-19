@@ -507,7 +507,7 @@ export class TestSetup {
         DELETE FROM user_activity_log WHERE usuario_id = ANY(${ids}::uuid[])
       `;
       await prisma.$executeRaw`
-        DELETE FROM suspicious_device_activity
+        DELETE FROM suspicious_activity_log
         WHERE sessao_id IN (
           SELECT id FROM sessao WHERE usuario_id = ANY(${ids}::uuid[])
         )

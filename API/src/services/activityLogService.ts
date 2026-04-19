@@ -309,7 +309,7 @@ export class ActivityLogService {
           select: { locked_at: true, locked_until: true },
           orderBy: { locked_at: 'desc' },
         }),
-        prisma.suspiciousDeviceActivity.findMany({
+        prisma.suspiciousActivityLog.findMany({
           where: {
             device_detail: { usuario_forbidden: { some: { usuario_id: usuarioId } } },
             created_at: { gte: startDate },

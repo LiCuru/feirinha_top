@@ -1,3 +1,27 @@
+# Prevent .env files from being copied into Docker image
+# Docker ENV variables will be used instead
+.env
+.env.local
+.env.development
+.env.production
+.env.*.local
+
+# Node modules
 node_modules
-dockerfile_development
-dockerfile_production
+npm-debug.log
+
+# Build output
+dist
+dist-ssr
+
+# IDE
+.vscode
+.idea
+
+# Git
+.git
+.gitignore
+
+# Documentation
+*.md
+!README.md

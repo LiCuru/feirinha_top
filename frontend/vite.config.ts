@@ -1,20 +1,18 @@
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
-  // Load env variables explicitly
-  const env = loadEnv(mode, process.cwd(), '');
+  // Debug: Show what environment variables are available
+  console.log('🔍 [Vite Config] Mode:', mode);
+  console.log('🔍 [Vite Config] process.env.VITE_TURNSTILE_SITE_KEY:', process.env.VITE_TURNSTILE_SITE_KEY?.substring(0, 20) + '...' || 'NOT SET');
+  console.log('🔍 [Vite Config] process.env.VITE_API_URL:', process.env.VITE_API_URL || 'NOT SET');
   
   return {
   plugins: [vue(), tailwindcss()],
-  define: {
-    // Explicitly define environment variables for build
-    'import.meta.env.VITE_TURNSTILE_SITE_KEY': JSON.stringify(
-      process.env.VITE_TURNSTILE_SITE_KEY || env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA'
-    ),
-  },
+  // Vite automatically exposes VITE_ prefixed env vars to import.meta.env
+  // No need to use define - just ensure they're in process.env during build
   server: {
     host: '0.0.0.0',       // Allow external connections (Docker/devices)
     port: 5173,            // Default Vite port

@@ -13,6 +13,12 @@ ARG VITE_TURNSTILE_SITE_KEY
 ENV VITE_API_URL=$VITE_API_URL
 ENV VITE_TURNSTILE_SITE_KEY=$VITE_TURNSTILE_SITE_KEY
 
+# CRITICAL: Fail fast if VITE_TURNSTILE_SITE_KEY is not set
+RUN if [ -z "$VITE_TURNSTILE_SITE_KEY" ]; then \
+      echo "❌ ERROR: VITE_TURNSTILE_SITE_KEY environment variable is required!"; \
+      exit 1; \
+    fi
+
 # Debug: Show what we're building with
 RUN echo "🔍 [Docker Build Debug]" && \
     echo "  VITE_API_URL: ${VITE_API_URL}" && \

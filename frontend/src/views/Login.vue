@@ -555,7 +555,16 @@ defineOptions({
 })
 
 // Cloudflare Turnstile site key from environment
-const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA'
+// In production builds, this MUST be set via Docker ENV
+// For local development, fallback to test key only if explicitly in dev mode
+const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || 
+  (import.meta.env.DEV ? '1x00000000000000000000AA' : '')
+
+if (!turnstileSiteKey) {
+  console.error('⚠️ VITE_TURNSTILE_SITE_KEY not set during build! Captcha will not work.')
+} else if (turnstileSiteKey === '1x00000000000000000000AA' && !import.meta.env.DEV) {
+  console.warn('⚠️ Using test Turnstile key in production build!')
+}
 
 const authStore = useAuthStore();
 const message = useMessage();

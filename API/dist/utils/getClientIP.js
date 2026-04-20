@@ -15,6 +15,10 @@ exports.getClientIP = getClientIP;
 exports.isCloudflareRequest = isCloudflareRequest;
 exports.getCloudflareMetadata = getCloudflareMetadata;
 function getClientIP(req) {
+    // Guard: ensure headers exist (for test mocks)
+    if (!req.headers) {
+        return req.ip || req.socket?.remoteAddress;
+    }
     // 1. Cloudflare provides the real IP in CF-Connecting-IP
     const cfConnectingIP = req.headers['cf-connecting-ip'];
     if (cfConnectingIP && typeof cfConnectingIP === 'string') {
@@ -49,6 +53,8 @@ function getClientIP(req) {
  * Check if the request is coming through Cloudflare proxy
  */
 function isCloudflareRequest(req) {
+    if (!req.headers)
+        return false;
     return !!(req.headers['cf-ray'] ||
         req.headers['cf-connecting-ip'] ||
         req.headers['cf-ipcountry']);
@@ -57,7 +63,7 @@ function isCloudflareRequest(req) {
  * Get Cloudflare-specific metadata if available
  */
 function getCloudflareMetadata(req) {
-    if (!isCloudflareRequest(req)) {
+    if (!req.headers || !isCloudflareRequest(req)) {
         return {};
     }
     return {

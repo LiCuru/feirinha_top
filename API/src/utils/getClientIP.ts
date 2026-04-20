@@ -13,6 +13,11 @@
 import { Request } from 'express';
 
 export function getClientIP(req: Request): string | undefined {
+  // Guard: ensure headers exist (for test mocks)
+  if (!req.headers) {
+    return req.ip || req.socket?.remoteAddress;
+  }
+
   // 1. Cloudflare provides the real IP in CF-Connecting-IP
   const cfConnectingIP = req.headers['cf-connecting-ip'];
   if (cfConnectingIP && typeof cfConnectingIP === 'string') {
@@ -52,6 +57,7 @@ export function getClientIP(req: Request): string | undefined {
  * Check if the request is coming through Cloudflare proxy
  */
 export function isCloudflareRequest(req: Request): boolean {
+  if (!req.headers) return false;
   return !!(
     req.headers['cf-ray'] || 
     req.headers['cf-connecting-ip'] ||
@@ -69,7 +75,7 @@ export function getCloudflareMetadata(req: Request): {
   timezone?: string;
   ray?: string;
 } {
-  if (!isCloudflareRequest(req)) {
+  if (!req.headers || !isCloudflareRequest(req)) {
     return {};
   }
 

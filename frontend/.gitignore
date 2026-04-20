@@ -1,4 +1,7 @@
+.env
 .env.docker
+.env.development
+.env.production
 # Logs
 logs
 *.log

@@ -174,6 +174,12 @@ exports.register = register;
 const login = async (req, res) => {
     try {
         const { email, senha, captchaToken } = req.body;
+        // Debug logging
+        console.log('🔵 [LOGIN] Request received');
+        console.log('🔵 [LOGIN] email:', email ? 'SET' : 'MISSING');
+        console.log('🔵 [LOGIN] senha:', senha ? 'SET' : 'MISSING');
+        console.log('🔵 [LOGIN] captchaToken:', captchaToken ? `SET (${captchaToken.substring(0, 20)}...)` : 'MISSING/NULL');
+        console.log('🔵 [LOGIN] req.body keys:', Object.keys(req.body));
         if (!email || !senha) {
             res.status(400).json({
                 error: 'Dados obrigatórios ausentes',

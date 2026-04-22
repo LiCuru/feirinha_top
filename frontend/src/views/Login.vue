@@ -1049,8 +1049,10 @@ const handleRegister = async () => {
 function initCaptcha() {
   // Make callbacks globally available
   window.onCaptchaSuccess = (token: string) => {
-    console.log('✅ Captcha token received');
+    console.log('✅ Captcha token received:', token ? token.substring(0, 20) + '...' : 'EMPTY');
+    console.log('✅ Setting captchaToken.value');
     captchaToken.value = token;
+    console.log('✅ captchaToken.value is now:', captchaToken.value ? 'SET' : 'NULL');
   };
   
   window.onCaptchaError = (error: any) => {
@@ -1066,13 +1068,23 @@ function initCaptcha() {
 
   // Load Turnstile script
   const script = document.createElement('script');
-  script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+  script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTurnstileLoad';
   script.async = true;
   script.defer = true;
   
-  script.onload = () => {
-    console.log('🔄 Turnstile script loaded');
+  // Global callback for Turnstile load
+  (window as any).onTurnstileLoad = () => {
+    console.log('🔄 Turnstile script loaded via callback');
     renderTurnstile();
+  };
+  
+  script.onload = () => {
+    console.log('🔄 Turnstile script loaded via onload');
+    if (!window.turnstile) {
+      console.error('⚠️ Script loaded but window.turnstile not available');
+    } else if (!(window as any).onTurnstileLoad) {
+      renderTurnstile();
+    }
   };
   
   script.onerror = () => {
@@ -1113,12 +1125,23 @@ function renderTurnstile() {
     // Render the widget explicitly with validated string sitekey
     turnstileWidgetId = window.turnstile.render(captchaRef.value, {
       sitekey: String(turnstileSiteKey), // Force string type
-      callback: 'onCaptchaSuccess',
-      'error-callback': 'onCaptchaError',
+      callback: (token: string) => {
+        console.log('✅ [CALLBACK] Turnstile success! Token length:', token?.length);
+        if (window.onCaptchaSuccess) {
+          window.onCaptchaSuccess(token);
+        }
+      },
+      'error-callback': (error: any) => {
+        console.error('❌ [CALLBACK] Turnstile error:', error);
+        if (window.onCaptchaError) {
+          window.onCaptchaError(error);
+        }
+      },
       theme: 'dark',
     });
     
     console.log('✅ Turnstile widget rendered with ID:', turnstileWidgetId);
+    console.log('✅ Callbacks registered as functions (not strings)');
   } catch (error) {
     console.error('❌ Error rendering Turnstile:', error);
     console.error('❌ Sitekey type:', typeof turnstileSiteKey, 'Value:', turnstileSiteKey);

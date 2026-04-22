@@ -121,9 +121,10 @@ const corsOptions = {
             return callback(null, true);
         }
 
-        // Allow requests with no origin (native apps, curl)
+        // Allow requests with no origin (native apps, curl, some security proxies)
+        // CrowdStrike and similar enterprise security tools may strip the Origin header
         if (!origin) {
-            recordCors(origin, true, 'no-origin');
+            recordCors(origin, true, 'no-origin-enterprise-proxy');
             return callback(null, true);
         }
 
@@ -179,8 +180,30 @@ const corsOptions = {
         return callback(new Error('Not allowed by CORS'));
     },
     methods: 'GET,POST,DELETE,PUT,PATCH,OPTIONS',
-    allowedHeaders: 'Content-Type,Authorization,X-Requested-With,Accept,x-device-info',
-    credentials: true
+    // Include headers commonly added by enterprise security tools
+    allowedHeaders: [
+        'Content-Type',
+        'Authorization',
+        'X-Requested-With',
+        'Accept',
+        'x-device-info',
+        // CrowdStrike and similar tools
+        'X-Forwarded-For',
+        'X-Forwarded-Host',
+        'X-Forwarded-Proto',
+        'X-Real-IP',
+        // Additional security headers
+        'X-Client-IP',
+        'X-ProxyUser-IP',
+        'CF-Connecting-IP',
+        'True-Client-IP',
+        // Cache control for security scanning
+        'Cache-Control',
+        'Pragma',
+    ].join(','),
+    credentials: true,
+    // Handle preflight caching to reduce OPTIONS requests through security proxies
+    maxAge: 86400, // 24 hours
 };
 
 console.log("Configurações do CORS:")

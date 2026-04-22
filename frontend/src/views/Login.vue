@@ -32,10 +32,6 @@
           <div 
             ref="captchaRef"
             class="cf-turnstile"
-            :data-sitekey="turnstileSiteKey"
-            data-callback="onCaptchaSuccess"
-            data-error-callback="onCaptchaError"
-            data-theme="dark"
           ></div>
         </n-form-item>
 
@@ -1048,29 +1044,80 @@ const handleRegister = async () => {
 function initCaptcha() {
   // Make callbacks globally available
   window.onCaptchaSuccess = (token: string) => {
+    console.log('✅ Captcha token received');
     captchaToken.value = token;
   };
   
   window.onCaptchaError = (error: any) => {
-    console.error('Captcha error:', error);
+    console.error('❌ Captcha error:', error);
     captchaToken.value = null;
   };
+
+  // Check if script is already loaded
+  if (window.turnstile) {
+    renderTurnstile();
+    return;
+  }
 
   // Load Turnstile script
   const script = document.createElement('script');
   script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
   script.async = true;
   script.defer = true;
+  
+  script.onload = () => {
+    console.log('🔄 Turnstile script loaded');
+    renderTurnstile();
+  };
+  
+  script.onerror = () => {
+    console.error('❌ Failed to load Turnstile script');
+  };
+  
   document.head.appendChild(script);
 }
 
+function renderTurnstile() {
+  if (!captchaRef.value || !window.turnstile) {
+    console.warn('⚠️ Cannot render Turnstile: ref or API not available');
+    return;
+  }
+
+  try {
+    // Remove existing widget if any
+    if (turnstileWidgetId) {
+      try {
+        window.turnstile.remove(turnstileWidgetId);
+      } catch (e) {
+        // Ignore removal errors
+      }
+    }
+
+    // Render the widget explicitly
+    turnstileWidgetId = window.turnstile.render(captchaRef.value, {
+      sitekey: turnstileSiteKey,
+      callback: 'onCaptchaSuccess',
+      'error-callback': 'onCaptchaError',
+      theme: 'dark',
+    });
+    
+    console.log('✅ Turnstile widget rendered with ID:', turnstileWidgetId);
+  } catch (error) {
+    console.error('❌ Error rendering Turnstile:', error);
+  }
+}
+
 function resetCaptcha() {
+  console.log('🔄 Resetting captcha');
   captchaToken.value = null;
   if (window.turnstile && turnstileWidgetId) {
     try {
       window.turnstile.reset(turnstileWidgetId);
+      console.log('✅ Captcha reset successful');
     } catch (e) {
-      console.warn('Failed to reset captcha:', e);
+      console.warn('⚠️ Failed to reset captcha, re-rendering:', e);
+      // If reset fails, try re-rendering
+      renderTurnstile();
     }
   }
 }

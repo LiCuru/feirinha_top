@@ -29,9 +29,10 @@
         </n-form-item>
 
         <n-form-item>
+          <!-- No cf-turnstile class to prevent automatic rendering -->
           <div 
             ref="captchaRef"
-            class="cf-turnstile"
+            style="min-height: 65px;"
           ></div>
         </n-form-item>
 
@@ -553,10 +554,14 @@ defineOptions({
 // Cloudflare Turnstile site key from environment
 // In production builds, this MUST be set via Docker ENV
 // For local development, fallback to test key only if explicitly in dev mode
-const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || 
-  (import.meta.env.DEV ? '1x00000000000000000000AA' : '')
+let rawKey = import.meta.env.VITE_TURNSTILE_SITE_KEY;
 
-if (!turnstileSiteKey) {
+// CRITICAL: Force to string type (Vite sometimes returns objects)
+const turnstileSiteKey = String(rawKey || (import.meta.env.DEV ? '1x00000000000000000000AA' : ''));
+
+console.log('🔑 [Turnstile] Type:', typeof turnstileSiteKey, 'Value:', turnstileSiteKey.substring(0, 20) + '...');
+
+if (!turnstileSiteKey || turnstileSiteKey === 'undefined') {
   console.error('⚠️ VITE_TURNSTILE_SITE_KEY not set during build! Captcha will not work.')
 } else if (turnstileSiteKey === '1x00000000000000000000AA' && !import.meta.env.DEV) {
   console.warn('⚠️ Using test Turnstile key in production build!')
@@ -1083,19 +1088,31 @@ function renderTurnstile() {
     return;
   }
 
+  // Validate sitekey
+  if (!turnstileSiteKey || typeof turnstileSiteKey !== 'string') {
+    console.error('❌ Invalid sitekey:', typeof turnstileSiteKey, turnstileSiteKey);
+    return;
+  }
+
   try {
     // Remove existing widget if any
     if (turnstileWidgetId) {
       try {
         window.turnstile.remove(turnstileWidgetId);
+        turnstileWidgetId = null;
       } catch (e) {
-        // Ignore removal errors
+        console.warn('⚠️ Could not remove existing widget:', e);
       }
     }
 
-    // Render the widget explicitly
+    // Clear the container
+    if (captchaRef.value) {
+      captchaRef.value.innerHTML = '';
+    }
+
+    // Render the widget explicitly with validated string sitekey
     turnstileWidgetId = window.turnstile.render(captchaRef.value, {
-      sitekey: turnstileSiteKey,
+      sitekey: String(turnstileSiteKey), // Force string type
       callback: 'onCaptchaSuccess',
       'error-callback': 'onCaptchaError',
       theme: 'dark',
@@ -1104,6 +1121,7 @@ function renderTurnstile() {
     console.log('✅ Turnstile widget rendered with ID:', turnstileWidgetId);
   } catch (error) {
     console.error('❌ Error rendering Turnstile:', error);
+    console.error('❌ Sitekey type:', typeof turnstileSiteKey, 'Value:', turnstileSiteKey);
   }
 }
 

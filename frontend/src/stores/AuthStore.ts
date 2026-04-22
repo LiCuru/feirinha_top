@@ -53,10 +53,19 @@ export const useAuthStore = defineStore('auth', () => {
     isLoading.value = true;
     error.value = null;
     
+    console.log('🟢 [AuthStore.login] Called with:');
+    console.log('  email:', email ? 'SET' : 'MISSING');
+    console.log('  senha:', senha ? 'SET' : 'MISSING');
+    console.log('  captchaToken:', captchaToken ? `SET (${captchaToken.substring(0, 20)}...)` : 'MISSING/UNDEFINED');
+    
     try {
       // Pre-warm the cache so login and all subsequent requests share the same fingerprint.
       clearDeviceInfoCache();
       const deviceInfo = getDeviceInfo();
+
+      const requestBody = { email, senha, captchaToken };
+      console.log('🟢 [AuthStore.login] Request body:', JSON.stringify(requestBody).substring(0, 100) + '...');
+      console.log('🟢 [AuthStore.login] Sending to:', `${ENDERECO_DE_REDE_DA_API}/auth/login`);
 
       const response = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/login`, {
         method: 'POST',
@@ -70,8 +79,10 @@ export const useAuthStore = defineStore('auth', () => {
             pixel_ratio:        deviceInfo.pixel_ratio,
           }),
         },
-        body: JSON.stringify({ email, senha, captchaToken }),
+        body: JSON.stringify(requestBody),
       });
+      
+      console.log('🟢 [AuthStore.login] Response status:', response.status);
 
   // Use a typed structure with optional known fields to avoid 'any'
   let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[] } = {};

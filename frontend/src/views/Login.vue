@@ -736,18 +736,29 @@ const registerRules: FormRules = {
 const handleLogin = async () => {
   if (!formRef.value) return;
   
+  console.log('🔵 [handleLogin] Starting login attempt');
+  console.log('🔵 [handleLogin] captchaToken.value:', captchaToken.value ? 'SET (' + captchaToken.value.substring(0, 20) + '...)' : 'NULL');
+  
   if (!captchaToken.value) {
+    console.error('❌ [handleLogin] No captcha token!');
     message.error('Por favor, complete a verificação de segurança');
     return;
   }
   
+  // Capture the token now to avoid race conditions
+  const tokenToSend = captchaToken.value;
+  console.log('🔵 [handleLogin] Token captured for sending:', tokenToSend.substring(0, 20) + '...');
+  
   try {
     await formRef.value.validate();
+    console.log('🔵 [handleLogin] Form validated, calling authStore.login');
     const result = await authStore.login(
       formData.value.email, 
       formData.value.senha,
-      captchaToken.value
+      tokenToSend
     );
+    
+    console.log('🔵 [handleLogin] Login result:', result.success ? 'SUCCESS' : 'FAILED');
     
     if (result.success) {
       if (result.requiresTwoFactor) {

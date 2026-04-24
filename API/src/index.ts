@@ -278,6 +278,24 @@ app.use(express.json({
     verify: (req, res, buf) => {
         // Skip verification for preflight or empty bodies
         if (req.method === 'OPTIONS' || !buf || buf.length === 0) return;
+        
+        // Debug: Log raw body for login requests
+        if (req.url === '/auth/login' && req.method === 'POST') {
+            const bodyStr = buf.toString();
+            console.log('🔴 [RAW BODY] Length:', bodyStr.length, 'chars');
+            console.log('🔴 [RAW BODY] Content:', bodyStr.substring(0, 150) + '...');
+            try {
+                const parsed = JSON.parse(bodyStr);
+                console.log('🔴 [RAW BODY] Parsed keys:', Object.keys(parsed));
+                console.log('🔴 [RAW BODY] Has captchaToken:', 'captchaToken' in parsed ? 'YES' : 'NO');
+                if (parsed.captchaToken) {
+                    console.log('🔴 [RAW BODY] captchaToken length:', parsed.captchaToken.length);
+                }
+            } catch (e) {
+                console.error('🔴 [RAW BODY] Parse error:', e);
+            }
+        }
+        
         try {
             JSON.parse(buf.toString());
         } catch (e) {

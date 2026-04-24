@@ -310,8 +310,26 @@ app.use(express.urlencoded({
 }));
 app.use(express.static('public'))
 
+// Debug: Log req.body right after express.json parsing
+app.use((req, res, next) => {
+    if (req.url === '/auth/login' && req.method === 'POST') {
+        console.log('🟠 [AFTER JSON PARSE] req.body keys:', Object.keys(req.body || {}));
+        console.log('🟠 [AFTER JSON PARSE] Has captchaToken:', 'captchaToken' in (req.body || {}));
+    }
+    next();
+});
+
 // Add cookie parser middleware
 app.use(cookieParser());
+
+// Debug: Log req.body after cookie parser
+app.use((req, res, next) => {
+    if (req.url === '/auth/login' && req.method === 'POST') {
+        console.log('🟣 [AFTER COOKIE PARSER] req.body keys:', Object.keys(req.body || {}));
+        console.log('🟣 [AFTER COOKIE PARSER] Has captchaToken:', 'captchaToken' in (req.body || {}));
+    }
+    next();
+});
 
 // Create rate limiters for different endpoints
 // Apply global sanitization middleware

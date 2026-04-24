@@ -493,8 +493,11 @@ const SKIP_SANITIZATION_FIELDS = new Set([
 // Additional sanitization middleware
 const sanitizeBody = (req, res, next) => {
     if (req.body) {
-        console.log('🟡 [SANITIZE] Before sanitization, keys:', Object.keys(req.body));
-        console.log('🟡 [SANITIZE] captchaToken present:', 'captchaToken' in req.body);
+        // Only log for login requests to reduce noise
+        if (req.url === '/auth/login' && req.method === 'POST') {
+            console.log('🟡 [SANITIZE] Before sanitization, keys:', Object.keys(req.body));
+            console.log('🟡 [SANITIZE] captchaToken present:', 'captchaToken' in req.body);
+        }
         Object.keys(req.body).forEach(key => {
             if (typeof req.body[key] === 'string') {
                 // Special handling for email

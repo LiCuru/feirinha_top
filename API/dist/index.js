@@ -266,8 +266,24 @@ exports.app.use(express_1.default.urlencoded({
     parameterLimit: 100 // Limit number of parameters
 }));
 exports.app.use(express_1.default.static('public'));
+// Debug: Log req.body right after express.json parsing
+exports.app.use((req, res, next) => {
+    if (req.url === '/auth/login' && req.method === 'POST') {
+        console.log('🟠 [AFTER JSON PARSE] req.body keys:', Object.keys(req.body || {}));
+        console.log('🟠 [AFTER JSON PARSE] Has captchaToken:', 'captchaToken' in (req.body || {}));
+    }
+    next();
+});
 // Add cookie parser middleware
 exports.app.use((0, cookie_parser_1.default)());
+// Debug: Log req.body after cookie parser
+exports.app.use((req, res, next) => {
+    if (req.url === '/auth/login' && req.method === 'POST') {
+        console.log('🟣 [AFTER COOKIE PARSER] req.body keys:', Object.keys(req.body || {}));
+        console.log('🟣 [AFTER COOKIE PARSER] Has captchaToken:', 'captchaToken' in (req.body || {}));
+    }
+    next();
+});
 // Create rate limiters for different endpoints
 // Apply global sanitization middleware
 exports.app.use(validation_1.sanitizeBody);

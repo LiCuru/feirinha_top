@@ -32,7 +32,7 @@
           <!-- No cf-turnstile class to prevent automatic rendering -->
           <div 
             ref="captchaRef"
-            style="min-height: 65px;"
+            class="captcha-container"
           ></div>
         </n-form-item>
 
@@ -1149,6 +1149,7 @@ function renderTurnstile() {
         }
       },
       theme: 'dark',
+      size: 'flexible', // Responsive sizing for mobile
     });
     
     console.log('✅ Turnstile widget rendered with ID:', turnstileWidgetId);
@@ -1262,10 +1263,30 @@ onUnmounted(() => {
   align-items: center
   min-height: 65px
 
+// Captcha container - responsive sizing
+.captcha-container
+  width: 100%
+  max-width: 100%
+  overflow: hidden
+  display: flex
+  justify-content: center
+  align-items: center
+  min-height: 65px
+
+// Ensure Turnstile iframe fits within container
+:deep(.captcha-container iframe)
+  max-width: 100% !important
+  width: 100% !important
+
 @media (max-width: 640px)
   .login-container
     padding: 1rem
     
   .login-card
     max-width: none
+  
+  // On mobile, ensure captcha doesn't overflow
+  .captcha-container
+    padding: 0
+    margin: 0 auto
 </style>

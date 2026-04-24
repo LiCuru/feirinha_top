@@ -487,7 +487,7 @@ const FIELD_TEXT_TYPES = {
 };
 // Fields that should NOT be sanitized (passwords, tokens, URLs)
 const SKIP_SANITIZATION_FIELDS = new Set([
-    'senha', 'senhaAtual', 'novaSenha', 'token',
+    'senha', 'senhaAtual', 'novaSenha', 'token', 'captchaToken',
     'website'
 ]);
 // Additional sanitization middleware

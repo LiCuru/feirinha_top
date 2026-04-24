@@ -493,6 +493,8 @@ const SKIP_SANITIZATION_FIELDS = new Set([
 // Additional sanitization middleware
 const sanitizeBody = (req, res, next) => {
     if (req.body) {
+        console.log('🟡 [SANITIZE] Before sanitization, keys:', Object.keys(req.body));
+        console.log('🟡 [SANITIZE] captchaToken present:', 'captchaToken' in req.body);
         Object.keys(req.body).forEach(key => {
             if (typeof req.body[key] === 'string') {
                 // Special handling for email
@@ -505,6 +507,7 @@ const sanitizeBody = (req, res, next) => {
                 }
                 // Skip sanitization for sensitive fields (passwords, tokens, URLs) - just trim
                 else if (SKIP_SANITIZATION_FIELDS.has(key)) {
+                    console.log(`🟡 [SANITIZE] Skipping sanitization for ${key}, just trimming`);
                     req.body[key] = req.body[key].trim();
                 }
                 // Use unified sanitizeText with appropriate type
@@ -514,6 +517,8 @@ const sanitizeBody = (req, res, next) => {
                 }
             }
         });
+        console.log('🟡 [SANITIZE] After sanitization, keys:', Object.keys(req.body));
+        console.log('🟡 [SANITIZE] captchaToken still present:', 'captchaToken' in req.body);
     }
     next();
 };

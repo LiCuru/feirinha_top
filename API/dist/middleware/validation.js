@@ -344,7 +344,15 @@ exports.loginSchema = joi_1.default.object({
         screen_color_depth: joi_1.default.number().integer().optional(),
         pixel_ratio: joi_1.default.number().optional(),
         MAC_address: joi_1.default.string().max(100).optional()
-    }).optional()
+    }).optional(),
+    captchaToken: joi_1.default.string()
+        .min(50)
+        .max(2048)
+        .optional()
+        .messages({
+        'string.min': 'Captcha token inválido',
+        'string.max': 'Captcha token inválido'
+    })
 });
 // New validation schemas for user management
 exports.changePasswordSchema = joi_1.default.object({
@@ -520,8 +528,11 @@ const sanitizeBody = (req, res, next) => {
                 }
             }
         });
-        console.log('🟡 [SANITIZE] After sanitization, keys:', Object.keys(req.body));
-        console.log('🟡 [SANITIZE] captchaToken still present:', 'captchaToken' in req.body);
+        // Only log for login requests to reduce noise
+        if (req.url === '/auth/login' && req.method === 'POST') {
+            console.log('🟡 [SANITIZE] After sanitization, keys:', Object.keys(req.body));
+            console.log('🟡 [SANITIZE] captchaToken still present:', 'captchaToken' in req.body);
+        }
     }
     next();
 };

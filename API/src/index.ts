@@ -84,6 +84,9 @@ import { requireAdmin } from './middleware/adminAuth';
 // Import activity logging middleware
 import { initRequestContext, activityLogger } from './middleware/activityLogger';
 
+// Import security check middleware
+import { checkSecurityRestrictions } from './middleware/securityCheck';
+
 // Import session cleanup service
 import { sessionCleanupService } from './services/sessionCleanupService';
 import { passwordResetTokenCleanupService } from './services/passwordResetTokenCleanupService';
@@ -376,6 +379,7 @@ taskRouter.use(activityLogger);
 
 // User registration (public endpoint)
 taskRouter.post('/register', 
+    checkSecurityRestrictions,
     registerLimiter,
     validateBody(registerSchema),
     register
@@ -383,6 +387,7 @@ taskRouter.post('/register',
 
 // Authentication routes (no authentication required)
 taskRouter.post('/auth/login', 
+    checkSecurityRestrictions,
     loginLimiter,
     validateBody(loginSchema),
     login
@@ -392,11 +397,13 @@ taskRouter.get('/auth/verify-email', verifyEmail);
 
 // Password reset (public endpoint)
 taskRouter.post('/auth/reset-password-request',
+    checkSecurityRestrictions,
     passwordResetRequestLimiter,
     validateBody(passwordResetRequestSchema),
     requestPasswordReset
 );
 taskRouter.post('/auth/reset-password',
+    checkSecurityRestrictions,
     validateBody(passwordResetSchema),
     resetPassword
 );

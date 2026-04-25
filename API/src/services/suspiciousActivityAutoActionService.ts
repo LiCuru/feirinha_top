@@ -311,37 +311,44 @@ export class SuspiciousActivityAutoActionService {
    * Check if a device is currently rate-limited based on recent suspicious activity
    */
   static async isDeviceRateLimited(deviceDetailId: string): Promise<boolean> {
-    const recentActivity = await prisma.suspiciousActivityLog.findFirst({
+    // Check auto_action_log table for recent rate limits
+    const recentRateLimit = await prisma.autoActionLog.findFirst({
       where: {
+        action_type: 'rate_limited',
         device_detail_id: deviceDetailId,
-        auto_action_taken: 'rate_limited',
-        created_at: {
+        action_status: 'executed',
+        executed_at: {
           gte: new Date(Date.now() - 15 * 60 * 1000), // Last 15 minutes
         },
       },
+      orderBy: {
+        executed_at: 'desc',
+      },
     });
 
-    return recentActivity !== null;
+    return recentRateLimit !== null;
   }
 
   /**
    * Check if an IP is currently blocked based on recent suspicious activity
    */
   static async isIPBlocked(ipAddress: string): Promise<boolean> {
-    // Find device(s) from this IP with temporary blocks
-    const blockedActivities = await prisma.suspiciousActivityLog.findMany({
+    // Check auto_action_log table for recent IP blocks
+    const recentBlock = await prisma.autoActionLog.findFirst({
       where: {
-        auto_action_taken: 'temporary_ip_block',
-        created_at: {
+        action_type: 'temporary_ip_block',
+        ip_address: ipAddress,
+        action_status: 'executed',
+        executed_at: {
           gte: new Date(Date.now() - 60 * 60 * 1000), // Last hour
         },
-        login_attempt_id: { not: null },
+      },
+      orderBy: {
+        executed_at: 'desc',
       },
     });
 
-    // For now, return true if any blocks exist for this timeframe
-    // In production, enhance this with proper IP address tracking
-    return blockedActivities.length > 0;
+    return recentBlock !== null;
   }
 
   /**

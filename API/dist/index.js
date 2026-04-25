@@ -65,6 +65,8 @@ const deviceVerification_1 = require("./middleware/deviceVerification");
 const adminAuth_1 = require("./middleware/adminAuth");
 // Import activity logging middleware
 const activityLogger_1 = require("./middleware/activityLogger");
+// Import security check middleware
+const securityCheck_1 = require("./middleware/securityCheck");
 // Import session cleanup service
 const sessionCleanupService_1 = require("./services/sessionCleanupService");
 const passwordResetTokenCleanupService_1 = require("./services/passwordResetTokenCleanupService");
@@ -319,14 +321,14 @@ const verify2FARecoveryLimiter = (0, validation_1.createIPRateLimiter)(60 * 60 *
 // Log authenticated requests automatically (skips when req.user is absent).
 taskRouter.use(activityLogger_1.activityLogger);
 // User registration (public endpoint)
-taskRouter.post('/register', registerLimiter, (0, validation_1.validateBody)(validation_1.registerSchema), auth_controllers_1.register);
+taskRouter.post('/register', securityCheck_1.checkSecurityRestrictions, registerLimiter, (0, validation_1.validateBody)(validation_1.registerSchema), auth_controllers_1.register);
 // Authentication routes (no authentication required)
-taskRouter.post('/auth/login', loginLimiter, (0, validation_1.validateBody)(validation_1.loginSchema), auth_controllers_1.login);
+taskRouter.post('/auth/login', securityCheck_1.checkSecurityRestrictions, loginLimiter, (0, validation_1.validateBody)(validation_1.loginSchema), auth_controllers_1.login);
 // Email verification
 taskRouter.get('/auth/verify-email', auth_controllers_1.verifyEmail);
 // Password reset (public endpoint)
-taskRouter.post('/auth/reset-password-request', passwordResetRequestLimiter, (0, validation_1.validateBody)(validation_1.passwordResetRequestSchema), auth_controllers_1.requestPasswordReset);
-taskRouter.post('/auth/reset-password', (0, validation_1.validateBody)(validation_1.passwordResetSchema), auth_controllers_1.resetPassword);
+taskRouter.post('/auth/reset-password-request', securityCheck_1.checkSecurityRestrictions, passwordResetRequestLimiter, (0, validation_1.validateBody)(validation_1.passwordResetRequestSchema), auth_controllers_1.requestPasswordReset);
+taskRouter.post('/auth/reset-password', securityCheck_1.checkSecurityRestrictions, (0, validation_1.validateBody)(validation_1.passwordResetSchema), auth_controllers_1.resetPassword);
 // Protected authentication routes (authentication required)
 taskRouter.post('/auth/logout', sessionAuth_1.authenticateSession, logoutLimiter, auth_controllers_1.logout);
 taskRouter.post('/auth/logout-all', sessionAuth_1.authenticateSession, logoutAllLimiter, auth_controllers_1.logoutAll);

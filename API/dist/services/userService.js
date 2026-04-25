@@ -12,6 +12,7 @@ const passwordService_1 = require("./passwordService");
 const loginAttemptService_1 = require("./loginAttemptService");
 const deviceDetailService_1 = require("./deviceDetailService");
 const twoFactorHistoryService_1 = require("./twoFactorHistoryService");
+const ThreatDetectionService_1 = require("./threatDetection/ThreatDetectionService");
 class UserService {
     /**
      * Get user by ID
@@ -170,6 +171,15 @@ class UserService {
             const deviceDetail = await deviceDetailService_1.DeviceDetailService.findOrCreate(fingerprintHash, deviceInfo);
             deviceDetailId = deviceDetail.id;
         }
+        // Check if access should be blocked before processing login
+        const blockCheck = await ThreatDetectionService_1.ThreatDetectionService.shouldBlockAccess({
+            email,
+            deviceDetailId,
+            ipAddress: deviceInfo?.ip,
+        });
+        if (blockCheck.blocked) {
+            throw new errorHandler_1.UnauthorizedError(blockCheck.reason || 'Acesso bloqueado temporariamente.');
+        }
         const user = await prismaClient_1.prisma.usuario.findUnique({
             where: { email },
             select: {
@@ -183,7 +193,7 @@ class UserService {
         if (!user) {
             // Record the attempt even for unknown emails — essential for detecting
             // credential stuffing and email enumeration attacks.
-            await loginAttemptService_1.LoginAttemptService.recordLoginAttempt({
+            const loginAttempt = await loginAttemptService_1.LoginAttemptService.recordLoginAttempt({
                 usuario_id: null,
                 email,
                 success: false,
@@ -191,6 +201,23 @@ class UserService {
                 device_detail_id: deviceDetailId || undefined,
                 logContext: { ipAddress: deviceInfo?.ip, deviceDetailId },
             });
+            // Run threat detection for unknown user attempts
+            const threat = await ThreatDetectionService_1.ThreatDetectionService.detectThreats({
+                email,
+                deviceDetailId,
+                ipAddress: deviceInfo?.ip,
+                userAgent: deviceInfo?.userAgent,
+                loginAttemptId: loginAttempt.id,
+                isLoginSuccess: false,
+            });
+            if (threat.threatDetected) {
+                await ThreatDetectionService_1.ThreatDetectionService.recordAndRespondToThreat(threat, {
+                    email,
+                    deviceDetailId,
+                    ipAddress: deviceInfo?.ip,
+                    loginAttemptId: loginAttempt.id,
+                });
+            }
             throw new errorHandler_1.UnauthorizedError('Credenciais inválidas.');
         }
         // Get the latest password by timestamp
@@ -220,7 +247,7 @@ class UserService {
         }
         const valid = await passwordService_1.PasswordService.verifyPassword(senha, password.senha_hash);
         if (!valid) {
-            await loginAttemptService_1.LoginAttemptService.recordLoginAttempt({
+            const loginAttempt = await loginAttemptService_1.LoginAttemptService.recordLoginAttempt({
                 usuario_id: user.id,
                 email,
                 success: false,
@@ -228,6 +255,25 @@ class UserService {
                 device_detail_id: deviceDetailId || undefined,
                 logContext: { ipAddress: deviceInfo?.ip, deviceDetailId },
             });
+            // Run threat detection for failed login
+            const threat = await ThreatDetectionService_1.ThreatDetectionService.detectThreats({
+                usuarioId: user.id,
+                email,
+                deviceDetailId,
+                ipAddress: deviceInfo?.ip,
+                userAgent: deviceInfo?.userAgent,
+                loginAttemptId: loginAttempt.id,
+                isLoginSuccess: false,
+            });
+            if (threat.threatDetected) {
+                await ThreatDetectionService_1.ThreatDetectionService.recordAndRespondToThreat(threat, {
+                    usuarioId: user.id,
+                    email,
+                    deviceDetailId,
+                    ipAddress: deviceInfo?.ip,
+                    loginAttemptId: loginAttempt.id,
+                });
+            }
             throw new errorHandler_1.UnauthorizedError('Credenciais inválidas.');
         }
         // Check if email is verified
@@ -304,6 +350,25 @@ class UserService {
         }
         // Create session with audit trail
         const { sessionToken } = await sessionServiceSecure_1.SecureSessionService.createSession(user.id, deviceInfo, { loginAttemptId: loginAttempt.id });
+        // Run threat detection for successful login (check for takeover indicators, concurrent sessions, etc.)
+        const threat = await ThreatDetectionService_1.ThreatDetectionService.detectThreats({
+            usuarioId: user.id,
+            email,
+            deviceDetailId,
+            ipAddress: deviceInfo?.ip,
+            userAgent: deviceInfo?.userAgent,
+            loginAttemptId: loginAttempt.id,
+            isLoginSuccess: true,
+        });
+        if (threat.threatDetected) {
+            await ThreatDetectionService_1.ThreatDetectionService.recordAndRespondToThreat(threat, {
+                usuarioId: user.id,
+                email,
+                deviceDetailId,
+                ipAddress: deviceInfo?.ip,
+                loginAttemptId: loginAttempt.id,
+            });
+        }
         return {
             requiresTwoFactor: false,
             requiresPasswordChange: password.is_one_time,
@@ -335,6 +400,25 @@ class UserService {
             device_detail_id: undefined,
         });
         const { sessionToken, deviceDetailId } = await sessionServiceSecure_1.SecureSessionService.createSession(user.id, deviceInfo ?? null, { loginAttemptId: loginAttempt.id });
+        // Run threat detection for 2FA-completed login
+        const threat = await ThreatDetectionService_1.ThreatDetectionService.detectThreats({
+            usuarioId: user.id,
+            email,
+            deviceDetailId,
+            ipAddress: deviceInfo?.ip,
+            userAgent: deviceInfo?.userAgent,
+            loginAttemptId: loginAttempt.id,
+            isLoginSuccess: true,
+        });
+        if (threat.threatDetected) {
+            await ThreatDetectionService_1.ThreatDetectionService.recordAndRespondToThreat(threat, {
+                usuarioId: user.id,
+                email,
+                deviceDetailId,
+                ipAddress: deviceInfo?.ip,
+                loginAttemptId: loginAttempt.id,
+            });
+        }
         // Resolve admin status
         let isAdmin = false;
         const [funcRow, acessoRow] = await Promise.all([

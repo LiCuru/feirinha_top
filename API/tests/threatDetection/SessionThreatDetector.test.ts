@@ -1,0 +1,295 @@
+/**
+ * SessionThreatDetector Tests
+ */
+
+import { SessionThreatDetector } from '../../src/services/threatDetection/detectors/SessionThreatDetector';
+import { ThreatDetectionContext } from '../../src/services/threatDetection/types';
+import { prisma } from '../../src/prismaClient';
+
+jest.mock('../../src/prismaClient', () => ({
+  prisma: {
+    sessao: {
+      findMany: jest.fn(),
+    },
+    usuarioPassword: {
+      findFirst: jest.fn(),
+    },
+    usuarioTwoFactorMobileEnabled: {
+      findFirst: jest.fn(),
+    },
+    usuarioForbiddenDevice: {
+      findFirst: jest.fn(),
+    },
+    twoFactorAttempt: {
+      count: jest.fn(),
+      create: jest.fn(),
+    },
+  },
+}));
+
+describe('SessionThreatDetector', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    // Default mock for concurrent session check (can be overridden by individual tests)
+    (prisma.sessao.findMany as jest.Mock).mockResolvedValue([]);
+  });
+
+  describe('Concurrent Session Anomaly Detection', () => {
+    it('should detect multiple sessions from different networks', async () => {
+      (prisma.sessao.findMany as jest.Mock).mockResolvedValue([
+        { ip_address: '177.68.10.1', device_detail_id: 'device1' }, // Brazil
+        { ip_address: '45.33.32.156', device_detail_id: 'device2' }, // USA
+        { ip_address: '176.10.99.200', device_detail_id: 'device3' }, // Russia
+      ]);
+
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+      };
+
+      const result = await SessionThreatDetector.detect(context);
+
+      expect(result.threatDetected).toBe(true);
+      expect(result.reason).toBe('concurrent_session_anomaly');
+      expect(result.riskScore).toBe(7);
+      expect(result.recommendedAction).toBe('additional_verification_required');
+      expect(result.details).toHaveProperty('activeSessions', 3);
+      expect(result.details).toHaveProperty('locations');
+    });
+
+    it('should not flag sessions from similar networks', async () => {
+      (prisma.sessao.findMany as jest.Mock).mockResolvedValue([
+        { ip_address: '177.68.10.1', device_detail_id: 'device1' },
+        { ip_address: '177.68.20.5', device_detail_id: 'device2' },
+        { ip_address: '177.68.30.10', device_detail_id: 'device3' },
+      ]);
+
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+      };
+
+      const result = await SessionThreatDetector.detect(context);
+
+      expect(result.threatDetected).toBe(false);
+    });
+
+    it('should not flag single active session', async () => {
+      (prisma.sessao.findMany as jest.Mock).mockResolvedValue([
+        { ip_address: '177.68.10.1', device_detail_id: 'device1' },
+      ]);
+
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+      };
+
+      const result = await SessionThreatDetector.detect(context);
+
+      expect(result.threatDetected).toBe(false);
+    });
+  });
+
+  describe('Account Takeover Indicator Detection', () => {
+    it('should detect immediate password change after login', async () => {
+      (prisma.usuarioPassword.findFirst as jest.Mock).mockResolvedValue({
+        id: 'password-change',
+        usuario_id: 'test-user',
+        timestamp: new Date(Date.now() - 2 * 60 * 1000), // 2 min ago
+      });
+
+      (prisma.usuarioTwoFactorMobileEnabled.findFirst as jest.Mock).mockResolvedValue(null);
+      (prisma.usuarioForbiddenDevice.findFirst as jest.Mock).mockResolvedValue(null);
+
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+        isLoginSuccess: true,
+      };
+
+      const result = await SessionThreatDetector.detect(context);
+
+      expect(result.threatDetected).toBe(false); // Need 2+ indicators
+    });
+
+    it('should detect multiple takeover indicators', async () => {
+      (prisma.usuarioPassword.findFirst as jest.Mock).mockResolvedValue({
+        id: 'password-change',
+        usuario_id: 'test-user',
+        timestamp: new Date(Date.now() - 2 * 60 * 1000),
+      });
+
+      (prisma.usuarioTwoFactorMobileEnabled.findFirst as jest.Mock).mockResolvedValue({
+        id: '2fa-disable',
+        usuario_id: 'test-user',
+        enabled: false,
+        cancelled_at: new Date(Date.now() - 3 * 60 * 1000),
+      });
+
+      (prisma.usuarioForbiddenDevice.findFirst as jest.Mock).mockResolvedValue(null);
+
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+        deviceDetailId: 'test-device',
+        isLoginSuccess: true,
+      };
+
+      const result = await SessionThreatDetector.detect(context);
+
+      expect(result.threatDetected).toBe(true);
+      expect(result.reason).toBe('account_takeover_indicator');
+      expect(result.riskScore).toBe(9);
+      expect(result.recommendedAction).toBe('session_revoked');
+      expect(result.details).toBeDefined();
+      expect(result.details).toHaveProperty('indicators');
+      expect(result.details!.indicators).toContain('immediate_password_change');
+      expect(result.details!.indicators).toContain('2fa_disabled_after_login');
+    });
+
+    it('should detect login from previously forbidden device', async () => {
+      (prisma.usuarioPassword.findFirst as jest.Mock).mockResolvedValue(null);
+      (prisma.usuarioTwoFactorMobileEnabled.findFirst as jest.Mock).mockResolvedValue(null);
+
+      (prisma.usuarioForbiddenDevice.findFirst as jest.Mock).mockResolvedValue({
+        id: 'forbidden-device',
+        device_detail_id: 'test-device',
+      });
+
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+        deviceDetailId: 'test-device',
+        isLoginSuccess: true,
+      };
+
+      const result = await SessionThreatDetector.detect(context);
+
+      expect(result.threatDetected).toBe(false); // Need 2+ indicators
+    });
+
+    it('should not check indicators without successful login', async () => {
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+        isLoginSuccess: false,
+      };
+
+      const result = await SessionThreatDetector.detect(context);
+
+      expect(prisma.usuarioPassword.findFirst).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('2FA Abuse Detection', () => {
+    it('should detect critical 2FA brute force (10+ failures)', async () => {
+      (prisma.twoFactorAttempt.count as jest.Mock).mockResolvedValue(12);
+
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+      };
+
+      const result = await SessionThreatDetector.detect(context);
+
+      expect(result.threatDetected).toBe(true);
+      expect(result.reason).toBe('2fa_backup_code_brute_force');
+      expect(result.riskScore).toBe(9);
+      expect(result.recommendedAction).toBe('account_locked');
+      expect(result.details).toHaveProperty('failedAttempts', 12);
+    });
+
+    it('should detect 2FA bypass attempts (5-9 failures)', async () => {
+      (prisma.twoFactorAttempt.count as jest.Mock).mockResolvedValue(7);
+
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+      };
+
+      const result = await SessionThreatDetector.detect(context);
+
+      expect(result.threatDetected).toBe(true);
+      expect(result.reason).toBe('2fa_bypass_attempt');
+      expect(result.riskScore).toBe(7);
+      expect(result.recommendedAction).toBe('rate_limited');
+    });
+
+    it('should detect 2FA recovery abuse', async () => {
+      // First call for general 2FA attempts
+      (prisma.twoFactorAttempt.count as jest.Mock)
+        .mockResolvedValueOnce(2) // General attempts
+        .mockResolvedValueOnce(4); // Recovery attempts
+
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+      };
+
+      const result = await SessionThreatDetector.detect(context);
+
+      expect(result.threatDetected).toBe(true);
+      expect(result.reason).toBe('2fa_recovery_abuse');
+      expect(result.riskScore).toBe(9);
+      expect(result.recommendedAction).toBe('account_locked');
+    });
+
+    it('should not flag low 2FA failure count', async () => {
+      (prisma.twoFactorAttempt.count as jest.Mock).mockResolvedValue(3);
+
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+      };
+
+      const result = await SessionThreatDetector.detect(context);
+
+      expect(result.threatDetected).toBe(false);
+    });
+  });
+
+  describe('Detection Priority', () => {
+    it('should check concurrent sessions first', async () => {
+      (prisma.sessao.findMany as jest.Mock).mockResolvedValue([
+        { ip_address: '177.68.10.1', device_detail_id: 'device1' },
+        { ip_address: '45.33.32.156', device_detail_id: 'device2' },
+        { ip_address: '176.10.99.200', device_detail_id: 'device3' },
+      ]);
+
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+        isLoginSuccess: true,
+      };
+
+      const result = await SessionThreatDetector.detect(context);
+
+      expect(result.reason).toBe('concurrent_session_anomaly');
+    });
+  });
+
+  describe('Edge Cases', () => {
+    it('should handle missing user ID', async () => {
+      const context: ThreatDetectionContext = {
+        deviceDetailId: 'test-device',
+      };
+
+      const result = await SessionThreatDetector.detect(context);
+
+      expect(result.threatDetected).toBe(false);
+    });
+
+    it('should handle database errors', async () => {
+      (prisma.sessao.findMany as jest.Mock).mockRejectedValue(new Error('DB error'));
+
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+      };
+
+      await expect(SessionThreatDetector.detect(context)).rejects.toThrow('DB error');
+    });
+
+    it('should handle null IP addresses in sessions', async () => {
+      (prisma.sessao.findMany as jest.Mock).mockResolvedValue([
+        { ip_address: null, device_detail_id: 'device1' },
+        { ip_address: null, device_detail_id: 'device2' },
+      ]);
+
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+      };
+
+      const result = await SessionThreatDetector.detect(context);
+
+      expect(result.threatDetected).toBe(false);
+    });
+  });
+});

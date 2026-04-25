@@ -278,7 +278,7 @@ Table user_activity_log [headercolor: #16a085] {
   tabela_modificada_id uuid [ref: > tabela_modificada.id]
 }
 
-Table produto_tipo [headercolor: #2E7D32] {
+Table item_tipo [headercolor: #2E7D32] {
   id uuid [pk]
   tipo varchar(100) [not null, unique]
   modified_by uuid [not null]
@@ -286,10 +286,10 @@ Table produto_tipo [headercolor: #2E7D32] {
   modification_type varchar(20) [not null]
 }
 
-Table produto_categoria [headercolor: #2E7D32] {
+Table item_categoria [headercolor: #2E7D32] {
   id uuid [pk]
   categoria varchar(100) [not null, unique]
-  produto_id uuid
+  item_id uuid
   modified_by uuid [not null]
   modified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   modification_type varchar(20) [not null]
@@ -304,7 +304,77 @@ Table especie [headercolor: #808080] {
   especie_crioula boolean [default: false]
 }
 
-Table produto [headercolor: #2E7D32] {
+Table mes [headercolor: #808080] {
+  id uuid [pk]
+  mes varchar(20) [not null]
+}
+
+Table referencia [headercolor: #808080] {
+  id uuid [pk]
+  nome varchar(255)
+  ano int
+  link varchar(500)
+  editora varchar(255)
+  autor varchar(255)
+  capitulo varchar(255)
+}
+
+Table propriedade_medicinal [headercolor: #808080] {
+  id uuid [pk]
+  propriedade varchar(255) [not null]
+  descricao text
+  referencia_id uuid [ref: > referencia.id]
+}
+
+Table especie_propriedade_medicinal [headercolor: #808080] {
+  especie_id uuid [not null, ref: > especie.id]
+  propriedade_medicinal_id uuid [not null, ref: > propriedade_medicinal.id]
+  referencia_id uuid [ref: > referencia.id]
+}
+
+Table propriedade_agroecologica [headercolor: #808080] {
+  id uuid [pk]
+  nome varchar(255) [not null]
+  descricao text
+  referencia_id uuid [ref: > referencia.id]
+}
+
+Table especie_propriedade_agroecologica [headercolor: #808080] {
+  especie_id uuid [not null, ref: > especie.id]
+  propriedade_agroecologica_id uuid [not null, ref: > propriedade_agroecologica.id]
+  referencia_id uuid [ref: > referencia.id]
+}
+
+Table especie_meses_plantio [headercolor: #808080] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  mes_id uuid [not null, ref: > mes.id]
+  referencia_id uuid [ref: > referencia.id]
+}
+
+Table especie_meses_floracao [headercolor: #808080] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  mes_id uuid [not null, ref: > mes.id]
+  referencia_id uuid [ref: > referencia.id]
+}
+
+Table especie_meses_frutificacao [headercolor: #808080] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  mes_id uuid [not null, ref: > mes.id]
+  referencia_id uuid [ref: > referencia.id]
+}
+
+Table especie_dias_plantio_colheita [headercolor: #808080] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  dias_min int
+  dias_max int
+  referencia_id uuid [ref: > referencia.id]
+}
+
+Table item [headercolor: #2E7D32] {
   id uuid [pk]
   usuario_produtor_id uuid
   grupo_produtor_id uuid
@@ -318,25 +388,25 @@ Table produto [headercolor: #2E7D32] {
   deleted boolean [default: false]
 }
 
-Table produto_nome [headercolor: #2E7D32] {
+Table item_nome [headercolor: #2E7D32] {
   id uuid [pk]
-  produto_id uuid [not null]
+  item_id uuid [not null]
   nome varchar(255) [not null]
   named_by uuid [not null]
   named_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Table produto_descricao [headercolor: #2E7D32] {
+Table item_descricao [headercolor: #2E7D32] {
   id uuid [pk]
-  produto_id uuid [not null]
+  item_id uuid [not null]
   descricao text [not null]
   described_by uuid [not null]
   described_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Table produto_imagem [headercolor: #2E7D32] {
+Table item_imagem [headercolor: #2E7D32] {
   id uuid [pk]
-  produto_id uuid [not null]
+  item_id uuid [not null]
   imagem_id uuid [not null]
   linked_by uuid [not null]
   linked_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -350,7 +420,7 @@ Table post_unidade [headercolor: #4D470F] {
 
 Table post [headercolor: #4D470F] {
   id uuid [pk]
-  produto_id uuid [not null]
+  item_id uuid [not null]
   grupo_vendedor_id uuid
   usuario_vendedor_id uuid
   grupo_fornecedor_id uuid
@@ -563,7 +633,15 @@ Table post_nome [headercolor: #4D470F] {
   named_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Table post_preco [headercolor: #4D470F] {
+Table post_preco_venda [headercolor: #4D470F] {
+  id uuid [pk]
+  post_id uuid [not null]
+  preco_unitario decimal(14,4) [not null]
+  priced_by uuid [not null, ref: > usuario.id]
+  priced_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table post_preco_compra [headercolor: #4D470F] {
   id uuid [pk]
   post_id uuid [not null]
   preco_unitario decimal(14,4) [not null]
@@ -673,10 +751,10 @@ Table compra [headercolor: #990D0D] {
   entregue_por uuid
 }
 
-Table compra_produto [headercolor: #990D0D] {
+Table compra_item [headercolor: #990D0D] {
   compra_id uuid [not null]
   post_id uuid [not null]
-  produto_id uuid [not null]
+  item_id uuid [not null]
   quantidade int [not null]
   preco_unitario decimal(14,4) [not null]
   unidade_snapshot varchar(50)
@@ -726,22 +804,22 @@ Ref: sessao_detail.login_attempt_id > login_attempt.id
 Ref: user_activity_log.sessao_detail_id > sessao_detail.id
 Ref: user_activity_log.usuario_id > usuario.id
 Ref: user_activity_log.device_detail_id > device_detail.id
-Ref: produto_tipo.modified_by > usuario.id
-Ref: produto_categoria.produto_id > produto.id
-Ref: produto_categoria.modified_by > usuario.id
-Ref: produto.usuario_produtor_id > usuario.id
-Ref: produto.grupo_produtor_id > grupo.id
-Ref: produto.tipo_id > produto_tipo.id
-Ref: produto.especie_id > especie.id
-Ref: produto.modified_by > usuario.id
-Ref: produto_nome.produto_id > produto.id
-Ref: produto_nome.named_by > usuario.id
-Ref: produto_descricao.produto_id > produto.id
-Ref: produto_descricao.described_by > usuario.id
-Ref: produto_imagem.produto_id > produto.id
-Ref: produto_imagem.imagem_id > imagem.id
-Ref: produto_imagem.linked_by > usuario.id
-Ref: post.produto_id > produto.id
+Ref: item_tipo.modified_by > usuario.id
+Ref: item_categoria.item_id > item.id
+Ref: item_categoria.modified_by > usuario.id
+Ref: item.usuario_produtor_id > usuario.id
+Ref: item.grupo_produtor_id > grupo.id
+Ref: item.tipo_id > item_tipo.id
+Ref: item.especie_id > especie.id
+Ref: item.modified_by > usuario.id
+Ref: item_nome.item_id > item.id
+Ref: item_nome.named_by > usuario.id
+Ref: item_descricao.item_id > item.id
+Ref: item_descricao.described_by > usuario.id
+Ref: item_imagem.item_id > item.id
+Ref: item_imagem.imagem_id > imagem.id
+Ref: item_imagem.linked_by > usuario.id
+Ref: post.item_id > item.id
 Ref: post.usuario_fornecedor_id > usuario.id
 Ref: post.grupo_vendedor_id > grupo.id
 Ref: post.usuario_vendedor_id > usuario.id
@@ -827,8 +905,9 @@ Ref: compra.cancelled_by > usuario.id
 Ref: compra.separado_por > usuario.id
 Ref: compra.conferido_por > usuario.id
 Ref: compra.entregue_por > usuario.id
-Ref: compra_produto.compra_id > compra.id
-Ref: "compra_produto"."post_id" > "post"."id" [color: #E4A62E]
-Ref: compra_produto.produto_id > produto.id
+Ref: compra_item.compra_id > compra.id
+Ref: "compra_item"."post_id" > "post"."id" [color: #E4A62E]
+Ref: compra_item.item_id > item.id
 Ref: pagamento_pix.compra_id > compra.id
-Ref: "post_preco"."post_id" > "post"."id" [color: #f1c40f]
+Ref: "post_preco_venda"."post_id" > "post"."id" [color: #f1c40f]
+Ref: "post_preco_compra"."post_id" > "post"."id" [color: #f1c40f]

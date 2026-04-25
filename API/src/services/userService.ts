@@ -6,6 +6,7 @@ import { PasswordService, UpdatePasswordData } from './passwordService';
 import { LoginAttemptService } from './loginAttemptService';
 import { DeviceDetailService, DeviceInfo } from './deviceDetailService';
 import { getTwoFactorEnabled, getTwoFactorRequired, getMobileEnabled, getMobileRequired, getEmailTwoFactorEnabled } from './twoFactorHistoryService';
+import { ThreatDetectionService } from './threatDetection/ThreatDetectionService';
 
 export interface CreateUserData {
     email: string;
@@ -215,6 +216,17 @@ export class UserService {
             deviceDetailId = deviceDetail.id;
         }
 
+        // Check if access should be blocked before processing login
+        const blockCheck = await ThreatDetectionService.shouldBlockAccess({
+            email,
+            deviceDetailId,
+            ipAddress: deviceInfo?.ip,
+        });
+
+        if (blockCheck.blocked) {
+            throw new UnauthorizedError(blockCheck.reason || 'Acesso bloqueado temporariamente.');
+        }
+
         const user = await prisma.usuario.findUnique({
             where: { email },
             select: {
@@ -229,7 +241,7 @@ export class UserService {
         if (!user) {
             // Record the attempt even for unknown emails — essential for detecting
             // credential stuffing and email enumeration attacks.
-            await LoginAttemptService.recordLoginAttempt({
+            const loginAttempt = await LoginAttemptService.recordLoginAttempt({
                 usuario_id: null,
                 email,
                 success: false,
@@ -237,6 +249,26 @@ export class UserService {
                 device_detail_id: deviceDetailId || undefined,
                 logContext: { ipAddress: deviceInfo?.ip, deviceDetailId },
             });
+
+            // Run threat detection for unknown user attempts
+            const threat = await ThreatDetectionService.detectThreats({
+                email,
+                deviceDetailId,
+                ipAddress: deviceInfo?.ip,
+                userAgent: deviceInfo?.userAgent,
+                loginAttemptId: loginAttempt.id,
+                isLoginSuccess: false,
+            });
+
+            if (threat.threatDetected) {
+                await ThreatDetectionService.recordAndRespondToThreat(threat, {
+                    email,
+                    deviceDetailId,
+                    ipAddress: deviceInfo?.ip,
+                    loginAttemptId: loginAttempt.id,
+                });
+            }
+
             throw new UnauthorizedError('Credenciais inválidas.');
         }
 
@@ -271,7 +303,7 @@ export class UserService {
         const valid = await PasswordService.verifyPassword(senha, password.senha_hash);
 
         if (!valid) {
-            await LoginAttemptService.recordLoginAttempt({
+            const loginAttempt = await LoginAttemptService.recordLoginAttempt({
                 usuario_id: user.id,
                 email,
                 success: false,
@@ -279,6 +311,28 @@ export class UserService {
                 device_detail_id: deviceDetailId || undefined,
                 logContext: { ipAddress: deviceInfo?.ip, deviceDetailId },
             });
+
+            // Run threat detection for failed login
+            const threat = await ThreatDetectionService.detectThreats({
+                usuarioId: user.id,
+                email,
+                deviceDetailId,
+                ipAddress: deviceInfo?.ip,
+                userAgent: deviceInfo?.userAgent,
+                loginAttemptId: loginAttempt.id,
+                isLoginSuccess: false,
+            });
+
+            if (threat.threatDetected) {
+                await ThreatDetectionService.recordAndRespondToThreat(threat, {
+                    usuarioId: user.id,
+                    email,
+                    deviceDetailId,
+                    ipAddress: deviceInfo?.ip,
+                    loginAttemptId: loginAttempt.id,
+                });
+            }
+
             throw new UnauthorizedError('Credenciais inválidas.');
         }
 
@@ -372,6 +426,27 @@ export class UserService {
             { loginAttemptId: loginAttempt.id }
         );
 
+        // Run threat detection for successful login (check for takeover indicators, concurrent sessions, etc.)
+        const threat = await ThreatDetectionService.detectThreats({
+            usuarioId: user.id,
+            email,
+            deviceDetailId,
+            ipAddress: deviceInfo?.ip,
+            userAgent: deviceInfo?.userAgent,
+            loginAttemptId: loginAttempt.id,
+            isLoginSuccess: true,
+        });
+
+        if (threat.threatDetected) {
+            await ThreatDetectionService.recordAndRespondToThreat(threat, {
+                usuarioId: user.id,
+                email,
+                deviceDetailId,
+                ipAddress: deviceInfo?.ip,
+                loginAttemptId: loginAttempt.id,
+            });
+        }
+
         return {
             requiresTwoFactor: false,
             requiresPasswordChange: password.is_one_time,
@@ -419,6 +494,27 @@ export class UserService {
             deviceInfo ?? null,
             { loginAttemptId: loginAttempt.id },
         );
+
+        // Run threat detection for 2FA-completed login
+        const threat = await ThreatDetectionService.detectThreats({
+            usuarioId: user.id,
+            email,
+            deviceDetailId,
+            ipAddress: deviceInfo?.ip,
+            userAgent: deviceInfo?.userAgent,
+            loginAttemptId: loginAttempt.id,
+            isLoginSuccess: true,
+        });
+
+        if (threat.threatDetected) {
+            await ThreatDetectionService.recordAndRespondToThreat(threat, {
+                usuarioId: user.id,
+                email,
+                deviceDetailId,
+                ipAddress: deviceInfo?.ip,
+                loginAttemptId: loginAttempt.id,
+            });
+        }
 
         // Resolve admin status
         let isAdmin = false;

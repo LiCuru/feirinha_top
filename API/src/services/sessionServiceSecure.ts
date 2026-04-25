@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
 import { DeviceDetailService, DeviceInfo } from './deviceDetailService';
+import { ThreatDetectionService } from './threatDetection/ThreatDetectionService';
 
 /**
  * Secure Session Service with Argon2id Token Hashing and Hybrid Device Validation
@@ -539,6 +540,37 @@ export class SecureSessionService {
                         where: { id: candidate.id },
                         data: { last_used_at: new Date() }
                     });
+
+                    // Run comprehensive threat detection on session validation
+                    try {
+                        const threat = await ThreatDetectionService.detectThreats({
+                            usuarioId: candidate.usuario_id,
+                            deviceDetailId: deviceId,
+                            ipAddress: currentIP,
+                            userAgent: currentDeviceInfo?.userAgent,
+                            sessionId: candidate.id,
+                            isNewSession: false,
+                            previousIpAddress: candidate.ip_address,
+                        });
+
+                        if (threat.threatDetected && threat.riskScore >= 7) {
+                            // Only record high-risk threats during session validation
+                            await ThreatDetectionService.recordAndRespondToThreat(threat, {
+                                usuarioId: candidate.usuario_id,
+                                deviceDetailId: deviceId,
+                                ipAddress: currentIP,
+                                sessionId: candidate.id,
+                            });
+                            
+                            // If threat is critical, mark session as suspicious
+                            if (threat.riskScore >= 8) {
+                                suspicious = true;
+                            }
+                        }
+                    } catch (error: any) {
+                        // Don't fail session validation if threat detection fails
+                        console.error('[ThreatDetection] Error during session validation:', error.message);
+                    }
 
                     return {
                         valid: true,

@@ -296,8 +296,8 @@ CREATE TABLE user_activity_log (
     tabela_modificada_id UUID
 );
 
--- produto_tipo
-CREATE TABLE produto_tipo (
+-- item_tipo
+CREATE TABLE item_tipo (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tipo VARCHAR(100) NOT NULL UNIQUE,
     modified_by UUID NOT NULL,
@@ -305,11 +305,11 @@ CREATE TABLE produto_tipo (
     modification_type VARCHAR(20) NOT NULL
 );
 
--- produto_categoria
-CREATE TABLE produto_categoria (
+-- item_categoria
+CREATE TABLE item_categoria (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     categoria VARCHAR(100) NOT NULL UNIQUE,
-    produto_id UUID,
+    item_id UUID,
     modified_by UUID NOT NULL,
     modified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     modification_type VARCHAR(20) NOT NULL
@@ -325,8 +325,88 @@ CREATE TABLE especie (
     especie_crioula BOOLEAN DEFAULT FALSE
 );
 
--- produto
-CREATE TABLE produto (
+-- mes
+CREATE TABLE mes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    mes VARCHAR(20) NOT NULL
+);
+
+-- referencia
+CREATE TABLE referencia (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    nome VARCHAR(255),
+    ano INTEGER,
+    link VARCHAR(500),
+    editora VARCHAR(255),
+    autor VARCHAR(255),
+    capitulo VARCHAR(255)
+);
+
+-- propriedade_medicinal
+CREATE TABLE propriedade_medicinal (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    propriedade VARCHAR(255) NOT NULL,
+    descricao TEXT,
+    referencia_id UUID
+);
+
+-- especie_propriedade_medicinal
+CREATE TABLE especie_propriedade_medicinal (
+    especie_id UUID NOT NULL,
+    propriedade_medicinal_id UUID NOT NULL,
+    referencia_id UUID
+);
+
+-- propriedade_agroecologica
+CREATE TABLE propriedade_agroecologica (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    nome VARCHAR(255) NOT NULL,
+    descricao TEXT,
+    referencia_id UUID
+);
+
+-- especie_propriedade_agroecologica
+CREATE TABLE especie_propriedade_agroecologica (
+    especie_id UUID NOT NULL,
+    propriedade_agroecologica_id UUID NOT NULL,
+    referencia_id UUID
+);
+
+-- especie_meses_plantio
+CREATE TABLE especie_meses_plantio (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
+    mes_id UUID NOT NULL,
+    referencia_id UUID
+);
+
+-- especie_meses_floracao
+CREATE TABLE especie_meses_floracao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
+    mes_id UUID NOT NULL,
+    referencia_id UUID
+);
+
+-- especie_meses_frutificacao
+CREATE TABLE especie_meses_frutificacao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
+    mes_id UUID NOT NULL,
+    referencia_id UUID
+);
+
+-- especie_dias_plantio_colheita
+CREATE TABLE especie_dias_plantio_colheita (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
+    dias_min INTEGER,
+    dias_max INTEGER,
+    referencia_id UUID
+);
+
+-- item
+CREATE TABLE item (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_produtor_id UUID,
     grupo_produtor_id UUID,
@@ -340,28 +420,28 @@ CREATE TABLE produto (
     deleted BOOLEAN DEFAULT FALSE
 );
 
--- produto_nome
-CREATE TABLE produto_nome (
+-- item_nome
+CREATE TABLE item_nome (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    produto_id UUID NOT NULL,
+    item_id UUID NOT NULL,
     nome VARCHAR(255) NOT NULL,
     named_by UUID NOT NULL,
     named_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- produto_descricao
-CREATE TABLE produto_descricao (
+-- item_descricao
+CREATE TABLE item_descricao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    produto_id UUID NOT NULL,
+    item_id UUID NOT NULL,
     descricao TEXT NOT NULL,
     described_by UUID NOT NULL,
     described_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- produto_imagem
-CREATE TABLE produto_imagem (
+-- item_imagem
+CREATE TABLE item_imagem (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    produto_id UUID NOT NULL,
+    item_id UUID NOT NULL,
     imagem_id UUID NOT NULL,
     linked_by UUID NOT NULL,
     linked_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -377,7 +457,7 @@ CREATE TABLE post_unidade (
 -- post
 CREATE TABLE post (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    produto_id UUID NOT NULL,
+    item_id UUID NOT NULL,
     grupo_vendedor_id UUID,
     usuario_vendedor_id UUID,
     grupo_fornecedor_id UUID,
@@ -603,8 +683,17 @@ CREATE TABLE post_nome (
     named_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- post_preco
-CREATE TABLE post_preco (
+-- post_preco_venda
+CREATE TABLE post_preco_venda (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    post_id UUID NOT NULL,
+    preco_unitario DECIMAL(14,4) NOT NULL,
+    priced_by UUID NOT NULL,
+    priced_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- post_preco_compra
+CREATE TABLE post_preco_compra (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     post_id UUID NOT NULL,
     preco_unitario DECIMAL(14,4) NOT NULL,
@@ -724,11 +813,11 @@ CREATE TABLE compra (
     entregue_por UUID
 );
 
--- compra_produto
-CREATE TABLE compra_produto (
+-- compra_item
+CREATE TABLE compra_item (
     compra_id UUID NOT NULL,
     post_id UUID NOT NULL,
-    produto_id UUID NOT NULL,
+    item_id UUID NOT NULL,
     quantidade INTEGER NOT NULL,
     preco_unitario DECIMAL(14,4) NOT NULL,
     unidade_snapshot VARCHAR(50)
@@ -1016,100 +1105,100 @@ ADD CONSTRAINT fk_user_activity_log_tabela_modificada_id
     REFERENCES tabela_modificada(id)
     ON DELETE SET NULL;
 
-ALTER TABLE produto_tipo
-ADD CONSTRAINT fk_produto_tipo_modified_by
+ALTER TABLE item_tipo
+ADD CONSTRAINT fk_item_tipo_modified_by
     FOREIGN KEY (modified_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto_categoria
-ADD CONSTRAINT fk_produto_categoria_produto_id
-    FOREIGN KEY (produto_id)
-    REFERENCES produto(id)
+ALTER TABLE item_categoria
+ADD CONSTRAINT fk_item_categoria_item_id
+    FOREIGN KEY (item_id)
+    REFERENCES item(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto_categoria
-ADD CONSTRAINT fk_produto_categoria_modified_by
+ALTER TABLE item_categoria
+ADD CONSTRAINT fk_item_categoria_modified_by
     FOREIGN KEY (modified_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto
-ADD CONSTRAINT fk_produto_usuario_produtor_id
+ALTER TABLE item
+ADD CONSTRAINT fk_item_usuario_produtor_id
     FOREIGN KEY (usuario_produtor_id)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto
-ADD CONSTRAINT fk_produto_grupo_produtor_id
+ALTER TABLE item
+ADD CONSTRAINT fk_item_grupo_produtor_id
     FOREIGN KEY (grupo_produtor_id)
     REFERENCES grupo(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto
-ADD CONSTRAINT fk_produto_tipo_id
+ALTER TABLE item
+ADD CONSTRAINT fk_item_tipo_id
     FOREIGN KEY (tipo_id)
-    REFERENCES produto_tipo(id)
+    REFERENCES item_tipo(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto
-ADD CONSTRAINT fk_produto_especie_id
+ALTER TABLE item
+ADD CONSTRAINT fk_item_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto
-ADD CONSTRAINT fk_produto_modified_by
+ALTER TABLE item
+ADD CONSTRAINT fk_item_modified_by
     FOREIGN KEY (modified_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto_nome
-ADD CONSTRAINT fk_produto_nome_produto_id
-    FOREIGN KEY (produto_id)
-    REFERENCES produto(id)
+ALTER TABLE item_nome
+ADD CONSTRAINT fk_item_nome_item_id
+    FOREIGN KEY (item_id)
+    REFERENCES item(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto_nome
-ADD CONSTRAINT fk_produto_nome_named_by
+ALTER TABLE item_nome
+ADD CONSTRAINT fk_item_nome_named_by
     FOREIGN KEY (named_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto_descricao
-ADD CONSTRAINT fk_produto_descricao_produto_id
-    FOREIGN KEY (produto_id)
-    REFERENCES produto(id)
+ALTER TABLE item_descricao
+ADD CONSTRAINT fk_item_descricao_item_id
+    FOREIGN KEY (item_id)
+    REFERENCES item(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto_descricao
-ADD CONSTRAINT fk_produto_descricao_described_by
+ALTER TABLE item_descricao
+ADD CONSTRAINT fk_item_descricao_described_by
     FOREIGN KEY (described_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto_imagem
-ADD CONSTRAINT fk_produto_imagem_produto_id
-    FOREIGN KEY (produto_id)
-    REFERENCES produto(id)
+ALTER TABLE item_imagem
+ADD CONSTRAINT fk_item_imagem_item_id
+    FOREIGN KEY (item_id)
+    REFERENCES item(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto_imagem
-ADD CONSTRAINT fk_produto_imagem_imagem_id
+ALTER TABLE item_imagem
+ADD CONSTRAINT fk_item_imagem_imagem_id
     FOREIGN KEY (imagem_id)
     REFERENCES imagem(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto_imagem
-ADD CONSTRAINT fk_produto_imagem_linked_by
+ALTER TABLE item_imagem
+ADD CONSTRAINT fk_item_imagem_linked_by
     FOREIGN KEY (linked_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
 ALTER TABLE post
-ADD CONSTRAINT fk_post_produto_id
-    FOREIGN KEY (produto_id)
-    REFERENCES produto(id)
+ADD CONSTRAINT fk_post_item_id
+    FOREIGN KEY (item_id)
+    REFERENCES item(id)
     ON DELETE CASCADE;
 
 ALTER TABLE post
@@ -1441,17 +1530,143 @@ ADD CONSTRAINT fk_post_nome_named_by
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE post_preco
-ADD CONSTRAINT fk_post_preco_post_id
+ALTER TABLE post_preco_venda
+ADD CONSTRAINT fk_post_preco_venda_post_id
     FOREIGN KEY (post_id)
     REFERENCES post(id)
     ON DELETE CASCADE;
 
-ALTER TABLE post_preco
-ADD CONSTRAINT fk_post_preco_priced_by
+ALTER TABLE post_preco_venda
+ADD CONSTRAINT fk_post_preco_venda_priced_by
     FOREIGN KEY (priced_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
+
+ALTER TABLE post_preco_compra
+ADD CONSTRAINT fk_post_preco_compra_post_id
+    FOREIGN KEY (post_id)
+    REFERENCES post(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE post_preco_compra
+ADD CONSTRAINT fk_post_preco_compra_priced_by
+    FOREIGN KEY (priced_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE propriedade_medicinal
+ADD CONSTRAINT fk_propriedade_medicinal_referencia_id
+    FOREIGN KEY (referencia_id)
+    REFERENCES referencia(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE especie_propriedade_medicinal
+ADD CONSTRAINT fk_especie_propriedade_medicinal_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_propriedade_medicinal
+ADD CONSTRAINT fk_especie_propriedade_medicinal_propriedade_id
+    FOREIGN KEY (propriedade_medicinal_id)
+    REFERENCES propriedade_medicinal(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_propriedade_medicinal
+ADD CONSTRAINT fk_especie_propriedade_medicinal_referencia_id
+    FOREIGN KEY (referencia_id)
+    REFERENCES referencia(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE propriedade_agroecologica
+ADD CONSTRAINT fk_propriedade_agroecologica_referencia_id
+    FOREIGN KEY (referencia_id)
+    REFERENCES referencia(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE especie_propriedade_agroecologica
+ADD CONSTRAINT fk_especie_propriedade_agroecologica_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_propriedade_agroecologica
+ADD CONSTRAINT fk_especie_propriedade_agroecologica_propriedade_id
+    FOREIGN KEY (propriedade_agroecologica_id)
+    REFERENCES propriedade_agroecologica(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_propriedade_agroecologica
+ADD CONSTRAINT fk_especie_propriedade_agroecologica_referencia_id
+    FOREIGN KEY (referencia_id)
+    REFERENCES referencia(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE especie_meses_plantio
+ADD CONSTRAINT fk_especie_meses_plantio_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_meses_plantio
+ADD CONSTRAINT fk_especie_meses_plantio_mes_id
+    FOREIGN KEY (mes_id)
+    REFERENCES mes(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_meses_plantio
+ADD CONSTRAINT fk_especie_meses_plantio_referencia_id
+    FOREIGN KEY (referencia_id)
+    REFERENCES referencia(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE especie_meses_floracao
+ADD CONSTRAINT fk_especie_meses_floracao_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_meses_floracao
+ADD CONSTRAINT fk_especie_meses_floracao_mes_id
+    FOREIGN KEY (mes_id)
+    REFERENCES mes(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_meses_floracao
+ADD CONSTRAINT fk_especie_meses_floracao_referencia_id
+    FOREIGN KEY (referencia_id)
+    REFERENCES referencia(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE especie_meses_frutificacao
+ADD CONSTRAINT fk_especie_meses_frutificacao_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_meses_frutificacao
+ADD CONSTRAINT fk_especie_meses_frutificacao_mes_id
+    FOREIGN KEY (mes_id)
+    REFERENCES mes(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_meses_frutificacao
+ADD CONSTRAINT fk_especie_meses_frutificacao_referencia_id
+    FOREIGN KEY (referencia_id)
+    REFERENCES referencia(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE especie_dias_plantio_colheita
+ADD CONSTRAINT fk_especie_dias_plantio_colheita_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_dias_plantio_colheita
+ADD CONSTRAINT fk_especie_dias_plantio_colheita_referencia_id
+    FOREIGN KEY (referencia_id)
+    REFERENCES referencia(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE post_tag
 ADD CONSTRAINT fk_post_tag_post_id
@@ -1693,22 +1908,22 @@ ADD CONSTRAINT fk_compra_entregue_por
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE compra_produto
-ADD CONSTRAINT fk_compra_produto_compra_id
+ALTER TABLE compra_item
+ADD CONSTRAINT fk_compra_item_compra_id
     FOREIGN KEY (compra_id)
     REFERENCES compra(id)
     ON DELETE CASCADE;
 
-ALTER TABLE compra_produto
-ADD CONSTRAINT fk_compra_produto_post_id
+ALTER TABLE compra_item
+ADD CONSTRAINT fk_compra_item_post_id
     FOREIGN KEY (post_id)
     REFERENCES post(id)
     ON DELETE CASCADE;
 
-ALTER TABLE compra_produto
-ADD CONSTRAINT fk_compra_produto_produto_id
-    FOREIGN KEY (produto_id)
-    REFERENCES produto(id)
+ALTER TABLE compra_item
+ADD CONSTRAINT fk_compra_item_item_id
+    FOREIGN KEY (item_id)
+    REFERENCES item(id)
     ON DELETE CASCADE;
 
 ALTER TABLE pagamento_pix
@@ -1799,7 +2014,7 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('usuarios'),
     ('grupos'),
     ('posts'),
-    ('produtos'),
+    ('itens'),
     ('compras'),
     ('imagens'),
     ('tags'),
@@ -1853,18 +2068,29 @@ INSERT INTO tabela (nome) VALUES
     ('grupo_imagem'),
     ('grupo_usuario_funcionalidade_acesso'),
     ('grupo_ou_usuario_fornece'),
-    ('produto'),
-    ('produto_tipo'),
-    ('produto_categoria'),
-    ('produto_nome'),
-    ('produto_descricao'),
-    ('produto_imagem'),
+    ('item'),
+    ('item_tipo'),
+    ('item_categoria'),
+    ('item_nome'),
+    ('item_descricao'),
+    ('item_imagem'),
     ('especie'),
+    ('mes'),
+    ('referencia'),
+    ('especie_meses_plantio'),
+    ('especie_meses_floracao'),
+    ('especie_meses_frutificacao'),
+    ('especie_dias_plantio_colheita'),
+    ('propriedade_medicinal'),
+    ('especie_propriedade_medicinal'),
+    ('propriedade_agroecologica'),
+    ('especie_propriedade_agroecologica'),
     ('post'),
     ('post_unidade'),
     ('post_nome'),
     ('post_descricao'),
-    ('post_preco'),
+    ('post_preco_venda'),
+    ('post_preco_compra'),
     ('post_tag'),
     ('post_imagem'),
     ('tag'),
@@ -1872,7 +2098,7 @@ INSERT INTO tabela (nome) VALUES
     ('endereco'),
     ('flag_reason'),
     ('compra'),
-    ('compra_produto'),
+    ('compra_item'),
     ('pagamento_pix'),
     ('funcionalidade'),
     ('acesso'),

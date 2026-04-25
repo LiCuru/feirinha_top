@@ -67,6 +67,8 @@ const adminAuth_1 = require("./middleware/adminAuth");
 const activityLogger_1 = require("./middleware/activityLogger");
 // Import security check middleware
 const securityCheck_1 = require("./middleware/securityCheck");
+// Import threat detection middleware
+const threatDetection_1 = require("./middleware/threatDetection");
 // Import session cleanup service
 const sessionCleanupService_1 = require("./services/sessionCleanupService");
 const passwordResetTokenCleanupService_1 = require("./services/passwordResetTokenCleanupService");
@@ -321,119 +323,119 @@ const verify2FARecoveryLimiter = (0, validation_1.createIPRateLimiter)(60 * 60 *
 // Log authenticated requests automatically (skips when req.user is absent).
 taskRouter.use(activityLogger_1.activityLogger);
 // User registration (public endpoint)
-taskRouter.post('/register', securityCheck_1.checkSecurityRestrictions, registerLimiter, (0, validation_1.validateBody)(validation_1.registerSchema), auth_controllers_1.register);
+taskRouter.post('/register', securityCheck_1.checkSecurityRestrictions, threatDetection_1.detectThreats, registerLimiter, (0, validation_1.validateBody)(validation_1.registerSchema), auth_controllers_1.register);
 // Authentication routes (no authentication required)
 taskRouter.post('/auth/login', securityCheck_1.checkSecurityRestrictions, loginLimiter, (0, validation_1.validateBody)(validation_1.loginSchema), auth_controllers_1.login);
 // Email verification
 taskRouter.get('/auth/verify-email', auth_controllers_1.verifyEmail);
 // Password reset (public endpoint)
-taskRouter.post('/auth/reset-password-request', securityCheck_1.checkSecurityRestrictions, passwordResetRequestLimiter, (0, validation_1.validateBody)(validation_1.passwordResetRequestSchema), auth_controllers_1.requestPasswordReset);
-taskRouter.post('/auth/reset-password', securityCheck_1.checkSecurityRestrictions, (0, validation_1.validateBody)(validation_1.passwordResetSchema), auth_controllers_1.resetPassword);
+taskRouter.post('/auth/reset-password-request', securityCheck_1.checkSecurityRestrictions, threatDetection_1.detectThreats, passwordResetRequestLimiter, (0, validation_1.validateBody)(validation_1.passwordResetRequestSchema), auth_controllers_1.requestPasswordReset);
+taskRouter.post('/auth/reset-password', securityCheck_1.checkSecurityRestrictions, threatDetection_1.detectThreats, (0, validation_1.validateBody)(validation_1.passwordResetSchema), auth_controllers_1.resetPassword);
 // Protected authentication routes (authentication required)
-taskRouter.post('/auth/logout', sessionAuth_1.authenticateSession, logoutLimiter, auth_controllers_1.logout);
-taskRouter.post('/auth/logout-all', sessionAuth_1.authenticateSession, logoutAllLimiter, auth_controllers_1.logoutAll);
-taskRouter.get('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, auth_controllers_1.getCurrentUser);
-taskRouter.get('/auth/profile', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, auth_controllers_1.getUserProfile);
-taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
-taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, auth_controllers_1.forceChangePassword);
-taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);
+taskRouter.post('/auth/logout', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, logoutLimiter, auth_controllers_1.logout);
+taskRouter.post('/auth/logout-all', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, logoutAllLimiter, auth_controllers_1.logoutAll);
+taskRouter.get('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats, auth_controllers_1.getCurrentUser);
+taskRouter.get('/auth/profile', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats, auth_controllers_1.getUserProfile);
+taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
+taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, auth_controllers_1.forceChangePassword);
+taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);
 // Two-Factor Authentication routes
 // Setup 2FA (requires authentication)
-taskRouter.post('/auth/2fa/setup', sessionAuth_1.authenticateSession, setup2FALimiter, auth_controllers_1.setup2FA);
+taskRouter.post('/auth/2fa/setup', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, setup2FALimiter, auth_controllers_1.setup2FA);
 // Verify setup token and enable 2FA (requires authentication)
-taskRouter.post('/auth/2fa/verify-setup', sessionAuth_1.authenticateSession, verify2FASetupLimiter, auth_controllers_1.verifySetup2FA);
+taskRouter.post('/auth/2fa/verify-setup', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, verify2FASetupLimiter, auth_controllers_1.verifySetup2FA);
 // Request an email OTP code for 2FA (public — called during login flow)
-taskRouter.post('/auth/2fa/request-email-otp', loginLimiter, auth_controllers_1.requestEmailOtp);
+taskRouter.post('/auth/2fa/request-email-otp', securityCheck_1.checkSecurityRestrictions, threatDetection_1.monitorThreats, loginLimiter, auth_controllers_1.requestEmailOtp);
 // Verify 2FA during login (no authentication required - called after password verification)
-taskRouter.post('/auth/2fa/verify-login', loginLimiter, auth_controllers_1.verifyLogin2FA);
+taskRouter.post('/auth/2fa/verify-login', securityCheck_1.checkSecurityRestrictions, threatDetection_1.monitorThreats, loginLimiter, auth_controllers_1.verifyLogin2FA);
 // Disable 2FA (requires authentication and password)
-taskRouter.post('/auth/2fa/disable', sessionAuth_1.authenticateSession, disable2FALimiter, auth_controllers_1.disable2FA);
+taskRouter.post('/auth/2fa/disable', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, disable2FALimiter, auth_controllers_1.disable2FA);
 // Regenerate backup codes (requires authentication)
-taskRouter.post('/auth/2fa/regenerate-backup-codes', sessionAuth_1.authenticateSession, regenerateBackupCodesLimiter, auth_controllers_1.regenerateBackupCodes);
+taskRouter.post('/auth/2fa/regenerate-backup-codes', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, regenerateBackupCodesLimiter, auth_controllers_1.regenerateBackupCodes);
 // Enable email 2FA (requires authentication)
-taskRouter.post('/auth/2fa/email/enable', sessionAuth_1.authenticateSession, auth_controllers_1.enableEmail2FA);
+taskRouter.post('/auth/2fa/email/enable', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, auth_controllers_1.enableEmail2FA);
 // Disable email 2FA (requires authentication + password)
-taskRouter.post('/auth/2fa/email/disable', sessionAuth_1.authenticateSession, disable2FALimiter, auth_controllers_1.disableEmail2FA);
+taskRouter.post('/auth/2fa/email/disable', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, disable2FALimiter, auth_controllers_1.disableEmail2FA);
 // Get 2FA status (requires authentication)
-taskRouter.get('/auth/2fa/status', sessionAuth_1.authenticateSession, auth_controllers_1.get2FAStatus);
+taskRouter.get('/auth/2fa/status', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, auth_controllers_1.get2FAStatus);
 // Request 2FA account recovery (no authentication - user is locked out)
-taskRouter.post('/auth/2fa/request-recovery', request2FARecoveryLimiter, twoFactor_controllers_1.request2FARecovery);
+taskRouter.post('/auth/2fa/request-recovery', securityCheck_1.checkSecurityRestrictions, threatDetection_1.detectThreats, request2FARecoveryLimiter, twoFactor_controllers_1.request2FARecovery);
 // Verify 2FA recovery token and disable 2FA (no authentication - user is locked out)
-taskRouter.post('/auth/2fa/verify-recovery', verify2FARecoveryLimiter, twoFactor_controllers_1.verify2FARecovery);
+taskRouter.post('/auth/2fa/verify-recovery', securityCheck_1.checkSecurityRestrictions, threatDetection_1.detectThreats, verify2FARecoveryLimiter, twoFactor_controllers_1.verify2FARecovery);
 // Get 2FA recovery status (requires authentication)
-taskRouter.get('/auth/2fa/recovery-status', sessionAuth_1.authenticateSession, twoFactor_controllers_1.get2FARecoveryStatus);
+taskRouter.get('/auth/2fa/recovery-status', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, twoFactor_controllers_1.get2FARecoveryStatus);
 // ADAPTIVE IP BINDING: Trust current device (requires authentication)
-taskRouter.post('/auth/trust-device', sessionAuth_1.authenticateSession, trustDeviceLimiter, auth_controllers_1.trustDevice);
+taskRouter.post('/auth/trust-device', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, trustDeviceLimiter, auth_controllers_1.trustDevice);
 // ADAPTIVE IP BINDING: Get security info for user's sessions (requires authentication)
-taskRouter.get('/auth/security-info', sessionAuth_1.authenticateSession, auth_controllers_1.getSecurityInfo);
+taskRouter.get('/auth/security-info', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, auth_controllers_1.getSecurityInfo);
 // ADAPTIVE IP BINDING: Revoke a specific session (requires authentication)
-taskRouter.delete('/auth/sessions/:sessionId', sessionAuth_1.authenticateSession, revokeSessionLimiter, auth_controllers_1.revokeSession);
+taskRouter.delete('/auth/sessions/:sessionId', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, revokeSessionLimiter, auth_controllers_1.revokeSession);
 // User routes
 // Define routes for task operations using the taskRouter with validation
-taskRouter.post('/usuarios', createUserLimiter, (0, validation_1.validateBody)(validation_1.usuarioSchema), usuarios_controllers_1.createUsuario);
-taskRouter.get('/usuarios', usuarios_controllers_1.getUsuarios);
-taskRouter.get('/usuarios/:id', (0, validation_1.validateParams)(validation_1.uuidSchema), usuarios_controllers_1.getUsuarioById);
-taskRouter.get('/usuarios/username/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), usuarios_controllers_1.getUsuarioByUsernameSlug);
+taskRouter.post('/usuarios', threatDetection_1.monitorThreats, createUserLimiter, (0, validation_1.validateBody)(validation_1.usuarioSchema), usuarios_controllers_1.createUsuario);
+taskRouter.get('/usuarios', threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarios);
+taskRouter.get('/usuarios/:id', (0, validation_1.validateParams)(validation_1.uuidSchema), threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarioById);
+taskRouter.get('/usuarios/username/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarioByUsernameSlug);
 // ─── Security dashboard routes (admin only) ───────────────────────────────────
-taskRouter.get('/admin/security/overview', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getSystemOverview);
-taskRouter.get('/admin/security/risk-users', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getTopRiskUsers);
-taskRouter.get('/admin/security/login-timeline', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getLoginTimeline);
-taskRouter.get('/admin/security/suspicious-timeline', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getSuspiciousTimeline);
-taskRouter.get('/admin/security/revoked-sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getRecentlyRevokedSessions);
-taskRouter.get('/admin/security/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getActiveLockouts);
-taskRouter.get('/admin/security/blacklisted-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getActiveBlacklistedDevices);
-taskRouter.get('/admin/security/device/:deviceId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getDeviceDetail);
-taskRouter.get('/admin/security/two-factor-attempts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getTwoFactorAttempts);
-taskRouter.get('/admin/security/suspicious-activities', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getSuspiciousActivities);
-taskRouter.get('/admin/security/activity-logs', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getActivityLogs);
-taskRouter.get('/admin/security/activity-logs/user-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getActivityLogUserSuggestions);
-taskRouter.get('/admin/security/activity-logs/table-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getActivityLogTableSuggestions);
-taskRouter.get('/admin/security/suspicious-activity-logs', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getSuspiciousActivityLogs);
-taskRouter.get('/admin/security/suspicious-activity-logs/reason-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getSuspiciousActivityReasonSuggestions);
-taskRouter.get('/admin/security/auto-action-logs', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getAutoActionLogs);
-taskRouter.get('/admin/security/auto-action-logs/type-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getAutoActionTypeSuggestions);
-taskRouter.get('/admin/security/usuario/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getUserDetail);
-taskRouter.get('/admin/security/record/:tableName/:tableId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getTableRecord);
-taskRouter.get('/admin/security/users/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, securityDashboard_controllers_1.getUserSecurityProfile);
+taskRouter.get('/admin/security/overview', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSystemOverview);
+taskRouter.get('/admin/security/risk-users', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTopRiskUsers);
+taskRouter.get('/admin/security/login-timeline', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getLoginTimeline);
+taskRouter.get('/admin/security/suspicious-timeline', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSuspiciousTimeline);
+taskRouter.get('/admin/security/revoked-sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getRecentlyRevokedSessions);
+taskRouter.get('/admin/security/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActiveLockouts);
+taskRouter.get('/admin/security/blacklisted-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActiveBlacklistedDevices);
+taskRouter.get('/admin/security/device/:deviceId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getDeviceDetail);
+taskRouter.get('/admin/security/two-factor-attempts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTwoFactorAttempts);
+taskRouter.get('/admin/security/suspicious-activities', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSuspiciousActivities);
+taskRouter.get('/admin/security/activity-logs', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActivityLogs);
+taskRouter.get('/admin/security/activity-logs/user-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActivityLogUserSuggestions);
+taskRouter.get('/admin/security/activity-logs/table-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActivityLogTableSuggestions);
+taskRouter.get('/admin/security/suspicious-activity-logs', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSuspiciousActivityLogs);
+taskRouter.get('/admin/security/suspicious-activity-logs/reason-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSuspiciousActivityReasonSuggestions);
+taskRouter.get('/admin/security/auto-action-logs', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getAutoActionLogs);
+taskRouter.get('/admin/security/auto-action-logs/type-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getAutoActionTypeSuggestions);
+taskRouter.get('/admin/security/usuario/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getUserDetail);
+taskRouter.get('/admin/security/record/:tableName/:tableId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTableRecord);
+taskRouter.get('/admin/security/users/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getUserSecurityProfile);
 // ─── Access grant routes (admin only) ─────────────────────────────────────────
-taskRouter.get('/admin/access/funcionalidades', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listFuncionalidades);
-taskRouter.get('/admin/access/acessos', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listAcessos);
-taskRouter.get('/admin/access/usuarios', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listUsuarios);
-taskRouter.get('/admin/access/grants', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.getAllActiveGrants);
-taskRouter.get('/admin/access/grants/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.getUserGrants);
-taskRouter.get('/admin/access/history/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.getUserGrantHistory);
-taskRouter.post('/admin/access/grant', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.grantUserAccess);
-taskRouter.post('/admin/access/revoke', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.revokeUserAccess);
-taskRouter.post('/admin/access/set-one-time-password', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.setOneTimePassword);
-taskRouter.get('/admin/access/sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listActiveSessions);
-taskRouter.delete('/admin/access/sessions/:sessionId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.adminRevokeSession);
-taskRouter.get('/admin/access/devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listDevicesForBlacklist);
-taskRouter.post('/admin/access/blacklist-device', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.blacklistDevice);
-taskRouter.delete('/admin/access/blacklist-device/:entryId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.unblacklistDevice);
-taskRouter.get('/admin/access/all-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listAllDevices);
-taskRouter.post('/admin/access/global-blacklist-device', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.globalBlacklistDevice);
-taskRouter.delete('/admin/access/global-blacklist-device/:deviceDetailId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.globalUnblacklistDevice);
-taskRouter.get('/admin/access/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listActiveLockoutsAdmin);
-taskRouter.post('/admin/access/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.lockUser);
-taskRouter.delete('/admin/access/lockouts/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.unlockUser);
-taskRouter.get('/admin/access/lockout-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listLockoutHistory);
-taskRouter.get('/admin/access/revoked-sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listRevokedSessions);
-taskRouter.get('/admin/access/blacklisted-devices-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listBlacklistedDevicesHistory);
-taskRouter.get('/admin/access/globally-blacklisted-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listGloballyBlacklistedDevices);
-taskRouter.get('/admin/access/forbidden-device-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listForbiddenDeviceHistory);
-taskRouter.get('/admin/access/revoked-grants', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listRevokedGrants);
-taskRouter.get('/admin/access/two-factor-status', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.listUsuariosTwoFactorStatus);
-taskRouter.get('/admin/access/two-factor-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.getTwoFactorHistory);
-taskRouter.post('/admin/access/two-factor-required', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.setTwoFactorRequired);
-taskRouter.delete('/admin/access/two-factor/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.adminDisable2FA);
-taskRouter.patch('/admin/access/two-factor/email/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, accessGrant_controllers_1.adminSetEmailTwoFactorEnabled);
+taskRouter.get('/admin/access/funcionalidades', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listFuncionalidades);
+taskRouter.get('/admin/access/acessos', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listAcessos);
+taskRouter.get('/admin/access/usuarios', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listUsuarios);
+taskRouter.get('/admin/access/grants', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.getAllActiveGrants);
+taskRouter.get('/admin/access/grants/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.getUserGrants);
+taskRouter.get('/admin/access/history/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.getUserGrantHistory);
+taskRouter.post('/admin/access/grant', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.grantUserAccess);
+taskRouter.post('/admin/access/revoke', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.revokeUserAccess);
+taskRouter.post('/admin/access/set-one-time-password', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.setOneTimePassword);
+taskRouter.get('/admin/access/sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listActiveSessions);
+taskRouter.delete('/admin/access/sessions/:sessionId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.adminRevokeSession);
+taskRouter.get('/admin/access/devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listDevicesForBlacklist);
+taskRouter.post('/admin/access/blacklist-device', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.blacklistDevice);
+taskRouter.delete('/admin/access/blacklist-device/:entryId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.unblacklistDevice);
+taskRouter.get('/admin/access/all-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listAllDevices);
+taskRouter.post('/admin/access/global-blacklist-device', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.globalBlacklistDevice);
+taskRouter.delete('/admin/access/global-blacklist-device/:deviceDetailId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.globalUnblacklistDevice);
+taskRouter.get('/admin/access/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listActiveLockoutsAdmin);
+taskRouter.post('/admin/access/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.lockUser);
+taskRouter.delete('/admin/access/lockouts/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.unlockUser);
+taskRouter.get('/admin/access/lockout-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listLockoutHistory);
+taskRouter.get('/admin/access/revoked-sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listRevokedSessions);
+taskRouter.get('/admin/access/blacklisted-devices-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listBlacklistedDevicesHistory);
+taskRouter.get('/admin/access/globally-blacklisted-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listGloballyBlacklistedDevices);
+taskRouter.get('/admin/access/forbidden-device-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listForbiddenDeviceHistory);
+taskRouter.get('/admin/access/revoked-grants', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listRevokedGrants);
+taskRouter.get('/admin/access/two-factor-status', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listUsuariosTwoFactorStatus);
+taskRouter.get('/admin/access/two-factor-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.getTwoFactorHistory);
+taskRouter.post('/admin/access/two-factor-required', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.setTwoFactorRequired);
+taskRouter.delete('/admin/access/two-factor/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.adminDisable2FA);
+taskRouter.patch('/admin/access/two-factor/email/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.adminSetEmailTwoFactorEnabled);
 // Debug routes (only for troubleshooting)
 taskRouter.get('/debug/fingerprint-check', sessionAuth_1.authenticateSession, debug_controllers_1.debugFingerprintCheck);
 taskRouter.get('/debug/deployment-info', debug_controllers_1.debugDeploymentInfo);
 // Image routes
-taskRouter.post('/imagens', sessionAuth_1.authenticateSession, uploadImageLimiter, imagens_controllers_1.upload.single('file'), imagens_controllers_1.createImagem);
-taskRouter.get('/imagens/user/:userId', (0, validation_1.validateParams)(validation_1.userIdSchema), imagens_controllers_1.getImagensByUserId);
-taskRouter.delete('/imagens/:id', sessionAuth_1.authenticateSession, deleteImageLimiter, (0, validation_1.validateParams)(validation_1.uuidSchema), imagens_controllers_1.deleteImagem);
+taskRouter.post('/imagens', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, uploadImageLimiter, imagens_controllers_1.upload.single('file'), imagens_controllers_1.createImagem);
+taskRouter.get('/imagens/user/:userId', (0, validation_1.validateParams)(validation_1.userIdSchema), threatDetection_1.monitorThreats, imagens_controllers_1.getImagensByUserId);
+taskRouter.delete('/imagens/:id', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, deleteImageLimiter, (0, validation_1.validateParams)(validation_1.uuidSchema), imagens_controllers_1.deleteImagem);
 /* DISABLED - CEP routes need to be refactored for new Endereco schema
 // CEP became 'endereco' in database with new structure:
 // - Endereco table stores address data (includes cep field)

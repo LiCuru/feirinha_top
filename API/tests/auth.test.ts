@@ -1636,5 +1636,83 @@ describe('One-time password feature', () => {
       expect(reuseRes.body.error).toMatch(/já foi utilizada/i);
     });
   });
+
+  describe('GET /auth/security-info', () => {
+    it('should not return revoked sessions in active sessions list', async () => {
+      const userId: string = testData.users[0].id;
+      
+      // Create two sessions
+      const token1 = await TestSetup.createTestSession(userId);
+      const token2 = await TestSetup.createTestSession(userId);
+
+      // Get security info with first token - should see 2 sessions
+      const response1 = await request(app)
+        .get('/auth/security-info')
+        .set('Authorization', `Bearer ${token1}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(200);
+
+      expect(response1.body).toHaveProperty('sessions');
+      expect(response1.body).toHaveProperty('total');
+      expect(response1.body.sessions).toBeInstanceOf(Array);
+      const initialSessionCount = response1.body.sessions.length;
+      expect(initialSessionCount).toBeGreaterThanOrEqual(2);
+
+      // Logout the first session
+      await request(app)
+        .post('/auth/logout')
+        .set('Authorization', `Bearer ${token1}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(200);
+
+      // Get security info with second token - should only see 1 session (the logged out one should be excluded)
+      const response2 = await request(app)
+        .get('/auth/security-info')
+        .set('Authorization', `Bearer ${token2}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(200);
+
+      expect(response2.body).toHaveProperty('sessions');
+      expect(response2.body.sessions).toBeInstanceOf(Array);
+      expect(response2.body.sessions.length).toBe(initialSessionCount - 1);
+      expect(response2.body.total).toBe(initialSessionCount - 1);
+      
+      // Verify that the revoked session ID is not in the list
+      const session1 = await prisma.sessao.findFirst({
+        where: { usuario_id: userId, revoked: true }
+      });
+      expect(session1).not.toBeNull();
+      
+      const sessionIds = response2.body.sessions.map((s: any) => s.id);
+      expect(sessionIds).not.toContain(session1!.id);
+    });
+
+    it('should return only new session when all previous sessions are revoked', async () => {
+      const userId: string = testData.users[0].id;
+      const token = await TestSetup.createTestSession(userId);
+
+      // Logout from all devices
+      await request(app)
+        .post('/auth/logout-all')
+        .set('Authorization', `Bearer ${token}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(200);
+
+      // Create a new session after logout-all
+      const newToken = await TestSetup.createTestSession(userId);
+
+      // Get security info - should only see the new session
+      const response = await request(app)
+        .get('/auth/security-info')
+        .set('Authorization', `Bearer ${newToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(200);
+
+      expect(response.body).toHaveProperty('sessions');
+      expect(response.body.sessions).toBeInstanceOf(Array);
+      expect(response.body.sessions.length).toBe(1); // Only the new session
+      expect(response.body.total).toBe(1);
+    });
+  });
 });
 

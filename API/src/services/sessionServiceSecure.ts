@@ -916,7 +916,8 @@ export class SecureSessionService {
         const sessions = await prisma.sessao.findMany({
             where: {
                 usuario_id: userId,
-                expires_at: { gt: new Date() }
+                expires_at: { gt: new Date() },
+                revoked: false
             },
             select: {
                 id: true,

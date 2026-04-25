@@ -55,6 +55,10 @@ const securityDashboard_controllers_1 = require("./controllers/securityDashboard
 // Import access grant controllers
 const accessGrant_controllers_1 = require("./controllers/accessGrant.controllers");
 const debug_controllers_1 = require("./controllers/debug.controllers");
+// IP Block Management
+const ipBlock_controller_1 = require("./controllers/ipBlock.controller");
+// Security Alerts
+const securityAlert_controller_1 = require("./controllers/securityAlert.controller");
 // Import validation middleware
 const validation_1 = require("./middleware/validation");
 // Import session authentication middleware
@@ -397,6 +401,11 @@ taskRouter.get('/admin/security/auto-action-logs/type-suggestions', sessionAuth_
 taskRouter.get('/admin/security/usuario/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getUserDetail);
 taskRouter.get('/admin/security/record/:tableName/:tableId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTableRecord);
 taskRouter.get('/admin/security/users/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getUserSecurityProfile);
+// ─── Security alerts routes (admin only) ──────────────────────────────────────
+taskRouter.get('/admin/security/alerts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityAlert_controller_1.getSecurityAlerts);
+taskRouter.get('/admin/security/alerts/statistics', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityAlert_controller_1.getAlertStatistics);
+taskRouter.post('/admin/security/alerts/:activityId/review', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityAlert_controller_1.markAsReviewed);
+taskRouter.post('/admin/security/alerts/ip-blocks/:blockId/extend', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityAlert_controller_1.extendIPBlock);
 // ─── Access grant routes (admin only) ─────────────────────────────────────────
 taskRouter.get('/admin/access/funcionalidades', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listFuncionalidades);
 taskRouter.get('/admin/access/acessos', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listAcessos);
@@ -513,6 +522,14 @@ exports.app.use((error, req, res, next) => {
     }
     next(error);
 });
+// ═══════════════════════════════════════════════════════════════════════════
+// IP BLOCK MANAGEMENT ROUTES (Admin)
+// ═══════════════════════════════════════════════════════════════════════════
+taskRouter.get('/admin/security/ip-blocks', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, ipBlock_controller_1.getIPBlocks);
+taskRouter.post('/admin/security/ip-blocks', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, ipBlock_controller_1.blockIP);
+taskRouter.delete('/admin/security/ip-blocks/:ipAddress', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, ipBlock_controller_1.unblockIP);
+taskRouter.get('/admin/security/ip-blocks/history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, ipBlock_controller_1.getAllIPBlockHistory);
+taskRouter.get('/admin/security/ip-blocks/:ipAddress/history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, ipBlock_controller_1.getIPBlockHistory);
 // Use the taskRouter for paths starting with '/api'
 exports.app.use(taskRouter);
 const allowedOrigins = [

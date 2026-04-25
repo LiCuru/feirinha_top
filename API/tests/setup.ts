@@ -468,6 +468,50 @@ async function ensureSchema() {
     console.error('[tests/setup] ensureSchema (usuario_whatsapp) failed (non-fatal):', err);
   }
 
+  // ip_block table for IP blocking feature
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "ip_block" (
+        "id"                  UUID         NOT NULL DEFAULT gen_random_uuid(),
+        "ip_address"          VARCHAR(45)  NOT NULL,
+        "blocked_at"          TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "expires_at"          TIMESTAMP(3) NOT NULL,
+        "reason"              TEXT         NOT NULL,
+        "risk_score"          INTEGER,
+        "blocked_by"          UUID,
+        "auto_action_log_id"  UUID,
+        "unblocked_at"        TIMESTAMP(3),
+        "unblocked_by"        UUID,
+        "unblock_reason"      TEXT,
+        "created_at"          TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updated_at"          TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "pk_ip_block" PRIMARY KEY ("id"),
+        CONSTRAINT "fk_ip_block_blocked_by" FOREIGN KEY ("blocked_by") REFERENCES "usuario"("id") ON DELETE SET NULL,
+        CONSTRAINT "fk_ip_block_unblocked_by" FOREIGN KEY ("unblocked_by") REFERENCES "usuario"("id") ON DELETE SET NULL,
+        CONSTRAINT "fk_ip_block_auto_action" FOREIGN KEY ("auto_action_log_id") REFERENCES "auto_action_log"("id") ON DELETE CASCADE
+      )
+    `);
+    console.log('[tests/setup] ensureSchema: verified/created ip_block');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (ip_block) failed (non-fatal):', err);
+  }
+
+  // Create indexes for ip_block if they don't exist
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE INDEX IF NOT EXISTS "idx_ip_block_active" ON "ip_block"("ip_address", "expires_at")
+    `);
+    await prisma.$executeRawUnsafe(`
+      CREATE INDEX IF NOT EXISTS "idx_ip_block_lookup" ON "ip_block"("ip_address", "blocked_at")
+    `);
+    await prisma.$executeRawUnsafe(`
+      CREATE INDEX IF NOT EXISTS "idx_ip_block_auto_action" ON "ip_block"("auto_action_log_id")
+    `);
+    console.log('[tests/setup] ensureSchema: verified/created ip_block indexes');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (ip_block indexes) failed (non-fatal):', err);
+  }
+
   // CEP table is created by prisma db push, no need to create it manually
   // Manual creation can cause UUID casting issues with foreign keys
 }

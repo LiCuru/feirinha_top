@@ -3,172 +3,155 @@
     <n-tabs v-model:value="activeTab" type="card" size="large" animated>
 
       <!-- ══════════════════════════════════════════════════════════════════════
-           TAB 1 — INFORMAÇÃO DE SEGURANÇA
+           TAB 1 — ALERTAS DE SEGURANÇA
       ═══════════════════════════════════════════════════════════════════════ -->
-      <n-tab-pane name="seguranca" tab="🔐 Segurança da Informação">
+      <n-tab-pane name="alerts" tab="🚨 Alertas de Segurança">
 
-        <!-- Period selector -->
+        <!-- Toolbar -->
         <div class="toolbar">
-          <n-select
-            v-model:value="store.days"
-            :options="periodOptions"
-            style="width: 160px"
-            @update:value="store.fetchAllSecurityData()"
-          />
-          <n-button :loading="store.loading" @click="store.fetchAllSecurityData()" type="primary" ghost>
-            Atualizar
+          <n-button :loading="store.alertsLoading" @click="store.fetchSecurityAlerts()" type="primary" ghost>
+            Atualizar alertas
           </n-button>
         </div>
 
-        <!-- Error / debug banner -->
-        <n-alert v-if="store.error" type="error" :title="'Erro: ' + store.error" class="section-card" />
-        <n-alert v-if="!store.loading && !store.overview" type="warning" title="Nenhum dado carregado — verifique o console do navegador" class="section-card" />
+        <!-- Error banner -->
+        <n-alert v-if="store.alertsError" type="error" :title="'Erro: ' + store.alertsError" class="section-card" />
 
-        <n-spin :show="store.loading">
+        <n-spin :show="store.alertsLoading">
 
-          <!-- KPI cards -->
-          <n-grid :cols="2" :x-gap="12" :y-gap="12" responsive="screen" class="kpi-grid" v-if="store.overview">
+          <!-- Alert Summary Cards -->
+          <n-grid :cols="4" :x-gap="12" :y-gap="12" responsive="screen" class="kpi-grid">
             <n-gi>
-              <n-card title="Contas" size="small">
-                <n-statistic label="Total" :value="store.overview.accounts.total" />
-                <n-space vertical size="small" class="mt-2">
-                  <n-text depth="3">Novas no período: {{ store.overview.accounts.newInPeriod }}</n-text>
-                  <n-text depth="3">Banidas: {{ store.overview.accounts.banned }}</n-text>
-                  <n-text depth="3">2FA ativo: {{ store.overview.accounts.twoFactorEnabled }} ({{ store.overview.accounts.twoFactorEnabledPct }}%)</n-text>
-                </n-space>
+              <n-card size="small">
+                <n-statistic label="🔴 Críticos" :value="store.alertSummary.critical">
+                  <template #prefix>
+                    <n-badge :value="store.alertSummary.critical" :max="99" type="error" />
+                  </template>
+                </n-statistic>
               </n-card>
             </n-gi>
-
             <n-gi>
-              <n-card title="Sessões" size="small">
-                <n-statistic label="Ativas agora" :value="store.overview.sessions.activeSessions" />
-                <n-space vertical size="small" class="mt-2">
-                  <n-text depth="3">Revogadas no período: {{ store.overview.sessions.revokedInPeriod }}</n-text>
-                  <n-text depth="3">Dispositivos confiáveis: {{ store.overview.sessions.trustedDeviceSessions }}</n-text>
-                  <div v-for="(count, reason) in store.overview.sessions.revocationBreakdown" :key="reason">
-                    <n-tag size="small" :type="revokeTagType(reason as string)">{{ reason }}: {{ count }}</n-tag>
-                  </div>
-                </n-space>
+              <n-card size="small">
+                <n-statistic label="⚠️ Avisos" :value="store.alertSummary.warning">
+                  <template #prefix>
+                    <n-badge :value="store.alertSummary.warning" :max="99" type="warning" />
+                  </template>
+                </n-statistic>
               </n-card>
             </n-gi>
-
             <n-gi>
-              <n-card title="Tentativas de login" size="small">
-                <n-statistic label="Total" :value="store.overview.loginAttempts.total" />
-                <n-space vertical size="small" class="mt-2">
-                  <n-text type="success">✓ Sucesso: {{ store.overview.loginAttempts.successful }}</n-text>
-                  <n-text type="error">✗ Falhas: {{ store.overview.loginAttempts.failed }} ({{ store.overview.loginAttempts.failureRate }}%)</n-text>
-                </n-space>
+              <n-card size="small">
+                <n-statistic label="ℹ️ Informações" :value="store.alertSummary.info">
+                  <template #prefix>
+                    <n-badge :value="store.alertSummary.info" :max="99" type="info" />
+                  </template>
+                </n-statistic>
               </n-card>
             </n-gi>
-
             <n-gi>
-              <n-card title="2FA / Bloqueios / Suspeitos" size="small">
-                <n-space vertical size="small">
-                  <div class="kpi-link" @click="openDrawer('twoFactor')">
-                    <n-text>2FA — total: {{ store.overview.twoFactorAttempts.total }}, falhas: <n-text type="error">{{ store.overview.twoFactorAttempts.failed }}</n-text></n-text>
-                    <n-text class="kpi-link-hint" depth="3"> ›</n-text>
-                  </div>
-                  <div class="kpi-link" @click="openDrawer('lockouts')">
-                    <n-text>Bloqueios: {{ store.overview.lockouts.total }} (agora: <n-text type="warning">{{ store.overview.lockouts.activeRightNow }}</n-text>)</n-text>
-                    <n-text class="kpi-link-hint" depth="3"> ›</n-text>
-                  </div>
-                  <div class="kpi-link" @click="openDrawer('suspicious')">
-                    <n-text>Eventos suspeitos: {{ store.overview.suspiciousActivity.total }} ({{ store.overview.suspiciousActivity.uniqueDevices }} dispositivos)</n-text>
-                    <n-text class="kpi-link-hint" depth="3"> ›</n-text>
-                  </div>
-                  <div class="kpi-link" @click="openDrawer('blacklist')">
-                    <n-text>Dispositivos proibidos: {{ store.overview.forbiddenDevices.totalActive }}</n-text>
-                    <n-text class="kpi-link-hint" depth="3"> ›</n-text>
-                  </div>
-                </n-space>
+              <n-card size="small">
+                <n-statistic label="📊 Total" :value="store.alertSummary.total" />
               </n-card>
             </n-gi>
           </n-grid>
 
-          <!-- Top risk users -->
-          <n-card title="Usuários com maior risco" class="section-card" v-if="store.riskUsers.length">
-            <n-data-table
-              :columns="riskColumns"
-              :data="store.riskUsers"
-              :pagination="{ pageSize: 10 }"
-              size="small"
-              striped
-            />
-          </n-card>
+          <!-- No alerts message -->
+          <n-empty 
+            v-if="!store.alertsLoading && store.securityAlerts.length === 0" 
+            description="Nenhum alerta de segurança no momento. Tudo está bem! ✅" 
+            class="section-card"
+            style="margin-top: 2rem;"
+          />
 
-          <!-- Login timeline -->
-          <n-card title="Tentativas de login por dia" class="section-card" v-if="store.loginTimeline.length">
-            <div class="timeline-bars">
-              <div
-                v-for="day in store.loginTimeline"
-                :key="day.date"
-                class="timeline-day"
-                :title="`${day.date}: ${day.successful} ok, ${day.failed} falhas`"
-              >
-                <div class="bar-wrap">
-                  <div class="bar bar-fail" :style="{ height: barHeight(day.failed, maxLoginTotal) }" />
-                  <div class="bar bar-ok"   :style="{ height: barHeight(day.successful, maxLoginTotal) }" />
-                </div>
-                <span class="bar-label">{{ day.date.slice(5) }}</span>
+          <!-- Alert Cards -->
+          <div v-else class="alerts-container">
+            <n-card
+              v-for="alert in store.securityAlerts"
+              :key="alert.id"
+              class="alert-card"
+              :class="`alert-${alert.severity}`"
+              :segmented="{ content: true, footer: 'soft' }"
+            >
+              <template #header>
+                <n-space align="center">
+                  <n-tag :type="getAlertTagType(alert.severity)" size="small">
+                    {{ getAlertSeverityLabel(alert.severity) }}
+                  </n-tag>
+                  <n-tag :type="getAlertTypeTagType(alert.type)" size="small" :bordered="false">
+                    {{ getAlertTypeLabel(alert.type) }}
+                  </n-tag>
+                  <n-text strong>{{ alert.title }}</n-text>
+                </n-space>
+              </template>
+
+              <template #header-extra>
+                <n-time :time="new Date(alert.timestamp)" format="dd/MM/yyyy HH:mm" />
+              </template>
+
+              <n-text>{{ alert.description }}</n-text>
+
+              <!-- Metadata display -->
+              <div v-if="alert.metadata" class="alert-metadata">
+                <n-space size="small">
+                  <n-tag v-if="alert.metadata.riskScore" size="small" :type="getRiskScoreTagType(alert.metadata.riskScore)">
+                    Risco: {{ alert.metadata.riskScore }}
+                  </n-tag>
+                  <n-tag v-if="alert.metadata.ipAddress" size="small" :bordered="false">
+                    IP: {{ alert.metadata.ipAddress }}
+                  </n-tag>
+                  <n-tag v-if="alert.metadata.usuarioNome" size="small" :bordered="false">
+                    👤 {{ alert.metadata.usuarioNome }}
+                  </n-tag>
+                  <n-tag v-if="alert.metadata.threatCount" size="small" type="warning">
+                    {{ alert.metadata.threatCount }} ameaças
+                  </n-tag>
+                  <n-tag v-if="alert.metadata.hoursUntilExpiry !== undefined" size="small" type="info">
+                    ⏰ {{ alert.metadata.hoursUntilExpiry }}h restantes
+                  </n-tag>
+                </n-space>
               </div>
-            </div>
-            <div class="bar-legend">
-              <span class="legend-ok">■ Sucesso</span>
-              <span class="legend-fail">■ Falha</span>
-            </div>
-          </n-card>
 
-          <!-- Suspicious activity timeline -->
-          <n-card title="Atividade suspeita por dia" class="section-card" v-if="store.suspiciousTimeline.length">
-            <div class="timeline-bars">
-              <div
-                v-for="day in store.suspiciousTimeline"
-                :key="day.date"
-                class="timeline-day"
-                :title="`${day.date}: ${day.count} eventos, ${day.uniqueDevices} dispositivos`"
-              >
-                <div class="bar-wrap">
-                  <div class="bar bar-suspicious" :style="{ height: barHeight(day.count, maxSuspiciousTotal) }" />
-                </div>
-                <span class="bar-label">{{ day.date.slice(5) }}</span>
-              </div>
-            </div>
-          </n-card>
+              <template #footer>
+                <n-space justify="end">
+                  <!-- Critical Unreviewed Actions -->
+                  <n-button
+                    v-if="alert.type === 'critical_unreviewed' && alert.relatedId"
+                    size="small"
+                    type="primary"
+                    @click="handleMarkAsReviewed(alert.relatedId)"
+                    :loading="reviewingAlert === alert.relatedId"
+                  >
+                    Marcar como revisado
+                  </n-button>
 
-          <!-- Active lockouts -->
-          <n-card title="Contas bloqueadas agora" class="section-card" v-if="store.activeLockouts.length">
-            <n-data-table
-              :columns="lockoutColumns"
-              :data="store.activeLockouts"
-              :pagination="{ pageSize: 5 }"
-              size="small"
-              striped
-            />
-          </n-card>
-          <n-empty v-else-if="!store.loading" description="Nenhuma conta bloqueada no momento" class="section-card" />
+                  <!-- Expiring Block Actions -->
+                  <n-popover v-if="alert.type === 'expiring_block' && alert.relatedId" trigger="click">
+                    <template #trigger>
+                      <n-button size="small" type="warning" :loading="extendingBlock === alert.relatedId">
+                        Estender bloqueio
+                      </n-button>
+                    </template>
+                    <n-space vertical>
+                      <n-text strong>Estender bloqueio por:</n-text>
+                      <n-button size="small" @click="handleExtendBlock(alert.relatedId, 6)">6 horas</n-button>
+                      <n-button size="small" @click="handleExtendBlock(alert.relatedId, 24)">24 horas</n-button>
+                      <n-button size="small" @click="handleExtendBlock(alert.relatedId, 72)">3 dias</n-button>
+                      <n-button size="small" @click="handleExtendBlock(alert.relatedId, 168)">7 dias</n-button>
+                    </n-space>
+                  </n-popover>
 
-          <!-- Recently revoked sessions -->
-          <n-card title="Sessões recentemente revogadas" class="section-card" v-if="store.revokedSessions.length">
-            <n-data-table
-              :columns="revokedColumns"
-              :data="store.revokedSessions"
-              :pagination="{ pageSize: 10 }"
-              size="small"
-              striped
-            />
-          </n-card>
-
-          <!-- Forbidden devices -->
-          <n-card title="Dispositivos proibidos" class="section-card" v-if="store.blacklistedDevices.length">
-            <n-data-table
-              :columns="blacklistColumns"
-              :data="store.blacklistedDevices"
-              :pagination="{ pageSize: 10 }"
-              size="small"
-              striped
-            />
-          </n-card>
+                  <!-- View details button -->
+                  <n-button
+                    size="small"
+                    secondary
+                    @click="viewAlertDetails(alert)"
+                  >
+                    Ver detalhes
+                  </n-button>
+                </n-space>
+              </template>
+            </n-card>
+          </div>
 
         </n-spin>
       </n-tab-pane>
@@ -264,9 +247,14 @@
           <!-- Lockout management card -->
           <n-card title="Bloqueio de conta" class="section-card">
             <template #header-extra>
-              <n-button size="small" secondary @click="openHistoryDrawer('lockoutHistory')">
-                Ver histórico
-              </n-button>
+              <n-space>
+                <n-button size="small" secondary @click="store.fetchAllUsersLockout()">
+                  Atualizar
+                </n-button>
+                <n-button size="small" secondary @click="openHistoryDrawer('lockoutHistory')">
+                  Ver histórico
+                </n-button>
+              </n-space>
             </template>
             <n-data-table
               :columns="adminLockoutColumns"
@@ -281,9 +269,14 @@
           <!-- Session revocation card -->
           <n-card title="Revogar sessão ativa" class="section-card">
             <template #header-extra>
-              <n-button size="small" secondary @click="openHistoryDrawer('sessions')">
-                Ver sessões revogadas
-              </n-button>
+              <n-space>
+                <n-button size="small" secondary @click="store.fetchAllActiveSessions()">
+                  Atualizar
+                </n-button>
+                <n-button size="small" secondary @click="openHistoryDrawer('sessions')">
+                  Ver sessões revogadas
+                </n-button>
+              </n-space>
             </template>
             <n-data-table
               :columns="sessionsColumns"
@@ -298,9 +291,14 @@
           <!-- Forbidden device card -->
           <n-card title="Proibição de dispositivo por usuário" class="section-card">
             <template #header-extra>
-              <n-button size="small" secondary @click="openHistoryDrawer('blacklistHistory')">
-                Ver histórico
-              </n-button>
+              <n-space>
+                <n-button size="small" secondary @click="store.fetchDevices()">
+                  Atualizar
+                </n-button>
+                <n-button size="small" secondary @click="openHistoryDrawer('blacklistHistory')">
+                  Ver histórico
+                </n-button>
+              </n-space>
             </template>
             <n-data-table
               :columns="devicesColumns"
@@ -321,9 +319,14 @@
               </div>
             </template>
             <template #header-extra>
-              <n-button size="small" secondary @click="openForbiddenDeviceHistory()">
-                Histórico de proibição de dispositivo
-              </n-button>
+              <n-space>
+                <n-button size="small" secondary @click="store.fetchGlobalDevices()">
+                  Atualizar
+                </n-button>
+                <n-button size="small" secondary @click="openForbiddenDeviceHistory()">
+                  Histórico de proibição de dispositivo
+                </n-button>
+              </n-space>
             </template>
             <n-data-table
               :columns="globalDevicesColumns"
@@ -347,6 +350,9 @@
             </template>
             <template #header-extra>
               <n-space>
+                <n-button size="small" secondary @click="store.fetchTfaPolicyStatus()">
+                  Atualizar
+                </n-button>
                 <n-button size="small" secondary @click="openMobileEnabledHistory()">
                   Histórico de ativação
                 </n-button>
@@ -382,9 +388,14 @@
               </div>
             </template>
             <template #header-extra>
-              <n-button size="small" secondary @click="openEmailEnabledHistory()">
-                Histórico de ativação
-              </n-button>
+              <n-space>
+                <n-button size="small" secondary @click="store.fetchEmailTfaPolicyStatus()">
+                  Atualizar
+                </n-button>
+                <n-button size="small" secondary @click="openEmailEnabledHistory()">
+                  Histórico de ativação
+                </n-button>
+              </n-space>
             </template>
             <n-input
               v-model:value="emailTfaFilter"
@@ -583,22 +594,23 @@
             style="width: 140px"
             @update:value="debouncedFetchSuspiciousActivityLogs"
           />
-          <n-auto-complete
+          <n-select
             v-model:value="store.suspiciousActivityLogsFilter.reason"
-            :options="suspiciousReasonSuggestions"
-            :get-show="() => suspiciousReasonSuggestions.length > 0"
+            :options="threatReasonOptions"
             placeholder="Filtrar por razão"
             clearable
+            filterable
             style="width: 220px"
-            @update:value="handleSuspiciousReasonInput"
-            @select="debouncedFetchSuspiciousActivityLogs"
+            @update:value="store.fetchSuspiciousActivityLogs()"
           />
-          <n-input
+          <n-select
             v-model:value="store.suspiciousActivityLogsFilter.autoAction"
+            :options="autoActionTypeOptions"
             placeholder="Ação automática"
             clearable
+            filterable
             style="width: 180px"
-            @update:value="debouncedFetchSuspiciousActivityLogs"
+            @update:value="store.fetchSuspiciousActivityLogs()"
           />
           <n-input-number
             v-model:value="store.suspiciousActivityLogsFilter.riskScore"
@@ -682,15 +694,14 @@
             style="width: 160px"
             @update:value="store.fetchAutoActionLogs()"
           />
-          <n-auto-complete
+          <n-select
             v-model:value="store.autoActionLogsFilter.actionType"
-            :options="autoActionTypeSuggestions"
-            :get-show="() => autoActionTypeSuggestions.length > 0"
+            :options="autoActionTypeOptions"
             placeholder="Tipo de ação"
             clearable
+            filterable
             style="width: 200px"
-            @update:value="handleAutoActionTypeInput"
-            @select="debouncedFetchAutoActionLogs"
+            @update:value="store.fetchAutoActionLogs()"
           />
           <n-select
             v-model:value="store.autoActionLogsFilter.actionStatus"
@@ -723,12 +734,14 @@
             style="width: 140px"
             @update:value="debouncedFetchAutoActionLogs"
           />
-          <n-input
+          <n-select
             v-model:value="store.autoActionLogsFilter.threatReason"
+            :options="threatReasonOptions"
             placeholder="Razão da ameaça"
             clearable
+            filterable
             style="width: 180px"
-            @update:value="debouncedFetchAutoActionLogs"
+            @update:value="store.fetchAutoActionLogs()"
           />
           <n-button :loading="store.loading" @click="store.fetchAutoActionLogs()" type="primary" ghost>
             Atualizar
@@ -783,6 +796,93 @@
 
       </n-tab-pane>
 
+      <!-- ═══════════════════════════════════════════════════════════════════════
+           TAB 6 — IP BLOCKS MANAGEMENT
+      ═══════════════════════════════════════════════════════════════════════ -->
+      <n-tab-pane name="ip-blocks" tab="🌐 Bloqueio de IPs" @click="onIPBlocksTabClick">
+
+        <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
+          <n-input
+            v-model:value="store.ipBlocksFilter.ipAddress"
+            placeholder="Filtrar por IP"
+            clearable
+            style="width: 160px"
+            @update:value="debouncedFetchIPBlocks"
+          />
+          <n-select
+            v-model:value="store.ipBlocksFilter.status"
+            placeholder="Status"
+            :options="ipBlockStatusOptions"
+            style="width: 150px"
+            @update:value="store.fetchIPBlocks()"
+          />
+          <n-select
+            v-model:value="store.ipBlocksFilter.blockedBy"
+            placeholder="Bloqueado por"
+            :options="ipBlockedByOptions"
+            style="width: 150px"
+            @update:value="store.fetchIPBlocks()"
+          />
+          <n-input-number
+            v-model:value="store.ipBlocksFilter.riskScore"
+            placeholder="Risco mínimo"
+            clearable
+            :min="0"
+            :max="10"
+            style="width: 140px"
+            @update:value="debouncedFetchIPBlocks"
+          />
+          <n-button :loading="store.loading" @click="store.fetchIPBlocks()" type="primary" ghost>
+            Atualizar
+          </n-button>
+          <n-button v-if="hasIPBlockFilters" @click="clearIPBlockFilters()" secondary>
+            Limpar filtros
+          </n-button>
+          <n-button @click="openBlockIPModal()" type="warning">
+            Bloquear IP
+          </n-button>
+          <n-button @click="openIPBlockHistory()" secondary>
+            📜 Ver histórico
+          </n-button>
+        </div>
+
+        <div v-if="hasIPBlockFilters" style="display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap;">
+          <n-tag v-if="store.ipBlocksFilter.ipAddress" closable type="info" size="small"
+            @close="store.ipBlocksFilter.ipAddress = ''; store.fetchIPBlocks()">
+            IP: {{ store.ipBlocksFilter.ipAddress }}
+          </n-tag>
+          <n-tag v-if="store.ipBlocksFilter.status !== 'active'" closable type="warning" size="small"
+            @close="store.ipBlocksFilter.status = 'active'; store.fetchIPBlocks()">
+            Status: {{ store.ipBlocksFilter.status }}
+          </n-tag>
+          <n-tag v-if="store.ipBlocksFilter.blockedBy !== 'all'" closable type="success" size="small"
+            @close="store.ipBlocksFilter.blockedBy = 'all'; store.fetchIPBlocks()">
+            Bloqueado: {{ store.ipBlocksFilter.blockedBy }}
+          </n-tag>
+          <n-tag v-if="store.ipBlocksFilter.riskScore" closable type="error" size="small"
+            @close="store.ipBlocksFilter.riskScore = ''; store.fetchIPBlocks()">
+            Risco ≥ {{ store.ipBlocksFilter.riskScore }}
+          </n-tag>
+        </div>
+
+        <n-card class="section-card">
+          <template #header>
+            <n-text depth="3" style="font-size:0.9rem">
+              {{ enrichedIPBlocks.length }} bloqueios de IP
+            </n-text>
+          </template>
+          <n-data-table
+            :columns="ipBlockColumns"
+            :data="enrichedIPBlocks"
+            :pagination="{ pageSize: 25 }"
+            size="small"
+            striped
+            :scroll-x="1600"
+          />
+        </n-card>
+
+      </n-tab-pane>
+
     </n-tabs>
   </div>
 
@@ -792,10 +892,15 @@
   <n-drawer v-model:show="drawerOpen.twoFactor" :width="DRAWER_W_TWOFACTOR" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
-        Tentativas de 2FA
-        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
-          {{ filteredTwoFactor.length }} / {{ store.twoFactorAttempts.length }}
-        </n-text>
+        <n-space align="center" style="width: 100%;">
+          <span>Tentativas de 2FA</span>
+          <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+            {{ filteredTwoFactor.length }} / {{ store.twoFactorAttempts.length }}
+          </n-text>
+          <n-button size="small" @click="store.fetchTwoFactorAttempts()" secondary style="margin-left: auto;">
+            Atualizar
+          </n-button>
+        </n-space>
       </template>
       <n-data-table
         :columns="twoFactorColumns"
@@ -813,10 +918,15 @@
   <n-drawer v-model:show="drawerOpen.lockouts" :width="DRAWER_W_LOCKOUTS" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
-        Bloqueios de conta
-        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
-          {{ filteredLockouts.length }} / {{ store.activeLockouts.length }}
-        </n-text>
+        <n-space align="center" style="width: 100%;">
+          <span>Bloqueios de conta</span>
+          <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+            {{ filteredLockouts.length }} / {{ store.activeLockouts.length }}
+          </n-text>
+          <n-button size="small" @click="store.fetchActiveLockouts()" secondary style="margin-left: auto;">
+            Atualizar
+          </n-button>
+        </n-space>
       </template>
       <n-empty v-if="!store.activeLockouts.length" description="Nenhum bloqueio ativo no momento" style="margin-top:2rem" />
       <n-data-table
@@ -836,10 +946,15 @@
   <n-drawer v-model:show="drawerOpen.suspicious" :width="DRAWER_W_SUSPICIOUS" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
-        Atividades suspeitas
-        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
-          {{ filteredSuspicious.length }} / {{ store.suspiciousActivities.length }}
-        </n-text>
+        <n-space align="center" style="width: 100%;">
+          <span>Atividades suspeitas</span>
+          <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+            {{ filteredSuspicious.length }} / {{ store.suspiciousActivities.length }}
+          </n-text>
+          <n-button size="small" @click="store.fetchSuspiciousActivities()" secondary style="margin-left: auto;">
+            Atualizar
+          </n-button>
+        </n-space>
       </template>
       <n-data-table
         :columns="suspiciousColumns"
@@ -857,10 +972,15 @@
   <n-drawer v-model:show="drawerOpen.blacklist" :width="DRAWER_W_BLACKLIST" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
-        Dispositivos proibidos
-        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
-          {{ filteredBlacklist.length }} / {{ store.blacklistedDevices.length }}
-        </n-text>
+        <n-space align="center" style="width: 100%;">
+          <span>Dispositivos proibidos</span>
+          <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+            {{ filteredBlacklist.length }} / {{ store.blacklistedDevices.length }}
+          </n-text>
+          <n-button size="small" @click="store.fetchBlacklistedDevices()" secondary style="margin-left: auto;">
+            Atualizar
+          </n-button>
+        </n-space>
       </template>
       <n-data-table
         :columns="blacklistColumnsDrawer"
@@ -878,8 +998,13 @@
   <n-drawer v-model:show="historyDrawer.lockoutHistory" width="900" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
-        Histórico de bloqueio de conta
-        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredLockoutHistory.length }} / {{ store.lockoutHistory.length }}</n-text>
+        <n-space align="center" style="width: 100%;">
+          <span>Histórico de bloqueio de conta</span>
+          <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredLockoutHistory.length }} / {{ store.lockoutHistory.length }}</n-text>
+          <n-button size="small" @click="store.fetchLockoutHistory()" secondary style="margin-left: auto;">
+            Atualizar
+          </n-button>
+        </n-space>
       </template>
       <n-space vertical style="margin-bottom:12px">
         <n-space align="center">
@@ -908,8 +1033,13 @@
   <n-drawer v-model:show="historyDrawer.sessions" width="900" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
-        Sessões revogadas
-        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredRevokedSessions.length }} / {{ store.revokedSessionsHistory.length }}</n-text>
+        <n-space align="center" style="width: 100%;">
+          <span>Sessões revogadas</span>
+          <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredRevokedSessions.length }} / {{ store.revokedSessionsHistory.length }}</n-text>
+          <n-button size="small" @click="store.fetchRevokedSessionsHistory()" secondary style="margin-left: auto;">
+            Atualizar
+          </n-button>
+        </n-space>
       </template>
       <n-space vertical style="margin-bottom:12px">
         <n-space align="center">
@@ -938,8 +1068,13 @@
   <n-drawer v-model:show="historyDrawer.blacklistHistory" width="960" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
-        Histórico de proibição de dispositivo por usuário
-        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredBlacklistHistory.length }} / {{ store.blacklistedDevicesHistory.length }}</n-text>
+        <n-space align="center" style="width: 100%;">
+          <span>Histórico de proibição de dispositivo por usuário</span>
+          <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredBlacklistHistory.length }} / {{ store.blacklistedDevicesHistory.length }}</n-text>
+          <n-button size="small" @click="store.fetchBlacklistedDevicesHistory()" secondary style="margin-left: auto;">
+            Atualizar
+          </n-button>
+        </n-space>
       </template>
       <n-space vertical style="margin-bottom:12px">
         <n-space align="center">
@@ -968,8 +1103,13 @@
   <n-drawer v-model:show="historyDrawer.globalBlacklist" width="900" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
-        Dispositivos bloqueados globalmente
-        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredGloballyBlacklisted.length }} / {{ store.globallyBlacklistedDevices.length }}</n-text>
+        <n-space align="center" style="width: 100%;">
+          <span>Dispositivos bloqueados globalmente</span>
+          <n-text depth="3" style="font-size:0.8rem;margin-left:8px">{{ filteredGloballyBlacklisted.length }} / {{ store.globallyBlacklistedDevices.length }}</n-text>
+          <n-button size="small" @click="store.fetchGloballyBlacklistedDevices()" secondary style="margin-left: auto;">
+            Atualizar
+          </n-button>
+        </n-space>
       </template>
       <n-space vertical style="margin-bottom:12px">
         <n-space align="center">
@@ -998,10 +1138,15 @@
   <n-drawer v-model:show="fdHistoryDrawerOpen" width="1100" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
-        Histórico de proibição de dispositivo
-        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
-          {{ store.forbiddenDeviceHistoryTotal }} registro(s)
-        </n-text>
+        <n-space align="center" style="width: 100%;">
+          <span>Histórico de proibição de dispositivo</span>
+          <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+            {{ store.forbiddenDeviceHistoryTotal }} registro(s)
+          </n-text>
+          <n-button size="small" @click="loadForbiddenDeviceHistory()" secondary style="margin-left: auto;">
+            Atualizar
+          </n-button>
+        </n-space>
       </template>
 
       <!-- Filters row -->
@@ -1138,10 +1283,15 @@
   <n-drawer v-model:show="mobileEnabledHistoryOpen" width="1000" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
-        Histórico de ativação de 2FA via celular
-        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
-          {{ filteredMobileEnabled.length }} / {{ mobileTfaEnabledRows.length }}
-        </n-text>
+        <n-space align="center" style="width: 100%;">
+          <span>Histórico de ativação de 2FA via celular</span>
+          <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+            {{ filteredMobileEnabled.length }} / {{ mobileTfaEnabledRows.length }}
+          </n-text>
+          <n-button size="small" @click="store.fetchTwoFactorHistory()" secondary style="margin-left: auto;">
+            Atualizar
+          </n-button>
+        </n-space>
       </template>
       <n-space vertical style="margin-bottom:12px">
         <n-space align="center">
@@ -1170,10 +1320,15 @@
   <n-drawer v-model:show="mobileRequiredHistoryOpen" width="1000" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
-        Histórico de obrigatoriedade de 2FA via celular
-        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
-          {{ filteredMobileRequired.length }} / {{ mobileTfaRequiredRows.length }}
-        </n-text>
+        <n-space align="center" style="width: 100%;">
+          <span>Histórico de obrigatoriedade de 2FA via celular</span>
+          <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+            {{ filteredMobileRequired.length }} / {{ mobileTfaRequiredRows.length }}
+          </n-text>
+          <n-button size="small" @click="store.fetchTwoFactorHistory()" secondary style="margin-left: auto;">
+            Atualizar
+          </n-button>
+        </n-space>
       </template>
       <n-space vertical style="margin-bottom:12px">
         <n-space align="center">
@@ -1202,10 +1357,15 @@
   <n-drawer v-model:show="emailEnabledHistoryOpen" width="1000" placement="right" class="detail-drawer">
     <n-drawer-content closable class="detail-drawer-content">
       <template #header>
-        Histórico de ativação de 2FA via email
-        <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
-          {{ filteredEmailEnabled.length }} / {{ emailTfaEnabledRows.length }}
-        </n-text>
+        <n-space align="center" style="width: 100%;">
+          <span>Histórico de ativação de 2FA via email</span>
+          <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+            {{ filteredEmailEnabled.length }} / {{ emailTfaEnabledRows.length }}
+          </n-text>
+          <n-button size="small" @click="store.fetchTwoFactorHistory()" secondary style="margin-left: auto;">
+            Atualizar
+          </n-button>
+        </n-space>
       </template>
       <n-space vertical style="margin-bottom:12px">
         <n-space align="center">
@@ -1225,6 +1385,107 @@
           size="small"
           striped
           :max-height="drawerTableHeight"
+        />
+      </n-spin>
+    </n-drawer-content>
+  </n-drawer>
+
+  <!-- ── IP Block History drawer ──────────────────────────────────────────── -->
+  <n-drawer v-model:show="ipBlockHistoryDrawerOpen" width="1100" placement="right" class="detail-drawer">
+    <n-drawer-content closable class="detail-drawer-content">
+      <template #header>
+        <n-space align="center" style="width: 100%;">
+          <span>Histórico de bloqueios de IP</span>
+          <n-text depth="3" style="font-size:0.8rem;margin-left:8px">
+            {{ filteredIPBlockHistory.length }} / {{ store.ipBlockHistory.length }} ({{ store.ipBlockHistoryTotal }} total)
+          </n-text>
+          <n-button size="small" @click="fetchIPBlockHistory()" secondary style="margin-left: auto;">
+            Atualizar
+          </n-button>
+        </n-space>
+      </template>
+
+      <!-- Filters row -->
+      <n-space vertical style="margin-bottom:12px">
+        <n-space align="center" style="flex-wrap: wrap; gap: 8px;">
+          <n-text strong>Período:</n-text>
+          <n-date-picker 
+            v-model:value="ipBlockHistoryDateRange" 
+            type="daterange" 
+            clearable 
+            placeholder="Últimos 7 dias" 
+            style="width:280px" 
+            @update:value="fetchIPBlockHistory" 
+          />
+          <n-input
+            v-model:value="ipBlockHistoryFilters.ipAddress"
+            placeholder="Filtrar por IP"
+            clearable
+            style="width: 140px"
+            @update:value="fetchIPBlockHistory"
+          />
+          <n-select
+            v-model:value="ipBlockHistoryFilters.status"
+            :options="ipBlockStatusOptions"
+            placeholder="Status"
+            clearable
+            style="width: 130px"
+            @update:value="fetchIPBlockHistory"
+          />
+          <n-input-number
+            v-model:value="ipBlockHistoryFilters.riskScore"
+            placeholder="Risco mínimo"
+            clearable
+            :min="0"
+            :max="10"
+            style="width: 140px"
+            @update:value="fetchIPBlockHistory"
+          />
+          <n-button secondary size="small" @click="clearIPBlockHistoryFilters">Limpar filtros</n-button>
+          <n-text depth="3" style="font-size:0.85rem">(Padrão: últimos 7 dias)</n-text>
+        </n-space>
+        <div v-if="ipBlockHistoryFilters.ipAddress || ipBlockHistoryFilters.status || ipBlockHistoryFilters.riskScore" style="display: flex; gap: 6px; flex-wrap: wrap;">
+          <n-tag v-if="ipBlockHistoryFilters.ipAddress" closable type="info" size="small"
+            @close="ipBlockHistoryFilters.ipAddress = ''; fetchIPBlockHistory()">
+            IP: {{ ipBlockHistoryFilters.ipAddress }}
+          </n-tag>
+          <n-tag v-if="ipBlockHistoryFilters.status" closable type="warning" size="small"
+            @close="ipBlockHistoryFilters.status = ''; fetchIPBlockHistory()">
+            Status: {{ ipBlockHistoryFilters.status }}
+          </n-tag>
+          <n-tag v-if="ipBlockHistoryFilters.riskScore" closable type="error" size="small"
+            @close="ipBlockHistoryFilters.riskScore = null; fetchIPBlockHistory()">
+            Risco ≥ {{ ipBlockHistoryFilters.riskScore }}
+          </n-tag>
+        </div>
+      </n-space>
+
+      <n-spin :show="store.historyLoading">
+        <n-empty 
+          v-if="!store.ipBlockHistory.length && !store.historyLoading" 
+          description="Nenhum registro encontrado" 
+          style="margin-top:2rem" 
+        />
+        <n-data-table
+          v-else
+          :columns="ipBlockHistoryColumns"
+          :data="filteredIPBlockHistory"
+          :pagination="false"
+          size="small"
+          striped
+          :max-height="drawerTableHeight"
+          :scroll-x="1400"
+        />
+        <n-pagination
+          v-if="store.ipBlockHistoryTotal > ipBlockHistoryPageSize"
+          v-model:page="ipBlockHistoryPage"
+          :page-count="Math.ceil(store.ipBlockHistoryTotal / ipBlockHistoryPageSize)"
+          :page-size="ipBlockHistoryPageSize"
+          show-size-picker
+          :page-sizes="[10, 25, 50]"
+          @update:page="fetchIPBlockHistory"
+          @update:page-size="(val: number) => { ipBlockHistoryPageSize = val; fetchIPBlockHistory(); }"
+          style="margin-top:12px;display:flex;justify-content:center"
         />
       </n-spin>
     </n-drawer-content>
@@ -1374,18 +1635,22 @@ import {
   NDataTable, NButton, NSelect, NSpin, NEmpty, NForm, NFormItem,
   NAlert, NInput, NInputNumber, NDrawer, NDrawerContent, NModal, NDivider, NPagination,
   NDialogProvider, createDiscreteApi, darkTheme, NDatePicker, NAutoComplete,
+  NPopover, NTime, NBadge,
   type DataTableColumns, type AutoCompleteOption,
 } from 'naive-ui'
 import { useSecurityDashboardStore } from '../stores/SecurityDashboardStore'
 import { useAuthStore } from '../stores/AuthStore'
+import { api } from '../utils/api'
+import ENDERECO_DE_REDE_DA_API from '../environment/environment'
+import { collectDeviceInfo } from '../utils/deviceInfo'
 
 const store  = useSecurityDashboardStore()
 const authStore = useAuthStore()
-const { dialog } = createDiscreteApi(['dialog'], {
+const { dialog, message } = createDiscreteApi(['dialog', 'message'], {
   configProviderProps: { theme: darkTheme },
 })
 
-const activeTab = ref('seguranca')
+const activeTab = ref('alerts')
 
 const periodOptions = [
   { label: 'Últimos 7 dias',  value: 7  },
@@ -1427,6 +1692,58 @@ const actionStatusOptions = [
   { label: 'Ignorado', value: 'skipped' },
 ]
 
+const autoActionTypeOptions = [
+  { label: 'Rate Limited', value: 'rate_limited' },
+  { label: 'Verificação Adicional Necessária', value: 'additional_verification_required' },
+  { label: 'Sessão Revogada', value: 'session_revoked' },
+  { label: 'Dispositivo na Lista Negra', value: 'device_blacklisted' },
+  { label: 'Conta Bloqueada', value: 'account_locked' },
+  { label: 'CAPTCHA Necessário', value: 'captcha_required' },
+  { label: 'Enumeração de Conta Bloqueada', value: 'account_enumeration_blocked' },
+  { label: 'Bloqueio Temporário de IP', value: 'temporary_ip_block' },
+  { label: 'Requisição Bloqueada', value: 'request_blocked' },
+  { label: 'Nenhuma', value: 'none' },
+]
+
+const threatReasonOptions = [
+  { label: 'Padrão de Força Bruta Detectado', value: 'brute_force_pattern_detected' },
+  { label: 'Ataque de Força Bruta', value: 'brute_force_attack' },
+  { label: 'Força Bruta Crítica', value: 'brute_force_critical' },
+  { label: 'Acesso à Rede Tor', value: 'tor_network_access' },
+  { label: 'Credential Stuffing', value: 'credential_stuffing' },
+  { label: 'Tentativa de Bypass 2FA', value: '2fa_bypass_attempt' },
+  { label: 'Força Bruta em Código de Backup 2FA', value: '2fa_backup_code_brute_force' },
+  { label: 'Abuso de Recuperação 2FA', value: '2fa_recovery_abuse' },
+  { label: 'Abuso de Redefinição de Senha', value: 'password_reset_abuse' },
+  { label: 'Sequestro de Sessão Detectado', value: 'session_hijacking_detected' },
+  { label: 'Rotação de IP', value: 'ip_rotation' },
+  { label: 'Enumeração de Conta', value: 'account_enumeration' },
+  { label: 'Limite de Taxa Excedido', value: 'rate_limit_exceeded' },
+  { label: 'Tentativa de Acesso Não Autorizado', value: 'unauthorized_access_attempt' },
+  { label: 'Anomalia de Geolocalização', value: 'geolocation_anomaly' },
+  { label: 'Viagem Impossível', value: 'impossible_travel' },
+  { label: 'Bot Detectado', value: 'bot_detected' },
+  { label: 'Ataque de Pulverização de Senha', value: 'password_spray_attack' },
+  { label: 'Acesso em Horário Incomum', value: 'unusual_access_time' },
+  { label: 'Anomalia de Sessão Concorrente', value: 'concurrent_session_anomaly' },
+  { label: 'Indicador de Tomada de Conta', value: 'account_takeover_indicator' },
+  { label: 'VPN/Proxy Detectado', value: 'vpn_proxy_detected' },
+  { label: 'Incompatibilidade de Impressão Digital do Dispositivo', value: 'device_fingerprint_mismatch' },
+]
+
+const ipBlockStatusOptions = [
+  { label: 'Ativos', value: 'active' },
+  { label: 'Expirados', value: 'expired' },
+  { label: 'Desbloqueados', value: 'unblocked' },
+  { label: 'Todos', value: 'all' },
+]
+
+const ipBlockedByOptions = [
+  { label: 'Todos', value: 'all' },
+  { label: 'Automático', value: 'auto' },
+  { label: 'Manual', value: 'manual' },
+]
+
 const httpMethodOptions = [
   { label: 'GET',    value: 'GET' },
   { label: 'POST',   value: 'POST' },
@@ -1449,7 +1766,102 @@ onMounted(() => {
   if (!authStore.isAdmin) return
   store.fetchAllSecurityData()
   store.fetchAccessData()
+  store.fetchSecurityAlerts()
 })
+
+// ─── Security Alerts Functions ───────────────────────────────────────────────
+
+const reviewingAlert = ref<string | null>(null)
+const extendingBlock = ref<string | null>(null)
+
+async function handleMarkAsReviewed(activityId: string) {
+  reviewingAlert.value = activityId
+  try {
+    const result = await store.markAlertAsReviewed(activityId)
+    if (result.ok) {
+      message.success('Atividade marcada como revisada')
+    } else {
+      message.error(result.error || 'Erro ao marcar como revisado')
+    }
+  } catch (e: any) {
+    message.error(e.message || 'Erro inesperado')
+  } finally {
+    reviewingAlert.value = null
+  }
+}
+
+async function handleExtendBlock(blockId: string, hours: number) {
+  extendingBlock.value = blockId
+  try {
+    const result = await store.extendIPBlockExpiration(blockId, hours)
+    if (result.ok) {
+      message.success(`Bloqueio estendido por ${hours} horas`)
+    } else {
+      message.error(result.error || 'Erro ao estender bloqueio')
+    }
+  } catch (e: any) {
+    message.error(e.message || 'Erro inesperado')
+  } finally {
+    extendingBlock.value = null
+  }
+}
+
+function viewAlertDetails(alert: any) {
+  dialog.info({
+    title: alert.title,
+    content: () => h('div', { style: 'white-space: pre-wrap;' }, [
+      h('p', null, alert.description),
+      h('p', { style: 'margin-top: 16px; font-size: 0.85rem; color: #888;' }, [
+        'Tipo: ' + getAlertTypeLabel(alert.type),
+      ]),
+      h('p', { style: 'font-size: 0.85rem; color: #888;' }, [
+        'Severidade: ' + getAlertSeverityLabel(alert.severity),
+      ]),
+      h('p', { style: 'font-size: 0.85rem; color: #888;' }, [
+        'Timestamp: ' + new Date(alert.timestamp).toLocaleString('pt-BR'),
+      ]),
+      alert.metadata ? h('pre', { style: 'margin-top: 16px; background: rgba(0,0,0,0.3); padding: 12px; border-radius: 4px; font-size: 0.8rem; overflow-x: auto;' }, JSON.stringify(alert.metadata, null, 2)) : null,
+    ]),
+    positiveText: 'Fechar',
+  })
+}
+
+function getAlertTagType(severity: string) {
+  if (severity === 'critical') return 'error'
+  if (severity === 'warning') return 'warning'
+  return 'info'
+}
+
+function getAlertTypeTagType(type: string) {
+  if (type === 'critical_unreviewed') return 'error'
+  if (type === 'failed_action') return 'warning'
+  if (type === 'expiring_block') return 'info'
+  if (type === 'repeated_threat') return 'error'
+  if (type === 'high_risk_cluster') return 'warning'
+  return 'default'
+}
+
+function getAlertSeverityLabel(severity: string) {
+  if (severity === 'critical') return 'Crítico'
+  if (severity === 'warning') return 'Aviso'
+  if (severity === 'info') return 'Informação'
+  return severity
+}
+
+function getAlertTypeLabel(type: string) {
+  if (type === 'critical_unreviewed') return 'Não revisado'
+  if (type === 'failed_action') return 'Ação falhou'
+  if (type === 'expiring_block') return 'Bloqueio expirando'
+  if (type === 'repeated_threat') return 'Ameaças repetidas'
+  if (type === 'high_risk_cluster') return 'Cluster de alto risco'
+  return type
+}
+
+function getRiskScoreTagType(riskScore: number) {
+  if (riskScore >= 85) return 'error'
+  if (riskScore >= 70) return 'warning'
+  return 'info'
+}
 
 // ─── Drawer state ─────────────────────────────────────────────────────────────
 
@@ -1532,6 +1944,176 @@ function onSuspiciousLogsTabClick() {
 
 function onAutoActionLogsTabClick() {
   if (!store.autoActionLogs.length) store.fetchAutoActionLogs()
+}
+
+function onIPBlocksTabClick() {
+  if (!store.ipBlocks.length) store.fetchIPBlocks()
+}
+
+// ─── IP Block Modals ──────────────────────────────────────────────────────────
+
+const blockIPForm = ref({
+  ipAddress: '',
+  reason: '',
+  durationHours: 24,
+})
+const blockIPLoading = ref(false)
+const blockIPError = ref<string | null>(null)
+
+function openBlockIPModal() {
+  dialog.create({
+    title: 'Bloquear IP manualmente',
+    content: () => h('div', { style: 'display: flex; flex-direction: column; gap: 12px; padding: 10px 0;' }, [
+      h('div', [
+        h('label', { style: 'display: block; margin-bottom: 4px; font-weight: 500;' }, 'Endereço IP'),
+        h(NInput, {
+          value: blockIPForm.value.ipAddress,
+          'onUpdate:value': (val: string) => blockIPForm.value.ipAddress = val,
+          placeholder: 'Ex: 192.168.1.100',
+        })
+      ]),
+      h('div', [
+        h('label', { style: 'display: block; margin-bottom: 4px; font-weight: 500;' }, 'Razão do bloqueio'),
+        h(NInput, {
+          value: blockIPForm.value.reason,
+          'onUpdate:value': (val: string) => blockIPForm.value.reason = val,
+          type: 'textarea',
+          placeholder: 'Ex: Atividade suspeita repetida',
+          rows: 3,
+        })
+      ]),
+      h('div', [
+        h('label', { style: 'display: block; margin-bottom: 4px; font-weight: 500;' }, 'Duração (horas)'),
+        h(NInputNumber, {
+          value: blockIPForm.value.durationHours,
+          'onUpdate:value': (val: number) => blockIPForm.value.durationHours = val,
+          min: 1,
+          max: 8760,
+          placeholder: '24',
+          style: 'width: 100%',
+        })
+      ]),
+      blockIPError.value ? h(NAlert, {
+        type: 'error',
+        title: blockIPError.value,
+        closable: true,
+        onClose: () => blockIPError.value = null
+      }) : null
+    ].filter(Boolean)),
+    positiveText: 'Bloquear',
+    negativeText: 'Cancelar',
+    loading: blockIPLoading.value,
+    onPositiveClick: async () => {
+      if (!blockIPForm.value.ipAddress || !blockIPForm.value.reason) {
+        message.error('IP e razão são obrigatórios')
+        return false
+      }
+      await handleBlockIP()
+      return !blockIPError.value
+    },
+    onAfterLeave: () => {
+      blockIPForm.value = { ipAddress: '', reason: '', durationHours: 24 }
+      blockIPError.value = null
+    }
+  })
+}
+
+async function handleBlockIP() {
+  blockIPLoading.value = true
+  blockIPError.value = null
+  try {
+    const res = await api.post('/admin/security/ip-blocks', {
+      ipAddress: blockIPForm.value.ipAddress,
+      reason: blockIPForm.value.reason,
+      durationHours: blockIPForm.value.durationHours,
+    })
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}))
+      blockIPError.value = body.error ?? 'Erro ao bloquear IP'
+      return
+    }
+    message.success('IP bloqueado com sucesso')
+    await store.fetchIPBlocks()
+  } catch (e: any) {
+    blockIPError.value = e.message
+  } finally {
+    blockIPLoading.value = false
+  }
+}
+
+function openUnblockIPModal(row: any) {
+  const unblockReason = ref('')
+  const unblockError = ref<string | null>(null)
+
+  dialog.create({
+    title: 'Desbloquear IP',
+    content: () => h('div', { style: 'display: flex; flex-direction: column; gap: 12px; padding: 10px 0;' }, [
+      h('div', [
+        h('strong', `IP: `),
+        h('span', { style: 'font-family: monospace; font-size: 1.1em;' }, row.ipAddress)
+      ]),
+      h('div', [
+        h('div', { style: 'margin-bottom: 4px; color: #888;' }, 'Bloqueado em: ' + fmtDate(row.blockedAt)),
+        h('div', { style: 'margin-bottom: 4px; color: #888;' }, 'Expira em: ' + fmtDate(row.expiresAt)),
+        h('div', { style: 'margin-bottom: 8px; color: #888;' }, 'Razão: ' + row.reason),
+      ]),
+      h('div', [
+        h('label', { style: 'display: block; margin-bottom: 4px; font-weight: 500;' }, 'Razão do desbloqueio'),
+        h(NInput, {
+          value: unblockReason.value,
+          'onUpdate:value': (val: string) => unblockReason.value = val,
+          type: 'textarea',
+          placeholder: 'Ex: Falso positivo - usuário legítimo',
+          rows: 3,
+        })
+      ]),
+      unblockError.value ? h(NAlert, {
+        type: 'error',
+        title: unblockError.value,
+        closable: true,
+        onClose: () => unblockError.value = null
+      }) : null
+    ].filter(Boolean)),
+    positiveText: 'Desbloquear',
+    negativeText: 'Cancelar',
+    onPositiveClick: async () => {
+      if (!unblockReason.value) {
+        message.error('Razão do desbloqueio é obrigatória')
+        return false
+      }
+      try {
+        const token = localStorage.getItem('sessionToken')
+        const deviceInfo = collectDeviceInfo()
+        const res = await fetch(`${ENDERECO_DE_REDE_DA_API}/admin/security/ip-blocks/${encodeURIComponent(row.ipAddress)}`, {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+            'x-device-info': JSON.stringify({
+              user_agent: deviceInfo.user_agent,
+              device_type: deviceInfo.device_type,
+              screen_resolution: deviceInfo.screen_resolution,
+              screen_color_depth: deviceInfo.screen_color_depth,
+              pixel_ratio: deviceInfo.pixel_ratio,
+            })
+          },
+          body: JSON.stringify({ reason: unblockReason.value })
+        })
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}))
+          console.error('[unblockIP] Error response:', res.status, body)
+          unblockError.value = body.error ?? `Erro ao desbloquear IP (${res.status})`
+          return false
+        }
+        message.success('IP desbloqueado com sucesso')
+        await store.fetchIPBlocks()
+        return true
+      } catch (e: any) {
+        unblockError.value = e.message
+        return false
+      }
+    }
+  })
 }
 
 type DrawerKey = 'twoFactor' | 'lockouts' | 'suspicious' | 'blacklist'
@@ -2326,11 +2908,16 @@ const hasAutoActionFilters = computed(() =>
   store.autoActionLogsFilter.threatReason
 )
 
+const hasIPBlockFilters = computed(() =>
+  store.ipBlocksFilter.ipAddress ||
+  store.ipBlocksFilter.status !== 'active' ||
+  store.ipBlocksFilter.riskScore ||
+  store.ipBlocksFilter.blockedBy !== 'all'
+)
+
 // Autocomplete suggestions
 const userSuggestions = ref<AutoCompleteOption[]>([])
 const tableSuggestions = ref<AutoCompleteOption[]>([])
-const suspiciousReasonSuggestions = ref<AutoCompleteOption[]>([])
-const autoActionTypeSuggestions = ref<AutoCompleteOption[]>([])
 
 let userSuggestionsTimer: ReturnType<typeof setTimeout> | null = null
 async function handleUserInput(value: string) {
@@ -2396,7 +2983,6 @@ function clearSuspiciousFilters() {
   store.suspiciousActivityLogsFilter.autoAction     = ''
   store.suspiciousActivityLogsFilter.riskScore      = ''
   store.suspiciousActivityLogsFilter.reviewed       = ''
-  suspiciousReasonSuggestions.value = []
   store.fetchSuspiciousActivityLogs()
 }
 
@@ -2407,56 +2993,25 @@ function clearAutoActionFilters() {
   store.autoActionLogsFilter.usuarioId      = ''
   store.autoActionLogsFilter.riskScore      = ''
   store.autoActionLogsFilter.threatReason   = ''
-  autoActionTypeSuggestions.value = []
   store.fetchAutoActionLogs()
 }
 
-// Suspicious activity logs - autocomplete and debounced fetch
-let suspiciousReasonTimer: ReturnType<typeof setTimeout> | null = null
-async function handleSuspiciousReasonInput(value: string) {
-  if (suspiciousReasonTimer) clearTimeout(suspiciousReasonTimer)
-  
-  if (!value || value.length < 2) {
-    suspiciousReasonSuggestions.value = []
-    return
-  }
-  
-  suspiciousReasonTimer = setTimeout(async () => {
-    const suggestions = await store.fetchSuspiciousActivityReasonSuggestions(value)
-    suspiciousReasonSuggestions.value = suggestions.map(s => ({ label: s, value: s }))
-  }, 300)
-}
 
-let suspiciousLogsDebounceTimer: ReturnType<typeof setTimeout> | null = null
-function debouncedFetchSuspiciousActivityLogs() {
-  if (suspiciousLogsDebounceTimer) clearTimeout(suspiciousLogsDebounceTimer)
-  suspiciousLogsDebounceTimer = setTimeout(() => {
-    store.fetchSuspiciousActivityLogs()
+// IP blocks - debounced fetch and filters
+let ipBlocksDebounceTimer: ReturnType<typeof setTimeout> | null = null
+function debouncedFetchIPBlocks() {
+  if (ipBlocksDebounceTimer) clearTimeout(ipBlocksDebounceTimer)
+  ipBlocksDebounceTimer = setTimeout(() => {
+    store.fetchIPBlocks()
   }, 500)
 }
 
-// Auto-action logs - autocomplete and debounced fetch
-let autoActionTypeTimer: ReturnType<typeof setTimeout> | null = null
-async function handleAutoActionTypeInput(value: string) {
-  if (autoActionTypeTimer) clearTimeout(autoActionTypeTimer)
-  
-  if (!value || value.length < 2) {
-    autoActionTypeSuggestions.value = []
-    return
-  }
-  
-  autoActionTypeTimer = setTimeout(async () => {
-    const suggestions = await store.fetchAutoActionTypeSuggestions(value)
-    autoActionTypeSuggestions.value = suggestions.map(s => ({ label: s, value: s }))
-  }, 300)
-}
-
-let autoActionLogsDebounceTimer: ReturnType<typeof setTimeout> | null = null
-function debouncedFetchAutoActionLogs() {
-  if (autoActionLogsDebounceTimer) clearTimeout(autoActionLogsDebounceTimer)
-  autoActionLogsDebounceTimer = setTimeout(() => {
-    store.fetchAutoActionLogs()
-  }, 500)
+function clearIPBlockFilters() {
+  store.ipBlocksFilter.ipAddress  = ''
+  store.ipBlocksFilter.status     = 'active'
+  store.ipBlocksFilter.riskScore  = ''
+  store.ipBlocksFilter.blockedBy  = 'all'
+  store.fetchIPBlocks()
 }
 
 function filterByUsuario(usuarioId: string) {
@@ -2611,6 +3166,46 @@ const enrichedSuspiciousActivityLogs = computed(() => {
 
 const enrichedAutoActionLogs = computed(() => {
   return splitDatetime(store.autoActionLogs, ['executedAt'])
+})
+
+const enrichedIPBlocks = computed(() => {
+  return splitDatetime(store.ipBlocks, ['blockedAt', 'expiresAt', 'unblockedAt'])
+})
+
+const enrichedIPBlockHistory = computed(() => {
+  return splitDatetime(store.ipBlockHistory, ['blockedAt', 'expiresAt', 'unblockedAt'])
+})
+
+const filteredIPBlockHistory = computed(() => {
+  let filtered = enrichedIPBlockHistory.value
+
+  if (ipBlockHistoryFilters.value.ipAddress) {
+    filtered = filtered.filter(r => 
+      r.ipAddress?.toLowerCase().includes(ipBlockHistoryFilters.value.ipAddress.toLowerCase())
+    )
+  }
+
+  if (ipBlockHistoryFilters.value.status) {
+    const now = new Date()
+    filtered = filtered.filter(r => {
+      const expires = new Date(r.expiresAt)
+      const isExpired = expires < now
+      const isUnblocked = r.unblockedAt !== null
+      
+      if (ipBlockHistoryFilters.value.status === 'active') return !isUnblocked && !isExpired
+      if (ipBlockHistoryFilters.value.status === 'expired') return !isUnblocked && isExpired
+      if (ipBlockHistoryFilters.value.status === 'unblocked') return isUnblocked
+      return true
+    })
+  }
+
+  if (ipBlockHistoryFilters.value.riskScore != null) {
+    filtered = filtered.filter(r => 
+      r.riskScore != null && r.riskScore >= ipBlockHistoryFilters.value.riskScore!
+    )
+  }
+
+  return filtered
 })
 
 const AL_UUID_SHORT = 115
@@ -2935,6 +3530,220 @@ const autoActionColumns = computed<DataTableColumns>(() => [
   },
 ])
 
+const ipBlockColumns = computed<DataTableColumns>(() => [
+  { key: 'blockedAt_date', width: W_DATE_COL, title: 'Bloqueado em', render: (row: any) => row.blockedAt_date ?? '—' },
+  { key: 'blockedAt_time', width: W_TIME_COL, title: 'Hora', render: (row: any) => row.blockedAt_time ?? '—' },
+  {
+    key: 'ipAddress', width: 140, title: 'IP', ellipsis: false,
+    render: (row: any) => h('span', {
+      class: 'fp-link',
+      style: 'font-family: monospace',
+      onClick: () => {
+        store.ipBlocksFilter.ipAddress = row.ipAddress
+        store.fetchIPBlocks()
+      }
+    }, row.ipAddress)
+  },
+  {
+    key: 'status', width: 120, title: 'Status',
+    render: (row: any) => {
+      const now = new Date()
+      const expires = new Date(row.expiresAt)
+      const isExpired = expires < now
+      const isUnblocked = row.unblockedAt !== null
+
+      let label = ''
+      let type: 'success' | 'error' | 'warning' | 'info' = 'success'
+
+      if (isUnblocked) {
+        label = 'Desbloqueado'
+        type = 'info'
+      } else if (isExpired) {
+        label = 'Expirado'
+        type = 'warning'
+      } else {
+        label = 'Ativo'
+        type = 'error'
+      }
+
+      return h(NTag, { type, size: 'small', round: true }, { default: () => label })
+    }
+  },
+  {
+    key: 'expiresAt_date', width: W_DATE_COL, title: 'Expira em', render: (row: any) => {
+      if (row.unblockedAt) return '—'
+      return row.expiresAt_date ?? '—'
+    }
+  },
+  { key: 'expiresAt_time', width: W_TIME_COL, title: 'Hora', render: (row: any) => {
+    if (row.unblockedAt) return '—'
+    return row.expiresAt_time ?? '—'
+  }},
+  {
+    key: 'riskScore', width: 85, title: 'Risco',
+    render: (row: any) => {
+      const score = row.riskScore
+      if (score == null) return '—'
+      return h(NTag, {
+        type: score >= 8 ? 'error' : score >= 6 ? 'warning' : 'info',
+        size: 'small',
+        round: true,
+      }, { default: () => score })
+    }
+  },
+  {
+    key: 'reason', width: 250, title: 'Razão', ellipsis: { tooltip: true },
+    render: (row: any) => row.reason ?? '—'
+  },
+  {
+    key: 'blockedBy', width: 130, title: 'Bloqueado por', ellipsis: true,
+    render: (row: any) => {
+      if (!row.blockedBy) {
+        return h(NTag, { type: 'info', size: 'small' }, { default: () => 'Automático' })
+      }
+      const label = row.blockedByNome ?? row.blockedByEmail?.split('@')[0] ?? 'Manual'
+      return h('span', {
+        class: 'fp-link',
+        title: row.blockedByEmail,
+        onClick: () => openTableRecordModal('usuario', row.blockedBy)
+      }, label)
+    }
+  },
+  {
+    key: 'unblockedAt_date', width: W_DATE_COL, title: 'Desbloqueado', render: (row: any) => {
+      if (!row.unblockedAt) return '—'
+      return row.unblockedAt_date ?? '—'
+    }
+  },
+  {
+    key: 'unblockedBy', width: 130, title: 'Desbloqueado por', ellipsis: true,
+    render: (row: any) => {
+      if (!row.unblockedBy) return '—'
+      const label = row.unblockedByNome ?? row.unblockedByEmail?.split('@')[0] ?? 'Admin'
+      return h('span', {
+        class: 'fp-link',
+        title: row.unblockedByEmail,
+        onClick: () => openTableRecordModal('usuario', row.unblockedBy)
+      }, label)
+    }
+  },
+  {
+    key: 'actions', width: 110, title: 'Ações', fixed: 'right' as const,
+    render: (row: any) => {
+      const now = new Date()
+      const expires = new Date(row.expiresAt)
+      const isActive = !row.unblockedAt && expires > now
+
+      if (!isActive) return '—'
+
+      return h(NButton, {
+        size: 'small',
+        type: 'success',
+        ghost: true,
+        onClick: () => openUnblockIPModal(row)
+      }, { default: () => 'Desbloquear' })
+    }
+  },
+])
+
+const ipBlockHistoryColumns = computed<DataTableColumns>(() => [
+  { key: 'blockedAt_date', width: W_DATE_COL, title: 'Bloqueado em', render: (row: any) => row.blockedAt_date ?? '—' },
+  { key: 'blockedAt_time', width: W_TIME_COL, title: 'Hora', render: (row: any) => row.blockedAt_time ?? '—' },
+  {
+    key: 'ipAddress', width: 140, title: 'IP', ellipsis: false,
+    render: (row: any) => h('span', {
+      style: 'font-family: monospace'
+    }, row.ipAddress)
+  },
+  {
+    key: 'status', width: 120, title: 'Status',
+    render: (row: any) => {
+      const now = new Date()
+      const expires = new Date(row.expiresAt)
+      const isExpired = expires < now
+      const isUnblocked = row.unblockedAt !== null
+
+      let label = ''
+      let type: 'success' | 'error' | 'warning' | 'info' = 'success'
+
+      if (isUnblocked) {
+        label = 'Desbloqueado'
+        type = 'success'
+      } else if (isExpired) {
+        label = 'Expirado'
+        type = 'warning'
+      } else {
+        label = 'Ativo'
+        type = 'error'
+      }
+
+      return h(NTag, { type, size: 'small', round: true }, { default: () => label })
+    }
+  },
+  {
+    key: 'expiresAt_date', width: W_DATE_COL, title: 'Expirou/Expira em', render: (row: any) => row.expiresAt_date ?? '—'
+  },
+  { key: 'expiresAt_time', width: W_TIME_COL, title: 'Hora', render: (row: any) => row.expiresAt_time ?? '—' },
+  {
+    key: 'riskScore', width: 85, title: 'Risco',
+    render: (row: any) => {
+      const score = row.riskScore
+      if (score == null) return '—'
+      return h(NTag, {
+        type: score >= 8 ? 'error' : score >= 6 ? 'warning' : 'info',
+        size: 'small',
+        round: true,
+      }, { default: () => score })
+    }
+  },
+  {
+    key: 'reason', width: 250, title: 'Razão do bloqueio', ellipsis: { tooltip: true },
+    render: (row: any) => row.reason ?? '—'
+  },
+  {
+    key: 'blockedBy', width: 130, title: 'Bloqueado por', ellipsis: true,
+    render: (row: any) => {
+      if (!row.blockedBy) {
+        return h(NTag, { type: 'info', size: 'small' }, { default: () => 'Automático' })
+      }
+      const label = row.blockedByNome ?? row.blockedByEmail?.split('@')[0] ?? 'Manual'
+      return h('span', {
+        class: 'fp-link',
+        title: row.blockedByEmail,
+        onClick: () => openTableRecordModal('usuario', row.blockedBy)
+      }, label)
+    }
+  },
+  {
+    key: 'unblockedAt_date', width: W_DATE_COL, title: 'Desbloqueado em', render: (row: any) => {
+      if (!row.unblockedAt) return '—'
+      return row.unblockedAt_date ?? '—'
+    }
+  },
+  {
+    key: 'unblockedAt_time', width: W_TIME_COL, title: 'Hora', render: (row: any) => {
+      if (!row.unblockedAt) return '—'
+      return row.unblockedAt_time ?? '—'
+    }
+  },
+  {
+    key: 'unblockedBy', width: 130, title: 'Desbloqueado por', ellipsis: true,
+    render: (row: any) => {
+      if (!row.unblockedBy) return '—'
+      const label = row.unblockedByNome ?? row.unblockedByEmail?.split('@')[0] ?? 'Admin'
+      return h('span', {
+        class: 'fp-link',
+        title: row.unblockedByEmail,
+        onClick: () => openTableRecordModal('usuario', row.unblockedBy)
+      }, label)
+    }
+  },
+  {
+    key: 'unblockReason', width: 250, title: 'Razão do desbloqueio', ellipsis: { tooltip: true },
+    render: (row: any) => row.unblockReason ?? '—'
+  },
+])
+
 function methodTagType(method: string): 'default' | 'info' | 'success' | 'warning' | 'error' {
   if (method === 'GET')    return 'info'
   if (method === 'POST')   return 'success'
@@ -3152,6 +3961,15 @@ const historyFetchMap: Record<HistoryDrawerKey, () => Promise<void>> = {
 const fdHistoryDrawerOpen      = ref(false)
 const fdHistoryPage            = ref(1)
 const fdHistoryPageSize        = ref(25)
+
+const ipBlockHistoryDrawerOpen = ref(false)
+const ipBlockHistoryPage       = ref(1)
+let ipBlockHistoryPageSize     = 25
+const ipBlockHistoryFilters    = ref({
+  ipAddress: '',
+  status: '',
+  riskScore: null as number | null,
+})
 const fdHistoryFilterDevice    = ref('')
 const fdHistoryFilterForbiddenBy = ref('')
 const fdHistoryFilterStatus    = ref<'' | 'true' | 'false'>('')
@@ -3161,6 +3979,35 @@ async function openForbiddenDeviceHistory() {
   fdHistoryDrawerOpen.value = true
   fdHistoryPage.value = 1
   await loadForbiddenDeviceHistory()
+}
+
+async function openIPBlockHistory() {
+  ipBlockHistoryDrawerOpen.value = true
+  ipBlockHistoryPage.value = 1
+  await fetchIPBlockHistory()
+}
+
+async function fetchIPBlockHistory() {
+  const params: any = {
+    page: ipBlockHistoryPage.value,
+    pageSize: ipBlockHistoryPageSize,
+  }
+  
+  if (ipBlockHistoryDateRange.value) {
+    params.startDate = new Date(ipBlockHistoryDateRange.value[0]).toISOString()
+    params.endDate = new Date(ipBlockHistoryDateRange.value[1]).toISOString()
+  }
+  
+  await store.fetchIPBlockHistory(params)
+}
+
+function clearIPBlockHistoryFilters() {
+  ipBlockHistoryDateRange.value = getDefaultDateRange()
+  ipBlockHistoryFilters.value.ipAddress = ''
+  ipBlockHistoryFilters.value.status = ''
+  ipBlockHistoryFilters.value.riskScore = null
+  ipBlockHistoryPage.value = 1
+  fetchIPBlockHistory()
 }
 
 async function loadForbiddenDeviceHistory() {
@@ -3321,6 +4168,7 @@ const rsDateRange  = ref<[number, number] | null>(getDefaultDateRange())
 const blhDateRange = ref<[number, number] | null>(getDefaultDateRange())
 const gbDateRange  = ref<[number, number] | null>(getDefaultDateRange())
 const rgDateRange  = ref<[number, number] | null>(getDefaultDateRange())
+const ipBlockHistoryDateRange = ref<[number, number] | null>(getDefaultDateRange())
 const tfhFilters = ref<Record<string, string>>({}) // 2FA history
 
 // Enriched (split datetime virtual fields) + filtered datasets
@@ -4219,5 +5067,34 @@ const twoFactorHistoryColumns = computed<DataTableColumns>(() => [
   color: var(--n-text-color-3, #888)
   font-size: 0.82em
   margin-left: 2px
+
+// ── Security Alerts ──────────────────────────────────────────────────────────
+
+.alerts-container
+  display: flex
+  flex-direction: column
+  gap: 12px
+  margin-top: 16px
+
+.alert-card
+  border-left: 4px solid transparent
+  transition: all 0.2s ease
+
+.alert-card.alert-critical
+  border-left-color: var(--n-error-color, #d03050)
+  background: rgba(208, 48, 80, 0.05)
+
+.alert-card.alert-warning
+  border-left-color: var(--n-warning-color, #f0a020)
+  background: rgba(240, 160, 32, 0.05)
+
+.alert-card.alert-info
+  border-left-color: var(--n-info-color, #2080f0)
+  background: rgba(32, 128, 240, 0.05)
+
+.alert-metadata
+  margin-top: 12px
+  padding-top: 12px
+  border-top: 1px solid rgba(255, 255, 255, 0.08)
 </style>
 

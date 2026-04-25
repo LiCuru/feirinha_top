@@ -42,6 +42,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.ThreatDetectionService = void 0;
 const deviceSecurityService_1 = require("../deviceSecurityService");
 const suspiciousActivityAutoActionService_1 = require("../suspiciousActivityAutoActionService");
+const AutoActionStrategy_1 = require("./AutoActionStrategy");
 class ThreatDetectionService {
     /**
      * Run all applicable threat detectors and aggregate results
@@ -100,20 +101,39 @@ class ThreatDetectionService {
         if (!threat.threatDetected || !context.deviceDetailId) {
             return;
         }
-        // Record suspicious activity
+        // Determine the appropriate action based on threat type and risk score
+        const actionContext = {
+            hasSession: !!context.sessionId,
+            hasUser: !!context.usuarioId,
+            hasIP: !!context.ipAddress,
+            hasDevice: !!context.deviceDetailId,
+        };
+        // Use AutoActionStrategy to decide the action
+        let action = AutoActionStrategy_1.AutoActionStrategy.decideAction(threat.reason || 'unknown', threat.riskScore, actionContext);
+        // Validate that we have the required context for this action
+        const validation = AutoActionStrategy_1.AutoActionStrategy.validateActionContext(action, actionContext);
+        if (!validation.valid) {
+            console.warn(`[ThreatDetection] Cannot execute ${action}, missing: ${validation.missingContext?.join(', ')}`);
+            // Get a fallback action that we can execute
+            action = AutoActionStrategy_1.AutoActionStrategy.getFallbackAction(action, actionContext);
+            console.log(`[ThreatDetection] Using fallback action: ${action}`);
+        }
+        // Record suspicious activity and execute the action
         const activity = await deviceSecurityService_1.DeviceSecurityService.recordSuspiciousActivity({
             deviceDetailId: context.deviceDetailId,
             sessaoId: context.sessionId,
             loginAttemptId: context.loginAttemptId,
+            twoFactorAttemptId: context.twoFactorAttemptId,
+            passwordResetAttemptId: context.passwordResetAttemptId,
             riskScore: threat.riskScore,
             reason: threat.reason,
-            autoActionTaken: threat.recommendedAction,
+            autoActionTaken: action,
         }, {
             executeAction: true,
             ipAddress: context.ipAddress || undefined,
             usuarioId: context.usuarioId || undefined,
         });
-        console.log(`[ThreatDetection] Recorded threat: ${threat.reason} (risk: ${threat.riskScore}, action: ${threat.recommendedAction})`);
+        console.log(`[ThreatDetection] Recorded threat: ${threat.reason} (risk: ${threat.riskScore}, action: ${action}, priority: ${AutoActionStrategy_1.AutoActionStrategy.getActionPriority(action)})`);
     }
     /**
      * Check if user/device combination should be blocked

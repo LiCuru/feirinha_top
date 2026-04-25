@@ -320,4 +320,86 @@ describe('ThreatDetectionService', () => {
       expect(result.riskScore).toBe(0);
     });
   });
+
+  describe('Auto Action Strategy Integration', () => {
+    it('should use AutoActionStrategy to determine action based on threat and risk', async () => {
+      const threat = {
+        threatDetected: true,
+        reason: 'brute_force_critical',
+        riskScore: 10,
+        recommendedAction: 'some_action', // Should be overridden
+      };
+
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+        deviceDetailId: 'test-device',
+        ipAddress: '1.2.3.4',
+        loginAttemptId: 'login-123',
+      };
+
+      await ThreatDetectionService.recordAndRespondToThreat(threat, context);
+
+      // Should use AutoActionStrategy to decide action (account_locked for critical brute force)
+      expect(recordSuspiciousActivitySpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          autoActionTaken: 'account_locked', // Not 'some_action'
+        }),
+        expect.anything()
+      );
+    });
+
+    it('should use fallback action when primary action lacks required context', async () => {
+      const threat = {
+        threatDetected: true,
+        reason: 'impossible_travel',
+        riskScore: 8,
+        recommendedAction: 'session_revoked',
+      };
+
+      // No session ID provided
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+        deviceDetailId: 'test-device',
+        ipAddress: '1.2.3.4',
+        loginAttemptId: 'login-123',
+      };
+
+      await ThreatDetectionService.recordAndRespondToThreat(threat, context);
+
+      // Should fallback to additional_verification_required since no session
+      expect(recordSuspiciousActivitySpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          autoActionTaken: 'additional_verification_required',
+        }),
+        expect.anything()
+      );
+    });
+
+    it('should apply correct action for different risk levels', async () => {
+      // Test medium risk
+      const mediumThreat = {
+        threatDetected: true,
+        reason: 'brute_force_pattern_detected',
+        riskScore: 6,
+        recommendedAction: 'whatever',
+      };
+
+      const context: ThreatDetectionContext = {
+        usuarioId: 'test-user',
+        deviceDetailId: 'test-device',
+        ipAddress: '1.2.3.4',
+        loginAttemptId: 'login-123',
+      };
+
+      await ThreatDetectionService.recordAndRespondToThreat(mediumThreat, context);
+
+      // Medium risk brute force pattern should be rate_limited
+      expect(recordSuspiciousActivitySpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          autoActionTaken: 'rate_limited',
+        }),
+        expect.anything()
+      );
+    });
+  });
 });

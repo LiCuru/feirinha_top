@@ -254,6 +254,28 @@ Table auto_action_log [headercolor: #16a085, note: 'Dedicated audit log for auto
   }
 }
 
+Table ip_block [headercolor: #16a085, note: 'Tracks blocked IP addresses with time-based expiry'] {
+  id uuid [pk]
+  ip_address varchar(45) [not null, note: 'IPv4 or IPv6 address to block']
+  blocked_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  expires_at timestamp(3) [not null, note: 'When this block expires']
+  reason text [not null, note: 'Why this IP was blocked']
+  risk_score integer [note: 'Threat severity: 1-10']
+  blocked_by uuid [ref: > usuario.id, note: 'Admin who blocked (null = automatic)']
+  auto_action_log_id uuid [ref: > auto_action_log.id, note: 'Auto-action that triggered this block']
+  unblocked_at timestamp(3) [note: 'When this block was manually removed']
+  unblocked_by uuid [ref: > usuario.id, note: 'Admin who unblocked']
+  unblock_reason text [note: 'Why this block was removed']
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  
+  indexes {
+    (ip_address, expires_at) [name: 'idx_ip_block_active', note: 'Fast lookup for active blocks']
+    (ip_address, blocked_at) [name: 'idx_ip_block_lookup']
+    (auto_action_log_id) [name: 'idx_ip_block_auto_action']
+  }
+}
+
 Table tabela [headercolor: #126E7A] {
   id uuid [pk]
   nome varchar(100) [not null, unique]

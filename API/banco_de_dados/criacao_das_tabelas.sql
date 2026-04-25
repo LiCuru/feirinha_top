@@ -269,6 +269,44 @@ CREATE TABLE auto_action_log (
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- ip_block
+CREATE TABLE ip_block (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    
+    -- IP address to block (supports IPv4 and IPv6)
+    ip_address VARCHAR(45) NOT NULL,
+    
+    -- Block timing
+    blocked_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMP(3) NOT NULL,
+    
+    -- Block reason and severity
+    reason TEXT NOT NULL,
+    risk_score INTEGER,
+    
+    -- Who/what blocked this IP
+    blocked_by UUID REFERENCES usuario(id) ON DELETE SET NULL,
+    auto_action_log_id UUID REFERENCES auto_action_log(id) ON DELETE CASCADE,
+    
+    -- Unblock information
+    unblocked_at TIMESTAMP(3),
+    unblocked_by UUID REFERENCES usuario(id) ON DELETE SET NULL,
+    unblock_reason TEXT,
+    
+    -- Timestamps
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Indexes for fast IP block lookups
+CREATE INDEX idx_ip_block_active ON ip_block(ip_address, expires_at) 
+    WHERE unblocked_at IS NULL;
+CREATE INDEX idx_ip_block_lookup ON ip_block(ip_address, blocked_at);
+CREATE INDEX idx_ip_block_auto_action ON ip_block(auto_action_log_id);
+
+COMMENT ON TABLE ip_block IS 'Tracks blocked IP addresses with time-based expiry and manual unblock support';
+COMMENT ON INDEX idx_ip_block_active IS 'Fast lookup for active (non-expired, non-unblocked) IP blocks';
+
 -- tabela
 CREATE TABLE tabela (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

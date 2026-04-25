@@ -6,6 +6,7 @@
  */
 
 export { ThreatDetectionService } from './ThreatDetectionService';
+export { AutoActionStrategy } from './AutoActionStrategy';
 export * from './types';
 
 // Individual detectors (for testing or custom use)

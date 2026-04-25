@@ -88,6 +88,25 @@ export interface TwoFactorHistoryEntry {
   modified_at: string
 }
 
+export interface SecurityAlert {
+  id: string
+  type: 'critical_unreviewed' | 'failed_action' | 'expiring_block' | 'repeated_threat' | 'high_risk_cluster'
+  severity: 'critical' | 'warning' | 'info'
+  title: string
+  description: string
+  timestamp: string
+  relatedId?: string
+  relatedTable?: string
+  metadata?: any
+}
+
+export interface AlertSummary {
+  critical: number
+  warning: number
+  info: number
+  total: number
+}
+
 export interface TableRecord {
   tableName: string; tableId: string
   columns: string[]
@@ -108,6 +127,26 @@ export interface ActivityLog {
   statusCode: number | null
   tableName: string | null
   tableId: string | null
+}
+
+export interface IPBlock {
+  id: string
+  ip_address: string
+  blocked_at: string
+  expires_at: string
+  reason: string
+  risk_score: number | null
+  blocked_by: string | null
+  blocked_by_email: string | null
+  blocked_by_nome: string | null
+  auto_action_log_id: string | null
+  unblocked_at: string | null
+  unblocked_by: string | null
+  unblocked_by_email: string | null
+  unblocked_by_nome: string | null
+  unblock_reason: string | null
+  created_at: string
+  updated_at: string
 }
 
 export interface ActiveSession {
@@ -386,6 +425,23 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   })
   const autoActionLogsDays = ref(7)
 
+  // IP blocks
+  const ipBlocks = ref<IPBlock[]>([])
+  const ipBlocksFilter = ref<{
+    ipAddress: string;
+    status: string; // 'active', 'expired', 'unblocked', 'all'
+    riskScore: string;
+    blockedBy: string; // 'auto', 'manual', 'all'
+  }>({
+    ipAddress: '',
+    status: 'active',
+    riskScore: '',
+    blockedBy: 'all',
+  })
+
+  const ipBlockHistory = ref<IPBlock[]>([])
+  const ipBlockHistoryTotal = ref(0)
+
   // Access management
   const funcionalidades       = ref<Funcionalidade[]>([])
   const acessos               = ref<Acesso[]>([])
@@ -608,6 +664,42 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     } catch (e: any) {
       console.error('Error fetching action type suggestions:', e)
       return []
+    }
+  }
+
+  async function fetchIPBlocks() {
+    try {
+      const params = new URLSearchParams()
+      if (ipBlocksFilter.value.ipAddress)  params.set('ipAddress',  ipBlocksFilter.value.ipAddress)
+      if (ipBlocksFilter.value.status !== 'all')     params.set('status',     ipBlocksFilter.value.status)
+      if (ipBlocksFilter.value.riskScore)  params.set('riskScore',  ipBlocksFilter.value.riskScore)
+      if (ipBlocksFilter.value.blockedBy !== 'all')  params.set('blockedBy',  ipBlocksFilter.value.blockedBy)
+      const res = await api.get(`/admin/security/ip-blocks?${params}`)
+      if (!res.ok) throw new Error(await res.text())
+      ipBlocks.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+  }
+
+  async function fetchIPBlockHistory(params: any) {
+    historyLoading.value = true
+    try {
+      const queryParams = new URLSearchParams()
+      if (params.page) queryParams.set('page', params.page.toString())
+      if (params.pageSize) queryParams.set('pageSize', params.pageSize.toString())
+      if (params.startDate) queryParams.set('startDate', params.startDate)
+      if (params.endDate) queryParams.set('endDate', params.endDate)
+      
+      const res = await api.get(`/admin/security/ip-blocks/history?${queryParams}`)
+      if (!res.ok) throw new Error(await res.text())
+      const data = await res.json()
+      ipBlockHistory.value = data.blocks || []
+      ipBlockHistoryTotal.value = data.total || 0
+    } catch (e: any) {
+      error.value = e.message
+      ipBlockHistory.value = []
+      ipBlockHistoryTotal.value = 0
+    } finally {
+      historyLoading.value = false
     }
   }
 
@@ -973,6 +1065,61 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     } catch (e: any) { return { ok: false, error: e.message } }
   }
 
+  // ─── Security Alerts ──────────────────────────────────────────────────────────
+  const securityAlerts = ref<SecurityAlert[]>([])
+  const alertSummary = ref<AlertSummary>({ critical: 0, warning: 0, info: 0, total: 0 })
+  const alertsLoading = ref(false)
+  const alertsError = ref<string | null>(null)
+
+  async function fetchSecurityAlerts(): Promise<void> {
+    alertsLoading.value = true
+    alertsError.value = null
+    try {
+      const res = await api.get('/admin/security/alerts')
+      if (!res.ok) throw new Error('Falha ao buscar alertas')
+      const body = await res.json()
+      securityAlerts.value = body.data.alerts
+      alertSummary.value = body.data.summary
+    } catch (e: any) {
+      alertsError.value = e.message
+      console.error('[SecurityDashboardStore] fetchSecurityAlerts:', e)
+    } finally {
+      alertsLoading.value = false
+    }
+  }
+
+  async function markAlertAsReviewed(activityId: string): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const res = await api.post(`/admin/security/alerts/${activityId}/review`, {})
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        return { ok: false, error: body.message ?? 'Erro ao marcar como revisado' }
+      }
+      // Remove the alert from the list
+      securityAlerts.value = securityAlerts.value.filter(alert => alert.relatedId !== activityId)
+      // Update summary
+      await fetchSecurityAlerts()
+      return { ok: true }
+    } catch (e: any) {
+      return { ok: false, error: e.message }
+    }
+  }
+
+  async function extendIPBlockExpiration(blockId: string, hours: number): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const res = await api.post(`/admin/security/alerts/ip-blocks/${blockId}/extend`, { hours })
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        return { ok: false, error: body.message ?? 'Erro ao estender bloqueio' }
+      }
+      // Refresh alerts
+      await fetchSecurityAlerts()
+      return { ok: true }
+    } catch (e: any) {
+      return { ok: false, error: e.message }
+    }
+  }
+
   return {
     days,
     overview, riskUsers, loginTimeline, suspiciousTimeline,
@@ -985,6 +1132,8 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     fetchSuspiciousActivityReasonSuggestions,
     autoActionLogs, autoActionLogsFilter, autoActionLogsDays, fetchAutoActionLogs,
     fetchAutoActionTypeSuggestions,
+    ipBlocks, ipBlocksFilter, fetchIPBlocks,
+    ipBlockHistory, ipBlockHistoryTotal, fetchIPBlockHistory,
     userDetail, userDetailLoading, fetchUserDetail,
     tableRecord, tableRecordLoading, fetchTableRecord,
     funcionalidades, acessos, usuarios, activeGrants, activeSessions, devicesForBlacklist, allDevices,
@@ -1005,5 +1154,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     fetchTwoFactorStatus, fetchTwoFactorHistory, adminSetTwoFactorRequired, adminSetEmailTwoFactorEnabled, adminDisable2FA,
     forbiddenDeviceHistory, forbiddenDeviceHistoryTotal, forbiddenDeviceHistoryPages, forbiddenDeviceHistoryLoading,
     fetchForbiddenDeviceHistory,
+    securityAlerts, alertSummary, alertsLoading, alertsError,
+    fetchSecurityAlerts, markAlertAsReviewed, extendIPBlockExpiration,
   }
 })

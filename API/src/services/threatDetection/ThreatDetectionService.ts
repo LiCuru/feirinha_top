@@ -8,6 +8,7 @@
 import { ThreatDetectionContext, ThreatDetectionResult, ThreatEvent } from './types';
 import { DeviceSecurityService } from '../deviceSecurityService';
 import { SuspiciousActivityAutoActionService } from '../suspiciousActivityAutoActionService';
+import { AutoActionStrategy } from './AutoActionStrategy';
 
 export class ThreatDetectionService {
   /**
@@ -83,15 +84,43 @@ export class ThreatDetectionService {
       return;
     }
 
-    // Record suspicious activity
+    // Determine the appropriate action based on threat type and risk score
+    const actionContext = {
+      hasSession: !!context.sessionId,
+      hasUser: !!context.usuarioId,
+      hasIP: !!context.ipAddress,
+      hasDevice: !!context.deviceDetailId,
+    };
+
+    // Use AutoActionStrategy to decide the action
+    let action = AutoActionStrategy.decideAction(
+      threat.reason || 'unknown',
+      threat.riskScore,
+      actionContext
+    );
+
+    // Validate that we have the required context for this action
+    const validation = AutoActionStrategy.validateActionContext(action, actionContext);
+    if (!validation.valid) {
+      console.warn(
+        `[ThreatDetection] Cannot execute ${action}, missing: ${validation.missingContext?.join(', ')}`
+      );
+      // Get a fallback action that we can execute
+      action = AutoActionStrategy.getFallbackAction(action, actionContext);
+      console.log(`[ThreatDetection] Using fallback action: ${action}`);
+    }
+
+    // Record suspicious activity and execute the action
     const activity = await DeviceSecurityService.recordSuspiciousActivity(
       {
         deviceDetailId: context.deviceDetailId,
         sessaoId: context.sessionId,
         loginAttemptId: context.loginAttemptId,
+        twoFactorAttemptId: context.twoFactorAttemptId,
+        passwordResetAttemptId: context.passwordResetAttemptId,
         riskScore: threat.riskScore,
         reason: threat.reason,
-        autoActionTaken: threat.recommendedAction,
+        autoActionTaken: action,
       },
       {
         executeAction: true,
@@ -101,7 +130,7 @@ export class ThreatDetectionService {
     );
 
     console.log(
-      `[ThreatDetection] Recorded threat: ${threat.reason} (risk: ${threat.riskScore}, action: ${threat.recommendedAction})`
+      `[ThreatDetection] Recorded threat: ${threat.reason} (risk: ${threat.riskScore}, action: ${action}, priority: ${AutoActionStrategy.getActionPriority(action)})`
     );
   }
 

@@ -346,7 +346,7 @@ exports.loginSchema = joi_1.default.object({
         MAC_address: joi_1.default.string().max(100).optional()
     }).optional(),
     captchaToken: joi_1.default.string()
-        .min(50)
+        .min(process.env.NODE_ENV === 'development' ? 10 : 50)
         .max(2048)
         .optional()
         .messages({
@@ -453,6 +453,12 @@ const validateBody = (schema) => {
         });
         if (error) {
             const errorMessages = error.details.map((detail) => detail.message);
+            // Log validation errors in development for debugging
+            if (process.env.NODE_ENV === 'development') {
+                console.log('🔴 [VALIDATION ERROR]', req.path);
+                console.log('🔴 [VALIDATION] Errors:', errorMessages);
+                console.log('🔴 [VALIDATION] Body keys:', Object.keys(req.body));
+            }
             res.status(400).json({
                 error: 'Dados de entrada inválidos',
                 details: errorMessages

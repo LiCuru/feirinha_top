@@ -166,9 +166,52 @@ class SuspiciousActivityAutoActionService {
      * Block IP address temporarily (logged for monitoring, actual enforcement in middleware)
      */
     static async blockIP(context, result) {
-        // IP blocking is enforced by middleware based on suspicious_activity_log records
-        // This just marks that IP should be blocked
-        result.details.ipBlocked = true;
+        if (!context.ipAddress) {
+            console.warn('[AutoAction] temporary_ip_block requested but no IP address provided');
+            return;
+        }
+        // Determine block duration based on risk score
+        const blockDurationMs = this.getBlockDuration(context.riskScore);
+        const expiresAt = new Date(Date.now() + blockDurationMs);
+        try {
+            // Create IP block record
+            const ipBlock = await prismaClient_1.prisma.ipBlock.create({
+                data: {
+                    ip_address: context.ipAddress,
+                    blocked_at: new Date(),
+                    expires_at: expiresAt,
+                    reason: context.reason,
+                    risk_score: context.riskScore,
+                    blocked_by: null, // Auto-blocked by system
+                    auto_action_log_id: null, // Will be updated after auto_action_log is created
+                },
+            });
+            result.details.ipBlocked = true;
+            result.details.ipBlockId = ipBlock.id;
+            result.details.blockExpiresAt = expiresAt;
+            result.details.blockDurationMinutes = Math.round(blockDurationMs / 60000);
+        }
+        catch (error) {
+            console.error('[AutoAction] Failed to create IP block:', error.message);
+            result.details.ipBlocked = false;
+        }
+    }
+    /**
+     * Determine IP block duration based on risk score
+     */
+    static getBlockDuration(riskScore) {
+        if (riskScore >= 9) {
+            return 24 * 60 * 60 * 1000; // 24 hours for critical threats
+        }
+        else if (riskScore >= 7) {
+            return 4 * 60 * 60 * 1000; // 4 hours for high-risk threats
+        }
+        else if (riskScore >= 5) {
+            return 1 * 60 * 60 * 1000; // 1 hour for medium-risk threats
+        }
+        else {
+            return 15 * 60 * 1000; // 15 minutes for low-risk threats
+        }
     }
     /**
      * Log the auto-action to dedicated auto_action_log table
@@ -196,6 +239,13 @@ class SuspiciousActivityAutoActionService {
                 },
             });
             result.activityLogId = autoActionLog.id;
+            // If IP was blocked, link the ip_block record to this auto_action_log
+            if (context.action === 'temporary_ip_block' && result.details.ipBlockId) {
+                await prismaClient_1.prisma.ipBlock.update({
+                    where: { id: result.details.ipBlockId },
+                    data: { auto_action_log_id: autoActionLog.id },
+                });
+            }
         }
         catch (error) {
             console.error('[AutoAction] Failed to log action:', error.message);
@@ -237,21 +287,36 @@ class SuspiciousActivityAutoActionService {
      * Check if an IP is currently blocked based on recent suspicious activity
      */
     static async isIPBlocked(ipAddress) {
-        // Check auto_action_log table for recent IP blocks
-        const recentBlock = await prismaClient_1.prisma.autoActionLog.findFirst({
-            where: {
-                action_type: 'temporary_ip_block',
-                ip_address: ipAddress,
-                action_status: 'executed',
-                executed_at: {
-                    gte: new Date(Date.now() - 60 * 60 * 1000), // Last hour
+        try {
+            // Check ip_block table for active (non-expired, non-unblocked) blocks
+            const now = new Date();
+            // Handle case where Prisma client hasn't been regenerated yet
+            if (!prismaClient_1.prisma.ipBlock) {
+                console.warn('[Security] ipBlock model not available - skipping IP block check (run: npx prisma generate)');
+                return false;
+            }
+            const activeBlock = await prismaClient_1.prisma.ipBlock.findFirst({
+                where: {
+                    ip_address: ipAddress,
+                    expires_at: {
+                        gt: now, // Not yet expired
+                    },
+                    unblocked_at: null, // Not manually unblocked
                 },
-            },
-            orderBy: {
-                executed_at: 'desc',
-            },
-        });
-        return recentBlock !== null;
+                orderBy: {
+                    blocked_at: 'desc',
+                },
+            });
+            return activeBlock !== null;
+        }
+        catch (error) {
+            console.error('[Security] Error checking IP block:', error.message);
+            // Fail open in development to avoid blocking legitimate users
+            if (process.env.NODE_ENV === 'development') {
+                return false;
+            }
+            throw error;
+        }
     }
     /**
      * Get statistics on auto-actions taken in the last N days
@@ -277,6 +342,117 @@ class SuspiciousActivityAutoActionService {
             actionsByType: actionsByType,
             executionRate: activities.length / Math.max(days, 1),
         };
+    }
+    /**
+     * Manually block an IP address
+     */
+    static async manuallyBlockIP(ipAddress, reason, blockedBy, durationHours = 24) {
+        const expiresAt = new Date(Date.now() + durationHours * 60 * 60 * 1000);
+        const ipBlock = await prismaClient_1.prisma.ipBlock.create({
+            data: {
+                ip_address: ipAddress,
+                blocked_at: new Date(),
+                expires_at: expiresAt,
+                reason,
+                risk_score: 10, // Manual blocks are considered critical
+                blocked_by: blockedBy,
+                auto_action_log_id: null, // Manual block, not triggered by auto-action
+            },
+        });
+        return ipBlock.id;
+    }
+    /**
+     * Manually unblock an IP address
+     */
+    static async manuallyUnblockIP(ipAddress, unblockedBy, unblockReason) {
+        const result = await prismaClient_1.prisma.ipBlock.updateMany({
+            where: {
+                ip_address: ipAddress,
+                unblocked_at: null, // Only unblock active blocks
+            },
+            data: {
+                unblocked_at: new Date(),
+                unblocked_by: unblockedBy,
+                unblock_reason: unblockReason,
+            },
+        });
+        return result.count;
+    }
+    /**
+     * Get all active IP blocks
+     */
+    static async getActiveIPBlocks() {
+        const now = new Date();
+        return await prismaClient_1.prisma.ipBlock.findMany({
+            where: {
+                expires_at: { gt: now },
+                unblocked_at: null,
+            },
+            orderBy: {
+                blocked_at: 'desc',
+            },
+            include: {
+                blocked_by_user: {
+                    select: {
+                        email: true,
+                        username_slug: true,
+                    },
+                },
+                auto_action_log: {
+                    select: {
+                        threat_reason: true,
+                        risk_score: true,
+                    },
+                },
+            },
+        });
+    }
+    /**
+     * Get IP block history for a specific IP
+     */
+    static async getIPBlockHistory(ipAddress) {
+        return await prismaClient_1.prisma.ipBlock.findMany({
+            where: {
+                ip_address: ipAddress,
+            },
+            orderBy: {
+                blocked_at: 'desc',
+            },
+            include: {
+                blocked_by_user: {
+                    select: {
+                        email: true,
+                        username_slug: true,
+                    },
+                },
+                unblocked_by_user: {
+                    select: {
+                        email: true,
+                        username_slug: true,
+                    },
+                },
+                auto_action_log: {
+                    select: {
+                        threat_reason: true,
+                        risk_score: true,
+                        executed_at: true,
+                    },
+                },
+            },
+        });
+    }
+    /**
+     * Clean up expired IP blocks (for maintenance)
+     */
+    static async cleanupExpiredIPBlocks() {
+        const now = new Date();
+        const result = await prismaClient_1.prisma.ipBlock.deleteMany({
+            where: {
+                expires_at: { lt: now },
+                unblocked_at: null,
+            },
+        });
+        return result.count;
     }
 }
 exports.SuspiciousActivityAutoActionService = SuspiciousActivityAutoActionService;

@@ -52,6 +52,12 @@ import {
 } from './controllers/accessGrant.controllers';
 import { debugFingerprintCheck, debugDeploymentInfo } from './controllers/debug.controllers';
 
+// IP Block Management
+import { getIPBlocks, blockIP, unblockIP, getIPBlockHistory, getAllIPBlockHistory } from './controllers/ipBlock.controller';
+
+// Security Alerts
+import { getSecurityAlerts, getAlertStatistics, markAsReviewed, extendIPBlock as extendIPBlockAlert } from './controllers/securityAlert.controller';
+
 // Import validation middleware
 import { 
     validateBody, 
@@ -624,6 +630,12 @@ taskRouter.get('/admin/security/usuario/:usuarioId',         authenticateSession
 taskRouter.get('/admin/security/record/:tableName/:tableId', authenticateSession, requireAdmin, monitorThreats, getTableRecord);
 taskRouter.get('/admin/security/users/:usuarioId',           authenticateSession, requireAdmin, monitorThreats, getUserSecurityProfile);
 
+// ─── Security alerts routes (admin only) ──────────────────────────────────────
+taskRouter.get('/admin/security/alerts',                    authenticateSession, requireAdmin, monitorThreats, getSecurityAlerts);
+taskRouter.get('/admin/security/alerts/statistics',         authenticateSession, requireAdmin, monitorThreats, getAlertStatistics);
+taskRouter.post('/admin/security/alerts/:activityId/review', authenticateSession, requireAdmin, monitorThreats, markAsReviewed);
+taskRouter.post('/admin/security/alerts/ip-blocks/:blockId/extend', authenticateSession, requireAdmin, monitorThreats, extendIPBlockAlert);
+
 // ─── Access grant routes (admin only) ─────────────────────────────────────────
 taskRouter.get('/admin/access/funcionalidades',       authenticateSession, requireAdmin, monitorThreats, listFuncionalidades);
 taskRouter.get('/admin/access/acessos',               authenticateSession, requireAdmin, monitorThreats, listAcessos);
@@ -761,6 +773,45 @@ app.use((error: any, req: any, res: any, next: any) => {
     }
     next(error);
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// IP BLOCK MANAGEMENT ROUTES (Admin)
+// ═══════════════════════════════════════════════════════════════════════════
+
+taskRouter.get('/admin/security/ip-blocks',
+    authenticateSession,
+    requireAdmin,
+    monitorThreats,
+    getIPBlocks
+);
+
+taskRouter.post('/admin/security/ip-blocks',
+    authenticateSession,
+    requireAdmin,
+    detectThreats,
+    blockIP
+);
+
+taskRouter.delete('/admin/security/ip-blocks/:ipAddress',
+    authenticateSession,
+    requireAdmin,
+    detectThreats,
+    unblockIP
+);
+
+taskRouter.get('/admin/security/ip-blocks/history',
+    authenticateSession,
+    requireAdmin,
+    monitorThreats,
+    getAllIPBlockHistory
+);
+
+taskRouter.get('/admin/security/ip-blocks/:ipAddress/history',
+    authenticateSession,
+    requireAdmin,
+    monitorThreats,
+    getIPBlockHistory
+);
 
 // Use the taskRouter for paths starting with '/api'
 app.use(taskRouter);

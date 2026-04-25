@@ -21,6 +21,12 @@ export interface ThreatDetectionContext {
   loginAttemptId?: string | null;
   isLoginSuccess?: boolean;
   
+  // Two-factor attempt context
+  twoFactorAttemptId?: string | null;
+  
+  // Password reset attempt context
+  passwordResetAttemptId?: string | null;
+  
   // Historical context (for pattern analysis)
   recentLoginAttempts?: LoginAttemptHistoryItem[];
   recentSessions?: SessionHistoryItem[];

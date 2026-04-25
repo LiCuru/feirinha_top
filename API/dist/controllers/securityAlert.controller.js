@@ -1,0 +1,107 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.getSecurityAlerts = getSecurityAlerts;
+exports.getAlertStatistics = getAlertStatistics;
+exports.markAsReviewed = markAsReviewed;
+exports.extendIPBlock = extendIPBlock;
+const securityAlertService_1 = require("../services/securityAlertService");
+/**
+ * Get all security alerts
+ */
+async function getSecurityAlerts(req, res) {
+    try {
+        const { alerts, summary } = await securityAlertService_1.SecurityAlertService.getSecurityAlerts();
+        res.json({
+            success: true,
+            data: {
+                alerts,
+                summary,
+            },
+        });
+    }
+    catch (error) {
+        console.error('[SecurityAlerts] Error fetching alerts:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Erro ao buscar alertas de segurança',
+            error: error.message,
+        });
+    }
+}
+/**
+ * Get alert statistics
+ */
+async function getAlertStatistics(req, res) {
+    try {
+        const statistics = await securityAlertService_1.SecurityAlertService.getAlertStatistics();
+        res.json({
+            success: true,
+            data: statistics,
+        });
+    }
+    catch (error) {
+        console.error('[SecurityAlerts] Error fetching statistics:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Erro ao buscar estatísticas de alertas',
+            error: error.message,
+        });
+    }
+}
+/**
+ * Mark suspicious activity as reviewed
+ */
+async function markAsReviewed(req, res) {
+    try {
+        const { activityId } = req.params;
+        const reviewedBy = req.user?.id;
+        if (!reviewedBy) {
+            return res.status(401).json({
+                success: false,
+                message: 'Usuário não autenticado',
+            });
+        }
+        await securityAlertService_1.SecurityAlertService.markActivityAsReviewed(activityId, reviewedBy);
+        res.json({
+            success: true,
+            message: 'Atividade marcada como revisada',
+        });
+    }
+    catch (error) {
+        console.error('[SecurityAlerts] Error marking as reviewed:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Erro ao marcar atividade como revisada',
+            error: error.message,
+        });
+    }
+}
+/**
+ * Extend IP block expiration
+ */
+async function extendIPBlock(req, res) {
+    try {
+        const { blockId } = req.params;
+        const { hours } = req.body;
+        if (!hours || hours < 1 || hours > 168) {
+            return res.status(400).json({
+                success: false,
+                message: 'Horas inválidas. Deve ser entre 1 e 168 (7 dias)',
+            });
+        }
+        await securityAlertService_1.SecurityAlertService.extendIPBlock(blockId, hours);
+        res.json({
+            success: true,
+            message: `Bloqueio estendido por ${hours} horas`,
+        });
+    }
+    catch (error) {
+        console.error('[SecurityAlerts] Error extending IP block:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Erro ao estender bloqueio de IP',
+            error: error.message,
+        });
+    }
+}
+//# sourceMappingURL=securityAlert.controller.js.map

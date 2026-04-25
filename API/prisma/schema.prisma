@@ -120,6 +120,8 @@ model Usuario {
   blocked_by_users         UsuarioBlocked[]                   @relation("BlockedRelation")
   reviewed_suspicious_activities SuspiciousActivityLog[]      @relation("SuspiciousActivityReviewer")
   auto_action_logs         AutoActionLog[]
+  ip_blocks_created        IpBlock[]                          @relation("ip_block_blocked_by")
+  ip_blocks_unblocked      IpBlock[]                          @relation("ip_block_unblocked_by")
 
   @@map("usuario")
 }
@@ -644,6 +646,7 @@ model AutoActionLog {
   login_attempt            LoginAttempt?         @relation(fields: [login_attempt_id], references: [id], onDelete: SetNull)
   two_factor_attempt       TwoFactorAttempt?     @relation(fields: [two_factor_attempt_id], references: [id], onDelete: SetNull)
   password_reset_attempt   PasswordResetAttempt? @relation(fields: [password_reset_attempt_id], references: [id], onDelete: SetNull)
+  ip_blocks                IpBlock[]
 
   @@index([suspicious_activity_log_id])
   @@index([action_type])
@@ -654,6 +657,32 @@ model AutoActionLog {
   @@index([risk_score(sort: Desc)])
   @@index([action_type, action_status, executed_at])
   @@map("auto_action_log")
+}
+
+model IpBlock {
+  id                  String    @id @default(uuid()) @db.Uuid
+  ip_address          String    @db.VarChar(45)
+  blocked_at          DateTime  @default(now()) @db.Timestamp(3)
+  expires_at          DateTime  @db.Timestamp(3)
+  reason              String    @db.Text
+  risk_score          Int?
+  blocked_by          String?   @db.Uuid
+  auto_action_log_id  String?   @db.Uuid
+  unblocked_at        DateTime? @db.Timestamp(3)
+  unblocked_by        String?   @db.Uuid
+  unblock_reason      String?   @db.Text
+  created_at          DateTime  @default(now()) @db.Timestamp(3)
+  updated_at          DateTime  @default(now()) @updatedAt @db.Timestamp(3)
+
+  // Relations
+  blocked_by_user    Usuario?       @relation("ip_block_blocked_by", fields: [blocked_by], references: [id], onDelete: SetNull)
+  unblocked_by_user  Usuario?       @relation("ip_block_unblocked_by", fields: [unblocked_by], references: [id], onDelete: SetNull)
+  auto_action_log    AutoActionLog? @relation(fields: [auto_action_log_id], references: [id], onDelete: Cascade)
+
+  @@index([ip_address, expires_at])
+  @@index([ip_address, blocked_at])
+  @@index([auto_action_log_id])
+  @@map("ip_block")
 }
 
 // =============================================================================

@@ -243,7 +243,50 @@ async function cleanup() {
   const ids = users.map(u => u.id);
   if (ids.length === 0) { log('Nothing to clean up.'); return; }
 
-  // suspicious_activity_log holds RESTRICT FKs — delete first.
+  // IP blocks reference auto_action_log which references suspicious_activity_log
+  // Delete IP blocks first (they have CASCADE FK to auto_action_log)
+  await prisma.$executeRaw`
+    DELETE FROM ip_block
+    WHERE auto_action_log_id IN (
+      SELECT id FROM auto_action_log
+      WHERE suspicious_activity_log_id IN (
+        SELECT id FROM suspicious_activity_log
+        WHERE login_attempt_id IN (SELECT id FROM login_attempt WHERE usuario_id = ANY(${ids}::uuid[]))
+           OR sessao_id IN (SELECT id FROM sessao WHERE usuario_id = ANY(${ids}::uuid[]))
+           OR two_factor_attempt_id IN (SELECT id FROM two_factor_attempt WHERE usuario_id = ANY(${ids}::uuid[]))
+           OR password_reset_attempt_id IN (SELECT id FROM password_reset_attempt WHERE usuario_id = ANY(${ids}::uuid[]))
+      )
+    )
+  `;
+  // Also delete any manual IP blocks created by seed users
+  await prisma.$executeRaw`
+    DELETE FROM ip_block
+    WHERE blocked_by = ANY(${ids}::uuid[])
+       OR unblocked_by = ANY(${ids}::uuid[])
+  `;
+  // Delete seed IP blocks (identifiable by known test IPs)
+  const seedIPs = [
+    DEVICES.attacker_device.ip, 
+    DEVICES.tor_device.ip,
+    '203.0.113.42', '198.51.100.88', '192.0.2.15', '198.18.0.50', '45.33.32.100'
+  ];
+  await prisma.$executeRaw`
+    DELETE FROM ip_block WHERE ip_address = ANY(${seedIPs}::varchar[])
+  `;
+  
+  // Auto action logs reference suspicious_activity_log — delete before suspicious_activity_log
+  await prisma.$executeRaw`
+    DELETE FROM auto_action_log
+    WHERE suspicious_activity_log_id IN (
+      SELECT id FROM suspicious_activity_log
+      WHERE login_attempt_id IN (SELECT id FROM login_attempt WHERE usuario_id = ANY(${ids}::uuid[]))
+         OR sessao_id IN (SELECT id FROM sessao WHERE usuario_id = ANY(${ids}::uuid[]))
+         OR two_factor_attempt_id IN (SELECT id FROM two_factor_attempt WHERE usuario_id = ANY(${ids}::uuid[]))
+         OR password_reset_attempt_id IN (SELECT id FROM password_reset_attempt WHERE usuario_id = ANY(${ids}::uuid[]))
+    )
+  `;
+  
+  // suspicious_activity_log holds RESTRICT FKs — delete after auto_action_log and ip_block
   await prisma.suspiciousActivityLog.deleteMany({
     where: {
       OR: [
@@ -289,65 +332,70 @@ async function cleanup() {
   await prisma.sessao.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.loginAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
 
-  // Commerce & product data seeded by this script.
-  // Raw SQL is used because the live DB schema differs from the Prisma client.
-  await prisma.$executeRaw`
-    DELETE FROM pagamento_pix
-    WHERE compra_id IN (
-      SELECT id FROM compra WHERE usuario_comprador_id = ANY(${ids}::uuid[])
-    )
-  `;
-  await prisma.$executeRaw`
-    DELETE FROM compra_produto
-    WHERE compra_id IN (
-      SELECT id FROM compra WHERE usuario_comprador_id = ANY(${ids}::uuid[])
-    )
-  `;
-  await prisma.$executeRaw`DELETE FROM compra WHERE usuario_comprador_id = ANY(${ids}::uuid[])`;
+  // Commerce & product data seeded by this script (skip if tables don't exist).
+  try {
+    await prisma.$executeRaw`
+      DELETE FROM pagamento_pix
+      WHERE compra_id IN (
+        SELECT id FROM compra WHERE usuario_comprador_id = ANY(${ids}::uuid[])
+      )
+    `;
+    await prisma.$executeRaw`
+      DELETE FROM compra_produto
+      WHERE compra_id IN (
+        SELECT id FROM compra WHERE usuario_comprador_id = ANY(${ids}::uuid[])
+      )
+    `;
+    await prisma.$executeRaw`DELETE FROM compra WHERE usuario_comprador_id = ANY(${ids}::uuid[])`;
 
-  await prisma.$executeRaw`
-    DELETE FROM compra_produto
-    WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-  `;
-  await prisma.$executeRaw`
-    DELETE FROM post_imagem
-    WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-  `;
-  await prisma.$executeRaw`
-    DELETE FROM post_nome
-    WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-  `;
-  await prisma.$executeRaw`
-    DELETE FROM post_descricao
-    WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-  `;
-  await prisma.$executeRaw`
-    DELETE FROM post_preco
-    WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-  `;
-  await prisma.$executeRaw`
-    DELETE FROM post_tag
-    WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-  `;
-  await prisma.$executeRaw`DELETE FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[])`;
+    await prisma.$executeRaw`
+      DELETE FROM compra_produto
+      WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+    `;
+    await prisma.$executeRaw`
+      DELETE FROM post_imagem
+      WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+    `;
+    await prisma.$executeRaw`
+      DELETE FROM post_nome
+      WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+    `;
+    await prisma.$executeRaw`
+      DELETE FROM post_descricao
+      WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+    `;
+    await prisma.$executeRaw`
+      DELETE FROM post_preco
+      WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+    `;
+    await prisma.$executeRaw`
+      DELETE FROM post_tag
+      WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
+    `;
+    await prisma.$executeRaw`DELETE FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[])`;
 
-  await prisma.$executeRaw`
-    DELETE FROM produto_imagem
-    WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
-  `;
-  await prisma.$executeRaw`
-    DELETE FROM produto_nome
-    WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
-  `;
-  await prisma.$executeRaw`
-    DELETE FROM produto_descricao
-    WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
-  `;
-  await prisma.$executeRaw`DELETE FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[])`;
-  await prisma.$executeRaw`DELETE FROM imagem WHERE uploaded_by = ANY(${ids}::uuid[])`;
-  // produto_tipo and especie rows tagged with a seed sentinel name
-  await prisma.$executeRaw`DELETE FROM produto_tipo WHERE tipo LIKE 'seed:%'`;
-  await prisma.$executeRaw`DELETE FROM especie WHERE nome_cientifico LIKE 'seed:%'`;
+    await prisma.$executeRaw`
+      DELETE FROM produto_imagem
+      WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
+    `;
+    await prisma.$executeRaw`
+      DELETE FROM produto_nome
+      WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
+    `;
+    await prisma.$executeRaw`
+      DELETE FROM produto_descricao
+      WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
+    `;
+    await prisma.$executeRaw`DELETE FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[])`;
+    await prisma.$executeRaw`DELETE FROM imagem WHERE uploaded_by = ANY(${ids}::uuid[])`;
+    // produto_tipo and especie rows tagged with a seed sentinel name
+    await prisma.$executeRaw`DELETE FROM produto_tipo WHERE tipo LIKE 'seed:%'`;
+    await prisma.$executeRaw`DELETE FROM especie WHERE nome_cientifico LIKE 'seed:%'`;
+    log('Cleaned up domain/catalog data.');
+  } catch (error: any) {
+    // Tables don't exist — skip cleanup
+    log('Skipped domain/catalog cleanup (tables not found).');
+  }
 
   await prisma.usuarioSocialProfile.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.usuarioWhatsapp.deleteMany({ where: { usuario_id: { in: ids } } });
@@ -467,39 +515,54 @@ async function main() {
   ]});
   log('WhatsApp numbers: Alice (1), Bob (1), Carlos (1 old deleted + 1 current), Diana (1)');
 
-  // ── 1.5. Catalogue prerequisites ──────────────────────────────────────────
-  // Use raw SQL — the live DB schema has extra NOT NULL columns not in the
-  // generated Prisma client (e.g. produto_tipo.modified_by).
+  // ── 1.5. Catalogue prerequisites (OPTIONAL — skip if tables don't exist) ──
   section('1.5. Catalogue prerequisites (especie, produto_tipo, post_unidade)');
+  
+  let seedEspecie: { id: string } | null = null;
+  let seedTipo: { id: string } | null = null;
+  let seedUnidade: { id: string } | null = null;
 
-  const [[seedEspecie], [seedTipo], [seedUnidade]] = await Promise.all([
-    prisma.$queryRaw<{ id: string }[]>`
-      INSERT INTO especie (nome_cientifico, genero, familia, variedade, especie_crioula)
-      VALUES ('seed:Solanum lycopersicum', 'Solanum', 'Solanaceae', 'Tomate Cereja', true)
-      RETURNING id
-    `,
-    prisma.$queryRaw<{ id: string }[]>`
-      INSERT INTO produto_tipo (tipo, modification_type, modified_by)
-      VALUES ('seed:Hortaliça', 'create', ${alice}::uuid)
-      RETURNING id
-    `,
-    prisma.$queryRaw<{ id: string }[]>`
-      WITH existing AS (SELECT id FROM post_unidade WHERE unidade = 'kg' LIMIT 1),
-           inserted AS (
-             INSERT INTO post_unidade (unidade)
-             SELECT 'kg' WHERE NOT EXISTS (SELECT 1 FROM existing)
-             RETURNING id
-           )
-      SELECT id FROM existing
-      UNION ALL
-      SELECT id FROM inserted
-      LIMIT 1
-    `,
-  ]);
+  try {
+    // Check if produto_tipo table exists
+    await prisma.$queryRaw`SELECT 1 FROM produto_tipo LIMIT 1`;
+    
+    // If we got here, tables exist — create seed data
+    const [especieResult, tipoResult, unidadeResult] = await Promise.all([
+      prisma.$queryRaw<{ id: string }[]>`
+        INSERT INTO especie (nome_cientifico, genero, familia, variedade, especie_crioula)
+        VALUES ('seed:Solanum lycopersicum', 'Solanum', 'Solanaceae', 'Tomate Cereja', true)
+        RETURNING id
+      `,
+      prisma.$queryRaw<{ id: string }[]>`
+        INSERT INTO produto_tipo (tipo, modification_type, modified_by)
+        VALUES ('seed:Hortaliça', 'create', ${alice}::uuid)
+        RETURNING id
+      `,
+      prisma.$queryRaw<{ id: string }[]>`
+        WITH existing AS (SELECT id FROM post_unidade WHERE unidade = 'kg' LIMIT 1),
+             inserted AS (
+               INSERT INTO post_unidade (unidade)
+               SELECT 'kg' WHERE NOT EXISTS (SELECT 1 FROM existing)
+               RETURNING id
+             )
+        SELECT id FROM existing
+        UNION ALL
+        SELECT id FROM inserted
+        LIMIT 1
+      `,
+    ]);
 
-  log(`Especie:      ${seedEspecie.id}`);
-  log(`ProdutoTipo:  ${seedTipo.id}`);
-  log(`PostUnidade:  ${seedUnidade.id} (kg)`);
+    seedEspecie = especieResult[0];
+    seedTipo = tipoResult[0];
+    seedUnidade = unidadeResult[0];
+
+    log(`Especie:      ${seedEspecie.id}`);
+    log(`ProdutoTipo:  ${seedTipo.id}`);
+    log(`PostUnidade:  ${seedUnidade.id} (kg)`);
+  } catch (error: any) {
+    log('⚠️  Catalog tables (produto_tipo, especie, post) not found — skipping domain data');
+    log('   Security dashboard data will still be seeded correctly.');
+  }
 
   // ── 2. Devices ────────────────────────────────────────────────────────────
   section('2. Registering devices');
@@ -1173,7 +1236,7 @@ async function main() {
       ipAddress: DEVICES.attacker_device.ip,
       riskScore: rand(3, 5),
       reason: 'account_enumeration',
-      autoActionTaken: 'captcha_required',
+      autoActionTaken: 'account_enumeration_blocked',
     });
     suspCount++;
   }
@@ -1302,7 +1365,7 @@ async function main() {
       ipAddress: DEVICES.attacker_device.ip,
       riskScore: rand(5, 7),
       reason: 'bot_detected',
-      autoActionTaken: 'captcha_required',
+      autoActionTaken: 'rate_limited',
     });
     suspCount++;
   }
@@ -1538,126 +1601,297 @@ async function main() {
   log(`  • Device fingerprint mismatches`);
   log(`  • 2FA recovery abuse`);
 
-  // ── 12a. Domain records (imagem, produto, post, compra) ───────────────────
-  // Raw SQL is used throughout because the live DB schema diverges from the
-  // generated Prisma client (different column names / extra NOT NULLs).
+  // ── 11.19. IP Block Management — Historical and Active ───────────────────
+  section('11.19. IP Block Management (automatic + manual blocks)');
+
+  let ipBlockCount = 0;
+
+  // ═══ Automatic IP blocks from high-risk threats (last 7 days) ═══
+  // These should have been created by the auto-action execution above,
+  // but we'll create additional historical blocks for demonstration
+
+  // Attacker IP - multiple automatic blocks over time
+  const attackerIPBlocks = [
+    { daysAgo: 6, hours: 4, riskScore: 9, reason: 'brute_force_critical' },
+    { daysAgo: 4, hours: 24, riskScore: 8, reason: 'password_spray_attack' },
+    { daysAgo: 2, hours: 4, riskScore: 7, reason: 'credential_stuffing' },
+  ];
+
+  for (const block of attackerIPBlocks) {
+    const blockedAt = daysAgo(block.daysAgo);
+    const expiresAt = new Date(blockedAt.getTime() + block.hours * 60 * 60 * 1000);
+    
+    await prisma.ipBlock.create({
+      data: {
+        ip_address: DEVICES.attacker_device.ip,
+        blocked_at: blockedAt,
+        expires_at: expiresAt,
+        reason: block.reason,
+        risk_score: block.riskScore,
+        blocked_by: null, // Automatic
+        auto_action_log_id: null, // Would be linked if we had the exact auto_action_log ID
+      },
+    });
+    ipBlockCount++;
+  }
+  log(`  Attacker IP (${DEVICES.attacker_device.ip}): ${attackerIPBlocks.length} automatic blocks (expired)`);
+
+  // Tor exit node - automatic blocks
+  const torIPBlocks = [
+    { daysAgo: 5, hours: 1, riskScore: 7, reason: 'tor_network_access' },
+    { daysAgo: 3, hours: 1, riskScore: 6, reason: 'tor_network_access' },
+  ];
+
+  for (const block of torIPBlocks) {
+    const blockedAt = daysAgo(block.daysAgo);
+    const expiresAt = new Date(blockedAt.getTime() + block.hours * 60 * 60 * 1000);
+    
+    await prisma.ipBlock.create({
+      data: {
+        ip_address: DEVICES.tor_device.ip,
+        blocked_at: blockedAt,
+        expires_at: expiresAt,
+        reason: block.reason,
+        risk_score: block.riskScore,
+        blocked_by: null, // Automatic
+      },
+    });
+    ipBlockCount++;
+  }
+  log(`  Tor exit node (${DEVICES.tor_device.ip}): ${torIPBlocks.length} automatic blocks (expired)`);
+
+  // ═══ Manual IP blocks by administrators ═══
+  
+  // Alice manually blocks a known malicious IP (still active)
+  const manualBlock1 = await prisma.ipBlock.create({
+    data: {
+      ip_address: '203.0.113.42', // Known malicious IP from documentation range
+      blocked_at: daysAgo(10),
+      expires_at: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000), // 14 days from now
+      reason: 'Repeated unauthorized access attempts targeting admin panel',
+      risk_score: 10,
+      blocked_by: alice,
+    },
+  });
+  ipBlockCount++;
+  log(`  Manual block by Alice: 203.0.113.42 (active, expires in 14 days)`);
+
+  // Diana manually blocks and then unblocks an IP (false positive)
+  const manualBlock2 = await prisma.ipBlock.create({
+    data: {
+      ip_address: '198.51.100.88',
+      blocked_at: daysAgo(8),
+      expires_at: new Date(daysAgo(8).getTime() + 7 * 24 * 60 * 60 * 1000), // Would expire in 7 days
+      reason: 'Suspected VPN/proxy - unusual access pattern',
+      risk_score: 6,
+      blocked_by: diana,
+      unblocked_at: daysAgo(7),
+      unblocked_by: diana,
+      unblock_reason: 'False positive - legitimate user traveling abroad',
+    },
+  });
+  ipBlockCount++;
+  log(`  Manual block by Diana: 198.51.100.88 (unblocked after 1 day - false positive)`);
+
+  // Bob manually blocks a scanner IP
+  const manualBlock3 = await prisma.ipBlock.create({
+    data: {
+      ip_address: '192.0.2.15',
+      blocked_at: daysAgo(15),
+      expires_at: daysAgo(8), // Already expired
+      reason: 'Automated port scanning detected',
+      risk_score: 8,
+      blocked_by: bob,
+    },
+  });
+  ipBlockCount++;
+  log(`  Manual block by Bob: 192.0.2.15 (expired 8 days ago)`);
+
+  // Alice manually unblocks the attacker IP (after investigation)
+  const unblockAttacker = await prisma.ipBlock.create({
+    data: {
+      ip_address: DEVICES.attacker_device.ip,
+      blocked_at: daysAgo(1),
+      expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // Would expire in 7 days
+      reason: 'Account takeover attempt - immediate containment',
+      risk_score: 10,
+      blocked_by: alice,
+      unblocked_at: daysAgo(0, -3 * 60 * 60 * 1000), // Unblocked 3 hours ago
+      unblocked_by: alice,
+      unblock_reason: 'Investigation complete - threat neutralized, user password reset',
+    },
+  });
+  ipBlockCount++;
+  log(`  Manual block by Alice: ${DEVICES.attacker_device.ip} (unblocked after investigation)`);
+
+  // ═══ Currently active automatic IP block (high risk, recent) ═══
+  const activeAutoBlock = await prisma.ipBlock.create({
+    data: {
+      ip_address: '198.18.0.50', // Another malicious IP
+      blocked_at: daysAgo(0, -30 * 60 * 1000), // 30 minutes ago
+      expires_at: new Date(Date.now() + 4 * 60 * 60 * 1000), // Expires in 4 hours
+      reason: 'brute_force_attack',
+      risk_score: 9,
+      blocked_by: null, // Automatic
+    },
+  });
+  ipBlockCount++;
+  log(`  Active automatic block: 198.18.0.50 (expires in 4 hours, risk 9)`);
+
+  // ═══ Multiple blocks of the same IP over time (persistent threat) ═══
+  const persistentThreatIP = '45.33.32.100';
+  for (let i = 0; i < 5; i++) {
+    const blockedAt = daysAgo(20 - i * 3); // Every 3 days
+    const expiresAt = new Date(blockedAt.getTime() + 1 * 60 * 60 * 1000); // 1 hour each
+    
+    await prisma.ipBlock.create({
+      data: {
+        ip_address: persistentThreatIP,
+        blocked_at: blockedAt,
+        expires_at: expiresAt,
+        reason: i % 2 === 0 ? 'brute_force_pattern_detected' : 'account_enumeration',
+        risk_score: rand(5, 7),
+        blocked_by: null, // Automatic
+      },
+    });
+    ipBlockCount++;
+  }
+  log(`  Persistent threat ${persistentThreatIP}: 5 automatic blocks over 20 days (all expired)`);
+
+  log(`\nTotal IP blocks created: ${ipBlockCount}`);
+  log(`  Automatic blocks: ${ipBlockCount - 4}`);
+  log(`  Manual blocks (active): 1`);
+  log(`  Manual blocks (unblocked): 2`);
+  log(`  Manual blocks (expired): 1`);
+
+  // ── 12a. Domain records (imagem, produto, post, compra) — OPTIONAL ────────
   section('12a. Domain records — imagem, produto, post, compra');
 
-  // Imagens — one per active user
   const seedImagens: string[] = [];
-  for (const uid of [alice, bob, carlos, diana]) {
-    const [row] = await prisma.$queryRaw<{ id: string }[]>`
-      INSERT INTO imagem (imagem_url, uploaded_by, file_size, mime_type, approved)
-      VALUES (
-        ${'https://cdn.feirinha.dev/seed/' + uid + '.jpg'},
-        ${uid}::uuid,
-        ${rand(50_000, 500_000)},
-        'image/jpeg',
-        true
-      )
-      RETURNING id
-    `;
-    seedImagens.push(row.id);
-  }
-  log(`Created ${seedImagens.length} seed imagens`);
-
-  // Produtos — 3 per active user
   const seedProdutos: string[] = [];
-  const produtoOwners = [alice, bob, carlos, diana];
-  const produtoNames = ['Tomate Cereja', 'Alface Crespa', 'Cenoura Orgânica', 'Abóbora Moranga',
-                        'Brócolis', 'Couve-Flor', 'Pepino', 'Berinjela', 'Pimentão', 'Cebola',
-                        'Batata Doce', 'Rabanete'];
-  for (let i = 0; i < produtoOwners.length * 3; i++) {
-    const owner = produtoOwners[i % produtoOwners.length];
-    const certificado = rand(0, 1) === 1;
-    const validade = rand(3, 14);
-
-    const [produto] = await prisma.$queryRaw<{ id: string }[]>`
-      INSERT INTO produto (usuario_produtor_id, tipo_id, especie_id, certificado,
-                           ingrediente_nao_organico, validade_estimada_dias, modified_by)
-      VALUES (
-        ${owner}::uuid, ${seedTipo.id}::uuid, ${seedEspecie.id}::uuid,
-        ${certificado}, false, ${validade}, ${owner}::uuid
-      )
-      RETURNING id
-    `;
-    await prisma.$executeRaw`
-      INSERT INTO produto_nome (produto_id, nome, named_by)
-      VALUES (${produto.id}::uuid, ${produtoNames[i % produtoNames.length]}, ${owner}::uuid)
-    `;
-    await prisma.$executeRaw`
-      INSERT INTO produto_descricao (produto_id, descricao, described_by)
-      VALUES (${produto.id}::uuid, ${'Produto orgânico cultivado localmente. Lote seed #' + (i + 1) + '.'}, ${owner}::uuid)
-    `;
-    seedProdutos.push(produto.id);
-  }
-  log(`Created ${seedProdutos.length} seed produtos`);
-
-  // Posts — one per produto
   const seedPosts: string[] = [];
-  for (let i = 0; i < seedProdutos.length; i++) {
-    const owner = produtoOwners[i % produtoOwners.length];
-    const preco = (rand(3, 25) + rand(0, 99) / 100).toFixed(4);
-
-    const [post] = await prisma.$queryRaw<{ id: string }[]>`
-      INSERT INTO post (produto_id, usuario_vendedor_id, quantidade, unidade_id,
-                        a_venda, modification_type, modified_by)
-      VALUES (
-        ${seedProdutos[i]}::uuid, ${owner}::uuid, ${rand(5, 50)}, ${seedUnidade.id}::uuid,
-        true, 'create', ${owner}::uuid
-      )
-      RETURNING id
-    `;
-    await prisma.$executeRaw`
-      INSERT INTO post_nome (post_id, nome, named_by)
-      VALUES (${post.id}::uuid, ${produtoNames[i % produtoNames.length]}, ${owner}::uuid)
-    `;
-    await prisma.$executeRaw`
-      INSERT INTO post_preco (post_id, preco_unitario, priced_by)
-      VALUES (${post.id}::uuid, ${preco}::numeric, ${owner}::uuid)
-    `;
-    await prisma.$executeRaw`
-      INSERT INTO post_descricao (post_id, descricao, described_by)
-      VALUES (${post.id}::uuid, ${'Disponível para entrega. Cultivo agroecológico. Lote seed #' + (i + 1) + '.'}, ${owner}::uuid)
-    `;
-    seedPosts.push(post.id);
-  }
-  log(`Created ${seedPosts.length} seed posts`);
-
-  // Compras — buyers purchase from seed posts across the 30-day window
   const seedCompras: string[] = [];
-  const buyers = [alice, bob, diana];
-  for (let day = DAYS; day >= 1; day -= rand(3, 6)) {
-    const buyer  = buyers[rand(0, buyers.length - 1)];
-    const postId = seedPosts[rand(0, seedPosts.length - 1)];
-    // Derive produto_id from post (needed by compra_produto FK)
-    const [postRow] = await prisma.$queryRaw<{ produto_id: string }[]>`
-      SELECT produto_id FROM post WHERE id = ${postId}::uuid
-    `;
-    const qty    = rand(1, 5);
-    const preco  = (rand(3, 25) + rand(0, 99) / 100).toFixed(4);
-    const total  = (qty * parseFloat(preco)).toFixed(4);
-    const status = rand(0, 3) === 0 ? 'cancelado' : 'entregue';
-    const ts     = daysAgo(day, rand(0, 43_200_000));
 
-    const [compra] = await prisma.$queryRaw<{ id: string }[]>`
-      INSERT INTO compra (usuario_comprador_id, total_amount, status, payment_method, timestamp)
-      VALUES (
-        ${buyer}::uuid, ${total}::numeric,
-        ${status}, ${rand(0, 1) === 0 ? 'pix' : 'dinheiro'}, ${ts}
-      )
-      RETURNING id
-    `;
-    await prisma.$executeRaw`
-      INSERT INTO compra_produto (compra_id, post_id, produto_id, quantidade, preco_unitario)
-      VALUES (
-        ${compra.id}::uuid, ${postId}::uuid, ${postRow.produto_id}::uuid,
-        ${qty}, ${preco}::numeric
-      )
-    `;
-    seedCompras.push(compra.id);
+  if (seedEspecie && seedTipo && seedUnidade) {
+    try {
+      // Imagens — one per active user
+      for (const uid of [alice, bob, carlos, diana]) {
+        const [row] = await prisma.$queryRaw<{ id: string }[]>`
+          INSERT INTO imagem (imagem_url, uploaded_by, file_size, mime_type, approved)
+          VALUES (
+            ${'https://cdn.feirinha.dev/seed/' + uid + '.jpg'},
+            ${uid}::uuid,
+            ${rand(50_000, 500_000)},
+            'image/jpeg',
+            true
+          )
+          RETURNING id
+        `;
+        seedImagens.push(row.id);
+      }
+      log(`Created ${seedImagens.length} seed imagens`);
+
+      // Produtos — 3 per active user
+      const produtoOwners = [alice, bob, carlos, diana];
+      const produtoNames = ['Tomate Cereja', 'Alface Crespa', 'Cenoura Orgânica', 'Abóbora Moranga',
+                            'Brócolis', 'Couve-Flor', 'Pepino', 'Berinjela', 'Pimentão', 'Cebola',
+                            'Batata Doce', 'Rabanete'];
+      for (let i = 0; i < produtoOwners.length * 3; i++) {
+        const owner = produtoOwners[i % produtoOwners.length];
+        const certificado = rand(0, 1) === 1;
+        const validade = rand(3, 14);
+
+        const [produto] = await prisma.$queryRaw<{ id: string }[]>`
+          INSERT INTO produto (usuario_produtor_id, tipo_id, especie_id, certificado,
+                               ingrediente_nao_organico, validade_estimada_dias, modified_by)
+          VALUES (
+            ${owner}::uuid, ${seedTipo.id}::uuid, ${seedEspecie.id}::uuid,
+            ${certificado}, false, ${validade}, ${owner}::uuid
+          )
+          RETURNING id
+        `;
+        await prisma.$executeRaw`
+          INSERT INTO produto_nome (produto_id, nome, named_by)
+          VALUES (${produto.id}::uuid, ${produtoNames[i % produtoNames.length]}, ${owner}::uuid)
+        `;
+        await prisma.$executeRaw`
+          INSERT INTO produto_descricao (produto_id, descricao, described_by)
+          VALUES (${produto.id}::uuid, ${'Produto orgânico cultivado localmente. Lote seed #' + (i + 1) + '.'}, ${owner}::uuid)
+        `;
+        seedProdutos.push(produto.id);
+      }
+      log(`Created ${seedProdutos.length} seed produtos`);
+
+      // Posts — one per produto
+      for (let i = 0; i < seedProdutos.length; i++) {
+        const owner = produtoOwners[i % produtoOwners.length];
+        const preco = (rand(3, 25) + rand(0, 99) / 100).toFixed(4);
+
+        const [post] = await prisma.$queryRaw<{ id: string }[]>`
+          INSERT INTO post (produto_id, usuario_vendedor_id, quantidade, unidade_id,
+                            a_venda, modification_type, modified_by)
+          VALUES (
+            ${seedProdutos[i]}::uuid, ${owner}::uuid, ${rand(5, 50)}, ${seedUnidade.id}::uuid,
+            true, 'create', ${owner}::uuid
+          )
+          RETURNING id
+        `;
+        await prisma.$executeRaw`
+          INSERT INTO post_nome (post_id, nome, named_by)
+          VALUES (${post.id}::uuid, ${produtoNames[i % produtoNames.length]}, ${owner}::uuid)
+        `;
+        await prisma.$executeRaw`
+          INSERT INTO post_preco (post_id, preco_unitario, priced_by)
+          VALUES (${post.id}::uuid, ${preco}::numeric, ${owner}::uuid)
+        `;
+        await prisma.$executeRaw`
+          INSERT INTO post_descricao (post_id, descricao, described_by)
+          VALUES (${post.id}::uuid, ${'Disponível para entrega. Cultivo agroecológico. Lote seed #' + (i + 1) + '.'}, ${owner}::uuid)
+        `;
+        seedPosts.push(post.id);
+      }
+      log(`Created ${seedPosts.length} seed posts`);
+
+      // Compras — buyers purchase from seed posts across the 30-day window
+      const buyers = [alice, bob, diana];
+      for (let day = DAYS; day >= 1; day -= rand(3, 6)) {
+        const buyer  = buyers[rand(0, buyers.length - 1)];
+        const postId = seedPosts[rand(0, seedPosts.length - 1)];
+        // Derive produto_id from post (needed by compra_produto FK)
+        const [postRow] = await prisma.$queryRaw<{ produto_id: string }[]>`
+          SELECT produto_id FROM post WHERE id = ${postId}::uuid
+        `;
+        const qty    = rand(1, 5);
+        const preco  = (rand(3, 25) + rand(0, 99) / 100).toFixed(4);
+        const total  = (qty * parseFloat(preco)).toFixed(4);
+        const status = rand(0, 3) === 0 ? 'cancelado' : 'entregue';
+        const ts     = daysAgo(day, rand(0, 43_200_000));
+
+        const [compra] = await prisma.$queryRaw<{ id: string }[]>`
+          INSERT INTO compra (usuario_comprador_id, total_amount, status, payment_method, timestamp)
+          VALUES (
+            ${buyer}::uuid, ${total}::numeric,
+            ${status}, ${rand(0, 1) === 0 ? 'pix' : 'dinheiro'}, ${ts}
+          )
+          RETURNING id
+        `;
+        await prisma.$executeRaw`
+          INSERT INTO compra_produto (compra_id, post_id, produto_id, quantidade, preco_unitario)
+          VALUES (
+            ${compra.id}::uuid, ${postId}::uuid, ${postRow.produto_id}::uuid,
+            ${qty}, ${preco}::numeric
+          )
+        `;
+        seedCompras.push(compra.id);
+      }
+      log(`Created ${seedCompras.length} seed compras`);
+    } catch (error: any) {
+      log(`⚠️  Error creating domain data: ${error.message}`);
+      log('   Continuing with security data only...');
+    }
+  } else {
+    log('⚠️  Skipping domain data (catalog tables not available)');
   }
-  log(`Created ${seedCompras.length} seed compras`);
 
   // ── 12. User activity logs ────────────────────────────────────────────────
   section('12. User activity logs');
@@ -2147,7 +2381,7 @@ async function main() {
     emailEnabledCount, emailOtpTotal,
     socialProfileCount, whatsappCount,
     imagemCount, produtoCount, postCount, compraCount,
-    activityLogTotal,
+    activityLogTotal, ipBlockTotal, ipBlockActive, ipBlockUnblocked,
   ] = await Promise.all([
     prisma.usuario.count({ where: { email: { in: SEED_USERS.map(u => u.email) } } }),
     prisma.sessao.count({ where: { usuario_id: { in: allIds } } }),
@@ -2165,11 +2399,34 @@ async function main() {
     prisma.twoFactorEmailOtp.count({ where: { usuario_id: { in: allIds } } }),
     prisma.usuarioSocialProfile.count({ where: { usuario_id: { in: allIds } } }),
     prisma.usuarioWhatsapp.count({ where: { usuario_id: { in: allIds } } }),
-    prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM imagem WHERE uploaded_by = ANY(${allIds}::uuid[])`.then(r => Number(r[0].c)),
-    prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM produto WHERE usuario_produtor_id = ANY(${allIds}::uuid[])`.then(r => Number(r[0].c)),
-    prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM post WHERE usuario_vendedor_id = ANY(${allIds}::uuid[])`.then(r => Number(r[0].c)),
-    prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM compra WHERE usuario_comprador_id = ANY(${allIds}::uuid[])`.then(r => Number(r[0].c)),
+    (async () => {
+      try {
+        const result = await prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM imagem WHERE uploaded_by = ANY(${allIds}::uuid[])`;
+        return Number(result[0].c);
+      } catch { return 0; }
+    })(),
+    (async () => {
+      try {
+        const result = await prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM produto WHERE usuario_produtor_id = ANY(${allIds}::uuid[])`;
+        return Number(result[0].c);
+      } catch { return 0; }
+    })(),
+    (async () => {
+      try {
+        const result = await prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM post WHERE usuario_vendedor_id = ANY(${allIds}::uuid[])`;
+        return Number(result[0].c);
+      } catch { return 0; }
+    })(),
+    (async () => {
+      try {
+        const result = await prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM compra WHERE usuario_comprador_id = ANY(${allIds}::uuid[])`;
+        return Number(result[0].c);
+      } catch { return 0; }
+    })(),
     prisma.userActivityLog.count({ where: { usuario_id: { in: allIds } } }),
+    prisma.ipBlock.count(),
+    prisma.ipBlock.count({ where: { expires_at: { gt: new Date() }, unblocked_at: null } }),
+    prisma.ipBlock.count({ where: { unblocked_at: { not: null } } }),
   ]);
 
   const rows: [string, number][] = [
@@ -2189,6 +2446,9 @@ async function main() {
     ['password_reset_attempt',                praCount],
     ['usuario_forbidden_device',              forbiddenCount],
     ['suspicious_activity_log',               suspCount2],
+    ['ip_block (total)',                      ipBlockTotal],
+    ['  ↳ currently active',                  ipBlockActive],
+    ['  ↳ manually unblocked',                ipBlockUnblocked],
     ['imagem',                                imagemCount],
     ['produto',                               produtoCount],
     ['post',                                  postCount],

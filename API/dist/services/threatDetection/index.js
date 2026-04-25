@@ -20,9 +20,11 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
     for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p);
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SessionThreatDetector = exports.AttackPatternDetector = exports.GeographicThreatDetector = exports.BehaviorThreatDetector = exports.NetworkThreatDetector = exports.ThreatDetectionService = void 0;
+exports.SessionThreatDetector = exports.AttackPatternDetector = exports.GeographicThreatDetector = exports.BehaviorThreatDetector = exports.NetworkThreatDetector = exports.AutoActionStrategy = exports.ThreatDetectionService = void 0;
 var ThreatDetectionService_1 = require("./ThreatDetectionService");
 Object.defineProperty(exports, "ThreatDetectionService", { enumerable: true, get: function () { return ThreatDetectionService_1.ThreatDetectionService; } });
+var AutoActionStrategy_1 = require("./AutoActionStrategy");
+Object.defineProperty(exports, "AutoActionStrategy", { enumerable: true, get: function () { return AutoActionStrategy_1.AutoActionStrategy; } });
 __exportStar(require("./types"), exports);
 // Individual detectors (for testing or custom use)
 var NetworkThreatDetector_1 = require("./detectors/NetworkThreatDetector");

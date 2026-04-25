@@ -22,8 +22,8 @@ export async function verifyCaptcha(token: string, remoteip?: string): Promise<b
   const secretKey = process.env.TURNSTILE_SECRET_KEY;
 
   // In development/test mode, accept dummy tokens
-  if (process.env.NODE_ENV === 'test' || !secretKey) {
-    console.warn('CAPTCHA verification skipped (test mode or no secret key configured)');
+  if (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'development' || !secretKey) {
+    console.warn('CAPTCHA verification skipped (development/test mode or no secret key configured)');
     return true;
   }
 
@@ -67,8 +67,8 @@ export async function validateCaptcha(
   token: string | undefined,
   remoteip?: string
 ): Promise<{ valid: boolean; error?: string }> {
-  // Skip in test mode
-  if (process.env.NODE_ENV === 'test') {
+  // Skip in test/development mode
+  if (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'development') {
     return { valid: true };
   }
 

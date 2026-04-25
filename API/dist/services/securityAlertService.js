@@ -255,7 +255,7 @@ class SecurityAlertService {
                 title: `Cluster de alto risco: ${eventCount} eventos na última hora`,
                 description: `${eventCount} eventos de alto risco detectados (Risco médio: ${cluster.avg_risk_score}) - Razões: ${cluster.reasons}`,
                 timestamp: new Date(cluster.latest_event),
-                relatedId: null,
+                relatedId: undefined,
                 relatedTable: 'suspicious_activity_log',
                 metadata: {
                     eventCount: eventCount,
@@ -327,12 +327,13 @@ class SecurityAlertService {
             prismaClient_1.prisma.$queryRaw `
         SELECT COUNT(*) as count
         FROM (
-          SELECT dd.ip_address
+          SELECT s.ip_address, dd.fingerprint_hash
           FROM suspicious_activity_log sal
           JOIN device_detail dd ON sal.device_detail_id = dd.id
+          LEFT JOIN sessao s ON sal.sessao_id = s.id
           WHERE sal.created_at > NOW() - INTERVAL '24 hours'
             AND sal.risk_score >= 60
-          GROUP BY dd.ip_address, dd.fingerprint
+          GROUP BY s.ip_address, dd.fingerprint_hash
           HAVING COUNT(*) >= 3
         ) subq
       `,

@@ -2,13 +2,14 @@
  * ThreatDetectionService Integration Tests
  */
 
-import { ThreatDetectionService } from '../../src/services/threatDetection/ThreatDetectionService';
 import { ThreatDetectionContext } from '../../src/services/threatDetection/types';
 import { NetworkThreatDetector } from '../../src/services/threatDetection/detectors/NetworkThreatDetector';
 import { BehaviorThreatDetector } from '../../src/services/threatDetection/detectors/BehaviorThreatDetector';
 import { GeographicThreatDetector } from '../../src/services/threatDetection/detectors/GeographicThreatDetector';
 import { AttackPatternDetector } from '../../src/services/threatDetection/detectors/AttackPatternDetector';
 import { SessionThreatDetector } from '../../src/services/threatDetection/detectors/SessionThreatDetector';
+import * as DeviceSecurityServiceModule from '../../src/services/deviceSecurityService';
+import * as SuspiciousActivityAutoActionServiceModule from '../../src/services/suspiciousActivityAutoActionService';
 
 // Mock all detectors
 jest.mock('../../src/services/threatDetection/detectors/NetworkThreatDetector');
@@ -17,30 +18,25 @@ jest.mock('../../src/services/threatDetection/detectors/GeographicThreatDetector
 jest.mock('../../src/services/threatDetection/detectors/AttackPatternDetector');
 jest.mock('../../src/services/threatDetection/detectors/SessionThreatDetector');
 
-// Mock DeviceSecurityService
-jest.mock('../../src/services/deviceSecurityService', () => ({
-  DeviceSecurityService: {
-    recordSuspiciousActivity: jest.fn().mockResolvedValue({ id: 'activity-id' }),
-    isDeviceForbidden: jest.fn().mockResolvedValue(false),
-    isDeviceGloballyForbidden: jest.fn().mockResolvedValue(false),
-  },
-}));
-
-// Mock SuspiciousActivityAutoActionService
-jest.mock('../../src/services/suspiciousActivityAutoActionService', () => ({
-  SuspiciousActivityAutoActionService: {
-    isIPBlocked: jest.fn().mockResolvedValue(false),
-    isDeviceRateLimited: jest.fn().mockResolvedValue(false),
-    executeAutoActions: jest.fn().mockResolvedValue(undefined),
-  },
-}));
+// Now import ThreatDetectionService after setting up spies
+import { ThreatDetectionService } from '../../src/services/threatDetection/ThreatDetectionService';
 
 describe('ThreatDetectionService', () => {
-  const { SuspiciousActivityAutoActionService: SuspiciousActivityMock } = jest.requireMock('../../src/services/suspiciousActivityAutoActionService');
-  const { DeviceSecurityService: DeviceSecurityMock } = jest.requireMock('../../src/services/deviceSecurityService');
+  let isIPBlockedSpy: jest.SpyInstance;
+  let isDeviceRateLimitedSpy: jest.SpyInstance;
+  let isDeviceForbiddenSpy: jest.SpyInstance;
+  let isDeviceGloballyForbiddenSpy: jest.SpyInstance;
+  let recordSuspiciousActivitySpy: jest.SpyInstance;
 
   beforeEach(() => {
     jest.clearAllMocks();
+
+    // Spy on service methods
+    isIPBlockedSpy = jest.spyOn(SuspiciousActivityAutoActionServiceModule.SuspiciousActivityAutoActionService, 'isIPBlocked').mockResolvedValue(false);
+    isDeviceRateLimitedSpy = jest.spyOn(SuspiciousActivityAutoActionServiceModule.SuspiciousActivityAutoActionService, 'isDeviceRateLimited').mockResolvedValue(false);
+    isDeviceForbiddenSpy = jest.spyOn(DeviceSecurityServiceModule.DeviceSecurityService, 'isDeviceForbidden').mockResolvedValue(false);
+    isDeviceGloballyForbiddenSpy = jest.spyOn(DeviceSecurityServiceModule.DeviceSecurityService, 'isDeviceGloballyForbidden').mockResolvedValue(false);
+    recordSuspiciousActivitySpy = jest.spyOn(DeviceSecurityServiceModule.DeviceSecurityService, 'recordSuspiciousActivity').mockResolvedValue({ id: 'activity-id' } as any);
 
     // Default: no threats detected
     (NetworkThreatDetector.detect as jest.Mock).mockResolvedValue({ threatDetected: false, riskScore: 0 });
@@ -48,14 +44,15 @@ describe('ThreatDetectionService', () => {
     (GeographicThreatDetector.detect as jest.Mock).mockResolvedValue({ threatDetected: false, riskScore: 0 });
     (AttackPatternDetector.detect as jest.Mock).mockResolvedValue({ threatDetected: false, riskScore: 0 });
     (SessionThreatDetector.detect as jest.Mock).mockResolvedValue({ threatDetected: false, riskScore: 0 });
-    
-    // Default: no blocks
-    SuspiciousActivityMock.isIPBlocked.mockResolvedValue(false);
-    SuspiciousActivityMock.isDeviceRateLimited.mockResolvedValue(false);
-    SuspiciousActivityMock.executeAutoActions.mockResolvedValue(undefined);
-    DeviceSecurityMock.isDeviceForbidden.mockResolvedValue(false);
-    DeviceSecurityMock.isDeviceGloballyForbidden.mockResolvedValue(false);
-    DeviceSecurityMock.recordSuspiciousActivity.mockResolvedValue({ id: 'activity-id' });
+  });
+
+  afterEach(() => {
+    // Restore all spies
+    isIPBlockedSpy?.mockRestore();
+    isDeviceRateLimitedSpy?.mockRestore();
+    isDeviceForbiddenSpy?.mockRestore();
+    isDeviceGloballyForbiddenSpy?.mockRestore();
+    recordSuspiciousActivitySpy?.mockRestore();
   });
 
   describe('detectThreats', () => {
@@ -163,11 +160,8 @@ describe('ThreatDetectionService', () => {
   });
 
   describe('shouldBlockAccess', () => {
-    const { SuspiciousActivityAutoActionService } = require('../../src/services/suspiciousActivityAutoActionService');
-    const { DeviceSecurityService } = require('../../src/services/deviceSecurityService');
-
     it('should block access for blocked IP', async () => {
-      SuspiciousActivityMock.isIPBlocked.mockResolvedValueOnce(true);
+      isIPBlockedSpy.mockResolvedValueOnce(true);
 
       const context: ThreatDetectionContext = {
         ipAddress: '1.2.3.4',
@@ -175,12 +169,13 @@ describe('ThreatDetectionService', () => {
 
       const result = await ThreatDetectionService.shouldBlockAccess(context);
 
+      expect(isIPBlockedSpy).toHaveBeenCalledWith('1.2.3.4');
       expect(result.blocked).toBe(true);
       expect(result.reason).toBe('IP temporariamente bloqueado');
     });
 
     it('should block access for rate-limited device', async () => {
-      SuspiciousActivityMock.isDeviceRateLimited.mockResolvedValueOnce(true);
+      isDeviceRateLimitedSpy.mockResolvedValueOnce(true);
 
       const context: ThreatDetectionContext = {
         deviceDetailId: 'test-device',
@@ -193,7 +188,7 @@ describe('ThreatDetectionService', () => {
     });
 
     it('should block access for forbidden device', async () => {
-      DeviceSecurityMock.isDeviceForbidden.mockResolvedValueOnce(true);
+      isDeviceForbiddenSpy.mockResolvedValueOnce(true);
 
       const context: ThreatDetectionContext = {
         usuarioId: 'test-user',
@@ -207,7 +202,7 @@ describe('ThreatDetectionService', () => {
     });
 
     it('should block access for globally forbidden device', async () => {
-      DeviceSecurityMock.isDeviceGloballyForbidden.mockResolvedValueOnce(true);
+      isDeviceGloballyForbiddenSpy.mockResolvedValueOnce(true);
 
       const context: ThreatDetectionContext = {
         deviceDetailId: 'test-device',
@@ -233,8 +228,6 @@ describe('ThreatDetectionService', () => {
   });
 
   describe('recordAndRespondToThreat', () => {
-    const { DeviceSecurityService } = require('../../src/services/deviceSecurityService');
-
     it('should record threat with all details', async () => {
       const threat = {
         threatDetected: true,
@@ -252,7 +245,7 @@ describe('ThreatDetectionService', () => {
 
       await ThreatDetectionService.recordAndRespondToThreat(threat, context);
 
-      expect(DeviceSecurityService.recordSuspiciousActivity).toHaveBeenCalledWith(
+      expect(recordSuspiciousActivitySpy).toHaveBeenCalledWith(
         expect.objectContaining({
           deviceDetailId: 'test-device',
           loginAttemptId: 'login-123',
@@ -280,7 +273,7 @@ describe('ThreatDetectionService', () => {
 
       await ThreatDetectionService.recordAndRespondToThreat(threat, context);
 
-      expect(DeviceSecurityService.recordSuspiciousActivity).not.toHaveBeenCalled();
+      expect(recordSuspiciousActivitySpy).not.toHaveBeenCalled();
     });
 
     it('should not record without device detail ID', async () => {
@@ -297,7 +290,7 @@ describe('ThreatDetectionService', () => {
 
       await ThreatDetectionService.recordAndRespondToThreat(threat, context);
 
-      expect(DeviceSecurityService.recordSuspiciousActivity).not.toHaveBeenCalled();
+      expect(recordSuspiciousActivitySpy).not.toHaveBeenCalled();
     });
   });
 

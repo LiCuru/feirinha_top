@@ -225,7 +225,19 @@ describe('SessionThreatDetector', () => {
     });
 
     it('should not flag low 2FA failure count', async () => {
-      (prisma.twoFactorAttempt.count as jest.Mock).mockResolvedValue(3);
+      // The beforeEach default of [] for sessao.findMany is sufficient for concurrent session check
+      
+      // Mock account takeover checks to return nothing
+      (prisma.usuarioPassword.findFirst as jest.Mock).mockResolvedValue(null);
+      (prisma.usuarioTwoFactorMobileEnabled.findFirst as jest.Mock).mockResolvedValue(null);
+      (prisma.usuarioForbiddenDevice.findFirst as jest.Mock).mockResolvedValue(null);
+      
+      // Mock 2FA checks:
+      // First call: general failed 2FA attempts (should not trigger - needs 5+)
+      // Second call: recovery verify attempts (should not trigger - needs 3+)
+      (prisma.twoFactorAttempt.count as jest.Mock)
+        .mockResolvedValueOnce(3)  // General failures: 3 < 5, so no detection
+        .mockResolvedValueOnce(2); // Recovery failures: 2 < 3, so no detection
 
       const context: ThreatDetectionContext = {
         usuarioId: 'test-user',

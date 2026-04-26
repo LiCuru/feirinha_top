@@ -1565,6 +1565,112 @@
     </n-spin>
   </n-modal>
 
+  <!-- ── Alert detail modal ─────────────────────────────────────────────────── -->
+  <n-modal v-model:show="alertDetailModalOpen" preset="card" style="width:700px;max-width:96vw"
+    title="Detalhes do alerta de segurança" :bordered="false" size="medium">
+    <template v-if="selectedAlert">
+      <n-descriptions :column="1" bordered label-placement="left" size="small">
+        <n-descriptions-item label="ID do Alerta">
+          <span class="mono">{{ selectedAlert.id }}</span>
+        </n-descriptions-item>
+        <n-descriptions-item label="Tipo">
+          <n-tag :type="getAlertTypeTagType(selectedAlert.type)" size="small">
+            {{ getAlertTypeLabel(selectedAlert.type) }}
+          </n-tag>
+        </n-descriptions-item>
+        <n-descriptions-item label="Severidade">
+          <n-tag :type="getAlertTagType(selectedAlert.severity)" size="small">
+            {{ getAlertSeverityLabel(selectedAlert.severity) }}
+          </n-tag>
+        </n-descriptions-item>
+        <n-descriptions-item label="Título">
+          {{ selectedAlert.title }}
+        </n-descriptions-item>
+        <n-descriptions-item label="Descrição">
+          <span class="break-all">{{ selectedAlert.description }}</span>
+        </n-descriptions-item>
+        <n-descriptions-item label="Timestamp">
+          {{ new Date(selectedAlert.timestamp).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'medium' }) }}
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.relatedId" label="ID Relacionado">
+          <span class="mono">{{ selectedAlert.relatedId }}</span>
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.relatedTable" label="Tabela Relacionada">
+          {{ selectedAlert.relatedTable }}
+        </n-descriptions-item>
+      </n-descriptions>
+
+      <!-- Metadata section -->
+      <n-divider v-if="selectedAlert.metadata" style="margin: 16px 0;">Metadados</n-divider>
+      <n-descriptions v-if="selectedAlert.metadata" :column="1" bordered label-placement="left" size="small">
+        <n-descriptions-item v-if="selectedAlert.metadata.riskScore !== undefined" label="Pontuação de Risco">
+          <n-tag :type="getRiskScoreTagType(selectedAlert.metadata.riskScore)" size="small">
+            {{ selectedAlert.metadata.riskScore }}
+          </n-tag>
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.ipAddress" label="Endereço IP">
+          {{ selectedAlert.metadata.ipAddress }}
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.usuarioNome" label="Usuário">
+          {{ selectedAlert.metadata.usuarioNome }}
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.usuarioId" label="ID do Usuário">
+          <span class="mono">{{ selectedAlert.metadata.usuarioId }}</span>
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.threatCount !== undefined" label="Contagem de Ameaças">
+          <n-tag type="warning" size="small">{{ selectedAlert.metadata.threatCount }}</n-tag>
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.avgRiskScore !== undefined" label="Risco Médio">
+          {{ selectedAlert.metadata.avgRiskScore }}
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.maxRiskScore !== undefined" label="Risco Máximo">
+          {{ selectedAlert.metadata.maxRiskScore }}
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.hoursUntilExpiry !== undefined" label="Horas até Expiração">
+          <n-tag type="info" size="small">{{ selectedAlert.metadata.hoursUntilExpiry }}h</n-tag>
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.reason" label="Razão">
+          {{ selectedAlert.metadata.reason }}
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.reasons" label="Razões">
+          <span class="break-all">{{ selectedAlert.metadata.reasons }}</span>
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.actionType" label="Tipo de Ação">
+          {{ selectedAlert.metadata.actionType }}
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.actionStatus" label="Status da Ação">
+          <n-tag :type="selectedAlert.metadata.actionStatus === 'executed' ? 'success' : 'error'" size="small">
+            {{ selectedAlert.metadata.actionStatus }}
+          </n-tag>
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.errorMessage" label="Mensagem de Erro">
+          <n-text type="error">{{ selectedAlert.metadata.errorMessage }}</n-text>
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.threatReason" label="Razão da Ameaça">
+          {{ selectedAlert.metadata.threatReason }}
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.eventCount !== undefined" label="Contagem de Eventos">
+          {{ selectedAlert.metadata.eventCount }}
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.fingerprint" label="Fingerprint do Dispositivo">
+          <span class="mono break-all">{{ selectedAlert.metadata.fingerprint }}</span>
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.blockedById" label="Bloqueado por (ID)">
+          <span class="mono">{{ selectedAlert.metadata.blockedById }}</span>
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.blockedByNome" label="Bloqueado por">
+          {{ selectedAlert.metadata.blockedByNome }}
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.blockedAt" label="Bloqueado em">
+          {{ new Date(selectedAlert.metadata.blockedAt).toLocaleString('pt-BR') }}
+        </n-descriptions-item>
+        <n-descriptions-item v-if="selectedAlert.metadata.expiresAt" label="Expira em">
+          {{ new Date(selectedAlert.metadata.expiresAt).toLocaleString('pt-BR') }}
+        </n-descriptions-item>
+      </n-descriptions>
+    </template>
+  </n-modal>
+
   <!-- ── Table record modal ────────────────────────────────────────────────── -->
   <n-modal v-model:show="tableRecordModalOpen" preset="card"
     style="width:560px; max-width:96vw"
@@ -1635,7 +1741,7 @@ import {
   NDataTable, NButton, NSelect, NSpin, NEmpty, NForm, NFormItem,
   NAlert, NInput, NInputNumber, NDrawer, NDrawerContent, NModal, NDivider, NPagination,
   NDialogProvider, createDiscreteApi, darkTheme, NDatePicker, NAutoComplete,
-  NPopover, NTime, NBadge,
+  NPopover, NTime, NBadge, NDescriptions, NDescriptionsItem,
   type DataTableColumns, type AutoCompleteOption,
 } from 'naive-ui'
 import { useSecurityDashboardStore } from '../stores/SecurityDashboardStore'
@@ -1773,6 +1879,8 @@ onMounted(() => {
 
 const reviewingAlert = ref<string | null>(null)
 const extendingBlock = ref<string | null>(null)
+const alertDetailModalOpen = ref(false)
+const selectedAlert = ref<any>(null)
 
 async function handleMarkAsReviewed(activityId: string) {
   reviewingAlert.value = activityId
@@ -1807,23 +1915,8 @@ async function handleExtendBlock(blockId: string, hours: number) {
 }
 
 function viewAlertDetails(alert: any) {
-  dialog.info({
-    title: alert.title,
-    content: () => h('div', { style: 'white-space: pre-wrap;' }, [
-      h('p', null, alert.description),
-      h('p', { style: 'margin-top: 16px; font-size: 0.85rem; color: #888;' }, [
-        'Tipo: ' + getAlertTypeLabel(alert.type),
-      ]),
-      h('p', { style: 'font-size: 0.85rem; color: #888;' }, [
-        'Severidade: ' + getAlertSeverityLabel(alert.severity),
-      ]),
-      h('p', { style: 'font-size: 0.85rem; color: #888;' }, [
-        'Timestamp: ' + new Date(alert.timestamp).toLocaleString('pt-BR'),
-      ]),
-      alert.metadata ? h('pre', { style: 'margin-top: 16px; background: rgba(0,0,0,0.3); padding: 12px; border-radius: 4px; font-size: 0.8rem; overflow-x: auto;' }, JSON.stringify(alert.metadata, null, 2)) : null,
-    ]),
-    positiveText: 'Fechar',
-  })
+  selectedAlert.value = alert
+  alertDetailModalOpen.value = true
 }
 
 function getAlertTagType(severity: string) {

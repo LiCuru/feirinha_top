@@ -136,24 +136,19 @@ export class AttackPatternDetector {
     attempts?: number;
     uniqueEmails?: number;
   }> {
-    if (!context.deviceDetailId && !context.ipAddress) {
+    if (!context.deviceDetailId) {
       return { detected: false };
     }
 
-    // Count failed attempts with "user_not_found" from this device/IP in last hour
+    // Count failed attempts with "user_not_found" from this device in last hour
     const whereClause: any = {
       success: false,
       failure_reason: 'user_not_found',
       attempt_time: {
         gte: new Date(Date.now() - 60 * 60 * 1000),
       },
+      device_detail_id: context.deviceDetailId,
     };
-
-    if (context.deviceDetailId) {
-      whereClause.device_detail_id = context.deviceDetailId;
-    } else if (context.ipAddress) {
-      whereClause.ip_address = context.ipAddress;
-    }
 
     const attempts = await prisma.loginAttempt.findMany({
       where: whereClause,
@@ -182,24 +177,19 @@ export class AttackPatternDetector {
     targetAccounts?: number;
     attempts?: number;
   }> {
-    if (!context.deviceDetailId && !context.ipAddress) {
+    if (!context.deviceDetailId) {
       return { detected: false };
     }
 
-    // Count failed attempts from this source across different users in last hour
+    // Count failed attempts from this device across different users in last hour
     const whereClause: any = {
       success: false,
       usuario_id: { not: null },
       attempt_time: {
         gte: new Date(Date.now() - 60 * 60 * 1000),
       },
+      device_detail_id: context.deviceDetailId,
     };
-
-    if (context.deviceDetailId) {
-      whereClause.device_detail_id = context.deviceDetailId;
-    } else if (context.ipAddress) {
-      whereClause.ip_address = context.ipAddress;
-    }
 
     const attempts = await prisma.loginAttempt.findMany({
       where: whereClause,
@@ -227,24 +217,19 @@ export class AttackPatternDetector {
     detected: boolean;
     probeAttempts?: number;
   }> {
-    if (!context.deviceDetailId && !context.ipAddress) {
+    if (!context.deviceDetailId) {
       return { detected: false };
     }
 
-    // Count "user_not_found" attempts from this source in last 30 minutes
+    // Count "user_not_found" attempts from this device in last 30 minutes
     const whereClause: any = {
       success: false,
       failure_reason: 'user_not_found',
       attempt_time: {
         gte: new Date(Date.now() - 30 * 60 * 1000),
       },
+      device_detail_id: context.deviceDetailId,
     };
-
-    if (context.deviceDetailId) {
-      whereClause.device_detail_id = context.deviceDetailId;
-    } else if (context.ipAddress) {
-      whereClause.ip_address = context.ipAddress;
-    }
 
     const probeAttempts = await prisma.loginAttempt.count({ where: whereClause });
 

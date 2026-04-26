@@ -96,6 +96,12 @@ class SuspiciousActivityAutoActionService {
      * Globally blacklist the device (forbid for all users)
      */
     static async blacklistDevice(context, result) {
+        // Cannot blacklist device if deviceDetailId is not available
+        if (!context.deviceDetailId) {
+            console.warn('[AutoAction] Cannot blacklist device - no device detail ID');
+            result.details.deviceBlacklisted = false;
+            return;
+        }
         await prismaClient_1.prisma.forbiddenDevice.create({
             data: {
                 device_detail_id: context.deviceDetailId,
@@ -223,9 +229,9 @@ class SuspiciousActivityAutoActionService {
                     suspicious_activity_log_id: context.suspiciousActivityId,
                     action_type: context.action,
                     action_status: result.executed ? 'executed' : 'failed',
-                    device_detail_id: context.deviceDetailId,
-                    usuario_id: context.usuarioId || null,
-                    ip_address: context.ipAddress || null,
+                    device_detail_id: context.deviceDetailId ?? null,
+                    usuario_id: context.usuarioId ?? null,
+                    ip_address: context.ipAddress ?? null,
                     risk_score: context.riskScore,
                     threat_reason: context.reason,
                     action_result: result.details,

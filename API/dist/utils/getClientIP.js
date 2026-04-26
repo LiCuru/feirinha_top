@@ -11,9 +11,12 @@
  * 5. req.socket.remoteAddress (direct connection IP)
  */
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.CLOUDFLARE_IP_RANGES = void 0;
 exports.getClientIP = getClientIP;
 exports.isCloudflareRequest = isCloudflareRequest;
 exports.getCloudflareMetadata = getCloudflareMetadata;
+exports.isTrustedProxy = isTrustedProxy;
+exports.detectIPSpoofing = detectIPSpoofing;
 function getClientIP(req) {
     // Guard: ensure headers exist (for test mocks)
     if (!req.headers) {
@@ -79,6 +82,128 @@ function getCloudflareMetadata(req) {
         city: req.headers['cf-ipcity'],
         timezone: req.headers['cf-timezone'],
         ray: req.headers['cf-ray'],
+    };
+}
+/**
+ * Cloudflare IP ranges for trust proxy validation
+ * Update periodically from https://www.cloudflare.com/ips/
+ */
+exports.CLOUDFLARE_IP_RANGES = [
+    // IPv4
+    '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22',
+    '141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20',
+    '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+    '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+    // IPv6 ranges (for completeness, though basic check might not use them)
+    '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32',
+    '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32'
+];
+/**
+ * Check if an IP address is in a CIDR range
+ */
+function isIPInCIDR(ip, cidr) {
+    try {
+        // Simple IPv4 CIDR check (for more robust implementation, use 'ip-address' or 'ipaddr.js' library)
+        const [range, bits] = cidr.split('/');
+        const maskBits = parseInt(bits, 10);
+        // Convert IP addresses to 32-bit integers
+        const ipInt = ipToInt(ip);
+        const rangeInt = ipToInt(range);
+        if (ipInt === null || rangeInt === null)
+            return false;
+        // Create mask
+        const mask = -1 << (32 - maskBits);
+        // Compare network portions
+        return (ipInt & mask) === (rangeInt & mask);
+    }
+    catch {
+        return false;
+    }
+}
+/**
+ * Convert IPv4 address to 32-bit integer
+ */
+function ipToInt(ip) {
+    // Handle IPv6-mapped IPv4 addresses (::ffff:192.168.1.1)
+    if (ip.includes('::ffff:')) {
+        ip = ip.split('::ffff:')[1];
+    }
+    const parts = ip.split('.');
+    if (parts.length !== 4)
+        return null;
+    const nums = parts.map(p => parseInt(p, 10));
+    if (nums.some(n => isNaN(n) || n < 0 || n > 255))
+        return null;
+    return (nums[0] << 24) + (nums[1] << 16) + (nums[2] << 8) + nums[3];
+}
+/**
+ * Check if IP is in Cloudflare's trusted IP ranges
+ */
+function isTrustedProxy(ip) {
+    if (!ip)
+        return false;
+    // Localhost is always trusted (for development)
+    if (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1') {
+        return true;
+    }
+    // Check against Cloudflare IP ranges
+    for (const cidr of exports.CLOUDFLARE_IP_RANGES) {
+        // Only check IPv4 ranges for now (skip IPv6)
+        if (cidr.includes(':'))
+            continue;
+        if (isIPInCIDR(ip, cidr)) {
+            return true;
+        }
+    }
+    return false;
+}
+function detectIPSpoofing(req) {
+    const socketIP = req.socket?.remoteAddress || 'unknown';
+    const spoofedHeaders = [];
+    let attemptedIP;
+    // Check if socket IP is trusted
+    const isTrusted = isTrustedProxy(socketIP);
+    // If from trusted proxy, no spoofing is happening (legitimate proxy)
+    if (isTrusted) {
+        return {
+            spoofingDetected: false,
+            socketIP,
+            spoofedHeaders: [],
+        };
+    }
+    // Check for proxy headers from untrusted source
+    const xForwardedFor = req.headers['x-forwarded-for'];
+    const xRealIP = req.headers['x-real-ip'];
+    const cfConnectingIP = req.headers['cf-connecting-ip'];
+    if (xForwardedFor) {
+        spoofedHeaders.push('X-Forwarded-For');
+        if (!attemptedIP) {
+            attemptedIP = typeof xForwardedFor === 'string'
+                ? xForwardedFor.split(',')[0].trim()
+                : xForwardedFor[0];
+        }
+    }
+    if (xRealIP) {
+        spoofedHeaders.push('X-Real-IP');
+        if (!attemptedIP) {
+            attemptedIP = typeof xRealIP === 'string' ? xRealIP : xRealIP[0];
+        }
+    }
+    if (cfConnectingIP) {
+        spoofedHeaders.push('CF-Connecting-IP');
+        if (!attemptedIP) {
+            attemptedIP = typeof cfConnectingIP === 'string' ? cfConnectingIP : cfConnectingIP[0];
+        }
+    }
+    const spoofingDetected = spoofedHeaders.length > 0;
+    return {
+        spoofingDetected,
+        socketIP,
+        attemptedIP,
+        spoofedHeaders,
+        reason: spoofingDetected
+            ? `Client from ${socketIP} attempted to spoof IP using headers: ${spoofedHeaders.join(', ')}${attemptedIP ? ` (claiming to be ${attemptedIP})` : ''}`
+            : undefined,
     };
 }
 //# sourceMappingURL=getClientIP.js.map

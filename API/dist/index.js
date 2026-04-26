@@ -52,6 +52,8 @@ const twoFactor_controllers_1 = require("./controllers/twoFactor.controllers");
 const imagens_controllers_1 = require("./controllers/imagens.controllers");
 // Import security dashboard controllers
 const securityDashboard_controllers_1 = require("./controllers/securityDashboard.controllers");
+// Import device detail view controller
+const deviceDetailView_controllers_1 = require("./controllers/deviceDetailView.controllers");
 // Import access grant controllers
 const accessGrant_controllers_1 = require("./controllers/accessGrant.controllers");
 const debug_controllers_1 = require("./controllers/debug.controllers");
@@ -73,6 +75,8 @@ const activityLogger_1 = require("./middleware/activityLogger");
 const securityCheck_1 = require("./middleware/securityCheck");
 // Import threat detection middleware
 const threatDetection_1 = require("./middleware/threatDetection");
+// Import IP spoofing detection middleware
+const ipSpoofingDetection_1 = require("./middleware/ipSpoofingDetection");
 // Import session cleanup service
 const sessionCleanupService_1 = require("./services/sessionCleanupService");
 const passwordResetTokenCleanupService_1 = require("./services/passwordResetTokenCleanupService");
@@ -332,6 +336,9 @@ const regenerateBackupCodesLimiter = (0, validation_1.createHybridRateLimiter)(6
 const trustDeviceLimiter = (0, validation_1.createHybridRateLimiter)(60 * 60 * 1000, 5, 15, 'Máximo 5 dispositivos confiáveis por usuário a cada hora', 'Máximo 15 dispositivos confiáveis por IP a cada hora');
 const request2FARecoveryLimiter = (0, validation_1.createIPRateLimiter)(60 * 60 * 1000, 3, 'Máximo 3 solicitações de recuperação 2FA por IP a cada hora');
 const verify2FARecoveryLimiter = (0, validation_1.createIPRateLimiter)(60 * 60 * 1000, 5, 'Máximo 5 tentativas de verificação de recuperação 2FA por IP a cada hora');
+// Detect and log IP spoofing attempts (before other security middleware)
+// This is non-blocking - only logs suspicious activity
+taskRouter.use(ipSpoofingDetection_1.detectAndLogIPSpoofing);
 // Log authenticated requests automatically (skips when req.user is absent).
 taskRouter.use(activityLogger_1.activityLogger);
 // User registration (public endpoint)
@@ -397,6 +404,7 @@ taskRouter.get('/admin/security/revoked-sessions', sessionAuth_1.authenticateSes
 taskRouter.get('/admin/security/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActiveLockouts);
 taskRouter.get('/admin/security/blacklisted-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActiveBlacklistedDevices);
 taskRouter.get('/admin/security/device/:deviceId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getDeviceDetail);
+taskRouter.get('/admin/security/device-detail-view/:id', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, deviceDetailView_controllers_1.getDeviceDetailView);
 taskRouter.get('/admin/security/two-factor-attempts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTwoFactorAttempts);
 taskRouter.get('/admin/security/suspicious-activities', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSuspiciousActivities);
 taskRouter.get('/admin/security/activity-logs', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActivityLogs);

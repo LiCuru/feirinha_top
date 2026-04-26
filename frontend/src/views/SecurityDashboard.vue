@@ -934,6 +934,406 @@
 
       </n-tab-pane>
 
+      <!-- ══════════════════════════════════════════════════════════════════════
+           TAB 7 — VISUALIZAÇÃO DE DISPOSITIVO POR ID
+      ═══════════════════════════════════════════════════════════════════════ -->
+      <n-tab-pane name="deviceview" tab="📱 Visualização de Dispositivo">
+        
+        <!-- Search Input -->
+        <div class="toolbar">
+          <n-input
+            v-model:value="store.deviceDetailViewSearchId"
+            placeholder="Digite um device_detail_id (UUID)"
+            clearable
+            style="max-width: 450px;"
+          />
+          <n-button
+            type="primary"
+            :loading="store.deviceDetailViewLoading"
+            :disabled="!store.deviceDetailViewSearchId"
+            @click="handleSearchDevice"
+          >
+            Buscar
+          </n-button>
+        </div>
+
+        <!-- Error Display -->
+        <n-alert
+          v-if="store.deviceDetailViewError"
+          type="error"
+          title="Erro ao buscar dispositivo"
+          class="section-card"
+        >
+          {{ store.deviceDetailViewError }}
+        </n-alert>
+
+        <!-- Loading State -->
+        <n-spin :show="store.deviceDetailViewLoading">
+          
+          <!-- Results -->
+          <div v-if="store.deviceDetailView && store.deviceDetailView.data">
+            
+            <!-- Device Info Card -->
+            <n-card title="📱 Informações do Dispositivo" class="section-card" size="small">
+              <n-descriptions :column="2" size="small" bordered>
+                <n-descriptions-item label="ID">
+                  <span class="mono">{{ store.deviceDetailView.device.id }}</span>
+                </n-descriptions-item>
+                <n-descriptions-item label="Fingerprint">
+                  <span class="mono">{{ store.deviceDetailView.device.fingerprint_hash || 'N/A' }}</span>
+                </n-descriptions-item>
+                <n-descriptions-item label="Tipo">
+                  {{ store.deviceDetailView.device.device_type || 'N/A' }}
+                </n-descriptions-item>
+                <n-descriptions-item label="Resolução">
+                  {{ store.deviceDetailView.device.screen_resolution || 'N/A' }}
+                </n-descriptions-item>
+                <n-descriptions-item label="User Agent" :span="2">
+                  <span class="mono" style="font-size: 0.75rem;">{{ store.deviceDetailView.device.user_agent || 'N/A' }}</span>
+                </n-descriptions-item>
+                <n-descriptions-item label="Criado em" :span="2">
+                  {{ formatTimestamp(store.deviceDetailView.device.created_at) }}
+                </n-descriptions-item>
+              </n-descriptions>
+            </n-card>
+
+            <!-- Summary Stats -->
+            <n-grid :cols="4" :x-gap="12" :y-gap="12" responsive="screen" class="kpi-grid" style="margin-top: 1rem;">
+              <n-gi>
+                <n-card size="small">
+                  <n-statistic label="🔒 Total de Sessões" :value="store.deviceDetailView.summary.totalSessions" />
+                </n-card>
+              </n-gi>
+              <n-gi>
+                <n-card size="small">
+                  <n-statistic label="🔑 Tentativas de Login" :value="store.deviceDetailView.summary.totalLoginAttempts">
+                    <template #suffix>
+                      <n-text depth="3" style="font-size: 0.8rem;">
+                        ({{ store.deviceDetailView.summary.successfulLogins }}/{{ store.deviceDetailView.summary.failedLogins }})
+                      </n-text>
+                    </template>
+                  </n-statistic>
+                </n-card>
+              </n-gi>
+              <n-gi>
+                <n-card size="small">
+                  <n-statistic label="⚠️ Atividades Suspeitas" :value="store.deviceDetailView.summary.suspiciousActivities">
+                    <template #suffix>
+                      <n-tag v-if="store.deviceDetailView.summary.highRiskActivities > 0" type="error" size="small">
+                        {{ store.deviceDetailView.summary.highRiskActivities }} alto risco
+                      </n-tag>
+                    </template>
+                  </n-statistic>
+                </n-card>
+              </n-gi>
+              <n-gi>
+                <n-card size="small">
+                  <n-space vertical size="small">
+                    <n-tag v-if="store.deviceDetailView.summary.isForbidden" type="error">🚫 Bloqueado</n-tag>
+                    <n-tag v-if="store.deviceDetailView.summary.isTrusted" type="success">✅ Confiável</n-tag>
+                    <n-text v-if="!store.deviceDetailView.summary.isForbidden && !store.deviceDetailView.summary.isTrusted" depth="3">
+                      Status normal
+                    </n-text>
+                  </n-space>
+                </n-card>
+              </n-gi>
+            </n-grid>
+
+            <!-- Date Filter Toolbar -->
+            <div class="toolbar" style="margin-top: 1.5rem; flex-wrap: wrap; gap: 8px;">
+              <n-select
+                v-model:value="deviceViewDays"
+                :options="deviceViewPeriodOptions"
+                style="width: 160px"
+                @update:value="onDeviceViewDaysChange"
+                :disabled="!!deviceViewCustomDateRange"
+              />
+              <n-text depth="3" style="font-size:0.85rem">ou</n-text>
+              <n-date-picker 
+                v-model:value="deviceViewCustomDateRange" 
+                type="daterange" 
+                clearable 
+                placeholder="Selecionar período" 
+                style="width:280px" 
+                @update:value="onDeviceViewCustomDateChange"
+              />
+              <n-button v-if="deviceViewCustomDateRange" secondary size="small" @click="clearDeviceViewCustomDate">
+                Usar dias predefinidos
+              </n-button>
+            </div>
+
+            <!-- Table Selection Buttons -->
+            <div style="margin-top: 1rem; display: flex; flex-wrap: wrap; gap: 8px;">
+              <n-button
+                :type="activeDeviceViewTable === 'sessions' ? 'primary' : 'default'"
+                @click="activeDeviceViewTable = 'sessions'"
+                size="small"
+              >
+                🔒 Sessões ({{ store.deviceDetailView.data.sessions.length }})
+              </n-button>
+              <n-button
+                :type="activeDeviceViewTable === 'sessiondetails' ? 'primary' : 'default'"
+                @click="activeDeviceViewTable = 'sessiondetails'"
+                size="small"
+              >
+                🔐 Detalhes de Sessão ({{ store.deviceDetailView.data.sessionDetails.length }})
+              </n-button>
+              <n-button
+                :type="activeDeviceViewTable === 'suspicious' ? 'primary' : 'default'"
+                @click="activeDeviceViewTable = 'suspicious'"
+                size="small"
+              >
+                ⚠️ Atividades Suspeitas ({{ store.deviceDetailView.data.suspiciousActivities.length }})
+              </n-button>
+              <n-button
+                :type="activeDeviceViewTable === 'autoactions' ? 'primary' : 'default'"
+                @click="activeDeviceViewTable = 'autoactions'"
+                size="small"
+              >
+                ⚡ Ações Automáticas ({{ store.deviceDetailView.data.autoActions.length }})
+              </n-button>
+              <n-button
+                :type="activeDeviceViewTable === 'activities' ? 'primary' : 'default'"
+                @click="activeDeviceViewTable = 'activities'"
+                size="small"
+              >
+                📊 Log de Atividades ({{ store.deviceDetailView.data.userActivities.length }})
+              </n-button>
+              <n-button
+                :type="activeDeviceViewTable === 'logins' ? 'primary' : 'default'"
+                @click="activeDeviceViewTable = 'logins'"
+                size="small"
+              >
+                🔑 Tentativas de Login ({{ store.deviceDetailView.data.loginAttempts.length }})
+              </n-button>
+              <n-button
+                :type="activeDeviceViewTable === 'lockouts' ? 'primary' : 'default'"
+                @click="activeDeviceViewTable = 'lockouts'"
+                size="small"
+              >
+                🔒 Bloqueios de Usuário ({{ store.deviceDetailView.data.lockouts.length }})
+              </n-button>
+              <n-button
+                :type="activeDeviceViewTable === 'forbidden' ? 'primary' : 'default'"
+                @click="activeDeviceViewTable = 'forbidden'"
+                size="small"
+              >
+                🚫 Dispositivos Proibidos ({{ store.deviceDetailView.data.forbiddenDevices.length }})
+              </n-button>
+              <n-button
+                :type="activeDeviceViewTable === 'trusted' ? 'primary' : 'default'"
+                @click="activeDeviceViewTable = 'trusted'"
+                size="small"
+              >
+                ✅ Dispositivos Confiáveis ({{ store.deviceDetailView.data.trustedDevices.length }})
+              </n-button>
+              <n-button
+                :type="activeDeviceViewTable === 'userforbidden' ? 'primary' : 'default'"
+                @click="activeDeviceViewTable = 'userforbidden'"
+                size="small"
+              >
+                ⛔ Proibidos por Usuário ({{ store.deviceDetailView.data.userForbiddenDevices.length }})
+              </n-button>
+              <n-button
+                :type="activeDeviceViewTable === 'twofa' ? 'primary' : 'default'"
+                @click="activeDeviceViewTable = 'twofa'"
+                size="small"
+              >
+                🔐 Tentativas 2FA ({{ store.deviceDetailView.data.twoFactorAttempts.length }})
+              </n-button>
+              <n-button
+                :type="activeDeviceViewTable === 'pwdresetask' ? 'primary' : 'default'"
+                @click="activeDeviceViewTable = 'pwdresetask'"
+                size="small"
+              >
+                🔄 Reset de Senha Solicitante ({{ store.deviceDetailView.data.passwordResetAsking.length }})
+              </n-button>
+              <n-button
+                :type="activeDeviceViewTable === 'pwdresetconfirm' ? 'primary' : 'default'"
+                @click="activeDeviceViewTable = 'pwdresetconfirm'"
+                size="small"
+              >
+                ✅ Reset de Senha Confirmação ({{ store.deviceDetailView.data.passwordResetConfirmation.length }})
+              </n-button>
+              <n-button
+                :type="activeDeviceViewTable === 'passwords' ? 'primary' : 'default'"
+                @click="activeDeviceViewTable = 'passwords'"
+                size="small"
+              >
+                🔑 Mudanças de Senha ({{ store.deviceDetailView.data.passwords.length }})
+              </n-button>
+            </div>
+
+            <!-- Data Tables -->
+            <n-card style="margin-top: 1rem;" size="small">
+              <!-- Sessions -->
+              <n-data-table
+                v-if="activeDeviceViewTable === 'sessions'"
+                :columns="deviceViewSessionsColumns"
+                :data="store.deviceDetailView.data.sessions"
+                :pagination="{ pageSize: 15 }"
+                size="small"
+                striped
+                :scroll-x="1200"
+              />
+
+              <!-- Session Details -->
+              <n-data-table
+                v-if="activeDeviceViewTable === 'sessiondetails'"
+                :columns="deviceViewSessionDetailsColumns"
+                :data="store.deviceDetailView.data.sessionDetails"
+                :pagination="{ pageSize: 15 }"
+                size="small"
+                striped
+                :scroll-x="1200"
+              />
+
+              <!-- Suspicious Activities -->
+              <n-data-table
+                v-if="activeDeviceViewTable === 'suspicious'"
+                :columns="deviceViewSuspiciousColumns"
+                :data="store.deviceDetailView.data.suspiciousActivities"
+                :pagination="{ pageSize: 15 }"
+                size="small"
+                striped
+                :scroll-x="1200"
+              />
+
+              <!-- Auto Actions -->
+              <n-data-table
+                v-if="activeDeviceViewTable === 'autoactions'"
+                :columns="deviceViewAutoActionsColumns"
+                :data="store.deviceDetailView.data.autoActions"
+                :pagination="{ pageSize: 15 }"
+                size="small"
+                striped
+                :scroll-x="1200"
+              />
+
+              <!-- User Activities -->
+              <n-data-table
+                v-if="activeDeviceViewTable === 'activities'"
+                :columns="deviceViewUserActivitiesColumns"
+                :data="store.deviceDetailView.data.userActivities"
+                :pagination="{ pageSize: 15 }"
+                size="small"
+                striped
+                :scroll-x="1400"
+              />
+
+              <!-- Login Attempts -->
+              <n-data-table
+                v-if="activeDeviceViewTable === 'logins'"
+                :columns="deviceViewLoginAttemptsColumns"
+                :data="store.deviceDetailView.data.loginAttempts"
+                :pagination="{ pageSize: 15 }"
+                size="small"
+                striped
+                :scroll-x="1200"
+              />
+
+              <!-- Lockouts -->
+              <n-data-table
+                v-if="activeDeviceViewTable === 'lockouts'"
+                :columns="deviceViewLockoutsColumns"
+                :data="store.deviceDetailView.data.lockouts"
+                :pagination="{ pageSize: 15 }"
+                size="small"
+                striped
+                :scroll-x="1000"
+              />
+
+              <!-- Forbidden Devices -->
+              <n-data-table
+                v-if="activeDeviceViewTable === 'forbidden'"
+                :columns="deviceViewForbiddenDevicesColumns"
+                :data="store.deviceDetailView.data.forbiddenDevices"
+                :pagination="{ pageSize: 15 }"
+                size="small"
+                striped
+                :scroll-x="1000"
+              />
+
+              <!-- Trusted Devices -->
+              <n-data-table
+                v-if="activeDeviceViewTable === 'trusted'"
+                :columns="deviceViewTrustedDevicesColumns"
+                :data="store.deviceDetailView.data.trustedDevices"
+                :pagination="{ pageSize: 15 }"
+                size="small"
+                striped
+                :scroll-x="1000"
+              />
+
+              <!-- User Forbidden Devices -->
+              <n-data-table
+                v-if="activeDeviceViewTable === 'userforbidden'"
+                :columns="deviceViewUserForbiddenDevicesColumns"
+                :data="store.deviceDetailView.data.userForbiddenDevices"
+                :pagination="{ pageSize: 15 }"
+                size="small"
+                striped
+                :scroll-x="1000"
+              />
+
+              <!-- 2FA Attempts -->
+              <n-data-table
+                v-if="activeDeviceViewTable === 'twofa'"
+                :columns="deviceViewTwoFactorAttemptsColumns"
+                :data="store.deviceDetailView.data.twoFactorAttempts"
+                :pagination="{ pageSize: 15 }"
+                size="small"
+                striped
+                :scroll-x="1200"
+              />
+
+              <!-- Password Reset (Asking) -->
+              <n-data-table
+                v-if="activeDeviceViewTable === 'pwdresetask'"
+                :columns="deviceViewPasswordResetColumns"
+                :data="store.deviceDetailView.data.passwordResetAsking"
+                :pagination="{ pageSize: 15 }"
+                size="small"
+                striped
+                :scroll-x="1200"
+              />
+
+              <!-- Password Reset (Confirmation) -->
+              <n-data-table
+                v-if="activeDeviceViewTable === 'pwdresetconfirm'"
+                :columns="deviceViewPasswordResetColumns"
+                :data="store.deviceDetailView.data.passwordResetConfirmation"
+                :pagination="{ pageSize: 15 }"
+                size="small"
+                striped
+                :scroll-x="1200"
+              />
+
+              <!-- Password Changes -->
+              <n-data-table
+                v-if="activeDeviceViewTable === 'passwords'"
+                :columns="deviceViewPasswordsColumns"
+                :data="store.deviceDetailView.data.passwords"
+                :pagination="{ pageSize: 15 }"
+                size="small"
+                striped
+                :scroll-x="1000"
+              />
+            </n-card>
+
+          </div>
+
+          <!-- Empty State -->
+          <n-empty
+            v-else-if="!store.deviceDetailViewLoading"
+            description="Digite um device_detail_id acima e clique em Buscar para visualizar todos os dados relacionados."
+            style="margin-top: 3rem;"
+          />
+
+        </n-spin>
+
+      </n-tab-pane>
+
     </n-tabs>
   </div>
 
@@ -1860,6 +2260,7 @@ const { dialog, message } = createDiscreteApi(['dialog', 'message'], {
 })
 
 const activeTab = ref('alerts')
+const activeDeviceViewTable = ref('sessions')
 
 const periodOptions = [
   { label: 'Últimos 7 dias',  value: 7  },
@@ -1889,6 +2290,34 @@ const suspiciousPeriodOptions = [
   { label: 'Últimos 15 dias',  value: 15 },
   { label: 'Últimos 30 dias',  value: 30 },
 ]
+
+const deviceViewPeriodOptions = [
+  { label: 'Últimos 7 dias',   value: 7 },
+  { label: 'Últimos 15 dias',  value: 15 },
+  { label: 'Últimos 30 dias',  value: 30 },
+  { label: 'Últimos 60 dias',  value: 60 },
+  { label: 'Últimos 90 dias',  value: 90 },
+]
+
+const deviceViewTableOptions = computed(() => {
+  if (!store.deviceDetailView?.data) return []
+  return [
+    { label: `Sessões (${store.deviceDetailView.data.sessions.length})`, value: 'sessions' },
+    { label: `Detalhes de Sessão (${store.deviceDetailView.data.sessionDetails.length})`, value: 'sessiondetails' },
+    { label: `Atividades Suspeitas (${store.deviceDetailView.data.suspiciousActivities.length})`, value: 'suspicious' },
+    { label: `Ações Automáticas (${store.deviceDetailView.data.autoActions.length})`, value: 'autoactions' },
+    { label: `Log de Atividades (${store.deviceDetailView.data.userActivities.length})`, value: 'activities' },
+    { label: `Tentativas de Login (${store.deviceDetailView.data.loginAttempts.length})`, value: 'logins' },
+    { label: `Bloqueios de Usuário (${store.deviceDetailView.data.lockouts.length})`, value: 'lockouts' },
+    { label: `Dispositivos Proibidos (${store.deviceDetailView.data.forbiddenDevices.length})`, value: 'forbidden' },
+    { label: `Dispositivos Confiáveis (${store.deviceDetailView.data.trustedDevices.length})`, value: 'trusted' },
+    { label: `Proibidos por Usuário (${store.deviceDetailView.data.userForbiddenDevices.length})`, value: 'userforbidden' },
+    { label: `Tentativas 2FA (${store.deviceDetailView.data.twoFactorAttempts.length})`, value: 'twofa' },
+    { label: `Reset de Senha Solicitante (${store.deviceDetailView.data.passwordResetAsking.length})`, value: 'pwdresetask' },
+    { label: `Reset de Senha Confirmação (${store.deviceDetailView.data.passwordResetConfirmation.length})`, value: 'pwdresetconfirm' },
+    { label: `Mudanças de Senha (${store.deviceDetailView.data.passwords.length})`, value: 'passwords' },
+  ]
+})
 
 const autoActionPeriodOptions = [
   { label: 'Últimas 24 horas', value: 1 },
@@ -2154,6 +2583,12 @@ function onIPBlocksTabClick() {
   if (!store.ipBlocks.length) store.fetchIPBlocks()
 }
 
+function handleSearchDevice() {
+  if (store.deviceDetailViewSearchId) {
+    store.fetchDeviceDetailView(store.deviceDetailViewSearchId, deviceViewDays.value)
+  }
+}
+
 // ─── Custom Date Range Handlers for Log Tabs ──────────────────────────────────
 
 function onActivityLogsCustomDateChange(range: [number, number] | null) {
@@ -2184,6 +2619,26 @@ function clearSuspiciousLogsCustomDate() {
   suspiciousLogsCustomDateRange.value = null
   store.suspiciousActivityLogsDays = 7
   store.fetchSuspiciousActivityLogs()
+}
+
+function onDeviceViewDaysChange() {
+  deviceViewCustomDateRange.value = null
+  handleSearchDevice()
+}
+
+function onDeviceViewCustomDateChange(range: [number, number] | null) {
+  if (range) {
+    const [start, end] = range
+    const days = Math.ceil((end - start) / (1000 * 60 * 60 * 24))
+    deviceViewDays.value = days || 1
+    handleSearchDevice()
+  }
+}
+
+function clearDeviceViewCustomDate() {
+  deviceViewCustomDateRange.value = null
+  deviceViewDays.value = 7
+  handleSearchDevice()
 }
 
 function onAutoActionLogsCustomDateChange(range: [number, number] | null) {
@@ -2573,6 +3028,9 @@ function fmtDateOnly(iso: string) {
 }
 function fmtTimeOnly(iso: string) {
   return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+}
+function formatTimestamp(iso: string) {
+  return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'medium' })
 }
 
 /** Adds _date / _time virtual fields for every ISO datetime field listed. */
@@ -4230,6 +4688,310 @@ const ipBlockHistoryColumns = computed<DataTableColumns>(() => [
   },
 ])
 
+// ──── DEVICE DETAIL VIEW COLUMNS ──────────────────────────────────────────
+
+const deviceViewSessionsColumns = computed<DataTableColumns>(() => [
+  { 
+    key: 'id', width: 100, title: 'ID', ellipsis: true, 
+    render: (row: any) => h('span', { 
+      class: 'fp-link mono', 
+      style: 'font-size: 0.75rem',
+      title: row.id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal('sessao', row.id) }
+    }, row.id.slice(0, 8)) 
+  },
+  { 
+    key: 'email', width: 180, title: 'Email', ellipsis: true, 
+    render: (row: any) => row.usuario_id ? h('span', {
+      class: 'fp-link',
+      title: row.usuario?.email,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openUserModal(row.usuario_id) }
+    }, row.usuario?.email ?? '—') : '—'
+  },
+  { key: 'ip_address', width: 130, title: 'IP', render: (row: any) => row.ip_address ?? '—' },
+  { key: 'device_type', width: 100, title: 'Tipo', render: (row: any) => row.device_type ?? '—' },
+  { key: 'created_at', width: 150, title: 'Criado em', render: (row: any) => formatTimestamp(row.created_at) },
+  { key: 'expires_at', width: 150, title: 'Expira em', render: (row: any) => formatTimestamp(row.expires_at) },
+  { key: 'revoked', width: 90, title: 'Revogado', render: (row: any) => row.revoked ? h(NTag, { type: 'error', size: 'small' }, { default: () => 'Sim' }) : h(NTag, { type: 'success', size: 'small' }, { default: () => 'Não' }) },
+  { key: 'revoked_reason', width: 200, title: 'Razão', ellipsis: { tooltip: true }, render: (row: any) => row.revoked_reason ?? '—' },
+])
+
+const deviceViewSessionDetailsColumns = computed<DataTableColumns>(() => [
+  { 
+    key: 'id', width: 100, title: 'ID', ellipsis: true, 
+    render: (row: any) => h('span', { 
+      class: 'fp-link mono', 
+      style: 'font-size: 0.75rem',
+      title: row.id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal('sessao_detail', row.id) }
+    }, row.id.slice(0, 8)) 
+  },
+  { 
+    key: 'sessao_id', width: 100, title: 'Sessão ID', ellipsis: true, 
+    render: (row: any) => row.sessao_id ? h('span', { 
+      class: 'fp-link mono', 
+      style: 'font-size: 0.75rem',
+      title: row.sessao_id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal('sessao', row.sessao_id) }
+    }, row.sessao_id.slice(0, 8)) : '—'
+  },
+  { key: 'created_at', width: 150, title: 'Criado em', render: (row: any) => formatTimestamp(row.created_at) },
+  { key: 'logout_time', width: 150, title: 'Logout', render: (row: any) => row.logout_time ? formatTimestamp(row.logout_time) : '—' },
+  { key: 'revoked', width: 90, title: 'Revogado', render: (row: any) => row.revoked ? h(NTag, { type: 'error', size: 'small' }, { default: () => 'Sim' }) : h(NTag, { type: 'success', size: 'small' }, { default: () => 'Não' }) },
+  { key: 'revoked_reason', width: 200, title: 'Razão', ellipsis: { tooltip: true }, render: (row: any) => row.revoked_reason ?? '—' },
+])
+
+const deviceViewSuspiciousColumns = computed<DataTableColumns>(() => [
+  { 
+    key: 'id', width: 100, title: 'ID', ellipsis: true, 
+    render: (row: any) => h('span', { 
+      class: 'fp-link mono', 
+      style: 'font-size: 0.75rem',
+      title: row.id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal('suspicious_activity_log', row.id) }
+    }, row.id.slice(0, 8)) 
+  },
+  { key: 'risk_score', width: 85, title: 'Risco', render: (row: any) => {
+    const score = row.risk_score
+    if (score == null) return '—'
+    return h(NTag, { type: score >= 8 ? 'error' : score >= 6 ? 'warning' : 'info', size: 'small', round: true }, { default: () => score })
+  }},
+  { key: 'reason', width: 250, title: 'Razão', ellipsis: { tooltip: true }, render: (row: any) => row.reason ?? '—' },
+  { key: 'auto_action_taken', width: 150, title: 'Ação', ellipsis: true, render: (row: any) => row.auto_action_taken ?? '—' },
+  { key: 'created_at', width: 150, title: 'Data', render: (row: any) => formatTimestamp(row.created_at) },
+  { key: 'review_note', width: 200, title: 'Nota de Revisão', ellipsis: { tooltip: true }, render: (row: any) => row.review_note ?? '—' },
+])
+
+const deviceViewAutoActionsColumns = computed<DataTableColumns>(() => [
+  { 
+    key: 'id', width: 100, title: 'ID', ellipsis: true, 
+    render: (row: any) => h('span', { 
+      class: 'fp-link mono', 
+      style: 'font-size: 0.75rem',
+      title: row.id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal('auto_action_log', row.id) }
+    }, row.id.slice(0, 8)) 
+  },
+  { key: 'action_type', width: 150, title: 'Tipo', render: (row: any) => row.action_type ?? '—' },
+  { key: 'action_status', width: 120, title: 'Status', render: (row: any) => {
+    const status = row.action_status
+    const typeMap: Record<string, 'success' | 'error' | 'warning' | 'info'> = { 'success': 'success', 'failed': 'error', 'pending': 'warning' }
+    return h(NTag, { type: typeMap[status] || 'info', size: 'small' }, { default: () => status ?? '—' })
+  }},
+  { key: 'risk_score', width: 85, title: 'Risco', render: (row: any) => {
+    const score = row.risk_score
+    if (score == null) return '—'
+    return h(NTag, { type: score >= 8 ? 'error' : score >= 6 ? 'warning' : 'info', size: 'small', round: true }, { default: () => score })
+  }},
+  { key: 'threat_reason', width: 200, title: 'Razão', ellipsis: { tooltip: true }, render: (row: any) => row.threat_reason ?? '—' },
+  { key: 'executed_at', width: 150, title: 'Executado em', render: (row: any) => formatTimestamp(row.executed_at) },
+  { key: 'error_message', width: 200, title: 'Erro', ellipsis: { tooltip: true }, render: (row: any) => row.error_message ?? '—' },
+])
+
+const deviceViewUserActivitiesColumns = computed<DataTableColumns>(() => [
+  { 
+    key: 'id', width: 100, title: 'ID', ellipsis: true, 
+    render: (row: any) => h('span', { 
+      class: 'fp-link mono', 
+      style: 'font-size: 0.75rem',
+      title: row.id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal('user_activity_log', row.id) }
+    }, row.id.slice(0, 8)) 
+  },
+  { 
+    key: 'email', width: 180, title: 'Email', ellipsis: true, 
+    render: (row: any) => row.usuario_id ? h('span', {
+      class: 'fp-link',
+      title: row.usuario?.email,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openUserModal(row.usuario_id) }
+    }, row.usuario?.email ?? '—') : '—'
+  },
+  { key: 'http_method', width: 90, title: 'Método', render: (row: any) => h(NTag, { size: 'small' }, { default: () => row.http_method ?? '—' }) },
+  { key: 'endpoint', width: 250, title: 'Endpoint', ellipsis: { tooltip: true }, render: (row: any) => row.endpoint ?? '—' },
+  { key: 'status_code', width: 90, title: 'Status', render: (row: any) => {
+    const code = row.status_code
+    const type = code >= 500 ? 'error' : code >= 400 ? 'warning' : code >= 200 ? 'success' : 'info'
+    return h(NTag, { type, size: 'small' }, { default: () => code ?? '—' })
+  }},
+  { key: 'ip_address', width: 130, title: 'IP', render: (row: any) => row.ip_address ?? '—' },
+  { key: 'timestamp', width: 150, title: 'Data', render: (row: any) => formatTimestamp(row.timestamp) },
+])
+
+const deviceViewLoginAttemptsColumns = computed<DataTableColumns>(() => [
+  { 
+    key: 'id', width: 100, title: 'ID', ellipsis: true, 
+    render: (row: any) => h('span', { 
+      class: 'fp-link mono', 
+      style: 'font-size: 0.75rem',
+      title: row.id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal('login_attempt', row.id) }
+    }, row.id.slice(0, 8)) 
+  },
+  { 
+    key: 'email', width: 180, title: 'Email', ellipsis: true, 
+    render: (row: any) => row.usuario_id ? h('span', {
+      class: 'fp-link',
+      title: row.usuario?.email ?? row.email,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openUserModal(row.usuario_id) }
+    }, row.usuario?.email ?? row.email ?? '—') : (row.email ?? '—')
+  },
+  { key: 'success', width: 90, title: 'Sucesso', render: (row: any) => row.success ? h(NTag, { type: 'success', size: 'small' }, { default: () => 'Sim' }) : h(NTag, { type: 'error', size: 'small' }, { default: () => 'Não' }) },
+  { key: 'failure_reason', width: 200, title: 'Razão da Falha', ellipsis: { tooltip: true }, render: (row: any) => row.failure_reason ?? '—' },
+  { key: 'attempt_time', width: 150, title: 'Data', render: (row: any) => formatTimestamp(row.attempt_time) },
+])
+
+const deviceViewLockoutsColumns = computed<DataTableColumns>(() => [
+  { 
+    key: 'id', width: 100, title: 'ID', ellipsis: true, 
+    render: (row: any) => h('span', { 
+      class: 'fp-link mono', 
+      style: 'font-size: 0.75rem',
+      title: row.id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal('usuario_lockout', row.id) }
+    }, row.id.slice(0, 8)) 
+  },
+  { 
+    key: 'email', width: 180, title: 'Email', ellipsis: true, 
+    render: (row: any) => row.usuario_id ? h('span', {
+      class: 'fp-link',
+      title: row.usuario?.email,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openUserModal(row.usuario_id) }
+    }, row.usuario?.email ?? '—') : '—'
+  },
+  { key: 'locked_at', width: 150, title: 'Bloqueado em', render: (row: any) => formatTimestamp(row.locked_at) },
+  { key: 'unlocked_at', width: 150, title: 'Desbloqueado em', render: (row: any) => row.unlocked_at ? formatTimestamp(row.unlocked_at) : '—' },
+  { key: 'reason', width: 200, title: 'Razão', ellipsis: { tooltip: true }, render: (row: any) => row.reason ?? '—' },
+])
+
+const deviceViewForbiddenDevicesColumns = computed<DataTableColumns>(() => [
+  { 
+    key: 'id', width: 100, title: 'ID', ellipsis: true, 
+    render: (row: any) => h('span', { 
+      class: 'fp-link mono', 
+      style: 'font-size: 0.75rem',
+      title: row.id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal('forbidden_device', row.id) }
+    }, row.id.slice(0, 8)) 
+  },
+  { key: 'timestamp', width: 150, title: 'Proibido em', render: (row: any) => formatTimestamp(row.timestamp) },
+  { key: 'unforbidden', width: 90, title: 'Despermitido', render: (row: any) => row.unforbidden ? h(NTag, { type: 'success', size: 'small' }, { default: () => 'Sim' }) : h(NTag, { type: 'error', size: 'small' }, { default: () => 'Não' }) },
+  { key: 'unforbidden_at', width: 150, title: 'Despermitido em', render: (row: any) => row.unforbidden_at ? formatTimestamp(row.unforbidden_at) : '—' },
+])
+
+const deviceViewTrustedDevicesColumns = computed<DataTableColumns>(() => [
+  { 
+    key: 'id', width: 100, title: 'ID', ellipsis: true, 
+    render: (row: any) => h('span', { 
+      class: 'fp-link mono', 
+      style: 'font-size: 0.75rem',
+      title: row.id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal('usuario_trusted_device', row.id) }
+    }, row.id.slice(0, 8)) 
+  },
+  { 
+    key: 'email', width: 180, title: 'Email', ellipsis: true, 
+    render: (row: any) => row.usuario_id ? h('span', {
+      class: 'fp-link',
+      title: row.usuario?.email,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openUserModal(row.usuario_id) }
+    }, row.usuario?.email ?? '—') : '—'
+  },
+  { key: 'timestamp', width: 150, title: 'Confiável desde', render: (row: any) => formatTimestamp(row.timestamp) },
+  { key: 'untrusted_at', width: 150, title: 'Removido em', render: (row: any) => row.untrusted_at ? formatTimestamp(row.untrusted_at) : '—' },
+])
+
+const deviceViewUserForbiddenDevicesColumns = computed<DataTableColumns>(() => [
+  { 
+    key: 'id', width: 100, title: 'ID', ellipsis: true, 
+    render: (row: any) => h('span', { 
+      class: 'fp-link mono', 
+      style: 'font-size: 0.75rem',
+      title: row.id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal('usuario_forbidden_device', row.id) }
+    }, row.id.slice(0, 8)) 
+  },
+  { 
+    key: 'email', width: 180, title: 'Email', ellipsis: true, 
+    render: (row: any) => row.usuario_id ? h('span', {
+      class: 'fp-link',
+      title: row.usuario?.email,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openUserModal(row.usuario_id) }
+    }, row.usuario?.email ?? '—') : '—'
+  },
+  { key: 'timestamp', width: 150, title: 'Proibido em', render: (row: any) => formatTimestamp(row.timestamp) },
+  { key: 'unforbidden_at', width: 150, title: 'Despermitido em', render: (row: any) => row.unforbidden_at ? formatTimestamp(row.unforbidden_at) : '—' },
+])
+
+const deviceViewTwoFactorAttemptsColumns = computed<DataTableColumns>(() => [
+  { 
+    key: 'id', width: 100, title: 'ID', ellipsis: true, 
+    render: (row: any) => h('span', { 
+      class: 'fp-link mono', 
+      style: 'font-size: 0.75rem',
+      title: row.id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal('two_factor_attempt', row.id) }
+    }, row.id.slice(0, 8)) 
+  },
+  { 
+    key: 'email', width: 180, title: 'Email', ellipsis: true, 
+    render: (row: any) => row.usuario_id ? h('span', {
+      class: 'fp-link',
+      title: row.usuario?.email,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openUserModal(row.usuario_id) }
+    }, row.usuario?.email ?? '—') : '—'
+  },
+  { key: 'attempt_type', width: 120, title: 'Tipo', render: (row: any) => row.attempt_type ?? '—' },
+  { key: 'method', width: 100, title: 'Método', render: (row: any) => row.method ?? '—' },
+  { key: 'success', width: 90, title: 'Sucesso', render: (row: any) => row.success ? h(NTag, { type: 'success', size: 'small' }, { default: () => 'Sim' }) : h(NTag, { type: 'error', size: 'small' }, { default: () => 'Não' }) },
+  { key: 'failure_reason', width: 200, title: 'Razão da Falha', ellipsis: { tooltip: true }, render: (row: any) => row.failure_reason ?? '—' },
+  { key: 'created_at', width: 150, title: 'Data', render: (row: any) => formatTimestamp(row.created_at) },
+])
+
+const deviceViewPasswordResetColumns = computed<DataTableColumns>(() => [
+  { 
+    key: 'id', width: 100, title: 'ID', ellipsis: true, 
+    render: (row: any) => h('span', { 
+      class: 'fp-link mono', 
+      style: 'font-size: 0.75rem',
+      title: row.id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal('password_reset_attempt', row.id) }
+    }, row.id.slice(0, 8)) 
+  },
+  { 
+    key: 'email', width: 180, title: 'Email', ellipsis: true, 
+    render: (row: any) => row.usuario_id ? h('span', {
+      class: 'fp-link',
+      title: row.usuario?.email ?? row.email,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openUserModal(row.usuario_id) }
+    }, row.usuario?.email ?? row.email ?? '—') : (row.email ?? '—')
+  },
+  { key: 'success', width: 90, title: 'Sucesso', render: (row: any) => row.success ? h(NTag, { type: 'success', size: 'small' }, { default: () => 'Sim' }) : h(NTag, { type: 'error', size: 'small' }, { default: () => 'Não' }) },
+  { key: 'failure_reason', width: 200, title: 'Razão da Falha', ellipsis: { tooltip: true }, render: (row: any) => row.failure_reason ?? '—' },
+  { key: 'attempted_at', width: 150, title: 'Data', render: (row: any) => formatTimestamp(row.attempted_at) },
+])
+
+const deviceViewPasswordsColumns = computed<DataTableColumns>(() => [
+  { 
+    key: 'id', width: 100, title: 'ID', ellipsis: true, 
+    render: (row: any) => h('span', { 
+      class: 'fp-link mono', 
+      style: 'font-size: 0.75rem',
+      title: row.id,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openTableRecordModal('usuario_password', row.id) }
+    }, row.id.slice(0, 8)) 
+  },
+  { 
+    key: 'email', width: 180, title: 'Email', ellipsis: true, 
+    render: (row: any) => row.usuario_id ? h('span', {
+      class: 'fp-link',
+      title: row.usuario?.email,
+      onClick: (e: MouseEvent) => { e.stopPropagation(); openUserModal(row.usuario_id) }
+    }, row.usuario?.email ?? '—') : '—'
+  },
+  { key: 'is_one_time', width: 120, title: 'Temporária', render: (row: any) => row.is_one_time ? h(NTag, { type: 'warning', size: 'small' }, { default: () => 'Sim' }) : h(NTag, { type: 'info', size: 'small' }, { default: () => 'Não' }) },
+  { key: 'created_at', width: 150, title: 'Criado em', render: (row: any) => formatTimestamp(row.created_at) },
+])
+
 function methodTagType(method: string): 'default' | 'info' | 'success' | 'warning' | 'error' {
   if (method === 'GET')    return 'info'
   if (method === 'POST')   return 'success'
@@ -4680,6 +5442,8 @@ const ipBlockHistoryPresetDays = ref<number | null>(DEFAULT_HISTORY_DAYS)
 const activityLogsCustomDateRange = ref<[number, number] | null>(null)
 const suspiciousLogsCustomDateRange = ref<[number, number] | null>(null)
 const autoActionLogsCustomDateRange = ref<[number, number] | null>(null)
+const deviceViewCustomDateRange = ref<[number, number] | null>(null)
+const deviceViewDays = ref(7)
 
 // Enriched (split datetime virtual fields) + filtered datasets
 const enrichedLockoutHistory = computed(() =>

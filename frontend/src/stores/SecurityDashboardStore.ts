@@ -238,6 +238,48 @@ export interface ActiveLockoutAdmin {
   locked_by_nome: string | null
 }
 
+export interface DeviceDetailViewData {
+  device: {
+    id: string
+    fingerprint_hash: string | null
+    user_agent: string | null
+    device_type: string | null
+    screen_resolution: string | null
+    screen_color_depth: number | null
+    pixel_ratio: string | null
+    mac_address: string | null
+    created_at: string
+  }
+  summary: {
+    totalSessions: number
+    totalLoginAttempts: number
+    successfulLogins: number
+    failedLogins: number
+    suspiciousActivities: number
+    highRiskActivities: number
+    autoActions: number
+    isForbidden: boolean
+    isTrusted: boolean
+    deviceCreatedAt: string
+  }
+  data: {
+    sessions: any[]
+    sessionDetails: any[]
+    suspiciousActivities: any[]
+    autoActions: any[]
+    userActivities: any[]
+    loginAttempts: any[]
+    lockouts: any[]
+    forbiddenDevices: any[]
+    trustedDevices: any[]
+    userForbiddenDevices: any[]
+    twoFactorAttempts: any[]
+    passwordResetAsking: any[]
+    passwordResetConfirmation: any[]
+    passwords: any[]
+  }
+}
+
 export interface LockoutHistoryEntry extends ActiveLockoutAdmin {
   expired: boolean
   locked_by: string | null
@@ -443,6 +485,12 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
 
   const ipBlockHistory = ref<IPBlock[]>([])
   const ipBlockHistoryTotal = ref(0)
+
+  // Device detail view
+  const deviceDetailView = ref<DeviceDetailViewData | null>(null)
+  const deviceDetailViewLoading = ref(false)
+  const deviceDetailViewError = ref<string | null>(null)
+  const deviceDetailViewSearchId = ref<string>('')
 
   // Access management
   const funcionalidades       = ref<Funcionalidade[]>([])
@@ -703,6 +751,25 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       ipBlockHistoryTotal.value = 0
     } finally {
       historyLoading.value = false
+    }
+  }
+
+  async function fetchDeviceDetailView(deviceDetailId: string, days: number = 7) {
+    deviceDetailViewLoading.value = true
+    deviceDetailViewError.value = null
+    try {
+      const res = await api.get(`/admin/security/device-detail-view/${deviceDetailId}?days=${days}`)
+      if (!res.ok) {
+        const errorText = await res.text()
+        throw new Error(errorText || 'Erro ao buscar dados do dispositivo')
+      }
+      deviceDetailView.value = await res.json()
+      deviceDetailViewSearchId.value = deviceDetailId
+    } catch (e: any) {
+      deviceDetailViewError.value = e.message
+      deviceDetailView.value = null
+    } finally {
+      deviceDetailViewLoading.value = false
     }
   }
 
@@ -1137,6 +1204,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     fetchAutoActionTypeSuggestions,
     ipBlocks, ipBlocksFilter, fetchIPBlocks,
     ipBlockHistory, ipBlockHistoryTotal, fetchIPBlockHistory,
+    deviceDetailView, deviceDetailViewLoading, deviceDetailViewError, deviceDetailViewSearchId, fetchDeviceDetailView,
     userDetail, userDetailLoading, fetchUserDetail,
     tableRecord, tableRecordLoading, fetchTableRecord,
     funcionalidades, acessos, usuarios, activeGrants, activeSessions, devicesForBlacklist, allDevices,

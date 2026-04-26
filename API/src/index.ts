@@ -37,6 +37,9 @@ import {
   getUserSecurityProfile,
 } from './controllers/securityDashboard.controllers';
 
+// Import device detail view controller
+import { getDeviceDetailView } from './controllers/deviceDetailView.controllers';
+
 // Import access grant controllers
 import {
   listFuncionalidades, listAcessos, listUsuarios,
@@ -95,6 +98,9 @@ import { checkSecurityRestrictions } from './middleware/securityCheck';
 
 // Import threat detection middleware
 import { detectThreats, monitorThreats } from './middleware/threatDetection';
+
+// Import IP spoofing detection middleware
+import { detectAndLogIPSpoofing } from './middleware/ipSpoofingDetection';
 
 // Import session cleanup service
 import { sessionCleanupService } from './services/sessionCleanupService';
@@ -391,6 +397,10 @@ const trustDeviceLimiter = createHybridRateLimiter(60 * 60 * 1000, 5, 15, 'Máxi
 const request2FARecoveryLimiter = createIPRateLimiter(60 * 60 * 1000, 3, 'Máximo 3 solicitações de recuperação 2FA por IP a cada hora');
 const verify2FARecoveryLimiter = createIPRateLimiter(60 * 60 * 1000, 5, 'Máximo 5 tentativas de verificação de recuperação 2FA por IP a cada hora');
 
+// Detect and log IP spoofing attempts (before other security middleware)
+// This is non-blocking - only logs suspicious activity
+taskRouter.use(detectAndLogIPSpoofing);
+
 // Log authenticated requests automatically (skips when req.user is absent).
 taskRouter.use(activityLogger);
 
@@ -625,6 +635,7 @@ taskRouter.get('/admin/security/revoked-sessions',    authenticateSession, requi
 taskRouter.get('/admin/security/lockouts',            authenticateSession, requireAdmin, monitorThreats, getActiveLockouts);
 taskRouter.get('/admin/security/blacklisted-devices', authenticateSession, requireAdmin, monitorThreats, getActiveForbiddenDevices);
 taskRouter.get('/admin/security/device/:deviceId',      authenticateSession, requireAdmin, monitorThreats, getDeviceDetail);
+taskRouter.get('/admin/security/device-detail-view/:id', authenticateSession, requireAdmin, monitorThreats, getDeviceDetailView);
 taskRouter.get('/admin/security/two-factor-attempts', authenticateSession, requireAdmin, monitorThreats, getTwoFactorAttempts);
 taskRouter.get('/admin/security/suspicious-activities', authenticateSession, requireAdmin, monitorThreats, getSuspiciousActivities);
 taskRouter.get('/admin/security/activity-logs',              authenticateSession, requireAdmin, monitorThreats, getActivityLogs);

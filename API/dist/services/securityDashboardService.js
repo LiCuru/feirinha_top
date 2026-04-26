@@ -323,7 +323,9 @@ class SecurityDashboardService {
             if (!map[day])
                 map[day] = { count: 0, devices: new Set() };
             map[day].count++;
-            map[day].devices.add(e.device_detail_id);
+            if (e.device_detail_id) {
+                map[day].devices.add(e.device_detail_id);
+            }
         }
         return Object.entries(map).map(([date, v]) => ({
             date,

@@ -217,7 +217,7 @@ CREATE TABLE sessao_ip_log (
 -- suspicious_activity_log
 CREATE TABLE suspicious_activity_log (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    device_detail_id UUID NOT NULL,
+    device_detail_id UUID, -- Made optional to log IP spoofing from unknown devices
     sessao_id UUID,
     login_attempt_id UUID,
     two_factor_attempt_id UUID,
@@ -244,7 +244,7 @@ CREATE TABLE auto_action_log (
     action_status VARCHAR(20) NOT NULL DEFAULT 'executed',
     
     -- Context
-    device_detail_id UUID NOT NULL,
+    device_detail_id UUID, -- Made optional for IP spoofing from unknown devices
     usuario_id UUID,
     ip_address VARCHAR(45),
     

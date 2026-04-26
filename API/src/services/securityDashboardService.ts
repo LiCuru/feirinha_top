@@ -509,7 +509,9 @@ export class SecurityDashboardService {
       const day = e.created_at.toISOString().split('T')[0];
       if (!map[day]) map[day] = { count: 0, devices: new Set() };
       map[day].count++;
-      map[day].devices.add(e.device_detail_id);
+      if (e.device_detail_id) {
+        map[day].devices.add(e.device_detail_id);
+      }
     }
 
     return Object.entries(map).map(([date, v]) => ({
@@ -1207,7 +1209,7 @@ export class SecurityDashboardService {
   ): Promise<{
     id: string;
     createdAt: Date;
-    deviceDetailId: string;
+    deviceDetailId: string | null; // Made optional for IP spoofing from unknown devices
     sessionId: string | null;
     loginAttemptId: string | null;
     twoFactorAttemptId: string | null;
@@ -1289,7 +1291,7 @@ export class SecurityDashboardService {
     suspiciousActivityLogId: string;
     actionType: string;
     actionStatus: string;
-    deviceDetailId: string;
+    deviceDetailId: string | null; // Made optional for IP spoofing from unknown devices
     usuarioId: string | null;
     usuarioEmail: string | null;
     ipAddress: string | null;

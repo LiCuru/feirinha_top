@@ -170,7 +170,7 @@ async function insertLoginAttempt(
 
 /** Insert a suspicious_activity_log row with a historical timestamp and security metadata. */
 async function insertSuspiciousActivity(
-  deviceDetailId: string,
+  deviceDetailId: string | null, // Made optional for IP spoofing logs
   createdAt: Date,
   opts: {
     loginAttemptId?: string;
@@ -189,7 +189,7 @@ async function insertSuspiciousActivity(
 ) {
   const activity = await prisma.suspiciousActivityLog.create({
     data: {
-      device_detail_id: deviceDetailId,
+      device_detail_id: deviceDetailId ?? null,
       login_attempt_id: opts.loginAttemptId ?? null,
       sessao_id: opts.sessaoId ?? null,
       two_factor_attempt_id: opts.twoFactorAttemptId ?? null,
@@ -1574,6 +1574,68 @@ async function main() {
   }
   log(`  2FA recovery abuse: 2 events (risk 9-10)`);
 
+  // ── IP Spoofing Attempts (X-Forwarded-For, X-Real-IP, CF-Connecting-IP) ──
+  log(`\n  • IP Spoofing Detection:`);
+  
+  // IP spoofing attempts from various attackers trying to fake their IPs
+  const ipSpoofingAttempts = [
+    {
+      timestamp: daysAgo(6),
+      attemptedIP: '8.8.8.8',
+      realIP: DEVICES.attacker_device.ip,
+      headers: ['X-Forwarded-For'],
+      reason: 'IP spoofing: Client from ' + DEVICES.attacker_device.ip + ' attempted to spoof IP using headers: X-Forwarded-For (claiming to be 8.8.8.8)',
+    },
+    {
+      timestamp: daysAgo(5),
+      attemptedIP: '1.1.1.1',
+      realIP: DEVICES.attacker_device.ip,
+      headers: ['X-Real-IP'],
+      reason: 'IP spoofing: Client from ' + DEVICES.attacker_device.ip + ' attempted to spoof IP using headers: X-Real-IP (claiming to be 1.1.1.1)',
+    },
+    {
+      timestamp: daysAgo(4),
+      attemptedIP: '9.9.9.9',
+      realIP: DEVICES.tor_device.ip,
+      headers: ['CF-Connecting-IP'],
+      reason: 'IP spoofing: Client from ' + DEVICES.tor_device.ip + ' attempted to spoof IP using headers: CF-Connecting-IP (claiming to be 9.9.9.9)',
+    },
+    {
+      timestamp: daysAgo(3),
+      attemptedIP: '203.0.113.5',
+      realIP: DEVICES.attacker_device.ip,
+      headers: ['X-Forwarded-For', 'X-Real-IP'],
+      reason: 'IP spoofing: Client from ' + DEVICES.attacker_device.ip + ' attempted to spoof IP using headers: X-Forwarded-For, X-Real-IP (claiming to be 203.0.113.5)',
+    },
+    {
+      timestamp: daysAgo(2),
+      attemptedIP: '198.51.100.1',
+      realIP: DEVICES.attacker_device.ip,
+      headers: ['X-Forwarded-For', 'X-Real-IP', 'CF-Connecting-IP'],
+      reason: 'IP spoofing: Client from ' + DEVICES.attacker_device.ip + ' attempted to spoof IP using headers: X-Forwarded-For, X-Real-IP, CF-Connecting-IP (claiming to be 198.51.100.1)',
+    },
+    {
+      timestamp: daysAgo(1),
+      attemptedIP: '192.0.2.1',
+      realIP: DEVICES.tor_device.ip,
+      headers: ['X-Forwarded-For'],
+      reason: 'IP spoofing: Client from ' + DEVICES.tor_device.ip + ' attempted to spoof IP using headers: X-Forwarded-For (claiming to be 192.0.2.1)',
+    },
+  ];
+
+  for (const spoof of ipSpoofingAttempts) {
+    // IP spoofing attempts typically don't have a registered device
+    // (attackers trying to bypass detection), so deviceDetailId is null
+    await insertSuspiciousActivity(null, spoof.timestamp, {
+      ipAddress: spoof.realIP,
+      riskScore: 80, // High risk for IP spoofing
+      reason: spoof.reason,
+      autoActionTaken: undefined, // No automatic action yet (just logging)
+    });
+    suspCount++;
+  }
+  log(`  IP spoofing attempts: ${ipSpoofingAttempts.length} events (risk 80, no device)`);
+
   // ═══ Summary of suspicious activity categories ═══
   const reviewedCount = await prisma.suspiciousActivityLog.count({
     where: { reviewed_by: { not: null } },
@@ -1600,6 +1662,7 @@ async function main() {
   log(`  • VPN/Proxy detection`);
   log(`  • Device fingerprint mismatches`);
   log(`  • 2FA recovery abuse`);
+  log(`  • IP spoofing attempts (X-Forwarded-For, etc.)`);
 
   // ── 11.19. IP Block Management — Historical and Active ───────────────────
   section('11.19. IP Block Management (automatic + manual blocks)');
@@ -1948,7 +2011,7 @@ async function main() {
   /** Inserts a user_activity_log row. */
   async function insertActivityLog(opts: {
     uid: string;
-    deviceId: string;
+    deviceId: string | null; // Made optional for IP spoofing logs
     ip: string;
     sessaoDetailId: string | null;
     method: string;
@@ -1963,7 +2026,7 @@ async function main() {
          http_method, endpoint, status_code, tabela_modificada_id, timestamp)
       VALUES (
         ${opts.uid}::uuid,
-        ${opts.deviceId}::uuid,
+        ${opts.deviceId ?? null}::uuid,
         ${opts.ip},
         ${opts.sessaoDetailId ?? null}::uuid,
         ${opts.method},

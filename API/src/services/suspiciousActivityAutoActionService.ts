@@ -21,7 +21,7 @@ export type AutoActionType =
 
 export interface AutoActionContext {
   suspiciousActivityId: string;
-  deviceDetailId: string;
+  deviceDetailId: string | null; // Made optional for IP spoofing from unknown devices
   usuarioId?: string | null;
   ipAddress?: string | null;
   riskScore: number;
@@ -161,6 +161,13 @@ export class SuspiciousActivityAutoActionService {
     context: AutoActionContext,
     result: AutoActionResult
   ): Promise<void> {
+    // Cannot blacklist device if deviceDetailId is not available
+    if (!context.deviceDetailId) {
+      console.warn('[AutoAction] Cannot blacklist device - no device detail ID');
+      result.details.deviceBlacklisted = false;
+      return;
+    }
+
     await prisma.forbiddenDevice.create({
       data: {
         device_detail_id: context.deviceDetailId,
@@ -314,9 +321,9 @@ export class SuspiciousActivityAutoActionService {
           suspicious_activity_log_id: context.suspiciousActivityId,
           action_type: context.action,
           action_status: result.executed ? 'executed' : 'failed',
-          device_detail_id: context.deviceDetailId,
-          usuario_id: context.usuarioId || null,
-          ip_address: context.ipAddress || null,
+          device_detail_id: context.deviceDetailId ?? null,
+          usuario_id: context.usuarioId ?? null,
+          ip_address: context.ipAddress ?? null,
           risk_score: context.riskScore,
           threat_reason: context.reason,
           action_result: result.details as any,

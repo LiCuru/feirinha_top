@@ -589,7 +589,7 @@ model UserActivityLog {
 
 model SuspiciousActivityLog {
   id                              String    @id @default(uuid()) @db.Uuid
-  device_detail_id                String    @db.Uuid
+  device_detail_id                String?   @db.Uuid // Made optional to log IP spoofing from unknown devices
   sessao_id                       String?   @db.Uuid
   login_attempt_id                String?   @db.Uuid
   two_factor_attempt_id           String?   @db.Uuid
@@ -604,7 +604,7 @@ model SuspiciousActivityLog {
   created_at                      DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
-  device_detail              DeviceDetail          @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  device_detail              DeviceDetail?         @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
   sessao                     Sessao?               @relation(fields: [sessao_id], references: [id], onDelete: Cascade)
   login_attempt              LoginAttempt?         @relation(fields: [login_attempt_id], references: [id], onDelete: Restrict)
   two_factor_attempt         TwoFactorAttempt?     @relation(fields: [two_factor_attempt_id], references: [id], onDelete: Restrict)
@@ -625,7 +625,7 @@ model AutoActionLog {
   suspicious_activity_log_id  String    @db.Uuid
   action_type                 String    @db.VarChar(50)
   action_status               String    @default("executed") @db.VarChar(20)
-  device_detail_id            String    @db.Uuid
+  device_detail_id            String?   @db.Uuid // Made optional for IP spoofing from unknown devices
   usuario_id                  String?   @db.Uuid
   ip_address                  String?   @db.VarChar(45)
   risk_score                  Int
@@ -645,7 +645,7 @@ model AutoActionLog {
 
   // Relations
   suspicious_activity_log  SuspiciousActivityLog @relation(fields: [suspicious_activity_log_id], references: [id], onDelete: Cascade)
-  device_detail            DeviceDetail          @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  device_detail            DeviceDetail?         @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
   usuario                  Usuario?              @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
   sessao                   Sessao?               @relation(fields: [sessao_id], references: [id], onDelete: SetNull)
   login_attempt            LoginAttempt?         @relation(fields: [login_attempt_id], references: [id], onDelete: SetNull)

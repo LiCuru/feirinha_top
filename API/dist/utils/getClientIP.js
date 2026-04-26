@@ -19,17 +19,28 @@ function getClientIP(req) {
     if (!req.headers) {
         return req.ip || req.socket?.remoteAddress;
     }
-    // 1. Cloudflare provides the real IP in CF-Connecting-IP
+    // SECURITY: Only trust CF-Connecting-IP if request is actually from Cloudflare
+    // Verify using CF-Ray header (unique to Cloudflare)
+    const cfRay = req.headers['cf-ray'];
     const cfConnectingIP = req.headers['cf-connecting-ip'];
-    if (cfConnectingIP && typeof cfConnectingIP === 'string') {
+    if (cfRay && cfConnectingIP && typeof cfConnectingIP === 'string') {
+        // Request is verified to come from Cloudflare
         return cfConnectingIP;
     }
-    // 2. Check X-Real-IP (used by some proxies)
+    // SECURITY WARNING: X-Real-IP and X-Forwarded-For can be spoofed by clients
+    // Only use these if you trust your reverse proxy configuration
+    // With 'trust proxy' set to Cloudflare IPs only, Express will validate these
+    // 2. Use Express's req.ip (respects trust proxy setting)
+    // This is the SAFEST option when trust proxy is properly configured
+    if (req.ip) {
+        return req.ip;
+    }
+    // 3. Check X-Real-IP (ONLY if coming from trusted proxy)
     const xRealIP = req.headers['x-real-ip'];
     if (xRealIP && typeof xRealIP === 'string') {
         return xRealIP;
     }
-    // 3. Check X-Forwarded-For (standard proxy header)
+    // 4. Check X-Forwarded-For (ONLY if coming from trusted proxy)
     // This header contains a comma-separated list: "client, proxy1, proxy2"
     // The leftmost IP is the original client
     const xForwardedFor = req.headers['x-forwarded-for'];
@@ -41,10 +52,6 @@ function getClientIP(req) {
         if (firstIP) {
             return firstIP.trim();
         }
-    }
-    // 4. Use Express's req.ip (respects trust proxy setting)
-    if (req.ip) {
-        return req.ip;
     }
     // 5. Fallback to direct socket connection
     return req.socket?.remoteAddress;

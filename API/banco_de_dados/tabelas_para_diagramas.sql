@@ -211,6 +211,7 @@ Table suspicious_activity_log [headercolor: #16a085, note: 'Security threat dete
   auto_action_taken varchar(100) [note: 'session_revoked, device_blacklisted, account_locked, etc.']
   reviewed_by uuid [ref: > usuario.id, note: 'Admin who reviewed this threat']
   reviewed_at timestamp(3) [note: 'When admin reviewed']
+  review_note text [note: 'Admin review notes']
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
   
   indexes {
@@ -237,6 +238,9 @@ Table auto_action_log [headercolor: #16a085, note: 'Dedicated audit log for auto
   login_attempt_id uuid [ref: > login_attempt.id]
   two_factor_attempt_id uuid [ref: > two_factor_attempt.id]
   password_reset_attempt_id uuid [ref: > password_reset_attempt.id]
+  reviewed_by uuid [ref: > usuario.id, note: 'Admin who reviewed this action']
+  reviewed_at timestamp(3) [note: 'When admin reviewed']
+  review_note text [note: 'Admin review notes']
   executed_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   execution_time_ms integer [note: 'How long action took to execute (ms)']
   error_message text [note: 'Error details if action failed']
@@ -251,6 +255,7 @@ Table auto_action_log [headercolor: #16a085, note: 'Dedicated audit log for auto
     (executed_at) [name: 'idx_auto_action_log_executed_at']
     (risk_score) [name: 'idx_auto_action_log_risk_score']
     (action_type, action_status, executed_at) [name: 'idx_auto_action_log_stats']
+    (reviewed_by, reviewed_at) [name: 'idx_auto_action_log_reviewed']
   }
 }
 

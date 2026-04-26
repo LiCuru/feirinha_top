@@ -394,14 +394,14 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     ipAddress: string;
     reason: string;
     autoAction: string;
-    riskScore: string;
+    riskScore: number | undefined;
     reviewed: string;
   }>({
     deviceDetailId: '',
     ipAddress: '',
     reason: '',
     autoAction: '',
-    riskScore: '',
+    riskScore: undefined,
     reviewed: '',
   })
   const suspiciousActivityLogsDays = ref(7)
@@ -413,15 +413,17 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     actionStatus: string;
     deviceDetailId: string;
     usuarioId: string;
-    riskScore: string;
+    riskScore: number | undefined;
     threatReason: string;
+    reviewed: string;
   }>({
     actionType: '',
     actionStatus: '',
     deviceDetailId: '',
     usuarioId: '',
-    riskScore: '',
+    riskScore: undefined,
     threatReason: '',
+    reviewed: '',
   })
   const autoActionLogsDays = ref(7)
 
@@ -430,12 +432,12 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   const ipBlocksFilter = ref<{
     ipAddress: string;
     status: string; // 'active', 'expired', 'unblocked', 'all'
-    riskScore: string;
+    riskScore: number | undefined;
     blockedBy: string; // 'auto', 'manual', 'all'
   }>({
     ipAddress: '',
     status: 'active',
-    riskScore: '',
+    riskScore: undefined,
     blockedBy: 'all',
   })
 
@@ -620,7 +622,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       if (suspiciousActivityLogsFilter.value.ipAddress)      params.set('ipAddress',      suspiciousActivityLogsFilter.value.ipAddress)
       if (suspiciousActivityLogsFilter.value.reason)         params.set('reason',         suspiciousActivityLogsFilter.value.reason)
       if (suspiciousActivityLogsFilter.value.autoAction)     params.set('autoAction',     suspiciousActivityLogsFilter.value.autoAction)
-      if (suspiciousActivityLogsFilter.value.riskScore)      params.set('riskScore',      suspiciousActivityLogsFilter.value.riskScore)
+      if (suspiciousActivityLogsFilter.value.riskScore != null) params.set('riskScore', String(suspiciousActivityLogsFilter.value.riskScore))
       if (suspiciousActivityLogsFilter.value.reviewed)       params.set('reviewed',       suspiciousActivityLogsFilter.value.reviewed)
       const res = await api.get(`/admin/security/suspicious-activity-logs?${params}`)
       if (!res.ok) throw new Error(await res.text())
@@ -647,8 +649,9 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       if (autoActionLogsFilter.value.actionStatus)   params.set('actionStatus',   autoActionLogsFilter.value.actionStatus)
       if (autoActionLogsFilter.value.deviceDetailId) params.set('deviceDetailId', autoActionLogsFilter.value.deviceDetailId)
       if (autoActionLogsFilter.value.usuarioId)      params.set('usuarioId',      autoActionLogsFilter.value.usuarioId)
-      if (autoActionLogsFilter.value.riskScore)      params.set('riskScore',      autoActionLogsFilter.value.riskScore)
+      if (autoActionLogsFilter.value.riskScore != null) params.set('riskScore', String(autoActionLogsFilter.value.riskScore))
       if (autoActionLogsFilter.value.threatReason)   params.set('threatReason',   autoActionLogsFilter.value.threatReason)
+      if (autoActionLogsFilter.value.reviewed)       params.set('reviewed',       autoActionLogsFilter.value.reviewed)
       const res = await api.get(`/admin/security/auto-action-logs?${params}`)
       if (!res.ok) throw new Error(await res.text())
       autoActionLogs.value = await res.json()
@@ -672,7 +675,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       const params = new URLSearchParams()
       if (ipBlocksFilter.value.ipAddress)  params.set('ipAddress',  ipBlocksFilter.value.ipAddress)
       if (ipBlocksFilter.value.status !== 'all')     params.set('status',     ipBlocksFilter.value.status)
-      if (ipBlocksFilter.value.riskScore)  params.set('riskScore',  ipBlocksFilter.value.riskScore)
+      if (ipBlocksFilter.value.riskScore != null)  params.set('riskScore',  String(ipBlocksFilter.value.riskScore))
       if (ipBlocksFilter.value.blockedBy !== 'all')  params.set('blockedBy',  ipBlocksFilter.value.blockedBy)
       const res = await api.get(`/admin/security/ip-blocks?${params}`)
       if (!res.ok) throw new Error(await res.text())

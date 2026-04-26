@@ -953,6 +953,7 @@ class SecurityDashboardService {
             reviewedBy: r.reviewed_by,
             reviewedByEmail: r.reviewer?.email ?? null,
             reviewedAt: r.reviewed_at,
+            reviewNote: r.review_note,
         }));
     }
     static async getAutoActionLogs(range = {}, limit = 500, filters = {}) {
@@ -970,12 +971,17 @@ class SecurityDashboardService {
             where.risk_score = { gte: filters.riskScore };
         if (filters.threatReason)
             where.threat_reason = { contains: filters.threatReason, mode: 'insensitive' };
+        if (filters.reviewed === 'true')
+            where.reviewed_by = { not: null };
+        if (filters.reviewed === 'false')
+            where.reviewed_by = null;
         const rows = await prismaClient_1.prisma.autoActionLog.findMany({
             where,
             orderBy: { executed_at: 'desc' },
             take: limit,
             include: {
                 usuario: { select: { email: true } },
+                reviewer: { select: { email: true } },
             },
         });
         return rows.map(r => ({
@@ -997,6 +1003,10 @@ class SecurityDashboardService {
             passwordResetAttemptId: r.password_reset_attempt_id,
             executionTimeMs: r.execution_time_ms,
             errorMessage: r.error_message,
+            reviewedBy: r.reviewed_by,
+            reviewedByEmail: r.reviewer?.email ?? null,
+            reviewedAt: r.reviewed_at,
+            reviewNote: r.review_note,
         }));
     }
     static async getSuspiciousActivityReasonSuggestions(query) {
@@ -1024,6 +1034,26 @@ class SecurityDashboardService {
       LIMIT 10
     `;
         return types.map(t => t.action_type);
+    }
+    static async reviewSuspiciousActivity(id, reviewedBy, reviewNote) {
+        await prismaClient_1.prisma.suspiciousActivityLog.update({
+            where: { id },
+            data: {
+                reviewed_by: reviewedBy,
+                reviewed_at: new Date(),
+                review_note: reviewNote || null,
+            },
+        });
+    }
+    static async reviewAutoAction(id, reviewedBy, reviewNote) {
+        await prismaClient_1.prisma.autoActionLog.update({
+            where: { id },
+            data: {
+                reviewed_by: reviewedBy,
+                reviewed_at: new Date(),
+                review_note: reviewNote || null,
+            },
+        });
     }
 }
 exports.SecurityDashboardService = SecurityDashboardService;

@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getUserSecurityProfile = exports.getAutoActionTypeSuggestions = exports.getSuspiciousActivityReasonSuggestions = exports.getAutoActionLogs = exports.getSuspiciousActivityLogs = exports.getActivityLogTableSuggestions = exports.getActivityLogUserSuggestions = exports.getActivityLogs = exports.getTableRecord = exports.getUserDetail = exports.getSuspiciousActivities = exports.getTwoFactorAttempts = exports.getDeviceDetail = exports.getActiveBlacklistedDevices = exports.getActiveLockouts = exports.getRecentlyRevokedSessions = exports.getSuspiciousTimeline = exports.getLoginTimeline = exports.getTopRiskUsers = exports.getSystemOverview = void 0;
+exports.reviewAutoAction = exports.reviewSuspiciousActivity = exports.getUserSecurityProfile = exports.getAutoActionTypeSuggestions = exports.getSuspiciousActivityReasonSuggestions = exports.getAutoActionLogs = exports.getSuspiciousActivityLogs = exports.getActivityLogTableSuggestions = exports.getActivityLogUserSuggestions = exports.getActivityLogs = exports.getTableRecord = exports.getUserDetail = exports.getSuspiciousActivities = exports.getTwoFactorAttempts = exports.getDeviceDetail = exports.getActiveBlacklistedDevices = exports.getActiveLockouts = exports.getRecentlyRevokedSessions = exports.getSuspiciousTimeline = exports.getLoginTimeline = exports.getTopRiskUsers = exports.getSystemOverview = void 0;
 const securityDashboardService_1 = require("../services/securityDashboardService");
 const getSystemOverview = async (req, res) => {
     try {
@@ -243,16 +243,19 @@ const getAutoActionLogs = async (req, res) => {
         const usuarioId = req.query.usuarioId;
         const riskScore = req.query.riskScore ? parseInt(req.query.riskScore) : undefined;
         const threatReason = req.query.threatReason;
+        const reviewed = req.query.reviewed;
         console.log('[getAutoActionLogs] Fetching logs with filters:', {
-            days, limit, actionType, actionStatus, deviceDetailId, usuarioId, riskScore, threatReason
+            days, limit, actionType, actionStatus, deviceDetailId, usuarioId, riskScore, threatReason, reviewed
         });
-        const data = await securityDashboardService_1.SecurityDashboardService.getAutoActionLogs({ days }, limit, { actionType, actionStatus, deviceDetailId, usuarioId, riskScore, threatReason });
+        const data = await securityDashboardService_1.SecurityDashboardService.getAutoActionLogs({ days }, limit, { actionType, actionStatus, deviceDetailId, usuarioId, riskScore, threatReason, reviewed });
         console.log(`[getAutoActionLogs] Returning ${data.length} auto-action logs`);
         res.json(data);
     }
     catch (e) {
-        console.error('[securityDashboard] getAutoActionLogs:', e);
-        res.status(500).json({ error: 'Erro interno do servidor' });
+        console.error('[securityDashboard] getAutoActionLogs ERROR:', e);
+        console.error('[securityDashboard] Error stack:', e.stack);
+        console.error('[securityDashboard] Error message:', e.message);
+        res.status(500).json({ error: 'Erro interno do servidor', details: e.message });
     }
 };
 exports.getAutoActionLogs = getAutoActionLogs;
@@ -297,4 +300,48 @@ const getUserSecurityProfile = async (req, res) => {
     }
 };
 exports.getUserSecurityProfile = getUserSecurityProfile;
+const reviewSuspiciousActivity = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { reviewNote } = req.body;
+        const reviewedBy = req.user.id;
+        if (!id) {
+            res.status(400).json({ error: 'ID da atividade suspeita é obrigatório' });
+            return;
+        }
+        await securityDashboardService_1.SecurityDashboardService.reviewSuspiciousActivity(id, reviewedBy, reviewNote);
+        res.json({ success: true, message: 'Revisão salva com sucesso' });
+    }
+    catch (e) {
+        if (e?.code === 'P2025') {
+            res.status(404).json({ error: 'Atividade suspeita não encontrada' });
+            return;
+        }
+        console.error('[securityDashboard] reviewSuspiciousActivity:', e);
+        res.status(500).json({ error: 'Erro ao salvar revisão' });
+    }
+};
+exports.reviewSuspiciousActivity = reviewSuspiciousActivity;
+const reviewAutoAction = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { reviewNote } = req.body;
+        const reviewedBy = req.user.id;
+        if (!id) {
+            res.status(400).json({ error: 'ID da ação automática é obrigatório' });
+            return;
+        }
+        await securityDashboardService_1.SecurityDashboardService.reviewAutoAction(id, reviewedBy, reviewNote);
+        res.json({ success: true, message: 'Revisão salva com sucesso' });
+    }
+    catch (e) {
+        if (e?.code === 'P2025') {
+            res.status(404).json({ error: 'Ação automática não encontrada' });
+            return;
+        }
+        console.error('[securityDashboard] reviewAutoAction:', e);
+        res.status(500).json({ error: 'Erro ao salvar revisão' });
+    }
+};
+exports.reviewAutoAction = reviewAutoAction;
 //# sourceMappingURL=securityDashboard.controllers.js.map

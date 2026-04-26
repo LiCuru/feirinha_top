@@ -228,6 +228,7 @@ CREATE TABLE suspicious_activity_log (
     auto_action_taken VARCHAR(100),
     reviewed_by UUID,
     reviewed_at TIMESTAMP(3),
+    review_note TEXT,
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -259,6 +260,11 @@ CREATE TABLE auto_action_log (
     login_attempt_id UUID,
     two_factor_attempt_id UUID,
     password_reset_attempt_id UUID,
+    
+    -- Review information
+    reviewed_by UUID,
+    reviewed_at TIMESTAMP(3),
+    review_note TEXT,
     
     -- Execution details
     executed_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1111,6 +1117,12 @@ ALTER TABLE auto_action_log
 ADD CONSTRAINT fk_auto_action_log_password_reset_attempt
     FOREIGN KEY (password_reset_attempt_id)
     REFERENCES password_reset_attempt(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE auto_action_log
+ADD CONSTRAINT fk_auto_action_log_reviewed_by
+    FOREIGN KEY (reviewed_by)
+    REFERENCES usuario(id)
     ON DELETE SET NULL;
 
 ALTER TABLE tabela_modificada
@@ -2006,6 +2018,8 @@ CREATE INDEX IF NOT EXISTS idx_auto_action_log_action_status ON auto_action_log(
 CREATE INDEX IF NOT EXISTS idx_auto_action_log_executed_at ON auto_action_log(executed_at DESC);
 CREATE INDEX IF NOT EXISTS idx_auto_action_log_risk_score ON auto_action_log(risk_score DESC);
 CREATE INDEX IF NOT EXISTS idx_auto_action_log_stats ON auto_action_log(action_type, action_status, executed_at);
+CREATE INDEX IF NOT EXISTS idx_auto_action_log_reviewed ON auto_action_log(reviewed_by, reviewed_at DESC) WHERE reviewed_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_auto_action_log_unreviewed ON auto_action_log(executed_at DESC) WHERE reviewed_by IS NULL;
 
 -- UsuarioLockout indexes
 CREATE INDEX IF NOT EXISTS idx_usuario_lockout_usuario_locked_until ON usuario_lockout(usuario_id, locked_until DESC);

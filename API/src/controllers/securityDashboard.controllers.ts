@@ -232,22 +232,25 @@ export const getAutoActionLogs = async (req: AuthenticatedRequest, res: Response
     const usuarioId      = req.query.usuarioId      as string | undefined;
     const riskScore      = req.query.riskScore      ? parseInt(req.query.riskScore as string) : undefined;
     const threatReason   = req.query.threatReason   as string | undefined;
+    const reviewed       = req.query.reviewed       as 'true' | 'false' | undefined;
     
     console.log('[getAutoActionLogs] Fetching logs with filters:', { 
-      days, limit, actionType, actionStatus, deviceDetailId, usuarioId, riskScore, threatReason 
+      days, limit, actionType, actionStatus, deviceDetailId, usuarioId, riskScore, threatReason, reviewed 
     });
     
     const data = await SecurityDashboardService.getAutoActionLogs(
       { days }, 
       limit, 
-      { actionType, actionStatus, deviceDetailId, usuarioId, riskScore, threatReason }
+      { actionType, actionStatus, deviceDetailId, usuarioId, riskScore, threatReason, reviewed }
     );
     
     console.log(`[getAutoActionLogs] Returning ${data.length} auto-action logs`);
     res.json(data);
-  } catch (e) {
-    console.error('[securityDashboard] getAutoActionLogs:', e);
-    res.status(500).json({ error: 'Erro interno do servidor' });
+  } catch (e: any) {
+    console.error('[securityDashboard] getAutoActionLogs ERROR:', e);
+    console.error('[securityDashboard] Error stack:', e.stack);
+    console.error('[securityDashboard] Error message:', e.message);
+    res.status(500).json({ error: 'Erro interno do servidor', details: e.message });
   }
 };
 
@@ -286,5 +289,51 @@ export const getUserSecurityProfile = async (req: AuthenticatedRequest, res: Res
     }
     console.error('[securityDashboard] getUserSecurityProfile:', e);
     res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const reviewSuspiciousActivity = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { reviewNote } = req.body;
+    const reviewedBy = req.user!.id;
+
+    if (!id) {
+      res.status(400).json({ error: 'ID da atividade suspeita é obrigatório' });
+      return;
+    }
+
+    await SecurityDashboardService.reviewSuspiciousActivity(id, reviewedBy, reviewNote);
+    res.json({ success: true, message: 'Revisão salva com sucesso' });
+  } catch (e: any) {
+    if (e?.code === 'P2025') {
+      res.status(404).json({ error: 'Atividade suspeita não encontrada' });
+      return;
+    }
+    console.error('[securityDashboard] reviewSuspiciousActivity:', e);
+    res.status(500).json({ error: 'Erro ao salvar revisão' });
+  }
+};
+
+export const reviewAutoAction = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { reviewNote } = req.body;
+    const reviewedBy = req.user!.id;
+
+    if (!id) {
+      res.status(400).json({ error: 'ID da ação automática é obrigatório' });
+      return;
+    }
+
+    await SecurityDashboardService.reviewAutoAction(id, reviewedBy, reviewNote);
+    res.json({ success: true, message: 'Revisão salva com sucesso' });
+  } catch (e: any) {
+    if (e?.code === 'P2025') {
+      res.status(404).json({ error: 'Ação automática não encontrada' });
+      return;
+    }
+    console.error('[securityDashboard] reviewAutoAction:', e);
+    res.status(500).json({ error: 'Erro ao salvar revisão' });
   }
 };

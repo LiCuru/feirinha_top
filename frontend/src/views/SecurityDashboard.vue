@@ -448,8 +448,21 @@
             v-model:value="store.activityLogsDays"
             :options="activityPeriodOptions"
             style="width: 160px"
-            @update:value="store.fetchActivityLogs()"
+            @update:value="activityLogsCustomDateRange = null; store.fetchActivityLogs()"
+            :disabled="!!activityLogsCustomDateRange"
           />
+          <n-text depth="3" style="font-size:0.85rem">ou</n-text>
+          <n-date-picker 
+            v-model:value="activityLogsCustomDateRange" 
+            type="daterange" 
+            clearable 
+            placeholder="Selecionar período" 
+            style="width:280px" 
+            @update:value="onActivityLogsCustomDateChange"
+          />
+          <n-button v-if="activityLogsCustomDateRange" secondary size="small" @click="clearActivityLogsCustomDate">
+            Usar dias predefinidos
+          </n-button>
           <n-auto-complete
             v-model:value="store.activityLogsFilter.usuarioId"
             :options="userSuggestions"
@@ -578,8 +591,21 @@
             v-model:value="store.suspiciousActivityLogsDays"
             :options="suspiciousPeriodOptions"
             style="width: 160px"
-            @update:value="store.fetchSuspiciousActivityLogs()"
+            @update:value="suspiciousLogsCustomDateRange = null; store.fetchSuspiciousActivityLogs()"
+            :disabled="!!suspiciousLogsCustomDateRange"
           />
+          <n-text depth="3" style="font-size:0.85rem">ou</n-text>
+          <n-date-picker 
+            v-model:value="suspiciousLogsCustomDateRange" 
+            type="daterange" 
+            clearable 
+            placeholder="Selecionar período" 
+            style="width:280px" 
+            @update:value="onSuspiciousLogsCustomDateChange"
+          />
+          <n-button v-if="suspiciousLogsCustomDateRange" secondary size="small" @click="clearSuspiciousLogsCustomDate">
+            Usar dias predefinidos
+          </n-button>
           <n-input
             v-model:value="store.suspiciousActivityLogsFilter.deviceDetailId"
             placeholder="Device ID"
@@ -655,7 +681,7 @@
             Ação: {{ store.suspiciousActivityLogsFilter.autoAction }}
           </n-tag>
           <n-tag v-if="store.suspiciousActivityLogsFilter.riskScore" closable type="warning" size="small"
-            @close="store.suspiciousActivityLogsFilter.riskScore = ''; store.fetchSuspiciousActivityLogs()">
+            @close="store.suspiciousActivityLogsFilter.riskScore = undefined; store.fetchSuspiciousActivityLogs()">
             Risco ≥ {{ store.suspiciousActivityLogsFilter.riskScore }}
           </n-tag>
           <n-tag v-if="store.suspiciousActivityLogsFilter.reviewed" closable type="info" size="small"
@@ -676,7 +702,7 @@
             :pagination="{ pageSize: 25 }"
             size="small"
             striped
-            :scroll-x="1600"
+            :scroll-x="1900"
           />
         </n-card>
 
@@ -692,8 +718,21 @@
             v-model:value="store.autoActionLogsDays"
             :options="autoActionPeriodOptions"
             style="width: 160px"
-            @update:value="store.fetchAutoActionLogs()"
+            @update:value="autoActionLogsCustomDateRange = null; store.fetchAutoActionLogs()"
+            :disabled="!!autoActionLogsCustomDateRange"
           />
+          <n-text depth="3" style="font-size:0.85rem">ou</n-text>
+          <n-date-picker 
+            v-model:value="autoActionLogsCustomDateRange" 
+            type="daterange" 
+            clearable 
+            placeholder="Selecionar período" 
+            style="width:280px" 
+            @update:value="onAutoActionLogsCustomDateChange"
+          />
+          <n-button v-if="autoActionLogsCustomDateRange" secondary size="small" @click="clearAutoActionLogsCustomDate">
+            Usar dias predefinidos
+          </n-button>
           <n-select
             v-model:value="store.autoActionLogsFilter.actionType"
             :options="autoActionTypeOptions"
@@ -743,6 +782,14 @@
             style="width: 180px"
             @update:value="store.fetchAutoActionLogs()"
           />
+          <n-select
+            v-model:value="store.autoActionLogsFilter.reviewed"
+            placeholder="Revisado?"
+            clearable
+            :options="reviewedOptions"
+            style="width: 130px"
+            @update:value="store.fetchAutoActionLogs()"
+          />
           <n-button :loading="store.loading" @click="store.fetchAutoActionLogs()" type="primary" ghost>
             Atualizar
           </n-button>
@@ -769,12 +816,16 @@
             Usuário: {{ store.autoActionLogsFilter.usuarioId.slice(0, 8) }}...
           </n-tag>
           <n-tag v-if="store.autoActionLogsFilter.riskScore" closable type="warning" size="small"
-            @close="store.autoActionLogsFilter.riskScore = ''; store.fetchAutoActionLogs()">
+            @close="store.autoActionLogsFilter.riskScore = undefined; store.fetchAutoActionLogs()">
             Risco ≥ {{ store.autoActionLogsFilter.riskScore }}
           </n-tag>
           <n-tag v-if="store.autoActionLogsFilter.threatReason" closable type="error" size="small"
             @close="store.autoActionLogsFilter.threatReason = ''; store.fetchAutoActionLogs()">
             Ameaça: {{ store.autoActionLogsFilter.threatReason }}
+          </n-tag>
+          <n-tag v-if="store.autoActionLogsFilter.reviewed" closable type="info" size="small"
+            @close="store.autoActionLogsFilter.reviewed = ''; store.fetchAutoActionLogs()">
+            Revisado: {{ store.autoActionLogsFilter.reviewed === 'true' ? 'Sim' : 'Não' }}
           </n-tag>
         </div>
 
@@ -790,7 +841,7 @@
             :pagination="{ pageSize: 25 }"
             size="small"
             striped
-            :scroll-x="1800"
+            :scroll-x="2100"
           />
         </n-card>
 
@@ -860,7 +911,7 @@
             Bloqueado: {{ store.ipBlocksFilter.blockedBy }}
           </n-tag>
           <n-tag v-if="store.ipBlocksFilter.riskScore" closable type="error" size="small"
-            @close="store.ipBlocksFilter.riskScore = ''; store.fetchIPBlocks()">
+            @close="store.ipBlocksFilter.riskScore = undefined; store.fetchIPBlocks()">
             Risco ≥ {{ store.ipBlocksFilter.riskScore }}
           </n-tag>
         </div>
@@ -1009,7 +1060,16 @@
       <n-space vertical style="margin-bottom:12px">
         <n-space align="center">
           <n-text strong>Período:</n-text>
-          <n-date-picker v-model:value="lohDateRange" type="daterange" clearable placeholder="Últimos 7 dias" style="width:280px" @update:value="() => {}" />
+          <n-select
+            v-model:value="lohPresetDays"
+            :options="historyPeriodOptions"
+            style="width: 150px"
+            @update:value="applyLohPresetDays"
+            :disabled="!!lohDateRange && lohDateRange[0] !== getDefaultDateRange()[0]"
+            placeholder="Selecionar"
+          />
+          <n-text depth="3" style="font-size:0.85rem">ou</n-text>
+          <n-date-picker v-model:value="lohDateRange" type="daterange" clearable placeholder="Personalizado" style="width:280px" @update:value="lohPresetDays = null" />
           <n-button secondary size="small" @click="clearLohFilters">Limpar filtros</n-button>
           <n-text depth="3" style="font-size:0.85rem">(Padrão: últimos 7 dias)</n-text>
         </n-space>
@@ -1044,7 +1104,16 @@
       <n-space vertical style="margin-bottom:12px">
         <n-space align="center">
           <n-text strong>Período:</n-text>
-          <n-date-picker v-model:value="rsDateRange" type="daterange" clearable placeholder="Últimos 7 dias" style="width:280px" @update:value="() => {}" />
+          <n-select
+            v-model:value="rsPresetDays"
+            :options="historyPeriodOptions"
+            style="width: 150px"
+            @update:value="applyRsPresetDays"
+            :disabled="!!rsDateRange && rsDateRange[0] !== getDefaultDateRange()[0]"
+            placeholder="Selecionar"
+          />
+          <n-text depth="3" style="font-size:0.85rem">ou</n-text>
+          <n-date-picker v-model:value="rsDateRange" type="daterange" clearable placeholder="Personalizado" style="width:280px" @update:value="rsPresetDays = null" />
           <n-button secondary size="small" @click="clearRsFilters">Limpar filtros</n-button>
           <n-text depth="3" style="font-size:0.85rem">(Padrão: últimos 7 dias)</n-text>
         </n-space>
@@ -1079,7 +1148,16 @@
       <n-space vertical style="margin-bottom:12px">
         <n-space align="center">
           <n-text strong>Período:</n-text>
-          <n-date-picker v-model:value="blhDateRange" type="daterange" clearable placeholder="Últimos 7 dias" style="width:280px" @update:value="() => {}" />
+          <n-select
+            v-model:value="blhPresetDays"
+            :options="historyPeriodOptions"
+            style="width: 150px"
+            @update:value="applyBlhPresetDays"
+            :disabled="!!blhDateRange && blhDateRange[0] !== getDefaultDateRange()[0]"
+            placeholder="Selecionar"
+          />
+          <n-text depth="3" style="font-size:0.85rem">ou</n-text>
+          <n-date-picker v-model:value="blhDateRange" type="daterange" clearable placeholder="Personalizado" style="width:280px" @update:value="blhPresetDays = null" />
           <n-button secondary size="small" @click="clearBlhFilters">Limpar filtros</n-button>
           <n-text depth="3" style="font-size:0.85rem">(Padrão: últimos 7 dias)</n-text>
         </n-space>
@@ -1114,9 +1192,17 @@
       <n-space vertical style="margin-bottom:12px">
         <n-space align="center">
           <n-text strong>Período:</n-text>
-          <n-date-picker v-model:value="gbDateRange" type="daterange" clearable placeholder="Últimos 7 dias" style="width:280px" @update:value="() => {}" />
+          <n-select
+            v-model:value="gbPresetDays"
+            :options="historyPeriodOptions"
+            style="width: 150px"
+            @update:value="applyGbPresetDays"
+            :disabled="!!gbDateRange && gbDateRange[0] !== getDefaultDateRange()[0]"
+            placeholder="Selecionar"
+          />
+          <n-text depth="3" style="font-size:0.85rem">ou</n-text>
+          <n-date-picker v-model:value="gbDateRange" type="daterange" clearable placeholder="Personalizado" style="width:280px" @update:value="gbPresetDays = null" />
           <n-button secondary size="small" @click="clearGbFilters">Limpar filtros</n-button>
-          <n-text depth="3" style="font-size:0.85rem">(Padrão: últimos 7 dias)</n-text>
         </n-space>
       </n-space>
       <n-spin :show="store.historyLoading">
@@ -1237,9 +1323,17 @@
       <n-space vertical style="margin-bottom:12px">
         <n-space align="center">
           <n-text strong>Período:</n-text>
-          <n-date-picker v-model:value="rgDateRange" type="daterange" clearable placeholder="Últimos 7 dias" style="width:280px" @update:value="() => {}" />
+          <n-select
+            v-model:value="rgPresetDays"
+            :options="historyPeriodOptions"
+            style="width: 150px"
+            @update:value="applyRgPresetDays"
+            :disabled="!!rgDateRange && rgDateRange[0] !== getDefaultDateRange()[0]"
+            placeholder="Selecionar"
+          />
+          <n-text depth="3" style="font-size:0.85rem">ou</n-text>
+          <n-date-picker v-model:value="rgDateRange" type="daterange" clearable placeholder="Personalizado" style="width:280px" @update:value="rgPresetDays = null" />
           <n-button secondary size="small" @click="clearRgFilters">Limpar filtros</n-button>
-          <n-text depth="3" style="font-size:0.85rem">(Padrão: últimos 7 dias)</n-text>
         </n-space>
       </n-space>
       <n-spin :show="store.historyLoading">
@@ -1409,13 +1503,22 @@
       <n-space vertical style="margin-bottom:12px">
         <n-space align="center" style="flex-wrap: wrap; gap: 8px;">
           <n-text strong>Período:</n-text>
+          <n-select
+            v-model:value="ipBlockHistoryPresetDays"
+            :options="historyPeriodOptions"
+            style="width: 150px"
+            @update:value="applyIPBlockHistoryPresetDays"
+            :disabled="!!ipBlockHistoryDateRange && ipBlockHistoryDateRange[0] !== getDefaultDateRange()[0]"
+            placeholder="Selecionar"
+          />
+          <n-text depth="3" style="font-size:0.85rem">ou</n-text>
           <n-date-picker 
             v-model:value="ipBlockHistoryDateRange" 
             type="daterange" 
             clearable 
-            placeholder="Últimos 7 dias" 
+            placeholder="Personalizado" 
             style="width:280px" 
-            @update:value="fetchIPBlockHistory" 
+            @update:value="ipBlockHistoryPresetDays = null; fetchIPBlockHistory()" 
           />
           <n-input
             v-model:value="ipBlockHistoryFilters.ipAddress"
@@ -1771,6 +1874,14 @@ const activityPeriodOptions = [
   { label: 'Últimos 30 dias',  value: 30 },
 ]
 
+const historyPeriodOptions = [
+  { label: 'Últimas 24 horas', value: 1 },
+  { label: 'Últimos 3 dias',   value: 3 },
+  { label: 'Últimos 7 dias',   value: 7 },
+  { label: 'Últimos 30 dias',  value: 30 },
+  { label: 'Últimos 90 dias',  value: 90 },
+]
+
 const suspiciousPeriodOptions = [
   { label: 'Últimas 24 horas', value: 1 },
   { label: 'Últimos 3 dias',   value: 3 },
@@ -2041,6 +2152,224 @@ function onAutoActionLogsTabClick() {
 
 function onIPBlocksTabClick() {
   if (!store.ipBlocks.length) store.fetchIPBlocks()
+}
+
+// ─── Custom Date Range Handlers for Log Tabs ──────────────────────────────────
+
+function onActivityLogsCustomDateChange(range: [number, number] | null) {
+  if (range) {
+    const [start, end] = range
+    const days = Math.ceil((end - start) / (1000 * 60 * 60 * 24))
+    store.activityLogsDays = days || 1
+    store.fetchActivityLogs()
+  }
+}
+
+function clearActivityLogsCustomDate() {
+  activityLogsCustomDateRange.value = null
+  store.activityLogsDays = 1
+  store.fetchActivityLogs()
+}
+
+function onSuspiciousLogsCustomDateChange(range: [number, number] | null) {
+  if (range) {
+    const [start, end] = range
+    const days = Math.ceil((end - start) / (1000 * 60 * 60 * 24))
+    store.suspiciousActivityLogsDays = days || 1
+    store.fetchSuspiciousActivityLogs()
+  }
+}
+
+function clearSuspiciousLogsCustomDate() {
+  suspiciousLogsCustomDateRange.value = null
+  store.suspiciousActivityLogsDays = 7
+  store.fetchSuspiciousActivityLogs()
+}
+
+function onAutoActionLogsCustomDateChange(range: [number, number] | null) {
+  if (range) {
+    const [start, end] = range
+    const days = Math.ceil((end - start) / (1000 * 60 * 60 * 24))
+    store.autoActionLogsDays = days || 1
+    store.fetchAutoActionLogs()
+  }
+}
+
+function clearAutoActionLogsCustomDate() {
+  autoActionLogsCustomDateRange.value = null
+  store.autoActionLogsDays = 7
+  store.fetchAutoActionLogs()
+}
+
+// ─── Review Modals ────────────────────────────────────────────────────────────
+
+function openSuspiciousActivityReviewModal(row: any) {
+  const reviewNote = ref(row.reviewNote || '')
+  const reviewLoading = ref(false)
+  const reviewError = ref<string | null>(null)
+
+  dialog.create({
+    title: row.reviewedBy ? 'Ver/Editar Revisão' : 'Revisar Atividade Suspeita',
+    content: () => h('div', { style: 'display: flex; flex-direction: column; gap: 12px; padding: 10px 0;' }, [
+      h('div', [
+        h('div', { style: 'margin-bottom: 8px;' }, [
+          h('strong', 'ID: '),
+          h('span', { style: 'font-family: monospace; font-size: 0.9rem;' }, row.id.slice(0, 8) + '…')
+        ]),
+        h('div', { style: 'margin-bottom: 8px;' }, [
+          h('strong', 'Razão: '),
+          h('span', row.reason || '—')
+        ]),
+        h('div', { style: 'margin-bottom: 8px;' }, [
+          h('strong', 'Risco: '),
+          h(NTag, {
+            type: row.riskScore >= 8 ? 'error' : row.riskScore >= 6 ? 'warning' : 'info',
+            size: 'small',
+          }, { default: () => row.riskScore })
+        ]),
+        row.reviewedBy ? h('div', { style: 'margin-bottom: 8px; padding: 8px; background: var(--n-color-target); border-radius: 4px;' }, [
+          h('div', { style: 'font-size: 0.85rem; color: var(--n-text-color-disabled);' }, [
+            'Revisado por: ', row.reviewedByEmail || row.reviewedBy
+          ]),
+          h('div', { style: 'font-size: 0.85rem; color: var(--n-text-color-disabled);' }, [
+            'Em: ', row.reviewedAt_date || '—'
+          ])
+        ]) : null
+      ]),
+      h('div', [
+        h('label', { style: 'display: block; margin-bottom: 4px; font-weight: 500;' }, 'Nota de Revisão'),
+        h(NInput, {
+          value: reviewNote.value,
+          'onUpdate:value': (val: string) => reviewNote.value = val,
+          type: 'textarea',
+          placeholder: 'Adicione observações sobre esta atividade suspeita...',
+          rows: 4,
+        })
+      ]),
+      reviewError.value ? h(NAlert, {
+        type: 'error',
+        title: reviewError.value,
+        closable: true,
+        onClose: () => reviewError.value = null
+      }) : null
+    ].filter(Boolean)),
+    positiveText: 'Salvar',
+    negativeText: 'Cancelar',
+    loading: reviewLoading.value,
+    onPositiveClick: async () => {
+      reviewLoading.value = true
+      reviewError.value = null
+      try {
+        const res = await api.put(`/admin/security/suspicious-activity/${row.id}/review`, {
+          reviewNote: reviewNote.value
+        })
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}))
+          reviewError.value = body.error ?? 'Erro ao salvar revisão'
+          reviewLoading.value = false
+          return false
+        }
+        message.success('Revisão salva com sucesso')
+        await store.fetchSuspiciousActivityLogs()
+        reviewLoading.value = false
+        return true
+      } catch (e: any) {
+        reviewError.value = e.message
+        reviewLoading.value = false
+        return false
+      }
+    }
+  })
+}
+
+function openAutoActionReviewModal(row: any) {
+  const reviewNote = ref(row.reviewNote || '')
+  const reviewLoading = ref(false)
+  const reviewError = ref<string | null>(null)
+
+  dialog.create({
+    title: row.reviewedBy ? 'Ver/Editar Revisão' : 'Revisar Ação Automática',
+    content: () => h('div', { style: 'display: flex; flex-direction: column; gap: 12px; padding: 10px 0;' }, [
+      h('div', [
+        h('div', { style: 'margin-bottom: 8px;' }, [
+          h('strong', 'ID: '),
+          h('span', { style: 'font-family: monospace; font-size: 0.9rem;' }, row.id.slice(0, 8) + '…')
+        ]),
+        h('div', { style: 'margin-bottom: 8px;' }, [
+          h('strong', 'Tipo de Ação: '),
+          h('span', row.actionType || '—')
+        ]),
+        h('div', { style: 'margin-bottom: 8px;' }, [
+          h('strong', 'Status: '),
+          h(NTag, {
+            type: row.actionStatus === 'executed' ? 'success' : row.actionStatus === 'failed' ? 'error' : 'warning',
+            size: 'small',
+          }, { default: () => row.actionStatus })
+        ]),
+        h('div', { style: 'margin-bottom: 8px;' }, [
+          h('strong', 'Razão da Ameaça: '),
+          h('span', row.threatReason || '—')
+        ]),
+        h('div', { style: 'margin-bottom: 8px;' }, [
+          h('strong', 'Risco: '),
+          h(NTag, {
+            type: row.riskScore >= 8 ? 'error' : row.riskScore >= 6 ? 'warning' : 'info',
+            size: 'small',
+          }, { default: () => row.riskScore })
+        ]),
+        row.reviewedBy ? h('div', { style: 'margin-bottom: 8px; padding: 8px; background: var(--n-color-target); border-radius: 4px;' }, [
+          h('div', { style: 'font-size: 0.85rem; color: var(--n-text-color-disabled);' }, [
+            'Revisado por: ', row.reviewedByEmail || row.reviewedBy
+          ]),
+          h('div', { style: 'font-size: 0.85rem; color: var(--n-text-color-disabled);' }, [
+            'Em: ', row.reviewedAt_date || '—'
+          ])
+        ]) : null
+      ]),
+      h('div', [
+        h('label', { style: 'display: block; margin-bottom: 4px; font-weight: 500;' }, 'Nota de Revisão'),
+        h(NInput, {
+          value: reviewNote.value,
+          'onUpdate:value': (val: string) => reviewNote.value = val,
+          type: 'textarea',
+          placeholder: 'Adicione observações sobre esta ação automática...',
+          rows: 4,
+        })
+      ]),
+      reviewError.value ? h(NAlert, {
+        type: 'error',
+        title: reviewError.value,
+        closable: true,
+        onClose: () => reviewError.value = null
+      }) : null
+    ].filter(Boolean)),
+    positiveText: 'Salvar',
+    negativeText: 'Cancelar',
+    loading: reviewLoading.value,
+    onPositiveClick: async () => {
+      reviewLoading.value = true
+      reviewError.value = null
+      try {
+        const res = await api.put(`/admin/security/auto-action/${row.id}/review`, {
+          reviewNote: reviewNote.value
+        })
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}))
+          reviewError.value = body.error ?? 'Erro ao salvar revisão'
+          reviewLoading.value = false
+          return false
+        }
+        message.success('Revisão salva com sucesso')
+        await store.fetchAutoActionLogs()
+        reviewLoading.value = false
+        return true
+      } catch (e: any) {
+        reviewError.value = e.message
+        reviewLoading.value = false
+        return false
+      }
+    }
+  })
 }
 
 // ─── IP Block Modals ──────────────────────────────────────────────────────────
@@ -2998,7 +3327,8 @@ const hasAutoActionFilters = computed(() =>
   store.autoActionLogsFilter.deviceDetailId ||
   store.autoActionLogsFilter.usuarioId ||
   store.autoActionLogsFilter.riskScore ||
-  store.autoActionLogsFilter.threatReason
+  store.autoActionLogsFilter.threatReason ||
+  store.autoActionLogsFilter.reviewed
 )
 
 const hasIPBlockFilters = computed(() =>
@@ -3056,6 +3386,22 @@ function debouncedFetchActivityLogs() {
   }, 500)
 }
 
+let suspiciousActivityLogsDebounceTimer: ReturnType<typeof setTimeout> | null = null
+function debouncedFetchSuspiciousActivityLogs() {
+  if (suspiciousActivityLogsDebounceTimer) clearTimeout(suspiciousActivityLogsDebounceTimer)
+  suspiciousActivityLogsDebounceTimer = setTimeout(() => {
+    store.fetchSuspiciousActivityLogs()
+  }, 500)
+}
+
+let autoActionLogsDebounceTimer: ReturnType<typeof setTimeout> | null = null
+function debouncedFetchAutoActionLogs() {
+  if (autoActionLogsDebounceTimer) clearTimeout(autoActionLogsDebounceTimer)
+  autoActionLogsDebounceTimer = setTimeout(() => {
+    store.fetchAutoActionLogs()
+  }, 500)
+}
+
 function clearActivityFilters() {
   store.activityLogsFilter.usuarioId      = ''
   store.activityLogsFilter.deviceDetailId = ''
@@ -3074,7 +3420,7 @@ function clearSuspiciousFilters() {
   store.suspiciousActivityLogsFilter.ipAddress      = ''
   store.suspiciousActivityLogsFilter.reason         = ''
   store.suspiciousActivityLogsFilter.autoAction     = ''
-  store.suspiciousActivityLogsFilter.riskScore      = ''
+  store.suspiciousActivityLogsFilter.riskScore      = undefined
   store.suspiciousActivityLogsFilter.reviewed       = ''
   store.fetchSuspiciousActivityLogs()
 }
@@ -3084,8 +3430,9 @@ function clearAutoActionFilters() {
   store.autoActionLogsFilter.actionStatus   = ''
   store.autoActionLogsFilter.deviceDetailId = ''
   store.autoActionLogsFilter.usuarioId      = ''
-  store.autoActionLogsFilter.riskScore      = ''
+  store.autoActionLogsFilter.riskScore      = undefined
   store.autoActionLogsFilter.threatReason   = ''
+  store.autoActionLogsFilter.reviewed       = ''
   store.fetchAutoActionLogs()
 }
 
@@ -3102,7 +3449,7 @@ function debouncedFetchIPBlocks() {
 function clearIPBlockFilters() {
   store.ipBlocksFilter.ipAddress  = ''
   store.ipBlocksFilter.status     = 'active'
-  store.ipBlocksFilter.riskScore  = ''
+  store.ipBlocksFilter.riskScore  = undefined
   store.ipBlocksFilter.blockedBy  = 'all'
   store.fetchIPBlocks()
 }
@@ -3258,7 +3605,7 @@ const enrichedSuspiciousActivityLogs = computed(() => {
 })
 
 const enrichedAutoActionLogs = computed(() => {
-  return splitDatetime(store.autoActionLogs, ['executedAt'])
+  return splitDatetime(store.autoActionLogs, ['executedAt', 'reviewedAt'])
 })
 
 const enrichedIPBlocks = computed(() => {
@@ -3511,6 +3858,21 @@ const suspiciousActivityColumns = computed<DataTableColumns>(() => [
     key: 'reviewedAt_date', width: 110, title: 'Revisado em',
     render: (row: any) => row.reviewedAt_date ?? '—'
   },
+  {
+    key: 'reviewNote', width: 200, title: 'Nota de Revisão', ellipsis: true,
+    render: (row: any) => row.reviewNote ? h('span', {
+      title: row.reviewNote,
+      style: 'font-style: italic; color: var(--n-text-color-disabled)'
+    }, row.reviewNote) : '—'
+  },
+  {
+    key: 'actions', width: 100, title: 'Ações', fixed: 'right',
+    render: (row: any) => h(NButton, {
+      size: 'small',
+      type: row.reviewedBy ? 'default' : 'primary',
+      onClick: () => openSuspiciousActivityReviewModal(row)
+    }, { default: () => row.reviewedBy ? 'Ver/Editar' : 'Revisar' })
+  },
 ])
 
 // Auto-Action Logs columns
@@ -3620,6 +3982,37 @@ const autoActionColumns = computed<DataTableColumns>(() => [
       class: 'text-error',
       title: row.errorMessage
     }, row.errorMessage) : '—'
+  },
+  {
+    key: 'reviewed', width: 120, title: 'Revisado',
+    render: (row: any) => {
+      if (row.reviewedBy) {
+        return h('div', [
+          h(NTag, { type: 'success', size: 'small' }, { default: () => '✓ Sim' }),
+          row.reviewedByEmail ? h('div', { style: 'font-size:0.7rem;color:var(--n-text-color-disabled)' }, row.reviewedByEmail) : null
+        ])
+      }
+      return h(NTag, { type: 'default', size: 'small' }, { default: () => 'Não' })
+    }
+  },
+  {
+    key: 'reviewedAt_date', width: 110, title: 'Revisado em',
+    render: (row: any) => row.reviewedAt_date ?? '—'
+  },
+  {
+    key: 'reviewNote', width: 200, title: 'Nota de Revisão', ellipsis: true,
+    render: (row: any) => row.reviewNote ? h('span', {
+      title: row.reviewNote,
+      style: 'font-style: italic; color: var(--n-text-color-disabled)'
+    }, row.reviewNote) : '—'
+  },
+  {
+    key: 'actions', width: 100, title: 'Ações', fixed: 'right',
+    render: (row: any) => h(NButton, {
+      size: 'small',
+      type: row.reviewedBy ? 'default' : 'primary',
+      onClick: () => openAutoActionReviewModal(row)
+    }, { default: () => row.reviewedBy ? 'Ver/Editar' : 'Revisar' })
   },
 ])
 
@@ -4096,11 +4489,22 @@ async function fetchIPBlockHistory() {
 
 function clearIPBlockHistoryFilters() {
   ipBlockHistoryDateRange.value = getDefaultDateRange()
+  ipBlockHistoryPresetDays.value = DEFAULT_HISTORY_DAYS
   ipBlockHistoryFilters.value.ipAddress = ''
   ipBlockHistoryFilters.value.status = ''
   ipBlockHistoryFilters.value.riskScore = null
   ipBlockHistoryPage.value = 1
   fetchIPBlockHistory()
+}
+
+function applyIPBlockHistoryPresetDays(days: number | null) {
+  if (days) {
+    const end = new Date()
+    const start = new Date()
+    start.setDate(start.getDate() - days)
+    ipBlockHistoryDateRange.value = [start.getTime(), end.getTime()]
+    fetchIPBlockHistory()
+  }
 }
 
 async function loadForbiddenDeviceHistory() {
@@ -4264,6 +4668,19 @@ const rgDateRange  = ref<[number, number] | null>(getDefaultDateRange())
 const ipBlockHistoryDateRange = ref<[number, number] | null>(getDefaultDateRange())
 const tfhFilters = ref<Record<string, string>>({}) // 2FA history
 
+// Preset days for history drawers
+const lohPresetDays = ref<number | null>(DEFAULT_HISTORY_DAYS)
+const rsPresetDays = ref<number | null>(DEFAULT_HISTORY_DAYS)
+const blhPresetDays = ref<number | null>(DEFAULT_HISTORY_DAYS)
+const gbPresetDays = ref<number | null>(DEFAULT_HISTORY_DAYS)
+const rgPresetDays = ref<number | null>(DEFAULT_HISTORY_DAYS)
+const ipBlockHistoryPresetDays = ref<number | null>(DEFAULT_HISTORY_DAYS)
+
+// Custom date ranges for log tabs
+const activityLogsCustomDateRange = ref<[number, number] | null>(null)
+const suspiciousLogsCustomDateRange = ref<[number, number] | null>(null)
+const autoActionLogsCustomDateRange = ref<[number, number] | null>(null)
+
 // Enriched (split datetime virtual fields) + filtered datasets
 const enrichedLockoutHistory = computed(() =>
   splitDatetime(store.lockoutHistory, ['locked_at', 'locked_until', 'unlocked_at'])
@@ -4307,6 +4724,16 @@ const filteredLockoutHistory = computed(() => {
 function clearLohFilters() {
   lohFilters.value = {}
   lohDateRange.value = getDefaultDateRange()
+  lohPresetDays.value = DEFAULT_HISTORY_DAYS
+}
+
+function applyLohPresetDays(days: number | null) {
+  if (days) {
+    const end = new Date()
+    const start = new Date()
+    start.setDate(start.getDate() - days)
+    lohDateRange.value = [start.getTime(), end.getTime()]
+  }
 }
 
 const enrichedRevokedSessions = computed(() =>
@@ -4334,6 +4761,16 @@ const filteredRevokedSessions = computed(() => {
 function clearRsFilters() {
   rsFilters.value = {}
   rsDateRange.value = getDefaultDateRange()
+  rsPresetDays.value = DEFAULT_HISTORY_DAYS
+}
+
+function applyRsPresetDays(days: number | null) {
+  if (days) {
+    const end = new Date()
+    const start = new Date()
+    start.setDate(start.getDate() - days)
+    rsDateRange.value = [start.getTime(), end.getTime()]
+  }
 }
 
 const enrichedBlacklistHistory = computed(() =>
@@ -4361,6 +4798,16 @@ const filteredBlacklistHistory = computed(() => {
 function clearBlhFilters() {
   blhFilters.value = {}
   blhDateRange.value = getDefaultDateRange()
+  blhPresetDays.value = DEFAULT_HISTORY_DAYS
+}
+
+function applyBlhPresetDays(days: number | null) {
+  if (days) {
+    const end = new Date()
+    const start = new Date()
+    start.setDate(start.getDate() - days)
+    blhDateRange.value = [start.getTime(), end.getTime()]
+  }
 }
 
 const enrichedGloballyBlacklisted = computed(() =>
@@ -4388,6 +4835,16 @@ const filteredGloballyBlacklisted = computed(() => {
 function clearGbFilters() {
   gbFilters.value = {}
   gbDateRange.value = getDefaultDateRange()
+  gbPresetDays.value = DEFAULT_HISTORY_DAYS
+}
+
+function applyGbPresetDays(days: number | null) {
+  if (days) {
+    const end = new Date()
+    const start = new Date()
+    start.setDate(start.getDate() - days)
+    gbDateRange.value = [start.getTime(), end.getTime()]
+  }
 }
 
 const enrichedRevokedGrants = computed(() =>
@@ -4415,6 +4872,16 @@ const filteredRevokedGrants = computed(() => {
 function clearRgFilters() {
   rgFilters.value = {}
   rgDateRange.value = getDefaultDateRange()
+  rgPresetDays.value = DEFAULT_HISTORY_DAYS
+}
+
+function applyRgPresetDays(days: number | null) {
+  if (days) {
+    const end = new Date()
+    const start = new Date()
+    start.setDate(start.getDate() - days)
+    rgDateRange.value = [start.getTime(), end.getTime()]
+  }
 }
 
 const enrichedTwoFactorHistory = computed(() =>

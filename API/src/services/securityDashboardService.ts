@@ -1219,6 +1219,7 @@ export class SecurityDashboardService {
     reviewedBy: string | null;
     reviewedByEmail: string | null;
     reviewedAt: Date | null;
+    reviewNote: string | null;
   }[]> {
     const { start, end } = resolveRange(range);
 
@@ -1266,6 +1267,7 @@ export class SecurityDashboardService {
       reviewedBy: r.reviewed_by,
       reviewedByEmail: r.reviewer?.email ?? null,
       reviewedAt: r.reviewed_at,
+      reviewNote: r.review_note,
     }));
   }
 
@@ -1279,6 +1281,7 @@ export class SecurityDashboardService {
       usuarioId?: string;
       riskScore?: number;
       threatReason?: string;
+      reviewed?: 'true' | 'false';
     } = {}
   ): Promise<{
     id: string;
@@ -1299,6 +1302,10 @@ export class SecurityDashboardService {
     passwordResetAttemptId: string | null;
     executionTimeMs: number | null;
     errorMessage: string | null;
+    reviewedBy: string | null;
+    reviewedByEmail: string | null;
+    reviewedAt: Date | null;
+    reviewNote: string | null;
   }[]> {
     const { start, end } = resolveRange(range);
 
@@ -1309,6 +1316,8 @@ export class SecurityDashboardService {
     if (filters.usuarioId) where.usuario_id = filters.usuarioId;
     if (filters.riskScore != null) where.risk_score = { gte: filters.riskScore };
     if (filters.threatReason) where.threat_reason = { contains: filters.threatReason, mode: 'insensitive' };
+    if (filters.reviewed === 'true') where.reviewed_by = { not: null };
+    if (filters.reviewed === 'false') where.reviewed_by = null;
 
     const rows = await prisma.autoActionLog.findMany({
       where,
@@ -1316,6 +1325,7 @@ export class SecurityDashboardService {
       take: limit,
       include: {
         usuario: { select: { email: true } },
+        reviewer: { select: { email: true } },
       },
     });
 
@@ -1338,6 +1348,10 @@ export class SecurityDashboardService {
       passwordResetAttemptId: r.password_reset_attempt_id,
       executionTimeMs: r.execution_time_ms,
       errorMessage: r.error_message,
+      reviewedBy: r.reviewed_by,
+      reviewedByEmail: r.reviewer?.email ?? null,
+      reviewedAt: r.reviewed_at,
+      reviewNote: r.review_note,
     }));
   }
 
@@ -1369,6 +1383,36 @@ export class SecurityDashboardService {
     `;
 
     return types.map(t => t.action_type);
+  }
+
+  static async reviewSuspiciousActivity(
+    id: string,
+    reviewedBy: string,
+    reviewNote?: string
+  ): Promise<void> {
+    await prisma.suspiciousActivityLog.update({
+      where: { id },
+      data: {
+        reviewed_by: reviewedBy,
+        reviewed_at: new Date(),
+        review_note: reviewNote || null,
+      },
+    });
+  }
+
+  static async reviewAutoAction(
+    id: string,
+    reviewedBy: string,
+    reviewNote?: string
+  ): Promise<void> {
+    await prisma.autoActionLog.update({
+      where: { id },
+      data: {
+        reviewed_by: reviewedBy,
+        reviewed_at: new Date(),
+        review_note: reviewNote || null,
+      },
+    });
   }
 }
 

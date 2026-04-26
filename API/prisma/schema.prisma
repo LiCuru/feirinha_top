@@ -120,6 +120,7 @@ model Usuario {
   blocked_by_users         UsuarioBlocked[]                   @relation("BlockedRelation")
   reviewed_suspicious_activities SuspiciousActivityLog[]      @relation("SuspiciousActivityReviewer")
   auto_action_logs         AutoActionLog[]
+  reviewed_auto_actions    AutoActionLog[]                    @relation("AutoActionReviewer")
   ip_blocks_created        IpBlock[]                          @relation("ip_block_blocked_by")
   ip_blocks_unblocked      IpBlock[]                          @relation("ip_block_unblocked_by")
 
@@ -599,6 +600,7 @@ model SuspiciousActivityLog {
   auto_action_taken               String?   @db.VarChar(100)
   reviewed_by                     String?   @db.Uuid
   reviewed_at                     DateTime? @db.Timestamp(3)
+  review_note                     String?   @db.Text
   created_at                      DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
@@ -633,6 +635,9 @@ model AutoActionLog {
   login_attempt_id            String?   @db.Uuid
   two_factor_attempt_id       String?   @db.Uuid
   password_reset_attempt_id   String?   @db.Uuid
+  reviewed_by                 String?   @db.Uuid
+  reviewed_at                 DateTime? @db.Timestamp(3)
+  review_note                 String?   @db.Text
   executed_at                 DateTime  @default(now()) @db.Timestamp(3)
   execution_time_ms           Int?
   error_message               String?   @db.Text
@@ -646,6 +651,7 @@ model AutoActionLog {
   login_attempt            LoginAttempt?         @relation(fields: [login_attempt_id], references: [id], onDelete: SetNull)
   two_factor_attempt       TwoFactorAttempt?     @relation(fields: [two_factor_attempt_id], references: [id], onDelete: SetNull)
   password_reset_attempt   PasswordResetAttempt? @relation(fields: [password_reset_attempt_id], references: [id], onDelete: SetNull)
+  reviewer                 Usuario?              @relation("AutoActionReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
   ip_blocks                IpBlock[]
 
   @@index([suspicious_activity_log_id])

@@ -235,17 +235,29 @@ CREATE TABLE especie_dias_plantio_colheita (
 -- Track data sources and quality for species information
 CREATE TABLE especie_data_source (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    especie_id UUID NOT NULL,
+    especie_id UUID,
     data_type VARCHAR(50) NOT NULL,
+    
+    -- For unknown species identification
+    plant_name_provided VARCHAR(255),
     
     -- Contributor information
     submitted_by UUID NOT NULL,
     referencia_id UUID,
     
-    -- Geographic and temporal context
+    -- Precise geographic location (for IP-based proximity matching)
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
+    
+    -- Optional botanical climate classification
     climate_zone VARCHAR(50),
-    region VARCHAR(100),
+    
+    -- Temporal context
     observation_year INTEGER,
+    observation_month INTEGER CHECK (observation_month BETWEEN 1 AND 12),
     
     -- The actual data (stored as JSONB for flexibility)
     data_value JSONB NOT NULL,
@@ -264,11 +276,20 @@ CREATE TABLE especie_data_source (
     notes TEXT,
     
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    
+    CHECK (especie_id IS NOT NULL OR plant_name_provided IS NOT NULL)
 );
 
-COMMENT ON TABLE especie_data_source IS 'Tracks all data submissions for species with quality control metadata';
+COMMENT ON TABLE especie_data_source IS 'Tracks all data submissions for species with quality control metadata and geographic precision';
+COMMENT ON COLUMN especie_data_source.especie_id IS 'Species ID - nullable to allow submissions when user does not know scientific name. NULL indicates plant needs identification by community';
+COMMENT ON COLUMN especie_data_source.plant_name_provided IS 'Common/local name when user does not know scientific name. Required when especie_id is NULL';
 COMMENT ON COLUMN especie_data_source.data_type IS 'Type of data: planting_month, flowering_month, fruiting_month, days_to_harvest, medicinal_property, agroecological_property, etc.';
+COMMENT ON COLUMN especie_data_source.city IS 'City where observation was made - enables IP-based proximity matching';
+COMMENT ON COLUMN especie_data_source.state IS 'State/province for regional aggregation';
+COMMENT ON COLUMN especie_data_source.latitude IS 'Precise latitude for distance calculations';
+COMMENT ON COLUMN especie_data_source.longitude IS 'Precise longitude for distance calculations';
+COMMENT ON COLUMN especie_data_source.climate_zone IS 'Optional Köppen climate classification (tropical, subtropical, etc.)';
 COMMENT ON COLUMN especie_data_source.verification_status IS 'pending, community_validated, expert_verified, rejected';
 COMMENT ON COLUMN especie_data_source.data_value IS 'Flexible JSONB field to store various data types: months array, date ranges, numeric values, etc.';
 
@@ -311,13 +332,20 @@ CREATE TABLE especie_data_confirmation (
     confirmed_by UUID NOT NULL,
     confirmation_type VARCHAR(30) NOT NULL,
     notes TEXT,
+    
+    -- Geographic context of confirmer
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     
     UNIQUE(especie_data_source_id, confirmed_by)
 );
 
-COMMENT ON TABLE especie_data_confirmation IS 'Community validation of species data submissions';
+COMMENT ON TABLE especie_data_confirmation IS 'Community validation of species data submissions with geographic context';
 COMMENT ON COLUMN especie_data_confirmation.confirmation_type IS 'personal_experience, literature_match, expert_review, field_observation';
+COMMENT ON COLUMN especie_data_confirmation.city IS 'City where confirmer is located - shows geographic diversity of validation';
 
 -- Track flags and disputes
 CREATE TABLE especie_data_flag (
@@ -326,6 +354,12 @@ CREATE TABLE especie_data_flag (
     flagged_by UUID NOT NULL,
     flag_reason VARCHAR(50) NOT NULL,
     description TEXT,
+    
+    -- Geographic context of flagger (important for regional disputes)
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    
     resolved BOOLEAN DEFAULT FALSE,
     resolved_by UUID,
     resolution_notes TEXT,
@@ -333,8 +367,9 @@ CREATE TABLE especie_data_flag (
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE especie_data_flag IS 'Quality control flags for disputed or inaccurate data';
-COMMENT ON COLUMN especie_data_flag.flag_reason IS 'inaccurate, wrong_climate, needs_reference, duplicate, outdated, incomplete, spam';
+COMMENT ON TABLE especie_data_flag IS 'Quality control flags for disputed or inaccurate data with geographic context';
+COMMENT ON COLUMN especie_data_flag.flag_reason IS 'inaccurate, wrong_climate, needs_reference, duplicate, outdated, incomplete, spam, wrong_region';
+COMMENT ON COLUMN especie_data_flag.city IS 'City where flagger is located - helps understand regional data disputes';
 
 -- Track edit history for transparency
 CREATE TABLE especie_data_edit_history (
@@ -345,10 +380,17 @@ CREATE TABLE especie_data_edit_history (
     old_value JSONB,
     new_value JSONB,
     edit_reason TEXT,
+    
+    -- Geographic context of editor
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE especie_data_edit_history IS 'Full audit trail of all changes to species data';
+COMMENT ON TABLE especie_data_edit_history IS 'Full audit trail of all changes to species data with editor location';
+COMMENT ON COLUMN especie_data_edit_history.city IS 'City where editor is located - provides context for regional data updates';
 
 -- Track discussion/comments on data entries
 CREATE TABLE especie_data_discussion (
@@ -358,11 +400,18 @@ CREATE TABLE especie_data_discussion (
     comment_text TEXT NOT NULL,
     parent_comment_id UUID,
     helpful_votes INTEGER DEFAULT 0,
+    
+    -- Geographic context of commenter
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE especie_data_discussion IS 'Discussion threads for collaborative data refinement';
+COMMENT ON TABLE especie_data_discussion IS 'Discussion threads for collaborative data refinement with commenter location';
+COMMENT ON COLUMN especie_data_discussion.city IS 'City where commenter is located - shows diversity of regional perspectives';
 
 -- Badges and achievements for gamification
 CREATE TABLE contributor_badge (
@@ -1570,12 +1619,19 @@ CREATE INDEX IF NOT EXISTS idx_forbidden_device_unforbidden ON forbidden_device(
 CREATE INDEX IF NOT EXISTS idx_usuario_forbidden_device_usuario_unforbidden ON usuario_forbidden_device(usuario_id, unforbidden);
 
 -- Data Quality System indexes
-CREATE INDEX IF NOT EXISTS idx_especie_data_source_especie_id ON especie_data_source(especie_id);
+CREATE INDEX IF NOT EXISTS idx_especie_data_source_especie_id ON especie_data_source(especie_id) WHERE especie_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_especie_data_source_data_type ON especie_data_source(data_type);
 CREATE INDEX IF NOT EXISTS idx_especie_data_source_verification_status ON especie_data_source(verification_status);
 CREATE INDEX IF NOT EXISTS idx_especie_data_source_submitted_by ON especie_data_source(submitted_by);
-CREATE INDEX IF NOT EXISTS idx_especie_data_source_especie_type ON especie_data_source(especie_id, data_type, verification_status);
+CREATE INDEX IF NOT EXISTS idx_especie_data_source_especie_type ON especie_data_source(especie_id, data_type, verification_status) WHERE especie_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_especie_data_source_unidentified ON especie_data_source(plant_name_provided, created_at) WHERE especie_id IS NULL;
 CREATE INDEX IF NOT EXISTS idx_especie_data_source_climate ON especie_data_source(climate_zone) WHERE climate_zone IS NOT NULL;
+
+-- Geographic proximity indexes for IP-based matching
+CREATE INDEX IF NOT EXISTS idx_especie_data_source_city ON especie_data_source(city, state) WHERE city IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_especie_data_source_state ON especie_data_source(state, country);
+CREATE INDEX IF NOT EXISTS idx_especie_data_source_location ON especie_data_source(city, state, country) WHERE city IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_especie_data_source_coordinates ON especie_data_source(latitude, longitude) WHERE latitude IS NOT NULL AND longitude IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_usuario_contributor_stats_reputation ON usuario_contributor_stats(reputation_score DESC);
 CREATE INDEX IF NOT EXISTS idx_usuario_contributor_stats_expert ON usuario_contributor_stats(is_verified_expert) WHERE is_verified_expert = TRUE;

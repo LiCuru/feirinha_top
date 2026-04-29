@@ -204,17 +204,29 @@ Table especie_dias_plantio_colheita [headercolor: #808080] {
 
 Table especie_data_source [headercolor: #4A90E2] {
   id uuid [pk]
-  especie_id uuid [not null, ref: > especie.id, note: 'Species this data belongs to']
+  especie_id uuid [ref: > especie.id, note: 'Species ID - nullable to allow submissions when scientific name unknown. NULL = needs identification']
   data_type varchar(50) [not null, note: 'planting_month, flowering_month, fruiting_month, days_to_harvest, medicinal_property, agroecological_property']
+  
+  // For unknown species identification
+  plant_name_provided varchar(255) [note: 'Common/local plant name when especie_id is NULL. Required when especie_id is NULL']
   
   // Contributor information
   submitted_by uuid [not null, ref: > usuario.id, note: 'User who submitted this data']
   referencia_id uuid [ref: > referencia.id, note: 'Optional reference/citation']
   
-  // Geographic and temporal context
-  climate_zone varchar(50) [note: 'Climate zone where observation was made']
-  region varchar(100) [note: 'Geographic region']
+  // Precise geographic location (for IP-based proximity matching)
+  city varchar(100) [note: 'City where observation was made - enables IP-based proximity matching']
+  state varchar(100) [note: 'State/province for regional aggregation']
+  country varchar(100) [default: 'Brasil', note: 'Country for international data']
+  latitude decimal(10,8) [note: 'Precise latitude for distance calculations']
+  longitude decimal(11,8) [note: 'Precise longitude for distance calculations']
+  
+  // Optional botanical climate classification
+  climate_zone varchar(50) [note: 'Köppen climate classification (tropical, subtropical, etc.)']
+  
+  // Temporal context
   observation_year int [note: 'Year of observation/data collection']
+  observation_month int [note: 'Month of observation (1-12)']
   
   // The actual data (JSONB for flexibility)
   data_value jsonb [not null, note: 'Flexible field for months array, date ranges, numeric values, etc.']
@@ -234,12 +246,19 @@ Table especie_data_source [headercolor: #4A90E2] {
   updated_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
-    (especie_id, data_type, verification_status) [name: 'idx_especie_data_source_especie_type']
-    especie_id [name: 'idx_especie_data_source_especie_id']
+    (especie_id, data_type, verification_status) [name: 'idx_especie_data_source_especie_type', note: 'Only for identified species']
+    especie_id [name: 'idx_especie_data_source_especie_id', note: 'Partial index WHERE NOT NULL']
     data_type [name: 'idx_especie_data_source_data_type']
     verification_status [name: 'idx_especie_data_source_verification_status']
     submitted_by [name: 'idx_especie_data_source_submitted_by']
+    (plant_name_provided, created_at) [name: 'idx_especie_data_source_unidentified', note: 'For finding plants needing ID WHERE especie_id IS NULL']
+    (city, state) [name: 'idx_especie_data_source_city', note: 'Geographic proximity matching']
+    (state, country) [name: 'idx_especie_data_source_state']
+    (city, state, country) [name: 'idx_especie_data_source_location']
+    (latitude, longitude) [name: 'idx_especie_data_source_coordinates', note: 'For distance calculations']
   }
+  
+  Note: 'Requires either especie_id OR plant_name_provided (CHECK constraint)'
 }
 
 Table usuario_contributor_stats [headercolor: #4A90E2] {
@@ -280,6 +299,12 @@ Table especie_data_confirmation [headercolor: #4A90E2] {
   confirmed_by uuid [not null, ref: > usuario.id]
   confirmation_type varchar(30) [not null, note: 'personal_experience, literature_match, expert_review, field_observation']
   notes text
+  
+  // Geographic context of confirmer
+  city varchar(100) [note: 'City where confirmer is located']
+  state varchar(100) [note: 'Shows geographic diversity of validation']
+  country varchar(100) [default: 'Brasil']
+  
   created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
@@ -293,8 +318,14 @@ Table especie_data_flag [headercolor: #4A90E2] {
   id uuid [pk]
   especie_data_source_id uuid [not null, ref: > especie_data_source.id]
   flagged_by uuid [not null, ref: > usuario.id]
-  flag_reason varchar(50) [not null, note: 'inaccurate, wrong_climate, needs_reference, duplicate, outdated, incomplete, spam']
+  flag_reason varchar(50) [not null, note: 'inaccurate, wrong_climate, needs_reference, duplicate, outdated, incomplete, spam, wrong_region']
   description text
+  
+  // Geographic context of flagger (important for regional disputes)
+  city varchar(100) [note: 'City where flagger is located']
+  state varchar(100) [note: 'Helps understand regional data disputes']
+  country varchar(100) [default: 'Brasil']
+  
   resolved bool [default: false]
   resolved_by uuid [ref: > usuario.id]
   resolution_notes text
@@ -315,6 +346,12 @@ Table especie_data_edit_history [headercolor: #4A90E2] {
   old_value jsonb [note: 'Previous value']
   new_value jsonb [note: 'New value']
   edit_reason text
+  
+  // Geographic context of editor
+  city varchar(100) [note: 'City where editor is located']
+  state varchar(100) [note: 'Provides context for regional data updates']
+  country varchar(100) [default: 'Brasil']
+  
   created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
@@ -329,6 +366,12 @@ Table especie_data_discussion [headercolor: #4A90E2] {
   comment_text text [not null]
   parent_comment_id uuid [ref: > especie_data_discussion.id, note: 'For nested comments/replies']
   helpful_votes int [default: 0]
+  
+  // Geographic context of commenter
+  city varchar(100) [note: 'City where commenter is located']
+  state varchar(100) [note: 'Shows diversity of regional perspectives']
+  country varchar(100) [default: 'Brasil']
+  
   created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
   updated_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
   

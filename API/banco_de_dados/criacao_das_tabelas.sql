@@ -148,6 +148,17 @@ CREATE TABLE especie (
     especie_crioula BOOLEAN DEFAULT FALSE
 );
 
+-- parte_da_planta
+CREATE TABLE parte_da_planta (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    parte_da_planta VARCHAR(100) NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    banned BOOLEAN NOT NULL DEFAULT FALSE,
+    banned_by UUID,
+    banned_at TIMESTAMP(3)
+);
+
 -- referencia
 CREATE TABLE referencia (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -313,6 +324,7 @@ CREATE TABLE especie_dias_plantio_colheita (
     dias_min INTEGER,
     dias_max INTEGER,
     referencia_id UUID,
+    parte_da_planta_id UUID,
     
     -- Crowdsourcing metadata
     created_by UUID NOT NULL,
@@ -974,6 +986,18 @@ ADD CONSTRAINT fk_endereco_created_by
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
+ALTER TABLE parte_da_planta
+ADD CONSTRAINT fk_parte_da_planta_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE parte_da_planta
+ADD CONSTRAINT fk_parte_da_planta_banned_by
+    FOREIGN KEY (banned_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
 ALTER TABLE propriedade_medicinal
 ADD CONSTRAINT fk_propriedade_medicinal_referencia_id
     FOREIGN KEY (referencia_id)
@@ -1105,6 +1129,12 @@ ADD CONSTRAINT fk_especie_dias_plantio_colheita_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
+
+ALTER TABLE especie_dias_plantio_colheita
+ADD CONSTRAINT fk_especie_dias_plantio_colheita_parte_da_planta_id
+    FOREIGN KEY (parte_da_planta_id)
+    REFERENCES parte_da_planta(id)
+    ON DELETE SET NULL;
 
 -- Data Quality System Foreign Keys
 ALTER TABLE especie_data_source
@@ -1849,6 +1879,7 @@ INSERT INTO tabela (nome) VALUES
     ('imagem'),
     ('endereco'),
     ('especie'),
+    ('parte_da_planta'),
     ('referencia'),
     ('propriedade_medicinal'),
     ('especie_propriedade_medicinal'),

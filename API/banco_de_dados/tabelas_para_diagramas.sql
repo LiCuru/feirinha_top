@@ -128,6 +128,16 @@ Table especie [headercolor: #808080] {
   especie_crioula boolean [default: false]
 }
 
+Table parte_da_planta [headercolor: #808080] {
+  id uuid [pk]
+  parte_da_planta varchar(100) [not null]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  banned boolean [not null, default: false]
+  banned_by uuid [ref: > usuario.id]
+  banned_at timestamp(3)
+}
+
 Table referencia [headercolor: #808080] {
   id uuid [pk]
   nome varchar(255)
@@ -278,6 +288,7 @@ Table especie_dias_plantio_colheita [headercolor: #808080] {
   dias_min int [note: 'Minimum days from planting to harvest']
   dias_max int [note: 'Maximum days from planting to harvest']
   referencia_id uuid [ref: > referencia.id]
+  parte_da_planta_id uuid [ref: > parte_da_planta.id]
   
   // Crowdsourcing metadata
   created_by uuid [not null, ref: > usuario.id, note: 'User who created this entry']
@@ -854,6 +865,8 @@ Ref: usuario_commission.usuario_id > usuario.id
 Ref: usuario_commission.created_by > usuario.id
 Ref: imagem.uploaded_by > usuario.id
 Ref: endereco.created_by > usuario.id
+Ref: parte_da_planta.created_by > usuario.id
+Ref: parte_da_planta.banned_by > usuario.id
 Ref: sessao_detail.usuario_id > usuario.id
 Ref: sessao_detail.sessao_id > sessao.id
 Ref: sessao_detail.device_detail_id > device_detail.id

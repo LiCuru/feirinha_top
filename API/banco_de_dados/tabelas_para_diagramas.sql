@@ -152,7 +152,6 @@ Table propriedade_medicinal [headercolor: #808080] {
   id uuid [pk]
   propriedade varchar(255) [not null]
   descricao text
-  referencia_id uuid [ref: > referencia.id]
 }
 
 Table especie_propriedade_medicinal [headercolor: #808080] {
@@ -183,7 +182,6 @@ Table propriedade_agroecologica [headercolor: #808080] {
   id uuid [pk]
   nome varchar(255) [not null]
   descricao text
-  referencia_id uuid [ref: > referencia.id]
 }
 
 Table especie_propriedade_agroecologica [headercolor: #808080] {
@@ -478,7 +476,6 @@ Table dado_botanico_voto [headercolor: #4A90E2, note: 'Tracks user votes (upvote
   up_or_down_vote boolean [not null, note: 'true = upvote, false = downvote']
   is_expert boolean [not null, default: false]
   note text [note: 'Optional note explaining the vote or providing additional context']
-  referencia_id uuid [ref: > referencia.id, note: 'Optional reference/citation supporting the vote']
   voted_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
@@ -773,7 +770,6 @@ Ref: "usuario_funcionalidade_acesso"."granted_by" > "usuario"."id"
 Ref: "usuario_funcionalidade_acesso"."deleted_by" > "usuario"."id"
 Ref: dado_botanico_voto.usuario_id > usuario.id
 Ref: dado_botanico_voto.dado_botanico_id > dado_botanico.id
-Ref: dado_botanico_voto.referencia_id > referencia.id
 Ref: dado_botanico_referencia.usuario_id > usuario.id
 Ref: dado_botanico_referencia.dado_botanico_id > dado_botanico.id
 Ref: dado_botanico_referencia.referencia_id > referencia.id

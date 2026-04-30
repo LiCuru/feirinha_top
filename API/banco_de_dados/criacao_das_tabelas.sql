@@ -174,8 +174,7 @@ CREATE TABLE referencia (
 CREATE TABLE propriedade_medicinal (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     propriedade VARCHAR(255) NOT NULL,
-    descricao TEXT,
-    referencia_id UUID
+    descricao TEXT
 );
 
 -- especie_propriedade_medicinal (crowdsourced data with voting)
@@ -207,8 +206,7 @@ CREATE TABLE especie_propriedade_medicinal (
 CREATE TABLE propriedade_agroecologica (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     nome VARCHAR(255) NOT NULL,
-    descricao TEXT,
-    referencia_id UUID
+    descricao TEXT
 );
 
 -- especie_propriedade_agroecologica (crowdsourced data with voting)
@@ -528,7 +526,6 @@ CREATE TABLE dado_botanico_voto (
     up_or_down_vote BOOLEAN NOT NULL,
     is_expert BOOLEAN NOT NULL DEFAULT FALSE,
     note TEXT,
-    referencia_id UUID,
     voted_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(usuario_id, dado_botanico_id, id_no_dado_botanico)
 );
@@ -538,7 +535,6 @@ COMMENT ON COLUMN dado_botanico_voto.up_or_down_vote IS 'TRUE = upvote, FALSE = 
 COMMENT ON COLUMN dado_botanico_voto.is_expert IS 'TRUE if this vote should be counted as an expert vote';
 COMMENT ON COLUMN dado_botanico_voto.id_no_dado_botanico IS 'The UUID of the specific record being voted on';
 COMMENT ON COLUMN dado_botanico_voto.note IS 'Optional note explaining the vote or providing additional context';
-COMMENT ON COLUMN dado_botanico_voto.referencia_id IS 'Optional reference/citation supporting the vote';
 
 -- dado_botanico_referencia
 CREATE TABLE dado_botanico_referencia (
@@ -851,12 +847,6 @@ ADD CONSTRAINT fk_parte_da_planta_banned_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
-ALTER TABLE propriedade_medicinal
-ADD CONSTRAINT fk_propriedade_medicinal_referencia_id
-    FOREIGN KEY (referencia_id)
-    REFERENCES referencia(id)
-    ON DELETE SET NULL;
-
 ALTER TABLE especie_propriedade_medicinal
 ADD CONSTRAINT fk_especie_propriedade_medicinal_especie_id
     FOREIGN KEY (especie_id)
@@ -874,12 +864,6 @@ ADD CONSTRAINT fk_especie_propriedade_medicinal_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
-
-ALTER TABLE propriedade_agroecologica
-ADD CONSTRAINT fk_propriedade_agroecologica_referencia_id
-    FOREIGN KEY (referencia_id)
-    REFERENCES referencia(id)
-    ON DELETE SET NULL;
 
 ALTER TABLE especie_propriedade_agroecologica
 ADD CONSTRAINT fk_especie_propriedade_agroecologica_especie_id
@@ -1121,12 +1105,6 @@ ADD CONSTRAINT fk_dado_botanico_voto_dado_botanico_id
     FOREIGN KEY (dado_botanico_id)
     REFERENCES dado_botanico(id)
     ON DELETE RESTRICT;
-
-ALTER TABLE dado_botanico_voto
-ADD CONSTRAINT fk_dado_botanico_voto_referencia_id
-    FOREIGN KEY (referencia_id)
-    REFERENCES referencia(id)
-    ON DELETE SET NULL;
 
 ALTER TABLE dado_botanico_referencia
 ADD CONSTRAINT fk_dado_botanico_referencia_usuario_id

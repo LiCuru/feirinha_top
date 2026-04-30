@@ -148,12 +148,6 @@ CREATE TABLE especie (
     especie_crioula BOOLEAN DEFAULT FALSE
 );
 
--- mes
-CREATE TABLE mes (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    mes VARCHAR(20) NOT NULL
-);
-
 -- referencia
 CREATE TABLE referencia (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -173,11 +167,29 @@ CREATE TABLE propriedade_medicinal (
     referencia_id UUID
 );
 
--- especie_propriedade_medicinal
+-- especie_propriedade_medicinal (crowdsourced data with voting)
 CREATE TABLE especie_propriedade_medicinal (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     propriedade_medicinal_id UUID NOT NULL,
-    referencia_id UUID
+    referencia_id UUID,
+    
+    -- Crowdsourcing metadata
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    
+    -- Geographic context
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
+    
+    -- Community voting
+    upvotes INTEGER DEFAULT 0,
+    downvotes INTEGER DEFAULT 0,
+    expert_upvotes INTEGER DEFAULT 0,
+    expert_downvotes INTEGER DEFAULT 0
 );
 
 -- propriedade_agroecologica
@@ -188,44 +200,136 @@ CREATE TABLE propriedade_agroecologica (
     referencia_id UUID
 );
 
--- especie_propriedade_agroecologica
+-- especie_propriedade_agroecologica (crowdsourced data with voting)
 CREATE TABLE especie_propriedade_agroecologica (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     propriedade_agroecologica_id UUID NOT NULL,
-    referencia_id UUID
+    referencia_id UUID,
+    
+    -- Crowdsourcing metadata
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    
+    -- Geographic context
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
+    
+    -- Community voting
+    upvotes INTEGER DEFAULT 0,
+    downvotes INTEGER DEFAULT 0,
+    expert_upvotes INTEGER DEFAULT 0,
+    expert_downvotes INTEGER DEFAULT 0
 );
 
--- especie_meses_plantio
-CREATE TABLE especie_meses_plantio (
+-- especie_mes_plantio (crowdsourced data with voting)
+CREATE TABLE especie_mes_plantio (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
-    mes_id UUID NOT NULL,
-    referencia_id UUID
+    mes INTEGER NOT NULL CHECK (mes BETWEEN 1 AND 12),
+    referencia_id UUID,
+    
+    -- Crowdsourcing metadata
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    
+    -- Geographic context
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
+    
+    -- Community voting
+    upvotes INTEGER DEFAULT 0,
+    downvotes INTEGER DEFAULT 0,
+    expert_upvotes INTEGER DEFAULT 0,
+    expert_downvotes INTEGER DEFAULT 0
 );
 
--- especie_meses_floracao
-CREATE TABLE especie_meses_floracao (
+COMMENT ON COLUMN especie_mes_plantio.mes IS 'Month number 1-12 (1=January, 12=December)';
+
+-- especie_mes_floracao (crowdsourced data with voting)
+CREATE TABLE especie_mes_floracao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
-    mes_id UUID NOT NULL,
-    referencia_id UUID
+    mes INTEGER NOT NULL CHECK (mes BETWEEN 1 AND 12),
+    referencia_id UUID,
+    
+    -- Crowdsourcing metadata
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    
+    -- Geographic context
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
+    
+    -- Community voting
+    upvotes INTEGER DEFAULT 0,
+    downvotes INTEGER DEFAULT 0,
+    expert_upvotes INTEGER DEFAULT 0,
+    expert_downvotes INTEGER DEFAULT 0
 );
 
--- especie_meses_frutificacao
-CREATE TABLE especie_meses_frutificacao (
+COMMENT ON COLUMN especie_mes_floracao.mes IS 'Month number 1-12 (1=January, 12=December)';
+
+-- especie_mes_frutificacao (crowdsourced data with voting)
+CREATE TABLE especie_mes_frutificacao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
-    mes_id UUID NOT NULL,
-    referencia_id UUID
+    mes INTEGER NOT NULL CHECK (mes BETWEEN 1 AND 12),
+    referencia_id UUID,
+    
+    -- Crowdsourcing metadata
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    
+    -- Geographic context
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
+    
+    -- Community voting
+    upvotes INTEGER DEFAULT 0,
+    downvotes INTEGER DEFAULT 0,
+    expert_upvotes INTEGER DEFAULT 0,
+    expert_downvotes INTEGER DEFAULT 0
 );
 
--- especie_dias_plantio_colheita
+COMMENT ON COLUMN especie_mes_frutificacao.mes IS 'Month number 1-12 (1=January, 12=December)';
+
+-- especie_dias_plantio_colheita (crowdsourced data with voting)
 CREATE TABLE especie_dias_plantio_colheita (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     dias_min INTEGER,
     dias_max INTEGER,
-    referencia_id UUID
+    referencia_id UUID,
+    
+    -- Crowdsourcing metadata
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    
+    -- Geographic context
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
+    
+    -- Community voting
+    upvotes INTEGER DEFAULT 0,
+    downvotes INTEGER DEFAULT 0,
+    expert_upvotes INTEGER DEFAULT 0,
+    expert_downvotes INTEGER DEFAULT 0
 );
 
 -- =============================================================================
@@ -894,6 +998,12 @@ ADD CONSTRAINT fk_especie_propriedade_medicinal_referencia_id
     REFERENCES referencia(id)
     ON DELETE SET NULL;
 
+ALTER TABLE especie_propriedade_medicinal
+ADD CONSTRAINT fk_especie_propriedade_medicinal_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
 ALTER TABLE propriedade_agroecologica
 ADD CONSTRAINT fk_propriedade_agroecologica_referencia_id
     FOREIGN KEY (referencia_id)
@@ -918,59 +1028,65 @@ ADD CONSTRAINT fk_especie_propriedade_agroecologica_referencia_id
     REFERENCES referencia(id)
     ON DELETE SET NULL;
 
-ALTER TABLE especie_meses_plantio
-ADD CONSTRAINT fk_especie_meses_plantio_especie_id
+ALTER TABLE especie_propriedade_agroecologica
+ADD CONSTRAINT fk_especie_propriedade_agroecologica_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_mes_plantio
+ADD CONSTRAINT fk_especie_mes_plantio_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
     ON DELETE CASCADE;
 
-ALTER TABLE especie_meses_plantio
-ADD CONSTRAINT fk_especie_meses_plantio_mes_id
-    FOREIGN KEY (mes_id)
-    REFERENCES mes(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_meses_plantio
-ADD CONSTRAINT fk_especie_meses_plantio_referencia_id
+ALTER TABLE especie_mes_plantio
+ADD CONSTRAINT fk_especie_mes_plantio_referencia_id
     FOREIGN KEY (referencia_id)
     REFERENCES referencia(id)
     ON DELETE SET NULL;
 
-ALTER TABLE especie_meses_floracao
-ADD CONSTRAINT fk_especie_meses_floracao_especie_id
+ALTER TABLE especie_mes_plantio
+ADD CONSTRAINT fk_especie_mes_plantio_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_mes_floracao
+ADD CONSTRAINT fk_especie_mes_floracao_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
     ON DELETE CASCADE;
 
-ALTER TABLE especie_meses_floracao
-ADD CONSTRAINT fk_especie_meses_floracao_mes_id
-    FOREIGN KEY (mes_id)
-    REFERENCES mes(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_meses_floracao
-ADD CONSTRAINT fk_especie_meses_floracao_referencia_id
+ALTER TABLE especie_mes_floracao
+ADD CONSTRAINT fk_especie_mes_floracao_referencia_id
     FOREIGN KEY (referencia_id)
     REFERENCES referencia(id)
     ON DELETE SET NULL;
 
-ALTER TABLE especie_meses_frutificacao
-ADD CONSTRAINT fk_especie_meses_frutificacao_especie_id
+ALTER TABLE especie_mes_floracao
+ADD CONSTRAINT fk_especie_mes_floracao_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_mes_frutificacao
+ADD CONSTRAINT fk_especie_mes_frutificacao_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
     ON DELETE CASCADE;
 
-ALTER TABLE especie_meses_frutificacao
-ADD CONSTRAINT fk_especie_meses_frutificacao_mes_id
-    FOREIGN KEY (mes_id)
-    REFERENCES mes(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_meses_frutificacao
-ADD CONSTRAINT fk_especie_meses_frutificacao_referencia_id
+ALTER TABLE especie_mes_frutificacao
+ADD CONSTRAINT fk_especie_mes_frutificacao_referencia_id
     FOREIGN KEY (referencia_id)
     REFERENCES referencia(id)
     ON DELETE SET NULL;
+
+ALTER TABLE especie_mes_frutificacao
+ADD CONSTRAINT fk_especie_mes_frutificacao_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
 
 ALTER TABLE especie_dias_plantio_colheita
 ADD CONSTRAINT fk_especie_dias_plantio_colheita_especie_id
@@ -983,6 +1099,12 @@ ADD CONSTRAINT fk_especie_dias_plantio_colheita_referencia_id
     FOREIGN KEY (referencia_id)
     REFERENCES referencia(id)
     ON DELETE SET NULL;
+
+ALTER TABLE especie_dias_plantio_colheita
+ADD CONSTRAINT fk_especie_dias_plantio_colheita_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
 
 -- Data Quality System Foreign Keys
 ALTER TABLE especie_data_source
@@ -1727,15 +1849,14 @@ INSERT INTO tabela (nome) VALUES
     ('imagem'),
     ('endereco'),
     ('especie'),
-    ('mes'),
     ('referencia'),
     ('propriedade_medicinal'),
     ('especie_propriedade_medicinal'),
     ('propriedade_agroecologica'),
     ('especie_propriedade_agroecologica'),
-    ('especie_meses_plantio'),
-    ('especie_meses_floracao'),
-    ('especie_meses_frutificacao'),
+    ('especie_mes_plantio'),
+    ('especie_mes_floracao'),
+    ('especie_mes_frutificacao'),
     ('especie_dias_plantio_colheita'),
     ('especie_data_source'),
     ('usuario_contributor_stats'),

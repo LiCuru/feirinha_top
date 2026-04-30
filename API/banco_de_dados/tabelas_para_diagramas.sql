@@ -128,11 +128,6 @@ Table especie [headercolor: #808080] {
   especie_crioula boolean [default: false]
 }
 
-Table mes [headercolor: #808080] {
-  id uuid [pk]
-  mes varchar(20) [not null]
-}
-
 Table referencia [headercolor: #808080] {
   id uuid [pk]
   nome varchar(255)
@@ -151,9 +146,27 @@ Table propriedade_medicinal [headercolor: #808080] {
 }
 
 Table especie_propriedade_medicinal [headercolor: #808080] {
+  id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   propriedade_medicinal_id uuid [not null, ref: > propriedade_medicinal.id]
   referencia_id uuid [ref: > referencia.id]
+  
+  // Crowdsourcing metadata
+  created_by uuid [not null, ref: > usuario.id, note: 'User who created this entry']
+  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+  
+  // Geographic context
+  city varchar(100) [note: 'City where observation was made']
+  state varchar(100) [note: 'State/province']
+  country varchar(100) [default: 'Brasil']
+  latitude decimal(10,8) [note: 'Precise coordinates']
+  longitude decimal(11,8)
+  
+  // Community voting
+  upvotes int [default: 0, note: 'Community upvotes']
+  downvotes int [default: 0, note: 'Community downvotes']
+  expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
+  expert_downvotes int [default: 0, note: 'Expert downvotes']
 }
 
 Table propriedade_agroecologica [headercolor: #808080] {
@@ -164,38 +177,124 @@ Table propriedade_agroecologica [headercolor: #808080] {
 }
 
 Table especie_propriedade_agroecologica [headercolor: #808080] {
+  id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   propriedade_agroecologica_id uuid [not null, ref: > propriedade_agroecologica.id]
   referencia_id uuid [ref: > referencia.id]
+  
+  // Crowdsourcing metadata
+  created_by uuid [not null, ref: > usuario.id, note: 'User who created this entry']
+  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+  
+  // Geographic context
+  city varchar(100) [note: 'City where observation was made']
+  state varchar(100) [note: 'State/province']
+  country varchar(100) [default: 'Brasil']
+  latitude decimal(10,8) [note: 'Precise coordinates']
+  longitude decimal(11,8)
+  
+  // Community voting
+  upvotes int [default: 0, note: 'Community upvotes']
+  downvotes int [default: 0, note: 'Community downvotes']
+  expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
+  expert_downvotes int [default: 0, note: 'Expert downvotes']
 }
 
-Table especie_meses_plantio [headercolor: #808080] {
+Table especie_mes_plantio [headercolor: #808080] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
-  mes_id uuid [not null, ref: > mes.id]
+  mes int [not null, note: 'Month number 1-12 (1=January, 12=December)']
   referencia_id uuid [ref: > referencia.id]
+  
+  // Crowdsourcing metadata
+  created_by uuid [not null, ref: > usuario.id, note: 'User who created this entry']
+  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+  
+  // Geographic context
+  city varchar(100) [note: 'City where observation was made']
+  state varchar(100) [note: 'State/province']
+  country varchar(100) [default: 'Brasil']
+  latitude decimal(10,8) [note: 'Precise coordinates']
+  longitude decimal(11,8)
+  
+  // Community voting
+  upvotes int [default: 0, note: 'Community upvotes']
+  downvotes int [default: 0, note: 'Community downvotes']
+  expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
+  expert_downvotes int [default: 0, note: 'Expert downvotes']
 }
 
-Table especie_meses_floracao [headercolor: #808080] {
+Table especie_mes_floracao [headercolor: #808080] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
-  mes_id uuid [not null, ref: > mes.id]
+  mes int [not null, note: 'Month number 1-12 (1=January, 12=December)']
   referencia_id uuid [ref: > referencia.id]
+  
+  // Crowdsourcing metadata
+  created_by uuid [not null, ref: > usuario.id, note: 'User who created this entry']
+  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+  
+  // Geographic context
+  city varchar(100) [note: 'City where observation was made']
+  state varchar(100) [note: 'State/province']
+  country varchar(100) [default: 'Brasil']
+  latitude decimal(10,8) [note: 'Precise coordinates']
+  longitude decimal(11,8)
+  
+  // Community voting
+  upvotes int [default: 0, note: 'Community upvotes']
+  downvotes int [default: 0, note: 'Community downvotes']
+  expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
+  expert_downvotes int [default: 0, note: 'Expert downvotes']
 }
 
-Table especie_meses_frutificacao [headercolor: #808080] {
+Table especie_mes_frutificacao [headercolor: #808080] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
-  mes_id uuid [not null, ref: > mes.id]
+  mes int [not null, note: 'Month number 1-12 (1=January, 12=December)']
   referencia_id uuid [ref: > referencia.id]
+  
+  // Crowdsourcing metadata
+  created_by uuid [not null, ref: > usuario.id, note: 'User who created this entry']
+  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+  
+  // Geographic context
+  city varchar(100) [note: 'City where observation was made']
+  state varchar(100) [note: 'State/province']
+  country varchar(100) [default: 'Brasil']
+  latitude decimal(10,8) [note: 'Precise coordinates']
+  longitude decimal(11,8)
+  
+  // Community voting
+  upvotes int [default: 0, note: 'Community upvotes']
+  downvotes int [default: 0, note: 'Community downvotes']
+  expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
+  expert_downvotes int [default: 0, note: 'Expert downvotes']
 }
 
 Table especie_dias_plantio_colheita [headercolor: #808080] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
-  dias_min int
-  dias_max int
+  dias_min int [note: 'Minimum days from planting to harvest']
+  dias_max int [note: 'Maximum days from planting to harvest']
   referencia_id uuid [ref: > referencia.id]
+  
+  // Crowdsourcing metadata
+  created_by uuid [not null, ref: > usuario.id, note: 'User who created this entry']
+  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+  
+  // Geographic context
+  city varchar(100) [note: 'City where observation was made']
+  state varchar(100) [note: 'State/province']
+  country varchar(100) [default: 'Brasil']
+  latitude decimal(10,8) [note: 'Precise coordinates']
+  longitude decimal(11,8)
+  
+  // Community voting
+  upvotes int [default: 0, note: 'Community upvotes']
+  downvotes int [default: 0, note: 'Community downvotes']
+  expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
+  expert_downvotes int [default: 0, note: 'Expert downvotes']
 }
 
 // =============================================================================

@@ -183,7 +183,6 @@ CREATE TABLE especie_propriedade_medicinal (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     propriedade_medicinal_id UUID NOT NULL,
-    referencia_id UUID,
     
     -- Crowdsourcing metadata
     created_by UUID NOT NULL,
@@ -195,6 +194,7 @@ CREATE TABLE especie_propriedade_medicinal (
     country VARCHAR(100) DEFAULT 'Brasil',
     latitude DECIMAL(10, 8),
     longitude DECIMAL(11, 8),
+    clima VARCHAR(100),
     
     -- Community voting
     upvotes INTEGER DEFAULT 0,
@@ -216,7 +216,6 @@ CREATE TABLE especie_propriedade_agroecologica (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     propriedade_agroecologica_id UUID NOT NULL,
-    referencia_id UUID,
     
     -- Crowdsourcing metadata
     created_by UUID NOT NULL,
@@ -228,6 +227,7 @@ CREATE TABLE especie_propriedade_agroecologica (
     country VARCHAR(100) DEFAULT 'Brasil',
     latitude DECIMAL(10, 8),
     longitude DECIMAL(11, 8),
+    clima VARCHAR(100),
     
     -- Community voting
     upvotes INTEGER DEFAULT 0,
@@ -241,7 +241,6 @@ CREATE TABLE especie_mes_plantio (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     mes INTEGER NOT NULL CHECK (mes BETWEEN 1 AND 12),
-    referencia_id UUID,
     
     -- Crowdsourcing metadata
     created_by UUID NOT NULL,
@@ -253,6 +252,7 @@ CREATE TABLE especie_mes_plantio (
     country VARCHAR(100) DEFAULT 'Brasil',
     latitude DECIMAL(10, 8),
     longitude DECIMAL(11, 8),
+    clima VARCHAR(100),
     
     -- Community voting
     upvotes INTEGER DEFAULT 0,
@@ -268,7 +268,6 @@ CREATE TABLE especie_mes_floracao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     mes INTEGER NOT NULL CHECK (mes BETWEEN 1 AND 12),
-    referencia_id UUID,
     
     -- Crowdsourcing metadata
     created_by UUID NOT NULL,
@@ -280,6 +279,7 @@ CREATE TABLE especie_mes_floracao (
     country VARCHAR(100) DEFAULT 'Brasil',
     latitude DECIMAL(10, 8),
     longitude DECIMAL(11, 8),
+    clima VARCHAR(100),
     
     -- Community voting
     upvotes INTEGER DEFAULT 0,
@@ -295,7 +295,6 @@ CREATE TABLE especie_mes_frutificacao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     mes INTEGER NOT NULL CHECK (mes BETWEEN 1 AND 12),
-    referencia_id UUID,
     
     -- Crowdsourcing metadata
     created_by UUID NOT NULL,
@@ -307,6 +306,7 @@ CREATE TABLE especie_mes_frutificacao (
     country VARCHAR(100) DEFAULT 'Brasil',
     latitude DECIMAL(10, 8),
     longitude DECIMAL(11, 8),
+    clima VARCHAR(100),
     
     -- Community voting
     upvotes INTEGER DEFAULT 0,
@@ -323,7 +323,6 @@ CREATE TABLE especie_dias_plantio_colheita (
     especie_id UUID NOT NULL,
     dias_min INTEGER,
     dias_max INTEGER,
-    referencia_id UUID,
     parte_da_planta_id UUID,
     
     -- Crowdsourcing metadata
@@ -336,6 +335,7 @@ CREATE TABLE especie_dias_plantio_colheita (
     country VARCHAR(100) DEFAULT 'Brasil',
     latitude DECIMAL(10, 8),
     longitude DECIMAL(11, 8),
+    clima VARCHAR(100),
     
     -- Community voting
     upvotes INTEGER DEFAULT 0,
@@ -343,191 +343,6 @@ CREATE TABLE especie_dias_plantio_colheita (
     expert_upvotes INTEGER DEFAULT 0,
     expert_downvotes INTEGER DEFAULT 0
 );
-
--- =============================================================================
--- DATA QUALITY & CROWDSOURCING SYSTEM
--- =============================================================================
-
--- Track data sources and quality for species information
-CREATE TABLE especie_data_source (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    especie_id UUID,
-    data_type VARCHAR(50) NOT NULL,
-    
-    -- For unknown species identification
-    plant_name_provided VARCHAR(255),
-    
-    -- Contributor information
-    submitted_by UUID NOT NULL,
-    referencia_id UUID,
-    
-    -- Precise geographic location (for IP-based proximity matching)
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    latitude DECIMAL(10, 8),
-    longitude DECIMAL(11, 8),
-    
-    -- Optional botanical climate classification
-    climate_zone VARCHAR(50),
-    
-    -- Temporal context
-    observation_year INTEGER,
-    observation_month INTEGER CHECK (observation_month BETWEEN 1 AND 12),
-    
-    -- The actual data (stored as JSONB for flexibility)
-    data_value JSONB NOT NULL,
-    
-    -- Quality metrics
-    confidence_level INTEGER DEFAULT 1 CHECK (confidence_level BETWEEN 1 AND 5),
-    verification_status VARCHAR(20) DEFAULT 'pending',
-    verified_by UUID,
-    verified_at TIMESTAMP(3),
-    
-    -- Community feedback counters
-    confirmations_count INTEGER DEFAULT 0,
-    flags_count INTEGER DEFAULT 0,
-    
-    -- Notes and additional context
-    notes TEXT,
-    
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    
-    CHECK (especie_id IS NOT NULL OR plant_name_provided IS NOT NULL)
-);
-
-COMMENT ON TABLE especie_data_source IS 'Tracks all data submissions for species with quality control metadata and geographic precision';
-COMMENT ON COLUMN especie_data_source.especie_id IS 'Species ID - nullable to allow submissions when user does not know scientific name. NULL indicates plant needs identification by community';
-COMMENT ON COLUMN especie_data_source.plant_name_provided IS 'Common/local name when user does not know scientific name. Required when especie_id is NULL';
-COMMENT ON COLUMN especie_data_source.data_type IS 'Type of data: planting_month, flowering_month, fruiting_month, days_to_harvest, medicinal_property, agroecological_property, etc.';
-COMMENT ON COLUMN especie_data_source.city IS 'City where observation was made - enables IP-based proximity matching';
-COMMENT ON COLUMN especie_data_source.state IS 'State/province for regional aggregation';
-COMMENT ON COLUMN especie_data_source.latitude IS 'Precise latitude for distance calculations';
-COMMENT ON COLUMN especie_data_source.longitude IS 'Precise longitude for distance calculations';
-COMMENT ON COLUMN especie_data_source.climate_zone IS 'Optional Köppen climate classification (tropical, subtropical, etc.)';
-COMMENT ON COLUMN especie_data_source.verification_status IS 'pending, community_validated, expert_verified, rejected';
-COMMENT ON COLUMN especie_data_source.data_value IS 'Flexible JSONB field to store various data types: months array, date ranges, numeric values, etc.';
-
--- Track user contributions and reputation for botanical data
-CREATE TABLE usuario_contributor_stats (
-    usuario_id UUID PRIMARY KEY,
-    
-    -- Contribution counts
-    total_submissions INTEGER DEFAULT 0,
-    verified_submissions INTEGER DEFAULT 0,
-    flagged_submissions INTEGER DEFAULT 0,
-    expert_reviews_performed INTEGER DEFAULT 0,
-    
-    -- Quality score (0-1000+)
-    reputation_score INTEGER DEFAULT 0,
-    
-    -- Specializations and expertise
-    expertise_areas TEXT[],
-    is_verified_expert BOOLEAN DEFAULT FALSE,
-    expert_verified_by UUID,
-    expert_verified_at TIMESTAMP(3),
-    expert_credentials TEXT,
-    
-    -- Activity tracking
-    first_contribution_at TIMESTAMP(3),
-    last_contribution_at TIMESTAMP(3),
-    
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-COMMENT ON TABLE usuario_contributor_stats IS 'Reputation system for contributors of botanical data';
-COMMENT ON COLUMN usuario_contributor_stats.reputation_score IS 'Calculated score: 0-50 (New), 51-200 (Trusted), 201-500 (Established), 501+ (Expert)';
-COMMENT ON COLUMN usuario_contributor_stats.expertise_areas IS 'Array of specializations: climate zones, plant families, regions, etc.';
-
--- Track confirmations from other users (peer validation)
-CREATE TABLE especie_data_confirmation (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    especie_data_source_id UUID NOT NULL,
-    confirmed_by UUID NOT NULL,
-    confirmation_type VARCHAR(30) NOT NULL,
-    notes TEXT,
-    
-    -- Geographic context of confirmer
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    
-    UNIQUE(especie_data_source_id, confirmed_by)
-);
-
-COMMENT ON TABLE especie_data_confirmation IS 'Community validation of species data submissions with geographic context';
-COMMENT ON COLUMN especie_data_confirmation.confirmation_type IS 'personal_experience, literature_match, expert_review, field_observation';
-COMMENT ON COLUMN especie_data_confirmation.city IS 'City where confirmer is located - shows geographic diversity of validation';
-
--- Track flags and disputes
-CREATE TABLE especie_data_flag (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    especie_data_source_id UUID NOT NULL,
-    flagged_by UUID NOT NULL,
-    flag_reason VARCHAR(50) NOT NULL,
-    description TEXT,
-    
-    -- Geographic context of flagger (important for regional disputes)
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    
-    resolved BOOLEAN DEFAULT FALSE,
-    resolved_by UUID,
-    resolution_notes TEXT,
-    resolved_at TIMESTAMP(3),
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-COMMENT ON TABLE especie_data_flag IS 'Quality control flags for disputed or inaccurate data with geographic context';
-COMMENT ON COLUMN especie_data_flag.flag_reason IS 'inaccurate, wrong_climate, needs_reference, duplicate, outdated, incomplete, spam, wrong_region';
-COMMENT ON COLUMN especie_data_flag.city IS 'City where flagger is located - helps understand regional data disputes';
-
--- Track edit history for transparency
-CREATE TABLE especie_data_edit_history (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    especie_data_source_id UUID NOT NULL,
-    edited_by UUID NOT NULL,
-    field_changed VARCHAR(50) NOT NULL,
-    old_value JSONB,
-    new_value JSONB,
-    edit_reason TEXT,
-    
-    -- Geographic context of editor
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-COMMENT ON TABLE especie_data_edit_history IS 'Full audit trail of all changes to species data with editor location';
-COMMENT ON COLUMN especie_data_edit_history.city IS 'City where editor is located - provides context for regional data updates';
-
--- Track discussion/comments on data entries
-CREATE TABLE especie_data_discussion (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    especie_data_source_id UUID NOT NULL,
-    usuario_id UUID NOT NULL,
-    comment_text TEXT NOT NULL,
-    parent_comment_id UUID,
-    helpful_votes INTEGER DEFAULT 0,
-    
-    -- Geographic context of commenter
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-COMMENT ON TABLE especie_data_discussion IS 'Discussion threads for collaborative data refinement with commenter location';
-COMMENT ON COLUMN especie_data_discussion.city IS 'City where commenter is located - shows diversity of regional perspectives';
 
 -- Badges and achievements for gamification
 CREATE TABLE contributor_badge (
@@ -697,6 +512,44 @@ CREATE TABLE tabela (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     nome VARCHAR(100) NOT NULL UNIQUE
 );
+
+-- dado_botanico
+CREATE TABLE dado_botanico (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    nome VARCHAR(100) NOT NULL UNIQUE
+);
+
+-- dado_botanico_voto
+CREATE TABLE dado_botanico_voto (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    dado_botanico_id UUID NOT NULL,
+    id_no_dado_botanico UUID NOT NULL,
+    up_or_down_vote BOOLEAN NOT NULL,
+    is_expert BOOLEAN NOT NULL DEFAULT FALSE,
+    note TEXT,
+    referencia_id UUID,
+    voted_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(usuario_id, dado_botanico_id, id_no_dado_botanico)
+);
+
+COMMENT ON TABLE dado_botanico_voto IS 'Tracks user votes (upvotes/downvotes) on crowdsourced species data';
+COMMENT ON COLUMN dado_botanico_voto.up_or_down_vote IS 'TRUE = upvote, FALSE = downvote';
+COMMENT ON COLUMN dado_botanico_voto.is_expert IS 'TRUE if this vote should be counted as an expert vote';
+COMMENT ON COLUMN dado_botanico_voto.id_no_dado_botanico IS 'The UUID of the specific record being voted on';
+COMMENT ON COLUMN dado_botanico_voto.note IS 'Optional note explaining the vote or providing additional context';
+COMMENT ON COLUMN dado_botanico_voto.referencia_id IS 'Optional reference/citation supporting the vote';
+
+-- dado_botanico_referencia
+CREATE TABLE dado_botanico_referencia (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    dado_botanico_id UUID NOT NULL,
+    id_no_dado_botanico UUID NOT NULL,
+    referencia_id UUID NOT NULL
+);
+
+COMMENT ON TABLE dado_botanico_referencia IS 'Links references/citations to botanical data entries';
 
 -- tabela_modificada
 CREATE TABLE tabela_modificada (
@@ -1017,12 +870,6 @@ ADD CONSTRAINT fk_especie_propriedade_medicinal_propriedade_id
     ON DELETE CASCADE;
 
 ALTER TABLE especie_propriedade_medicinal
-ADD CONSTRAINT fk_especie_propriedade_medicinal_referencia_id
-    FOREIGN KEY (referencia_id)
-    REFERENCES referencia(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE especie_propriedade_medicinal
 ADD CONSTRAINT fk_especie_propriedade_medicinal_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
@@ -1047,12 +894,6 @@ ADD CONSTRAINT fk_especie_propriedade_agroecologica_propriedade_id
     ON DELETE CASCADE;
 
 ALTER TABLE especie_propriedade_agroecologica
-ADD CONSTRAINT fk_especie_propriedade_agroecologica_referencia_id
-    FOREIGN KEY (referencia_id)
-    REFERENCES referencia(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE especie_propriedade_agroecologica
 ADD CONSTRAINT fk_especie_propriedade_agroecologica_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
@@ -1063,12 +904,6 @@ ADD CONSTRAINT fk_especie_mes_plantio_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
     ON DELETE CASCADE;
-
-ALTER TABLE especie_mes_plantio
-ADD CONSTRAINT fk_especie_mes_plantio_referencia_id
-    FOREIGN KEY (referencia_id)
-    REFERENCES referencia(id)
-    ON DELETE SET NULL;
 
 ALTER TABLE especie_mes_plantio
 ADD CONSTRAINT fk_especie_mes_plantio_created_by
@@ -1083,12 +918,6 @@ ADD CONSTRAINT fk_especie_mes_floracao_especie_id
     ON DELETE CASCADE;
 
 ALTER TABLE especie_mes_floracao
-ADD CONSTRAINT fk_especie_mes_floracao_referencia_id
-    FOREIGN KEY (referencia_id)
-    REFERENCES referencia(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE especie_mes_floracao
 ADD CONSTRAINT fk_especie_mes_floracao_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
@@ -1099,12 +928,6 @@ ADD CONSTRAINT fk_especie_mes_frutificacao_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
     ON DELETE CASCADE;
-
-ALTER TABLE especie_mes_frutificacao
-ADD CONSTRAINT fk_especie_mes_frutificacao_referencia_id
-    FOREIGN KEY (referencia_id)
-    REFERENCES referencia(id)
-    ON DELETE SET NULL;
 
 ALTER TABLE especie_mes_frutificacao
 ADD CONSTRAINT fk_especie_mes_frutificacao_created_by
@@ -1119,12 +942,6 @@ ADD CONSTRAINT fk_especie_dias_plantio_colheita_especie_id
     ON DELETE CASCADE;
 
 ALTER TABLE especie_dias_plantio_colheita
-ADD CONSTRAINT fk_especie_dias_plantio_colheita_referencia_id
-    FOREIGN KEY (referencia_id)
-    REFERENCES referencia(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE especie_dias_plantio_colheita
 ADD CONSTRAINT fk_especie_dias_plantio_colheita_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
@@ -1135,103 +952,6 @@ ADD CONSTRAINT fk_especie_dias_plantio_colheita_parte_da_planta_id
     FOREIGN KEY (parte_da_planta_id)
     REFERENCES parte_da_planta(id)
     ON DELETE SET NULL;
-
--- Data Quality System Foreign Keys
-ALTER TABLE especie_data_source
-ADD CONSTRAINT fk_especie_data_source_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_data_source
-ADD CONSTRAINT fk_especie_data_source_submitted_by
-    FOREIGN KEY (submitted_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_data_source
-ADD CONSTRAINT fk_especie_data_source_referencia_id
-    FOREIGN KEY (referencia_id)
-    REFERENCES referencia(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE especie_data_source
-ADD CONSTRAINT fk_especie_data_source_verified_by
-    FOREIGN KEY (verified_by)
-    REFERENCES usuario(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE usuario_contributor_stats
-ADD CONSTRAINT fk_usuario_contributor_stats_usuario_id
-    FOREIGN KEY (usuario_id)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE usuario_contributor_stats
-ADD CONSTRAINT fk_usuario_contributor_stats_expert_verified_by
-    FOREIGN KEY (expert_verified_by)
-    REFERENCES usuario(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE especie_data_confirmation
-ADD CONSTRAINT fk_especie_data_confirmation_especie_data_source_id
-    FOREIGN KEY (especie_data_source_id)
-    REFERENCES especie_data_source(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_data_confirmation
-ADD CONSTRAINT fk_especie_data_confirmation_confirmed_by
-    FOREIGN KEY (confirmed_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_data_flag
-ADD CONSTRAINT fk_especie_data_flag_especie_data_source_id
-    FOREIGN KEY (especie_data_source_id)
-    REFERENCES especie_data_source(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_data_flag
-ADD CONSTRAINT fk_especie_data_flag_flagged_by
-    FOREIGN KEY (flagged_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_data_flag
-ADD CONSTRAINT fk_especie_data_flag_resolved_by
-    FOREIGN KEY (resolved_by)
-    REFERENCES usuario(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE especie_data_edit_history
-ADD CONSTRAINT fk_especie_data_edit_history_especie_data_source_id
-    FOREIGN KEY (especie_data_source_id)
-    REFERENCES especie_data_source(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_data_edit_history
-ADD CONSTRAINT fk_especie_data_edit_history_edited_by
-    FOREIGN KEY (edited_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_data_discussion
-ADD CONSTRAINT fk_especie_data_discussion_especie_data_source_id
-    FOREIGN KEY (especie_data_source_id)
-    REFERENCES especie_data_source(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_data_discussion
-ADD CONSTRAINT fk_especie_data_discussion_usuario_id
-    FOREIGN KEY (usuario_id)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_data_discussion
-ADD CONSTRAINT fk_especie_data_discussion_parent_comment_id
-    FOREIGN KEY (parent_comment_id)
-    REFERENCES especie_data_discussion(id)
-    ON DELETE CASCADE;
 
 ALTER TABLE usuario_badge
 ADD CONSTRAINT fk_usuario_badge_usuario_id
@@ -1389,6 +1109,42 @@ ADD CONSTRAINT fk_tabela_modificada_tabela_id
     FOREIGN KEY (tabela_id)
     REFERENCES tabela(id)
     ON DELETE RESTRICT;
+
+ALTER TABLE dado_botanico_voto
+ADD CONSTRAINT fk_dado_botanico_voto_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE dado_botanico_voto
+ADD CONSTRAINT fk_dado_botanico_voto_dado_botanico_id
+    FOREIGN KEY (dado_botanico_id)
+    REFERENCES dado_botanico(id)
+    ON DELETE RESTRICT;
+
+ALTER TABLE dado_botanico_voto
+ADD CONSTRAINT fk_dado_botanico_voto_referencia_id
+    FOREIGN KEY (referencia_id)
+    REFERENCES referencia(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE dado_botanico_referencia
+ADD CONSTRAINT fk_dado_botanico_referencia_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE dado_botanico_referencia
+ADD CONSTRAINT fk_dado_botanico_referencia_dado_botanico_id
+    FOREIGN KEY (dado_botanico_id)
+    REFERENCES dado_botanico(id)
+    ON DELETE RESTRICT;
+
+ALTER TABLE dado_botanico_referencia
+ADD CONSTRAINT fk_dado_botanico_referencia_referencia_id
+    FOREIGN KEY (referencia_id)
+    REFERENCES referencia(id)
+    ON DELETE CASCADE;
 
 ALTER TABLE user_activity_log
 ADD CONSTRAINT fk_user_activity_log_sessao_detail_id
@@ -1770,36 +1526,17 @@ CREATE INDEX IF NOT EXISTS idx_sessao_expires ON sessao(expires_at DESC);
 CREATE INDEX IF NOT EXISTS idx_forbidden_device_unforbidden ON forbidden_device(unforbidden);
 CREATE INDEX IF NOT EXISTS idx_usuario_forbidden_device_usuario_unforbidden ON usuario_forbidden_device(usuario_id, unforbidden);
 
--- Data Quality System indexes
-CREATE INDEX IF NOT EXISTS idx_especie_data_source_especie_id ON especie_data_source(especie_id) WHERE especie_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_especie_data_source_data_type ON especie_data_source(data_type);
-CREATE INDEX IF NOT EXISTS idx_especie_data_source_verification_status ON especie_data_source(verification_status);
-CREATE INDEX IF NOT EXISTS idx_especie_data_source_submitted_by ON especie_data_source(submitted_by);
-CREATE INDEX IF NOT EXISTS idx_especie_data_source_especie_type ON especie_data_source(especie_id, data_type, verification_status) WHERE especie_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_especie_data_source_unidentified ON especie_data_source(plant_name_provided, created_at) WHERE especie_id IS NULL;
-CREATE INDEX IF NOT EXISTS idx_especie_data_source_climate ON especie_data_source(climate_zone) WHERE climate_zone IS NOT NULL;
-
--- Geographic proximity indexes for IP-based matching
-CREATE INDEX IF NOT EXISTS idx_especie_data_source_city ON especie_data_source(city, state) WHERE city IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_especie_data_source_state ON especie_data_source(state, country);
-CREATE INDEX IF NOT EXISTS idx_especie_data_source_location ON especie_data_source(city, state, country) WHERE city IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_especie_data_source_coordinates ON especie_data_source(latitude, longitude) WHERE latitude IS NOT NULL AND longitude IS NOT NULL;
-
-CREATE INDEX IF NOT EXISTS idx_usuario_contributor_stats_reputation ON usuario_contributor_stats(reputation_score DESC);
-CREATE INDEX IF NOT EXISTS idx_usuario_contributor_stats_expert ON usuario_contributor_stats(is_verified_expert) WHERE is_verified_expert = TRUE;
-
-CREATE INDEX IF NOT EXISTS idx_especie_data_confirmation_source ON especie_data_confirmation(especie_data_source_id);
-CREATE INDEX IF NOT EXISTS idx_especie_data_confirmation_user ON especie_data_confirmation(confirmed_by);
-
-CREATE INDEX IF NOT EXISTS idx_especie_data_flag_source ON especie_data_flag(especie_data_source_id);
-CREATE INDEX IF NOT EXISTS idx_especie_data_flag_resolved ON especie_data_flag(resolved) WHERE resolved = FALSE;
-
-CREATE INDEX IF NOT EXISTS idx_especie_data_edit_history_source ON especie_data_edit_history(especie_data_source_id, created_at DESC);
-
-CREATE INDEX IF NOT EXISTS idx_especie_data_discussion_source ON especie_data_discussion(especie_data_source_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_especie_data_discussion_parent ON especie_data_discussion(parent_comment_id) WHERE parent_comment_id IS NOT NULL;
-
 CREATE INDEX IF NOT EXISTS idx_usuario_badge_usuario ON usuario_badge(usuario_id);
+
+-- dado_botanico_voto indexes
+CREATE INDEX IF NOT EXISTS idx_dado_botanico_voto_usuario_id ON dado_botanico_voto(usuario_id);
+CREATE INDEX IF NOT EXISTS idx_dado_botanico_voto_tabela_item ON dado_botanico_voto(dado_botanico_id, id_no_dado_botanico);
+CREATE INDEX IF NOT EXISTS idx_dado_botanico_voto_voted_at ON dado_botanico_voto(voted_at DESC);
+
+-- dado_botanico_referencia indexes
+CREATE INDEX IF NOT EXISTS idx_dado_botanico_referencia_usuario_id ON dado_botanico_referencia(usuario_id);
+CREATE INDEX IF NOT EXISTS idx_dado_botanico_referencia_tabela_item ON dado_botanico_referencia(dado_botanico_id, id_no_dado_botanico);
+CREATE INDEX IF NOT EXISTS idx_dado_botanico_referencia_referencia_id ON dado_botanico_referencia(referencia_id);
 
 -- TabelaModificada index for activity log joins
 CREATE INDEX IF NOT EXISTS idx_tabela_modificada_tabela_id ON tabela_modificada(tabela_id);
@@ -1889,18 +1626,29 @@ INSERT INTO tabela (nome) VALUES
     ('especie_mes_floracao'),
     ('especie_mes_frutificacao'),
     ('especie_dias_plantio_colheita'),
-    ('especie_data_source'),
-    ('usuario_contributor_stats'),
-    ('especie_data_confirmation'),
-    ('especie_data_flag'),
-    ('especie_data_edit_history'),
-    ('especie_data_discussion'),
     ('contributor_badge'),
     ('usuario_badge'),
     ('funcionalidade'),
     ('acesso'),
     ('tabela'),
     ('tabela_modificada'),
+    ('dado_botanico'),
+    ('dado_botanico_voto'),
+    ('dado_botanico_referencia'),
     ('user_activity_log')
+ON CONFLICT (nome) DO NOTHING;
+
+-- =============================================================================
+-- SEED: dado_botanico (metadata for all botanical data tables)
+-- =============================================================================
+-- This table lists all tables that contain botanical data that can receive votes and references.
+
+INSERT INTO dado_botanico (nome) VALUES
+    ('especie_propriedade_medicinal'),
+    ('especie_propriedade_agroecologica'),
+    ('especie_mes_plantio'),
+    ('especie_mes_floracao'),
+    ('especie_mes_frutificacao'),
+    ('especie_dias_plantio_colheita')
 ON CONFLICT (nome) DO NOTHING;
 

@@ -159,7 +159,6 @@ Table especie_propriedade_medicinal [headercolor: #808080] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   propriedade_medicinal_id uuid [not null, ref: > propriedade_medicinal.id]
-  referencia_id uuid [ref: > referencia.id]
   
   // Crowdsourcing metadata
   created_by uuid [not null, ref: > usuario.id, note: 'User who created this entry']
@@ -171,6 +170,7 @@ Table especie_propriedade_medicinal [headercolor: #808080] {
   country varchar(100) [default: 'Brasil']
   latitude decimal(10,8) [note: 'Precise coordinates']
   longitude decimal(11,8)
+  clima varchar(100)
   
   // Community voting
   upvotes int [default: 0, note: 'Community upvotes']
@@ -190,7 +190,6 @@ Table especie_propriedade_agroecologica [headercolor: #808080] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   propriedade_agroecologica_id uuid [not null, ref: > propriedade_agroecologica.id]
-  referencia_id uuid [ref: > referencia.id]
   
   // Crowdsourcing metadata
   created_by uuid [not null, ref: > usuario.id, note: 'User who created this entry']
@@ -202,6 +201,7 @@ Table especie_propriedade_agroecologica [headercolor: #808080] {
   country varchar(100) [default: 'Brasil']
   latitude decimal(10,8) [note: 'Precise coordinates']
   longitude decimal(11,8)
+  clima varchar(100)
   
   // Community voting
   upvotes int [default: 0, note: 'Community upvotes']
@@ -214,7 +214,6 @@ Table especie_mes_plantio [headercolor: #808080] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   mes int [not null, note: 'Month number 1-12 (1=January, 12=December)']
-  referencia_id uuid [ref: > referencia.id]
   
   // Crowdsourcing metadata
   created_by uuid [not null, ref: > usuario.id, note: 'User who created this entry']
@@ -226,6 +225,7 @@ Table especie_mes_plantio [headercolor: #808080] {
   country varchar(100) [default: 'Brasil']
   latitude decimal(10,8) [note: 'Precise coordinates']
   longitude decimal(11,8)
+  clima varchar(100)
   
   // Community voting
   upvotes int [default: 0, note: 'Community upvotes']
@@ -238,7 +238,6 @@ Table especie_mes_floracao [headercolor: #808080] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   mes int [not null, note: 'Month number 1-12 (1=January, 12=December)']
-  referencia_id uuid [ref: > referencia.id]
   
   // Crowdsourcing metadata
   created_by uuid [not null, ref: > usuario.id, note: 'User who created this entry']
@@ -250,6 +249,7 @@ Table especie_mes_floracao [headercolor: #808080] {
   country varchar(100) [default: 'Brasil']
   latitude decimal(10,8) [note: 'Precise coordinates']
   longitude decimal(11,8)
+  clima varchar(100)
   
   // Community voting
   upvotes int [default: 0, note: 'Community upvotes']
@@ -262,7 +262,6 @@ Table especie_mes_frutificacao [headercolor: #808080] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   mes int [not null, note: 'Month number 1-12 (1=January, 12=December)']
-  referencia_id uuid [ref: > referencia.id]
   
   // Crowdsourcing metadata
   created_by uuid [not null, ref: > usuario.id, note: 'User who created this entry']
@@ -274,6 +273,7 @@ Table especie_mes_frutificacao [headercolor: #808080] {
   country varchar(100) [default: 'Brasil']
   latitude decimal(10,8) [note: 'Precise coordinates']
   longitude decimal(11,8)
+  clima varchar(100)
   
   // Community voting
   upvotes int [default: 0, note: 'Community upvotes']
@@ -287,7 +287,6 @@ Table especie_dias_plantio_colheita [headercolor: #808080] {
   especie_id uuid [not null, ref: > especie.id]
   dias_min int [note: 'Minimum days from planting to harvest']
   dias_max int [note: 'Maximum days from planting to harvest']
-  referencia_id uuid [ref: > referencia.id]
   parte_da_planta_id uuid [ref: > parte_da_planta.id]
   
   // Crowdsourcing metadata
@@ -300,195 +299,13 @@ Table especie_dias_plantio_colheita [headercolor: #808080] {
   country varchar(100) [default: 'Brasil']
   latitude decimal(10,8) [note: 'Precise coordinates']
   longitude decimal(11,8)
+  clima varchar(100)
   
   // Community voting
   upvotes int [default: 0, note: 'Community upvotes']
   downvotes int [default: 0, note: 'Community downvotes']
   expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
   expert_downvotes int [default: 0, note: 'Expert downvotes']
-}
-
-// =============================================================================
-// DATA QUALITY & CROWDSOURCING SYSTEM
-// =============================================================================
-
-Table especie_data_source [headercolor: #4A90E2] {
-  id uuid [pk]
-  especie_id uuid [ref: > especie.id, note: 'Species ID - nullable to allow submissions when scientific name unknown. NULL = needs identification']
-  data_type varchar(50) [not null, note: 'planting_month, flowering_month, fruiting_month, days_to_harvest, medicinal_property, agroecological_property']
-  
-  // For unknown species identification
-  plant_name_provided varchar(255) [note: 'Common/local plant name when especie_id is NULL. Required when especie_id is NULL']
-  
-  // Contributor information
-  submitted_by uuid [not null, ref: > usuario.id, note: 'User who submitted this data']
-  referencia_id uuid [ref: > referencia.id, note: 'Optional reference/citation']
-  
-  // Precise geographic location (for IP-based proximity matching)
-  city varchar(100) [note: 'City where observation was made - enables IP-based proximity matching']
-  state varchar(100) [note: 'State/province for regional aggregation']
-  country varchar(100) [default: 'Brasil', note: 'Country for international data']
-  latitude decimal(10,8) [note: 'Precise latitude for distance calculations']
-  longitude decimal(11,8) [note: 'Precise longitude for distance calculations']
-  
-  // Optional botanical climate classification
-  climate_zone varchar(50) [note: 'Köppen climate classification (tropical, subtropical, etc.)']
-  
-  // Temporal context
-  observation_year int [note: 'Year of observation/data collection']
-  observation_month int [note: 'Month of observation (1-12)']
-  
-  // The actual data (JSONB for flexibility)
-  data_value jsonb [not null, note: 'Flexible field for months array, date ranges, numeric values, etc.']
-  
-  // Quality metrics
-  confidence_level int [default: 1, note: '1-5 scale, higher is more confident']
-  verification_status varchar(20) [default: 'pending', note: 'pending, community_validated, expert_verified, rejected']
-  verified_by uuid [ref: > usuario.id, note: 'Expert who verified this data']
-  verified_at timestamp
-  
-  // Community feedback counters
-  confirmations_count int [default: 0]
-  flags_count int [default: 0]
-  
-  notes text [note: 'Additional context or observations']
-  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
-  updated_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
-  
-  indexes {
-    (especie_id, data_type, verification_status) [name: 'idx_especie_data_source_especie_type', note: 'Only for identified species']
-    especie_id [name: 'idx_especie_data_source_especie_id', note: 'Partial index WHERE NOT NULL']
-    data_type [name: 'idx_especie_data_source_data_type']
-    verification_status [name: 'idx_especie_data_source_verification_status']
-    submitted_by [name: 'idx_especie_data_source_submitted_by']
-    (plant_name_provided, created_at) [name: 'idx_especie_data_source_unidentified', note: 'For finding plants needing ID WHERE especie_id IS NULL']
-    (city, state) [name: 'idx_especie_data_source_city', note: 'Geographic proximity matching']
-    (state, country) [name: 'idx_especie_data_source_state']
-    (city, state, country) [name: 'idx_especie_data_source_location']
-    (latitude, longitude) [name: 'idx_especie_data_source_coordinates', note: 'For distance calculations']
-  }
-  
-  Note: 'Requires either especie_id OR plant_name_provided (CHECK constraint)'
-}
-
-Table usuario_contributor_stats [headercolor: #4A90E2] {
-  usuario_id uuid [pk, ref: - usuario.id, note: 'One-to-one with usuario']
-  
-  // Contribution counts
-  total_submissions int [default: 0]
-  verified_submissions int [default: 0]
-  flagged_submissions int [default: 0]
-  expert_reviews_performed int [default: 0]
-  
-  // Quality score and reputation
-  reputation_score int [default: 0, note: '0-50: New, 51-200: Trusted, 201-500: Established, 501+: Expert']
-  
-  // Specializations and expertise
-  expertise_areas text[] [note: 'Array of specializations: climate zones, plant families, regions']
-  is_verified_expert bool [default: false]
-  expert_verified_by uuid [ref: > usuario.id]
-  expert_verified_at timestamp
-  expert_credentials text
-  
-  // Activity tracking
-  first_contribution_at timestamp
-  last_contribution_at timestamp
-  
-  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
-  updated_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
-  
-  indexes {
-    reputation_score [name: 'idx_usuario_contributor_stats_reputation', note: 'DESC order']
-    is_verified_expert [name: 'idx_usuario_contributor_stats_expert']
-  }
-}
-
-Table especie_data_confirmation [headercolor: #4A90E2] {
-  id uuid [pk]
-  especie_data_source_id uuid [not null, ref: > especie_data_source.id]
-  confirmed_by uuid [not null, ref: > usuario.id]
-  confirmation_type varchar(30) [not null, note: 'personal_experience, literature_match, expert_review, field_observation']
-  notes text
-  
-  // Geographic context of confirmer
-  city varchar(100) [note: 'City where confirmer is located']
-  state varchar(100) [note: 'Shows geographic diversity of validation']
-  country varchar(100) [default: 'Brasil']
-  
-  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
-  
-  indexes {
-    (especie_data_source_id, confirmed_by) [unique, name: 'uq_especie_data_confirmation']
-    especie_data_source_id [name: 'idx_especie_data_confirmation_source']
-    confirmed_by [name: 'idx_especie_data_confirmation_user']
-  }
-}
-
-Table especie_data_flag [headercolor: #4A90E2] {
-  id uuid [pk]
-  especie_data_source_id uuid [not null, ref: > especie_data_source.id]
-  flagged_by uuid [not null, ref: > usuario.id]
-  flag_reason varchar(50) [not null, note: 'inaccurate, wrong_climate, needs_reference, duplicate, outdated, incomplete, spam, wrong_region']
-  description text
-  
-  // Geographic context of flagger (important for regional disputes)
-  city varchar(100) [note: 'City where flagger is located']
-  state varchar(100) [note: 'Helps understand regional data disputes']
-  country varchar(100) [default: 'Brasil']
-  
-  resolved bool [default: false]
-  resolved_by uuid [ref: > usuario.id]
-  resolution_notes text
-  resolved_at timestamp
-  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
-  
-  indexes {
-    especie_data_source_id [name: 'idx_especie_data_flag_source']
-    resolved [name: 'idx_especie_data_flag_resolved']
-  }
-}
-
-Table especie_data_edit_history [headercolor: #4A90E2] {
-  id uuid [pk]
-  especie_data_source_id uuid [not null, ref: > especie_data_source.id]
-  edited_by uuid [not null, ref: > usuario.id]
-  field_changed varchar(50) [not null, note: 'Name of field that was edited']
-  old_value jsonb [note: 'Previous value']
-  new_value jsonb [note: 'New value']
-  edit_reason text
-  
-  // Geographic context of editor
-  city varchar(100) [note: 'City where editor is located']
-  state varchar(100) [note: 'Provides context for regional data updates']
-  country varchar(100) [default: 'Brasil']
-  
-  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
-  
-  indexes {
-    (especie_data_source_id, created_at) [name: 'idx_especie_data_edit_history_source', note: 'DESC order on created_at']
-  }
-}
-
-Table especie_data_discussion [headercolor: #4A90E2] {
-  id uuid [pk]
-  especie_data_source_id uuid [not null, ref: > especie_data_source.id]
-  usuario_id uuid [not null, ref: > usuario.id]
-  comment_text text [not null]
-  parent_comment_id uuid [ref: > especie_data_discussion.id, note: 'For nested comments/replies']
-  helpful_votes int [default: 0]
-  
-  // Geographic context of commenter
-  city varchar(100) [note: 'City where commenter is located']
-  state varchar(100) [note: 'Shows diversity of regional perspectives']
-  country varchar(100) [default: 'Brasil']
-  
-  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
-  updated_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
-  
-  indexes {
-    (especie_data_source_id, created_at) [name: 'idx_especie_data_discussion_source', note: 'DESC order on created_at']
-    parent_comment_id [name: 'idx_especie_data_discussion_parent']
-  }
 }
 
 Table contributor_badge [headercolor: #4A90E2] {
@@ -646,6 +463,44 @@ Table ip_block [headercolor: #16a085, note: 'Tracks blocked IP addresses with ti
 Table tabela [headercolor: #126E7A] {
   id uuid [pk]
   nome varchar(100) [not null, unique]
+}
+
+Table dado_botanico [headercolor: #126E7A, note: 'Metadata for all botanical data tables'] {
+  id uuid [pk]
+  nome varchar(100) [not null, unique]
+}
+
+Table dado_botanico_voto [headercolor: #4A90E2, note: 'Tracks user votes (upvotes/downvotes) on crowdsourced species data'] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id]
+  dado_botanico_id uuid [not null, ref: > dado_botanico.id]
+  id_no_dado_botanico uuid [not null]
+  up_or_down_vote boolean [not null, note: 'true = upvote, false = downvote']
+  is_expert boolean [not null, default: false]
+  note text [note: 'Optional note explaining the vote or providing additional context']
+  referencia_id uuid [ref: > referencia.id, note: 'Optional reference/citation supporting the vote']
+  voted_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  
+  indexes {
+    (usuario_id, dado_botanico_id, id_no_dado_botanico) [unique, name: 'uq_dado_botanico_voto_item', note: 'Ensures one vote per user per item']
+    usuario_id [name: 'idx_dado_botanico_voto_usuario_id']
+    (dado_botanico_id, id_no_dado_botanico) [name: 'idx_dado_botanico_voto_tabela_item']
+    voted_at [name: 'idx_dado_botanico_voto_voted_at', note: 'DESC order']
+  }
+}
+
+Table dado_botanico_referencia [headercolor: #4A90E2, note: 'Links references/citations to botanical data entries'] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id]
+  dado_botanico_id uuid [not null, ref: > dado_botanico.id]
+  id_no_dado_botanico uuid [not null]
+  referencia_id uuid [not null, ref: > referencia.id]
+  
+  indexes {
+    usuario_id [name: 'idx_dado_botanico_referencia_usuario_id']
+    (dado_botanico_id, id_no_dado_botanico) [name: 'idx_dado_botanico_referencia_tabela_item']
+    referencia_id [name: 'idx_dado_botanico_referencia_referencia_id']
+  }
 }
 
 Table tabela_modificada [headercolor: #126E7A] {
@@ -916,3 +771,9 @@ Ref: "usuario_funcionalidade_acesso"."funcionalidade_id" > "funcionalidade"."id"
 Ref: "usuario_funcionalidade_acesso"."acesso_id" > "acesso"."id" [color: #e84393]
 Ref: "usuario_funcionalidade_acesso"."granted_by" > "usuario"."id"
 Ref: "usuario_funcionalidade_acesso"."deleted_by" > "usuario"."id"
+Ref: dado_botanico_voto.usuario_id > usuario.id
+Ref: dado_botanico_voto.dado_botanico_id > dado_botanico.id
+Ref: dado_botanico_voto.referencia_id > referencia.id
+Ref: dado_botanico_referencia.usuario_id > usuario.id
+Ref: dado_botanico_referencia.dado_botanico_id > dado_botanico.id
+Ref: dado_botanico_referencia.referencia_id > referencia.id

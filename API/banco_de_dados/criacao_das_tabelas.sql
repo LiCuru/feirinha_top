@@ -234,10 +234,11 @@ CREATE TABLE especie_propriedade_agroecologica (
     expert_downvotes INTEGER DEFAULT 0
 );
 
--- especie_mes_plantio (crowdsourced data with voting)
-CREATE TABLE especie_mes_plantio (
+-- especie_mes_evento (crowdsourced data with voting - unified phenological events)
+CREATE TABLE especie_mes_evento (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
+    tipo_evento VARCHAR(50) NOT NULL,
     mes INTEGER NOT NULL CHECK (mes BETWEEN 1 AND 12),
     
     -- Crowdsourcing metadata
@@ -256,64 +257,15 @@ CREATE TABLE especie_mes_plantio (
     upvotes INTEGER DEFAULT 0,
     downvotes INTEGER DEFAULT 0,
     expert_upvotes INTEGER DEFAULT 0,
-    expert_downvotes INTEGER DEFAULT 0
+    expert_downvotes INTEGER DEFAULT 0,
+    
+    -- Ensure unique combination of species, event type, and month
+    UNIQUE(especie_id, tipo_evento, mes)
 );
 
-COMMENT ON COLUMN especie_mes_plantio.mes IS 'Month number 1-12 (1=January, 12=December)';
-
--- especie_mes_floracao (crowdsourced data with voting)
-CREATE TABLE especie_mes_floracao (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    especie_id UUID NOT NULL,
-    mes INTEGER NOT NULL CHECK (mes BETWEEN 1 AND 12),
-    
-    -- Crowdsourcing metadata
-    created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    
-    -- Geographic context
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    latitude DECIMAL(10, 8),
-    longitude DECIMAL(11, 8),
-    clima VARCHAR(100),
-    
-    -- Community voting
-    upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0,
-    expert_upvotes INTEGER DEFAULT 0,
-    expert_downvotes INTEGER DEFAULT 0
-);
-
-COMMENT ON COLUMN especie_mes_floracao.mes IS 'Month number 1-12 (1=January, 12=December)';
-
--- especie_mes_frutificacao (crowdsourced data with voting)
-CREATE TABLE especie_mes_frutificacao (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    especie_id UUID NOT NULL,
-    mes INTEGER NOT NULL CHECK (mes BETWEEN 1 AND 12),
-    
-    -- Crowdsourcing metadata
-    created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    
-    -- Geographic context
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    latitude DECIMAL(10, 8),
-    longitude DECIMAL(11, 8),
-    clima VARCHAR(100),
-    
-    -- Community voting
-    upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0,
-    expert_upvotes INTEGER DEFAULT 0,
-    expert_downvotes INTEGER DEFAULT 0
-);
-
-COMMENT ON COLUMN especie_mes_frutificacao.mes IS 'Month number 1-12 (1=January, 12=December)';
+COMMENT ON TABLE especie_mes_evento IS 'Unified table for phenological events (planting, flowering, fruiting)';
+COMMENT ON COLUMN especie_mes_evento.tipo_evento IS 'Event type: plantio, floracao, frutificacao';
+COMMENT ON COLUMN especie_mes_evento.mes IS 'Month number 1-12 (1=January, 12=December)';
 
 -- especie_dias_plantio_colheita (crowdsourced data with voting)
 CREATE TABLE especie_dias_plantio_colheita (
@@ -883,38 +835,14 @@ ADD CONSTRAINT fk_especie_propriedade_agroecologica_created_by
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE especie_mes_plantio
-ADD CONSTRAINT fk_especie_mes_plantio_especie_id
+ALTER TABLE especie_mes_evento
+ADD CONSTRAINT fk_especie_mes_evento_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
     ON DELETE CASCADE;
 
-ALTER TABLE especie_mes_plantio
-ADD CONSTRAINT fk_especie_mes_plantio_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_mes_floracao
-ADD CONSTRAINT fk_especie_mes_floracao_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_mes_floracao
-ADD CONSTRAINT fk_especie_mes_floracao_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_mes_frutificacao
-ADD CONSTRAINT fk_especie_mes_frutificacao_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_mes_frutificacao
-ADD CONSTRAINT fk_especie_mes_frutificacao_created_by
+ALTER TABLE especie_mes_evento
+ADD CONSTRAINT fk_especie_mes_evento_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
@@ -1506,6 +1434,12 @@ CREATE INDEX IF NOT EXISTS idx_usuario_forbidden_device_usuario_unforbidden ON u
 
 CREATE INDEX IF NOT EXISTS idx_usuario_badge_usuario ON usuario_badge(usuario_id);
 
+-- especie_mes_evento indexes
+CREATE INDEX IF NOT EXISTS idx_especie_mes_evento_especie_id ON especie_mes_evento(especie_id);
+CREATE INDEX IF NOT EXISTS idx_especie_mes_evento_tipo ON especie_mes_evento(tipo_evento);
+CREATE INDEX IF NOT EXISTS idx_especie_mes_evento_especie_tipo ON especie_mes_evento(especie_id, tipo_evento);
+CREATE INDEX IF NOT EXISTS idx_especie_mes_evento_created_by ON especie_mes_evento(created_by);
+
 -- dado_botanico_voto indexes
 CREATE INDEX IF NOT EXISTS idx_dado_botanico_voto_usuario_id ON dado_botanico_voto(usuario_id);
 CREATE INDEX IF NOT EXISTS idx_dado_botanico_voto_tabela_item ON dado_botanico_voto(dado_botanico_id, id_no_dado_botanico);
@@ -1600,9 +1534,7 @@ INSERT INTO tabela (nome) VALUES
     ('especie_propriedade_medicinal'),
     ('propriedade_agroecologica'),
     ('especie_propriedade_agroecologica'),
-    ('especie_mes_plantio'),
-    ('especie_mes_floracao'),
-    ('especie_mes_frutificacao'),
+    ('especie_mes_evento'),
     ('especie_dias_plantio_colheita'),
     ('contributor_badge'),
     ('usuario_badge'),
@@ -1624,9 +1556,7 @@ ON CONFLICT (nome) DO NOTHING;
 INSERT INTO dado_botanico (nome) VALUES
     ('especie_propriedade_medicinal'),
     ('especie_propriedade_agroecologica'),
-    ('especie_mes_plantio'),
-    ('especie_mes_floracao'),
-    ('especie_mes_frutificacao'),
+    ('especie_mes_evento'),
     ('especie_dias_plantio_colheita')
 ON CONFLICT (nome) DO NOTHING;
 

@@ -208,9 +208,10 @@ Table especie_propriedade_agroecologica [headercolor: #808080] {
   expert_downvotes int [default: 0, note: 'Expert downvotes']
 }
 
-Table especie_mes_plantio [headercolor: #808080] {
+Table especie_mes_evento [headercolor: #808080, note: 'Unified table for phenological events (planting, flowering, fruiting)'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
+  tipo_evento varchar(50) [not null, note: 'Event type: plantio, floracao, frutificacao']
   mes int [not null, note: 'Month number 1-12 (1=January, 12=December)']
   
   // Crowdsourcing metadata
@@ -230,54 +231,14 @@ Table especie_mes_plantio [headercolor: #808080] {
   downvotes int [default: 0, note: 'Community downvotes']
   expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
   expert_downvotes int [default: 0, note: 'Expert downvotes']
-}
-
-Table especie_mes_floracao [headercolor: #808080] {
-  id uuid [pk]
-  especie_id uuid [not null, ref: > especie.id]
-  mes int [not null, note: 'Month number 1-12 (1=January, 12=December)']
   
-  // Crowdsourcing metadata
-  created_by uuid [not null, ref: > usuario.id, note: 'User who created this entry']
-  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
-  
-  // Geographic context
-  city varchar(100) [note: 'City where observation was made']
-  state varchar(100) [note: 'State/province']
-  country varchar(100) [default: 'Brasil']
-  latitude decimal(10,8) [note: 'Precise coordinates']
-  longitude decimal(11,8)
-  clima varchar(100)
-  
-  // Community voting
-  upvotes int [default: 0, note: 'Community upvotes']
-  downvotes int [default: 0, note: 'Community downvotes']
-  expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
-  expert_downvotes int [default: 0, note: 'Expert downvotes']
-}
-
-Table especie_mes_frutificacao [headercolor: #808080] {
-  id uuid [pk]
-  especie_id uuid [not null, ref: > especie.id]
-  mes int [not null, note: 'Month number 1-12 (1=January, 12=December)']
-  
-  // Crowdsourcing metadata
-  created_by uuid [not null, ref: > usuario.id, note: 'User who created this entry']
-  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
-  
-  // Geographic context
-  city varchar(100) [note: 'City where observation was made']
-  state varchar(100) [note: 'State/province']
-  country varchar(100) [default: 'Brasil']
-  latitude decimal(10,8) [note: 'Precise coordinates']
-  longitude decimal(11,8)
-  clima varchar(100)
-  
-  // Community voting
-  upvotes int [default: 0, note: 'Community upvotes']
-  downvotes int [default: 0, note: 'Community downvotes']
-  expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
-  expert_downvotes int [default: 0, note: 'Expert downvotes']
+  indexes {
+    (especie_id, tipo_evento, mes) [unique, name: 'uq_especie_mes_evento', note: 'Unique combination of species, event type, and month']
+    especie_id [name: 'idx_especie_mes_evento_especie_id']
+    tipo_evento [name: 'idx_especie_mes_evento_tipo']
+    (especie_id, tipo_evento) [name: 'idx_especie_mes_evento_especie_tipo']
+    created_by [name: 'idx_especie_mes_evento_created_by']
+  }
 }
 
 Table especie_dias_plantio_colheita [headercolor: #808080] {

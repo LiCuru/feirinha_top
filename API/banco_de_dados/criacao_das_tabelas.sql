@@ -549,6 +549,12 @@ CREATE TABLE produto (
     endereco_id UUID,
     ativo BOOLEAN NOT NULL DEFAULT TRUE,
     destaque BOOLEAN NOT NULL DEFAULT FALSE,
+    denunciado BOOLEAN NOT NULL DEFAULT FALSE,
+    denunciado_by UUID,
+    denunciado_at TIMESTAMP(3),
+    allowed BOOLEAN NOT NULL DEFAULT FALSE,
+    allowed_by UUID,
+    allowed_at TIMESTAMP(3),
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -1840,6 +1846,18 @@ ALTER TABLE produto
 ADD CONSTRAINT fk_produto_endereco_id
     FOREIGN KEY (endereco_id)
     REFERENCES endereco(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE produto
+ADD CONSTRAINT fk_produto_denunciado_by
+    FOREIGN KEY (denunciado_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE produto
+ADD CONSTRAINT fk_produto_allowed_by
+    FOREIGN KEY (allowed_by)
+    REFERENCES usuario(id)
     ON DELETE SET NULL;
 
 ALTER TABLE produto_imagem

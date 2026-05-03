@@ -507,6 +507,12 @@ Table produto [headercolor: #2ECC71, note: 'Product listings from sellers'] {
   endereco_id uuid [ref: > endereco.id, note: 'Seller location']
   ativo boolean [not null, default: true]
   destaque boolean [not null, default: false, note: 'Featured product']
+  denunciado boolean [not null, default: false]
+  denunciado_by uuid [ref: > usuario.id]
+  denunciado_at timestamp(3)
+  allowed boolean [not null, default: false]
+  allowed_by uuid [ref: > usuario.id]
+  allowed_at timestamp(3)
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   

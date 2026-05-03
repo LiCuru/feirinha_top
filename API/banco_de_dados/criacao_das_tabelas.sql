@@ -23,6 +23,8 @@ CREATE TABLE usuario (
     pix_key_type VARCHAR(20),
     banned BOOLEAN NOT NULL DEFAULT FALSE,
     banned_by UUID,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by UUID,
     deleted_at TIMESTAMP(3),
     two_factor_secret VARCHAR(64),
     two_factor_backup_codes TEXT,
@@ -39,9 +41,7 @@ CREATE TABLE usuario_social_profile (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     social_profile VARCHAR(255) NOT NULL,
-    added_by UUID NOT NULL,
     added_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    deleted_by UUID,
     deleted_at TIMESTAMP(3)
 );
 
@@ -50,9 +50,7 @@ CREATE TABLE usuario_whatsapp (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     whatsapp_number VARCHAR(30) NOT NULL,
-    added_by UUID NOT NULL,
     added_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    deleted_by UUID,
     deleted_at TIMESTAMP(3)
 );
 
@@ -81,6 +79,109 @@ CREATE TABLE sessao (
     revoked_by UUID,
     revoked_at TIMESTAMP(3),
     revoked_reason VARCHAR(100)
+);
+
+-- grupo
+CREATE TABLE grupo (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username_slug VARCHAR(100) UNIQUE,
+    cnpj VARCHAR(18),
+    created_by UUID,
+    created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
+    pix_key VARCHAR(255),
+    pix_key_type VARCHAR(20),
+    is_vendedor BOOLEAN DEFAULT FALSE
+);
+
+-- grupo_commission
+CREATE TABLE grupo_commission (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    grupo_id UUID NOT NULL,
+    commission_percent DECIMAL(5,2) NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_by UUID NOT NULL
+);
+
+-- grupo_nome
+CREATE TABLE grupo_nome (
+    grupo_id UUID NOT NULL,
+    nome VARCHAR(255) NOT NULL,
+    modified_by UUID NOT NULL,
+    modification_type VARCHAR(20) NOT NULL,
+    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- grupo_descricao
+CREATE TABLE grupo_descricao (
+    grupo_id UUID NOT NULL,
+    descricao TEXT NOT NULL,
+    modified_by UUID NOT NULL,
+    modification_type VARCHAR(20) NOT NULL,
+    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- grupo_endereco
+CREATE TABLE grupo_endereco (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    grupo_id UUID NOT NULL,
+    endereco_id UUID NOT NULL,
+    modified_by UUID NOT NULL,
+    modification_type VARCHAR(20) NOT NULL,
+    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- grupo_imagem
+CREATE TABLE grupo_imagem (
+    grupo_id UUID NOT NULL,
+    imagem_id UUID NOT NULL,
+    modified_by UUID NOT NULL,
+    modification_type VARCHAR(20) NOT NULL,
+    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- grupo_usuario_funcionalidade_acesso
+CREATE TABLE grupo_usuario_funcionalidade_acesso (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    grupo_id UUID NOT NULL,
+    usuario_id UUID NOT NULL,
+    funcionalidade_id UUID NOT NULL,
+    acesso_id UUID NOT NULL,
+    granted_by UUID NOT NULL,
+    granted_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
+);
+
+-- grupo_ou_usuario_fornece
+CREATE TABLE grupo_ou_usuario_fornece (
+    grupo_vendedor_id UUID NOT NULL,
+    grupo_fornecedor_id UUID,
+    usuario_fornecedor_id UUID,
+    modified_by UUID NOT NULL,
+    modification_type VARCHAR(20) NOT NULL,
+    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- grupo_whatsapp
+CREATE TABLE grupo_whatsapp (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    grupo_id UUID NOT NULL,
+    whatsapp_number VARCHAR(30) NOT NULL,
+    added_by UUID NOT NULL,
+    added_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
+);
+
+-- grupo_social_profile
+CREATE TABLE grupo_social_profile (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    grupo_id UUID NOT NULL,
+    social_profile VARCHAR(255) NOT NULL,
+    added_by UUID NOT NULL,
+    added_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
 );
 
 -- funcionalidade
@@ -151,9 +252,10 @@ CREATE TABLE especie (
     banned_at TIMESTAMP(3)
 );
 
--- dado_botanico_activity_log
-CREATE TABLE dado_botanico_activity_log (
+-- especie_activity_log
+CREATE TABLE especie_activity_log (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
     dado_botanico_id UUID NOT NULL,
     id_no_dado_botanico UUID NOT NULL,
     activity_type VARCHAR(50) NOT NULL,
@@ -163,10 +265,10 @@ CREATE TABLE dado_botanico_activity_log (
     column_data JSONB
 );
 
-COMMENT ON TABLE dado_botanico_activity_log IS 'Tracks all user activities (create, update, delete) on botanical data entries';
-COMMENT ON COLUMN dado_botanico_activity_log.activity_type IS 'Type of activity: create, update, delete, merge, etc.';
-COMMENT ON COLUMN dado_botanico_activity_log.modified_columns IS 'Comma-separated list of modified column names';
-COMMENT ON COLUMN dado_botanico_activity_log.column_data IS 'JSON object with column names and values that were changed';
+COMMENT ON TABLE especie_activity_log IS 'Tracks all user activities (create, update, delete) on botanical data entries';
+COMMENT ON COLUMN especie_activity_log.activity_type IS 'Type of activity: create, update, delete, merge, etc.';
+COMMENT ON COLUMN especie_activity_log.modified_columns IS 'Comma-separated list of modified column names';
+COMMENT ON COLUMN especie_activity_log.column_data IS 'JSON object with column names and values that were changed';
 
 -- parte_da_planta
 CREATE TABLE parte_da_planta (
@@ -178,6 +280,83 @@ CREATE TABLE parte_da_planta (
     banned_by UUID,
     banned_at TIMESTAMP(3)
 );
+
+-- especie_habitat_natural
+CREATE TABLE especie_habitat_natural (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
+    habitat_natural VARCHAR(255) NOT NULL,
+    upvotes INTEGER DEFAULT 0,
+    downvotes INTEGER DEFAULT 0
+);
+
+COMMENT ON TABLE especie_habitat_natural IS 'Natural habitats where species are found';
+
+-- especie_polinizacao
+CREATE TABLE especie_polinizacao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
+    polinizacao VARCHAR(255) NOT NULL,
+    upvotes INTEGER DEFAULT 0,
+    downvotes INTEGER DEFAULT 0
+);
+
+COMMENT ON TABLE especie_polinizacao IS 'Pollination types and methods';
+
+-- especie_preferencia_solo
+CREATE TABLE especie_preferencia_solo (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
+    preferencia_solo VARCHAR(255) NOT NULL,
+    upvotes INTEGER DEFAULT 0,
+    downvotes INTEGER DEFAULT 0
+);
+
+COMMENT ON TABLE especie_preferencia_solo IS 'Soil type preferences';
+
+-- especie_luz
+CREATE TABLE especie_luz (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
+    luz VARCHAR(255) NOT NULL,
+    upvotes INTEGER DEFAULT 0,
+    downvotes INTEGER DEFAULT 0
+);
+
+COMMENT ON TABLE especie_luz IS 'Light requirements (full sun, partial shade, shade, etc.)';
+
+-- especie_necessidade_agua
+CREATE TABLE especie_necessidade_agua (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
+    necessidade_agua VARCHAR(255) NOT NULL,
+    upvotes INTEGER DEFAULT 0,
+    downvotes INTEGER DEFAULT 0
+);
+
+COMMENT ON TABLE especie_necessidade_agua IS 'Water requirements (low, medium, high, etc.)';
+
+-- especie_uso_economico
+CREATE TABLE especie_uso_economico (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
+    uso_economico VARCHAR(255) NOT NULL,
+    upvotes INTEGER DEFAULT 0,
+    downvotes INTEGER DEFAULT 0
+);
+
+COMMENT ON TABLE especie_uso_economico IS 'Economic uses of the species';
+
+-- especie_propagacao
+CREATE TABLE especie_propagacao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
+    propagacao VARCHAR(255) NOT NULL,
+    upvotes INTEGER DEFAULT 0,
+    downvotes INTEGER DEFAULT 0
+);
+
+COMMENT ON TABLE especie_propagacao IS 'Propagation methods (seed, cutting, division, etc.)';
 
 -- referencia
 CREATE TABLE referencia (
@@ -215,6 +394,7 @@ CREATE TABLE especie_propriedade_medicinal (
     latitude DECIMAL(10, 8),
     longitude DECIMAL(11, 8),
     clima VARCHAR(100),
+    solo VARCHAR(100),
     
     -- Community voting
     upvotes INTEGER DEFAULT 0,
@@ -248,6 +428,7 @@ CREATE TABLE especie_propriedade_agroecologica (
     latitude DECIMAL(10, 8),
     longitude DECIMAL(11, 8),
     clima VARCHAR(100),
+    solo VARCHAR(100),
     
     -- Community voting
     upvotes INTEGER DEFAULT 0,
@@ -270,6 +451,7 @@ CREATE TABLE especie_mes_evento (
     latitude DECIMAL(10, 8),
     longitude DECIMAL(11, 8),
     clima VARCHAR(100),
+    solo VARCHAR(100),
     
     -- Community voting
     upvotes INTEGER DEFAULT 0,
@@ -300,6 +482,7 @@ CREATE TABLE especie_dias_plantio_colheita (
     latitude DECIMAL(10, 8),
     longitude DECIMAL(11, 8),
     clima VARCHAR(100),
+    solo VARCHAR(100),
     
     -- Community voting
     upvotes INTEGER DEFAULT 0,
@@ -312,16 +495,57 @@ CREATE TABLE especie_dias_plantio_colheita (
 -- MARKETPLACE SYSTEM (MVP)
 -- =============================================================================
 
+-- unidade (units of measurement)
+CREATE TABLE unidade (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    unidade VARCHAR(50) NOT NULL UNIQUE
+);
+
+COMMENT ON TABLE unidade IS 'Units of measurement for products (kg, unidade, muda, pacote, etc.)';
+
+-- produto_titulo (product titles)
+CREATE TABLE produto_titulo (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    titulo VARCHAR(255) NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE produto_titulo IS 'Product title history';
+
+-- produto_descricao (product descriptions)
+CREATE TABLE produto_descricao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    descricao TEXT NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE produto_descricao IS 'Product description history';
+
+-- produto_preco_unitario (product unit prices)
+CREATE TABLE produto_preco_unitario (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    preco_unitario DECIMAL(10,2) NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE produto_preco_unitario IS 'Product unit price history';
+
 -- produto (product listings for sale)
 CREATE TABLE produto (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    vendedor_id UUID NOT NULL,
+    grupo_vendedor_id UUID,
+    usuario_vendedor_id UUID,
+    grupo_origem_id UUID,
+    usuario_origem_id UUID,
     especie_id UUID,
-    titulo VARCHAR(255) NOT NULL,
-    descricao TEXT,
-    preco DECIMAL(10,2) NOT NULL,
+    titulo_id UUID,
+    descricao_id UUID,
+    preco_unitario_id UUID,
     quantidade_disponivel INTEGER NOT NULL DEFAULT 0,
-    unidade VARCHAR(50) NOT NULL,
+    unidade_id UUID NOT NULL,
     endereco_id UUID,
     ativo BOOLEAN NOT NULL DEFAULT TRUE,
     destaque BOOLEAN NOT NULL DEFAULT FALSE,
@@ -330,7 +554,6 @@ CREATE TABLE produto (
 );
 
 COMMENT ON TABLE produto IS 'Product listings from sellers';
-COMMENT ON COLUMN produto.unidade IS 'Unit of measurement: unidade, muda, kg, pacote, etc.';
 COMMENT ON COLUMN produto.destaque IS 'Featured/highlighted product';
 
 -- produto_imagem (product images)
@@ -340,92 +563,147 @@ CREATE TABLE produto_imagem (
     imagem_id UUID NOT NULL,
     ordem INTEGER NOT NULL DEFAULT 0,
     principal BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
 );
 
 COMMENT ON TABLE produto_imagem IS 'Images associated with products';
 COMMENT ON COLUMN produto_imagem.principal IS 'Main/primary product image';
 
--- pedido (orders)
-CREATE TABLE pedido (
+-- compra (orders/purchases)
+CREATE TABLE compra (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    comprador_id UUID NOT NULL,
-    vendedor_id UUID NOT NULL,
-    status VARCHAR(50) NOT NULL DEFAULT 'pendente',
-    subtotal DECIMAL(10,2) NOT NULL,
-    taxa_plataforma DECIMAL(10,2) DEFAULT 0,
-    total DECIMAL(10,2) NOT NULL,
-    endereco_entrega_id UUID,
-    observacoes TEXT,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    usuario_comprador_id UUID NOT NULL,
+    grupo_comprador_id UUID,
+    usuario_vendedor_id UUID,
+    grupo_vendedor_id UUID,
+    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    endereco_id UUID,
+    status VARCHAR(50) DEFAULT 'pending',
+    payment_method VARCHAR(50),
+    total_amount DECIMAL(14,4),
+    paid_at TIMESTAMP(3),
+    cancelled_at TIMESTAMP(3),
+    cancelled_by UUID,
+    separado_por UUID,
+    separado_at TIMESTAMP(3),
+    conferido_por UUID,
+    conferido_at TIMESTAMP(3),
+    entregue_por UUID
 );
 
-COMMENT ON TABLE pedido IS 'Customer orders';
-COMMENT ON COLUMN pedido.status IS 'Status: pendente, confirmado, pago, preparando, enviado, entregue, cancelado';
-COMMENT ON COLUMN pedido.taxa_plataforma IS 'Platform commission fee';
+COMMENT ON TABLE compra IS 'Customer orders with workflow tracking';
+COMMENT ON COLUMN compra.status IS 'Order status: pending, confirmed, paid, preparing, shipped, delivered, cancelled';
+COMMENT ON COLUMN compra.separado_por IS 'User who separated/picked the order';
+COMMENT ON COLUMN compra.conferido_por IS 'User who checked/verified the order';
+COMMENT ON COLUMN compra.entregue_por IS 'User who delivered the order';
 
--- item_pedido (order line items)
-CREATE TABLE item_pedido (
+-- compra_produto (order line items)
+CREATE TABLE compra_produto (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    pedido_id UUID NOT NULL,
+    compra_id UUID NOT NULL,
+    post_id UUID NOT NULL,
     produto_id UUID NOT NULL,
     quantidade INTEGER NOT NULL,
-    preco_unitario DECIMAL(10,2) NOT NULL,
-    subtotal DECIMAL(10,2) NOT NULL,
+    preco_unitario_snapshot DECIMAL(14,4) NOT NULL,
+    titulo_snapshot VARCHAR(255),
+    descricao_snapshot TEXT,
+    unidade_snapshot VARCHAR(50),
+    nao_entregue BOOLEAN NOT NULL DEFAULT FALSE,
+    nao_entregue_informado_por UUID,
+    nao_entregue_informado_at TIMESTAMP(3),
+    nao_entregue_note TEXT,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE item_pedido IS 'Individual items within an order';
+COMMENT ON TABLE compra_produto IS 'Individual items within an order';
+COMMENT ON COLUMN compra_produto.preco_unitario_snapshot IS 'Unit price at time of purchase';
+COMMENT ON COLUMN compra_produto.titulo_snapshot IS 'Product title at time of purchase';
+COMMENT ON COLUMN compra_produto.descricao_snapshot IS 'Product description at time of purchase';
+COMMENT ON COLUMN compra_produto.unidade_snapshot IS 'Captures the unit at time of purchase (kg, unidade, pacote, etc.)';
+COMMENT ON COLUMN compra_produto.nao_entregue IS 'Flag indicating item was not delivered';
+COMMENT ON COLUMN compra_produto.nao_entregue_informado_por IS 'User who reported the item as not delivered';
+COMMENT ON COLUMN compra_produto.nao_entregue_informado_at IS 'When the non-delivery was reported';
+COMMENT ON COLUMN compra_produto.nao_entregue_note IS 'Notes or reason why the item was not delivered';
 
--- pagamento (payments)
-CREATE TABLE pagamento (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    pedido_id UUID NOT NULL,
-    metodo VARCHAR(50) NOT NULL,
-    valor DECIMAL(10,2) NOT NULL,
-    status VARCHAR(50) NOT NULL DEFAULT 'pendente',
-    pix_chave VARCHAR(255),
-    pix_qr_code TEXT,
-    pix_transaction_id VARCHAR(255),
-    comprovante_url VARCHAR(500),
-    data_confirmacao TIMESTAMP(3),
-    observacoes TEXT,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+-- compra_produto_imagem_snapshot (product images at time of purchase)
+CREATE TABLE compra_produto_imagem_snapshot (
+    compra_produto_id UUID NOT NULL,
+    produto_imagem_id UUID NOT NULL
 );
 
-COMMENT ON TABLE pagamento IS 'Payment transactions';
-COMMENT ON COLUMN pagamento.metodo IS 'Payment method: pix, dinheiro, cartao';
-COMMENT ON COLUMN pagamento.status IS 'Status: pendente, confirmado, falhou, cancelado, reembolsado';
+COMMENT ON TABLE compra_produto_imagem_snapshot IS 'Snapshot of product images at time of purchase';
+
+-- pagamento_pix (PIX payments with webhook support)
+CREATE TABLE pagamento_pix (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    compra_id UUID NOT NULL UNIQUE,
+    pix_key VARCHAR(255),
+    pix_key_type VARCHAR(20),
+    qr_code_text TEXT,
+    qr_code_image_url VARCHAR(500),
+    txid VARCHAR(100) UNIQUE,
+    end_to_end_id VARCHAR(100),
+    pix_amount DECIMAL(14,4) NOT NULL,
+    pix_status VARCHAR(50) DEFAULT 'pending',
+    expires_at TIMESTAMP(3),
+    paid_at TIMESTAMP(3),
+    seller_amount DECIMAL(14,4),
+    platform_amount DECIMAL(14,4),
+    splits JSONB,
+    last_webhook_type VARCHAR(50),
+    last_webhook_payload JSONB,
+    last_webhook_at TIMESTAMP(3),
+    webhook_count INTEGER DEFAULT 0,
+    created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE pagamento_pix IS 'PIX payment details with webhook integration and payment splits';
+COMMENT ON COLUMN pagamento_pix.txid IS 'PIX transaction ID from payment provider';
+COMMENT ON COLUMN pagamento_pix.end_to_end_id IS 'PIX end-to-end transaction identifier';
+COMMENT ON COLUMN pagamento_pix.splits IS 'JSON object containing payment split details for marketplace commission';
+COMMENT ON COLUMN pagamento_pix.last_webhook_payload IS 'Last webhook payload received from payment provider';
+COMMENT ON COLUMN pagamento_pix.webhook_count IS 'Total number of webhooks received for this payment';
 
 -- avaliacao_produto (product reviews)
 CREATE TABLE avaliacao_produto (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     produto_id UUID NOT NULL,
     usuario_id UUID NOT NULL,
-    pedido_id UUID,
     nota INTEGER NOT NULL CHECK (nota BETWEEN 1 AND 5),
-    comentario TEXT,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(produto_id, usuario_id, pedido_id)
+    UNIQUE(produto_id, usuario_id)
 );
 
 COMMENT ON TABLE avaliacao_produto IS 'Product reviews and ratings';
 COMMENT ON COLUMN avaliacao_produto.nota IS 'Rating from 1 to 5 stars';
+
+-- avaliacao_produto_comentario (product review comments)
+CREATE TABLE avaliacao_produto_comentario (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    avaliacao_produto_id UUID NOT NULL,
+    comentario TEXT NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE avaliacao_produto_comentario IS 'Comments on product reviews';
 
 -- avaliacao_vendedor (seller reviews)
 CREATE TABLE avaliacao_vendedor (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     vendedor_id UUID NOT NULL,
     comprador_id UUID NOT NULL,
-    pedido_id UUID NOT NULL,
+    compra_id UUID NOT NULL,
     nota INTEGER NOT NULL CHECK (nota BETWEEN 1 AND 5),
     comentario TEXT,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(vendedor_id, comprador_id, pedido_id)
+    UNIQUE(vendedor_id, comprador_id, compra_id)
 );
 
 COMMENT ON TABLE avaliacao_vendedor IS 'Seller reviews and ratings';
@@ -494,6 +772,32 @@ CREATE TABLE sessao_ip_log (
     ip_address VARCHAR(45) NOT NULL,
     recorded_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- termos_de_uso
+CREATE TABLE termos_de_uso (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    texto TEXT NOT NULL,
+    signed BOOLEAN NOT NULL DEFAULT FALSE,
+    signed_at TIMESTAMP(3),
+    revoked BOOLEAN NOT NULL DEFAULT FALSE,
+    revoked_at TIMESTAMP(3)
+);
+
+COMMENT ON TABLE termos_de_uso IS 'Terms of use acceptance records';
+
+-- politica_de_privacidade
+CREATE TABLE politica_de_privacidade (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    texto TEXT NOT NULL,
+    signed BOOLEAN NOT NULL DEFAULT FALSE,
+    signed_at TIMESTAMP(3),
+    revoked BOOLEAN NOT NULL DEFAULT FALSE,
+    revoked_at TIMESTAMP(3)
+);
+
+COMMENT ON TABLE politica_de_privacidade IS 'Privacy policy acceptance records';
 
 -- suspicious_activity_log
 CREATE TABLE suspicious_activity_log (
@@ -654,7 +958,9 @@ CREATE TABLE user_activity_log (
     http_method VARCHAR(10),
     endpoint VARCHAR(255),
     status_code INTEGER,
-    tabela_modificada_id UUID
+    tabela_modificada_id UUID,
+    termos_de_uso_id UUID,
+    politica_de_privacidade_id UUID
 );
 
 -- usuario_nome
@@ -870,6 +1176,12 @@ ADD CONSTRAINT fk_usuario_banned_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+ALTER TABLE usuario
+ADD CONSTRAINT fk_usuario_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
 ALTER TABLE usuario_is_vendedor
 ADD CONSTRAINT fk_usuario_is_vendedor_usuario_id
     FOREIGN KEY (usuario_id)
@@ -911,6 +1223,180 @@ ADD CONSTRAINT fk_usuario_commission_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
+
+ALTER TABLE grupo
+ADD CONSTRAINT fk_grupo_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_commission
+ADD CONSTRAINT fk_grupo_commission_grupo_id
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_commission
+ADD CONSTRAINT fk_grupo_commission_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_nome
+ADD CONSTRAINT fk_grupo_nome_grupo_id
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_nome
+ADD CONSTRAINT fk_grupo_nome_modified_by
+    FOREIGN KEY (modified_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_descricao
+ADD CONSTRAINT fk_grupo_descricao_grupo_id
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_descricao
+ADD CONSTRAINT fk_grupo_descricao_modified_by
+    FOREIGN KEY (modified_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_endereco
+ADD CONSTRAINT fk_grupo_endereco_grupo_id
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_endereco
+ADD CONSTRAINT fk_grupo_endereco_endereco_id
+    FOREIGN KEY (endereco_id)
+    REFERENCES endereco(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_endereco
+ADD CONSTRAINT fk_grupo_endereco_modified_by
+    FOREIGN KEY (modified_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_imagem
+ADD CONSTRAINT fk_grupo_imagem_grupo_id
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_imagem
+ADD CONSTRAINT fk_grupo_imagem_imagem_id
+    FOREIGN KEY (imagem_id)
+    REFERENCES imagem(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_imagem
+ADD CONSTRAINT fk_grupo_imagem_modified_by
+    FOREIGN KEY (modified_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_usuario_funcionalidade_acesso
+ADD CONSTRAINT fk_grupo_usuario_funcionalidade_acesso_grupo_id
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_usuario_funcionalidade_acesso
+ADD CONSTRAINT fk_grupo_usuario_funcionalidade_acesso_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_usuario_funcionalidade_acesso
+ADD CONSTRAINT fk_grupo_usuario_funcionalidade_acesso_funcionalidade_id
+    FOREIGN KEY (funcionalidade_id)
+    REFERENCES funcionalidade(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_usuario_funcionalidade_acesso
+ADD CONSTRAINT fk_grupo_usuario_funcionalidade_acesso_acesso_id
+    FOREIGN KEY (acesso_id)
+    REFERENCES acesso(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_usuario_funcionalidade_acesso
+ADD CONSTRAINT fk_grupo_usuario_funcionalidade_acesso_granted_by
+    FOREIGN KEY (granted_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_usuario_funcionalidade_acesso
+ADD CONSTRAINT fk_grupo_usuario_funcionalidade_acesso_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE grupo_ou_usuario_fornece
+ADD CONSTRAINT fk_grupo_ou_usuario_fornece_grupo_vendedor_id
+    FOREIGN KEY (grupo_vendedor_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_ou_usuario_fornece
+ADD CONSTRAINT fk_grupo_ou_usuario_fornece_grupo_fornecedor_id
+    FOREIGN KEY (grupo_fornecedor_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_ou_usuario_fornece
+ADD CONSTRAINT fk_grupo_ou_usuario_fornece_usuario_fornecedor_id
+    FOREIGN KEY (usuario_fornecedor_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_ou_usuario_fornece
+ADD CONSTRAINT fk_grupo_ou_usuario_fornece_modified_by
+    FOREIGN KEY (modified_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_whatsapp
+ADD CONSTRAINT fk_grupo_whatsapp_grupo_id
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_whatsapp
+ADD CONSTRAINT fk_grupo_whatsapp_added_by
+    FOREIGN KEY (added_by)
+    REFERENCES usuario(id)
+    ON DELETE RESTRICT;
+
+ALTER TABLE grupo_whatsapp
+ADD CONSTRAINT fk_grupo_whatsapp_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE grupo_social_profile
+ADD CONSTRAINT fk_grupo_social_profile_grupo_id
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_social_profile
+ADD CONSTRAINT fk_grupo_social_profile_added_by
+    FOREIGN KEY (added_by)
+    REFERENCES usuario(id)
+    ON DELETE RESTRICT;
+
+ALTER TABLE grupo_social_profile
+ADD CONSTRAINT fk_grupo_social_profile_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE imagem
 ADD CONSTRAINT fk_imagem_uploaded_by
@@ -954,14 +1440,20 @@ ADD CONSTRAINT fk_especie_banned_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
-ALTER TABLE dado_botanico_activity_log
-ADD CONSTRAINT fk_dado_botanico_activity_log_dado_botanico_id
+ALTER TABLE especie_activity_log
+ADD CONSTRAINT fk_especie_activity_log_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_activity_log
+ADD CONSTRAINT fk_especie_activity_log_dado_botanico_id
     FOREIGN KEY (dado_botanico_id)
     REFERENCES dado_botanico(id)
     ON DELETE RESTRICT;
 
-ALTER TABLE dado_botanico_activity_log
-ADD CONSTRAINT fk_dado_botanico_activity_log_activity_by
+ALTER TABLE especie_activity_log
+ADD CONSTRAINT fk_especie_activity_log_activity_by
     FOREIGN KEY (activity_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
@@ -977,6 +1469,48 @@ ADD CONSTRAINT fk_parte_da_planta_banned_by
     FOREIGN KEY (banned_by)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
+
+ALTER TABLE especie_habitat_natural
+ADD CONSTRAINT fk_especie_habitat_natural_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_polinizacao
+ADD CONSTRAINT fk_especie_polinizacao_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_preferencia_solo
+ADD CONSTRAINT fk_especie_preferencia_solo_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_luz
+ADD CONSTRAINT fk_especie_luz_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_necessidade_agua
+ADD CONSTRAINT fk_especie_necessidade_agua_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_uso_economico
+ADD CONSTRAINT fk_especie_uso_economico_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_propagacao
+ADD CONSTRAINT fk_especie_propagacao_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
 
 ALTER TABLE especie_propriedade_medicinal
 ADD CONSTRAINT fk_especie_propriedade_medicinal_especie_id
@@ -1036,6 +1570,18 @@ ALTER TABLE sessao_ip_log
 ADD CONSTRAINT fk_sessao_ip_log_sessao_id
     FOREIGN KEY (sessao_id)
     REFERENCES sessao(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE termos_de_uso
+ADD CONSTRAINT fk_termos_de_uso_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE politica_de_privacidade
+ADD CONSTRAINT fk_politica_de_privacidade_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
     ON DELETE CASCADE;
 
 ALTER TABLE sessao_detail
@@ -1208,17 +1754,77 @@ ADD CONSTRAINT fk_dado_botanico_referencia_referencia_id
     ON DELETE CASCADE;
 
 -- Marketplace Foreign Keys
-ALTER TABLE produto
-ADD CONSTRAINT fk_produto_vendedor_id
-    FOREIGN KEY (vendedor_id)
+ALTER TABLE produto_titulo
+ADD CONSTRAINT fk_produto_titulo_created_by
+    FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
+
+ALTER TABLE produto_descricao
+ADD CONSTRAINT fk_produto_descricao_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE produto_preco_unitario
+ADD CONSTRAINT fk_produto_preco_unitario_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE produto
+ADD CONSTRAINT fk_produto_grupo_vendedor_id
+    FOREIGN KEY (grupo_vendedor_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE produto
+ADD CONSTRAINT fk_produto_usuario_vendedor_id
+    FOREIGN KEY (usuario_vendedor_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE produto
+ADD CONSTRAINT fk_produto_grupo_origem_id
+    FOREIGN KEY (grupo_origem_id)
+    REFERENCES grupo(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE produto
+ADD CONSTRAINT fk_produto_usuario_origem_id
+    FOREIGN KEY (usuario_origem_id)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE produto
 ADD CONSTRAINT fk_produto_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
     ON DELETE SET NULL;
+
+ALTER TABLE produto
+ADD CONSTRAINT fk_produto_titulo_id
+    FOREIGN KEY (titulo_id)
+    REFERENCES produto_titulo(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE produto
+ADD CONSTRAINT fk_produto_descricao_id
+    FOREIGN KEY (descricao_id)
+    REFERENCES produto_descricao(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE produto
+ADD CONSTRAINT fk_produto_preco_unitario_id
+    FOREIGN KEY (preco_unitario_id)
+    REFERENCES produto_preco_unitario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE produto
+ADD CONSTRAINT fk_produto_unidade_id
+    FOREIGN KEY (unidade_id)
+    REFERENCES unidade(id)
+    ON DELETE RESTRICT;
 
 ALTER TABLE produto
 ADD CONSTRAINT fk_produto_endereco_id
@@ -1238,40 +1844,112 @@ ADD CONSTRAINT fk_produto_imagem_imagem_id
     REFERENCES imagem(id)
     ON DELETE CASCADE;
 
-ALTER TABLE pedido
-ADD CONSTRAINT fk_pedido_comprador_id
-    FOREIGN KEY (comprador_id)
+ALTER TABLE produto_imagem
+ADD CONSTRAINT fk_produto_imagem_created_by
+    FOREIGN KEY (created_by)
     REFERENCES usuario(id)
-    ON DELETE RESTRICT;
-
-ALTER TABLE pedido
-ADD CONSTRAINT fk_pedido_vendedor_id
-    FOREIGN KEY (vendedor_id)
-    REFERENCES usuario(id)
-    ON DELETE RESTRICT;
-
-ALTER TABLE pedido
-ADD CONSTRAINT fk_pedido_endereco_entrega_id
-    FOREIGN KEY (endereco_entrega_id)
-    REFERENCES endereco(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE item_pedido
-ADD CONSTRAINT fk_item_pedido_pedido_id
-    FOREIGN KEY (pedido_id)
-    REFERENCES pedido(id)
     ON DELETE CASCADE;
 
-ALTER TABLE item_pedido
-ADD CONSTRAINT fk_item_pedido_produto_id
+ALTER TABLE produto_imagem
+ADD CONSTRAINT fk_produto_imagem_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE compra
+ADD CONSTRAINT fk_compra_usuario_comprador_id
+    FOREIGN KEY (usuario_comprador_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE compra
+ADD CONSTRAINT fk_compra_grupo_comprador_id
+    FOREIGN KEY (grupo_comprador_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE compra
+ADD CONSTRAINT fk_compra_grupo_vendedor_id
+    FOREIGN KEY (grupo_vendedor_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE compra
+ADD CONSTRAINT fk_compra_endereco_id
+    FOREIGN KEY (endereco_id)
+    REFERENCES endereco(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE compra
+ADD CONSTRAINT fk_compra_cancelled_by
+    FOREIGN KEY (cancelled_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE compra
+ADD CONSTRAINT fk_compra_separado_por
+    FOREIGN KEY (separado_por)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE compra
+ADD CONSTRAINT fk_compra_conferido_por
+    FOREIGN KEY (conferido_por)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE compra
+ADD CONSTRAINT fk_compra_entregue_por
+    FOREIGN KEY (entregue_por)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE compra
+ADD CONSTRAINT fk_compra_usuario_vendedor_id
+    FOREIGN KEY (usuario_vendedor_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE compra_produto
+ADD CONSTRAINT fk_compra_produto_compra_id
+    FOREIGN KEY (compra_id)
+    REFERENCES compra(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE compra_produto
+ADD CONSTRAINT fk_compra_produto_post_id
+    FOREIGN KEY (post_id)
+    REFERENCES produto(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE compra_produto
+ADD CONSTRAINT fk_compra_produto_produto_id
     FOREIGN KEY (produto_id)
     REFERENCES produto(id)
-    ON DELETE RESTRICT;
+    ON DELETE CASCADE;
 
-ALTER TABLE pagamento
-ADD CONSTRAINT fk_pagamento_pedido_id
-    FOREIGN KEY (pedido_id)
-    REFERENCES pedido(id)
+ALTER TABLE compra_produto
+ADD CONSTRAINT fk_compra_produto_nao_entregue_informado_por
+    FOREIGN KEY (nao_entregue_informado_por)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE compra_produto_imagem_snapshot
+ADD CONSTRAINT fk_compra_produto_imagem_snapshot_compra_produto_id
+    FOREIGN KEY (compra_produto_id)
+    REFERENCES compra_produto(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE compra_produto_imagem_snapshot
+ADD CONSTRAINT fk_compra_produto_imagem_snapshot_produto_imagem_id
+    FOREIGN KEY (produto_imagem_id)
+    REFERENCES produto_imagem(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE pagamento_pix
+ADD CONSTRAINT fk_pagamento_pix_compra_id
+    FOREIGN KEY (compra_id)
+    REFERENCES compra(id)
     ON DELETE CASCADE;
 
 ALTER TABLE avaliacao_produto
@@ -1286,11 +1964,17 @@ ADD CONSTRAINT fk_avaliacao_produto_usuario_id
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE avaliacao_produto
-ADD CONSTRAINT fk_avaliacao_produto_pedido_id
-    FOREIGN KEY (pedido_id)
-    REFERENCES pedido(id)
-    ON DELETE SET NULL;
+ALTER TABLE avaliacao_produto_comentario
+ADD CONSTRAINT fk_avaliacao_produto_comentario_avaliacao_produto_id
+    FOREIGN KEY (avaliacao_produto_id)
+    REFERENCES avaliacao_produto(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE avaliacao_produto_comentario
+ADD CONSTRAINT fk_avaliacao_produto_comentario_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
 
 ALTER TABLE avaliacao_vendedor
 ADD CONSTRAINT fk_avaliacao_vendedor_vendedor_id
@@ -1305,9 +1989,9 @@ ADD CONSTRAINT fk_avaliacao_vendedor_comprador_id
     ON DELETE CASCADE;
 
 ALTER TABLE avaliacao_vendedor
-ADD CONSTRAINT fk_avaliacao_vendedor_pedido_id
-    FOREIGN KEY (pedido_id)
-    REFERENCES pedido(id)
+ADD CONSTRAINT fk_avaliacao_vendedor_compra_id
+    FOREIGN KEY (compra_id)
+    REFERENCES compra(id)
     ON DELETE CASCADE;
 
 ALTER TABLE user_activity_log
@@ -1334,6 +2018,18 @@ ADD CONSTRAINT fk_user_activity_log_tabela_modificada_id
     REFERENCES tabela_modificada(id)
     ON DELETE SET NULL;
 
+ALTER TABLE user_activity_log
+ADD CONSTRAINT fk_user_activity_log_termos_de_uso_id
+    FOREIGN KEY (termos_de_uso_id)
+    REFERENCES termos_de_uso(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE user_activity_log
+ADD CONSTRAINT fk_user_activity_log_politica_de_privacidade_id
+    FOREIGN KEY (politica_de_privacidade_id)
+    REFERENCES politica_de_privacidade(id)
+    ON DELETE SET NULL;
+
 ALTER TABLE usuario_nome
 ADD CONSTRAINT fk_usuario_nome_usuario_id
     FOREIGN KEY (usuario_id)
@@ -1343,22 +2039,10 @@ ADD CONSTRAINT fk_usuario_nome_usuario_id
 ALTER TABLE usuario_social_profile
 ADD CONSTRAINT fk_usuario_social_profile_usuario_id
     FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
-ALTER TABLE usuario_social_profile
-ADD CONSTRAINT fk_usuario_social_profile_added_by
-    FOREIGN KEY (added_by) REFERENCES usuario(id) ON DELETE RESTRICT;
-ALTER TABLE usuario_social_profile
-ADD CONSTRAINT fk_usuario_social_profile_deleted_by
-    FOREIGN KEY (deleted_by) REFERENCES usuario(id) ON DELETE SET NULL;
 
 ALTER TABLE usuario_whatsapp
 ADD CONSTRAINT fk_usuario_whatsapp_usuario_id
     FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
-ALTER TABLE usuario_whatsapp
-ADD CONSTRAINT fk_usuario_whatsapp_added_by
-    FOREIGN KEY (added_by) REFERENCES usuario(id) ON DELETE RESTRICT;
-ALTER TABLE usuario_whatsapp
-ADD CONSTRAINT fk_usuario_whatsapp_deleted_by
-    FOREIGN KEY (deleted_by) REFERENCES usuario(id) ON DELETE SET NULL;
 
 ALTER TABLE login_attempt
 ADD CONSTRAINT fk_login_attempt_usuario_id
@@ -1697,11 +2381,33 @@ CREATE INDEX IF NOT EXISTS idx_especie_mes_evento_especie_id ON especie_mes_even
 CREATE INDEX IF NOT EXISTS idx_especie_mes_evento_tipo ON especie_mes_evento(tipo_evento);
 CREATE INDEX IF NOT EXISTS idx_especie_mes_evento_especie_tipo ON especie_mes_evento(especie_id, tipo_evento);
 
--- dado_botanico_activity_log indexes
-CREATE INDEX IF NOT EXISTS idx_dado_botanico_activity_log_tabela_item ON dado_botanico_activity_log(dado_botanico_id, id_no_dado_botanico);
-CREATE INDEX IF NOT EXISTS idx_dado_botanico_activity_log_activity_by ON dado_botanico_activity_log(activity_by);
-CREATE INDEX IF NOT EXISTS idx_dado_botanico_activity_log_activity_at ON dado_botanico_activity_log(activity_at DESC);
-CREATE INDEX IF NOT EXISTS idx_dado_botanico_activity_log_activity_type ON dado_botanico_activity_log(activity_type);
+-- especie_habitat_natural indexes
+CREATE INDEX IF NOT EXISTS idx_especie_habitat_natural_especie_id ON especie_habitat_natural(especie_id);
+
+-- especie_polinizacao indexes
+CREATE INDEX IF NOT EXISTS idx_especie_polinizacao_especie_id ON especie_polinizacao(especie_id);
+
+-- especie_preferencia_solo indexes
+CREATE INDEX IF NOT EXISTS idx_especie_preferencia_solo_especie_id ON especie_preferencia_solo(especie_id);
+
+-- especie_luz indexes
+CREATE INDEX IF NOT EXISTS idx_especie_luz_especie_id ON especie_luz(especie_id);
+
+-- especie_necessidade_agua indexes
+CREATE INDEX IF NOT EXISTS idx_especie_necessidade_agua_especie_id ON especie_necessidade_agua(especie_id);
+
+-- especie_uso_economico indexes
+CREATE INDEX IF NOT EXISTS idx_especie_uso_economico_especie_id ON especie_uso_economico(especie_id);
+
+-- especie_propagacao indexes
+CREATE INDEX IF NOT EXISTS idx_especie_propagacao_especie_id ON especie_propagacao(especie_id);
+
+-- especie_activity_log indexes
+CREATE INDEX IF NOT EXISTS idx_especie_activity_log_especie_id ON especie_activity_log(especie_id);
+CREATE INDEX IF NOT EXISTS idx_especie_activity_log_tabela_item ON especie_activity_log(dado_botanico_id, id_no_dado_botanico);
+CREATE INDEX IF NOT EXISTS idx_especie_activity_log_activity_by ON especie_activity_log(activity_by);
+CREATE INDEX IF NOT EXISTS idx_especie_activity_log_activity_at ON especie_activity_log(activity_at DESC);
+CREATE INDEX IF NOT EXISTS idx_especie_activity_log_activity_type ON especie_activity_log(activity_type);
 
 -- dado_botanico_voto indexes
 CREATE INDEX IF NOT EXISTS idx_dado_botanico_voto_usuario_id ON dado_botanico_voto(usuario_id);
@@ -1714,7 +2420,8 @@ CREATE INDEX IF NOT EXISTS idx_dado_botanico_referencia_tabela_item ON dado_bota
 CREATE INDEX IF NOT EXISTS idx_dado_botanico_referencia_referencia_id ON dado_botanico_referencia(referencia_id);
 
 -- Marketplace indexes
-CREATE INDEX IF NOT EXISTS idx_produto_vendedor_id ON produto(vendedor_id);
+CREATE INDEX IF NOT EXISTS idx_produto_grupo_vendedor_id ON produto(grupo_vendedor_id) WHERE grupo_vendedor_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_produto_usuario_vendedor_id ON produto(usuario_vendedor_id) WHERE usuario_vendedor_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_produto_especie_id ON produto(especie_id) WHERE especie_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_produto_ativo ON produto(ativo) WHERE ativo = TRUE;
 CREATE INDEX IF NOT EXISTS idx_produto_destaque ON produto(destaque, created_at DESC) WHERE destaque = TRUE;
@@ -1723,18 +2430,18 @@ CREATE INDEX IF NOT EXISTS idx_produto_created_at ON produto(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_produto_imagem_produto_id ON produto_imagem(produto_id);
 CREATE INDEX IF NOT EXISTS idx_produto_imagem_ordem ON produto_imagem(produto_id, ordem);
 
-CREATE INDEX IF NOT EXISTS idx_pedido_comprador_id ON pedido(comprador_id);
-CREATE INDEX IF NOT EXISTS idx_pedido_vendedor_id ON pedido(vendedor_id);
-CREATE INDEX IF NOT EXISTS idx_pedido_status ON pedido(status);
-CREATE INDEX IF NOT EXISTS idx_pedido_created_at ON pedido(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_pedido_vendedor_status ON pedido(vendedor_id, status);
+CREATE INDEX IF NOT EXISTS idx_compra_usuario_comprador_id ON compra(usuario_comprador_id);
+CREATE INDEX IF NOT EXISTS idx_compra_status ON compra(status);
+CREATE INDEX IF NOT EXISTS idx_compra_timestamp ON compra(timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_compra_paid_at ON compra(paid_at DESC) WHERE paid_at IS NOT NULL;
 
-CREATE INDEX IF NOT EXISTS idx_item_pedido_pedido_id ON item_pedido(pedido_id);
-CREATE INDEX IF NOT EXISTS idx_item_pedido_produto_id ON item_pedido(produto_id);
+CREATE INDEX IF NOT EXISTS idx_compra_produto_compra_id ON compra_produto(compra_id);
+CREATE INDEX IF NOT EXISTS idx_compra_produto_post_id ON compra_produto(post_id);
 
-CREATE INDEX IF NOT EXISTS idx_pagamento_pedido_id ON pagamento(pedido_id);
-CREATE INDEX IF NOT EXISTS idx_pagamento_status ON pagamento(status);
-CREATE INDEX IF NOT EXISTS idx_pagamento_pix_transaction_id ON pagamento(pix_transaction_id) WHERE pix_transaction_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_pagamento_pix_compra_id ON pagamento_pix(compra_id);
+CREATE INDEX IF NOT EXISTS idx_pagamento_pix_status ON pagamento_pix(pix_status);
+CREATE INDEX IF NOT EXISTS idx_pagamento_pix_txid ON pagamento_pix(txid) WHERE txid IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_pagamento_pix_end_to_end_id ON pagamento_pix(end_to_end_id) WHERE end_to_end_id IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_avaliacao_produto_produto_id ON avaliacao_produto(produto_id);
 CREATE INDEX IF NOT EXISTS idx_avaliacao_produto_usuario_id ON avaliacao_produto(usuario_id);
@@ -1773,6 +2480,7 @@ ON CONFLICT (acesso) DO NOTHING;
 INSERT INTO funcionalidade (funcionalidade) VALUES
     ('admin'),
     ('usuarios'),
+    ('grupos'),
     ('imagens'),
     ('enderecos'),
     ('moderacao'),
@@ -1817,10 +2525,29 @@ INSERT INTO tabela (nome) VALUES
     ('two_factor_recovery'),
     ('password_reset_token'),
     ('password_reset_attempt'),
+    ('termos_de_uso'),
+    ('politica_de_privacidade'),
+    ('grupo'),
+    ('grupo_nome'),
+    ('grupo_descricao'),
+    ('grupo_commission'),
+    ('grupo_endereco'),
+    ('grupo_imagem'),
+    ('grupo_usuario_funcionalidade_acesso'),
+    ('grupo_ou_usuario_fornece'),
+    ('grupo_whatsapp'),
+    ('grupo_social_profile'),
     ('imagem'),
     ('endereco'),
     ('especie'),
     ('parte_da_planta'),
+    ('especie_habitat_natural'),
+    ('especie_polinizacao'),
+    ('especie_preferencia_solo'),
+    ('especie_luz'),
+    ('especie_necessidade_agua'),
+    ('especie_uso_economico'),
+    ('especie_propagacao'),
     ('referencia'),
     ('propriedade_medicinal'),
     ('especie_propriedade_medicinal'),
@@ -1837,14 +2564,20 @@ INSERT INTO tabela (nome) VALUES
     ('dado_botanico'),
     ('dado_botanico_voto'),
     ('dado_botanico_referencia'),
-    ('dado_botanico_activity_log'),
+    ('especie_activity_log'),
     ('user_activity_log'),
+    ('unidade'),
     ('produto'),
+    ('produto_titulo'),
+    ('produto_descricao'),
+    ('produto_preco_unitario'),
     ('produto_imagem'),
-    ('pedido'),
-    ('item_pedido'),
-    ('pagamento'),
+    ('compra'),
+    ('compra_produto'),
+    ('compra_produto_imagem_snapshot'),
+    ('pagamento_pix'),
     ('avaliacao_produto'),
+    ('avaliacao_produto_comentario'),
     ('avaliacao_vendedor')
 ON CONFLICT (nome) DO NOTHING;
 

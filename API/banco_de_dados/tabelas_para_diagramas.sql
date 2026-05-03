@@ -14,7 +14,9 @@ Table usuario [headercolor: #4B82B0] {
   pix_key varchar(255)
   pix_key_type varchar(20)
   banned boolean [not null, default: false]
-  banned_by uuid
+  banned_by uuid [ref: > usuario.id]
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
   two_factor_secret varchar(64)
   two_factor_backup_codes text
@@ -28,9 +30,7 @@ Table usuario_social_profile [headercolor: #4B82B0] {
   id uuid [pk]
   usuario_id uuid [not null, ref: > usuario.id]
   social_profile varchar(255) [not null]
-  added_by uuid [not null, ref: > usuario.id]
   added_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
 }
 
@@ -38,9 +38,7 @@ Table usuario_whatsapp [headercolor: #4B82B0] {
   id uuid [pk]
   usuario_id uuid [not null, ref: > usuario.id]
   whatsapp_number varchar(30) [not null]
-  added_by uuid [not null, ref: > usuario.id]
   added_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
 }
 
@@ -67,6 +65,99 @@ Table sessao [headercolor: #126E7A] {
   revoked_by uuid [ref: > usuario.id]
   revoked_at timestamp(3)
   revoked_reason varchar(100)
+}
+
+Table grupo [headercolor: #9B59B6] {
+  id uuid [pk]
+  username_slug varchar(100) [unique]
+  cnpj varchar(18)
+  created_by uuid [ref: > usuario.id]
+  created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
+  pix_key varchar(255)
+  pix_key_type varchar(20)
+  is_vendedor boolean [default: false]
+}
+
+Table grupo_commission [headercolor: #9B59B6] {
+  id uuid [pk]
+  grupo_id uuid [not null, ref: > grupo.id]
+  commission_percent decimal(5,2) [not null]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  created_by uuid [not null, ref: > usuario.id]
+}
+
+Table grupo_nome [headercolor: #9B59B6] {
+  grupo_id uuid [not null, ref: > grupo.id]
+  nome varchar(255) [not null]
+  modified_by uuid [not null, ref: > usuario.id]
+  modification_type varchar(20) [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table grupo_descricao [headercolor: #9B59B6] {
+  grupo_id uuid [not null, ref: > grupo.id]
+  descricao text [not null]
+  modified_by uuid [not null, ref: > usuario.id]
+  modification_type varchar(20) [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table grupo_endereco [headercolor: #9B59B6] {
+  id uuid [pk]
+  grupo_id uuid [not null, ref: > grupo.id]
+  endereco_id uuid [not null, ref: > endereco.id]
+  modified_by uuid [not null, ref: > usuario.id]
+  modification_type varchar(20) [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table grupo_imagem [headercolor: #9B59B6] {
+  grupo_id uuid [not null, ref: > grupo.id]
+  imagem_id uuid [not null, ref: > imagem.id]
+  modified_by uuid [not null, ref: > usuario.id]
+  modification_type varchar(20) [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table grupo_usuario_funcionalidade_acesso [headercolor: #9B59B6] {
+  id uuid [pk]
+  grupo_id uuid [not null, ref: > grupo.id]
+  usuario_id uuid [not null, ref: > usuario.id]
+  funcionalidade_id uuid [not null, ref: > funcionalidade.id]
+  acesso_id uuid [not null, ref: > acesso.id]
+  granted_by uuid [not null, ref: > usuario.id]
+  granted_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+}
+
+Table grupo_ou_usuario_fornece [headercolor: #9B59B6] {
+  grupo_vendedor_id uuid [not null, ref: > grupo.id]
+  grupo_fornecedor_id uuid [ref: > grupo.id]
+  usuario_fornecedor_id uuid [ref: > usuario.id]
+  modified_by uuid [not null, ref: > usuario.id]
+  modification_type varchar(20) [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table grupo_whatsapp [headercolor: #9B59B6] {
+  id uuid [pk]
+  grupo_id uuid [not null, ref: > grupo.id]
+  whatsapp_number varchar(30) [not null]
+  added_by uuid [not null, ref: > usuario.id]
+  added_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+}
+
+Table grupo_social_profile [headercolor: #9B59B6] {
+  id uuid [pk]
+  grupo_id uuid [not null, ref: > grupo.id]
+  social_profile varchar(255) [not null]
+  added_by uuid [not null, ref: > usuario.id]
+  added_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
 }
 
 Table funcionalidade [headercolor: #6A1B9A] {
@@ -131,8 +222,9 @@ Table especie [headercolor: #808080] {
   banned_at timestamp(3)
 }
 
-Table dado_botanico_activity_log [headercolor: #4A90E2, note: 'Tracks all user activities (create, update, delete) on botanical data entries'] {
+Table especie_activity_log [headercolor: #4A90E2, note: 'Tracks all user activities (create, update, delete) on botanical data entries'] {
   id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
   dado_botanico_id uuid [not null, ref: > dado_botanico.id]
   id_no_dado_botanico uuid [not null]
   activity_type varchar(50) [not null, note: 'Type of activity: create, update, delete, merge, etc.']
@@ -142,10 +234,11 @@ Table dado_botanico_activity_log [headercolor: #4A90E2, note: 'Tracks all user a
   column_data jsonb [note: 'JSON object with column names and values that were changed']
   
   indexes {
-    (dado_botanico_id, id_no_dado_botanico) [name: 'idx_dado_botanico_activity_log_tabela_item']
-    activity_by [name: 'idx_dado_botanico_activity_log_activity_by']
-    activity_at [name: 'idx_dado_botanico_activity_log_activity_at', note: 'DESC order']
-    activity_type [name: 'idx_dado_botanico_activity_log_activity_type']
+    especie_id [name: 'idx_especie_activity_log_especie_id']
+    (dado_botanico_id, id_no_dado_botanico) [name: 'idx_especie_activity_log_tabela_item']
+    activity_by [name: 'idx_especie_activity_log_activity_by']
+    activity_at [name: 'idx_especie_activity_log_activity_at', note: 'DESC order']
+    activity_type [name: 'idx_especie_activity_log_activity_type']
   }
 }
 
@@ -157,6 +250,90 @@ Table parte_da_planta [headercolor: #808080] {
   banned boolean [not null, default: false]
   banned_by uuid [ref: > usuario.id]
   banned_at timestamp(3)
+}
+
+Table especie_habitat_natural [headercolor: #808080, note: 'Natural habitats where species are found'] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  habitat_natural varchar(255) [not null]
+  upvotes int [default: 0]
+  downvotes int [default: 0]
+  
+  indexes {
+    especie_id [name: 'idx_especie_habitat_natural_especie_id']
+  }
+}
+
+Table especie_polinizacao [headercolor: #808080, note: 'Pollination types and methods'] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  polinizacao varchar(255) [not null]
+  upvotes int [default: 0]
+  downvotes int [default: 0]
+  
+  indexes {
+    especie_id [name: 'idx_especie_polinizacao_especie_id']
+  }
+}
+
+Table especie_preferencia_solo [headercolor: #808080, note: 'Soil type preferences'] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  preferencia_solo varchar(255) [not null]
+  upvotes int [default: 0]
+  downvotes int [default: 0]
+  
+  indexes {
+    especie_id [name: 'idx_especie_preferencia_solo_especie_id']
+  }
+}
+
+Table especie_luz [headercolor: #808080, note: 'Light requirements (full sun, partial shade, shade, etc.)'] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  luz varchar(255) [not null]
+  upvotes int [default: 0]
+  downvotes int [default: 0]
+  
+  indexes {
+    especie_id [name: 'idx_especie_luz_especie_id']
+  }
+}
+
+Table especie_necessidade_agua [headercolor: #808080, note: 'Water requirements (low, medium, high, etc.)'] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  necessidade_agua varchar(255) [not null]
+  upvotes int [default: 0]
+  downvotes int [default: 0]
+  
+  indexes {
+    especie_id [name: 'idx_especie_necessidade_agua_especie_id']
+  }
+}
+
+Table especie_uso_economico [headercolor: #808080, note: 'Economic uses of the species'] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  uso_economico varchar(255) [not null]
+  upvotes int [default: 0]
+  downvotes int [default: 0]
+  
+  indexes {
+    especie_id [name: 'idx_especie_uso_economico_especie_id']
+  }
+}
+
+Table especie_propagacao [headercolor: #808080, note: 'Propagation methods (seed, cutting, division, etc.)'] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  propagacao varchar(255) [not null]
+  upvotes int [default: 0]
+  downvotes int [default: 0]
+  
+  indexes {
+    especie_id [name: 'idx_especie_propagacao_especie_id']
+  }
 }
 
 Table referencia [headercolor: #808080] {
@@ -192,6 +369,7 @@ Table especie_propriedade_medicinal [headercolor: #27ae60] {
   latitude decimal(10,8) [note: 'Precise coordinates']
   longitude decimal(11,8)
   clima varchar(100)
+  solo varchar(100)
   
   // Community voting
   upvotes int [default: 0, note: 'Community upvotes']
@@ -223,6 +401,7 @@ Table especie_propriedade_agroecologica [headercolor: #27ae60] {
   latitude decimal(10,8) [note: 'Precise coordinates']
   longitude decimal(11,8)
   clima varchar(100)
+  solo varchar(100)
   
   // Community voting
   upvotes int [default: 0, note: 'Community upvotes']
@@ -244,6 +423,7 @@ Table especie_mes_evento [headercolor: #27ae60, note: 'Unified table for phenolo
   latitude decimal(10,8) [note: 'Precise coordinates']
   longitude decimal(11,8)
   clima varchar(100)
+  solo varchar(100)
   
   // Community voting
   upvotes int [default: 0, note: 'Community upvotes']
@@ -273,6 +453,7 @@ Table especie_dias_plantio_colheita [headercolor: #27ae60] {
   latitude decimal(10,8) [note: 'Precise coordinates']
   longitude decimal(11,8)
   clima varchar(100)
+  solo varchar(100)
   
   // Community voting
   upvotes int [default: 0, note: 'Community upvotes']
@@ -285,15 +466,44 @@ Table especie_dias_plantio_colheita [headercolor: #27ae60] {
 // MARKETPLACE SYSTEM (MVP)
 // =============================================================================
 
+Table unidade [headercolor: #011B4E, note: 'Units of measurement for products'] {
+  id uuid [pk]
+  unidade varchar(50) [not null, unique, note: 'kg, unidade, muda, pacote, etc.']
+}
+
+Table produto_titulo [headercolor: #2ECC71, note: 'Product title history'] {
+  id uuid [pk]
+  titulo varchar(255) [not null]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table produto_descricao [headercolor: #2ECC71, note: 'Product description history'] {
+  id uuid [pk]
+  descricao text [not null]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table produto_preco_unitario [headercolor: #2ECC71, note: 'Product unit price history'] {
+  id uuid [pk]
+  preco_unitario decimal(10,2) [not null]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
 Table produto [headercolor: #2ECC71, note: 'Product listings from sellers'] {
   id uuid [pk]
-  vendedor_id uuid [not null, ref: > usuario.id, note: 'Seller user']
+  grupo_vendedor_id uuid [ref: > grupo.id]
+  usuario_vendedor_id uuid [ref: > usuario.id]
+  grupo_origem_id uuid [ref: > grupo.id]
+  usuario_origem_id uuid [ref: > usuario.id]
   especie_id uuid [ref: > especie.id, note: 'Optional link to species']
-  titulo varchar(255) [not null]
-  descricao text
-  preco decimal(10,2) [not null]
+  titulo_id uuid [ref: > produto_titulo.id]
+  descricao_id uuid [ref: > produto_descricao.id]
+  preco_unitario_id uuid [ref: > produto_preco_unitario.id]
   quantidade_disponivel int [not null, default: 0]
-  unidade varchar(50) [not null, note: 'unidade, muda, kg, pacote, etc.']
+  unidade_id uuid [not null, ref: > unidade.id]
   endereco_id uuid [ref: > endereco.id, note: 'Seller location']
   ativo boolean [not null, default: true]
   destaque boolean [not null, default: false, note: 'Featured product']
@@ -301,7 +511,8 @@ Table produto [headercolor: #2ECC71, note: 'Product listings from sellers'] {
   updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
-    vendedor_id [name: 'idx_produto_vendedor_id']
+    grupo_vendedor_id [name: 'idx_produto_grupo_vendedor_id']
+    usuario_vendedor_id [name: 'idx_produto_usuario_vendedor_id']
     especie_id [name: 'idx_produto_especie_id']
     ativo [name: 'idx_produto_ativo']
     (destaque, created_at) [name: 'idx_produto_destaque']
@@ -315,7 +526,11 @@ Table produto_imagem [headercolor: #000000, note: 'Images associated with produc
   imagem_id uuid [not null, ref: > imagem.id]
   ordem int [not null, default: 0]
   principal boolean [not null, default: false, note: 'Main product image']
+  created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
   
   indexes {
     produto_id [name: 'idx_produto_imagem_produto_id']
@@ -323,62 +538,88 @@ Table produto_imagem [headercolor: #000000, note: 'Images associated with produc
   }
 }
 
-Table pedido [headercolor: #3498DB, note: 'Customer orders'] {
+Table compra [headercolor: #c0392b, note: 'Customer orders with workflow tracking'] {
   id uuid [pk]
-  comprador_id uuid [not null, ref: > usuario.id, note: 'Buyer user']
-  vendedor_id uuid [not null, ref: > usuario.id, note: 'Seller user']
-  status varchar(50) [not null, default: 'pendente', note: 'pendente, confirmado, pago, preparando, enviado, entregue, cancelado']
-  subtotal decimal(10,2) [not null]
-  taxa_plataforma decimal(10,2) [default: 0, note: 'Platform commission']
-  total decimal(10,2) [not null]
-  endereco_entrega_id uuid [ref: > endereco.id]
-  observacoes text
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  usuario_comprador_id uuid [not null, ref: > usuario.id]
+  grupo_comprador_id uuid [ref: > grupo.id]
+  usuario_vendedor_id uuid [ref: > usuario.id]
+  grupo_vendedor_id uuid [ref: > grupo.id]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  endereco_id uuid [ref: > endereco.id]
+  status varchar(50) [default: 'pending', note: 'pending, confirmed, paid, preparing, shipped, delivered, cancelled']
+  payment_method varchar(50)
+  total_amount decimal(14,4)
+  paid_at timestamp(3)
+  cancelled_at timestamp(3)
+  cancelled_by uuid [ref: > usuario.id]
+  separado_por uuid [ref: > usuario.id, note: 'User who separated/picked the order']
+  separado_at timestamp(3)
+  conferido_por uuid [ref: > usuario.id, note: 'User who checked/verified the order']
+  conferido_at timestamp(3)
+  entregue_por uuid [ref: > usuario.id, note: 'User who delivered the order']
   
   indexes {
-    comprador_id [name: 'idx_pedido_comprador_id']
-    vendedor_id [name: 'idx_pedido_vendedor_id']
-    status [name: 'idx_pedido_status']
-    created_at [name: 'idx_pedido_created_at']
-    (vendedor_id, status) [name: 'idx_pedido_vendedor_status']
+    usuario_comprador_id [name: 'idx_compra_usuario_comprador_id']
+    status [name: 'idx_compra_status']
+    timestamp [name: 'idx_compra_timestamp']
+    paid_at [name: 'idx_compra_paid_at']
   }
 }
 
-Table item_pedido [headercolor: #3498DB, note: 'Individual items within an order'] {
+Table compra_produto [headercolor: #3498DB, note: 'Individual items within an order'] {
   id uuid [pk]
-  pedido_id uuid [not null, ref: > pedido.id]
+  compra_id uuid [not null, ref: > compra.id]
+  post_id uuid [not null, ref: > produto.id]
   produto_id uuid [not null, ref: > produto.id]
   quantidade int [not null]
-  preco_unitario decimal(10,2) [not null]
-  subtotal decimal(10,2) [not null]
+  preco_unitario_snapshot decimal(14,4) [not null, note: 'Unit price at time of purchase']
+  titulo_snapshot varchar(255) [note: 'Product title at time of purchase']
+  descricao_snapshot text [note: 'Product description at time of purchase']
+  unidade_snapshot varchar(50) [note: 'Unit at time of purchase']
+  nao_entregue boolean [not null, default: false, note: 'Item was not delivered']
+  nao_entregue_informado_por uuid [ref: > usuario.id, note: 'User who reported non-delivery']
+  nao_entregue_informado_at timestamp(3) [note: 'When non-delivery was reported']
+  nao_entregue_note text [note: 'Notes or reason why item was not delivered']
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
-    pedido_id [name: 'idx_item_pedido_pedido_id']
-    produto_id [name: 'idx_item_pedido_produto_id']
+    compra_id [name: 'idx_compra_produto_compra_id']
+    post_id [name: 'idx_compra_produto_post_id']
   }
 }
 
-Table pagamento [headercolor: #E74C3C, note: 'Payment transactions'] {
+Table compra_produto_imagem_snapshot [headercolor: #000000, note: 'Snapshot of product images at time of purchase'] {
+  compra_produto_id uuid [not null, ref: > compra_produto.id]
+  produto_imagem_id uuid [not null, ref: > produto_imagem.id]
+}
+
+Table pagamento_pix [headercolor: #E74C3C, note: 'PIX payment details with webhook integration and payment splits'] {
   id uuid [pk]
-  pedido_id uuid [not null, ref: > pedido.id]
-  metodo varchar(50) [not null, note: 'pix, dinheiro, cartao']
-  valor decimal(10,2) [not null]
-  status varchar(50) [not null, default: 'pendente', note: 'pendente, confirmado, falhou, cancelado, reembolsado']
-  pix_chave varchar(255)
-  pix_qr_code text
-  pix_transaction_id varchar(255)
-  comprovante_url varchar(500)
-  data_confirmacao timestamp(3)
-  observacoes text
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  compra_id uuid [not null, unique, ref: > compra.id]
+  pix_key varchar(255)
+  pix_key_type varchar(20)
+  qr_code_text text
+  qr_code_image_url varchar(500)
+  txid varchar(100) [unique, note: 'PIX transaction ID from payment provider']
+  end_to_end_id varchar(100) [note: 'PIX end-to-end transaction identifier']
+  pix_amount decimal(14,4) [not null]
+  pix_status varchar(50) [default: 'pending']
+  expires_at timestamp(3)
+  paid_at timestamp(3)
+  seller_amount decimal(14,4)
+  platform_amount decimal(14,4)
+  splits jsonb [note: 'Payment split details for marketplace commission']
+  last_webhook_type varchar(50)
+  last_webhook_payload jsonb [note: 'Last webhook payload from payment provider']
+  last_webhook_at timestamp(3)
+  webhook_count int [default: 0, note: 'Total webhooks received']
+  created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
   
   indexes {
-    pedido_id [name: 'idx_pagamento_pedido_id']
-    status [name: 'idx_pagamento_status']
-    pix_transaction_id [name: 'idx_pagamento_pix_transaction_id']
+    compra_id [name: 'idx_pagamento_pix_compra_id']
+    pix_status [name: 'idx_pagamento_pix_status']
+    txid [name: 'idx_pagamento_pix_txid']
+    end_to_end_id [name: 'idx_pagamento_pix_end_to_end_id']
   }
 }
 
@@ -386,14 +627,12 @@ Table avaliacao_produto [headercolor: #2c3e50, note: 'Product reviews and rating
   id uuid [pk]
   produto_id uuid [not null, ref: > produto.id]
   usuario_id uuid [not null, ref: > usuario.id]
-  pedido_id uuid [ref: > pedido.id]
   nota int [not null, note: 'Rating from 1 to 5 stars']
-  comentario text
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
-    (produto_id, usuario_id, pedido_id) [unique, name: 'uq_avaliacao_produto']
+    (produto_id, usuario_id) [unique, name: 'uq_avaliacao_produto']
     produto_id [name: 'idx_avaliacao_produto_produto_id']
     usuario_id [name: 'idx_avaliacao_produto_usuario_id']
   }
@@ -401,18 +640,26 @@ Table avaliacao_produto [headercolor: #2c3e50, note: 'Product reviews and rating
   Note: 'CHECK (nota BETWEEN 1 AND 5)'
 }
 
+Table avaliacao_produto_comentario [headercolor: #2c3e50, note: 'Comments on product reviews'] {
+  id uuid [pk]
+  avaliacao_produto_id uuid [not null, ref: > avaliacao_produto.id]
+  comentario text [not null]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
 Table avaliacao_vendedor [headercolor: #2c3e50, note: 'Seller reviews and ratings'] {
   id uuid [pk]
   vendedor_id uuid [not null, ref: > usuario.id, note: 'Seller being reviewed']
   comprador_id uuid [not null, ref: > usuario.id, note: 'Buyer leaving review']
-  pedido_id uuid [not null, ref: > pedido.id]
+  compra_id uuid [not null, ref: > compra.id]
   nota int [not null, note: 'Rating from 1 to 5 stars']
   comentario text
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
-    (vendedor_id, comprador_id, pedido_id) [unique, name: 'uq_avaliacao_vendedor']
+    (vendedor_id, comprador_id, compra_id) [unique, name: 'uq_avaliacao_vendedor']
     vendedor_id [name: 'idx_avaliacao_vendedor_vendedor_id']
     comprador_id [name: 'idx_avaliacao_vendedor_comprador_id']
   }
@@ -485,6 +732,26 @@ Table sessao_ip_log [headercolor: #126E7A] {
   sessao_id uuid [not null, ref: > sessao.id]
   ip_address varchar(45) [not null]
   recorded_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table termos_de_uso [headercolor: #011B4E, note: 'Terms of use acceptance records'] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id]
+  texto text [not null]
+  signed boolean [not null, default: false]
+  signed_at timestamp(3)
+  revoked boolean [not null, default: false]
+  revoked_at timestamp(3)
+}
+
+Table politica_de_privacidade [headercolor: #011B4E, note: 'Privacy policy acceptance records'] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id]
+  texto text [not null]
+  signed boolean [not null, default: false]
+  signed_at timestamp(3)
+  revoked boolean [not null, default: false]
+  revoked_at timestamp(3)
 }
 
 Table suspicious_activity_log [headercolor: #16a085, note: 'Security threat detection log'] {
@@ -631,6 +898,8 @@ Table user_activity_log [headercolor: #16a085] {
   endpoint varchar(255)
   status_code int
   tabela_modificada_id uuid [ref: > tabela_modificada.id]
+  termos_de_uso_id uuid [ref: > termos_de_uso.id]
+  politica_de_privacidade_id uuid [ref: > politica_de_privacidade.id]
 }
 
 Table usuario_nome [headercolor: #4B82B0] {
@@ -823,7 +1092,6 @@ Table usuario_funcionalidade_acesso [headercolor: #4B82B0] {
   deleted_at timestamp(3)
 }
 
-Ref: usuario.banned_by > usuario.id
 Ref: usuario_is_vendedor.usuario_id > usuario.id
 Ref: usuario_is_vendedor.created_by > usuario.id
 Ref: sessao.usuario_id > usuario.id
@@ -880,23 +1148,3 @@ Ref: "usuario_funcionalidade_acesso"."funcionalidade_id" > "funcionalidade"."id"
 Ref: "usuario_funcionalidade_acesso"."acesso_id" > "acesso"."id" [color: #e84393]
 Ref: "usuario_funcionalidade_acesso"."granted_by" > "usuario"."id"
 Ref: "usuario_funcionalidade_acesso"."deleted_by" > "usuario"."id"
-Ref: especie.banned_by > usuario.id
-Ref: dado_botanico_activity_log.dado_botanico_id > dado_botanico.id
-Ref: dado_botanico_activity_log.activity_by > usuario.id
-Ref: produto.vendedor_id > usuario.id
-Ref: produto.especie_id > especie.id
-Ref: produto.endereco_id > endereco.id
-Ref: produto_imagem.produto_id > produto.id
-Ref: produto_imagem.imagem_id > imagem.id
-Ref: pedido.comprador_id > usuario.id
-Ref: pedido.vendedor_id > usuario.id
-Ref: pedido.endereco_entrega_id > endereco.id
-Ref: item_pedido.pedido_id > pedido.id
-Ref: item_pedido.produto_id > produto.id
-Ref: pagamento.pedido_id > pedido.id
-Ref: avaliacao_produto.produto_id > produto.id
-Ref: avaliacao_produto.usuario_id > usuario.id
-Ref: avaliacao_produto.pedido_id > pedido.id
-Ref: avaliacao_vendedor.vendedor_id > usuario.id
-Ref: avaliacao_vendedor.comprador_id > usuario.id
-Ref: avaliacao_vendedor.pedido_id > pedido.id

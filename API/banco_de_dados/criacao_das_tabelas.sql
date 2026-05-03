@@ -696,18 +696,28 @@ COMMENT ON TABLE avaliacao_produto_comentario IS 'Comments on product reviews';
 -- avaliacao_vendedor (seller reviews)
 CREATE TABLE avaliacao_vendedor (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    vendedor_id UUID NOT NULL,
+    usuario_vendedor_id UUID,
+    grupo_vendedor_id UUID,
     comprador_id UUID NOT NULL,
-    compra_id UUID NOT NULL,
     nota INTEGER NOT NULL CHECK (nota BETWEEN 1 AND 5),
-    comentario TEXT,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(vendedor_id, comprador_id, compra_id)
+    UNIQUE(usuario_vendedor_id, grupo_vendedor_id, comprador_id)
 );
 
 COMMENT ON TABLE avaliacao_vendedor IS 'Seller reviews and ratings';
 COMMENT ON COLUMN avaliacao_vendedor.nota IS 'Rating from 1 to 5 stars';
+
+-- avaliacao_vendedor_comentario (seller review comments)
+CREATE TABLE avaliacao_vendedor_comentario (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    avaliacao_vendedor_id UUID NOT NULL,
+    comentario TEXT NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE avaliacao_vendedor_comentario IS 'Comments on seller reviews';
 
 -- Badges and achievements for gamification
 CREATE TABLE contributor_badge (
@@ -1977,9 +1987,15 @@ ADD CONSTRAINT fk_avaliacao_produto_comentario_created_by
     ON DELETE CASCADE;
 
 ALTER TABLE avaliacao_vendedor
-ADD CONSTRAINT fk_avaliacao_vendedor_vendedor_id
-    FOREIGN KEY (vendedor_id)
+ADD CONSTRAINT fk_avaliacao_vendedor_usuario_vendedor_id
+    FOREIGN KEY (usuario_vendedor_id)
     REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE avaliacao_vendedor
+ADD CONSTRAINT fk_avaliacao_vendedor_grupo_vendedor_id
+    FOREIGN KEY (grupo_vendedor_id)
+    REFERENCES grupo(id)
     ON DELETE CASCADE;
 
 ALTER TABLE avaliacao_vendedor
@@ -1988,10 +2004,16 @@ ADD CONSTRAINT fk_avaliacao_vendedor_comprador_id
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE avaliacao_vendedor
-ADD CONSTRAINT fk_avaliacao_vendedor_compra_id
-    FOREIGN KEY (compra_id)
-    REFERENCES compra(id)
+ALTER TABLE avaliacao_vendedor_comentario
+ADD CONSTRAINT fk_avaliacao_vendedor_comentario_avaliacao_vendedor_id
+    FOREIGN KEY (avaliacao_vendedor_id)
+    REFERENCES avaliacao_vendedor(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE avaliacao_vendedor_comentario
+ADD CONSTRAINT fk_avaliacao_vendedor_comentario_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
     ON DELETE CASCADE;
 
 ALTER TABLE user_activity_log
@@ -2446,7 +2468,8 @@ CREATE INDEX IF NOT EXISTS idx_pagamento_pix_end_to_end_id ON pagamento_pix(end_
 CREATE INDEX IF NOT EXISTS idx_avaliacao_produto_produto_id ON avaliacao_produto(produto_id);
 CREATE INDEX IF NOT EXISTS idx_avaliacao_produto_usuario_id ON avaliacao_produto(usuario_id);
 
-CREATE INDEX IF NOT EXISTS idx_avaliacao_vendedor_vendedor_id ON avaliacao_vendedor(vendedor_id);
+CREATE INDEX IF NOT EXISTS idx_avaliacao_vendedor_usuario_vendedor_id ON avaliacao_vendedor(usuario_vendedor_id) WHERE usuario_vendedor_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_avaliacao_vendedor_grupo_vendedor_id ON avaliacao_vendedor(grupo_vendedor_id) WHERE grupo_vendedor_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_avaliacao_vendedor_comprador_id ON avaliacao_vendedor(comprador_id);
 
 -- TabelaModificada index for activity log joins
@@ -2578,7 +2601,8 @@ INSERT INTO tabela (nome) VALUES
     ('pagamento_pix'),
     ('avaliacao_produto'),
     ('avaliacao_produto_comentario'),
-    ('avaliacao_vendedor')
+    ('avaliacao_vendedor'),
+    ('avaliacao_vendedor_comentario')
 ON CONFLICT (nome) DO NOTHING;
 
 -- =============================================================================

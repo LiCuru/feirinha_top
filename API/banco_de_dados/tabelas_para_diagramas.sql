@@ -650,21 +650,29 @@ Table avaliacao_produto_comentario [headercolor: #2c3e50, note: 'Comments on pro
 
 Table avaliacao_vendedor [headercolor: #2c3e50, note: 'Seller reviews and ratings'] {
   id uuid [pk]
-  vendedor_id uuid [not null, ref: > usuario.id, note: 'Seller being reviewed']
+  usuario_vendedor_id uuid [ref: > usuario.id, note: 'User seller being reviewed']
+  grupo_vendedor_id uuid [ref: > grupo.id, note: 'Group seller being reviewed']
   comprador_id uuid [not null, ref: > usuario.id, note: 'Buyer leaving review']
-  compra_id uuid [not null, ref: > compra.id]
   nota int [not null, note: 'Rating from 1 to 5 stars']
-  comentario text
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
-    (vendedor_id, comprador_id, compra_id) [unique, name: 'uq_avaliacao_vendedor']
-    vendedor_id [name: 'idx_avaliacao_vendedor_vendedor_id']
+    (usuario_vendedor_id, grupo_vendedor_id, comprador_id) [unique, name: 'uq_avaliacao_vendedor']
+    usuario_vendedor_id [name: 'idx_avaliacao_vendedor_usuario_vendedor_id']
+    grupo_vendedor_id [name: 'idx_avaliacao_vendedor_grupo_vendedor_id']
     comprador_id [name: 'idx_avaliacao_vendedor_comprador_id']
   }
   
   Note: 'CHECK (nota BETWEEN 1 AND 5)'
+}
+
+Table avaliacao_vendedor_comentario [headercolor: #2c3e50, note: 'Comments on seller reviews'] {
+  id uuid [pk]
+  avaliacao_vendedor_id uuid [not null, ref: > avaliacao_vendedor.id]
+  comentario text [not null]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 Table contributor_badge [headercolor: #4A90E2] {

@@ -255,6 +255,17 @@ CREATE TABLE especie (
     banned_at TIMESTAMP(3)
 );
 
+-- especie_nome_popular
+CREATE TABLE especie_nome_popular (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
+    nome_popular VARCHAR(255) NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE especie_nome_popular IS 'Popular/common names for species';
+
 -- especie_activity_log
 CREATE TABLE especie_activity_log (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -696,6 +707,7 @@ COMMENT ON COLUMN produto_imagem.principal IS 'Main/primary product image';
 CREATE TABLE plantio (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
+    grupo_id UUID,
     data_plantio DATE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -707,10 +719,30 @@ COMMENT ON TABLE plantio IS 'Planting records';
 CREATE TABLE planta_ou_semente (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
-    public BOOLEAN NOT NULL DEFAULT TRUE
+    grupo_id UUID,
+    public BOOLEAN NOT NULL DEFAULT TRUE,
+    denounced BOOLEAN NOT NULL DEFAULT FALSE,
+    denounced_by UUID,
+    denounced_at TIMESTAMP(3),
+    allowed BOOLEAN NOT NULL DEFAULT FALSE,
+    allowed_by UUID,
+    allowed_at TIMESTAMP(3),
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 COMMENT ON TABLE planta_ou_semente IS 'Individual plant or seed instances';
+
+-- planta_ou_semente_public (public visibility history)
+CREATE TABLE planta_ou_semente_public (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    planta_ou_semente_id UUID NOT NULL,
+    public BOOLEAN NOT NULL,
+    public_by UUID NOT NULL,
+    public_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE planta_ou_semente_public IS 'History of public visibility changes for plant/seed instances';
 
 -- gasto (expenses)
 CREATE TABLE gasto (
@@ -740,6 +772,7 @@ CREATE TABLE colheita (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID,
     plantio_id UUID,
+    grupo_id UUID,
     data_colheita DATE,
     quantidade_colhida DECIMAL(14,4),
     unidade_id UUID,
@@ -1690,6 +1723,18 @@ ADD CONSTRAINT fk_especie_banned_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+ALTER TABLE especie_nome_popular
+ADD CONSTRAINT fk_especie_nome_popular_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_nome_popular
+ADD CONSTRAINT fk_especie_nome_popular_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
 ALTER TABLE especie_activity_log
 ADD CONSTRAINT fk_especie_activity_log_especie_id
     FOREIGN KEY (especie_id)
@@ -2214,10 +2259,52 @@ ADD CONSTRAINT fk_plantio_created_by
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
+ALTER TABLE plantio
+ADD CONSTRAINT fk_plantio_grupo_id
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE SET NULL;
+
 ALTER TABLE planta_ou_semente
 ADD CONSTRAINT fk_planta_ou_semente_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE planta_ou_semente
+ADD CONSTRAINT fk_planta_ou_semente_grupo_id
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE planta_ou_semente
+ADD CONSTRAINT fk_planta_ou_semente_denounced_by
+    FOREIGN KEY (denounced_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE planta_ou_semente
+ADD CONSTRAINT fk_planta_ou_semente_allowed_by
+    FOREIGN KEY (allowed_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE planta_ou_semente
+ADD CONSTRAINT fk_planta_ou_semente_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE planta_ou_semente_public
+ADD CONSTRAINT fk_planta_ou_semente_public_planta_ou_semente_id
+    FOREIGN KEY (planta_ou_semente_id)
+    REFERENCES planta_ou_semente(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE planta_ou_semente_public
+ADD CONSTRAINT fk_planta_ou_semente_public_public_by
+    FOREIGN KEY (public_by)
+    REFERENCES usuario(id)
     ON DELETE CASCADE;
 
 ALTER TABLE gasto
@@ -2278,6 +2365,12 @@ ALTER TABLE colheita
 ADD CONSTRAINT fk_colheita_colhido_por
     FOREIGN KEY (colhido_por)
     REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE colheita
+ADD CONSTRAINT fk_colheita_grupo_id
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
     ON DELETE SET NULL;
 
 ALTER TABLE planta_nome

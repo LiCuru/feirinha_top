@@ -225,6 +225,14 @@ Table especie [headercolor: #808080] {
   banned_at timestamp(3)
 }
 
+Table especie_nome_popular [headercolor: #808080, note: 'Popular/common names for species'] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  nome_popular varchar(255) [not null]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
 Table especie_activity_log [headercolor: #4A90E2, note: 'Tracks all user activities (create, update, delete) on botanical data entries'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
@@ -653,6 +661,7 @@ Table produto_imagem [headercolor: #000000, note: 'Images associated with produc
 Table plantio [headercolor: #e67e22, note: 'Planting records'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
+  grupo_id uuid [ref: > grupo.id]
   data_plantio date
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -661,7 +670,24 @@ Table plantio [headercolor: #e67e22, note: 'Planting records'] {
 Table planta_ou_semente [headercolor: #e67e22, note: 'Individual plant or seed instances'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
+  grupo_id uuid [ref: > grupo.id]
   public boolean [not null, default: true]
+  denounced boolean [not null, default: false]
+  denounced_by uuid [ref: > usuario.id]
+  denounced_at timestamp(3)
+  allowed boolean [not null, default: false]
+  allowed_by uuid [ref: > usuario.id]
+  allowed_at timestamp(3)
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table planta_ou_semente_public [headercolor: #e67e22, note: 'History of public visibility changes for plant/seed instances'] {
+  id uuid [pk]
+  planta_ou_semente_id uuid [not null, ref: > planta_ou_semente.id]
+  public boolean [not null]
+  public_by uuid [not null, ref: > usuario.id]
+  public_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 Table gasto [headercolor: #f1c40f, note: 'Expense records'] {
@@ -684,6 +710,7 @@ Table colheita [headercolor: #e67e22, note: 'Harvest records'] {
   id uuid [pk]
   especie_id uuid [ref: > especie.id]
   plantio_id uuid [ref: > plantio.id]
+  grupo_id uuid [ref: > grupo.id]
   data_colheita date
   quantidade_colhida decimal(14,4)
   unidade_id uuid [ref: > unidade.id]

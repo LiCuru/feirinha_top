@@ -658,6 +658,12 @@ Table plantio [headercolor: #e67e22, note: 'Planting records'] {
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
+Table planta_ou_semente [headercolor: #e67e22, note: 'Individual plant or seed instances'] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  public boolean [not null, default: true]
+}
+
 Table gasto [headercolor: #f1c40f, note: 'Expense records'] {
   id uuid [pk]
   nome varchar(255) [not null]
@@ -667,9 +673,11 @@ Table gasto [headercolor: #f1c40f, note: 'Expense records'] {
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Table plantio_gasto [headercolor: #f1c40f, note: 'Links plantings to expenses'] {
+Table gasto_aplicado [headercolor: #f1c40f, note: 'Links expenses to plantings, harvests, and plants'] {
   plantio_id uuid [pk, ref: > plantio.id]
   gasto_id uuid [pk, ref: > gasto.id]
+  colheita_id uuid [ref: > colheita.id]
+  planta_ou_semente_id uuid [ref: > planta_ou_semente.id]
 }
 
 Table colheita [headercolor: #e67e22, note: 'Harvest records'] {
@@ -684,25 +692,25 @@ Table colheita [headercolor: #e67e22, note: 'Harvest records'] {
   colhido_por uuid [ref: > usuario.id]
 }
 
-Table plantio_nome [headercolor: #f1c40f, note: 'Names/titles for plantings'] {
+Table planta_nome [headercolor: #f1c40f, note: 'Names/titles for plants'] {
   id uuid [pk]
-  plantio_id uuid [not null, ref: > plantio.id]
+  planta_ou_semente_id uuid [not null, ref: > planta_ou_semente.id]
   nome varchar(255) [not null]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Table plantio_descricao [headercolor: #f1c40f, note: 'Descriptions for plantings'] {
+Table planta_descricao [headercolor: #f1c40f, note: 'Descriptions for plants'] {
   id uuid [pk]
-  plantio_id uuid [not null, ref: > plantio.id]
+  planta_ou_semente_id uuid [not null, ref: > planta_ou_semente.id]
   descricao text [not null]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Table plantio_imagem [headercolor: #000000, note: 'Images associated with plantings'] {
+Table planta_imagem [headercolor: #000000, note: 'Images associated with plants'] {
   id uuid [pk]
-  plantio_id uuid [not null, ref: > plantio.id]
+  planta_ou_semente_id uuid [not null, ref: > planta_ou_semente.id]
   imagem_id uuid [not null, ref: > imagem.id]
   principal boolean [not null, default: false]
   created_by uuid [not null, ref: > usuario.id]

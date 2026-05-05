@@ -2,7 +2,7 @@
 
 ## Overview
 
-Feirinha da Esquina is a comprehensive platform that combines a **collaborative botanical knowledge base** with a **local marketplace for agricultural products**. The system enables crowdsourced botanical data collection while facilitating commerce between local producers and consumers.
+Feirinha da Esquina is a comprehensive platform that combines a **collaborative botanical knowledge base** with a **local marketplace for agricultural products**. The system enables crowdsourced botanical data collection while facilitating the exchange of plants, seeds, and produce between local producers and consumers.
 
 ---
 
@@ -16,32 +16,40 @@ Feirinha da Esquina is a comprehensive platform that combines a **collaborative 
   - URL-safe username slugs for profiles
   - CPF, gender, birth date tracking
   - Profile website links
-  - Soft deletion with audit trail
+  - Soft deletion with audit trail (`deleted`, `deleted_by`, `deleted_at`)
+  - Account banning (`banned`, `banned_by`)
+
+- **Expert Verification** (`usuario.expert_verified`)
+  - Admins can verify users as botanical experts (`expert_verified_by`, `expert_verified_at`)
+  - Expert status affects voting weight on botanical data (`is_expert` in `dado_botanico_voto`)
+  - Expert-submitted data is flagged (`expert_data` on all botanical tables)
 
 - **Authentication & Security**
-  - Session management with device tracking
+  - Session management with device tracking (`sessao`, `sessao_detail`)
+  - Session IP change log (`sessao_ip_log`)
   - Two-factor authentication (2FA) via mobile app and email
   - Backup codes and recovery tokens
   - Password reset with security tracking
-  - Login attempt monitoring
-  - Account lockout mechanisms
-  - Trusted and forbidden device management
+  - Login attempt monitoring (`login_attempt`)
+  - Account lockout mechanisms (`usuario_lockout`)
+  - Trusted and forbidden device management (`usuario_trusted_device`, `usuario_forbidden_device`, `forbidden_device`)
 
 #### 1.2 User Profiles
 - **Contact Information**
-  - Multiple WhatsApp numbers per user
-  - Multiple social media profiles
-  - Address management
-  - Profile images
+  - Multiple WhatsApp numbers per user (`usuario_whatsapp`)
+  - Multiple social media profiles (`usuario_social_profile`)
+  - Address management (`usuario_endereco`)
+  - Profile images (`usuario_imagem`)
+  - Name history (`usuario_nome`)
 
 - **User Roles**
   - Buyer/consumer role (default)
-  - Seller/vendor role (tracked historically)
-  - Expert contributor status for botanical data
+  - Seller/vendor role, tracked historically (`usuario_is_vendedor`)
+  - Expert contributor status (`usuario.expert_verified`)
 
 - **Financial Information**
   - PIX payment keys (multiple types)
-  - Commission rates (for platform transactions)
+  - Commission rates (`usuario_commission`)
 
 ### 2. Group/Organization Management
 
@@ -53,615 +61,481 @@ Feirinha da Esquina is a comprehensive platform that combines a **collaborative 
 - Seller status for groups
 
 #### 2.2 Group Features
-- Group names and descriptions (version history)
-- Group addresses
-- Group images
-- WhatsApp numbers for groups
-- Social media profiles for groups
-- Commission rates for group transactions
-- User permissions within groups (fine-grained access control)
-- Supplier relationships (groups can supply to other groups)
+- Group names and descriptions (version history via `grupo_nome`, `grupo_descricao`)
+- Group addresses (`grupo_endereco`)
+- Group images (`grupo_imagem`)
+- WhatsApp numbers for groups (`grupo_whatsapp`)
+- Social media profiles for groups (`grupo_social_profile`)
+- Commission rates for group transactions (`grupo_commission`)
+- Fine-grained per-user permissions within groups (`grupo_usuario_funcionalidade_acesso`)
+- Supplier relationships (`grupo_ou_usuario_fornece`)
 
 ### 3. Botanical Knowledge Base (Crowdsourced)
 
 #### 3.1 Species Information (`especie`)
 - **Basic Botanical Data**
-  - Scientific name (genus, family, variety)
-  - Native/heirloom species marking
-  - Optional link to species in database
+  - Scientific name, genus, family, variety
+  - Native/heirloom species marking (`especie_crioula`)
+  - Banning with audit trail (`banned`, `banned_by`, `banned_at`)
 
-- **Crowdsourced Properties** (with voting system)
-  - Natural habitats
-  - Pollination types and methods
-  - Soil preferences
-  - Light requirements
-  - Water needs
-  - Economic uses
-  - Propagation methods
-  - Medicinal properties
-  - Agroecological properties
+- **Crowdsourced Properties** (all with geographic context + voting + expert flag)
+  - Natural habitats (`especie_habitat_natural`)
+  - Pollination types and methods (`especie_polinizacao`)
+  - Soil preferences (`especie_preferencia_solo`)
+  - Light requirements (`especie_luz`)
+  - Water needs (`especie_necessidade_agua`)
+  - Economic uses (`especie_uso_economico`)
+  - Propagation methods (`especie_propagacao`)
+  - Medicinal properties (`especie_propriedade_medicinal`)
+  - Agroecological properties (`especie_propriedade_agroecologica`)
 
 #### 3.2 Geographic Context
-All crowdsourced data includes:
+All crowdsourced botanical data includes:
 - City, state, country
 - GPS coordinates (latitude/longitude)
-- Climate information
-- Soil type
-- Community voting (upvotes/downvotes)
-- Expert voting (weighted differently)
+- Climate information (`clima`)
+- Soil type (`solo`)
+- Community voting (`upvotes`, `downvotes`)
+- Expert-weighted voting (`expert_upvotes`, `expert_downvotes` on property/medicinal/agroecological tables)
+- Expert data flag (`expert_data boolean`) — marks entries submitted by verified experts
 
 #### 3.3 Phenological Calendar
 - **Event Tracking** (`especie_mes_evento`)
-  - Planting months
-  - Flowering months
-  - Fruiting months
-  - Geographic context for each observation
+  - Planting, flowering, and fruiting months in a single unified table
+  - Enforced unique combination of species + event type + month
+  - Full geographic context per observation
 
 - **Growing Periods** (`especie_dias_plantio_colheita`)
   - Days from planting to harvest (min/max ranges)
-  - Specific to plant parts
+  - Specific to plant parts (`parte_da_planta`)
   - Geographic variations
 
 #### 3.4 References & Citations
-- Academic references support
-- Links to external sources
-- Citation tracking for botanical data
+- Academic and external references (`referencia`)
+- Citations linked to any botanical data record (`dado_botanico_referencia`)
+- Citation tracking per data type (`dado_botanico`)
 
-#### 3.5 Activity Logging & Gamification
-- Complete audit trail of botanical data changes
-- User contribution tracking
-- Badge system for contributors
-  - First contribution badges
-  - Expert reviewer badges
-  - Milestone badges (bronze, silver, gold, platinum)
-- Badge requirements defined in JSON
+#### 3.5 Voting System
+- Generic voting on any botanical data type (`dado_botanico_voto`)
+  - Upvote or downvote
+  - Expert flag on vote (`is_expert`)
+  - One vote per user per record (unique constraint)
+  - Optional explanatory note
 
-### 4. Marketplace System
+#### 3.6 Activity Logging & Gamification
+- Complete audit trail of botanical data changes (`especie_activity_log`)
+  - Activity type (create, update, delete, merge)
+  - Modified columns list
+  - Before/after data in JSONB
+- Badge system for contributors (`contributor_badge`, `usuario_badge`)
+  - Bronze, silver, gold, platinum levels
+  - Requirements defined in JSON
+  - First contribution, expert reviewer, milestone badges
 
-#### 4.1 Product Listings (`produto`)
-- **Product Information** (versioned)
-  - Title history
-  - Description history
-  - Unit price history
-  - Created by tracking for each version
+### 4. Planting, Harvest & Expense Management
+
+#### 4.1 Planting Records (`plantio`)
+- Records of planting events linked to a species
+- Planting date
+- Created by and timestamp
+
+#### 4.2 Plant/Seed Instances (`planta_ou_semente`)
+- Represents individual physical plants or seed batches
+- Linked to a species
+- Public/private visibility flag (`public`)
+- **Versioned metadata:**
+  - Names (`planta_nome`)
+  - Descriptions (`planta_descricao`)
+  - Images (`planta_imagem`) with primary image flag and soft delete
+
+#### 4.3 Harvest Records (`colheita`)
+- Optionally linked to a species and/or a planting event
+- Quantity harvested with unit of measurement
+- Who logged the harvest (`created_by`) and who physically harvested (`colhido_por`)
+- Harvest date
+
+#### 4.4 Expense Tracking (`gasto`, `gasto_aplicado`)
+- Expense records with name, amount, and description
+- Expenses linked to a planting, harvest, and/or plant/seed instance via `gasto_aplicado`
+- Full audit trail (`created_by`, `created_at`)
+
+### 5. Marketplace System
+
+#### 5.1 Product Listings (`produto`)
+- **Versioned Content**
+  - Title history (`produto_titulo`)
+  - Description history (`produto_descricao`)
+  - Unit price history (`produto_preco_unitario`)
+  - Each version tracks who created it and when
 
 - **Product Attributes**
-  - Quantity available
-  - Unit of measurement (kg, unit, bunch, etc.)
+  - Quantity available, unit of measurement (`unidade`)
   - Optional species linkage
-  - Multiple product images with ordering
-  - Primary image selection
-  - Active/inactive status
-  - Featured product marking
+  - Active/inactive and featured flags
+  - Origin tracking (`grupo_origem_id`, `usuario_origem_id`)
 
-- **Seller Information**
-  - Can be sold by individuals or groups
-  - Origin tracking (producer may differ from seller)
-  - Seller location/address
+- **Content Moderation**
+  - Denunciation workflow (`denunciado`, `denunciado_by`, `denunciado_at`)
+  - Admin approval workflow (`allowed`, `allowed_by`, `allowed_at`)
 
-#### 4.2 Shopping & Orders (`compra`)
+- **Product Images** (`produto_imagem`)
+  - Multiple images with ordering and primary selection
+  - Soft deletion with audit trail
+
+#### 5.2 Shopping & Orders (`compra`)
 - **Order Management**
-  - Buyer information (user or group)
-  - Seller information (user or group)
-  - Delivery address
-  - Order status workflow (pending → confirmed → paid → preparing → shipped → delivered)
-  - Payment method tracking
-  - Total amount calculation
+  - Buyer: user or group (`usuario_comprador_id`, `grupo_comprador_id`)
+  - Seller: user or group (`usuario_vendedor_id`, `grupo_vendedor_id`)
+  - Delivery address, payment method, total amount
+  - Status workflow: pending → confirmed → paid → preparing → shipped → delivered → cancelled
 
 - **Order Workflow Tracking**
-  - Who separated/picked the order
-  - Who verified/checked the order
-  - Who delivered the order
-  - Timestamps for each stage
+  - Who separated/picked (`separado_por`, `separado_at`)
+  - Who verified/checked (`conferido_por`, `conferido_at`)
+  - Who delivered (`entregue_por`)
 
 - **Order Items** (`compra_produto`)
-  - Product snapshots at purchase time:
-    - Price snapshot
-    - Title snapshot
-    - Description snapshot
-    - Unit snapshot
-    - Images snapshot
-  - Quantity ordered
-  - Non-delivery tracking:
-    - Flag for undelivered items
-    - Who reported non-delivery
-    - When reported
-    - Notes explaining why
+  - Product snapshots at purchase time (price, title, description, unit)
+  - Image snapshots (`compra_produto_imagem_snapshot`)
+  - Non-delivery tracking: flag, reporter, timestamp, and notes
 
-#### 4.3 Payment System
+#### 5.3 Payment System
 - **PIX Integration** (`pagamento_pix`)
-  - QR code generation
-  - Transaction IDs (txid)
-  - End-to-end IDs
-  - Payment status tracking
+  - QR code generation (text and image URL)
+  - Transaction IDs (txid, end-to-end ID)
+  - Payment status lifecycle
   - Expiration handling
-  - Webhook integration for real-time updates
-  - Payment splits (marketplace commission)
-  - Seller and platform amounts
+  - Webhook integration with full payload logging
+  - Payment splits (seller amount + platform commission)
 
-#### 4.4 Reviews & Ratings
-- **Product Reviews** (`avaliacao_produto`)
-  - 1-5 star ratings
-  - Comments on reviews (threaded discussions)
-  - Created by tracking
-  - Update tracking
+#### 5.4 Reviews & Ratings
+- **Product Reviews** (`avaliacao_produto`, `avaliacao_produto_comentario`)
+  - 1–5 star ratings (one per user per product)
+  - Threaded comments on reviews
 
-- **Seller Reviews** (`avaliacao_vendedor`)
-  - 1-5 star ratings for sellers
-  - Linked to specific purchases
-  - One review per buyer-seller-purchase combination
+- **Seller Reviews** (`avaliacao_vendedor`, `avaliacao_vendedor_comentario`)
+  - 1–5 star ratings for individual sellers or groups
+  - One review per buyer–seller combination
+  - Threaded comments on reviews
 
-### 5. Image Management System
+### 6. Image Management System
 
-#### 5.1 Image Infrastructure (`imagem`)
+#### 6.1 Image Infrastructure (`imagem`)
 - Upload tracking (who, when)
 - File size and MIME type
-- AI-powered auto-description
-- AI confidence scores
-- Approval workflow
-- Soft deletion
-- Disapproval reasons
+- AI-powered auto-description with confidence scores
+- Approval workflow and soft deletion
+- Disapproval reason tracking
 
-#### 5.2 Image Associations
-- User profile images
-- Group images
-- Product images (with ordering and primary selection)
-- Creation and deletion tracking
+#### 6.2 Image Associations
+- User profile images (`usuario_imagem`)
+- Group images (`grupo_imagem`)
+- Product images (`produto_imagem`)
+- Plant/seed images (`planta_imagem`)
 
-### 6. Address Management System
+### 7. Address Management System
 
-#### 6.1 Address Data (`endereco`)
+#### 7.1 Address Data (`endereco`)
 - CEP (Brazilian postal code)
-- Full address components (street, complement, neighborhood, city)
-- State and region
+- Full address components (street, complement, neighborhood, city, state, region)
 - IBGE codes
-- Custom location names
 - GPS coordinates
-- Who created the address
+- Custom location names
+- Created by and timestamp
 
-#### 6.2 Address Associations
-- User addresses
-- Group addresses
-- Product locations
-- Order delivery addresses
+#### 7.2 Address Associations
+- User addresses (`usuario_endereco`)
+- Group addresses (`grupo_endereco`)
+- Order delivery addresses (`compra.endereco_id`)
 
-### 7. Security & Monitoring System
+### 8. Security & Monitoring System
 
-#### 7.1 Device Tracking (`device_detail`)
+#### 8.1 Device Tracking (`device_detail`)
 - Device fingerprinting (hash)
-- MAC addresses
-- User agents
-- Device types
-- Screen resolution and color depth
-- Pixel ratio
+- MAC addresses, user agents, device types
+- Screen resolution, color depth, pixel ratio
 
-#### 7.2 Session Security
-- Session tokens with expiration
-- IP address tracking
-- IP change monitoring
-- Device type tracking
-- Session revocation
-- Last used timestamps
+#### 8.2 Session Security
+- Session tokens with expiration and revocation (`sessao`)
+- IP address tracking with per-change log (`sessao_ip_log`)
 - Trusted device marking
+- Session detail records linking session, device, and login/2FA attempts (`sessao_detail`)
 
-#### 7.3 Suspicious Activity Detection
-- Risk scoring (1-10)
+#### 8.3 Suspicious Activity Detection (`suspicious_activity_log`)
+- Risk scoring
 - Activity reasons (brute force, credential stuffing, etc.)
-- Automated actions taken
+- Automated action taken
 - Admin review workflow
-- Activity patterns:
-  - Failed login attempts
-  - 2FA failures
-  - Password reset attempts
-  - Device blacklisting
+- Correlates: login attempts, 2FA attempts, password resets, forbidden device activity
 
-#### 7.4 Automated Security Actions
-- Session revocation
-- Device blacklisting
-- Account lockout
-- IP blocking with expiration
-- Rate limiting
-- Execution tracking and results
+#### 8.4 Automated Security Actions (`auto_action_log`)
+- Session revocation, device blacklisting, account lockout, IP blocking
+- Full JSONB result storage
+- Execution time and error message tracking
+- Linked back to the suspicious activity that triggered the action
 
-#### 7.5 Activity Logging
-- All user activities logged
-- HTTP method and endpoint tracking
-- Status codes
-- Modified tables tracking
-- Session details
-- Device information
-- Terms of use and privacy policy acceptance tracking
+#### 8.5 IP Blocking (`ip_block`)
+- IPv4/IPv6 support
+- Time-based expiry
+- Manual unblock with reason
+- Indexed for fast active-block lookups
 
-### 8. Legal Compliance
+#### 8.6 Activity Logging (`user_activity_log`)
+- All user HTTP activity logged (method, endpoint, status code)
+- Session and device information
+- Modified table tracking (`tabela_modificada`)
+- Legal acceptance event linking (`usuario_termos_de_uso_id`, `usuario_politica_de_privacidade_id`)
 
-#### 8.1 Terms & Policies
+### 9. Legal Compliance
+
+#### 9.1 Terms & Policies — Versioned Documents
 - **Terms of Use** (`termos_de_uso`)
-  - Full text storage
-  - Signature tracking
-  - Signature timestamps
-  - Revocation capability
-  - Per-user tracking
+  - Full text stored per version
+  - Created by and timestamp (supports multiple published versions)
 
 - **Privacy Policy** (`politica_de_privacidade`)
-  - Full text storage
-  - Signature tracking
-  - Signature timestamps
-  - Revocation capability
-  - Per-user tracking
+  - Same structure as terms of use
 
-#### 8.2 Activity Linking
-- Terms and policy acceptances logged in user activity
-- Security audit trail
+#### 9.2 User Acceptance Records
+- **`usuario_termos_de_uso`**
+  - Links a user to a specific version of the terms
+  - Signed flag + timestamp
+  - Revocation support
 
-### 9. Access Control System
+- **`usuario_politica_de_privacidade`**
+  - Same structure for privacy policy
 
-#### 9.1 Permission Model
-- Functionality-based permissions
-- Access levels: read, write, edit, delete, manage
-- User-level permissions
-- Group-level permissions (user permissions within groups)
+#### 9.3 Activity Linking
+- Acceptance events are logged in `user_activity_log` via `usuario_termos_de_uso_id` and `usuario_politica_de_privacidade_id`
+- Full security audit trail
 
-#### 9.2 Supported Functionalities
-- Admin panel access
-- User management
-- Group management
-- Image management
-- Address management
-- Moderation tools
-- Session management
-- Security tools
+### 10. Access Control System
+
+#### 10.1 Permission Model
+- Functionality-based permissions (`funcionalidade`)
+- Access levels: read, write, edit, delete, manage (`acesso`)
+- User-level permissions (`usuario_funcionalidade_acesso`)
+- Per-user permissions within groups (`grupo_usuario_funcionalidade_acesso`)
+
+#### 10.2 Supported Functionalities
+- Admin panel, user management, group management
+- Image management, address management
+- Moderation tools, session management, security tools
 - Species data management
 
-### 10. Moderation & Content Management
+### 11. Moderation & Content Management
 
-#### 10.1 Ban System
-- User banning with reason tracking
-- Who banned and when
-- Species data banning
+#### 11.1 Ban System
+- User banning (`usuario.banned_by`)
+- Species banning (`especie.banned_by`)
+- Medicinal/agroecological properties banning
+- Plant parts banning (`parte_da_planta.banned`)
 - Tags banning
-- Medicinal properties banning
-- Agroecological properties banning
-- Plant parts banning
 
-#### 10.2 Soft Deletion
-- Users can be soft deleted
-- Images can be soft deleted
-- Product images can be soft deleted
-- Audit trail maintained
+#### 11.2 Product Moderation
+- User denunciation of listings (`produto.denunciado_by`, `denunciado_at`)
+- Admin approval/rejection of listings (`produto.allowed_by`, `allowed_at`)
+
+#### 11.3 Soft Deletion
+- Users, images, product images, and plant images support soft delete with full audit trail
 
 ---
 
-## Minimal Viable Product (MVP) - Botanical Data Focus
+## Minimal Viable Product (MVP)
 
-### MVP Concept: "Seed Library & Knowledge Exchange"
+### MVP Concept: "Seed & Plant Library"
 
-Instead of a commerce platform, the MVP focuses on **collaborative botanical knowledge building** with a "0 reais" listing system that serves as a **seed/plant exchange and education platform**.
+A community platform for **sharing and discovering plants and seeds**, anchored by a lightweight botanical knowledge base that makes each listing meaningfully more useful than a generic classifieds post.
 
 ### Core MVP Features
 
-#### 1. Simplified User System
-**Essential Only:**
-- Email registration
-- Basic profile (name, location)
+#### 1. User System (Simplified)
+**Keep:**
+- Email registration + validation
+- Basic profile (name, location city)
 - Single WhatsApp contact
 - Profile photo
-- Email validation
-- Simple password authentication (no 2FA initially)
+- Simple password authentication
 
-**Removed:**
-- PIX payment information
-- Commission tracking
-- Complex device tracking
-- Lockout mechanisms
+**Defer:**
+- 2FA, device tracking, lockout mechanisms
+- PIX keys and commission tracking
+- Expert verification (add in Phase 2)
 
-#### 2. Species Knowledge Base (Full Feature)
-**Keep Entire System:**
-- Species information
-- Crowdsourced properties with voting
-- Geographic context
-- Phenological calendars
-- Growing period data
-- References and citations
-- Activity logging
-- Badge system (gamification encourages participation)
+#### 2. Plant/Seed Listings (`planta_ou_semente`)
+This is the central MVP entity — not `produto`.
 
-**Why:** This is the heart of the platform - building collective agricultural knowledge.
+**Each listing includes:**
+- Name (`planta_nome`)
+- Description (`planta_descricao`)
+- Photos (`planta_imagem`)
+- Species linkage (optional but encouraged)
+- Public/private flag
+- Created by
 
-#### 3. "Zero Cost" Listings System
+**Key Differences from a Marketplace:**
+- No price, no cart, no checkout
+- Interested users see the poster's WhatsApp directly
+- Poster manually marks it as given away / no longer available
 
-**Purpose:** Share availability of seeds, seedlings, and plants for exchange or gifting.
+#### 3. Botanical Knowledge Base (Selective Subset)
+See **MVP Botanical Data Question** section below for the full strategic rationale.
 
-**Simplified Product Structure:**
-```
-- Title (versioned - e.g., "Tomato Seedlings Available")
-- Description (versioned - e.g., "30 organic tomato seedlings ready for transplant")
-- Species linkage (connects to botanical data)
-- Quantity available
-- Unit (seedlings, seeds packets, cuttings, etc.)
-- Location (city/neighborhood level only)
-- Images
-- Status: Available / Reserved / Given Away
-- Posted by: Individual or community group
-```
+**MVP botanical tables to include:**
+- `especie` (scientific name, family, heirloom flag)
+- `especie_propagacao` (how to grow it)
+- `especie_luz` (light requirements)
+- `especie_necessidade_agua` (water requirements)
+- `especie_mes_evento` (when to plant/harvest in your region)
+- `especie_dias_plantio_colheita` (days to harvest)
 
-**Key Differences from Commerce:**
-- Price is always 0 reais
-- No payment system
-- No shopping cart
-- No order management
-- Simple "I'm Interested" button that shows contact info
-- Direct WhatsApp contact between parties
+**Defer to Phase 2:**
+- `especie_propriedade_medicinal`
+- `especie_propriedade_agroecologica`
+- `especie_habitat_natural`
+- `especie_polinizacao`
+- `especie_preferencia_solo`
+- `especie_uso_economico`
+- Full voting and expert data flags
 
-#### 4. Interest/Request System (Replaces Orders)
+#### 4. Community Groups (Simplified)
+- Group name, description, location, contact (WhatsApp)
+- Members can post listings on behalf of the group
+- No complex permissions
 
-**Simple Flow:**
-```
-User sees listing → Clicks "I'm Interested" → 
-Sees poster's WhatsApp → Direct contact → 
-Poster marks as Reserved/Given Away
-```
+#### 5. Basic Image Management
+- Upload and association with listings and species
+- Manual approval by admins
+- No AI auto-description in MVP
 
-**Basic Tracking:**
-- Who showed interest (for analytics only)
-- When listing was marked given away
-- Simple status updates
-
-#### 5. Community Groups (Simplified)
-**Purpose:** Support seed libraries, community gardens, cooperatives
-
-**Features:**
-- Group name and description
-- Group location
-- Group image
-- Group contact (WhatsApp)
-- Members can post on behalf of group
-- Simple member list (no complex permissions)
-
-#### 6. Essential Image Management
-**Keep:**
-- Upload and storage
-- Basic approval (manual review)
-- Association with species and listings
-
-**Remove:**
-- AI auto-description
-- Complex confidence scoring
-
-#### 7. Basic Reviews System
-**Purpose:** Build trust in the community
-
-**Simplified:**
-- Star ratings for givers (1-5)
+#### 6. Seller/Giver Reviews
+- Star rating (1–5) for the person who gave the plant
 - Optional text comment
-- Linked to specific exchanges
-- No separate product reviews (only people reviews)
+- No product reviews (not meaningful without a transaction)
 
-#### 8. Location/Address (Simplified)
-**Public Info Only:**
-- City and neighborhood
-- No exact addresses
-- GPS coordinates optional (for mapping community gardens)
-- No CEP requirement initially
-
-#### 9. Basic Moderation
-**Essential Only:**
-- Admin users can ban users
-- Admin users can ban species/content
-- Flag inappropriate content
+#### 7. Basic Moderation
+- Admin banning of users and species
+- Listing denunciation by users
+- Admin approval of listings
 - Simple activity log
 
-**Remove:**
-- Complex security monitoring
-- Automated threat detection
-- IP blocking
-- Device fingerprinting
+#### 8. Legal Compliance (Full, from Day 1)
+- Versioned terms of use and privacy policy with user acceptance records
+- Required by LGPD regardless of MVP scope
 
-#### 10. Terms & Privacy
-**Simplified:**
-- Simple acceptance checkbox on signup
-- Latest version stored
-- Basic acceptance tracking
+#### 9. Security Logging (Full, from Day 1)
+- Session management
+- Login attempt tracking
+- User activity log
+- Required by Marco Civil da Internet regardless of MVP scope
+
+---
+
+## MVP Botanical Data Question
+
+### Should the MVP include only name/description/photo, or also botanical records?
+
+**Answer: Include a focused botanical subset from day one. Here is why.**
+
+#### The problem with name/description/photo only
+
+A listing with just a name, text, and photos is indistinguishable from a post on Facebook Marketplace, Enjoei, or a WhatsApp group. There is no reason for a user to come to Feirinha da Esquina specifically, no reason to come back, and no defensible competitive position. The platform would be competing with free, entrenched, zero-friction alternatives on their home turf — and losing.
+
+#### What botanical data actually does for the exchange
+
+The decisive question a person asks when they see a plant/seed listing is: **"Can I grow this where I live?"**
+
+That question is answered by five data points that are directly tied to the exchange decision:
+
+| Data | Schema table | Why it matters for exchange |
+|---|---|---|
+| How to propagate | `especie_propagacao` | Tells the receiver what they are actually taking on |
+| Light needs | `especie_luz` | Immediately filters out unsuitable homes |
+| Water needs | `especie_necessidade_agua` | Same — low maintenance vs. high maintenance |
+| When to plant in your region | `especie_mes_evento` | Is it even the right season right now? |
+| Days to harvest | `especie_dias_plantio_colheita` | Sets realistic expectations |
+
+A listing that says "Tomate Cereja Crioulo — full sun, low water, plant in September here in SP, ready in 75 days, propagated by seed" generates confident interest. A listing that is just a photo and the word "tomato" generates a WhatsApp message asking everything a potential taker needs to know before deciding — and the exchange stalls or never happens.
+
+#### The data flywheel argument
+
+Every person who takes a plant/seed and successfully grows it becomes a motivated contributor of regional observations. They know exactly when it worked, in what soil, in what climate. That data — georeferenced, community-validated, anchored to a real exchange event — is the product that no competitor can copy.
+
+Launching without that loop means launching a platform that collects no uniquely valuable data. The botanical knowledge base does not just support the exchange; it is the mechanism that makes every completed exchange generate compounding value for the platform.
+
+#### Why the full botanical database would be wrong for the MVP
+
+The 11 specialized `especie_*` tables, the expert voting system, geographic coordinates, medicinal and agroecological properties, and the full citation and badge infrastructure are genuinely research-grade features. They require expert contributors to be useful and have a very high data cold-start cost. Including them in the MVP means showing empty tables to early users, which undermines confidence.
+
+The correct approach is a tiered introduction:
+- **Phase 1 (MVP):** Five "grower decision" properties per species, community text fields, no voting weights yet.
+- **Phase 2:** Full voting system, expert verification, geographic context, phenological calendar richness.
+- **Phase 3:** Medicinal/agroecological properties, citations, research-grade data tools.
+
+#### Conclusion
+
+A platform with name + photo + the five growing properties is a meaningfully differentiated product from day one. It answers the one question that decides whether an exchange happens. It seeds the data flywheel with observations that have real provenance. And it creates a clear upgrade path to deeper botanical knowledge as the community matures.
+
+An MVP with only name/description/photo is a classifieds board. An MVP with selective botanical data is a seed library.
 
 ---
 
 ## MVP User Flows
 
-### Flow 1: New User Discovers Platform
-1. Lands on homepage showing featured plants/seeds available
-2. Sees botanical information about local species
-3. Signs up to access contact information
-4. Completes basic profile
-5. Can now see WhatsApp contacts for listings
+### Flow 1: Browsing Listings
+1. User lands on homepage with available plants/seeds nearby
+2. Each listing card shows: photo, name, species, key growing info (light, water, propagation)
+3. User clicks listing to see full description, all photos, and growing calendar for their region
+4. User clicks "Tenho Interesse" to see poster's WhatsApp
+5. Direct contact is made; poster marks listing as given away
 
-### Flow 2: Contributing Botanical Knowledge
-1. User views a species page
-2. Notices missing information (e.g., "When does this flower in my region?")
-3. Clicks "Add Information"
-4. Enters data with geographic context
-5. Other users vote on accuracy
-6. User earns badge for contribution
-7. Community builds comprehensive local knowledge
-
-### Flow 3: Offering Seeds/Plants
+### Flow 2: Creating a Listing
 1. User has extra tomato seedlings
-2. Creates listing:
-   - Links to tomato species
-   - Adds photos
-   - Describes variety and growing conditions
-   - Sets quantity (e.g., "20 seedlings")
-   - Marks as available
-3. Other users browse/search
-4. Interested users see poster's WhatsApp
-5. Direct communication and arrangement
-6. Poster marks seedlings as "Given Away"
+2. Creates listing: links to species (or creates a new species entry)
+3. Adds photos, name, description
+4. System pre-populates growing info from botanical database if species is known
+5. User verifies/adjusts for their specific context
+6. Listing goes live after moderation check
 
-### Flow 4: Community Garden Coordination
-1. Community garden creates group profile
-2. Posts available plots or shared resources
-3. Members post seed exchanges
-4. Group coordinates planting schedules based on phenological data
-5. Members contribute observations to species database
-6. Knowledge feeds back into community practices
+### Flow 3: Contributing Botanical Knowledge
+1. User notices that the tomato species page lacks a water requirement entry for their city
+2. Clicks "Add Observation"
+3. Enters "low water" with their city and climate pre-filled from their profile
+4. Community votes confirm over time
+5. All future listings of that species in that region show the validated data
 
----
-
-## MVP Technology Stack Implications
-
-### Database Schema Adjustments
-
-**Tables to Keep (Core MVP):**
-- usuario (simplified)
-- usuario_social_profile
-- usuario_whatsapp
-- usuario_imagem
-- grupo (simplified)
-- grupo_nome
-- grupo_imagem
-- grupo_whatsapp
-- especie (full)
-- especie_* (all botanical data tables - full)
-- propriedade_medicinal, propriedade_agroecologica (full)
-- parte_da_planta, referencia (full)
-- dado_botanico, dado_botanico_voto, dado_botanico_referencia (full)
-- especie_activity_log (full)
-- contributor_badge, usuario_badge (full)
-- produto (simplified to "listing")
-- produto_titulo, produto_descricao
-- produto_imagem (simplified)
-- imagem (simplified)
-- endereco (simplified)
-- avaliacao_vendedor (renamed to "user reviews")
-- funcionalidade, acesso (simplified permissions)
-- tabela, tabela_modificada, user_activity_log (basic logging)
-
-**Tables to Remove/Defer:**
-- produto_preco_unitario (no pricing)
-- compra, compra_produto (no transactions)
-- compra_produto_imagem_snapshot (no transactions)
-- pagamento_pix (no payments)
-- avaliacao_produto (reviews only for people, not listings)
-- avaliacao_produto_comentario
-- usuario_commission, grupo_commission (no commissions)
-- sessao (simplified auth)
-- device_detail, suspicious_activity_log, auto_action_log, ip_block (defer complex security)
-- usuario_lockout, forbidden_device (defer complex security)
-- two_factor_* tables (no 2FA initially)
-- password_reset_* (basic reset only)
-- termos_de_uso, politica_de_privacidade (simplified to checkbox)
-
-### Key Metrics for MVP Success
-
-1. **Botanical Data Richness**
-   - Number of species documented
-   - Data completeness per species
-   - Number of regional observations
-   - Vote participation rates
-
-2. **Community Engagement**
-   - Active contributors
-   - Listings posted per week
-   - Interest clicks per listing
-   - Badge achievements
-   - User retention rate
-
-3. **Knowledge Quality**
-   - Upvote/downvote ratios
-   - Expert participation
-   - Reference citations added
-   - Data accuracy improvements
-
-4. **Exchange Activity**
-   - Listings created
-   - Listings marked "given away"
-   - Average time to exchange
-   - Regional coverage
+### Flow 4: Community Garden
+1. Group creates a profile for their community garden
+2. Posts available seedlings, excess seeds from their seasonal harvest
+3. Documents planting calendar for their microclimate
+4. Members see which species are available locally and when to plant
+5. Botanical observations accumulate as a neighborhood-level growing record
 
 ---
 
 ## Growth Path: MVP → Full Platform
 
-### Phase 1: MVP (Months 1-3)
-- Launch with 0 reais listings
-- Focus on botanical knowledge base
-- Build core community
-- Establish trust and quality standards
+### Phase 1: MVP (Months 1–3)
+- Plant/seed listings with five botanical properties
+- Basic community, groups, moderation
+- Full legal compliance and security logging
 
-### Phase 2: Validation (Months 3-6)
-- Analyze exchange patterns
-- Identify commercial potential
-- Survey users about paid commerce
-- Test monetization models
+### Phase 2: Knowledge Depth (Months 3–6)
+- Expert user verification
+- Full voting and geographic context on all botanical data
+- Phenological calendar with regional density
+- Badge system and gamification
 
-### Phase 3: Commerce Introduction (Months 6-12)
-- Add pricing to listings (optional)
-- Implement simple payment system
-- Keep free listings alongside paid
-- Add order management
-- Introduce platform commission
+### Phase 3: Commerce Introduction (Months 6–12)
+- Optional pricing on listings
+- PIX payment integration
+- Order management and non-delivery tracking
+- Platform commission and payment splits
+- Product reviews in addition to seller reviews
 
 ### Phase 4: Full Platform (Year 2+)
-- Advanced security features
-- Payment splits and automation
-- Complex group permissions
-- Professional seller tools
-- Advanced analytics
-- API for third-party integrations
-
----
-
-## Why This MVP Approach Works
-
-### 1. Value Proposition Clear
-**"Build our collective agricultural knowledge while sharing plants and seeds"**
-- Immediate utility without payment friction
-- Educational mission attracts early adopters
-- Community-building before commerce
-
-### 2. Network Effects
-- More contributors → better data → more users
-- More listings → more exchanges → more trust
-- Geographic density → local community formation
-
-### 3. Quality Foundation
-- Botanical database becomes platform moat
-- Trust and reputation system established early
-- Community moderation culture developed
-- Content moderation practices refined
-
-### 4. Monetization Options Later
-- Premium features for commercial growers
-- Subscription for professional sellers
-- Transaction fees when commerce added
-- Sponsored species pages
-- API access for agricultural apps
-
-### 5. Social Impact
-- Preserves heirloom varieties
-- Supports biodiversity
-- Builds local food security
-- Educates about native plants
-- Reduces agricultural input costs
-- Strengthens community bonds
-
----
-
-## Success Stories Vision
-
-### Example 1: Urban Gardener
-Maria discovers the platform looking for native pollinators. She contributes observation data about when plants flower in her São Paulo neighborhood. In exchange, she receives heirloom tomato seeds from João. She documents the growing cycle, earns badges, and becomes a local expert. When commerce launches, she's already a trusted community member.
-
-### Example 2: Community Garden
-A community garden in Porto Alegre uses the platform to coordinate their collective seed library. They document local growing conditions, share seasonal advice, and distribute surplus seedlings. The botanical knowledge they build becomes a resource for the entire neighborhood. The platform facilitates their organization better than WhatsApp groups.
-
-### Example 3: Heirloom Preservation
-An elderly farmer has maintained a crioula corn variety for 40 years. He documents its characteristics, growing requirements, and cultural significance in the database. He offers seeds to interested growers. The variety spreads to new regions, with each grower adding location-specific observations. The knowledge prevents the variety from being lost.
-
----
-
-## Conclusion
-
-The MVP strategy transforms "Feirinha da Esquina" from a marketplace into a **knowledge-sharing and community-building platform**. By removing payment friction and focusing on the unique botanical database, the platform can establish itself as an essential resource for Brazilian gardeners and small-scale farmers.
-
-The crowdsourced botanical knowledge base is the platform's true innovation - no competitor has a comparable resource. Building this first, with community engagement through free exchanges, creates a defensible position before introducing commerce.
-
-The "0 reais" approach attracts users motivated by community, sustainability, and learning - exactly the demographic most likely to become engaged platform contributors and, eventually, commercial participants when that feature is introduced.
+- Advanced security (2FA, device fingerprinting, automated threat detection)
+- Research-grade botanical data (medicinal, agroecological, citations)
+- Professional seller tools and analytics
+- API for third-party agricultural integrations
+- Harvest and expense tracking for producers (`plantio`, `colheita`, `gasto`)

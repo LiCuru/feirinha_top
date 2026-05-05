@@ -703,6 +703,15 @@ CREATE TABLE plantio (
 
 COMMENT ON TABLE plantio IS 'Planting records';
 
+-- planta_ou_semente (individual plant or seed instances)
+CREATE TABLE planta_ou_semente (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
+    public BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+COMMENT ON TABLE planta_ou_semente IS 'Individual plant or seed instances';
+
 -- gasto (expenses)
 CREATE TABLE gasto (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -715,14 +724,16 @@ CREATE TABLE gasto (
 
 COMMENT ON TABLE gasto IS 'Expense records';
 
--- plantio_gasto (junction table linking plantings to expenses)
-CREATE TABLE plantio_gasto (
+-- gasto_aplicado (junction table for expenses applied to plantings/harvests/plants)
+CREATE TABLE gasto_aplicado (
     plantio_id UUID NOT NULL,
     gasto_id UUID NOT NULL,
+    colheita_id UUID,
+    planta_ou_semente_id UUID,
     PRIMARY KEY (plantio_id, gasto_id)
 );
 
-COMMENT ON TABLE plantio_gasto IS 'Links plantings to expenses';
+COMMENT ON TABLE gasto_aplicado IS 'Links expenses to plantings, harvests, and plants';
 
 -- colheita (harvest records)
 CREATE TABLE colheita (
@@ -739,32 +750,32 @@ CREATE TABLE colheita (
 
 COMMENT ON TABLE colheita IS 'Harvest records';
 
--- plantio_nome (planting names)
-CREATE TABLE plantio_nome (
+-- planta_nome (plant names)
+CREATE TABLE planta_nome (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    plantio_id UUID NOT NULL,
+    planta_ou_semente_id UUID NOT NULL,
     nome VARCHAR(255) NOT NULL,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE plantio_nome IS 'Names/titles for plantings';
+COMMENT ON TABLE planta_nome IS 'Names/titles for plants';
 
--- plantio_descricao (planting descriptions)
-CREATE TABLE plantio_descricao (
+-- planta_descricao (plant descriptions)
+CREATE TABLE planta_descricao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    plantio_id UUID NOT NULL,
+    planta_ou_semente_id UUID NOT NULL,
     descricao TEXT NOT NULL,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE plantio_descricao IS 'Descriptions for plantings';
+COMMENT ON TABLE planta_descricao IS 'Descriptions for plants';
 
--- plantio_imagem (planting images)
-CREATE TABLE plantio_imagem (
+-- planta_imagem (plant images)
+CREATE TABLE planta_imagem (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    plantio_id UUID NOT NULL,
+    planta_ou_semente_id UUID NOT NULL,
     imagem_id UUID NOT NULL,
     principal BOOLEAN NOT NULL DEFAULT FALSE,
     created_by UUID NOT NULL,
@@ -774,7 +785,7 @@ CREATE TABLE plantio_imagem (
     deleted_at TIMESTAMP(3)
 );
 
-COMMENT ON TABLE plantio_imagem IS 'Images associated with plantings';
+COMMENT ON TABLE planta_imagem IS 'Images associated with plants';
 
 -- compra (orders/purchases)
 CREATE TABLE compra (
@@ -2203,22 +2214,40 @@ ADD CONSTRAINT fk_plantio_created_by
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
+ALTER TABLE planta_ou_semente
+ADD CONSTRAINT fk_planta_ou_semente_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
+
 ALTER TABLE gasto
 ADD CONSTRAINT fk_gasto_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE plantio_gasto
-ADD CONSTRAINT fk_plantio_gasto_plantio_id
+ALTER TABLE gasto_aplicado
+ADD CONSTRAINT fk_gasto_aplicado_plantio_id
     FOREIGN KEY (plantio_id)
     REFERENCES plantio(id)
     ON DELETE CASCADE;
 
-ALTER TABLE plantio_gasto
-ADD CONSTRAINT fk_plantio_gasto_gasto_id
+ALTER TABLE gasto_aplicado
+ADD CONSTRAINT fk_gasto_aplicado_gasto_id
     FOREIGN KEY (gasto_id)
     REFERENCES gasto(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE gasto_aplicado
+ADD CONSTRAINT fk_gasto_aplicado_colheita_id
+    FOREIGN KEY (colheita_id)
+    REFERENCES colheita(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE gasto_aplicado
+ADD CONSTRAINT fk_gasto_aplicado_planta_ou_semente_id
+    FOREIGN KEY (planta_ou_semente_id)
+    REFERENCES planta_ou_semente(id)
     ON DELETE CASCADE;
 
 ALTER TABLE colheita
@@ -2251,50 +2280,50 @@ ADD CONSTRAINT fk_colheita_colhido_por
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
-ALTER TABLE plantio_nome
-ADD CONSTRAINT fk_plantio_nome_plantio_id
-    FOREIGN KEY (plantio_id)
-    REFERENCES plantio(id)
+ALTER TABLE planta_nome
+ADD CONSTRAINT fk_planta_nome_planta_ou_semente_id
+    FOREIGN KEY (planta_ou_semente_id)
+    REFERENCES planta_ou_semente(id)
     ON DELETE CASCADE;
 
-ALTER TABLE plantio_nome
-ADD CONSTRAINT fk_plantio_nome_created_by
+ALTER TABLE planta_nome
+ADD CONSTRAINT fk_planta_nome_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE plantio_descricao
-ADD CONSTRAINT fk_plantio_descricao_plantio_id
-    FOREIGN KEY (plantio_id)
-    REFERENCES plantio(id)
+ALTER TABLE planta_descricao
+ADD CONSTRAINT fk_planta_descricao_planta_ou_semente_id
+    FOREIGN KEY (planta_ou_semente_id)
+    REFERENCES planta_ou_semente(id)
     ON DELETE CASCADE;
 
-ALTER TABLE plantio_descricao
-ADD CONSTRAINT fk_plantio_descricao_created_by
+ALTER TABLE planta_descricao
+ADD CONSTRAINT fk_planta_descricao_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE plantio_imagem
-ADD CONSTRAINT fk_plantio_imagem_plantio_id
-    FOREIGN KEY (plantio_id)
-    REFERENCES plantio(id)
+ALTER TABLE planta_imagem
+ADD CONSTRAINT fk_planta_imagem_planta_ou_semente_id
+    FOREIGN KEY (planta_ou_semente_id)
+    REFERENCES planta_ou_semente(id)
     ON DELETE CASCADE;
 
-ALTER TABLE plantio_imagem
-ADD CONSTRAINT fk_plantio_imagem_imagem_id
+ALTER TABLE planta_imagem
+ADD CONSTRAINT fk_planta_imagem_imagem_id
     FOREIGN KEY (imagem_id)
     REFERENCES imagem(id)
     ON DELETE CASCADE;
 
-ALTER TABLE plantio_imagem
-ADD CONSTRAINT fk_plantio_imagem_created_by
+ALTER TABLE planta_imagem
+ADD CONSTRAINT fk_planta_imagem_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE plantio_imagem
-ADD CONSTRAINT fk_plantio_imagem_deleted_by
+ALTER TABLE planta_imagem
+ADD CONSTRAINT fk_planta_imagem_deleted_by
     FOREIGN KEY (deleted_by)
     REFERENCES usuario(id)
     ON DELETE SET NULL;

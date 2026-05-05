@@ -23,6 +23,9 @@ Table usuario [headercolor: #4B82B0] {
   two_factor_used_backup_codes text
   two_factor_recovery_token varchar(64)
   two_factor_recovery_expires timestamp(3)
+  expert_verified boolean [default: false]
+  expert_verified_by uuid [ref: > usuario.id]
+  expert_verified_at timestamp(3)
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
@@ -252,84 +255,168 @@ Table parte_da_planta [headercolor: #808080] {
   banned_at timestamp(3)
 }
 
-Table especie_habitat_natural [headercolor: #808080, note: 'Natural habitats where species are found'] {
+Table especie_habitat_natural [headercolor: #27ae60, note: 'Natural habitats where species are found'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   habitat_natural varchar(255) [not null]
+  
+  city varchar(100)
+  state varchar(100)
+  country varchar(100) [default: 'Brasil']
+  latitude decimal(10,8)
+  longitude decimal(11,8)
+  clima varchar(100)
+  solo varchar(100)
+  
   upvotes int [default: 0]
   downvotes int [default: 0]
+  expert_data boolean [default: false]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
     especie_id [name: 'idx_especie_habitat_natural_especie_id']
   }
 }
 
-Table especie_polinizacao [headercolor: #808080, note: 'Pollination types and methods'] {
+Table especie_polinizacao [headercolor: #27ae60, note: 'Pollination types and methods'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   polinizacao varchar(255) [not null]
+  
+  city varchar(100)
+  state varchar(100)
+  country varchar(100) [default: 'Brasil']
+  latitude decimal(10,8)
+  longitude decimal(11,8)
+  clima varchar(100)
+  solo varchar(100)
+  
   upvotes int [default: 0]
   downvotes int [default: 0]
+  expert_data boolean [default: false]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
     especie_id [name: 'idx_especie_polinizacao_especie_id']
   }
 }
 
-Table especie_preferencia_solo [headercolor: #808080, note: 'Soil type preferences'] {
+Table especie_preferencia_solo [headercolor: #27ae60, note: 'Soil type preferences'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   preferencia_solo varchar(255) [not null]
+  
+  city varchar(100)
+  state varchar(100)
+  country varchar(100) [default: 'Brasil']
+  latitude decimal(10,8)
+  longitude decimal(11,8)
+  clima varchar(100)
+  solo varchar(100)
+  
   upvotes int [default: 0]
   downvotes int [default: 0]
+  expert_data boolean [default: false]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
     especie_id [name: 'idx_especie_preferencia_solo_especie_id']
   }
 }
 
-Table especie_luz [headercolor: #808080, note: 'Light requirements (full sun, partial shade, shade, etc.)'] {
+Table especie_luz [headercolor: #27ae60, note: 'Light requirements (full sun, partial shade, shade, etc.)'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   luz varchar(255) [not null]
+  
+  city varchar(100)
+  state varchar(100)
+  country varchar(100) [default: 'Brasil']
+  latitude decimal(10,8)
+  longitude decimal(11,8)
+  clima varchar(100)
+  solo varchar(100)
+  
   upvotes int [default: 0]
   downvotes int [default: 0]
+  expert_data boolean [default: false]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
     especie_id [name: 'idx_especie_luz_especie_id']
   }
 }
 
-Table especie_necessidade_agua [headercolor: #808080, note: 'Water requirements (low, medium, high, etc.)'] {
+Table especie_necessidade_agua [headercolor: #27ae60, note: 'Water requirements (low, medium, high, etc.)'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   necessidade_agua varchar(255) [not null]
+  
+  city varchar(100)
+  state varchar(100)
+  country varchar(100) [default: 'Brasil']
+  latitude decimal(10,8)
+  longitude decimal(11,8)
+  clima varchar(100)
+  solo varchar(100)
+  
   upvotes int [default: 0]
   downvotes int [default: 0]
+  expert_data boolean [default: false]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
     especie_id [name: 'idx_especie_necessidade_agua_especie_id']
   }
 }
 
-Table especie_uso_economico [headercolor: #808080, note: 'Economic uses of the species'] {
+Table especie_uso_economico [headercolor: #27ae60, note: 'Economic uses of the species'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   uso_economico varchar(255) [not null]
+  
+  city varchar(100)
+  state varchar(100)
+  country varchar(100) [default: 'Brasil']
+  latitude decimal(10,8)
+  longitude decimal(11,8)
+  clima varchar(100)
+  solo varchar(100)
+  
   upvotes int [default: 0]
   downvotes int [default: 0]
+  expert_data boolean [default: false]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
     especie_id [name: 'idx_especie_uso_economico_especie_id']
   }
 }
 
-Table especie_propagacao [headercolor: #808080, note: 'Propagation methods (seed, cutting, division, etc.)'] {
+Table especie_propagacao [headercolor: #27ae60, note: 'Propagation methods (seed, cutting, division, etc.)'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   propagacao varchar(255) [not null]
+  
+  city varchar(100)
+  state varchar(100)
+  country varchar(100) [default: 'Brasil']
+  latitude decimal(10,8)
+  longitude decimal(11,8)
+  clima varchar(100)
+  solo varchar(100)
+  
   upvotes int [default: 0]
   downvotes int [default: 0]
+  expert_data boolean [default: false]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
     especie_id [name: 'idx_especie_propagacao_especie_id']
@@ -376,6 +463,11 @@ Table especie_propriedade_medicinal [headercolor: #27ae60] {
   downvotes int [default: 0, note: 'Community downvotes']
   expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
   expert_downvotes int [default: 0, note: 'Expert downvotes']
+  
+  // Audit
+  expert_data boolean [default: false]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 Table propriedade_agroecologica [headercolor: #808080] {
@@ -408,6 +500,11 @@ Table especie_propriedade_agroecologica [headercolor: #27ae60] {
   downvotes int [default: 0, note: 'Community downvotes']
   expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
   expert_downvotes int [default: 0, note: 'Expert downvotes']
+  
+  // Audit
+  expert_data boolean [default: false]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 Table especie_mes_evento [headercolor: #27ae60, note: 'Unified table for phenological events (planting, flowering, fruiting)'] {
@@ -430,6 +527,11 @@ Table especie_mes_evento [headercolor: #27ae60, note: 'Unified table for phenolo
   downvotes int [default: 0, note: 'Community downvotes']
   expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
   expert_downvotes int [default: 0, note: 'Expert downvotes']
+  
+  // Audit
+  expert_data boolean [default: false]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
     (especie_id, tipo_evento, mes) [unique, name: 'uq_especie_mes_evento', note: 'Unique combination of species, event type, and month']
@@ -460,6 +562,11 @@ Table especie_dias_plantio_colheita [headercolor: #27ae60] {
   downvotes int [default: 0, note: 'Community downvotes']
   expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
   expert_downvotes int [default: 0, note: 'Expert downvotes']
+  
+  // Audit
+  expert_data boolean [default: false]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 // =============================================================================
@@ -473,6 +580,7 @@ Table unidade [headercolor: #011B4E, note: 'Units of measurement for products'] 
 
 Table produto_titulo [headercolor: #2ECC71, note: 'Product title history'] {
   id uuid [pk]
+  produto_id uuid [not null, ref: > produto.id]
   titulo varchar(255) [not null]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -480,6 +588,7 @@ Table produto_titulo [headercolor: #2ECC71, note: 'Product title history'] {
 
 Table produto_descricao [headercolor: #2ECC71, note: 'Product description history'] {
   id uuid [pk]
+  produto_id uuid [not null, ref: > produto.id]
   descricao text [not null]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -487,6 +596,7 @@ Table produto_descricao [headercolor: #2ECC71, note: 'Product description histor
 
 Table produto_preco_unitario [headercolor: #2ECC71, note: 'Product unit price history'] {
   id uuid [pk]
+  produto_id uuid [not null, ref: > produto.id]
   preco_unitario decimal(10,2) [not null]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -499,12 +609,8 @@ Table produto [headercolor: #2ECC71, note: 'Product listings from sellers'] {
   grupo_origem_id uuid [ref: > grupo.id]
   usuario_origem_id uuid [ref: > usuario.id]
   especie_id uuid [ref: > especie.id, note: 'Optional link to species']
-  titulo_id uuid [ref: > produto_titulo.id]
-  descricao_id uuid [ref: > produto_descricao.id]
-  preco_unitario_id uuid [ref: > produto_preco_unitario.id]
   quantidade_disponivel int [not null, default: 0]
   unidade_id uuid [not null, ref: > unidade.id]
-  endereco_id uuid [ref: > endereco.id, note: 'Seller location']
   ativo boolean [not null, default: true]
   destaque boolean [not null, default: false, note: 'Featured product']
   denunciado boolean [not null, default: false]
@@ -542,6 +648,68 @@ Table produto_imagem [headercolor: #000000, note: 'Images associated with produc
     produto_id [name: 'idx_produto_imagem_produto_id']
     (produto_id, ordem) [name: 'idx_produto_imagem_ordem']
   }
+}
+
+Table plantio [headercolor: #e67e22, note: 'Planting records'] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  data_plantio date
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table gasto [headercolor: #f1c40f, note: 'Expense records'] {
+  id uuid [pk]
+  nome varchar(255) [not null]
+  gasto decimal(14,4) [not null]
+  descricao text
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table plantio_gasto [headercolor: #f1c40f, note: 'Links plantings to expenses'] {
+  plantio_id uuid [pk, ref: > plantio.id]
+  gasto_id uuid [pk, ref: > gasto.id]
+}
+
+Table colheita [headercolor: #e67e22, note: 'Harvest records'] {
+  id uuid [pk]
+  especie_id uuid [ref: > especie.id]
+  plantio_id uuid [ref: > plantio.id]
+  data_colheita date
+  quantidade_colhida decimal(14,4)
+  unidade_id uuid [ref: > unidade.id]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  colhido_por uuid [ref: > usuario.id]
+}
+
+Table plantio_nome [headercolor: #f1c40f, note: 'Names/titles for plantings'] {
+  id uuid [pk]
+  plantio_id uuid [not null, ref: > plantio.id]
+  nome varchar(255) [not null]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table plantio_descricao [headercolor: #f1c40f, note: 'Descriptions for plantings'] {
+  id uuid [pk]
+  plantio_id uuid [not null, ref: > plantio.id]
+  descricao text [not null]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table plantio_imagem [headercolor: #000000, note: 'Images associated with plantings'] {
+  id uuid [pk]
+  plantio_id uuid [not null, ref: > plantio.id]
+  imagem_id uuid [not null, ref: > imagem.id]
+  principal boolean [not null, default: false]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
 }
 
 Table compra [headercolor: #c0392b, note: 'Customer orders with workflow tracking'] {
@@ -748,20 +916,34 @@ Table sessao_ip_log [headercolor: #126E7A] {
   recorded_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Table termos_de_uso [headercolor: #011B4E, note: 'Terms of use acceptance records'] {
+Table termos_de_uso [headercolor: #011B4E, note: 'Master table for terms of use document versions'] {
   id uuid [pk]
+  text text [not null]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table usuario_termos_de_uso [headercolor: #011B4E, note: 'Terms of use acceptance records by users'] {
+  id uuid [pk]
+  termos_de_uso_id uuid [not null, ref: > termos_de_uso.id]
   usuario_id uuid [not null, ref: > usuario.id]
-  texto text [not null]
   signed boolean [not null, default: false]
   signed_at timestamp(3)
   revoked boolean [not null, default: false]
   revoked_at timestamp(3)
 }
 
-Table politica_de_privacidade [headercolor: #011B4E, note: 'Privacy policy acceptance records'] {
+Table politica_de_privacidade [headercolor: #011B4E, note: 'Master table for privacy policy document versions'] {
   id uuid [pk]
+  text text [not null]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table usuario_politica_de_privacidade [headercolor: #011B4E, note: 'Privacy policy acceptance records by users'] {
+  id uuid [pk]
+  politica_de_privacidade_id uuid [not null, ref: > politica_de_privacidade.id]
   usuario_id uuid [not null, ref: > usuario.id]
-  texto text [not null]
   signed boolean [not null, default: false]
   signed_at timestamp(3)
   revoked boolean [not null, default: false]
@@ -912,8 +1094,8 @@ Table user_activity_log [headercolor: #16a085] {
   endpoint varchar(255)
   status_code int
   tabela_modificada_id uuid [ref: > tabela_modificada.id]
-  termos_de_uso_id uuid [ref: > termos_de_uso.id]
-  politica_de_privacidade_id uuid [ref: > politica_de_privacidade.id]
+  usuario_termos_de_uso_id uuid [ref: > usuario_termos_de_uso.id]
+  usuario_politica_de_privacidade_id uuid [ref: > usuario_politica_de_privacidade.id]
 }
 
 Table usuario_nome [headercolor: #4B82B0] {

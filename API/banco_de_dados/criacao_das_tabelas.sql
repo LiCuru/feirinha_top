@@ -31,6 +31,9 @@ CREATE TABLE usuario (
     two_factor_used_backup_codes TEXT,
     two_factor_recovery_token VARCHAR(64),
     two_factor_recovery_expires TIMESTAMP(3),
+    expert_verified BOOLEAN DEFAULT FALSE,
+    expert_verified_by UUID,
+    expert_verified_at TIMESTAMP(3),
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -286,8 +289,21 @@ CREATE TABLE especie_habitat_natural (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     habitat_natural VARCHAR(255) NOT NULL,
+    
+    -- Geographic context
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
+    clima VARCHAR(100),
+    solo VARCHAR(100),
+    
     upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0
+    downvotes INTEGER DEFAULT 0,
+    expert_data BOOLEAN DEFAULT FALSE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 COMMENT ON TABLE especie_habitat_natural IS 'Natural habitats where species are found';
@@ -297,8 +313,21 @@ CREATE TABLE especie_polinizacao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     polinizacao VARCHAR(255) NOT NULL,
+    
+    -- Geographic context
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
+    clima VARCHAR(100),
+    solo VARCHAR(100),
+    
     upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0
+    downvotes INTEGER DEFAULT 0,
+    expert_data BOOLEAN DEFAULT FALSE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 COMMENT ON TABLE especie_polinizacao IS 'Pollination types and methods';
@@ -308,8 +337,21 @@ CREATE TABLE especie_preferencia_solo (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     preferencia_solo VARCHAR(255) NOT NULL,
+    
+    -- Geographic context
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
+    clima VARCHAR(100),
+    solo VARCHAR(100),
+    
     upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0
+    downvotes INTEGER DEFAULT 0,
+    expert_data BOOLEAN DEFAULT FALSE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 COMMENT ON TABLE especie_preferencia_solo IS 'Soil type preferences';
@@ -319,8 +361,21 @@ CREATE TABLE especie_luz (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     luz VARCHAR(255) NOT NULL,
+    
+    -- Geographic context
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
+    clima VARCHAR(100),
+    solo VARCHAR(100),
+    
     upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0
+    downvotes INTEGER DEFAULT 0,
+    expert_data BOOLEAN DEFAULT FALSE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 COMMENT ON TABLE especie_luz IS 'Light requirements (full sun, partial shade, shade, etc.)';
@@ -330,8 +385,21 @@ CREATE TABLE especie_necessidade_agua (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     necessidade_agua VARCHAR(255) NOT NULL,
+    
+    -- Geographic context
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
+    clima VARCHAR(100),
+    solo VARCHAR(100),
+    
     upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0
+    downvotes INTEGER DEFAULT 0,
+    expert_data BOOLEAN DEFAULT FALSE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 COMMENT ON TABLE especie_necessidade_agua IS 'Water requirements (low, medium, high, etc.)';
@@ -341,8 +409,21 @@ CREATE TABLE especie_uso_economico (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     uso_economico VARCHAR(255) NOT NULL,
+    
+    -- Geographic context
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
+    clima VARCHAR(100),
+    solo VARCHAR(100),
+    
     upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0
+    downvotes INTEGER DEFAULT 0,
+    expert_data BOOLEAN DEFAULT FALSE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 COMMENT ON TABLE especie_uso_economico IS 'Economic uses of the species';
@@ -352,8 +433,21 @@ CREATE TABLE especie_propagacao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     propagacao VARCHAR(255) NOT NULL,
+    
+    -- Geographic context
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
+    clima VARCHAR(100),
+    solo VARCHAR(100),
+    
     upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0
+    downvotes INTEGER DEFAULT 0,
+    expert_data BOOLEAN DEFAULT FALSE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 COMMENT ON TABLE especie_propagacao IS 'Propagation methods (seed, cutting, division, etc.)';
@@ -400,7 +494,12 @@ CREATE TABLE especie_propriedade_medicinal (
     upvotes INTEGER DEFAULT 0,
     downvotes INTEGER DEFAULT 0,
     expert_upvotes INTEGER DEFAULT 0,
-    expert_downvotes INTEGER DEFAULT 0
+    expert_downvotes INTEGER DEFAULT 0,
+    
+    -- Audit
+    expert_data BOOLEAN DEFAULT FALSE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- propriedade_agroecologica
@@ -434,7 +533,12 @@ CREATE TABLE especie_propriedade_agroecologica (
     upvotes INTEGER DEFAULT 0,
     downvotes INTEGER DEFAULT 0,
     expert_upvotes INTEGER DEFAULT 0,
-    expert_downvotes INTEGER DEFAULT 0
+    expert_downvotes INTEGER DEFAULT 0,
+    
+    -- Audit
+    expert_data BOOLEAN DEFAULT FALSE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- especie_mes_evento (crowdsourced data with voting - unified phenological events)
@@ -458,6 +562,11 @@ CREATE TABLE especie_mes_evento (
     downvotes INTEGER DEFAULT 0,
     expert_upvotes INTEGER DEFAULT 0,
     expert_downvotes INTEGER DEFAULT 0,
+    
+    -- Audit
+    expert_data BOOLEAN DEFAULT FALSE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     
     -- Ensure unique combination of species, event type, and month
     UNIQUE(especie_id, tipo_evento, mes)
@@ -488,7 +597,12 @@ CREATE TABLE especie_dias_plantio_colheita (
     upvotes INTEGER DEFAULT 0,
     downvotes INTEGER DEFAULT 0,
     expert_upvotes INTEGER DEFAULT 0,
-    expert_downvotes INTEGER DEFAULT 0
+    expert_downvotes INTEGER DEFAULT 0,
+    
+    -- Audit
+    expert_data BOOLEAN DEFAULT FALSE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- =============================================================================
@@ -506,6 +620,7 @@ COMMENT ON TABLE unidade IS 'Units of measurement for products (kg, unidade, mud
 -- produto_titulo (product titles)
 CREATE TABLE produto_titulo (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    produto_id UUID NOT NULL,
     titulo VARCHAR(255) NOT NULL,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -516,6 +631,7 @@ COMMENT ON TABLE produto_titulo IS 'Product title history';
 -- produto_descricao (product descriptions)
 CREATE TABLE produto_descricao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    produto_id UUID NOT NULL,
     descricao TEXT NOT NULL,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -526,6 +642,7 @@ COMMENT ON TABLE produto_descricao IS 'Product description history';
 -- produto_preco_unitario (product unit prices)
 CREATE TABLE produto_preco_unitario (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    produto_id UUID NOT NULL,
     preco_unitario DECIMAL(10,2) NOT NULL,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -541,12 +658,8 @@ CREATE TABLE produto (
     grupo_origem_id UUID,
     usuario_origem_id UUID,
     especie_id UUID,
-    titulo_id UUID,
-    descricao_id UUID,
-    preco_unitario_id UUID,
     quantidade_disponivel INTEGER NOT NULL DEFAULT 0,
     unidade_id UUID NOT NULL,
-    endereco_id UUID,
     ativo BOOLEAN NOT NULL DEFAULT TRUE,
     destaque BOOLEAN NOT NULL DEFAULT FALSE,
     denunciado BOOLEAN NOT NULL DEFAULT FALSE,
@@ -578,6 +691,90 @@ CREATE TABLE produto_imagem (
 
 COMMENT ON TABLE produto_imagem IS 'Images associated with products';
 COMMENT ON COLUMN produto_imagem.principal IS 'Main/primary product image';
+
+-- plantio (planting records)
+CREATE TABLE plantio (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
+    data_plantio DATE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE plantio IS 'Planting records';
+
+-- gasto (expenses)
+CREATE TABLE gasto (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    nome VARCHAR(255) NOT NULL,
+    gasto DECIMAL(14,4) NOT NULL,
+    descricao TEXT,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE gasto IS 'Expense records';
+
+-- plantio_gasto (junction table linking plantings to expenses)
+CREATE TABLE plantio_gasto (
+    plantio_id UUID NOT NULL,
+    gasto_id UUID NOT NULL,
+    PRIMARY KEY (plantio_id, gasto_id)
+);
+
+COMMENT ON TABLE plantio_gasto IS 'Links plantings to expenses';
+
+-- colheita (harvest records)
+CREATE TABLE colheita (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID,
+    plantio_id UUID,
+    data_colheita DATE,
+    quantidade_colhida DECIMAL(14,4),
+    unidade_id UUID,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    colhido_por UUID
+);
+
+COMMENT ON TABLE colheita IS 'Harvest records';
+
+-- plantio_nome (planting names)
+CREATE TABLE plantio_nome (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    plantio_id UUID NOT NULL,
+    nome VARCHAR(255) NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE plantio_nome IS 'Names/titles for plantings';
+
+-- plantio_descricao (planting descriptions)
+CREATE TABLE plantio_descricao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    plantio_id UUID NOT NULL,
+    descricao TEXT NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE plantio_descricao IS 'Descriptions for plantings';
+
+-- plantio_imagem (planting images)
+CREATE TABLE plantio_imagem (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    plantio_id UUID NOT NULL,
+    imagem_id UUID NOT NULL,
+    principal BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
+);
+
+COMMENT ON TABLE plantio_imagem IS 'Images associated with plantings';
 
 -- compra (orders/purchases)
 CREATE TABLE compra (
@@ -789,31 +986,51 @@ CREATE TABLE sessao_ip_log (
     recorded_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- termos_de_uso
+-- termos_de_uso (master table for terms of use documents)
 CREATE TABLE termos_de_uso (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    text TEXT NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE termos_de_uso IS 'Master table for terms of use document versions';
+
+-- usuario_termos_de_uso (user acceptance records)
+CREATE TABLE usuario_termos_de_uso (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    termos_de_uso_id UUID NOT NULL,
     usuario_id UUID NOT NULL,
-    texto TEXT NOT NULL,
     signed BOOLEAN NOT NULL DEFAULT FALSE,
     signed_at TIMESTAMP(3),
     revoked BOOLEAN NOT NULL DEFAULT FALSE,
     revoked_at TIMESTAMP(3)
 );
 
-COMMENT ON TABLE termos_de_uso IS 'Terms of use acceptance records';
+COMMENT ON TABLE usuario_termos_de_uso IS 'Terms of use acceptance records by users';
 
--- politica_de_privacidade
+-- politica_de_privacidade (master table for privacy policy documents)
 CREATE TABLE politica_de_privacidade (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    text TEXT NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE politica_de_privacidade IS 'Master table for privacy policy document versions';
+
+-- usuario_politica_de_privacidade (user acceptance records)
+CREATE TABLE usuario_politica_de_privacidade (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    politica_de_privacidade_id UUID NOT NULL,
     usuario_id UUID NOT NULL,
-    texto TEXT NOT NULL,
     signed BOOLEAN NOT NULL DEFAULT FALSE,
     signed_at TIMESTAMP(3),
     revoked BOOLEAN NOT NULL DEFAULT FALSE,
     revoked_at TIMESTAMP(3)
 );
 
-COMMENT ON TABLE politica_de_privacidade IS 'Privacy policy acceptance records';
+COMMENT ON TABLE usuario_politica_de_privacidade IS 'Privacy policy acceptance records by users';
 
 -- suspicious_activity_log
 CREATE TABLE suspicious_activity_log (
@@ -975,8 +1192,8 @@ CREATE TABLE user_activity_log (
     endpoint VARCHAR(255),
     status_code INTEGER,
     tabela_modificada_id UUID,
-    termos_de_uso_id UUID,
-    politica_de_privacidade_id UUID
+    usuario_termos_de_uso_id UUID,
+    usuario_politica_de_privacidade_id UUID
 );
 
 -- usuario_nome
@@ -1195,6 +1412,12 @@ ADD CONSTRAINT fk_usuario_banned_by
 ALTER TABLE usuario
 ADD CONSTRAINT fk_usuario_deleted_by
     FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE usuario
+ADD CONSTRAINT fk_usuario_expert_verified_by
+    FOREIGN KEY (expert_verified_by)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
@@ -1492,10 +1715,22 @@ ADD CONSTRAINT fk_especie_habitat_natural_especie_id
     REFERENCES especie(id)
     ON DELETE CASCADE;
 
+ALTER TABLE especie_habitat_natural
+ADD CONSTRAINT fk_especie_habitat_natural_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
 ALTER TABLE especie_polinizacao
 ADD CONSTRAINT fk_especie_polinizacao_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_polinizacao
+ADD CONSTRAINT fk_especie_polinizacao_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
     ON DELETE CASCADE;
 
 ALTER TABLE especie_preferencia_solo
@@ -1504,10 +1739,22 @@ ADD CONSTRAINT fk_especie_preferencia_solo_especie_id
     REFERENCES especie(id)
     ON DELETE CASCADE;
 
+ALTER TABLE especie_preferencia_solo
+ADD CONSTRAINT fk_especie_preferencia_solo_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
 ALTER TABLE especie_luz
 ADD CONSTRAINT fk_especie_luz_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_luz
+ADD CONSTRAINT fk_especie_luz_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
     ON DELETE CASCADE;
 
 ALTER TABLE especie_necessidade_agua
@@ -1516,16 +1763,34 @@ ADD CONSTRAINT fk_especie_necessidade_agua_especie_id
     REFERENCES especie(id)
     ON DELETE CASCADE;
 
+ALTER TABLE especie_necessidade_agua
+ADD CONSTRAINT fk_especie_necessidade_agua_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
 ALTER TABLE especie_uso_economico
 ADD CONSTRAINT fk_especie_uso_economico_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
     ON DELETE CASCADE;
 
+ALTER TABLE especie_uso_economico
+ADD CONSTRAINT fk_especie_uso_economico_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
 ALTER TABLE especie_propagacao
 ADD CONSTRAINT fk_especie_propagacao_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_propagacao
+ADD CONSTRAINT fk_especie_propagacao_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
     ON DELETE CASCADE;
 
 ALTER TABLE especie_propriedade_medicinal
@@ -1540,6 +1805,12 @@ ADD CONSTRAINT fk_especie_propriedade_medicinal_propriedade_id
     REFERENCES propriedade_medicinal(id)
     ON DELETE CASCADE;
 
+ALTER TABLE especie_propriedade_medicinal
+ADD CONSTRAINT fk_especie_propriedade_medicinal_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
 ALTER TABLE especie_propriedade_agroecologica
 ADD CONSTRAINT fk_especie_propriedade_agroecologica_especie_id
     FOREIGN KEY (especie_id)
@@ -1552,10 +1823,22 @@ ADD CONSTRAINT fk_especie_propriedade_agroecologica_propriedade_id
     REFERENCES propriedade_agroecologica(id)
     ON DELETE CASCADE;
 
+ALTER TABLE especie_propriedade_agroecologica
+ADD CONSTRAINT fk_especie_propriedade_agroecologica_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
 ALTER TABLE especie_mes_evento
 ADD CONSTRAINT fk_especie_mes_evento_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE especie_mes_evento
+ADD CONSTRAINT fk_especie_mes_evento_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
     ON DELETE CASCADE;
 
 ALTER TABLE especie_dias_plantio_colheita
@@ -1569,6 +1852,12 @@ ADD CONSTRAINT fk_especie_dias_plantio_colheita_parte_da_planta_id
     FOREIGN KEY (parte_da_planta_id)
     REFERENCES parte_da_planta(id)
     ON DELETE SET NULL;
+
+ALTER TABLE especie_dias_plantio_colheita
+ADD CONSTRAINT fk_especie_dias_plantio_colheita_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
 
 ALTER TABLE usuario_badge
 ADD CONSTRAINT fk_usuario_badge_usuario_id
@@ -1589,13 +1878,37 @@ ADD CONSTRAINT fk_sessao_ip_log_sessao_id
     ON DELETE CASCADE;
 
 ALTER TABLE termos_de_uso
-ADD CONSTRAINT fk_termos_de_uso_usuario_id
+ADD CONSTRAINT fk_termos_de_uso_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE usuario_termos_de_uso
+ADD CONSTRAINT fk_usuario_termos_de_uso_termos_de_uso_id
+    FOREIGN KEY (termos_de_uso_id)
+    REFERENCES termos_de_uso(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE usuario_termos_de_uso
+ADD CONSTRAINT fk_usuario_termos_de_uso_usuario_id
     FOREIGN KEY (usuario_id)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
 ALTER TABLE politica_de_privacidade
-ADD CONSTRAINT fk_politica_de_privacidade_usuario_id
+ADD CONSTRAINT fk_politica_de_privacidade_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE usuario_politica_de_privacidade
+ADD CONSTRAINT fk_usuario_politica_de_privacidade_politica_de_privacidade_id
+    FOREIGN KEY (politica_de_privacidade_id)
+    REFERENCES politica_de_privacidade(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE usuario_politica_de_privacidade
+ADD CONSTRAINT fk_usuario_politica_de_privacidade_usuario_id
     FOREIGN KEY (usuario_id)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
@@ -1771,15 +2084,33 @@ ADD CONSTRAINT fk_dado_botanico_referencia_referencia_id
 
 -- Marketplace Foreign Keys
 ALTER TABLE produto_titulo
+ADD CONSTRAINT fk_produto_titulo_produto_id
+    FOREIGN KEY (produto_id)
+    REFERENCES produto(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE produto_titulo
 ADD CONSTRAINT fk_produto_titulo_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
 ALTER TABLE produto_descricao
+ADD CONSTRAINT fk_produto_descricao_produto_id
+    FOREIGN KEY (produto_id)
+    REFERENCES produto(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE produto_descricao
 ADD CONSTRAINT fk_produto_descricao_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE produto_preco_unitario
+ADD CONSTRAINT fk_produto_preco_unitario_produto_id
+    FOREIGN KEY (produto_id)
+    REFERENCES produto(id)
     ON DELETE CASCADE;
 
 ALTER TABLE produto_preco_unitario
@@ -1819,34 +2150,10 @@ ADD CONSTRAINT fk_produto_especie_id
     ON DELETE SET NULL;
 
 ALTER TABLE produto
-ADD CONSTRAINT fk_produto_titulo_id
-    FOREIGN KEY (titulo_id)
-    REFERENCES produto_titulo(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE produto
-ADD CONSTRAINT fk_produto_descricao_id
-    FOREIGN KEY (descricao_id)
-    REFERENCES produto_descricao(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE produto
-ADD CONSTRAINT fk_produto_preco_unitario_id
-    FOREIGN KEY (preco_unitario_id)
-    REFERENCES produto_preco_unitario(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE produto
 ADD CONSTRAINT fk_produto_unidade_id
     FOREIGN KEY (unidade_id)
     REFERENCES unidade(id)
     ON DELETE RESTRICT;
-
-ALTER TABLE produto
-ADD CONSTRAINT fk_produto_endereco_id
-    FOREIGN KEY (endereco_id)
-    REFERENCES endereco(id)
-    ON DELETE SET NULL;
 
 ALTER TABLE produto
 ADD CONSTRAINT fk_produto_denunciado_by
@@ -1880,6 +2187,114 @@ ADD CONSTRAINT fk_produto_imagem_created_by
 
 ALTER TABLE produto_imagem
 ADD CONSTRAINT fk_produto_imagem_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE plantio
+ADD CONSTRAINT fk_plantio_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE plantio
+ADD CONSTRAINT fk_plantio_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE gasto
+ADD CONSTRAINT fk_gasto_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE plantio_gasto
+ADD CONSTRAINT fk_plantio_gasto_plantio_id
+    FOREIGN KEY (plantio_id)
+    REFERENCES plantio(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE plantio_gasto
+ADD CONSTRAINT fk_plantio_gasto_gasto_id
+    FOREIGN KEY (gasto_id)
+    REFERENCES gasto(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE colheita
+ADD CONSTRAINT fk_colheita_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE colheita
+ADD CONSTRAINT fk_colheita_plantio_id
+    FOREIGN KEY (plantio_id)
+    REFERENCES plantio(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE colheita
+ADD CONSTRAINT fk_colheita_unidade_id
+    FOREIGN KEY (unidade_id)
+    REFERENCES unidade(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE colheita
+ADD CONSTRAINT fk_colheita_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE colheita
+ADD CONSTRAINT fk_colheita_colhido_por
+    FOREIGN KEY (colhido_por)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE plantio_nome
+ADD CONSTRAINT fk_plantio_nome_plantio_id
+    FOREIGN KEY (plantio_id)
+    REFERENCES plantio(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE plantio_nome
+ADD CONSTRAINT fk_plantio_nome_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE plantio_descricao
+ADD CONSTRAINT fk_plantio_descricao_plantio_id
+    FOREIGN KEY (plantio_id)
+    REFERENCES plantio(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE plantio_descricao
+ADD CONSTRAINT fk_plantio_descricao_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE plantio_imagem
+ADD CONSTRAINT fk_plantio_imagem_plantio_id
+    FOREIGN KEY (plantio_id)
+    REFERENCES plantio(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE plantio_imagem
+ADD CONSTRAINT fk_plantio_imagem_imagem_id
+    FOREIGN KEY (imagem_id)
+    REFERENCES imagem(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE plantio_imagem
+ADD CONSTRAINT fk_plantio_imagem_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE plantio_imagem
+ADD CONSTRAINT fk_plantio_imagem_deleted_by
     FOREIGN KEY (deleted_by)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
@@ -2059,15 +2474,15 @@ ADD CONSTRAINT fk_user_activity_log_tabela_modificada_id
     ON DELETE SET NULL;
 
 ALTER TABLE user_activity_log
-ADD CONSTRAINT fk_user_activity_log_termos_de_uso_id
-    FOREIGN KEY (termos_de_uso_id)
-    REFERENCES termos_de_uso(id)
+ADD CONSTRAINT fk_user_activity_log_usuario_termos_de_uso_id
+    FOREIGN KEY (usuario_termos_de_uso_id)
+    REFERENCES usuario_termos_de_uso(id)
     ON DELETE SET NULL;
 
 ALTER TABLE user_activity_log
-ADD CONSTRAINT fk_user_activity_log_politica_de_privacidade_id
-    FOREIGN KEY (politica_de_privacidade_id)
-    REFERENCES politica_de_privacidade(id)
+ADD CONSTRAINT fk_user_activity_log_usuario_politica_de_privacidade_id
+    FOREIGN KEY (usuario_politica_de_privacidade_id)
+    REFERENCES usuario_politica_de_privacidade(id)
     ON DELETE SET NULL;
 
 ALTER TABLE usuario_nome

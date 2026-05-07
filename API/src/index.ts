@@ -53,7 +53,6 @@ import {
   listUsuariosTwoFactorStatus, setTwoFactorRequired, adminDisable2FA, getTwoFactorHistory,
   adminSetEmailTwoFactorEnabled,
 } from './controllers/accessGrant.controllers';
-import { debugFingerprintCheck, debugDeploymentInfo } from './controllers/debug.controllers';
 
 // IP Block Management
 import { getIPBlocks, blockIP, unblockIP, getIPBlockHistory, getAllIPBlockHistory } from './controllers/ipBlock.controller';
@@ -690,9 +689,12 @@ taskRouter.post('/admin/access/two-factor-required',          authenticateSessio
 taskRouter.delete('/admin/access/two-factor/:usuarioId',      authenticateSession, requireAdmin, detectThreats, adminDisable2FA);
 taskRouter.patch('/admin/access/two-factor/email/:usuarioId', authenticateSession, requireAdmin, detectThreats, adminSetEmailTwoFactorEnabled);
 
-// Debug routes (only for troubleshooting)
-taskRouter.get('/debug/fingerprint-check', authenticateSession, debugFingerprintCheck);
-taskRouter.get('/debug/deployment-info', debugDeploymentInfo);
+// Debug routes (development only)
+if (process.env.NODE_ENV === 'development') {
+  const { debugFingerprintCheck, debugDeploymentInfo } = require('./controllers/debug.controllers');
+  taskRouter.get('/debug/fingerprint-check', authenticateSession, debugFingerprintCheck);
+  taskRouter.get('/debug/deployment-info', debugDeploymentInfo);
+}
 
 // Image routes
 
@@ -891,7 +893,7 @@ app.get('/ping', (req, res) => {
 });
 
 // Debug endpoints - ONLY available in development
-if (process.env.NODE_ENV !== 'production') {
+if (process.env.NODE_ENV === 'development') {
     app.get('/__debug/cors', (req, res) => {
         res.status(200).json({
             recent: recentCorsDecisions,

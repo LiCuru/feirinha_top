@@ -56,7 +56,6 @@ const securityDashboard_controllers_1 = require("./controllers/securityDashboard
 const deviceDetailView_controllers_1 = require("./controllers/deviceDetailView.controllers");
 // Import access grant controllers
 const accessGrant_controllers_1 = require("./controllers/accessGrant.controllers");
-const debug_controllers_1 = require("./controllers/debug.controllers");
 // IP Block Management
 const ipBlock_controller_1 = require("./controllers/ipBlock.controller");
 // Security Alerts
@@ -456,9 +455,12 @@ taskRouter.get('/admin/access/two-factor-history', sessionAuth_1.authenticateSes
 taskRouter.post('/admin/access/two-factor-required', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.setTwoFactorRequired);
 taskRouter.delete('/admin/access/two-factor/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.adminDisable2FA);
 taskRouter.patch('/admin/access/two-factor/email/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.adminSetEmailTwoFactorEnabled);
-// Debug routes (only for troubleshooting)
-taskRouter.get('/debug/fingerprint-check', sessionAuth_1.authenticateSession, debug_controllers_1.debugFingerprintCheck);
-taskRouter.get('/debug/deployment-info', debug_controllers_1.debugDeploymentInfo);
+// Debug routes (development only)
+if (process.env.NODE_ENV === 'development') {
+    const { debugFingerprintCheck, debugDeploymentInfo } = require('./controllers/debug.controllers');
+    taskRouter.get('/debug/fingerprint-check', sessionAuth_1.authenticateSession, debugFingerprintCheck);
+    taskRouter.get('/debug/deployment-info', debugDeploymentInfo);
+}
 // Image routes
 taskRouter.post('/imagens', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, uploadImageLimiter, imagens_controllers_1.upload.single('file'), imagens_controllers_1.createImagem);
 taskRouter.get('/imagens/user/:userId', (0, validation_1.validateParams)(validation_1.userIdSchema), threatDetection_1.monitorThreats, imagens_controllers_1.getImagensByUserId);
@@ -595,7 +597,7 @@ exports.app.get('/ping', (req, res) => {
     res.status(200).send('pong');
 });
 // Debug endpoints - ONLY available in development
-if (process.env.NODE_ENV !== 'production') {
+if (process.env.NODE_ENV === 'development') {
     exports.app.get('/__debug/cors', (req, res) => {
         res.status(200).json({
             recent: recentCorsDecisions,

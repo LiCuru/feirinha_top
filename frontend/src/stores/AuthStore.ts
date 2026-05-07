@@ -9,6 +9,21 @@ export interface User {
   email: string;
 }
 
+export interface ConsentDocStatus {
+  required: boolean;
+  withinGrace: boolean;
+  daysRemaining: number | null;
+  latestId: string | null;
+  signedId: string | null;
+}
+
+export interface ConsentStatus {
+  termos: ConsentDocStatus;
+  politica: ConsentDocStatus;
+  consentRequired: boolean;
+  gracePeriodExpired: boolean;
+}
+
 export interface LoginResponse {
   success: boolean;
   sessionToken?: string;
@@ -36,6 +51,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAdmin = ref(false)
   const requiresPasswordChange = ref(false)
+  const consentStatus = ref<ConsentStatus | null>(null)
   // Holds the session token when a password change is required before full login
   const pendingSessionToken = ref<string | null>(null)
   const pendingUser = ref<User | null>(null)
@@ -85,7 +101,7 @@ export const useAuthStore = defineStore('auth', () => {
       console.log('🟢 [AuthStore.login] Response status:', response.status);
 
   // Use a typed structure with optional known fields to avoid 'any'
-  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[] } = {};
+  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; consentStatus?: ConsentStatus } = {};
       const contentType = response.headers.get('content-type');
       try {
         if (contentType && contentType.includes('application/json')) {
@@ -128,6 +144,7 @@ export const useAuthStore = defineStore('auth', () => {
           user.value = data.user as User;
         }
         isAdmin.value = data.isAdmin === true;
+        consentStatus.value = data.consentStatus ?? null;
         requiresPasswordChange.value = false;
         localStorage.setItem('sessionToken', data.sessionToken);
         return { success: true, requiresPasswordChange: false };
@@ -246,6 +263,7 @@ export const useAuthStore = defineStore('auth', () => {
       sessionToken.value = null;
       user.value = null;
       isAdmin.value = false;
+      consentStatus.value = null;
       localStorage.removeItem('sessionToken');
       clearDeviceInfoCache();
       isLoading.value = false;
@@ -285,10 +303,12 @@ export const useAuthStore = defineStore('auth', () => {
         sessionToken.value = token;
         user.value = data.user;
         isAdmin.value = data.isAdmin === true;
+        consentStatus.value = data.consentStatus ?? null;
       } else {
         sessionToken.value = null;
         user.value = null;
         isAdmin.value = false;
+        consentStatus.value = null;
         localStorage.removeItem('sessionToken');
       }
     } catch (err) {
@@ -296,6 +316,7 @@ export const useAuthStore = defineStore('auth', () => {
       sessionToken.value = null;
       user.value = null;
       isAdmin.value = false;
+      consentStatus.value = null;
       localStorage.removeItem('sessionToken');
     } finally {
       isLoading.value = false;
@@ -491,6 +512,64 @@ export const useAuthStore = defineStore('auth', () => {
     requiresPasswordChange.value = false;
   };
 
+  // ── Consent management ────────────────────────────────────────────────────
+
+  const refreshConsentStatus = async (): Promise<void> => {
+    try {
+      const res = await api.get('/terms/consent-status');
+      if (res.ok) consentStatus.value = await res.json();
+    } catch { /* non-fatal */ }
+  };
+
+  const signTermos = async (termosId: string): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await api.post('/terms/sign-termos', { termosId });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao assinar Termos de Uso' };
+      await refreshConsentStatus();
+      return { ok: true };
+    } catch { return { ok: false, error: 'Erro de conexão' }; }
+  };
+
+  const signPolitica = async (politicaId: string): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await api.post('/terms/sign-politica', { politicaId });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao assinar Política de Privacidade' };
+      await refreshConsentStatus();
+      return { ok: true };
+    } catch { return { ok: false, error: 'Erro de conexão' }; }
+  };
+
+  const revokeTermos = async (termosId: string): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await api.post('/terms/revoke-termos', { termosId });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao revogar Termos de Uso' };
+      // Server revoked all sessions — clear local state
+      sessionToken.value = null;
+      user.value = null;
+      isAdmin.value = false;
+      consentStatus.value = null;
+      localStorage.removeItem('sessionToken');
+      return { ok: true };
+    } catch { return { ok: false, error: 'Erro de conexão' }; }
+  };
+
+  const revokePolitica = async (politicaId: string): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await api.post('/terms/revoke-politica', { politicaId });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao revogar Política de Privacidade' };
+      sessionToken.value = null;
+      user.value = null;
+      isAdmin.value = false;
+      consentStatus.value = null;
+      localStorage.removeItem('sessionToken');
+      return { ok: true };
+    } catch { return { ok: false, error: 'Erro de conexão' }; }
+  };
+
   // Return reactive state and actions
   return {
     // Readonly state
@@ -526,6 +605,12 @@ export const useAuthStore = defineStore('auth', () => {
     pendingTwoFactorEmail: readonly(pendingTwoFactorEmail),
     pendingTwoFactorMethods: readonly(pendingTwoFactorMethods),
     requestEmailOtp,
-    apiBase
+    apiBase,
+    consentStatus: readonly(consentStatus),
+    refreshConsentStatus,
+    signTermos,
+    signPolitica,
+    revokeTermos,
+    revokePolitica,
   };
 });

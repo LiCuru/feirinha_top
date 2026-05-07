@@ -12,6 +12,7 @@ import { sendVerificationEmail, sendTwoFactorOtpEmail } from '../services/infra/
 import { prisma } from '../prismaClient';
 import { TwoFactorService } from '../services/auth/twoFactorService';
 import { ActivityLogService } from '../services/security/activityLogService';
+import { TermsService } from '../services/user/termsService';
 import { getClientIP } from '../utils/getClientIP';
 import {
     getTwoFactorEnabled,
@@ -246,14 +247,17 @@ export const login = async (req: Request, res: Response): Promise<void> => {
 
             logAuthenticatedAction(String(result.user!.id), req as any, 200, { deviceDetailId: (result as any).deviceDetailId ?? null }).catch(() => { /* non-fatal */ });
 
+            const consentStatus = await TermsService.getUserConsentStatus(String(result.user!.id));
+
             res.status(200).json({
                 message: 'Login realizado com sucesso',
                 requiresTwoFactor: false,
                 requiresPasswordChange: (result as any).requiresPasswordChange ?? false,
                 requiresTwoFactorSetup: (result as any).requiresTwoFactorSetup ?? false,
-                sessionToken: result.sessionToken, // Still send for mobile apps
+                sessionToken: result.sessionToken,
                 user: result.user,
                 isAdmin,
+                consentStatus,
             });
         } else {
             // 2FA required
@@ -352,7 +356,9 @@ export const getCurrentUser = async (req: Request, res: Response): Promise<void>
             isAdmin = grant !== null;
         }
 
-        res.status(200).json({ user: req.user, isAdmin });
+        const consentStatus = await TermsService.getUserConsentStatus(req.user.id);
+
+        res.status(200).json({ user: req.user, isAdmin, consentStatus });
     } catch (error) {
         handleServiceError(error, res);
     }

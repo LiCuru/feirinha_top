@@ -58,6 +58,8 @@ const deviceDetailView_controllers_1 = require("./controllers/deviceDetailView.c
 const accessGrant_controllers_1 = require("./controllers/accessGrant.controllers");
 // IP Block Management
 const ipBlock_controller_1 = require("./controllers/ipBlock.controller");
+// Terms & Privacy Policy
+const termsAndPolicy_controllers_1 = require("./controllers/termsAndPolicy.controllers");
 // Security Alerts
 const securityAlert_controller_1 = require("./controllers/securityAlert.controller");
 // Import validation middleware
@@ -455,6 +457,22 @@ taskRouter.get('/admin/access/two-factor-history', sessionAuth_1.authenticateSes
 taskRouter.post('/admin/access/two-factor-required', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.setTwoFactorRequired);
 taskRouter.delete('/admin/access/two-factor/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.adminDisable2FA);
 taskRouter.patch('/admin/access/two-factor/email/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.adminSetEmailTwoFactorEnabled);
+// ── Terms of Use & Privacy Policy routes ──────────────────────────────────────
+// Public document reads (no auth required so login flow can fetch them)
+taskRouter.get('/terms/termos', termsAndPolicy_controllers_1.getCurrentTermos);
+taskRouter.get('/terms/politica', termsAndPolicy_controllers_1.getCurrentPolitica);
+// Authenticated: consent status & signed doc history
+taskRouter.get('/terms/consent-status', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.getConsentStatus);
+taskRouter.get('/terms/my-docs', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.getUserSignedDocs);
+// Authenticated: sign documents
+taskRouter.post('/terms/sign-termos', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.signTermos);
+taskRouter.post('/terms/sign-politica', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.signPolitica);
+// Authenticated: revoke consent (logs user out)
+taskRouter.post('/terms/revoke-termos', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.revokeTermos);
+taskRouter.post('/terms/revoke-politica', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.revokePolitica);
+// Admin: publish new document versions
+taskRouter.post('/admin/terms/termos', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, termsAndPolicy_controllers_1.publishTermos);
+taskRouter.post('/admin/terms/politica', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, termsAndPolicy_controllers_1.publishPolitica);
 // Debug routes (development only)
 if (process.env.NODE_ENV === 'development') {
     const { debugFingerprintCheck, debugDeploymentInfo } = require('./controllers/debug.controllers');

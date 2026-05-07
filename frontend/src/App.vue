@@ -8,16 +8,33 @@
       <div :class="{ telaPrincipal: route.meta.requiresAuth }">
         <RouterView />
       </div>
+      <ConsentModal
+        :show="showConsentModal"
+        @accepted="handleConsentAccepted"
+      />
     </n-message-provider>
   </n-config-provider>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRoute, RouterView } from 'vue-router'
 import TopMenu from './components/TopMenu.vue'
+import ConsentModal from './components/ConsentModal.vue'
 import { darkTheme } from 'naive-ui'
+import { useAuthStore } from './stores/AuthStore'
 
 const route = useRoute()
+const authStore = useAuthStore()
+
+const showConsentModal = computed(() =>
+  authStore.isAuthenticated &&
+  (authStore.consentStatus?.consentRequired ?? false)
+)
+
+function handleConsentAccepted() {
+  authStore.refreshConsentStatus()
+}
 </script>
 
 <style scoped lang="sass">

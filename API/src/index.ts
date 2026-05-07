@@ -57,6 +57,14 @@ import {
 // IP Block Management
 import { getIPBlocks, blockIP, unblockIP, getIPBlockHistory, getAllIPBlockHistory } from './controllers/ipBlock.controller';
 
+// Terms & Privacy Policy
+import {
+  getCurrentTermos, getCurrentPolitica, getConsentStatus, getUserSignedDocs,
+  signTermos, signPolitica, revokeTermos, revokePolitica,
+  publishTermos, publishPolitica,
+} from './controllers/termsAndPolicy.controllers';
+import { requireConsent } from './middleware/consentCheck';
+
 // Security Alerts
 import { getSecurityAlerts, getAlertStatistics, markAsReviewed, extendIPBlock as extendIPBlockAlert } from './controllers/securityAlert.controller';
 
@@ -688,6 +696,27 @@ taskRouter.get('/admin/access/two-factor-history',            authenticateSessio
 taskRouter.post('/admin/access/two-factor-required',          authenticateSession, requireAdmin, detectThreats, setTwoFactorRequired);
 taskRouter.delete('/admin/access/two-factor/:usuarioId',      authenticateSession, requireAdmin, detectThreats, adminDisable2FA);
 taskRouter.patch('/admin/access/two-factor/email/:usuarioId', authenticateSession, requireAdmin, detectThreats, adminSetEmailTwoFactorEnabled);
+
+// ── Terms of Use & Privacy Policy routes ──────────────────────────────────────
+// Public document reads (no auth required so login flow can fetch them)
+taskRouter.get('/terms/termos',   getCurrentTermos);
+taskRouter.get('/terms/politica', getCurrentPolitica);
+
+// Authenticated: consent status & signed doc history
+taskRouter.get('/terms/consent-status', authenticateSession, getConsentStatus);
+taskRouter.get('/terms/my-docs',        authenticateSession, getUserSignedDocs);
+
+// Authenticated: sign documents
+taskRouter.post('/terms/sign-termos',   authenticateSession, signTermos);
+taskRouter.post('/terms/sign-politica', authenticateSession, signPolitica);
+
+// Authenticated: revoke consent (logs user out)
+taskRouter.post('/terms/revoke-termos',   authenticateSession, revokeTermos);
+taskRouter.post('/terms/revoke-politica', authenticateSession, revokePolitica);
+
+// Admin: publish new document versions
+taskRouter.post('/admin/terms/termos',   authenticateSession, requireAdmin, publishTermos);
+taskRouter.post('/admin/terms/politica', authenticateSession, requireAdmin, publishPolitica);
 
 // Debug routes (development only)
 if (process.env.NODE_ENV === 'development') {

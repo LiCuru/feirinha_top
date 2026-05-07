@@ -30,6 +30,7 @@
             @update:value="handleTabChange"
           >
             <n-tab-pane name="perfil" tab="Perfil" />
+            <n-tab-pane name="termos" tab="Termos e Privacidade" />
             <n-tab-pane v-if="authStore.isAdmin" name="seguranca" tab="🔐 Segurança" />
           </n-tabs>
         </n-card>
@@ -49,9 +50,11 @@ const route = useRoute()
 const authStore = useAuthStore()
 const message = useMessage()
 
-const activeTab = computed(() =>
-  route.name === 'seguranca' ? 'seguranca' : 'perfil'
-)
+const activeTab = computed(() => {
+  if (route.name === 'seguranca') return 'seguranca'
+  if (route.name === 'termos') return 'termos'
+  return 'perfil'
+})
 
 function handleTabChange(name: string) {
   router.push({ name })

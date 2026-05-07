@@ -19,6 +19,7 @@
 
 import * as dotenv from 'dotenv';
 import * as path from 'path';
+import * as fs from 'fs';
 dotenv.config({ path: path.resolve(__dirname, '../.env.test') });
 
 import { UserService }           from '../src/services/user/userService';
@@ -40,6 +41,7 @@ import {
 } from '../src/services/security/suspiciousActivityAutoActionService';
 import { prisma } from '../src/prismaClient';
 import bcrypt from 'bcrypt';
+import { TermsService } from '../src/services/user/termsService';
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -332,68 +334,20 @@ async function cleanup() {
   await prisma.sessao.deleteMany({ where: { usuario_id: { in: ids } } });
   await prisma.loginAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
 
-  // Commerce & product data seeded by this script (skip if tables don't exist).
+  // Consent records for seed users
+  await prisma.usuarioTermosDeUso.deleteMany({ where: { usuario_id: { in: ids } } });
+  await prisma.usuarioPoliticaDePrivacidade.deleteMany({ where: { usuario_id: { in: ids } } });
+  // Terms and privacy docs created by seed users
+  await prisma.termosDeUso.deleteMany({ where: { created_by: { in: ids } } });
+  await prisma.politicaDePrivacidade.deleteMany({ where: { created_by: { in: ids } } });
+
+  // Domain data cleanup (product/post/compra tables — best effort)
   try {
-    await prisma.$executeRaw`
-      DELETE FROM pagamento_pix
-      WHERE compra_id IN (
-        SELECT id FROM compra WHERE usuario_comprador_id = ANY(${ids}::uuid[])
-      )
-    `;
-    await prisma.$executeRaw`
-      DELETE FROM compra_produto
-      WHERE compra_id IN (
-        SELECT id FROM compra WHERE usuario_comprador_id = ANY(${ids}::uuid[])
-      )
-    `;
-    await prisma.$executeRaw`DELETE FROM compra WHERE usuario_comprador_id = ANY(${ids}::uuid[])`;
-
-    await prisma.$executeRaw`
-      DELETE FROM compra_produto
-      WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-    `;
-    await prisma.$executeRaw`
-      DELETE FROM post_imagem
-      WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-    `;
-    await prisma.$executeRaw`
-      DELETE FROM post_nome
-      WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-    `;
-    await prisma.$executeRaw`
-      DELETE FROM post_descricao
-      WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-    `;
-    await prisma.$executeRaw`
-      DELETE FROM post_preco
-      WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-    `;
-    await prisma.$executeRaw`
-      DELETE FROM post_tag
-      WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-    `;
-    await prisma.$executeRaw`DELETE FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[])`;
-
-    await prisma.$executeRaw`
-      DELETE FROM produto_imagem
-      WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
-    `;
-    await prisma.$executeRaw`
-      DELETE FROM produto_nome
-      WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
-    `;
-    await prisma.$executeRaw`
-      DELETE FROM produto_descricao
-      WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
-    `;
-    await prisma.$executeRaw`DELETE FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[])`;
-    await prisma.$executeRaw`DELETE FROM imagem WHERE uploaded_by = ANY(${ids}::uuid[])`;
-    // produto_tipo and especie rows tagged with a seed sentinel name
     await prisma.$executeRaw`DELETE FROM produto_tipo WHERE tipo LIKE 'seed:%'`;
     await prisma.$executeRaw`DELETE FROM especie WHERE nome_cientifico LIKE 'seed:%'`;
+    await prisma.$executeRaw`DELETE FROM imagem WHERE uploaded_by = ANY(${ids}::uuid[])`;
     log('Cleaned up domain/catalog data.');
-  } catch (error: any) {
-    // Tables don't exist — skip cleanup
+  } catch {
     log('Skipped domain/catalog cleanup (tables not found).');
   }
 
@@ -514,55 +468,6 @@ async function main() {
     { usuario_id: diana,  whatsapp_number: '+55 47 97654-3210', added_by: diana,  added_at: daysAgo(12) },
   ]});
   log('WhatsApp numbers: Alice (1), Bob (1), Carlos (1 old deleted + 1 current), Diana (1)');
-
-  // ── 1.5. Catalogue prerequisites (OPTIONAL — skip if tables don't exist) ──
-  section('1.5. Catalogue prerequisites (especie, produto_tipo, post_unidade)');
-  
-  let seedEspecie: { id: string } | null = null;
-  let seedTipo: { id: string } | null = null;
-  let seedUnidade: { id: string } | null = null;
-
-  try {
-    // Check if produto_tipo table exists
-    await prisma.$queryRaw`SELECT 1 FROM produto_tipo LIMIT 1`;
-    
-    // If we got here, tables exist — create seed data
-    const [especieResult, tipoResult, unidadeResult] = await Promise.all([
-      prisma.$queryRaw<{ id: string }[]>`
-        INSERT INTO especie (nome_cientifico, genero, familia, variedade, especie_crioula)
-        VALUES ('seed:Solanum lycopersicum', 'Solanum', 'Solanaceae', 'Tomate Cereja', true)
-        RETURNING id
-      `,
-      prisma.$queryRaw<{ id: string }[]>`
-        INSERT INTO produto_tipo (tipo, modification_type, modified_by)
-        VALUES ('seed:Hortaliça', 'create', ${alice}::uuid)
-        RETURNING id
-      `,
-      prisma.$queryRaw<{ id: string }[]>`
-        WITH existing AS (SELECT id FROM post_unidade WHERE unidade = 'kg' LIMIT 1),
-             inserted AS (
-               INSERT INTO post_unidade (unidade)
-               SELECT 'kg' WHERE NOT EXISTS (SELECT 1 FROM existing)
-               RETURNING id
-             )
-        SELECT id FROM existing
-        UNION ALL
-        SELECT id FROM inserted
-        LIMIT 1
-      `,
-    ]);
-
-    seedEspecie = especieResult[0];
-    seedTipo = tipoResult[0];
-    seedUnidade = unidadeResult[0];
-
-    log(`Especie:      ${seedEspecie.id}`);
-    log(`ProdutoTipo:  ${seedTipo.id}`);
-    log(`PostUnidade:  ${seedUnidade.id} (kg)`);
-  } catch (error: any) {
-    log('⚠️  Catalog tables (produto_tipo, especie, post) not found — skipping domain data');
-    log('   Security dashboard data will still be seeded correctly.');
-  }
 
   // ── 2. Devices ────────────────────────────────────────────────────────────
   section('2. Registering devices');
@@ -1827,134 +1732,39 @@ async function main() {
   log(`  Manual blocks (unblocked): 2`);
   log(`  Manual blocks (expired): 1`);
 
-  // ── 12a. Domain records (imagem, produto, post, compra) — OPTIONAL ────────
-  section('12a. Domain records — imagem, produto, post, compra');
+  // ── 12a. Terms of Use & Privacy Policy ───────────────────────────────────
+  section('12a. Terms of Use & Privacy Policy');
 
-  const seedImagens: string[] = [];
-  const seedProdutos: string[] = [];
-  const seedPosts: string[] = [];
-  const seedCompras: string[] = [];
+  const termosText = fs.readFileSync(
+    path.resolve(__dirname, '../banco_de_dados/termos_de_uso.md'),
+    'utf-8',
+  );
+  const politicaText = fs.readFileSync(
+    path.resolve(__dirname, '../banco_de_dados/politica_de_privacidade.md'),
+    'utf-8',
+  );
 
-  if (seedEspecie && seedTipo && seedUnidade) {
-    try {
-      // Imagens — one per active user
-      for (const uid of [alice, bob, carlos, diana]) {
-        const [row] = await prisma.$queryRaw<{ id: string }[]>`
-          INSERT INTO imagem (imagem_url, uploaded_by, file_size, mime_type, approved)
-          VALUES (
-            ${'https://cdn.feirinha.dev/seed/' + uid + '.jpg'},
-            ${uid}::uuid,
-            ${rand(50_000, 500_000)},
-            'image/jpeg',
-            true
-          )
-          RETURNING id
-        `;
-        seedImagens.push(row.id);
-      }
-      log(`Created ${seedImagens.length} seed imagens`);
+  const termosDoc = await TermsService.publishTermos(termosText, alice);
+  const politicaDoc = await TermsService.publishPolitica(politicaText, alice);
+  log(`Published Termos de Uso     (${termosDoc.id})`);
+  log(`Published Política de Privacidade (${politicaDoc.id})`);
 
-      // Produtos — 3 per active user
-      const produtoOwners = [alice, bob, carlos, diana];
-      const produtoNames = ['Tomate Cereja', 'Alface Crespa', 'Cenoura Orgânica', 'Abóbora Moranga',
-                            'Brócolis', 'Couve-Flor', 'Pepino', 'Berinjela', 'Pimentão', 'Cebola',
-                            'Batata Doce', 'Rabanete'];
-      for (let i = 0; i < produtoOwners.length * 3; i++) {
-        const owner = produtoOwners[i % produtoOwners.length];
-        const certificado = rand(0, 1) === 1;
-        const validade = rand(3, 14);
+  // Alice and Bob have signed both (full consent)
+  await TermsService.signTermos(alice, termosDoc.id);
+  await TermsService.signPolitica(alice, politicaDoc.id);
+  await TermsService.signTermos(bob, termosDoc.id);
+  await TermsService.signPolitica(bob, politicaDoc.id);
+  log('Alice and Bob: signed both documents');
 
-        const [produto] = await prisma.$queryRaw<{ id: string }[]>`
-          INSERT INTO produto (usuario_produtor_id, tipo_id, especie_id, certificado,
-                               ingrediente_nao_organico, validade_estimada_dias, modified_by)
-          VALUES (
-            ${owner}::uuid, ${seedTipo.id}::uuid, ${seedEspecie.id}::uuid,
-            ${certificado}, false, ${validade}, ${owner}::uuid
-          )
-          RETURNING id
-        `;
-        await prisma.$executeRaw`
-          INSERT INTO produto_nome (produto_id, nome, named_by)
-          VALUES (${produto.id}::uuid, ${produtoNames[i % produtoNames.length]}, ${owner}::uuid)
-        `;
-        await prisma.$executeRaw`
-          INSERT INTO produto_descricao (produto_id, descricao, described_by)
-          VALUES (${produto.id}::uuid, ${'Produto orgânico cultivado localmente. Lote seed #' + (i + 1) + '.'}, ${owner}::uuid)
-        `;
-        seedProdutos.push(produto.id);
-      }
-      log(`Created ${seedProdutos.length} seed produtos`);
+  // Carlos signed only terms (politica still pending)
+  await TermsService.signTermos(carlos, termosDoc.id);
+  log('Carlos: signed terms only (policy pending)');
 
-      // Posts — one per produto
-      for (let i = 0; i < seedProdutos.length; i++) {
-        const owner = produtoOwners[i % produtoOwners.length];
-        const preco = (rand(3, 25) + rand(0, 99) / 100).toFixed(4);
+  // Diana has not signed either (within grace period — just published)
+  log('Diana: has not signed (within grace period)');
 
-        const [post] = await prisma.$queryRaw<{ id: string }[]>`
-          INSERT INTO post (produto_id, usuario_vendedor_id, quantidade, unidade_id,
-                            a_venda, modification_type, modified_by)
-          VALUES (
-            ${seedProdutos[i]}::uuid, ${owner}::uuid, ${rand(5, 50)}, ${seedUnidade.id}::uuid,
-            true, 'create', ${owner}::uuid
-          )
-          RETURNING id
-        `;
-        await prisma.$executeRaw`
-          INSERT INTO post_nome (post_id, nome, named_by)
-          VALUES (${post.id}::uuid, ${produtoNames[i % produtoNames.length]}, ${owner}::uuid)
-        `;
-        await prisma.$executeRaw`
-          INSERT INTO post_preco (post_id, preco_unitario, priced_by)
-          VALUES (${post.id}::uuid, ${preco}::numeric, ${owner}::uuid)
-        `;
-        await prisma.$executeRaw`
-          INSERT INTO post_descricao (post_id, descricao, described_by)
-          VALUES (${post.id}::uuid, ${'Disponível para entrega. Cultivo agroecológico. Lote seed #' + (i + 1) + '.'}, ${owner}::uuid)
-        `;
-        seedPosts.push(post.id);
-      }
-      log(`Created ${seedPosts.length} seed posts`);
-
-      // Compras — buyers purchase from seed posts across the 30-day window
-      const buyers = [alice, bob, diana];
-      for (let day = DAYS; day >= 1; day -= rand(3, 6)) {
-        const buyer  = buyers[rand(0, buyers.length - 1)];
-        const postId = seedPosts[rand(0, seedPosts.length - 1)];
-        // Derive produto_id from post (needed by compra_produto FK)
-        const [postRow] = await prisma.$queryRaw<{ produto_id: string }[]>`
-          SELECT produto_id FROM post WHERE id = ${postId}::uuid
-        `;
-        const qty    = rand(1, 5);
-        const preco  = (rand(3, 25) + rand(0, 99) / 100).toFixed(4);
-        const total  = (qty * parseFloat(preco)).toFixed(4);
-        const status = rand(0, 3) === 0 ? 'cancelado' : 'entregue';
-        const ts     = daysAgo(day, rand(0, 43_200_000));
-
-        const [compra] = await prisma.$queryRaw<{ id: string }[]>`
-          INSERT INTO compra (usuario_comprador_id, total_amount, status, payment_method, timestamp)
-          VALUES (
-            ${buyer}::uuid, ${total}::numeric,
-            ${status}, ${rand(0, 1) === 0 ? 'pix' : 'dinheiro'}, ${ts}
-          )
-          RETURNING id
-        `;
-        await prisma.$executeRaw`
-          INSERT INTO compra_produto (compra_id, post_id, produto_id, quantidade, preco_unitario)
-          VALUES (
-            ${compra.id}::uuid, ${postId}::uuid, ${postRow.produto_id}::uuid,
-            ${qty}, ${preco}::numeric
-          )
-        `;
-        seedCompras.push(compra.id);
-      }
-      log(`Created ${seedCompras.length} seed compras`);
-    } catch (error: any) {
-      log(`⚠️  Error creating domain data: ${error.message}`);
-      log('   Continuing with security data only...');
-    }
-  } else {
-    log('⚠️  Skipping domain data (catalog tables not available)');
-  }
+  // Eve is banned — no consent needed for demo
+  log('Eve: banned user (no consent action)');
 
   // ── 12. User activity logs ────────────────────────────────────────────────
   section('12. User activity logs');
@@ -1974,9 +1784,8 @@ async function main() {
     'suspicious_activity_log','tag','grupo','grupo_nome','grupo_descricao',
     'grupo_commission','grupo_endereco','grupo_imagem','grupo_usuario_funcionalidade_acesso',
     'grupo_ou_usuario_fornece','funcionalidade','acesso','imagem','endereco','flag_reason',
-    'especie','produto','produto_tipo','produto_categoria','produto_nome','produto_descricao',
-    'produto_imagem','post','post_unidade','post_nome','post_descricao','post_preco',
-    'post_imagem','post_tag','compra','compra_produto','pagamento_pix',
+    'termos_de_uso','usuario_termos_de_uso',
+    'politica_de_privacidade','usuario_politica_de_privacidade',
   ];
   for (const nome of allTableNames) {
     await prisma.$executeRaw`INSERT INTO tabela (nome) VALUES (${nome}) ON CONFLICT (nome) DO NOTHING`;
@@ -2058,10 +1867,6 @@ async function main() {
 
   // Pool of real row IDs keyed by table name — tabela_modificada will reference these.
   const tableIdPool: Record<string, string[]> = {
-    post:    seedPosts,
-    produto: seedProdutos,
-    imagem:  seedImagens,
-    compra:  seedCompras,
     usuario: [alice, bob, carlos, diana],
     usuario_two_factor_mobile_enabled:  twoFactorMobileEnabledRows.map(r => r.id),
     usuario_two_factor_mobile_required: twoFactorMobileRequiredRows.map(r => r.id),
@@ -2070,21 +1875,17 @@ async function main() {
   };
 
   const endpoints: { method: string; path: string; table: string | null; status: number }[] = [
-    { method: 'GET',    path: '/api/posts',           table: 'post',    status: 200 },
-    { method: 'POST',   path: '/api/posts',           table: 'post',    status: 201 },
-    { method: 'PUT',    path: '/api/posts/:id',       table: 'post',    status: 200 },
-    { method: 'DELETE', path: '/api/posts/:id',       table: 'post',    status: 204 },
     { method: 'GET',    path: '/api/usuarios/me',     table: 'usuario', status: 200 },
     { method: 'PUT',    path: '/api/usuarios/me',     table: 'usuario', status: 200 },
-    { method: 'GET',    path: '/api/imagens',         table: 'imagem',  status: 200 },
-    { method: 'POST',   path: '/api/imagens',         table: 'imagem',  status: 201 },
-    { method: 'GET',    path: '/api/produtos',        table: 'produto', status: 200 },
-    { method: 'GET',    path: '/api/produtos/:id',    table: 'produto', status: 200 },
-    { method: 'POST',   path: '/api/compras',         table: 'compra',  status: 201 },
     { method: 'GET',    path: '/api/admin/usuarios',  table: 'usuario', status: 403 },
     { method: 'POST',   path: '/api/auth/login',      table: null,      status: 200 },
     { method: 'POST',   path: '/api/auth/logout',     table: null,      status: 200 },
     { method: 'GET',    path: '/api/auth/session',    table: null,      status: 200 },
+    { method: 'GET',    path: '/terms/termos',        table: null,      status: 200 },
+    { method: 'GET',    path: '/terms/politica',      table: null,      status: 200 },
+    { method: 'GET',    path: '/terms/consent-status', table: null,     status: 200 },
+    { method: 'POST',   path: '/terms/sign-termos',   table: null,      status: 200 },
+    { method: 'POST',   path: '/terms/sign-politica', table: null,      status: 200 },
   ];
 
   const userDeviceMap: Record<string, { deviceId: string; ip: string }[]> = {
@@ -2443,7 +2244,7 @@ async function main() {
     mobileEnabledCount, mobileRequiredCount,
     emailEnabledCount, emailOtpTotal,
     socialProfileCount, whatsappCount,
-    imagemCount, produtoCount, postCount, compraCount,
+    termosCount, termosSignedCount, politicaCount, politicaSignedCount,
     activityLogTotal, ipBlockTotal, ipBlockActive, ipBlockUnblocked,
   ] = await Promise.all([
     prisma.usuario.count({ where: { email: { in: SEED_USERS.map(u => u.email) } } }),
@@ -2462,30 +2263,10 @@ async function main() {
     prisma.twoFactorEmailOtp.count({ where: { usuario_id: { in: allIds } } }),
     prisma.usuarioSocialProfile.count({ where: { usuario_id: { in: allIds } } }),
     prisma.usuarioWhatsapp.count({ where: { usuario_id: { in: allIds } } }),
-    (async () => {
-      try {
-        const result = await prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM imagem WHERE uploaded_by = ANY(${allIds}::uuid[])`;
-        return Number(result[0].c);
-      } catch { return 0; }
-    })(),
-    (async () => {
-      try {
-        const result = await prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM produto WHERE usuario_produtor_id = ANY(${allIds}::uuid[])`;
-        return Number(result[0].c);
-      } catch { return 0; }
-    })(),
-    (async () => {
-      try {
-        const result = await prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM post WHERE usuario_vendedor_id = ANY(${allIds}::uuid[])`;
-        return Number(result[0].c);
-      } catch { return 0; }
-    })(),
-    (async () => {
-      try {
-        const result = await prisma.$queryRaw<{c:bigint}[]>`SELECT COUNT(*)::bigint AS c FROM compra WHERE usuario_comprador_id = ANY(${allIds}::uuid[])`;
-        return Number(result[0].c);
-      } catch { return 0; }
-    })(),
+    prisma.termosDeUso.count(),
+    prisma.usuarioTermosDeUso.count({ where: { usuario_id: { in: allIds } } }),
+    prisma.politicaDePrivacidade.count(),
+    prisma.usuarioPoliticaDePrivacidade.count({ where: { usuario_id: { in: allIds } } }),
     prisma.userActivityLog.count({ where: { usuario_id: { in: allIds } } }),
     prisma.ipBlock.count(),
     prisma.ipBlock.count({ where: { expires_at: { gt: new Date() }, unblocked_at: null } }),
@@ -2512,10 +2293,10 @@ async function main() {
     ['ip_block (total)',                      ipBlockTotal],
     ['  ↳ currently active',                  ipBlockActive],
     ['  ↳ manually unblocked',                ipBlockUnblocked],
-    ['imagem',                                imagemCount],
-    ['produto',                               produtoCount],
-    ['post',                                  postCount],
-    ['compra',                                compraCount],
+    ['termos_de_uso',                         termosCount],
+    ['usuario_termos_de_uso',                 termosSignedCount],
+    ['politica_de_privacidade',               politicaCount],
+    ['usuario_politica_de_privacidade',       politicaSignedCount],
     ['user_activity_log (total)',             activityLogTotal],
     ['  ↳ regular endpoint logs',            activityCount],
     ['  ↳ security event logs',              securityLogCount],

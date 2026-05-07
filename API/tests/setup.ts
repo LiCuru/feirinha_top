@@ -512,6 +512,89 @@ async function ensureSchema() {
     console.error('[tests/setup] ensureSchema (ip_block indexes) failed (non-fatal):', err);
   }
 
+  // termos_de_uso and politica_de_privacidade tables
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "termos_de_uso" (
+        "id"         UUID         NOT NULL DEFAULT gen_random_uuid(),
+        "text"       TEXT         NOT NULL,
+        "created_by" UUID         NOT NULL,
+        "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "termos_de_uso_pkey" PRIMARY KEY ("id"),
+        CONSTRAINT "fk_termos_de_uso_created_by" FOREIGN KEY ("created_by") REFERENCES "usuario"("id") ON DELETE RESTRICT
+      )
+    `);
+    console.log('[tests/setup] ensureSchema: verified/created termos_de_uso');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (termos_de_uso) failed (non-fatal):', err);
+  }
+
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "usuario_termos_de_uso" (
+        "id"               UUID         NOT NULL DEFAULT gen_random_uuid(),
+        "termos_de_uso_id" UUID         NOT NULL,
+        "usuario_id"       UUID         NOT NULL,
+        "signed"           BOOLEAN      NOT NULL DEFAULT FALSE,
+        "signed_at"        TIMESTAMP(3),
+        "revoked"          BOOLEAN      NOT NULL DEFAULT FALSE,
+        "revoked_at"       TIMESTAMP(3),
+        CONSTRAINT "usuario_termos_de_uso_pkey" PRIMARY KEY ("id"),
+        CONSTRAINT "fk_utdu_termos_id"    FOREIGN KEY ("termos_de_uso_id") REFERENCES "termos_de_uso"("id") ON DELETE RESTRICT,
+        CONSTRAINT "fk_utdu_usuario_id"   FOREIGN KEY ("usuario_id")       REFERENCES "usuario"("id")       ON DELETE CASCADE
+      )
+    `);
+    console.log('[tests/setup] ensureSchema: verified/created usuario_termos_de_uso');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (usuario_termos_de_uso) failed (non-fatal):', err);
+  }
+
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "politica_de_privacidade" (
+        "id"         UUID         NOT NULL DEFAULT gen_random_uuid(),
+        "text"       TEXT         NOT NULL,
+        "created_by" UUID         NOT NULL,
+        "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "politica_de_privacidade_pkey" PRIMARY KEY ("id"),
+        CONSTRAINT "fk_politica_created_by" FOREIGN KEY ("created_by") REFERENCES "usuario"("id") ON DELETE RESTRICT
+      )
+    `);
+    console.log('[tests/setup] ensureSchema: verified/created politica_de_privacidade');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (politica_de_privacidade) failed (non-fatal):', err);
+  }
+
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "usuario_politica_de_privacidade" (
+        "id"                         UUID         NOT NULL DEFAULT gen_random_uuid(),
+        "politica_de_privacidade_id" UUID         NOT NULL,
+        "usuario_id"                 UUID         NOT NULL,
+        "signed"                     BOOLEAN      NOT NULL DEFAULT FALSE,
+        "signed_at"                  TIMESTAMP(3),
+        "revoked"                    BOOLEAN      NOT NULL DEFAULT FALSE,
+        "revoked_at"                 TIMESTAMP(3),
+        CONSTRAINT "usuario_politica_de_privacidade_pkey" PRIMARY KEY ("id"),
+        CONSTRAINT "fk_updp_politica_id"  FOREIGN KEY ("politica_de_privacidade_id") REFERENCES "politica_de_privacidade"("id") ON DELETE RESTRICT,
+        CONSTRAINT "fk_updp_usuario_id"   FOREIGN KEY ("usuario_id")                 REFERENCES "usuario"("id")                ON DELETE CASCADE
+      )
+    `);
+    console.log('[tests/setup] ensureSchema: verified/created usuario_politica_de_privacidade');
+  } catch (err) {
+    console.error('[tests/setup] ensureSchema (usuario_politica_de_privacidade) failed (non-fatal):', err);
+  }
+
+  // New nullable FK columns on user_activity_log for consent tracking
+  for (const col of ['usuario_termos_de_uso_id', 'usuario_politica_de_privacidade_id']) {
+    try {
+      await prisma.$executeRawUnsafe(`ALTER TABLE "user_activity_log" ADD COLUMN IF NOT EXISTS "${col}" UUID`);
+      console.log(`[tests/setup] ensureSchema: verified/added user_activity_log.${col}`);
+    } catch (err) {
+      console.error(`[tests/setup] ensureSchema (user_activity_log.${col}) failed (non-fatal):`, err);
+    }
+  }
+
   // CEP table is created by prisma db push, no need to create it manually
   // Manual creation can cause UUID casting issues with foreign keys
 }
@@ -623,6 +706,8 @@ export class TestSetup {
         DELETE FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[])
       `;
       await prisma.usuarioPassword.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.usuarioTermosDeUso.deleteMany({ where: { usuario_id: { in: ids } } });
+      await prisma.usuarioPoliticaDePrivacidade.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.usuarioNome.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.usuario.deleteMany({ where: { id: { in: ids } } });
     } catch (error: any) {

@@ -6,6 +6,7 @@ import SecurityDashboard from './views/SecurityDashboard.vue'
 import ResetPassword from './views/ResetPassword.vue'
 import TwoFactorRecovery from './views/TwoFactorRecovery.vue'
 import VerifyEmail from './views/VerifyEmail.vue'
+import TermosEPolitica from './views/TermosEPolitica.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -23,6 +24,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/reset-password',  name: 'reset-password',  component: ResetPassword },
   { path: '/2fa-recovery',    name: '2fa-recovery',    component: TwoFactorRecovery },
   { path: '/verify-email',    name: 'verify-email',    component: VerifyEmail },
+  { path: '/termos',          name: 'termos',          component: TermosEPolitica, meta: { requiresAuth: true } },
 ]
 
 export const router = createRouter({

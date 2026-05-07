@@ -123,6 +123,10 @@ model Usuario {
   reviewed_auto_actions    AutoActionLog[]                    @relation("AutoActionReviewer")
   ip_blocks_created        IpBlock[]                          @relation("ip_block_blocked_by")
   ip_blocks_unblocked      IpBlock[]                          @relation("ip_block_unblocked_by")
+  termos_de_uso_criados    TermosDeUso[]                      @relation("TermosDeUsoCriador")
+  politicas_criadas        PoliticaDePrivacidade[]            @relation("PoliticaDePrivacidadeCriador")
+  usuario_termos_de_uso    UsuarioTermosDeUso[]               @relation("UsuarioTermosDeUso")
+  usuario_politicas        UsuarioPoliticaDePrivacidade[]     @relation("UsuarioPoliticaDePrivacidade")
 
   @@map("usuario")
 }
@@ -563,22 +567,26 @@ model TabelaModificada {
 
 model UserActivityLog {
   id                   String   @id @default(uuid()) @db.Uuid
-  sessao_detail_id     String?  @db.Uuid
-  usuario_id           String   @db.Uuid
-  device_detail_id     String?  @db.Uuid
-  ip_address           String?  @db.VarChar(45)
-  timestamp            DateTime @default(now()) @db.Timestamp(3)
-  http_method          String?  @db.VarChar(10)
-  endpoint             String?  @db.VarChar(255)
-  status_code          Int?
-  tabela_modificada_id String?  @db.Uuid
+  sessao_detail_id                    String?  @db.Uuid
+  usuario_id                          String   @db.Uuid
+  device_detail_id                    String?  @db.Uuid
+  ip_address                          String?  @db.VarChar(45)
+  timestamp                           DateTime @default(now()) @db.Timestamp(3)
+  http_method                         String?  @db.VarChar(10)
+  endpoint                            String?  @db.VarChar(255)
+  status_code                         Int?
+  tabela_modificada_id                String?  @db.Uuid
+  usuario_termos_de_uso_id            String?  @db.Uuid
+  usuario_politica_de_privacidade_id  String?  @db.Uuid
 
   // Relations
-  sessao_detail              SessaoDetail?              @relation(fields: [sessao_detail_id], references: [id], onDelete: Cascade)
-  usuario                    Usuario                    @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  device_detail              DeviceDetail?              @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
-  tabela_modificada          TabelaModificada?          @relation(fields: [tabela_modificada_id], references: [id], onDelete: SetNull)
-  suspicious_activity_logs   SuspiciousActivityLog[]
+  sessao_detail                   SessaoDetail?                 @relation(fields: [sessao_detail_id], references: [id], onDelete: Cascade)
+  usuario                         Usuario                       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail                   DeviceDetail?                 @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  tabela_modificada               TabelaModificada?             @relation(fields: [tabela_modificada_id], references: [id], onDelete: SetNull)
+  usuario_termos_de_uso           UsuarioTermosDeUso?           @relation(fields: [usuario_termos_de_uso_id], references: [id], onDelete: SetNull)
+  usuario_politica_de_privacidade UsuarioPoliticaDePrivacidade? @relation(fields: [usuario_politica_de_privacidade_id], references: [id], onDelete: SetNull)
+  suspicious_activity_logs        SuspiciousActivityLog[]
 
   @@index([timestamp(sort: Desc)])
   @@index([usuario_id, timestamp(sort: Desc)])
@@ -1326,4 +1334,68 @@ model GrupoOuUsuarioFornece {
   modificador        Usuario? @relation("ForneceModificador", fields: [modified_by], references: [id], onDelete: SetNull)
 
   @@map("grupo_ou_usuario_fornece")
+}
+
+// =============================================================================
+// TERMS OF USE & PRIVACY POLICY TABLES
+// =============================================================================
+
+model TermosDeUso {
+  id         String   @id @default(uuid()) @db.Uuid
+  text       String   @db.Text
+  created_by String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamp(3)
+
+  // Relations
+  creator               Usuario              @relation("TermosDeUsoCriador", fields: [created_by], references: [id], onDelete: Restrict)
+  usuario_termos_de_uso UsuarioTermosDeUso[]
+
+  @@map("termos_de_uso")
+}
+
+model UsuarioTermosDeUso {
+  id               String    @id @default(uuid()) @db.Uuid
+  termos_de_uso_id String    @db.Uuid
+  usuario_id       String    @db.Uuid
+  signed           Boolean   @default(false)
+  signed_at        DateTime? @db.Timestamp(3)
+  revoked          Boolean   @default(false)
+  revoked_at       DateTime? @db.Timestamp(3)
+
+  // Relations
+  termos_de_uso      TermosDeUso      @relation(fields: [termos_de_uso_id], references: [id], onDelete: Restrict)
+  usuario            Usuario          @relation("UsuarioTermosDeUso", fields: [usuario_id], references: [id], onDelete: Cascade)
+  user_activity_logs UserActivityLog[]
+
+  @@map("usuario_termos_de_uso")
+}
+
+model PoliticaDePrivacidade {
+  id         String   @id @default(uuid()) @db.Uuid
+  text       String   @db.Text
+  created_by String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamp(3)
+
+  // Relations
+  creator                         Usuario                        @relation("PoliticaDePrivacidadeCriador", fields: [created_by], references: [id], onDelete: Restrict)
+  usuario_politica_de_privacidade UsuarioPoliticaDePrivacidade[]
+
+  @@map("politica_de_privacidade")
+}
+
+model UsuarioPoliticaDePrivacidade {
+  id                         String    @id @default(uuid()) @db.Uuid
+  politica_de_privacidade_id String    @db.Uuid
+  usuario_id                 String    @db.Uuid
+  signed                     Boolean   @default(false)
+  signed_at                  DateTime? @db.Timestamp(3)
+  revoked                    Boolean   @default(false)
+  revoked_at                 DateTime? @db.Timestamp(3)
+
+  // Relations
+  politica_de_privacidade PoliticaDePrivacidade @relation(fields: [politica_de_privacidade_id], references: [id], onDelete: Restrict)
+  usuario                 Usuario               @relation("UsuarioPoliticaDePrivacidade", fields: [usuario_id], references: [id], onDelete: Cascade)
+  user_activity_logs      UserActivityLog[]
+
+  @@map("usuario_politica_de_privacidade")
 }

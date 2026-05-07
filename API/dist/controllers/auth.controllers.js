@@ -49,6 +49,7 @@ const emailService_1 = require("../services/infra/emailService");
 const prismaClient_1 = require("../prismaClient");
 const twoFactorService_1 = require("../services/auth/twoFactorService");
 const activityLogService_1 = require("../services/security/activityLogService");
+const termsService_1 = require("../services/user/termsService");
 const getClientIP_1 = require("../utils/getClientIP");
 const twoFactorHistoryService_1 = require("../services/auth/twoFactorHistoryService");
 const activityLogger_1 = require("../middleware/activityLogger");
@@ -257,14 +258,16 @@ const login = async (req, res) => {
                 }
             }
             (0, activityLogger_1.logAuthenticatedAction)(String(result.user.id), req, 200, { deviceDetailId: result.deviceDetailId ?? null }).catch(() => { });
+            const consentStatus = await termsService_1.TermsService.getUserConsentStatus(String(result.user.id));
             res.status(200).json({
                 message: 'Login realizado com sucesso',
                 requiresTwoFactor: false,
                 requiresPasswordChange: result.requiresPasswordChange ?? false,
                 requiresTwoFactorSetup: result.requiresTwoFactorSetup ?? false,
-                sessionToken: result.sessionToken, // Still send for mobile apps
+                sessionToken: result.sessionToken,
                 user: result.user,
                 isAdmin,
+                consentStatus,
             });
         }
         else {
@@ -358,7 +361,8 @@ const getCurrentUser = async (req, res) => {
             });
             isAdmin = grant !== null;
         }
-        res.status(200).json({ user: req.user, isAdmin });
+        const consentStatus = await termsService_1.TermsService.getUserConsentStatus(req.user.id);
+        res.status(200).json({ user: req.user, isAdmin, consentStatus });
     }
     catch (error) {
         (0, errorHandler_1.handleServiceError)(error, res);

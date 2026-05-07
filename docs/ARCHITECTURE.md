@@ -18,7 +18,7 @@ Feirinha da Esquina is a farmer's market / agribusiness platform supporting user
 | Content moderation | Sightengine AI, Cloudflare Turnstile (CAPTCHA) |
 | Frontend framework | Vue 3.5, Vite 6.3, TypeScript 5.9 |
 | State management | Pinia 3.0 |
-| UI libraries | PrimeVue 4.3, NaiveUI 2.43 |
+| UI library | NaiveUI 2.43 (PrimeVue listed in package.json but unused) |
 | Styling | Tailwind CSS 4.1, Sass |
 | Build / SSG | Vite-SSG 28.1 |
 | Testing (API) | Jest, Supertest |
@@ -357,12 +357,10 @@ The Vue Router (`router.ts`) only registers `reset-password` and `2fa-recovery`.
 
 **Recommendation**: Register all views as named routes in `router.ts`. Use route guards for authentication-protected views instead of inline checks.
 
-#### 2. Two competing UI libraries
-The project imports both PrimeVue and NaiveUI. These are large dependencies with overlapping component sets, conflicting styles, and different design languages.
+#### 2. PrimeVue is a dead dependency
+PrimeVue appears in `package.json` but is never imported in any source file and is not registered in `main.ts`. NaiveUI is the only UI library actually in use. PrimeVue does not affect the production bundle (Vite tree-shakes from the import graph, not `package.json`), but it wastes space in `node_modules` and misleads anyone reading the dependency list.
 
-**Risk**: Inconsistent UX, larger bundle size, and maintenance overhead when upgrading either library.
-
-**Recommendation**: Pick one library and migrate all components to use it exclusively.
+**Recommendation**: Run `npm uninstall primevue` — no code changes required.
 
 #### 3. Services directory is flat and dense
 `API/src/services/` contains 25+ files at the same level. Security-related services (`securityAlertService`, `deviceSecurityService`, `loginAttemptService`, etc.) are mixed with domain services (`imageService`, `enderecoService`).

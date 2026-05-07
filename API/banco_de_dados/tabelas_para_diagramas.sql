@@ -33,7 +33,9 @@ Table usuario_social_profile [headercolor: #4B82B0] {
   id uuid [pk]
   usuario_id uuid [not null, ref: > usuario.id]
   social_profile varchar(255) [not null]
+  added_by uuid [not null, ref: > usuario.id]
   added_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
 }
 
@@ -41,7 +43,9 @@ Table usuario_whatsapp [headercolor: #4B82B0] {
   id uuid [pk]
   usuario_id uuid [not null, ref: > usuario.id]
   whatsapp_number varchar(30) [not null]
+  added_by uuid [not null, ref: > usuario.id]
   added_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
 }
 

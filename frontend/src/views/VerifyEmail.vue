@@ -1,5 +1,7 @@
 <template>
   <div class="verify-container">
+    <div class="verify-stack">
+    <img src="/logo.png" alt="Feirinha de Sementes" class="site-logo" />
     <n-card class="verify-card" title="Verificação de Email" size="large">
       <div v-if="status === 'idle' || status === 'loading'" class="center">
         <n-spin size="large" />
@@ -14,6 +16,7 @@
         <n-button @click="goToLogin">Voltar</n-button>
       </div>
     </n-card>
+    </div>
   </div>
 </template>
 
@@ -61,6 +64,8 @@ onMounted(async () => {
 
 <style scoped>
 .verify-container { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 2rem; }
-.verify-card { width: 100%; max-width: 480px; }
+.verify-stack { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 480px; gap: 1.25rem; }
+.site-logo { max-width: 260px; width: 100%; }
+.verify-card { width: 100%; }
 .center { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 </style>

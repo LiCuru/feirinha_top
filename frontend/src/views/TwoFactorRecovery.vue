@@ -1,5 +1,7 @@
 <template>
   <div class="recovery-container">
+    <div class="recovery-stack">
+    <img src="/logo.png" alt="Feirinha de Sementes" class="site-logo" />
     <n-card class="recovery-card" title="Recuperar acesso 2FA" size="large">
       <n-alert v-if="!token" type="error" title="Link inválido" class="alert-gap">
         Token ausente ou link inválido. Solicite um novo email de recuperação na tela de login.
@@ -41,6 +43,7 @@
         <n-button type="primary" block @click="goHome">Ir para o login</n-button>
       </template>
     </n-card>
+    </div>
   </div>
 </template>
 
@@ -90,6 +93,8 @@ function goHome() { router.push('/') }
 
 <style scoped>
 .recovery-container { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 2rem; }
-.recovery-card { max-width: 460px; width: 100%; }
+.recovery-stack { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 460px; gap: 1.25rem; }
+.site-logo { max-width: 260px; width: 100%; }
+.recovery-card { width: 100%; }
 .alert-gap { margin-bottom: 1rem; }
 </style>

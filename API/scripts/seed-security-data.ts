@@ -341,14 +341,12 @@ async function cleanup() {
   await prisma.termosDeUso.deleteMany({ where: { created_by: { in: ids } } });
   await prisma.politicaDePrivacidade.deleteMany({ where: { created_by: { in: ids } } });
 
-  // Domain data cleanup (product/post/compra tables — best effort)
+  // Image cleanup (best effort)
   try {
-    await prisma.$executeRaw`DELETE FROM produto_tipo WHERE tipo LIKE 'seed:%'`;
-    await prisma.$executeRaw`DELETE FROM especie WHERE nome_cientifico LIKE 'seed:%'`;
     await prisma.$executeRaw`DELETE FROM imagem WHERE uploaded_by = ANY(${ids}::uuid[])`;
-    log('Cleaned up domain/catalog data.');
+    log('Cleaned up image data.');
   } catch {
-    log('Skipped domain/catalog cleanup (tables not found).');
+    log('Skipped image cleanup (table not found).');
   }
 
   await prisma.usuarioSocialProfile.deleteMany({ where: { usuario_id: { in: ids } } });
@@ -1795,7 +1793,7 @@ async function main() {
   // Resolve tabela.id for all table names used in activity logs.
   const tabelaRows = await prisma.$queryRaw<{ id: string; nome: string }[]>`
     SELECT id, nome FROM tabela WHERE nome IN (
-      'post','produto','imagem','compra','usuario','sessao_detail',
+      'imagem','usuario','sessao_detail',
       'login_attempt','two_factor_attempt','two_factor_recovery',
       'usuario_lockout',
       'usuario_two_factor_mobile_enabled','usuario_two_factor_mobile_required',

@@ -1,7 +1,10 @@
 <template>
   <div class="login-container">
     <n-card class="login-card" title="Fazer Login" size="large">
-      <n-form 
+      <template #cover>
+        <img src="/logo.png" alt="Feirinha de Sementes" class="site-logo" />
+      </template>
+      <n-form
         ref="formRef"
         :model="formData"
         :rules="rules"
@@ -1251,8 +1254,13 @@ onUnmounted(() => {
   display: flex
   align-items: center
   justify-content: center
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%)
+  background: #101014
   padding: 2rem
+
+.site-logo
+  display: block
+  width: 100%
+  padding: 1.25rem 1.25rem 0
 
 .login-card
   width: 100%
@@ -1286,7 +1294,7 @@ onUnmounted(() => {
 @media (max-width: 640px)
   .login-container
     padding: 1rem
-    
+
   .login-card
     max-width: none
   

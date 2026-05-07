@@ -133,7 +133,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
 
         // Generate verification token and send email
         const token = createEmailVerifyToken(user.id);
-        const frontendBase = process.env.FRONTEND_BASE_URL || 'https://esquerdacompra.com';
+        const frontendBase = (process.env.FRONTEND_BASE_URL || 'https://esquerdacompra.com').replace(/\/+$/, '');
         const verifyUrl = `${frontendBase}/verify-email?token=${encodeURIComponent(token)}`;
 
         await sendVerificationEmail(user.email, verifyUrl);

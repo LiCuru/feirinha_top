@@ -156,7 +156,7 @@ const register = async (req, res) => {
         const user = await userService_1.UserService.createUser({ email, senha });
         // Generate verification token and send email
         const token = (0, emailVerificationService_1.createEmailVerifyToken)(user.id);
-        const frontendBase = process.env.FRONTEND_BASE_URL || 'https://esquerdacompra.com';
+        const frontendBase = (process.env.FRONTEND_BASE_URL || 'https://esquerdacompra.com').replace(/\/+$/, '');
         const verifyUrl = `${frontendBase}/verify-email?token=${encodeURIComponent(token)}`;
         await (0, emailService_1.sendVerificationEmail)(user.email, verifyUrl);
         res.status(201).json({

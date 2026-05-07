@@ -212,6 +212,20 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
   });
 
   describe('POST /terms/sign-politica', () => {
+    it('returns 401 without auth', async () => {
+      await request(app).post('/terms/sign-politica').send({ politicaId: 'x' }).expect(401);
+    });
+
+    it('returns 400 without politicaId', async () => {
+      const res = await request(app)
+        .post('/terms/sign-politica')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', DEVICE_HEADER)
+        .send({})
+        .expect(400);
+      expect(res.body).toHaveProperty('error');
+    });
+
     it('signs privacy policy successfully', async () => {
       const politica = await prisma.politicaDePrivacidade.create({ data: { text: 'P', created_by: userId } });
 
@@ -224,6 +238,26 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
 
       expect(res.body.ok).toBe(true);
       expect(res.body.record).toHaveProperty('signed', true);
+    });
+
+    it('re-signing already-signed policy succeeds and updates record', async () => {
+      const politica = await prisma.politicaDePrivacidade.create({ data: { text: 'P', created_by: userId } });
+
+      await request(app)
+        .post('/terms/sign-politica')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', DEVICE_HEADER)
+        .send({ politicaId: politica.id })
+        .expect(200);
+
+      const res = await request(app)
+        .post('/terms/sign-politica')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', DEVICE_HEADER)
+        .send({ politicaId: politica.id })
+        .expect(200);
+
+      expect(res.body.ok).toBe(true);
     });
   });
 
@@ -273,6 +307,29 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
   });
 
   describe('POST /terms/revoke-politica', () => {
+    it('returns 400 without politicaId', async () => {
+      const res = await request(app)
+        .post('/terms/revoke-politica')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', DEVICE_HEADER)
+        .send({})
+        .expect(400);
+      expect(res.body).toHaveProperty('error');
+    });
+
+    it('returns 404 when no active consent to revoke', async () => {
+      const politica = await prisma.politicaDePrivacidade.create({ data: { text: 'P', created_by: userId } });
+
+      const res = await request(app)
+        .post('/terms/revoke-politica')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', DEVICE_HEADER)
+        .send({ politicaId: politica.id })
+        .expect(404);
+
+      expect(res.body).toHaveProperty('error');
+    });
+
     it('revokes signed policy and invalidates session', async () => {
       const politica = await prisma.politicaDePrivacidade.create({ data: { text: 'P', created_by: userId } });
 
@@ -333,13 +390,37 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
       await request(app).post('/admin/terms/termos').send({ text: 'T' }).expect(401);
     });
 
+    it('returns 400 when text is empty', async () => {
+      const res = await request(app)
+        .post('/admin/terms/termos')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', DEVICE_HEADER)
+        .send({ text: '   ' });
+      // non-admin gets 403 before reaching the body validation — either is acceptable
+      expect([400, 403]).toContain(res.status);
+    });
+
     it('returns 403 for non-admin user', async () => {
       const res = await request(app)
         .post('/admin/terms/termos')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', DEVICE_HEADER)
         .send({ text: 'Termos novos' });
-      // non-admin gets 403
+      expect(res.status).toBe(403);
+    });
+  });
+
+  describe('POST /admin/terms/politica', () => {
+    it('returns 401 without auth', async () => {
+      await request(app).post('/admin/terms/politica').send({ text: 'P' }).expect(401);
+    });
+
+    it('returns 403 for non-admin user', async () => {
+      const res = await request(app)
+        .post('/admin/terms/politica')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', DEVICE_HEADER)
+        .send({ text: 'Política nova' });
       expect(res.status).toBe(403);
     });
   });

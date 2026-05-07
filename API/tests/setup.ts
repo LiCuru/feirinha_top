@@ -666,45 +666,6 @@ export class TestSetup {
       await prisma.$executeRaw`
         DELETE FROM imagem WHERE uploaded_by = ANY(${ids}::uuid[])
       `;
-      await prisma.$executeRaw`
-        DELETE FROM compra_produto
-        WHERE compra_id IN (
-          SELECT id FROM compra WHERE usuario_comprador_id = ANY(${ids}::uuid[])
-        )
-      `;
-      await prisma.$executeRaw`
-        DELETE FROM compra WHERE usuario_comprador_id = ANY(${ids}::uuid[])
-      `;
-      await prisma.$executeRaw`
-        DELETE FROM post_imagem   WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-      `;
-      await prisma.$executeRaw`
-        DELETE FROM post_descricao WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-      `;
-      await prisma.$executeRaw`
-        DELETE FROM post_nome     WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-      `;
-      await prisma.$executeRaw`
-        DELETE FROM post_preco    WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-      `;
-      await prisma.$executeRaw`
-        DELETE FROM post_tag      WHERE post_id IN (SELECT id FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[]))
-      `;
-      await prisma.$executeRaw`
-        DELETE FROM post WHERE usuario_vendedor_id = ANY(${ids}::uuid[])
-      `;
-      await prisma.$executeRaw`
-        DELETE FROM produto_imagem  WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
-      `;
-      await prisma.$executeRaw`
-        DELETE FROM produto_nome    WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
-      `;
-      await prisma.$executeRaw`
-        DELETE FROM produto_descricao WHERE produto_id IN (SELECT id FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[]))
-      `;
-      await prisma.$executeRaw`
-        DELETE FROM produto WHERE usuario_produtor_id = ANY(${ids}::uuid[])
-      `;
       await prisma.usuarioPassword.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.usuarioTermosDeUso.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.usuarioPoliticaDePrivacidade.deleteMany({ where: { usuario_id: { in: ids } } });

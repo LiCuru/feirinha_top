@@ -1,5 +1,7 @@
 <template>
   <div class="reset-container">
+    <div class="reset-stack">
+    <img src="/logo.png" alt="Feirinha de Sementes" class="site-logo" />
     <n-card class="reset-card" title="Redefinir Senha" size="large">
       <n-alert v-if="!token" type="error" title="Link inválido" class="error-alert">
         Token ausente ou link inválido. Solicite um novo email de recuperação.
@@ -22,6 +24,7 @@
         <n-alert v-if="authStore.error" type="error" :title="authStore.error" closable @close="authStore.clearError" class="error-alert" />
       </n-form>
     </n-card>
+    </div>
 
     <!-- Success/Error Modal -->
     <n-modal v-model:show="showResultModal" :mask-closable="false">
@@ -151,7 +154,9 @@ function requestNewLink() {
 </script>
 
 <style scoped>
-.reset-container { min-height: 100vh; display:flex; align-items:center; justify-content:center; padding:2rem }
-.reset-card { max-width:420px; width:100% }
+.reset-container { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 2rem; }
+.reset-stack { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 420px; gap: 1.25rem; }
+.site-logo { max-width: 260px; width: 100%; }
+.reset-card { width: 100%; }
 .error-alert { margin-bottom: 1rem; }
 </style>

@@ -44,7 +44,9 @@ CREATE TABLE usuario_social_profile (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     social_profile VARCHAR(255) NOT NULL,
+    added_by UUID NOT NULL,
     added_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_by UUID,
     deleted_at TIMESTAMP(3)
 );
 
@@ -53,7 +55,9 @@ CREATE TABLE usuario_whatsapp (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     whatsapp_number VARCHAR(30) NOT NULL,
+    added_by UUID NOT NULL,
     added_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_by UUID,
     deleted_at TIMESTAMP(3)
 );
 
@@ -2617,9 +2621,25 @@ ALTER TABLE usuario_social_profile
 ADD CONSTRAINT fk_usuario_social_profile_usuario_id
     FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
 
+ALTER TABLE usuario_social_profile
+ADD CONSTRAINT fk_usuario_social_profile_added_by
+    FOREIGN KEY (added_by) REFERENCES usuario(id) ON DELETE RESTRICT;
+
+ALTER TABLE usuario_social_profile
+ADD CONSTRAINT fk_usuario_social_profile_deleted_by
+    FOREIGN KEY (deleted_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
 ALTER TABLE usuario_whatsapp
 ADD CONSTRAINT fk_usuario_whatsapp_usuario_id
     FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
+
+ALTER TABLE usuario_whatsapp
+ADD CONSTRAINT fk_usuario_whatsapp_added_by
+    FOREIGN KEY (added_by) REFERENCES usuario(id) ON DELETE RESTRICT;
+
+ALTER TABLE usuario_whatsapp
+ADD CONSTRAINT fk_usuario_whatsapp_deleted_by
+    FOREIGN KEY (deleted_by) REFERENCES usuario(id) ON DELETE SET NULL;
 
 ALTER TABLE login_attempt
 ADD CONSTRAINT fk_login_attempt_usuario_id

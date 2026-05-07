@@ -7,8 +7,8 @@ import AccessGrantService, {
   AccessDeniedError,
   AlreadyGrantedError,
   ProtectedPermissionError,
-} from '../../src/services/accessGrantService';
-import { SecureSessionService } from '../../src/services/sessionServiceSecure';
+} from '../../src/services/security/accessGrantService';
+import { SecureSessionService } from '../../src/services/auth/sessionServiceSecure';
 
 // x-device-info header that matches TestSetup.TEST_DEVICE so fingerprint validation passes.
 const TEST_DEVICE_INFO = JSON.stringify({

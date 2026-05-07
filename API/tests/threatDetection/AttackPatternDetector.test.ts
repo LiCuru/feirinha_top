@@ -2,8 +2,8 @@
  * AttackPatternDetector Tests
  */
 
-import { AttackPatternDetector } from '../../src/services/threatDetection/detectors/AttackPatternDetector';
-import { ThreatDetectionContext } from '../../src/services/threatDetection/types';
+import { AttackPatternDetector } from '../../src/services/security/threatDetection/detectors/AttackPatternDetector';
+import { ThreatDetectionContext } from '../../src/services/security/threatDetection/types';
 import { prisma } from '../../src/prismaClient';
 
 jest.mock('../../src/prismaClient', () => ({

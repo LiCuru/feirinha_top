@@ -3,11 +3,11 @@ import request from 'supertest';
 import { app } from './test-app';
 import { TestSetup } from './setup';
 import { prisma } from '../src/prismaClient';
-import { createEmailVerifyToken } from '../src/services/emailVerificationService';
-import { SecureSessionService } from '../src/services/sessionServiceSecure';
+import { createEmailVerifyToken } from '../src/services/auth/emailVerificationService';
+import { SecureSessionService } from '../src/services/auth/sessionServiceSecure';
 import { createUserWithPassword } from './helpers/testHelpers';
 import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
-import { setTwoFactorEnabled, getTwoFactorEnabled, setEmailTwoFactorEnabled, getEmailTwoFactorEnabled } from '../src/services/twoFactorHistoryService';
+import { setTwoFactorEnabled, getTwoFactorEnabled, setEmailTwoFactorEnabled, getEmailTwoFactorEnabled } from '../src/services/auth/twoFactorHistoryService';
 
 // Must produce the same fingerprint as TestSetup.createTestSession.
 // Fields map 1-to-1 to sessionServiceSecure.generateDeviceFingerprint inputs.
@@ -474,7 +474,7 @@ describe('Authentication Endpoints', () => {
       const user = testData.users[0];
       // craft a valid token by calling the public request API to avoid peeking into token internals
       // we cannot extract token from email easily here; simulate by generating directly via service util
-      const { createPasswordResetToken } = await import('../src/services/passwordResetService');
+      const { createPasswordResetToken } = await import('../src/services/auth/passwordResetService');
       const token = await createPasswordResetToken(user.id, 3600);
       const res = await request(app)
         .post('/auth/reset-password')
@@ -485,7 +485,7 @@ describe('Authentication Endpoints', () => {
 
     it('should reset password successfully with valid token and strong password', async () => {
       const user = testData.users[0];
-      const { createPasswordResetToken } = await import('../src/services/passwordResetService');
+      const { createPasswordResetToken } = await import('../src/services/auth/passwordResetService');
       const token = await createPasswordResetToken(user.id, 3600);
 
       const response = await request(app)
@@ -511,7 +511,7 @@ describe('Authentication Endpoints', () => {
 
     it('should reject reuse of already-used token', async () => {
       const user = testData.users[0];
-      const { createPasswordResetToken } = await import('../src/services/passwordResetService');
+      const { createPasswordResetToken } = await import('../src/services/auth/passwordResetService');
       const token = await createPasswordResetToken(user.id, 3600);
 
       // First use - should succeed
@@ -532,7 +532,7 @@ describe('Authentication Endpoints', () => {
 
     it('should reject expired token (TTL)', async () => {
       const user = testData.users[0];
-      const { createPasswordResetToken } = await import('../src/services/passwordResetService');
+      const { createPasswordResetToken } = await import('../src/services/auth/passwordResetService');
       // Create token that expires in -1 second (already expired)
       const token = await createPasswordResetToken(user.id, -1);
 
@@ -547,7 +547,7 @@ describe('Authentication Endpoints', () => {
 
     it('should reject password reuse on reset', async () => {
       const user = testData.users[0];
-      const { createPasswordResetToken } = await import('../src/services/passwordResetService');
+      const { createPasswordResetToken } = await import('../src/services/auth/passwordResetService');
       
       // First reset with a new password
       const token1 = await createPasswordResetToken(user.id, 3600);
@@ -569,7 +569,7 @@ describe('Authentication Endpoints', () => {
 
     it('should reject reusing recent password on reset', async () => {
       const user = testData.users[0];
-      const { createPasswordResetToken } = await import('../src/services/passwordResetService');
+      const { createPasswordResetToken } = await import('../src/services/auth/passwordResetService');
       
       // First reset
       const token1 = await createPasswordResetToken(user.id, 3600);

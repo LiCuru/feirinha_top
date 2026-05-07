@@ -78,8 +78,8 @@ const threatDetection_1 = require("./middleware/threatDetection");
 // Import IP spoofing detection middleware
 const ipSpoofingDetection_1 = require("./middleware/ipSpoofingDetection");
 // Import session cleanup service
-const sessionCleanupService_1 = require("./services/sessionCleanupService");
-const passwordResetTokenCleanupService_1 = require("./services/passwordResetTokenCleanupService");
+const sessionCleanupService_1 = require("./services/infra/sessionCleanupService");
+const passwordResetTokenCleanupService_1 = require("./services/infra/passwordResetTokenCleanupService");
 require('dotenv').config({ path: __dirname + '/./../../.env' });
 // Create an Express application
 exports.app = (0, express_1.default)();

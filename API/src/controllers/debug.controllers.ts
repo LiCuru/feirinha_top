@@ -125,7 +125,7 @@ export const debugDeploymentInfo = async (_req: Request, res: Response): Promise
     }
 
     // Check backend file
-    const backendServicePath = path.join(__dirname, '../services/sessionServiceSecure.ts');
+    const backendServicePath = path.join(__dirname, '../services/auth/sessionServiceSecure.ts');
     let backendHasFix = false;
     
     try {

@@ -1,7 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.reviewAutoAction = exports.reviewSuspiciousActivity = exports.getUserSecurityProfile = exports.getAutoActionTypeSuggestions = exports.getSuspiciousActivityReasonSuggestions = exports.getAutoActionLogs = exports.getSuspiciousActivityLogs = exports.getActivityLogTableSuggestions = exports.getActivityLogUserSuggestions = exports.getActivityLogs = exports.getTableRecord = exports.getUserDetail = exports.getSuspiciousActivities = exports.getTwoFactorAttempts = exports.getDeviceDetail = exports.getActiveBlacklistedDevices = exports.getActiveLockouts = exports.getRecentlyRevokedSessions = exports.getSuspiciousTimeline = exports.getLoginTimeline = exports.getTopRiskUsers = exports.getSystemOverview = void 0;
-const securityDashboardService_1 = require("../services/securityDashboardService");
+const securityDashboardService_1 = require("../services/security/securityDashboardService");
 const getSystemOverview = async (req, res) => {
     try {
         const days = req.query.days ? parseInt(req.query.days) : 30;

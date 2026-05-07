@@ -2,7 +2,7 @@
 import { Request } from 'express';
 import { prisma } from '../testPrismaClient';
 import bcrypt from 'bcrypt';
-import { setMobileEnabled, setMobileRequired } from '../../src/services/twoFactorHistoryService';
+import { setMobileEnabled, setMobileRequired } from '../../src/services/auth/twoFactorHistoryService';
 
 /**
  * Extract client IP from request headers (test-friendly version)

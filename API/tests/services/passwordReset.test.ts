@@ -6,7 +6,7 @@ import {
   revokePasswordResetToken,
   revokeAllUserPasswordResetTokens,
   getPasswordResetTokenStatus
-} from '../../src/services/passwordResetService';
+} from '../../src/services/auth/passwordResetService';
 import { prisma } from '../../src/prismaClient';
 import { TestSetup } from '../setup';
 

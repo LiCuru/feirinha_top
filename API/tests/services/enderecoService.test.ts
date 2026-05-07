@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import { prisma } from '../../src/prismaClient';
-import { EnderecoService } from '../../src/services/enderecoService';
+import { EnderecoService } from '../../src/services/user/enderecoService';
 import axios from 'axios';
 
 jest.mock('axios');

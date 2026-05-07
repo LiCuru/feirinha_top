@@ -1,7 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getUsuarioByUsernameSlug = exports.getUsuarioById = exports.getUsuarios = exports.createUsuario = void 0;
-const userService_1 = require("../services/userService");
+const userService_1 = require("../services/user/userService");
 const errorHandler_1 = require("../middleware/errorHandler");
 // import { addCepIfNotExists, getCepByCep, getCepsByUsuario } from '../services/cepService'; // DISABLED - CEP table removed
 const validation_1 = require("../middleware/validation");

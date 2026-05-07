@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { SecurityAlertService } from '../services/securityAlertService';
+import { SecurityAlertService } from '../services/security/securityAlertService';
 
 /**
  * Get all security alerts

@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/sessionAuth';
-import { SecurityDashboardService } from '../services/securityDashboardService';
+import { SecurityDashboardService } from '../services/security/securityDashboardService';
 
 export const getSystemOverview = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {

@@ -1,4 +1,4 @@
-import { SecurityAlertService } from '../../src/services/securityAlertService';
+import { SecurityAlertService } from '../../src/services/security/securityAlertService';
 import { prisma } from '../../src/prismaClient';
 
 describe('SecurityAlertService', () => {

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
 import { prisma } from '../../src/prismaClient';
-import DeviceSecurityService from '../../src/services/deviceSecurityService';
+import DeviceSecurityService from '../../src/services/security/deviceSecurityService';
 
 /**
  * Comprehensive tests for the enhanced suspicious activity detection system

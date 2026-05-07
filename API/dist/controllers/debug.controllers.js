@@ -121,7 +121,7 @@ const debugDeploymentInfo = async (_req, res) => {
             // File doesn't exist in API container
         }
         // Check backend file
-        const backendServicePath = path.join(__dirname, '../services/sessionServiceSecure.ts');
+        const backendServicePath = path.join(__dirname, '../services/auth/sessionServiceSecure.ts');
         let backendHasFix = false;
         try {
             if (fs.existsSync(backendServicePath)) {

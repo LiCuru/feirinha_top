@@ -1,5 +1,5 @@
 import { Response, NextFunction } from 'express';
-import ActivityLogService from '../services/activityLogService';
+import ActivityLogService from '../services/security/activityLogService';
 import { AuthenticatedRequest } from './sessionAuth';
 import { requestContext } from '../requestContext';
 import { getClientIP } from '../utils/getClientIP';

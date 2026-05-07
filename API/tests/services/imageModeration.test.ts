@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import { prisma } from '../../src/prismaClient';
-import { ModerationService } from '../../src/services/moderationService';
+import { ModerationService } from '../../src/services/content/moderationService';
 
 describe('ModerationService', () => {
   let testUserId: string;

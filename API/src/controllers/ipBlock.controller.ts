@@ -6,7 +6,7 @@
 
 import { Request, Response } from 'express';
 import { prisma } from '../prismaClient';
-import { SuspiciousActivityAutoActionService } from '../services/suspiciousActivityAutoActionService';
+import { SuspiciousActivityAutoActionService } from '../services/security/suspiciousActivityAutoActionService';
 
 /**
  * GET /admin/security/ip-blocks

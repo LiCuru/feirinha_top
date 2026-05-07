@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
 import { prisma } from '../../src/prismaClient';
-import SecurityDashboardService from '../../src/services/securityDashboardService';
-import { setTwoFactorEnabled } from '../../src/services/twoFactorHistoryService';
+import SecurityDashboardService from '../../src/services/security/securityDashboardService';
+import { setTwoFactorEnabled } from '../../src/services/auth/twoFactorHistoryService';
 
 // ─── Test fixture IDs ─────────────────────────────────────────────────────────
 
@@ -405,7 +405,7 @@ describe('SecurityDashboardService', () => {
         data: { usuario_id: logUserId, email: u.email, success: false, failure_reason: 'Invalid password' },
       });
 
-      const { ActivityLogService } = await import('../../src/services/activityLogService');
+      const { ActivityLogService } = await import('../../src/services/security/activityLogService');
       await ActivityLogService.logActivity({
         usuarioId:     logUserId,
         httpMethod:    'POST',
@@ -446,7 +446,7 @@ describe('SecurityDashboardService', () => {
     });
 
     it('returns null tableName for logs with no tabela_modificada', async () => {
-      const { ActivityLogService } = await import('../../src/services/activityLogService');
+      const { ActivityLogService } = await import('../../src/services/security/activityLogService');
       await ActivityLogService.logActivity({
         usuarioId:  logUserId,
         httpMethod: 'GET',

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from '@jest/globals';
-import { createEmailVerifyToken, verifyEmailVerifyToken } from '../../src/services/emailVerificationService';
-import { createPasswordResetToken, verifyPasswordResetToken, verifyAndConsumeToken } from '../../src/services/passwordResetService';
+import { createEmailVerifyToken, verifyEmailVerifyToken } from '../../src/services/auth/emailVerificationService';
+import { createPasswordResetToken, verifyPasswordResetToken, verifyAndConsumeToken } from '../../src/services/auth/passwordResetService';
 import { TestSetup } from '../setup';
 import { prisma } from '../../src/prismaClient';
 

@@ -37,20 +37,20 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.disableEmail2FA = exports.enableEmail2FA = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.requestEmailOtp = exports.verifySetup2FA = exports.setup2FA = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.forceChangePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.login = exports.register = void 0;
-const userService_1 = require("../services/userService");
-const passwordService_1 = require("../services/passwordService");
-const sessionServiceSecure_1 = require("../services/sessionServiceSecure");
-const deviceDetailService_1 = require("../services/deviceDetailService");
-const loginAttemptService_1 = require("../services/loginAttemptService");
+const userService_1 = require("../services/user/userService");
+const passwordService_1 = require("../services/auth/passwordService");
+const sessionServiceSecure_1 = require("../services/auth/sessionServiceSecure");
+const deviceDetailService_1 = require("../services/security/deviceDetailService");
+const loginAttemptService_1 = require("../services/auth/loginAttemptService");
 const errorHandler_1 = require("../middleware/errorHandler");
-const emailVerificationService_1 = require("../services/emailVerificationService");
-const passwordResetService_1 = require("../services/passwordResetService");
-const emailService_1 = require("../services/emailService");
+const emailVerificationService_1 = require("../services/auth/emailVerificationService");
+const passwordResetService_1 = require("../services/auth/passwordResetService");
+const emailService_1 = require("../services/infra/emailService");
 const prismaClient_1 = require("../prismaClient");
-const twoFactorService_1 = require("../services/twoFactorService");
-const activityLogService_1 = require("../services/activityLogService");
+const twoFactorService_1 = require("../services/auth/twoFactorService");
+const activityLogService_1 = require("../services/security/activityLogService");
 const getClientIP_1 = require("../utils/getClientIP");
-const twoFactorHistoryService_1 = require("../services/twoFactorHistoryService");
+const twoFactorHistoryService_1 = require("../services/auth/twoFactorHistoryService");
 const activityLogger_1 = require("../middleware/activityLogger");
 // Import 2FA libraries
 const speakeasy_1 = __importDefault(require("speakeasy"));
@@ -188,7 +188,7 @@ const login = async (req, res) => {
             return;
         }
         // Verify captcha token
-        const { validateCaptcha } = await Promise.resolve().then(() => __importStar(require('../services/captchaService')));
+        const { validateCaptcha } = await Promise.resolve().then(() => __importStar(require('../services/infra/captchaService')));
         const captchaResult = await validateCaptcha(captchaToken, (0, getClientIP_1.getClientIP)(req));
         if (!captchaResult.valid) {
             res.status(400).json({

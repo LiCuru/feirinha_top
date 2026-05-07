@@ -4,7 +4,7 @@ exports.getSecurityAlerts = getSecurityAlerts;
 exports.getAlertStatistics = getAlertStatistics;
 exports.markAsReviewed = markAsReviewed;
 exports.extendIPBlock = extendIPBlock;
-const securityAlertService_1 = require("../services/securityAlertService");
+const securityAlertService_1 = require("../services/security/securityAlertService");
 /**
  * Get all security alerts
  */

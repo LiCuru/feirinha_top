@@ -10,9 +10,9 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
-import { ThreatDetectionService } from '../services/threatDetection/ThreatDetectionService';
-import { DeviceDetailService } from '../services/deviceDetailService';
-import { computeDeviceFingerprint } from '../services/sessionServiceSecure';
+import { ThreatDetectionService } from '../services/security/threatDetection/ThreatDetectionService';
+import { DeviceDetailService } from '../services/security/deviceDetailService';
+import { computeDeviceFingerprint } from '../services/auth/sessionServiceSecure';
 import { getClientIP } from '../utils/getClientIP';
 
 /**

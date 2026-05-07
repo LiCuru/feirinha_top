@@ -43,9 +43,9 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.checkSecurityRestrictions = void 0;
 exports.checkSecurityRestrictionsForDevice = checkSecurityRestrictionsForDevice;
-const suspiciousActivityAutoActionService_1 = require("../services/suspiciousActivityAutoActionService");
-const deviceDetailService_1 = require("../services/deviceDetailService");
-const sessionServiceSecure_1 = require("../services/sessionServiceSecure");
+const suspiciousActivityAutoActionService_1 = require("../services/security/suspiciousActivityAutoActionService");
+const deviceDetailService_1 = require("../services/security/deviceDetailService");
+const sessionServiceSecure_1 = require("../services/auth/sessionServiceSecure");
 const getClientIP_1 = require("../utils/getClientIP");
 /**
  * Middleware to check if a device is rate-limited or IP is blocked

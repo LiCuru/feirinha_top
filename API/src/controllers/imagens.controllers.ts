@@ -1,6 +1,6 @@
 // src/controllers/imagens.controllers.ts
 import { Request, Response } from 'express';
-import { ImageService } from '../services/imageService';
+import { ImageService } from '../services/content/imageService';
 import { handleServiceError } from '../middleware/errorHandler';
 import { serializeForJson } from '../utils/jsonSerializer';
 import multer from 'multer';

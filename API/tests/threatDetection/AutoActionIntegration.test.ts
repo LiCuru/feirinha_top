@@ -5,8 +5,8 @@
  * and that all side effects are properly recorded in the database.
  */
 
-import { ThreatDetectionService } from '../../src/services/threatDetection/ThreatDetectionService';
-import { ThreatDetectionContext } from '../../src/services/threatDetection/types';
+import { ThreatDetectionService } from '../../src/services/security/threatDetection/ThreatDetectionService';
+import { ThreatDetectionContext } from '../../src/services/security/threatDetection/types';
 import { prisma } from '../testPrismaClient';
 
 describe('Auto Action Integration Tests', () => {
@@ -331,7 +331,7 @@ describe('Auto Action Integration Tests', () => {
       expect(ipBlock?.expires_at).toBeInstanceOf(Date);
 
       // Verify IP is now blocked
-      const { SuspiciousActivityAutoActionService } = await import('../../src/services/suspiciousActivityAutoActionService');
+      const { SuspiciousActivityAutoActionService } = await import('../../src/services/security/suspiciousActivityAutoActionService');
       const isBlocked = await SuspiciousActivityAutoActionService.isIPBlocked('1.2.3.4');
       expect(isBlocked).toBe(true);
 

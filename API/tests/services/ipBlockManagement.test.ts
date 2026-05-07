@@ -4,7 +4,7 @@
  * Tests for manual IP blocking, unblocking, and management functions
  */
 
-import { SuspiciousActivityAutoActionService } from '../../src/services/suspiciousActivityAutoActionService';
+import { SuspiciousActivityAutoActionService } from '../../src/services/security/suspiciousActivityAutoActionService';
 import { prisma } from '../testPrismaClient';
 
 describe('IP Block Management', () => {

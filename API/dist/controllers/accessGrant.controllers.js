@@ -39,10 +39,10 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.getAllActiveGrants = exports.getTwoFactorHistory = exports.adminSetEmailTwoFactorEnabled = exports.adminDisable2FA = exports.setTwoFactorRequired = exports.listUsuariosTwoFactorStatus = exports.listRevokedGrants = exports.listGloballyBlacklistedDevices = exports.listForbiddenDeviceHistory = exports.listBlacklistedDevicesHistory = exports.listRevokedSessions = exports.listLockoutHistory = exports.unlockUser = exports.lockUser = exports.listActiveLockoutsAdmin = exports.globalUnblacklistDevice = exports.globalBlacklistDevice = exports.listAllDevices = exports.unblacklistDevice = exports.blacklistDevice = exports.listDevicesForBlacklist = exports.adminRevokeSession = exports.listActiveSessions = exports.setOneTimePassword = exports.getUserGrantHistory = exports.getUserGrants = exports.revokeUserAccess = exports.grantUserAccess = exports.listUsuarios = exports.listAcessos = exports.listFuncionalidades = void 0;
 const prismaClient_1 = require("../prismaClient");
 const requestContext_1 = require("../requestContext");
-const accessGrantService_1 = __importStar(require("../services/accessGrantService"));
-const passwordService_1 = require("../services/passwordService");
-const sessionServiceSecure_1 = __importDefault(require("../services/sessionServiceSecure"));
-const twoFactorHistoryService_1 = require("../services/twoFactorHistoryService");
+const accessGrantService_1 = __importStar(require("../services/security/accessGrantService"));
+const passwordService_1 = require("../services/auth/passwordService");
+const sessionServiceSecure_1 = __importDefault(require("../services/auth/sessionServiceSecure"));
+const twoFactorHistoryService_1 = require("../services/auth/twoFactorHistoryService");
 // ─── Lookup helpers ───────────────────────────────────────────────────────────
 /** List all funcionalidades */
 const listFuncionalidades = async (_req, res) => {

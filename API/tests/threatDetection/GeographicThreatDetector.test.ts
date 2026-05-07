@@ -2,8 +2,8 @@
  * GeographicThreatDetector Tests
  */
 
-import { GeographicThreatDetector } from '../../src/services/threatDetection/detectors/GeographicThreatDetector';
-import { ThreatDetectionContext } from '../../src/services/threatDetection/types';
+import { GeographicThreatDetector } from '../../src/services/security/threatDetection/detectors/GeographicThreatDetector';
+import { ThreatDetectionContext } from '../../src/services/security/threatDetection/types';
 import { prisma } from '../../src/prismaClient';
 
 jest.mock('../../src/prismaClient', () => ({

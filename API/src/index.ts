@@ -103,8 +103,8 @@ import { detectThreats, monitorThreats } from './middleware/threatDetection';
 import { detectAndLogIPSpoofing } from './middleware/ipSpoofingDetection';
 
 // Import session cleanup service
-import { sessionCleanupService } from './services/sessionCleanupService';
-import { passwordResetTokenCleanupService } from './services/passwordResetTokenCleanupService';
+import { sessionCleanupService } from './services/infra/sessionCleanupService';
+import { passwordResetTokenCleanupService } from './services/infra/passwordResetTokenCleanupService';
 require('dotenv').config({path:__dirname+'/./../../.env'})
 
 // Create an Express application

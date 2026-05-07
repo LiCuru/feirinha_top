@@ -4,7 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.approveImagem = exports.disapproveImagem = exports.deleteImagem = exports.getImagensByProdutoId = exports.getImagensByUserId = exports.createImagem = exports.upload = void 0;
-const imageService_1 = require("../services/imageService");
+const imageService_1 = require("../services/content/imageService");
 const errorHandler_1 = require("../middleware/errorHandler");
 const jsonSerializer_1 = require("../utils/jsonSerializer");
 const multer_1 = __importDefault(require("multer"));

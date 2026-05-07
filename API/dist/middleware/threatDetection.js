@@ -44,9 +44,9 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.monitorThreats = exports.detectThreats = void 0;
-const ThreatDetectionService_1 = require("../services/threatDetection/ThreatDetectionService");
-const deviceDetailService_1 = require("../services/deviceDetailService");
-const sessionServiceSecure_1 = require("../services/sessionServiceSecure");
+const ThreatDetectionService_1 = require("../services/security/threatDetection/ThreatDetectionService");
+const deviceDetailService_1 = require("../services/security/deviceDetailService");
+const sessionServiceSecure_1 = require("../services/auth/sessionServiceSecure");
 const getClientIP_1 = require("../utils/getClientIP");
 /**
  * Extract device info from request

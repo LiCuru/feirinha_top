@@ -1,11 +1,11 @@
 import request from 'supertest';
 import express, { Express } from 'express';
 import { getSecurityAlerts, getAlertStatistics, markAsReviewed, extendIPBlock } from '../../src/controllers/securityAlert.controller';
-import { SecurityAlertService } from '../../src/services/securityAlertService';
+import { SecurityAlertService } from '../../src/services/security/securityAlertService';
 import { prisma } from '../../src/prismaClient';
 
 // Mock the SecurityAlertService
-jest.mock('../../src/services/securityAlertService');
+jest.mock('../../src/services/security/securityAlertService');
 
 describe('Security Alert Controller', () => {
   let app: Express;

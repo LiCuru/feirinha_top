@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import { prisma } from '../../src/prismaClient';
-import { TwoFactorService } from '../../src/services/twoFactorService';
+import { TwoFactorService } from '../../src/services/auth/twoFactorService';
 import bcrypt from 'bcrypt';
-import { setTwoFactorEnabled, getTwoFactorEnabled } from '../../src/services/twoFactorHistoryService';
+import { setTwoFactorEnabled, getTwoFactorEnabled } from '../../src/services/auth/twoFactorHistoryService';
 
 describe('TwoFactorService', () => {
   let testUserId: string;

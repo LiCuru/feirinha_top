@@ -1,13 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.get2FARecoveryStatus = exports.verify2FARecovery = exports.request2FARecovery = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verify2FALogin = exports.verifySetup2FA = exports.setup2FA = void 0;
-const twoFactorService_1 = require("../services/twoFactorService");
+const twoFactorService_1 = require("../services/auth/twoFactorService");
 const getClientIP_1 = require("../utils/getClientIP");
 const errorHandler_1 = require("../middleware/errorHandler");
 const prismaClient_1 = require("../prismaClient");
-const passwordService_1 = require("../services/passwordService");
-const deviceDetailService_1 = require("../services/deviceDetailService");
-const userService_1 = require("../services/userService");
+const passwordService_1 = require("../services/auth/passwordService");
+const deviceDetailService_1 = require("../services/security/deviceDetailService");
+const userService_1 = require("../services/user/userService");
 /**
  * Setup 2FA - Generate secret and QR code
  * POST /api/auth/2fa/setup

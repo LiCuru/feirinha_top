@@ -34,7 +34,7 @@ if (!process.env.DATABASE_URL) {
 }
 
 import { prisma }          from '../src/prismaClient';
-import { PasswordService } from '../src/services/passwordService';
+import { PasswordService } from '../src/services/auth/passwordService';
 
 // ─── Admin account details ────────────────────────────────────────────────────
 

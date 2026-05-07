@@ -11,7 +11,7 @@ exports.unblockIP = unblockIP;
 exports.getAllIPBlockHistory = getAllIPBlockHistory;
 exports.getIPBlockHistory = getIPBlockHistory;
 const prismaClient_1 = require("../prismaClient");
-const suspiciousActivityAutoActionService_1 = require("../services/suspiciousActivityAutoActionService");
+const suspiciousActivityAutoActionService_1 = require("../services/security/suspiciousActivityAutoActionService");
 /**
  * GET /admin/security/ip-blocks
  * Get IP blocks with optional filters

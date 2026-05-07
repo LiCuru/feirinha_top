@@ -4,10 +4,10 @@
  */
 
 import { prisma } from '../../src/prismaClient';
-import { SuspiciousActivityAutoActionService, AutoActionContext } from '../../src/services/suspiciousActivityAutoActionService';
-import { UserService } from '../../src/services/userService';
-import { DeviceDetailService } from '../../src/services/deviceDetailService';
-import { computeDeviceFingerprint } from '../../src/services/sessionServiceSecure';
+import { SuspiciousActivityAutoActionService, AutoActionContext } from '../../src/services/security/suspiciousActivityAutoActionService';
+import { UserService } from '../../src/services/user/userService';
+import { DeviceDetailService } from '../../src/services/security/deviceDetailService';
+import { computeDeviceFingerprint } from '../../src/services/auth/sessionServiceSecure';
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
 
 describe('Suspicious Activity Auto-Action Service', () => {

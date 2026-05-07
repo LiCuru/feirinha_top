@@ -1,12 +1,12 @@
 // Two-Factor Authentication controller
 import { Request, Response } from 'express';
-import { TwoFactorService } from '../services/twoFactorService';
+import { TwoFactorService } from '../services/auth/twoFactorService';
 import { getClientIP } from '../utils/getClientIP';
 import { handleServiceError } from '../middleware/errorHandler';
 import { prisma } from '../prismaClient';
-import { PasswordService } from '../services/passwordService';
-import { DeviceDetailService } from '../services/deviceDetailService';
-import { UserService } from '../services/userService';
+import { PasswordService } from '../services/auth/passwordService';
+import { DeviceDetailService } from '../services/security/deviceDetailService';
+import { UserService } from '../services/user/userService';
 
 /**
  * Setup 2FA - Generate secret and QR code

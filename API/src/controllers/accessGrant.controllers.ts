@@ -2,16 +2,16 @@ import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/sessionAuth';
 import { prisma } from '../prismaClient';
 import { requestContext } from '../requestContext';
-import AccessGrantService, { AccessDeniedError, AlreadyGrantedError, ProtectedPermissionError } from '../services/accessGrantService';
-import { PasswordService } from '../services/passwordService';
-import SecureSessionService from '../services/sessionServiceSecure';
+import AccessGrantService, { AccessDeniedError, AlreadyGrantedError, ProtectedPermissionError } from '../services/security/accessGrantService';
+import { PasswordService } from '../services/auth/passwordService';
+import SecureSessionService from '../services/auth/sessionServiceSecure';
 import {
     getTwoFactorEnabled,
     getTwoFactorStatus as get2FAHistoryStatus,
     setMobileEnabled,
     setMobileRequired,
     setEmailTwoFactorEnabled,
-} from '../services/twoFactorHistoryService';
+} from '../services/auth/twoFactorHistoryService';
 
 // ─── Lookup helpers ───────────────────────────────────────────────────────────
 

@@ -4,7 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.logAuthenticatedAction = exports.activityLogger = exports.initRequestContext = void 0;
-const activityLogService_1 = __importDefault(require("../services/activityLogService"));
+const activityLogService_1 = __importDefault(require("../services/security/activityLogService"));
 const requestContext_1 = require("../requestContext");
 const getClientIP_1 = require("../utils/getClientIP");
 /**

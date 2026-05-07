@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
-import { SecureSessionService } from '../services/sessionServiceSecure';
-import { DeviceInfo } from '../services/deviceDetailService';
+import { SecureSessionService } from '../services/auth/sessionServiceSecure';
+import { DeviceInfo } from '../services/security/deviceDetailService';
 import { getClientIP } from '../utils/getClientIP';
 
 // Extend Express Request interface to include user

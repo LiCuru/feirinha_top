@@ -9,8 +9,8 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { detectIPSpoofing } from '../utils/getClientIP';
-import { DeviceDetailService } from '../services/deviceDetailService';
-import { computeDeviceFingerprint } from '../services/sessionServiceSecure';
+import { DeviceDetailService } from '../services/security/deviceDetailService';
+import { computeDeviceFingerprint } from '../services/auth/sessionServiceSecure';
 import { prisma } from '../prismaClient';
 
 /**

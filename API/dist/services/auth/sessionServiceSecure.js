@@ -1,0 +1,1010 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.SecureSessionService = void 0;
+exports.computeDeviceFingerprint = generateDeviceFingerprint;
+const prismaClient_1 = require("../../prismaClient");
+const crypto_1 = __importDefault(require("crypto"));
+const argon2_1 = __importDefault(require("argon2"));
+const deviceDetailService_1 = require("../security/deviceDetailService");
+const ThreatDetectionService_1 = require("../security/threatDetection/ThreatDetectionService");
+/**
+ * Secure Session Service with Argon2id Token Hashing and Hybrid Device Validation
+ *
+ * Security improvements:
+ * - Session tokens hashed with Argon2id before database storage
+ * - Timing-safe token verification
+ * - Device/IP tracking for suspicious activity detection
+ * - HYBRID APPROACH (added 2025-12-06):
+ *   * Mobile devices: Use device fingerprinting (IP changes ignored)
+ *   * Desktop/Tablet: Use IP binding (fingerprint changes monitored)
+ * - Trusted device support: Skip all checks for known devices
+ * - Anomaly detection: Calculate risk scores based on device type
+ * - NO inactivity timeout (better for e-commerce/social)
+ * - 30-day absolute expiration
+ * - Concurrent session limits (5 per user)
+ * - Token rotation support
+ *
+ * Updated: 2025-11-15 - Added Adaptive IP Binding support
+ * Updated: 2025-12-06 - Added Hybrid Device Fingerprinting
+ */
+// Configuration - Optimized for E-commerce/Social Media
+const INACTIVITY_TIMEOUT = null; // NO inactivity timeout (better UX for marketplace)
+const MAX_CONCURRENT_SESSIONS = 5;
+const SESSION_EXPIRATION = 30 * 24 * 60 * 60 * 1000; // 30 days absolute expiration
+// Pepper for extra security (optional)
+function getPepper() {
+    return process.env.SESSION_TOKEN_PEPPER || process.env.ARGON2_PEPPER || '';
+}
+// Apply pepper to token before hashing
+function applyPepper(token) {
+    const pepper = getPepper();
+    if (!pepper) {
+        return token;
+    }
+    return crypto_1.default.createHmac('sha256', pepper).update(token).digest('hex');
+}
+// Generate device fingerprint from a DeviceInfo object.
+// Covers the stable device_detail columns: user_agent, device_type, screen_resolution,
+// screen_color_depth, pixel_ratio.  mac_address is excluded from the hash because it is
+// unavailable in many browsers; it is stored separately for informational purposes only.
+// Used by both createSession and validateSession — single source of truth for the hash.
+// 
+// NOTE: pixelRatio is normalized to 1 (or omitted) to prevent fingerprint mismatch when
+// users zoom their browser. screenResolution uses screen dimensions (not window) so it
+// remains stable across window resizes.
+function generateDeviceFingerprint(fields) {
+    if (!fields.userAgent)
+        return null;
+    // Normalize pixelRatio to 1 to prevent zoom-related fingerprint mismatches
+    const normalizedPixelRatio = 1;
+    const characteristics = [
+        fields.userAgent,
+        fields.deviceType ?? '',
+        fields.screenResolution ?? '',
+        fields.screenColorDepth != null ? fields.screenColorDepth.toString() : '',
+        normalizedPixelRatio.toString(),
+    ];
+    return crypto_1.default.createHash('sha256').update(characteristics.join('|')).digest('hex');
+}
+// Detect device type from user agent
+function detectDeviceType(userAgent) {
+    if (!userAgent)
+        return 'desktop';
+    const ua = userAgent.toLowerCase();
+    if (ua.includes('mobile') || ua.includes('iphone') || ua.includes('ipod') ||
+        (ua.includes('android') && !ua.includes('tablet'))) {
+        return 'mobile';
+    }
+    else if (ua.includes('tablet') || ua.includes('ipad')) {
+        return 'tablet';
+    }
+    return 'desktop';
+}
+// Hash session token with Argon2id
+async function hashSessionToken(token) {
+    const pepperedToken = applyPepper(token);
+    return await argon2_1.default.hash(pepperedToken, {
+        type: argon2_1.default.argon2id,
+        memoryCost: 32768, // 32 MB (lighter than password reset)
+        timeCost: 2, // 2 iterations (faster for frequent validation)
+        parallelism: 2 // 2 threads
+    });
+}
+// Verify session token (timing-safe)
+async function verifySessionToken(hash, token) {
+    try {
+        const pepperedToken = applyPepper(token);
+        return await argon2_1.default.verify(hash, pepperedToken);
+    }
+    catch (error) {
+        return false;
+    }
+}
+class SecureSessionService {
+    /**
+     * Create a new session with hashed token, device fingerprinting, and IP tracking
+     * @param userId - The user's ID
+     * @param deviceInfo - Device information for fingerprinting
+     * @param auditInfo - Audit trail information (login attempt ID, 2FA attempt ID)
+     */
+    static async createSession(userId, deviceInfo, auditInfo) {
+        // Check concurrent session limit
+        const activeSessions = await prismaClient_1.prisma.sessao.count({
+            where: {
+                usuario_id: userId,
+                expires_at: { gt: new Date() }
+            }
+        });
+        if (activeSessions >= MAX_CONCURRENT_SESSIONS) {
+            // Delete oldest session
+            const oldestSession = await prismaClient_1.prisma.sessao.findFirst({
+                where: { usuario_id: userId },
+                orderBy: { created_at: 'asc' }
+            });
+            if (oldestSession) {
+                await prismaClient_1.prisma.sessao.delete({ where: { id: oldestSession.id } });
+                console.log(`[Session] Deleted oldest session for user ${userId} due to limit`);
+            }
+        }
+        // Generate random session token (what we send to client)
+        const sessionToken = crypto_1.default.randomBytes(32).toString('base64url');
+        // Hash token for database storage
+        const tokenHash = await hashSessionToken(sessionToken);
+        // Detect device type if not provided, then normalise into a single object
+        // so the same reference is used for both the fingerprint and the DB record.
+        const resolvedDeviceInfo = {
+            ...(deviceInfo ?? {}),
+            deviceType: deviceInfo?.deviceType || detectDeviceType(deviceInfo?.userAgent ?? undefined),
+        };
+        // A proper fingerprint requires at least a userAgent. When it is absent the
+        // session is created and immediately revoked so that the full audit trail is
+        // preserved but the token is unusable on first use.
+        const isPartialDevice = !resolvedDeviceInfo.userAgent;
+        // Build device fingerprint — falls back to an ip- or sentinel-based hash so
+        // we can always create a device_detail row, even for the revoked record.
+        const deviceFingerprint = generateDeviceFingerprint(resolvedDeviceInfo) ??
+            (deviceInfo?.ip
+                ? crypto_1.default.createHash('sha256').update(`ip:${deviceInfo.ip}`).digest('hex')
+                : crypto_1.default.createHash('sha256').update('unknown-device').digest('hex'));
+        // Generate session ID (UUID)
+        const sessionId = crypto_1.default.randomUUID();
+        // Always persist a device_detail row — even for partial/fallback device info.
+        const deviceDetail = await deviceDetailService_1.DeviceDetailService.findOrCreate(deviceFingerprint, resolvedDeviceInfo);
+        const deviceDetailId = deviceDetail.id;
+        const now = new Date();
+        const expiresAt = new Date(now.getTime() + SESSION_EXPIRATION);
+        // Create session row first (sessao_detail has FK to sessao).
+        // If device info is partial, pre-mark the session as revoked so it is
+        // rejected immediately on first validateSession call.
+        const session = await prismaClient_1.prisma.sessao.create({
+            data: {
+                id: sessionId,
+                usuario_id: userId,
+                token: tokenHash,
+                expires_at: expiresAt,
+                last_used_at: now,
+                ip_address: deviceInfo?.ip || null,
+                ip_change_count: 0,
+                trusted_device: false,
+                device_detail_id: deviceDetailId,
+                device_type: resolvedDeviceInfo.deviceType,
+                ...(isPartialDevice ? {
+                    revoked: true,
+                    revoked_at: now,
+                    revoked_reason: 'missing_device_info',
+                } : {})
+            }
+        });
+        // Create session detail audit record — device_detail_id is always present.
+        await prismaClient_1.prisma.sessaoDetail.create({
+            data: {
+                usuario_id: userId,
+                sessao_id: sessionId,
+                device_detail_id: deviceDetailId,
+                login_attempt_id: auditInfo?.loginAttemptId || null,
+                two_factor_attempt_id: auditInfo?.twoFactorAttemptId || null,
+                ...(isPartialDevice ? {
+                    revoked: true,
+                    revoked_at: now,
+                    revoked_reason: 'missing_device_info',
+                    logout_time: now,
+                } : {})
+            }
+        });
+        if (isPartialDevice) {
+            console.warn(`[Security] Session ${sessionId} created without userAgent for user ${userId} — immediately revoked (missing_device_info)`);
+        }
+        else {
+            console.log(`[Session] Created ${resolvedDeviceInfo.deviceType} session for user ${userId} with fingerprint: ${deviceFingerprint.substring(0, 8)}...`);
+        }
+        return {
+            sessionToken, // Return plain token to client (never stored)
+            sessionId: session.id,
+            deviceDetailId
+        };
+    }
+    /**
+     * Validate session token and check for suspicious activity with adaptive IP binding.
+     *
+     * Fingerprint matching strategy:
+     *   At creation the fingerprint is built from the stable client-supplied fields
+     *   (UA + deviceType + screenResolution + screenColorDepth + pixelRatio)
+     *   and stored in device_detail.fingerprint_hash.
+     *
+     *   At validation time the client must re-send the same device fields (via the
+     *   x-device-info header).  We recompute the fingerprint from those incoming fields
+     *   using the exact same function as creation and compare it directly against
+     *   stored.fingerprint_hash.  This is a true full-field device binding — not just
+     *   a UA comparison.
+     */
+    static async validateSession(token, currentDeviceInfo) {
+        // No device info at all on the incoming request — find and revoke the matching
+        // session before rejecting, so the event is fully recorded in the audit trail.
+        if (!currentDeviceInfo?.userAgent) {
+            try {
+                const allActive = await prismaClient_1.prisma.sessao.findMany({
+                    where: { expires_at: { gt: new Date() }, revoked: false }
+                });
+                for (const s of allActive) {
+                    if (await verifySessionToken(s.token, token)) {
+                        console.warn(`[Security] Session ${s.id} accessed without device info — revoking`);
+                        await this.revokeSessionById(s.id, 'missing_device_info', null);
+                        break;
+                    }
+                }
+            }
+            catch (err) {
+                console.error('[Session] Error revoking session on missing device info:', err);
+            }
+            return {
+                valid: false,
+                requiresReauth: true,
+                reason: 'Informações de dispositivo ausentes. Por favor, faça login novamente.'
+            };
+        }
+        try {
+            // Get all non-expired, non-revoked sessions
+            const candidates = await prismaClient_1.prisma.sessao.findMany({
+                where: {
+                    expires_at: { gt: new Date() },
+                    revoked: false
+                },
+                include: {
+                    usuario: {
+                        select: {
+                            id: true,
+                            email: true,
+                            email_validado: true,
+                            username_slug: true,
+                            banned: true,
+                            deleted_at: true
+                        }
+                    },
+                    device_detail: {
+                        select: {
+                            id: true,
+                            fingerprint_hash: true
+                        }
+                    }
+                }
+            });
+            // Find matching session using timing-safe Argon2 verification
+            for (const candidate of candidates) {
+                const matches = await verifySessionToken(candidate.token, token);
+                if (matches) {
+                    // Check if user is banned or deleted
+                    if (candidate.usuario.banned || candidate.usuario.deleted_at) {
+                        return {
+                            valid: false,
+                            reason: 'Usuário banido ou deletado'
+                        };
+                    }
+                    // Check if user account is locked out
+                    const activeLockout = await prismaClient_1.prisma.usuarioLockout.findFirst({
+                        where: {
+                            usuario_id: candidate.usuario_id,
+                            locked_until: { gt: new Date() },
+                        },
+                        select: { locked_until: true },
+                    });
+                    if (activeLockout) {
+                        return {
+                            valid: false,
+                            reason: `Conta bloqueada até ${activeLockout.locked_until.toISOString()}`,
+                        };
+                    }
+                    // Check if device is globally forbidden (forbidden_device table).
+                    // Global forbidden list applies even to trusted devices — the device itself is banned.
+                    const deviceId = candidate.device_detail?.id ?? null;
+                    if (deviceId) {
+                        const globalBl = await prismaClient_1.prisma.forbiddenDevice.findFirst({
+                            where: { device_detail_id: deviceId, unforbidden: false },
+                            select: { id: true },
+                        });
+                        if (globalBl) {
+                            console.warn(`[Security] Session ${candidate.id} rejected — device ${deviceId} is globally forbidden`);
+                            await this.revokeSessionById(candidate.id, 'global_device_forbidden', null);
+                            return {
+                                valid: false,
+                                requiresReauth: true,
+                                reason: 'Dispositivo bloqueado globalmente. Por favor, entre em contato com o suporte.',
+                            };
+                        }
+                    }
+                    // Check inactivity timeout (disabled for e-commerce - better UX)
+                    if (INACTIVITY_TIMEOUT && candidate.last_used_at) {
+                        const inactiveTime = Date.now() - candidate.last_used_at.getTime();
+                        if (inactiveTime > INACTIVITY_TIMEOUT) {
+                            await prismaClient_1.prisma.sessao.delete({ where: { id: candidate.id } });
+                            return {
+                                valid: false,
+                                reason: 'Sessão expirada por inatividade'
+                            };
+                        }
+                    }
+                    // ── Fingerprint check (applies to ALL sessions, including trusted) ──────
+                    // A stolen token used from a different machine must be caught here regardless
+                    // of whether the session is flagged as trusted.
+                    if (!candidate.device_detail) {
+                        console.warn(`[Security] Session ${candidate.id} has no device_detail — rejecting`);
+                        return {
+                            valid: false,
+                            requiresReauth: true,
+                            reason: 'Informações de dispositivo ausentes. Por favor, faça login novamente.',
+                        };
+                    }
+                    const storedFingerprint = candidate.device_detail.fingerprint_hash;
+                    const incomingFingerprint = generateDeviceFingerprint(currentDeviceInfo);
+                    if (!incomingFingerprint || !storedFingerprint) {
+                        console.warn(`[Security] Missing fingerprint data for session ${candidate.id} — revoking`);
+                        await this.revokeSessionById(candidate.id, 'missing_fingerprint', null);
+                        return {
+                            valid: false,
+                            requiresReauth: true,
+                            reason: 'Informações de dispositivo ausentes. Por favor, faça login novamente.',
+                        };
+                    }
+                    if (incomingFingerprint !== storedFingerprint) {
+                        console.warn(`[Security] Device fingerprint mismatch for session ${candidate.id} — revoking (trusted=${candidate.trusted_device})`);
+                        console.warn(`[Security] Stored fingerprint:  ${storedFingerprint}`);
+                        console.warn(`[Security] Incoming fingerprint: ${incomingFingerprint}`);
+                        console.warn(`[Security] Incoming device info: ${JSON.stringify({
+                            userAgent: currentDeviceInfo.userAgent?.substring(0, 50) + '...',
+                            deviceType: currentDeviceInfo.deviceType,
+                            screenResolution: currentDeviceInfo.screenResolution,
+                            screenColorDepth: currentDeviceInfo.screenColorDepth,
+                            pixelRatio: currentDeviceInfo.pixelRatio
+                        })}`);
+                        let suspiciousDeviceId = null;
+                        try {
+                            const suspiciousDevice = await deviceDetailService_1.DeviceDetailService.findOrCreate(incomingFingerprint, currentDeviceInfo);
+                            suspiciousDeviceId = suspiciousDevice.id;
+                        }
+                        catch {
+                            // Non-fatal
+                        }
+                        await this.revokeSessionById(candidate.id, 'fingerprint_mismatch', suspiciousDeviceId);
+                        return {
+                            valid: false,
+                            requiresReauth: true,
+                            reason: 'Dispositivo não reconhecido. Por favor, faça login novamente.',
+                        };
+                    }
+                    // ── Per-user forbidden device check (applies to ALL sessions, including trusted) ─
+                    if (deviceId) {
+                        const userBl = await prismaClient_1.prisma.usuarioForbiddenDevice.findFirst({
+                            where: {
+                                usuario_id: candidate.usuario_id,
+                                device_detail_id: deviceId,
+                                unforbidden: false,
+                            },
+                            select: { id: true },
+                        });
+                        if (userBl) {
+                            console.warn(`[Security] Session ${candidate.id} rejected — device ${deviceId} is forbidden for user ${candidate.usuario_id}`);
+                            await this.revokeSessionById(candidate.id, 'forbidden_device', null);
+                            return {
+                                valid: false,
+                                requiresReauth: true,
+                                reason: 'Dispositivo bloqueado. Por favor, entre em contato com o suporte.',
+                            };
+                        }
+                    }
+                    // ── TRUSTED DEVICE: verify persisted trust record ────────────────────────
+                    // Fingerprint already matched above. If the trust record was administratively
+                    // revoked, clear the flag and fall through to standard (stricter) IP scoring.
+                    let isTrusted = false;
+                    if (candidate.trusted_device) {
+                        const persistedTrust = deviceId
+                            ? await prismaClient_1.prisma.usuarioTrustedDevice.findFirst({
+                                where: {
+                                    usuario_id: candidate.usuario_id,
+                                    device_detail_id: deviceId,
+                                    trusted: true,
+                                },
+                                select: { id: true },
+                            })
+                            : null;
+                        if (!persistedTrust) {
+                            // Trust was administratively revoked — clear the flag, apply strict thresholds
+                            await prismaClient_1.prisma.sessao.update({
+                                where: { id: candidate.id },
+                                data: { trusted_device: false },
+                            });
+                        }
+                        else {
+                            isTrusted = true;
+                        }
+                    }
+                    // HYBRID VALIDATION: IP strategy based on device type.
+                    // Trusted sessions run the same rotation check but with relaxed thresholds.
+                    let suspicious = false;
+                    const currentIP = currentDeviceInfo.ip ?? null;
+                    const ipChanged = !!currentIP && candidate.ip_address !== currentIP;
+                    if (ipChanged && currentIP) {
+                        if (candidate.device_type === 'mobile') {
+                            // Mobile IP changes (carrier NAT, wifi handoff) are normal — log but don't score
+                            await this.recordIPChange(candidate.id, currentIP, true);
+                        }
+                        else {
+                            // Desktop / tablet: run rotation detection with trust-aware thresholds.
+                            const rotationResult = await this.detectIPRotation(candidate.id, currentIP, candidate, isTrusted);
+                            if (rotationResult.autoBlacklist && deviceId) {
+                                // Automatic per-user forbidden-device entry for the rotating device
+                                const reason = rotationResult.reason ?? 'ip_rotation_detected';
+                                console.warn(`[Security] Auto-forbidding device ${deviceId} for user ${candidate.usuario_id} — ${reason}`);
+                                await this.revokeSessionById(candidate.id, reason, null);
+                                // Create the forbidden-device entry (system-initiated, no human actor)
+                                const alreadyForbidden = await prismaClient_1.prisma.usuarioForbiddenDevice.findFirst({
+                                    where: { usuario_id: candidate.usuario_id, device_detail_id: deviceId, unforbidden: false },
+                                });
+                                if (!alreadyForbidden) {
+                                    await prismaClient_1.prisma.usuarioForbiddenDevice.create({
+                                        data: {
+                                            usuario_id: candidate.usuario_id,
+                                            device_detail_id: deviceId,
+                                            forbidden_by: null, // system-initiated
+                                            unforbidden: false,
+                                        },
+                                    });
+                                }
+                                // Log to suspicious_activity_log
+                                await prismaClient_1.prisma.suspiciousActivityLog.create({
+                                    data: { device_detail_id: deviceId, sessao_id: candidate.id },
+                                }).catch(() => { });
+                                return {
+                                    valid: false,
+                                    requiresReauth: true,
+                                    reason: 'Atividade suspeita detectada: rotação de IP. Dispositivo bloqueado automaticamente.',
+                                };
+                            }
+                            if (rotationResult.suspicious) {
+                                suspicious = true;
+                            }
+                            await this.recordIPChange(candidate.id, currentIP, false);
+                        }
+                    }
+                    // Update last_used_at
+                    await prismaClient_1.prisma.sessao.update({
+                        where: { id: candidate.id },
+                        data: { last_used_at: new Date() }
+                    });
+                    // Run comprehensive threat detection on session validation
+                    try {
+                        const threat = await ThreatDetectionService_1.ThreatDetectionService.detectThreats({
+                            usuarioId: candidate.usuario_id,
+                            deviceDetailId: deviceId,
+                            ipAddress: currentIP,
+                            userAgent: currentDeviceInfo?.userAgent,
+                            sessionId: candidate.id,
+                            isNewSession: false,
+                            previousIpAddress: candidate.ip_address,
+                        });
+                        if (threat.threatDetected && threat.riskScore >= 7) {
+                            // Only record high-risk threats during session validation
+                            await ThreatDetectionService_1.ThreatDetectionService.recordAndRespondToThreat(threat, {
+                                usuarioId: candidate.usuario_id,
+                                deviceDetailId: deviceId,
+                                ipAddress: currentIP,
+                                sessionId: candidate.id,
+                            });
+                            // If threat is critical, mark session as suspicious
+                            if (threat.riskScore >= 8) {
+                                suspicious = true;
+                            }
+                        }
+                    }
+                    catch (error) {
+                        // Don't fail session validation if threat detection fails
+                        console.error('[ThreatDetection] Error during session validation:', error.message);
+                    }
+                    return {
+                        valid: true,
+                        session: candidate,
+                        user: candidate.usuario,
+                        suspicious
+                    };
+                }
+            }
+            return { valid: false, reason: 'Token de sessão inválido' };
+        }
+        catch (error) {
+            console.error('[Session] Validation error:', error);
+            return { valid: false, reason: 'Erro ao validar sessão' };
+        }
+    }
+    /**
+     * Delete a specific session and record logout time in sessao_detail.
+     * Now marks session as revoked instead of deleting to prevent "zombie" sessions.
+     * Revoked sessions are not deleted — their audit records must be preserved.
+     */
+    static async deleteSession(token) {
+        // Only consider non-revoked sessions — revoked ones must not be touched.
+        const sessions = await prismaClient_1.prisma.sessao.findMany({
+            where: { revoked: false }
+        });
+        for (const session of sessions) {
+            const matches = await verifySessionToken(session.token, token);
+            if (matches) {
+                const now = new Date();
+                // Record logout time — only if not already set.
+                await prismaClient_1.prisma.sessaoDetail.updateMany({
+                    where: {
+                        sessao_id: session.id,
+                        logout_time: null
+                    },
+                    data: {
+                        logout_time: now,
+                        revoked: true,
+                        revoked_at: now,
+                        revoked_reason: 'user_logout'
+                    }
+                });
+                // Mark session as revoked instead of deleting
+                await prismaClient_1.prisma.sessao.update({
+                    where: { id: session.id },
+                    data: {
+                        revoked: true,
+                        revoked_by: session.usuario_id,
+                        revoked_at: now,
+                        revoked_reason: 'user_logout'
+                    }
+                });
+                console.log(`[Session] User ${session.usuario_id} logged out — session ${session.id} revoked`);
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * Delete all active (non-revoked) sessions for a user and record logout time in
+     * sessao_detail. Now marks sessions as revoked instead of deleting.
+     * Revoked sessions are intentionally excluded — their audit records must remain intact.
+     */
+    static async deleteAllUserSessions(userId) {
+        // Only touch non-revoked sessions — revoked audit records must be preserved.
+        const sessions = await prismaClient_1.prisma.sessao.findMany({
+            where: { usuario_id: userId, revoked: false },
+            select: { id: true }
+        });
+        const sessionIds = sessions.map(s => s.id);
+        if (sessionIds.length === 0)
+            return 0;
+        const now = new Date();
+        // Record logout time for detail rows that don't have one yet.
+        await prismaClient_1.prisma.sessaoDetail.updateMany({
+            where: {
+                sessao_id: { in: sessionIds },
+                logout_time: null
+            },
+            data: {
+                logout_time: now,
+                revoked: true,
+                revoked_at: now,
+                revoked_reason: 'user_logout_all'
+            }
+        });
+        // Mark all sessions as revoked instead of deleting
+        const result = await prismaClient_1.prisma.sessao.updateMany({
+            where: { id: { in: sessionIds } },
+            data: {
+                revoked: true,
+                revoked_by: userId,
+                revoked_at: now,
+                revoked_reason: 'user_logout_all'
+            }
+        });
+        console.log(`[Session] User ${userId} logged out from all devices — ${result.count} sessions revoked`);
+        return result.count;
+    }
+    /**
+     * Rotate session token (generate new token, same session).
+     * Only rotates non-revoked sessions.
+     */
+    static async rotateToken(oldToken) {
+        const sessions = await prismaClient_1.prisma.sessao.findMany({
+            where: { revoked: false }
+        });
+        for (const session of sessions) {
+            const matches = await verifySessionToken(session.token, oldToken);
+            if (matches) {
+                // Generate new token
+                const newToken = crypto_1.default.randomBytes(32).toString('base64url');
+                const newTokenHash = await hashSessionToken(newToken);
+                // Update session
+                await prismaClient_1.prisma.sessao.update({
+                    where: { id: session.id },
+                    data: { token: newTokenHash }
+                });
+                return newToken;
+            }
+        }
+        return null;
+    }
+    /**
+     * Clean up expired and old revoked sessions
+     * - Deletes expired sessions (past their expiration date)
+     * - Deletes revoked sessions older than 90 days (to keep audit trail for reasonable period)
+     */
+    static async cleanupExpiredSessions() {
+        const now = new Date();
+        const ninetyDaysAgo = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+        // Delete expired sessions
+        const expiredResult = await prismaClient_1.prisma.sessao.deleteMany({
+            where: {
+                expires_at: { lt: now }
+            }
+        });
+        // Delete old revoked sessions (older than 90 days)
+        const revokedResult = await prismaClient_1.prisma.sessao.deleteMany({
+            where: {
+                revoked: true,
+                revoked_at: { lt: ninetyDaysAgo }
+            }
+        });
+        const totalDeleted = expiredResult.count + revokedResult.count;
+        if (totalDeleted > 0) {
+            console.log(`[Session Cleanup] Deleted ${expiredResult.count} expired and ${revokedResult.count} old revoked sessions`);
+        }
+        return totalDeleted;
+    }
+    /**
+     * Get user's active sessions
+     */
+    static async getUserSessions(userId) {
+        return await prismaClient_1.prisma.sessao.findMany({
+            where: {
+                usuario_id: userId,
+                expires_at: { gt: new Date() }
+            },
+            orderBy: { last_used_at: 'desc' }
+        });
+    }
+    /**
+     * ADAPTIVE IP BINDING: Hash IP address with Argon2id
+     */
+    static async hashIP(ipAddress) {
+        return await argon2_1.default.hash(ipAddress, {
+            type: argon2_1.default.argon2id,
+            memoryCost: 32768, // 32 MB
+            timeCost: 2, // 2 iterations
+            parallelism: 2 // 2 threads
+        });
+    }
+    /**
+     * Revoke a session immediately due to a security event detected during validation.
+     * Writes all revocation columns in both sessao and sessao_detail for a full audit trail.
+     * @param sessionId      - The session being revoked
+     * @param reason         - Short machine-readable reason string (≤100 chars)
+     * @param suspiciousDeviceId - device_detail.id of the intruding device (null when not applicable)
+     */
+    static async revokeSessionById(sessionId, reason, suspiciousDeviceId = null) {
+        try {
+            const now = new Date();
+            await prismaClient_1.prisma.sessaoDetail.updateMany({
+                where: { sessao_id: sessionId, logout_time: null },
+                data: {
+                    logout_time: now,
+                    revoked: true,
+                    revoked_at: now,
+                    revoked_reason: reason,
+                    ...(suspiciousDeviceId ? { suspicious_device_id: suspiciousDeviceId } : {})
+                }
+            });
+            await prismaClient_1.prisma.sessao.update({
+                where: { id: sessionId },
+                data: {
+                    revoked: true,
+                    revoked_by: null,
+                    revoked_at: now,
+                    revoked_reason: reason
+                }
+            });
+            console.warn(`[Security] Session ${sessionId} revoked — reason: ${reason}${suspiciousDeviceId ? ` — suspicious device: ${suspiciousDeviceId}` : ''}`);
+        }
+        catch (error) {
+            console.error(`[Security] Failed to revoke session ${sessionId}:`, error);
+        }
+    }
+    /**
+     * Append an IP-change entry to sessao_ip_log and increment ip_change_count on sessao.
+     * For mobile sessions we still log but caller passes isMobile=true for context.
+     */
+    static async recordIPChange(sessionId, newIP, isMobile) {
+        await prismaClient_1.prisma.$transaction([
+            prismaClient_1.prisma.sessaoIpLog.create({
+                data: { sessao_id: sessionId, ip_address: newIP },
+            }),
+            prismaClient_1.prisma.sessao.update({
+                where: { id: sessionId },
+                data: {
+                    ip_address: newIP,
+                    ip_change_count: { increment: 1 },
+                },
+            }),
+        ]);
+        console.log(`[Session] ${isMobile ? 'Mobile' : 'Desktop'} IP change recorded for session ${sessionId}: ${newIP}`);
+    }
+    /**
+     * Analyse the IP-change log for a session to detect rotation / enumeration.
+     *
+     * Thresholds (all configurable via env vars):
+     *   IP_ROTATION_WINDOW_MINUTES      – sliding window (default 10 min)
+     *   IP_ROTATION_MAX_CHANGES         – distinct IPs in window before auto-forbid (default 4)
+     *   IP_ROTATION_WARN_CHANGES        – distinct IPs before flagging as suspicious (default 2)
+     *   IP_ROTATION_SESSION_MAX         – lifetime IP changes before forbid (default 30)
+     *
+     * Trusted devices get a 3× multiplier on all thresholds, letting them roam across
+     * more networks (VPN, office, home, mobile hotspot) before triggering a block.
+     *
+     * Returns:
+     *   { autoBlacklist: true, reason }  → caller should forbid the device and revoke
+     *   { suspicious: true }             → caller should flag but allow
+     *   {}                               → clean
+     */
+    static async detectIPRotation(sessionId, _newIP, session, isTrusted = false) {
+        const TRUSTED_MULTIPLIER = 3;
+        const WINDOW_MINUTES = parseInt(process.env.IP_ROTATION_WINDOW_MINUTES ?? '10', 10);
+        const MAX_IN_WINDOW = parseInt(process.env.IP_ROTATION_MAX_CHANGES ?? '4', 10)
+            * (isTrusted ? TRUSTED_MULTIPLIER : 1);
+        const WARN_IN_WINDOW = parseInt(process.env.IP_ROTATION_WARN_CHANGES ?? '2', 10)
+            * (isTrusted ? TRUSTED_MULTIPLIER : 1);
+        const SESSION_LIFETIME = parseInt(process.env.IP_ROTATION_SESSION_MAX ?? '30', 10)
+            * (isTrusted ? TRUSTED_MULTIPLIER : 1);
+        // Lifetime guard — too many total changes regardless of timing
+        if (session.ip_change_count >= SESSION_LIFETIME) {
+            return { autoBlacklist: true, reason: 'ip_rotation_lifetime_exceeded' };
+        }
+        // Sliding-window: count distinct IPs (including the incoming one) in the last WINDOW_MINUTES
+        const windowStart = new Date(Date.now() - WINDOW_MINUTES * 60000);
+        const recentLogs = await prismaClient_1.prisma.sessaoIpLog.findMany({
+            where: { sessao_id: sessionId, recorded_at: { gte: windowStart } },
+            select: { ip_address: true },
+            orderBy: { recorded_at: 'asc' },
+        });
+        // Include the new (not-yet-recorded) IP in the distinct count
+        const recentSet = new Set(recentLogs.map(l => l.ip_address));
+        recentSet.add(_newIP);
+        const distinctRecent = recentSet.size;
+        if (distinctRecent >= MAX_IN_WINDOW) {
+            return {
+                autoBlacklist: true,
+                reason: `ip_rotation_${distinctRecent}_ips_in_${WINDOW_MINUTES}min`,
+            };
+        }
+        if (distinctRecent >= WARN_IN_WINDOW) {
+            console.warn(`[Security] Session ${sessionId}: ${distinctRecent} distinct IPs in last ${WINDOW_MINUTES} min — suspicious`);
+            return { suspicious: true };
+        }
+        return {};
+    }
+    /**
+     * Mark a session's device as trusted.
+     * Persists a cross-session trust record in usuario_trusted_device so that the
+     * trust survives token rotation and is visible to admin tooling.
+     * Also flips trusted_device on the session row.
+     */
+    static async trustDevice(sessionId) {
+        const session = await prismaClient_1.prisma.sessao.findUnique({
+            where: { id: sessionId },
+            select: { usuario_id: true, device_detail_id: true },
+        });
+        if (!session?.device_detail_id) {
+            throw new Error('Sessão não encontrada ou sem dispositivo associado');
+        }
+        // Upsert the persistent trust record (avoid duplicates on repeated calls)
+        const existing = await prismaClient_1.prisma.usuarioTrustedDevice.findFirst({
+            where: {
+                usuario_id: session.usuario_id,
+                device_detail_id: session.device_detail_id,
+                trusted: true,
+            },
+        });
+        if (!existing) {
+            await prismaClient_1.prisma.usuarioTrustedDevice.create({
+                data: {
+                    usuario_id: session.usuario_id,
+                    device_detail_id: session.device_detail_id,
+                    trusted: true,
+                    trusted_by: session.usuario_id, // self-trust via user action
+                },
+            });
+        }
+        await prismaClient_1.prisma.sessao.update({
+            where: { id: sessionId },
+            data: { trusted_device: true },
+        });
+        console.log(`[Session] Session ${sessionId} — device ${session.device_detail_id} trusted by user ${session.usuario_id}`);
+    }
+    /**
+     * ADAPTIVE IP BINDING: Get security info for user sessions
+     */
+    static async getSecurityInfo(userId) {
+        const sessions = await prismaClient_1.prisma.sessao.findMany({
+            where: {
+                usuario_id: userId,
+                expires_at: { gt: new Date() },
+                revoked: false
+            },
+            select: {
+                id: true,
+                ip_address: true,
+                ip_change_count: true,
+                trusted_device: true,
+                created_at: true,
+                last_used_at: true,
+                expires_at: true
+            },
+            orderBy: { last_used_at: 'desc' }
+        });
+        return sessions;
+    }
+    /**
+     * Revoke a specific session (user revoking their own session)
+     * Marks the session as revoked instead of deleting, preserving audit trail
+     */
+    static async revokeSession(sessionId, userId) {
+        try {
+            // Verify session belongs to user and is not already revoked
+            const session = await prismaClient_1.prisma.sessao.findFirst({
+                where: {
+                    id: sessionId,
+                    usuario_id: userId,
+                    revoked: false
+                }
+            });
+            if (!session) {
+                return false;
+            }
+            const now = new Date();
+            // Update logout_time in sessao_detail only if not already set
+            await prismaClient_1.prisma.sessaoDetail.updateMany({
+                where: {
+                    sessao_id: sessionId,
+                    logout_time: null
+                },
+                data: { logout_time: now }
+            });
+            // Mark session as revoked (user revoking their own session)
+            await prismaClient_1.prisma.sessao.update({
+                where: { id: sessionId },
+                data: {
+                    revoked: true,
+                    revoked_by: userId,
+                    revoked_at: now
+                }
+            });
+            console.log(`[Session] User ${userId} revoked their own session ${sessionId}`);
+            return true;
+        }
+        catch (error) {
+            console.error('[Session] Error revoking session:', error);
+            return false;
+        }
+    }
+    /**
+     * Admin revoke a specific session
+     * Allows an admin to revoke any user's session with audit trail
+     */
+    static async adminRevokeSession(sessionId, adminUserId) {
+        try {
+            // Find the session (regardless of owner)
+            const session = await prismaClient_1.prisma.sessao.findFirst({
+                where: {
+                    id: sessionId,
+                    revoked: false
+                }
+            });
+            if (!session) {
+                return false;
+            }
+            const now = new Date();
+            // Update logout_time in sessao_detail only if not already set
+            await prismaClient_1.prisma.sessaoDetail.updateMany({
+                where: {
+                    sessao_id: sessionId,
+                    logout_time: null
+                },
+                data: {
+                    logout_time: now,
+                    revoked: true,
+                    revoked_at: now,
+                    revoked_reason: 'admin_revoked'
+                }
+            });
+            // Mark session as revoked by admin
+            await prismaClient_1.prisma.sessao.update({
+                where: { id: sessionId },
+                data: {
+                    revoked: true,
+                    revoked_by: adminUserId,
+                    revoked_at: now,
+                    revoked_reason: 'admin_revoked'
+                }
+            });
+            console.log(`[Session] Admin ${adminUserId} revoked session ${sessionId} for user ${session.usuario_id}`);
+            return true;
+        }
+        catch (error) {
+            console.error('[Session] Error admin revoking session:', error);
+            return false;
+        }
+    }
+    /**
+     * Revoke all sessions for a user (e.g., on password change, security concern)
+     * @param userId - The user whose sessions to revoke
+     * @param revokerUserId - The user performing the revocation (could be same user or admin)
+     * @param excludeSessionId - Optional session ID to exclude (e.g., current session)
+     */
+    static async revokeAllUserSessions(userId, revokerUserId, excludeSessionId) {
+        try {
+            const now = new Date();
+            // Find all non-revoked sessions for this user
+            const whereClause = {
+                usuario_id: userId,
+                revoked: false
+            };
+            if (excludeSessionId) {
+                whereClause.id = { not: excludeSessionId };
+            }
+            const sessions = await prismaClient_1.prisma.sessao.findMany({
+                where: whereClause,
+                select: { id: true }
+            });
+            if (sessions.length === 0) {
+                return 0;
+            }
+            const sessionIds = sessions.map(s => s.id);
+            // Update logout_time in sessao_detail for sessions that don't have one yet
+            await prismaClient_1.prisma.sessaoDetail.updateMany({
+                where: {
+                    sessao_id: { in: sessionIds },
+                    logout_time: null
+                },
+                data: { logout_time: now }
+            });
+            // Mark all sessions as revoked
+            const result = await prismaClient_1.prisma.sessao.updateMany({
+                where: { id: { in: sessionIds } },
+                data: {
+                    revoked: true,
+                    revoked_by: revokerUserId,
+                    revoked_at: now
+                }
+            });
+            console.log(`[Session] User ${revokerUserId} revoked ${result.count} sessions for user ${userId}`);
+            return result.count;
+        }
+        catch (error) {
+            console.error('[Session] Error revoking all user sessions:', error);
+            return 0;
+        }
+    }
+    /**
+     * Get revoked sessions for a user (for audit/security review)
+     */
+    static async getRevokedSessions(userId, limit = 20) {
+        return await prismaClient_1.prisma.sessao.findMany({
+            where: {
+                usuario_id: userId,
+                revoked: true
+            },
+            select: {
+                id: true,
+                device_type: true,
+                ip_address: true,
+                created_at: true,
+                revoked_at: true,
+                revoked_by: true
+            },
+            orderBy: { revoked_at: 'desc' },
+            take: limit
+        });
+    }
+}
+exports.SecureSessionService = SecureSessionService;
+exports.default = SecureSessionService;
+//# sourceMappingURL=sessionServiceSecure.js.map

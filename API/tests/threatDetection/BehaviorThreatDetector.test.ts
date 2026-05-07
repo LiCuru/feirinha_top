@@ -2,8 +2,8 @@
  * BehaviorThreatDetector Tests
  */
 
-import { BehaviorThreatDetector } from '../../src/services/threatDetection/detectors/BehaviorThreatDetector';
-import { ThreatDetectionContext } from '../../src/services/threatDetection/types';
+import { BehaviorThreatDetector } from '../../src/services/security/threatDetection/detectors/BehaviorThreatDetector';
+import { ThreatDetectionContext } from '../../src/services/security/threatDetection/types';
 
 describe('BehaviorThreatDetector', () => {
   describe('Bot Detection', () => {

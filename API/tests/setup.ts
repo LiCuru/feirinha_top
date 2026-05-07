@@ -2,7 +2,7 @@
 import { prisma } from './testPrismaClient';
 import { beforeAll, afterAll } from '@jest/globals';
 import bcrypt from 'bcrypt';
-import { SecureSessionService } from '../src/services/sessionServiceSecure';
+import { SecureSessionService } from '../src/services/auth/sessionServiceSecure';
 
 // We previously attempted to run `prisma db push --force-reset` from here, but that
 // relied on the CLI reading .env (pointing at the docker host) and failed. Instead

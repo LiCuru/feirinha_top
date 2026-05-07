@@ -2,24 +2,24 @@
  * ThreatDetectionService Integration Tests
  */
 
-import { ThreatDetectionContext } from '../../src/services/threatDetection/types';
-import { NetworkThreatDetector } from '../../src/services/threatDetection/detectors/NetworkThreatDetector';
-import { BehaviorThreatDetector } from '../../src/services/threatDetection/detectors/BehaviorThreatDetector';
-import { GeographicThreatDetector } from '../../src/services/threatDetection/detectors/GeographicThreatDetector';
-import { AttackPatternDetector } from '../../src/services/threatDetection/detectors/AttackPatternDetector';
-import { SessionThreatDetector } from '../../src/services/threatDetection/detectors/SessionThreatDetector';
-import * as DeviceSecurityServiceModule from '../../src/services/deviceSecurityService';
-import * as SuspiciousActivityAutoActionServiceModule from '../../src/services/suspiciousActivityAutoActionService';
+import { ThreatDetectionContext } from '../../src/services/security/threatDetection/types';
+import { NetworkThreatDetector } from '../../src/services/security/threatDetection/detectors/NetworkThreatDetector';
+import { BehaviorThreatDetector } from '../../src/services/security/threatDetection/detectors/BehaviorThreatDetector';
+import { GeographicThreatDetector } from '../../src/services/security/threatDetection/detectors/GeographicThreatDetector';
+import { AttackPatternDetector } from '../../src/services/security/threatDetection/detectors/AttackPatternDetector';
+import { SessionThreatDetector } from '../../src/services/security/threatDetection/detectors/SessionThreatDetector';
+import * as DeviceSecurityServiceModule from '../../src/services/security/deviceSecurityService';
+import * as SuspiciousActivityAutoActionServiceModule from '../../src/services/security/suspiciousActivityAutoActionService';
 
 // Mock all detectors
-jest.mock('../../src/services/threatDetection/detectors/NetworkThreatDetector');
-jest.mock('../../src/services/threatDetection/detectors/BehaviorThreatDetector');
-jest.mock('../../src/services/threatDetection/detectors/GeographicThreatDetector');
-jest.mock('../../src/services/threatDetection/detectors/AttackPatternDetector');
-jest.mock('../../src/services/threatDetection/detectors/SessionThreatDetector');
+jest.mock('../../src/services/security/threatDetection/detectors/NetworkThreatDetector');
+jest.mock('../../src/services/security/threatDetection/detectors/BehaviorThreatDetector');
+jest.mock('../../src/services/security/threatDetection/detectors/GeographicThreatDetector');
+jest.mock('../../src/services/security/threatDetection/detectors/AttackPatternDetector');
+jest.mock('../../src/services/security/threatDetection/detectors/SessionThreatDetector');
 
 // Now import ThreatDetectionService after setting up spies
-import { ThreatDetectionService } from '../../src/services/threatDetection/ThreatDetectionService';
+import { ThreatDetectionService } from '../../src/services/security/threatDetection/ThreatDetectionService';
 
 describe('ThreatDetectionService', () => {
   let isIPBlockedSpy: jest.SpyInstance;

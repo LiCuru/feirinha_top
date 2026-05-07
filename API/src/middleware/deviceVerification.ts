@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../prismaClient';
-import ActivityLogService from '../services/activityLogService';
+import ActivityLogService from '../services/security/activityLogService';
 
 /**
  * Device Verification Middleware

@@ -21,23 +21,23 @@ import * as dotenv from 'dotenv';
 import * as path from 'path';
 dotenv.config({ path: path.resolve(__dirname, '../.env.test') });
 
-import { UserService }           from '../src/services/userService';
-import { SecureSessionService, computeDeviceFingerprint } from '../src/services/sessionServiceSecure';
-import { LoginAttemptService }   from '../src/services/loginAttemptService';
-import { DeviceDetailService }   from '../src/services/deviceDetailService';
-import { DeviceSecurityService } from '../src/services/deviceSecurityService';
-import { ActivityLogService }    from '../src/services/activityLogService';
-import { createPasswordResetToken } from '../src/services/passwordResetService';
+import { UserService }           from '../src/services/user/userService';
+import { SecureSessionService, computeDeviceFingerprint } from '../src/services/auth/sessionServiceSecure';
+import { LoginAttemptService }   from '../src/services/auth/loginAttemptService';
+import { DeviceDetailService }   from '../src/services/security/deviceDetailService';
+import { DeviceSecurityService } from '../src/services/security/deviceSecurityService';
+import { ActivityLogService }    from '../src/services/security/activityLogService';
+import { createPasswordResetToken } from '../src/services/auth/passwordResetService';
 import {
   setMobileEnabled,
   setMobileRequired,
   setEmailTwoFactorEnabled,
-} from '../src/services/twoFactorHistoryService';
+} from '../src/services/auth/twoFactorHistoryService';
 import { 
   SuspiciousActivityAutoActionService,
   type AutoActionType,
   type AutoActionContext
-} from '../src/services/suspiciousActivityAutoActionService';
+} from '../src/services/security/suspiciousActivityAutoActionService';
 import { prisma } from '../src/prismaClient';
 import bcrypt from 'bcrypt';
 

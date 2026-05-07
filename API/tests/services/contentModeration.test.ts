@@ -6,7 +6,7 @@ import {
   moderateContent,
   moderatePostName,
   moderatePostDescription
-} from '../../src/services/contentModerationService';
+} from '../../src/services/content/contentModerationService';
 
 describe('Content Moderation Service', () => {
   describe('Basic Forbidden Words Detection', () => {

@@ -1,17 +1,17 @@
 // Authentication controller - handles all authentication and authorization operations
 import { Request, Response } from 'express';
-import { UserService } from '../services/userService';
-import { PasswordService } from '../services/passwordService';
-import { SecureSessionService, computeDeviceFingerprint } from '../services/sessionServiceSecure';
-import { DeviceDetailService, DeviceInfo } from '../services/deviceDetailService';
-import { LoginAttemptService } from '../services/loginAttemptService';
+import { UserService } from '../services/user/userService';
+import { PasswordService } from '../services/auth/passwordService';
+import { SecureSessionService, computeDeviceFingerprint } from '../services/auth/sessionServiceSecure';
+import { DeviceDetailService, DeviceInfo } from '../services/security/deviceDetailService';
+import { LoginAttemptService } from '../services/auth/loginAttemptService';
 import { handleServiceError } from '../middleware/errorHandler';
-import { createEmailVerifyToken, verifyEmailVerifyToken } from '../services/emailVerificationService';
-import { verifyAndConsumeToken } from '../services/passwordResetService';
-import { sendVerificationEmail, sendTwoFactorOtpEmail } from '../services/emailService';
+import { createEmailVerifyToken, verifyEmailVerifyToken } from '../services/auth/emailVerificationService';
+import { verifyAndConsumeToken } from '../services/auth/passwordResetService';
+import { sendVerificationEmail, sendTwoFactorOtpEmail } from '../services/infra/emailService';
 import { prisma } from '../prismaClient';
-import { TwoFactorService } from '../services/twoFactorService';
-import { ActivityLogService } from '../services/activityLogService';
+import { TwoFactorService } from '../services/auth/twoFactorService';
+import { ActivityLogService } from '../services/security/activityLogService';
 import { getClientIP } from '../utils/getClientIP';
 import {
     getTwoFactorEnabled,
@@ -19,7 +19,7 @@ import {
     setTwoFactorEnabled,
     setEmailTwoFactorEnabled,
     getEmailTwoFactorEnabled,
-} from '../services/twoFactorHistoryService';
+} from '../services/auth/twoFactorHistoryService';
 import { logAuthenticatedAction } from '../middleware/activityLogger';
 // Import 2FA libraries
 import speakeasy from 'speakeasy';
@@ -169,7 +169,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         }
 
         // Verify captcha token
-        const { validateCaptcha } = await import('../services/captchaService');
+        const { validateCaptcha } = await import('../services/infra/captchaService');
         const captchaResult = await validateCaptcha(
             captchaToken,
             getClientIP(req)

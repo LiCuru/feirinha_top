@@ -1,4 +1,4 @@
-import ActivityLogService, { buildLogFromRequest, safeLog } from '../../src/services/activityLogService';
+import ActivityLogService, { buildLogFromRequest, safeLog } from '../../src/services/security/activityLogService';
 import { prisma } from '../../src/prismaClient';
 import { AuthenticatedRequest } from '../../src/middleware/sessionAuth';
 

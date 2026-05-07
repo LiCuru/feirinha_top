@@ -2,7 +2,7 @@
  * AutoActionStrategy Tests
  */
 
-import { AutoActionStrategy } from '../../src/services/threatDetection/AutoActionStrategy';
+import { AutoActionStrategy } from '../../src/services/security/threatDetection/AutoActionStrategy';
 
 describe('AutoActionStrategy', () => {
   describe('decideAction', () => {

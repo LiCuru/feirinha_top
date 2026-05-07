@@ -3,7 +3,7 @@
 import { config } from 'dotenv';
 config({ path: '.env.test', override: true });
 
-import { createPasswordResetToken, verifyPasswordResetToken, markTokenAsUsed } from '../src/services/passwordResetService';
+import { createPasswordResetToken, verifyPasswordResetToken, markTokenAsUsed } from '../src/services/auth/passwordResetService';
 import { prisma } from './testPrismaClient';
 import bcrypt from 'bcrypt';
 

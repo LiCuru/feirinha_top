@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from '@jest/globals';
 import { prisma } from '../../src/prismaClient';
-import DeviceSecurityService from '../../src/services/deviceSecurityService';
+import DeviceSecurityService from '../../src/services/security/deviceSecurityService';
 
 describe('DeviceSecurityService', () => {
   let testUserId: string;

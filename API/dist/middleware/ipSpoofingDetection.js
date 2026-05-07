@@ -11,8 +11,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.detectAndLogIPSpoofing = void 0;
 exports.checkAndLogIPSpoofing = checkAndLogIPSpoofing;
 const getClientIP_1 = require("../utils/getClientIP");
-const deviceDetailService_1 = require("../services/deviceDetailService");
-const sessionServiceSecure_1 = require("../services/sessionServiceSecure");
+const deviceDetailService_1 = require("../services/security/deviceDetailService");
+const sessionServiceSecure_1 = require("../services/auth/sessionServiceSecure");
 const prismaClient_1 = require("../prismaClient");
 /**
  * Extract device info from request for logging

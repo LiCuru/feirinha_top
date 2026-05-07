@@ -1,7 +1,7 @@
 import { prisma } from '../src/prismaClient';
-import { DeviceDetailService } from '../src/services/deviceDetailService';
-import { UserService } from '../src/services/userService';
-import { SecureSessionService, computeDeviceFingerprint } from '../src/services/sessionServiceSecure';
+import { DeviceDetailService } from '../src/services/security/deviceDetailService';
+import { UserService } from '../src/services/user/userService';
+import { SecureSessionService, computeDeviceFingerprint } from '../src/services/auth/sessionServiceSecure';
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
 
 /**

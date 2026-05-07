@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
-import { PasswordService } from '../../src/services/passwordService';
+import { PasswordService } from '../../src/services/auth/passwordService';
 import { prisma } from '../../src/prismaClient';
 import { TestSetup } from '../setup';
 import bcrypt from 'bcrypt';

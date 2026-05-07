@@ -2,8 +2,8 @@
  * SessionThreatDetector Tests
  */
 
-import { SessionThreatDetector } from '../../src/services/threatDetection/detectors/SessionThreatDetector';
-import { ThreatDetectionContext } from '../../src/services/threatDetection/types';
+import { SessionThreatDetector } from '../../src/services/security/threatDetection/detectors/SessionThreatDetector';
+import { ThreatDetectionContext } from '../../src/services/security/threatDetection/types';
 import { prisma } from '../../src/prismaClient';
 
 jest.mock('../../src/prismaClient', () => ({

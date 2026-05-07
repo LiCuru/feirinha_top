@@ -8,9 +8,9 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
-import { SuspiciousActivityAutoActionService } from '../services/suspiciousActivityAutoActionService';
-import { DeviceDetailService } from '../services/deviceDetailService';
-import { computeDeviceFingerprint } from '../services/sessionServiceSecure';
+import { SuspiciousActivityAutoActionService } from '../services/security/suspiciousActivityAutoActionService';
+import { DeviceDetailService } from '../services/security/deviceDetailService';
+import { computeDeviceFingerprint } from '../services/auth/sessionServiceSecure';
 import { getClientIP } from '../utils/getClientIP';
 
 export interface SecurityCheckResult {

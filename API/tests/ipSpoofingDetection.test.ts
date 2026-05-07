@@ -14,8 +14,8 @@ import {
 } from '../src/utils/getClientIP';
 import { detectAndLogIPSpoofing, checkAndLogIPSpoofing } from '../src/middleware/ipSpoofingDetection';
 import { prisma } from '../src/prismaClient';
-import { DeviceDetailService } from '../src/services/deviceDetailService';
-import { computeDeviceFingerprint } from '../src/services/sessionServiceSecure';
+import { DeviceDetailService } from '../src/services/security/deviceDetailService';
+import { computeDeviceFingerprint } from '../src/services/auth/sessionServiceSecure';
 
 // Mock prisma
 jest.mock('../src/prismaClient', () => ({
@@ -30,8 +30,8 @@ jest.mock('../src/prismaClient', () => ({
 }));
 
 // Mock device services
-jest.mock('../src/services/deviceDetailService');
-jest.mock('../src/services/sessionServiceSecure');
+jest.mock('../src/services/security/deviceDetailService');
+jest.mock('../src/services/auth/sessionServiceSecure');
 
 describe('IP Spoofing Detection', () => {
   beforeEach(() => {

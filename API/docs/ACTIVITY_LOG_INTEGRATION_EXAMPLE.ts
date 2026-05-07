@@ -12,7 +12,7 @@ import activityLogger, {
   logBusinessActivity 
 } from './middleware/activityLogger';
 import activityLogCleanupService from './services/activityLogCleanupService';
-import ActivityLogService from './services/activityLogService';
+import ActivityLogService from './services/security/activityLogService';
 
 const app = express();
 

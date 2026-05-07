@@ -2,8 +2,8 @@
  * NetworkThreatDetector Tests
  */
 
-import { NetworkThreatDetector } from '../../src/services/threatDetection/detectors/NetworkThreatDetector';
-import { ThreatDetectionContext } from '../../src/services/threatDetection/types';
+import { NetworkThreatDetector } from '../../src/services/security/threatDetection/detectors/NetworkThreatDetector';
+import { ThreatDetectionContext } from '../../src/services/security/threatDetection/types';
 
 describe('NetworkThreatDetector', () => {
   describe('Tor Network Detection', () => {

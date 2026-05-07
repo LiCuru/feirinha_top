@@ -1,16 +1,16 @@
 <template>
   <div class="verify-container">
     <n-card class="verify-card" title="Verificação de Email" size="large">
-      <div v-if="status==='idle' || status==='loading'" class="center">
+      <div v-if="status === 'idle' || status === 'loading'" class="center">
         <n-spin size="large" />
         <p>Verificando seu email...</p>
       </div>
-      <div v-else-if="status==='success'" class="center">
-        <n-result status="success" title="Email verificado!" description="Seu email foi verificado com sucesso. Você já pode entrar."/>
+      <div v-else-if="status === 'success'" class="center">
+        <n-result status="success" title="Email verificado!" description="Seu email foi verificado com sucesso. Você já pode entrar." />
         <n-button type="primary" @click="goToLogin">Ir para o login</n-button>
       </div>
       <div v-else class="center">
-        <n-result status="error" title="Falha na verificação" :description="errorMsg || 'Token inválido ou expirado'"/>
+        <n-result status="error" title="Falha na verificação" :description="errorMsg || 'Token inválido ou expirado'" />
         <n-button @click="goToLogin">Voltar</n-button>
       </div>
     </n-card>
@@ -19,33 +19,24 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 
-const status = ref<'idle'|'loading'|'success'|'error'>('idle')
-const errorMsg = ref<string>('')
+const route = useRoute()
+const router = useRouter()
 const message = useMessage()
 
-function getTokenFromHash(): string | null {
-  try {
-    const hash = window.location.hash || ''
-    const qIndex = hash.indexOf('?')
-    if (qIndex === -1) return null
-    const query = new URLSearchParams(hash.substring(qIndex + 1))
-    return query.get('token')
-  } catch {
-    return null
-  }
-}
+const status = ref<'idle' | 'loading' | 'success' | 'error'>('idle')
+const errorMsg = ref<string>('')
 
 function goToLogin() {
-  // Clear hash and return to default public view
-  window.location.hash = ''
+  router.push({ name: 'login' })
 }
 
 onMounted(async () => {
   status.value = 'loading'
-  const token = getTokenFromHash()
+  const token = route.query.token as string | undefined
   if (!token) {
     status.value = 'error'
     errorMsg.value = 'Token ausente'

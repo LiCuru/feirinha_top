@@ -793,8 +793,9 @@ const handleLogin = async () => {
         showForceChange.value = true;
       } else {
         message.success('Login realizado com sucesso!');
+        router.push({ name: 'perfil' });
       }
-      
+
       // Reset captcha for next attempt
       resetCaptcha();
     } else {
@@ -872,6 +873,7 @@ async function handleVerify2FA() {
       // Device is already trusted — commit session and enter the app directly
       authStore.commitPendingSession();
       message.success('Login realizado com sucesso!');
+      router.push({ name: 'perfil' });
     } else {
       showTrustDevice.value = true;
     }
@@ -977,6 +979,7 @@ function completeForcedSetup() {
   forcedSetupPassword = '';
   authStore.commitPendingSession();
   message.success('2FA ativado! Login realizado com sucesso.');
+  router.push({ name: 'perfil' });
 }
 
 function openRecovery() {
@@ -1017,12 +1020,14 @@ async function handleTrustConfirm() {
   }
   showTrustDevice.value = false;
   message.success('Login realizado com sucesso!');
+  router.push({ name: 'perfil' });
 }
 
 function handleTrustDecline() {
   authStore.commitPendingSession();
   showTrustDevice.value = false;
   message.success('Login realizado com sucesso!');
+  router.push({ name: 'perfil' });
 }
 
 const handleRegister = async () => {

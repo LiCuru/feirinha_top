@@ -156,7 +156,7 @@ const register = async (req, res) => {
         // Generate verification token and send email
         const token = (0, emailVerificationService_1.createEmailVerifyToken)(user.id);
         const frontendBase = process.env.FRONTEND_BASE_URL || 'https://esquerdacompra.com';
-        const verifyUrl = `${frontendBase}#/verify-email?token=${encodeURIComponent(token)}`;
+        const verifyUrl = `${frontendBase}/verify-email?token=${encodeURIComponent(token)}`;
         await (0, emailService_1.sendVerificationEmail)(user.email, verifyUrl);
         res.status(201).json({
             message: 'Usuário registrado com sucesso. Verifique seu email para ativar sua conta.'

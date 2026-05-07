@@ -1,29 +1,11 @@
 <template>
   <div class="public-tabs-wrapper">
-    <n-card class="public-tabs-card" size="small" :bordered="false">
-      <n-tabs class="container" v-model:value="activeTab" type="line" animated>
-        <n-tab-pane name="posts" tab="Posts">
-          <div class="tab-pane">
-            <ProdutosDoMercado />
-          </div>
-        </n-tab-pane>
-        <n-tab-pane name="login" tab="Login">
-          <div class="tab-pane">
-            <LoginPage />
-          </div>
-        </n-tab-pane>
-      </n-tabs>
-    </n-card>
+    <LoginPage />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import ProdutosDoMercado from '../views/ProdutosDoMercado.vue'
 import LoginPage from '../views/Login.vue'
-
-// Default to Posts tab for unauthenticated visitors
-const activeTab = ref<'posts' | 'login'>('posts')
 </script>
 
 <style scoped lang="sass">

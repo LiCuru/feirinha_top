@@ -83,6 +83,7 @@ jobs:
           SPACES_CDN_URL: https://esquerda-encontra-imagens.nyc3.cdn.digitaloceanspaces.com
           SIGHTENGINE_API_USER: test-user
           SIGHTENGINE_API_SECRET: test-secret
+          PGPASSWORD: test_password
 
       - name: Print test summary
         if: always()

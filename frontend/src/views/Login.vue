@@ -653,6 +653,18 @@ const forceChangeError = ref<string | null>(null);
 const openedViaExpiredLink = ref(false);
 const route = useRoute();
 const router = useRouter();
+
+// After login, send user to the consent gate (/termos) when they haven't
+// signed the current Termos / Política, otherwise to /perfil.
+async function goAfterLogin() {
+  await authStore.refreshConsentStatus();
+  const cs = authStore.consentStatus;
+  if (cs && cs.consentRequired) {
+    router.push({ name: 'termos' });
+  } else {
+    router.push({ name: 'perfil' });
+  }
+}
 const formData = ref({
   email: '',
   senha: ''
@@ -796,7 +808,7 @@ const handleLogin = async () => {
         showForceChange.value = true;
       } else {
         message.success('Login realizado com sucesso!');
-        router.push({ name: 'perfil' });
+        goAfterLogin();
       }
 
       // Reset captcha for next attempt
@@ -876,7 +888,7 @@ async function handleVerify2FA() {
       // Device is already trusted — commit session and enter the app directly
       authStore.commitPendingSession();
       message.success('Login realizado com sucesso!');
-      router.push({ name: 'perfil' });
+      goAfterLogin();
     } else {
       showTrustDevice.value = true;
     }
@@ -982,7 +994,7 @@ function completeForcedSetup() {
   forcedSetupPassword = '';
   authStore.commitPendingSession();
   message.success('2FA ativado! Login realizado com sucesso.');
-  router.push({ name: 'perfil' });
+  goAfterLogin();
 }
 
 function openRecovery() {
@@ -1023,14 +1035,14 @@ async function handleTrustConfirm() {
   }
   showTrustDevice.value = false;
   message.success('Login realizado com sucesso!');
-  router.push({ name: 'perfil' });
+  goAfterLogin();
 }
 
 function handleTrustDecline() {
   authStore.commitPendingSession();
   showTrustDevice.value = false;
   message.success('Login realizado com sucesso!');
-  router.push({ name: 'perfil' });
+  goAfterLogin();
 }
 
 const handleRegister = async () => {

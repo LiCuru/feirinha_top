@@ -1039,7 +1039,11 @@ CREATE TABLE termos_de_uso (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     text TEXT NOT NULL,
     created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    data_limite TIMESTAMP(3),
+    revoked BOOLEAN NOT NULL DEFAULT FALSE,
+    revoked_by UUID,
+    revoked_at TIMESTAMP(3)
 );
 
 COMMENT ON TABLE termos_de_uso IS 'Master table for terms of use document versions';
@@ -1062,7 +1066,11 @@ CREATE TABLE politica_de_privacidade (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     text TEXT NOT NULL,
     created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    data_limite TIMESTAMP(3),
+    revoked BOOLEAN NOT NULL DEFAULT FALSE,
+    revoked_by UUID,
+    revoked_at TIMESTAMP(3)
 );
 
 COMMENT ON TABLE politica_de_privacidade IS 'Master table for privacy policy document versions';
@@ -1943,6 +1951,12 @@ ADD CONSTRAINT fk_termos_de_uso_created_by
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
+ALTER TABLE termos_de_uso
+ADD CONSTRAINT fk_termos_de_uso_revoked_by
+    FOREIGN KEY (revoked_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
 ALTER TABLE usuario_termos_de_uso
 ADD CONSTRAINT fk_usuario_termos_de_uso_termos_de_uso_id
     FOREIGN KEY (termos_de_uso_id)
@@ -1960,6 +1974,12 @@ ADD CONSTRAINT fk_politica_de_privacidade_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
+
+ALTER TABLE politica_de_privacidade
+ADD CONSTRAINT fk_politica_de_privacidade_revoked_by
+    FOREIGN KEY (revoked_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE usuario_politica_de_privacidade
 ADD CONSTRAINT fk_usuario_politica_de_privacidade_politica_de_privacidade_id
@@ -3084,7 +3104,8 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('moderacao'),
     ('sessoes'),
     ('seguranca'),
-    ('especies')
+    ('especies'),
+    ('legal')
 ON CONFLICT (funcionalidade) DO NOTHING;
 
 -- =============================================================================

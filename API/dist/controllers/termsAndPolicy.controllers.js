@@ -8,6 +8,8 @@ exports.signTermos = signTermos;
 exports.signPolitica = signPolitica;
 exports.revokeTermos = revokeTermos;
 exports.revokePolitica = revokePolitica;
+exports.getTermosHistory = getTermosHistory;
+exports.getPoliticaHistory = getPoliticaHistory;
 exports.publishTermos = publishTermos;
 exports.publishPolitica = publishPolitica;
 const termsService_1 = require("../services/user/termsService");
@@ -121,10 +123,6 @@ async function revokeTermos(req, res) {
             return;
         }
         const record = await termsService_1.TermsService.revokeTermos(req.user.id, termosId);
-        if (!record) {
-            res.status(404).json({ error: 'Nenhum aceite ativo encontrado para este documento' });
-            return;
-        }
         await activityLogService_1.ActivityLogService.logActivity({
             usuarioId: req.user.id,
             deviceDetailId: req.deviceDetailId,
@@ -132,7 +130,7 @@ async function revokeTermos(req, res) {
             httpMethod: req.method,
             endpoint: req.originalUrl,
             statusCode: 200,
-            touchedTables: [{ tableName: 'usuario_termos_de_uso', rowId: record.id, operation: 'update' }],
+            touchedTables: [{ tableName: 'usuario_termos_de_uso', rowId: record.id, operation: 'create' }],
         });
         await sessionServiceSecure_1.SecureSessionService.revokeAllUserSessions(req.user.id, req.user.id);
         res.json({ ok: true, message: 'Consentimento revogado. Todas as sessões foram encerradas.' });
@@ -150,10 +148,6 @@ async function revokePolitica(req, res) {
             return;
         }
         const record = await termsService_1.TermsService.revokePolitica(req.user.id, politicaId);
-        if (!record) {
-            res.status(404).json({ error: 'Nenhum aceite ativo encontrado para este documento' });
-            return;
-        }
         await activityLogService_1.ActivityLogService.logActivity({
             usuarioId: req.user.id,
             deviceDetailId: req.deviceDetailId,
@@ -161,13 +155,34 @@ async function revokePolitica(req, res) {
             httpMethod: req.method,
             endpoint: req.originalUrl,
             statusCode: 200,
-            touchedTables: [{ tableName: 'usuario_politica_de_privacidade', rowId: record.id, operation: 'update' }],
+            touchedTables: [{ tableName: 'usuario_politica_de_privacidade', rowId: record.id, operation: 'create' }],
         });
         await sessionServiceSecure_1.SecureSessionService.revokeAllUserSessions(req.user.id, req.user.id);
         res.json({ ok: true, message: 'Consentimento revogado. Todas as sessões foram encerradas.' });
     }
     catch (error) {
         console.error('Erro ao revogar Política de Privacidade:', error);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+}
+// ── Admin / Legal: publication history ────────────────────────────────────────
+async function getTermosHistory(req, res) {
+    try {
+        const history = await termsService_1.TermsService.getTermosHistory();
+        res.json(history);
+    }
+    catch (error) {
+        console.error('Erro ao buscar histórico de Termos de Uso:', error);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+}
+async function getPoliticaHistory(req, res) {
+    try {
+        const history = await termsService_1.TermsService.getPoliticaHistory();
+        res.json(history);
+    }
+    catch (error) {
+        console.error('Erro ao buscar histórico de Política de Privacidade:', error);
         res.status(500).json({ error: 'Erro interno do servidor' });
     }
 }

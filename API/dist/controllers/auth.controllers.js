@@ -238,23 +238,38 @@ const login = async (req, res) => {
                 maxAge: 24 * 60 * 60 * 1000, // 24 hours
                 path: '/'
             });
-            // Resolve admin status inline so the frontend can show the tab immediately.
+            // Resolve admin + legal status inline so the frontend can show tabs immediately.
             let isAdmin = false;
+            let hasLegalAccess = false;
             if (result.user?.id) {
-                const [funcRow, acessoRow] = await Promise.all([
+                const [adminFunc, legalFunc, manageAcesso] = await Promise.all([
                     prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
+                    prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'legal' } }),
                     prismaClient_1.prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
                 ]);
-                if (funcRow && acessoRow) {
-                    const grant = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findFirst({
-                        where: {
-                            usuario_id: String(result.user.id),
-                            funcionalidade_id: funcRow.id,
-                            acesso_id: acessoRow.id,
-                            deleted_at: null,
-                        },
-                    });
-                    isAdmin = grant !== null;
+                if (manageAcesso) {
+                    if (adminFunc) {
+                        const grant = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findFirst({
+                            where: {
+                                usuario_id: String(result.user.id),
+                                funcionalidade_id: adminFunc.id,
+                                acesso_id: manageAcesso.id,
+                                deleted_at: null,
+                            },
+                        });
+                        isAdmin = grant !== null;
+                    }
+                    if (legalFunc) {
+                        const grant = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findFirst({
+                            where: {
+                                usuario_id: String(result.user.id),
+                                funcionalidade_id: legalFunc.id,
+                                acesso_id: manageAcesso.id,
+                                deleted_at: null,
+                            },
+                        });
+                        hasLegalAccess = grant !== null;
+                    }
                 }
             }
             (0, activityLogger_1.logAuthenticatedAction)(String(result.user.id), req, 200, { deviceDetailId: result.deviceDetailId ?? null }).catch(() => { });
@@ -267,6 +282,7 @@ const login = async (req, res) => {
                 sessionToken: result.sessionToken,
                 user: result.user,
                 isAdmin,
+                hasLegalAccess,
                 consentStatus,
             });
         }
@@ -344,25 +360,40 @@ const getCurrentUser = async (req, res) => {
             res.status(401).json({ error: 'Usuário não autenticado' });
             return;
         }
-        // Resolve admin/manage grant IDs by name so the check is env-agnostic.
-        const [funcRow, acessoRow] = await Promise.all([
+        // Resolve admin/legal grants by name so the check is env-agnostic.
+        const [adminFunc, legalFunc, manageAcesso] = await Promise.all([
             prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
+            prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'legal' } }),
             prismaClient_1.prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
         ]);
         let isAdmin = false;
-        if (funcRow && acessoRow) {
-            const grant = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findFirst({
-                where: {
-                    usuario_id: String(req.user.id),
-                    funcionalidade_id: funcRow.id,
-                    acesso_id: acessoRow.id,
-                    deleted_at: null,
-                },
-            });
-            isAdmin = grant !== null;
+        let hasLegalAccess = false;
+        if (manageAcesso) {
+            if (adminFunc) {
+                const grant = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findFirst({
+                    where: {
+                        usuario_id: String(req.user.id),
+                        funcionalidade_id: adminFunc.id,
+                        acesso_id: manageAcesso.id,
+                        deleted_at: null,
+                    },
+                });
+                isAdmin = grant !== null;
+            }
+            if (legalFunc) {
+                const grant = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findFirst({
+                    where: {
+                        usuario_id: String(req.user.id),
+                        funcionalidade_id: legalFunc.id,
+                        acesso_id: manageAcesso.id,
+                        deleted_at: null,
+                    },
+                });
+                hasLegalAccess = grant !== null;
+            }
         }
         const consentStatus = await termsService_1.TermsService.getUserConsentStatus(req.user.id);
-        res.status(200).json({ user: req.user, isAdmin, consentStatus });
+        res.status(200).json({ user: req.user, isAdmin, hasLegalAccess, consentStatus });
     }
     catch (error) {
         (0, errorHandler_1.handleServiceError)(error, res);
@@ -893,22 +924,37 @@ const verifyLogin2FA = async (req, res) => {
             userService_1.UserService.getUsuarioById(user.id),
         ]);
         const requiresPasswordChange = latestPassword?.is_one_time ?? false;
-        // Resolve admin status
+        // Resolve admin + legal status
         let isAdmin = false;
-        const [funcRow, acessoRow] = await Promise.all([
+        let hasLegalAccess = false;
+        const [adminFunc, legalFunc, manageAcesso] = await Promise.all([
             prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
+            prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'legal' } }),
             prismaClient_1.prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
         ]);
-        if (funcRow && acessoRow) {
-            const grant = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findFirst({
-                where: {
-                    usuario_id: String(user.id),
-                    funcionalidade_id: funcRow.id,
-                    acesso_id: acessoRow.id,
-                    deleted_at: null,
-                },
-            });
-            isAdmin = grant !== null;
+        if (manageAcesso) {
+            if (adminFunc) {
+                const grant = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findFirst({
+                    where: {
+                        usuario_id: String(user.id),
+                        funcionalidade_id: adminFunc.id,
+                        acesso_id: manageAcesso.id,
+                        deleted_at: null,
+                    },
+                });
+                isAdmin = grant !== null;
+            }
+            if (legalFunc) {
+                const grant = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findFirst({
+                    where: {
+                        usuario_id: String(user.id),
+                        funcionalidade_id: legalFunc.id,
+                        acesso_id: manageAcesso.id,
+                        deleted_at: null,
+                    },
+                });
+                hasLegalAccess = grant !== null;
+            }
         }
         // Check if this device is already trusted
         let deviceAlreadyTrusted = false;
@@ -930,6 +976,7 @@ const verifyLogin2FA = async (req, res) => {
             sessionToken,
             user: fullUser,
             isAdmin,
+            hasLegalAccess,
             deviceAlreadyTrusted,
         });
     }

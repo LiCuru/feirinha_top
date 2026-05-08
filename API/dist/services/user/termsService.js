@@ -2,115 +2,228 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.TermsService = void 0;
 const prismaClient_1 = require("../../prismaClient");
-const GRACE_PERIOD_DAYS = 30;
+const REVOKE_GRACE_PERIOD_DAYS = 30;
+function eventTimestamp(row) {
+    return (row.revoked_at ?? row.signed_at ?? new Date(0)).getTime();
+}
+function flattenUserRef(u) {
+    if (!u)
+        return null;
+    return { id: u.id, email: u.email, nome: u.usuario_nomes[0]?.nome ?? null };
+}
+function flattenUserRefs(row) {
+    return { ...row, creator: flattenUserRef(row.creator), revoker: flattenUserRef(row.revoker) };
+}
 class TermsService {
     static async getLatestTermos() {
-        return prismaClient_1.prisma.termosDeUso.findFirst({ orderBy: { created_at: 'desc' } });
+        return prismaClient_1.prisma.termosDeUso.findFirst({
+            where: { revoked: false },
+            orderBy: { created_at: 'desc' },
+        });
     }
     static async getLatestPolitica() {
-        return prismaClient_1.prisma.politicaDePrivacidade.findFirst({ orderBy: { created_at: 'desc' } });
+        return prismaClient_1.prisma.politicaDePrivacidade.findFirst({
+            where: { revoked: false },
+            orderBy: { created_at: 'desc' },
+        });
     }
+    /**
+     * A user is "consented" for a document type if their latest event (sign or revoke)
+     * for ANY version of that doc is a sign event AND that version is still valid
+     * (data_limite IS NULL or in the future).
+     */
     static async getUserConsentStatus(usuarioId) {
-        const [latestTermos, latestPolitica] = await Promise.all([
+        const now = new Date();
+        const [latestTermos, latestPolitica, termosRows, politicaRows] = await Promise.all([
             TermsService.getLatestTermos(),
             TermsService.getLatestPolitica(),
+            prismaClient_1.prisma.usuarioTermosDeUso.findMany({
+                where: { usuario_id: usuarioId },
+                include: { termos_de_uso: true },
+            }),
+            prismaClient_1.prisma.usuarioPoliticaDePrivacidade.findMany({
+                where: { usuario_id: usuarioId },
+                include: { politica_de_privacidade: true },
+            }),
         ]);
-        const now = new Date();
-        const checkDoc = async (latestDoc, findSigned) => {
-            if (!latestDoc) {
-                return { required: false, withinGrace: true, daysRemaining: null, latestId: null, signedId: null };
+        const findSignedActiveVersion = (rows, docIdKey, docExtractor) => {
+            const latestPerDoc = new Map();
+            for (const row of rows) {
+                const docId = row[docIdKey];
+                const existing = latestPerDoc.get(docId);
+                if (!existing || eventTimestamp(row) > eventTimestamp(existing)) {
+                    latestPerDoc.set(docId, row);
+                }
             }
-            const signed = await findSigned();
-            if (signed) {
-                return { required: false, withinGrace: true, daysRemaining: null, latestId: latestDoc.id, signedId: signed.id };
+            for (const row of latestPerDoc.values()) {
+                const isSignEvent = row.signed === true && row.revoked === false;
+                if (!isSignEvent)
+                    continue;
+                const doc = docExtractor(row);
+                const stillValid = !doc.data_limite || doc.data_limite.getTime() >= now.getTime();
+                if (stillValid)
+                    return doc.id;
             }
-            const msElapsed = now.getTime() - latestDoc.created_at.getTime();
-            const daysElapsed = msElapsed / (1000 * 60 * 60 * 24);
-            const daysRemaining = Math.max(0, GRACE_PERIOD_DAYS - daysElapsed);
-            const withinGrace = daysElapsed < GRACE_PERIOD_DAYS;
-            return { required: true, withinGrace, daysRemaining: Math.ceil(daysRemaining), latestId: latestDoc.id, signedId: null };
+            return null;
         };
-        const [termos, politica] = await Promise.all([
-            checkDoc(latestTermos, () => prismaClient_1.prisma.usuarioTermosDeUso.findFirst({
-                where: { usuario_id: usuarioId, termos_de_uso_id: latestTermos.id, signed: true, revoked: false },
-                select: { id: true },
-            })),
-            checkDoc(latestPolitica, () => prismaClient_1.prisma.usuarioPoliticaDePrivacidade.findFirst({
-                where: { usuario_id: usuarioId, politica_de_privacidade_id: latestPolitica.id, signed: true, revoked: false },
-                select: { id: true },
-            })),
-        ]);
-        const consentRequired = termos.required || politica.required;
-        const gracePeriodExpired = (termos.required && !termos.withinGrace) || (politica.required && !politica.withinGrace);
-        return { termos, politica, consentRequired, gracePeriodExpired };
+        const termosSigned = findSignedActiveVersion(termosRows, 'termos_de_uso_id', (r) => r.termos_de_uso);
+        const politicaSigned = findSignedActiveVersion(politicaRows, 'politica_de_privacidade_id', (r) => r.politica_de_privacidade);
+        const termos = {
+            required: !termosSigned && !!latestTermos,
+            latestId: latestTermos?.id ?? null,
+            signedActiveVersionId: termosSigned,
+        };
+        const politica = {
+            required: !politicaSigned && !!latestPolitica,
+            latestId: latestPolitica?.id ?? null,
+            signedActiveVersionId: politicaSigned,
+        };
+        return {
+            termos,
+            politica,
+            consentRequired: termos.required || politica.required,
+        };
     }
+    // ── Append-only sign / revoke events ────────────────────────────────────────
     static async signTermos(usuarioId, termosId) {
-        const existing = await prismaClient_1.prisma.usuarioTermosDeUso.findFirst({
-            where: { usuario_id: usuarioId, termos_de_uso_id: termosId },
-        });
-        if (existing) {
-            return prismaClient_1.prisma.usuarioTermosDeUso.update({
-                where: { id: existing.id },
-                data: { signed: true, signed_at: new Date(), revoked: false, revoked_at: null },
-            });
-        }
         return prismaClient_1.prisma.usuarioTermosDeUso.create({
-            data: { termos_de_uso_id: termosId, usuario_id: usuarioId, signed: true, signed_at: new Date() },
+            data: {
+                termos_de_uso_id: termosId,
+                usuario_id: usuarioId,
+                signed: true,
+                signed_at: new Date(),
+                revoked: false,
+            },
         });
     }
     static async signPolitica(usuarioId, politicaId) {
-        const existing = await prismaClient_1.prisma.usuarioPoliticaDePrivacidade.findFirst({
-            where: { usuario_id: usuarioId, politica_de_privacidade_id: politicaId },
-        });
-        if (existing) {
-            return prismaClient_1.prisma.usuarioPoliticaDePrivacidade.update({
-                where: { id: existing.id },
-                data: { signed: true, signed_at: new Date(), revoked: false, revoked_at: null },
-            });
-        }
         return prismaClient_1.prisma.usuarioPoliticaDePrivacidade.create({
-            data: { politica_de_privacidade_id: politicaId, usuario_id: usuarioId, signed: true, signed_at: new Date() },
+            data: {
+                politica_de_privacidade_id: politicaId,
+                usuario_id: usuarioId,
+                signed: true,
+                signed_at: new Date(),
+                revoked: false,
+            },
         });
     }
     static async revokeTermos(usuarioId, termosId) {
-        const record = await prismaClient_1.prisma.usuarioTermosDeUso.findFirst({
-            where: { usuario_id: usuarioId, termos_de_uso_id: termosId, signed: true, revoked: false },
-        });
-        if (!record)
-            return null;
-        return prismaClient_1.prisma.usuarioTermosDeUso.update({
-            where: { id: record.id },
-            data: { revoked: true, revoked_at: new Date() },
+        return prismaClient_1.prisma.usuarioTermosDeUso.create({
+            data: {
+                termos_de_uso_id: termosId,
+                usuario_id: usuarioId,
+                signed: false,
+                revoked: true,
+                revoked_at: new Date(),
+            },
         });
     }
     static async revokePolitica(usuarioId, politicaId) {
-        const record = await prismaClient_1.prisma.usuarioPoliticaDePrivacidade.findFirst({
-            where: { usuario_id: usuarioId, politica_de_privacidade_id: politicaId, signed: true, revoked: false },
-        });
-        if (!record)
-            return null;
-        return prismaClient_1.prisma.usuarioPoliticaDePrivacidade.update({
-            where: { id: record.id },
-            data: { revoked: true, revoked_at: new Date() },
+        return prismaClient_1.prisma.usuarioPoliticaDePrivacidade.create({
+            data: {
+                politica_de_privacidade_id: politicaId,
+                usuario_id: usuarioId,
+                signed: false,
+                revoked: true,
+                revoked_at: new Date(),
+            },
         });
     }
+    // ── Admin: publish auto-retires previous version with 30-day grace ──────────
     static async publishTermos(text, createdBy) {
-        return prismaClient_1.prisma.termosDeUso.create({ data: { text, created_by: createdBy } });
+        return prismaClient_1.prisma.$transaction(async (tx) => {
+            const previous = await tx.termosDeUso.findFirst({
+                where: { revoked: false },
+                orderBy: { created_at: 'desc' },
+            });
+            const now = new Date();
+            if (previous) {
+                const dataLimite = new Date(now.getTime() + REVOKE_GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000);
+                await tx.termosDeUso.update({
+                    where: { id: previous.id },
+                    data: { revoked: true, revoked_by: createdBy, revoked_at: now, data_limite: dataLimite },
+                });
+            }
+            return tx.termosDeUso.create({ data: { text, created_by: createdBy } });
+        });
     }
     static async publishPolitica(text, createdBy) {
-        return prismaClient_1.prisma.politicaDePrivacidade.create({ data: { text, created_by: createdBy } });
+        return prismaClient_1.prisma.$transaction(async (tx) => {
+            const previous = await tx.politicaDePrivacidade.findFirst({
+                where: { revoked: false },
+                orderBy: { created_at: 'desc' },
+            });
+            const now = new Date();
+            if (previous) {
+                const dataLimite = new Date(now.getTime() + REVOKE_GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000);
+                await tx.politicaDePrivacidade.update({
+                    where: { id: previous.id },
+                    data: { revoked: true, revoked_by: createdBy, revoked_at: now, data_limite: dataLimite },
+                });
+            }
+            return tx.politicaDePrivacidade.create({ data: { text, created_by: createdBy } });
+        });
+    }
+    // ── Admin: full publication history with creator + revoker ─────────────────
+    static async getTermosHistory() {
+        const rows = await prismaClient_1.prisma.termosDeUso.findMany({
+            orderBy: { created_at: 'desc' },
+            include: {
+                creator: {
+                    select: {
+                        id: true,
+                        email: true,
+                        usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
+                    },
+                },
+                revoker: {
+                    select: {
+                        id: true,
+                        email: true,
+                        usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
+                    },
+                },
+            },
+        });
+        return rows.map(flattenUserRefs);
+    }
+    static async getPoliticaHistory() {
+        const rows = await prismaClient_1.prisma.politicaDePrivacidade.findMany({
+            orderBy: { created_at: 'desc' },
+            include: {
+                creator: {
+                    select: {
+                        id: true,
+                        email: true,
+                        usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
+                    },
+                },
+                revoker: {
+                    select: {
+                        id: true,
+                        email: true,
+                        usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
+                    },
+                },
+            },
+        });
+        return rows.map(flattenUserRefs);
     }
     static async getUserSignedDocs(usuarioId) {
         const [termosRecords, politicaRecords] = await Promise.all([
             prismaClient_1.prisma.usuarioTermosDeUso.findMany({
                 where: { usuario_id: usuarioId },
-                include: { termos_de_uso: { select: { id: true, created_at: true } } },
-                orderBy: { signed_at: 'desc' },
+                include: {
+                    termos_de_uso: { select: { id: true, created_at: true, data_limite: true, revoked: true } },
+                },
+                orderBy: [{ signed_at: 'desc' }, { revoked_at: 'desc' }],
             }),
             prismaClient_1.prisma.usuarioPoliticaDePrivacidade.findMany({
                 where: { usuario_id: usuarioId },
-                include: { politica_de_privacidade: { select: { id: true, created_at: true } } },
-                orderBy: { signed_at: 'desc' },
+                include: {
+                    politica_de_privacidade: { select: { id: true, created_at: true, data_limite: true, revoked: true } },
+                },
+                orderBy: [{ signed_at: 'desc' }, { revoked_at: 'desc' }],
             }),
         ]);
         return { termosRecords, politicaRecords };

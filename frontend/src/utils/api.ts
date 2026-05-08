@@ -59,10 +59,24 @@ export async function apiRequest(
     ? endpoint
     : `${ENDERECO_DE_REDE_DA_API}${endpoint}`;
 
-  return fetch(url, {
+  const response = await fetch(url, {
     ...options,
     headers,
   });
+
+  // When the server signals that the user must accept the latest Termos /
+  // Política, dispatch a global event so the app can route to the consent gate.
+  if (response.status === 403) {
+    try {
+      const cloned = response.clone();
+      const body = await cloned.json();
+      if (body?.code === 'CONSENT_REQUIRED') {
+        window.dispatchEvent(new CustomEvent('app:consent-required'));
+      }
+    } catch { /* not JSON or no body — ignore */ }
+  }
+
+  return response;
 }
 
 /**

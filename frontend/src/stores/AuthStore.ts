@@ -11,17 +11,14 @@ export interface User {
 
 export interface ConsentDocStatus {
   required: boolean;
-  withinGrace: boolean;
-  daysRemaining: number | null;
   latestId: string | null;
-  signedId: string | null;
+  signedActiveVersionId: string | null;
 }
 
 export interface ConsentStatus {
   termos: ConsentDocStatus;
   politica: ConsentDocStatus;
   consentRequired: boolean;
-  gracePeriodExpired: boolean;
 }
 
 export interface LoginResponse {
@@ -50,12 +47,14 @@ export const useAuthStore = defineStore('auth', () => {
   const apiBase = ENDERECO_DE_REDE_DA_API
 
   const isAdmin = ref(false)
+  const hasLegalAccess = ref(false)
   const requiresPasswordChange = ref(false)
   const consentStatus = ref<ConsentStatus | null>(null)
   // Holds the session token when a password change is required before full login
   const pendingSessionToken = ref<string | null>(null)
   const pendingUser = ref<User | null>(null)
   const pendingIsAdmin = ref(false)
+  const pendingHasLegalAccess = ref(false)
   // Holds the email while 2FA verification is pending
   const pendingTwoFactorEmail = ref<string | null>(null)
   // Available 2FA methods returned by the login endpoint
@@ -101,7 +100,7 @@ export const useAuthStore = defineStore('auth', () => {
       console.log('🟢 [AuthStore.login] Response status:', response.status);
 
   // Use a typed structure with optional known fields to avoid 'any'
-  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; consentStatus?: ConsentStatus } = {};
+  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; consentStatus?: ConsentStatus } = {};
       const contentType = response.headers.get('content-type');
       try {
         if (contentType && contentType.includes('application/json')) {
@@ -128,6 +127,7 @@ export const useAuthStore = defineStore('auth', () => {
           pendingSessionToken.value = data.sessionToken;
           pendingUser.value = (data.user as User) ?? null;
           pendingIsAdmin.value = data.isAdmin === true;
+          pendingHasLegalAccess.value = data.hasLegalAccess === true;
           requiresPasswordChange.value = true;
           return { success: true, requiresPasswordChange: true };
         }
@@ -137,6 +137,7 @@ export const useAuthStore = defineStore('auth', () => {
           pendingSessionToken.value = data.sessionToken;
           pendingUser.value = (data.user as User) ?? null;
           pendingIsAdmin.value = data.isAdmin === true;
+          pendingHasLegalAccess.value = data.hasLegalAccess === true;
           return { success: true, requiresTwoFactorSetup: true };
         }
         sessionToken.value = data.sessionToken;
@@ -144,6 +145,7 @@ export const useAuthStore = defineStore('auth', () => {
           user.value = data.user as User;
         }
         isAdmin.value = data.isAdmin === true;
+        hasLegalAccess.value = data.hasLegalAccess === true;
         consentStatus.value = data.consentStatus ?? null;
         requiresPasswordChange.value = false;
         localStorage.setItem('sessionToken', data.sessionToken);
@@ -263,6 +265,7 @@ export const useAuthStore = defineStore('auth', () => {
       sessionToken.value = null;
       user.value = null;
       isAdmin.value = false;
+      hasLegalAccess.value = false;
       consentStatus.value = null;
       localStorage.removeItem('sessionToken');
       clearDeviceInfoCache();
@@ -303,11 +306,13 @@ export const useAuthStore = defineStore('auth', () => {
         sessionToken.value = token;
         user.value = data.user;
         isAdmin.value = data.isAdmin === true;
+        hasLegalAccess.value = data.hasLegalAccess === true;
         consentStatus.value = data.consentStatus ?? null;
       } else {
         sessionToken.value = null;
         user.value = null;
         isAdmin.value = false;
+        hasLegalAccess.value = false;
         consentStatus.value = null;
         localStorage.removeItem('sessionToken');
       }
@@ -316,6 +321,7 @@ export const useAuthStore = defineStore('auth', () => {
       sessionToken.value = null;
       user.value = null;
       isAdmin.value = false;
+      hasLegalAccess.value = false;
       consentStatus.value = null;
       localStorage.removeItem('sessionToken');
     } finally {
@@ -478,6 +484,7 @@ export const useAuthStore = defineStore('auth', () => {
       pendingSessionToken.value = data.sessionToken;
       pendingUser.value  = (data.user as User) ?? null;
       pendingIsAdmin.value = data.isAdmin === true;
+      pendingHasLegalAccess.value = data.hasLegalAccess === true;
       return { success: true, deviceAlreadyTrusted: data.deviceAlreadyTrusted === true };
     } catch {
       error.value = 'Erro de conexão';
@@ -505,10 +512,12 @@ export const useAuthStore = defineStore('auth', () => {
     sessionToken.value = pendingSessionToken.value;
     user.value = pendingUser.value;
     isAdmin.value = pendingIsAdmin.value;
+    hasLegalAccess.value = pendingHasLegalAccess.value;
     localStorage.setItem('sessionToken', pendingSessionToken.value);
     pendingSessionToken.value = null;
     pendingUser.value = null;
     pendingIsAdmin.value = false;
+    pendingHasLegalAccess.value = false;
     requiresPasswordChange.value = false;
   };
 
@@ -550,6 +559,7 @@ export const useAuthStore = defineStore('auth', () => {
       sessionToken.value = null;
       user.value = null;
       isAdmin.value = false;
+      hasLegalAccess.value = false;
       consentStatus.value = null;
       localStorage.removeItem('sessionToken');
       return { ok: true };
@@ -564,6 +574,7 @@ export const useAuthStore = defineStore('auth', () => {
       sessionToken.value = null;
       user.value = null;
       isAdmin.value = false;
+      hasLegalAccess.value = false;
       consentStatus.value = null;
       localStorage.removeItem('sessionToken');
       return { ok: true };
@@ -579,6 +590,7 @@ export const useAuthStore = defineStore('auth', () => {
     error: readonly(error),
     isAuthenticated,
     isAdmin: readonly(isAdmin),
+    hasLegalAccess: readonly(hasLegalAccess),
     requiresPasswordChange: readonly(requiresPasswordChange),
     
     // Actions

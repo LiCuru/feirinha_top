@@ -62,6 +62,7 @@ import {
   getCurrentTermos, getCurrentPolitica, getConsentStatus, getUserSignedDocs,
   signTermos, signPolitica, revokeTermos, revokePolitica,
   publishTermos, publishPolitica,
+  getTermosHistory, getPoliticaHistory,
 } from './controllers/termsAndPolicy.controllers';
 import { requireConsent } from './middleware/consentCheck';
 
@@ -95,7 +96,7 @@ import { authenticateSession, optionalAuth } from './middleware/sessionAuth';
 import { verifyDevice } from './middleware/deviceVerification';
 
 // Import admin authorization middleware
-import { requireAdmin } from './middleware/adminAuth';
+import { requireAdmin, requireGrant } from './middleware/adminAuth';
 
 // Import activity logging middleware
 import { initRequestContext, activityLogger } from './middleware/activityLogger';
@@ -714,9 +715,13 @@ taskRouter.post('/terms/sign-politica', authenticateSession, signPolitica);
 taskRouter.post('/terms/revoke-termos',   authenticateSession, revokeTermos);
 taskRouter.post('/terms/revoke-politica', authenticateSession, revokePolitica);
 
-// Admin: publish new document versions
-taskRouter.post('/admin/terms/termos',   authenticateSession, requireAdmin, publishTermos);
-taskRouter.post('/admin/terms/politica', authenticateSession, requireAdmin, publishPolitica);
+// Legal: list publication history of both documents
+taskRouter.get('/admin/terms/termos/history',   authenticateSession, requireGrant('legal', 'manage'), getTermosHistory);
+taskRouter.get('/admin/terms/politica/history', authenticateSession, requireGrant('legal', 'manage'), getPoliticaHistory);
+
+// Legal: publish new document versions
+taskRouter.post('/admin/terms/termos',   authenticateSession, requireGrant('legal', 'manage'), publishTermos);
+taskRouter.post('/admin/terms/politica', authenticateSession, requireGrant('legal', 'manage'), publishPolitica);
 
 // Debug routes (development only)
 if (process.env.NODE_ENV === 'development') {

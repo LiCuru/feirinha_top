@@ -3,6 +3,10 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.optionalAuth = exports.authenticateSession = void 0;
 const sessionServiceSecure_1 = require("../services/auth/sessionServiceSecure");
 const getClientIP_1 = require("../utils/getClientIP");
+const termsService_1 = require("../services/user/termsService");
+// Paths that bypass the consent check (so users can still log out, read/sign
+// docs, and admins can publish new versions even if their own consent lapsed).
+const CONSENT_EXEMPT_PREFIXES = ['/auth/', '/terms/', '/admin/terms/'];
 /** Parse the x-device-info header (or body.deviceInfo) into a DeviceInfo object. */
 function parseDeviceInfo(req) {
     const ip = (0, getClientIP_1.getClientIP)(req);
@@ -69,6 +73,22 @@ const authenticateSession = async (req, res, next) => {
         req.sessionId = sessionData.session?.id;
         req.sessionToken = sessionToken;
         req.deviceDetailId = sessionData.session?.device_detail_id ?? undefined;
+        // Block any authenticated action when the user has not signed a
+        // currently-valid Termos de Uso or Política de Privacidade, except on
+        // whitelisted paths so they can read/sign the docs and log out.
+        const path = req.path;
+        const exempt = CONSENT_EXEMPT_PREFIXES.some(prefix => path.startsWith(prefix));
+        if (!exempt && req.user) {
+            const consent = await termsService_1.TermsService.getUserConsentStatus(req.user.id);
+            if (consent.consentRequired) {
+                res.status(403).json({
+                    error: 'Consentimento obrigatório',
+                    code: 'CONSENT_REQUIRED',
+                    details: consent,
+                });
+                return;
+            }
+        }
         next();
     }
     catch (error) {

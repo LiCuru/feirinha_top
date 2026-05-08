@@ -1,44 +1,55 @@
 <template>
   <div class="page-container">
-    <n-card title="Termos de Uso e Política de Privacidade" size="large">
+    <n-card title="Aceite os documentos para continuar" size="large">
       <div v-if="loading" class="center">
         <n-spin size="large" />
       </div>
 
       <template v-else>
-        <n-tabs type="line" animated>
+        <n-alert v-if="!termosSigned || !politicaSigned" type="warning" style="margin-bottom: 1rem;">
+          Para continuar usando o sistema, é necessário aceitar a versão atual dos
+          Termos de Uso e da Política de Privacidade.
+        </n-alert>
+
+        <!-- Quick path: accept both at once when both are pending -->
+        <n-space
+          v-if="!termosSigned && !politicaSigned && termos && politica"
+          justify="center"
+          style="margin-bottom: 1rem;"
+        >
+          <n-button
+            type="primary"
+            size="large"
+            :loading="signing"
+            @click="handleSignBoth"
+          >
+            Aceitar Termos de Uso e Política de Privacidade
+          </n-button>
+        </n-space>
+
+        <n-tabs type="line" animated default-value="termos">
           <!-- Termos de Uso -->
           <n-tab-pane name="termos" tab="Termos de Uso">
             <div v-if="!termos" class="center">
               <n-empty description="Nenhum Termos de Uso publicado" />
             </div>
             <template v-else>
-              <n-scrollbar style="max-height: 400px;">
+              <div class="doc-scroll">
                 <pre class="doc-text">{{ termos.text }}</pre>
-              </n-scrollbar>
+              </div>
               <n-divider />
-              <n-space justify="space-between" align="center">
-                <div>
-                  <n-tag v-if="termosSignedActive" type="success">Aceito</n-tag>
-                  <n-tag v-else type="warning">Não aceito</n-tag>
-                  <n-text v-if="termosSignedAt" depth="3" style="margin-left: 8px; font-size: 0.85rem;">
-                    em {{ formatDate(termosSignedAt) }}
-                  </n-text>
-                </div>
-                <n-popconfirm
-                  v-if="termosSignedActive"
-                  @positive-click="handleRevokeTermos"
-                  positive-text="Revogar"
-                  negative-text="Cancelar"
-                  positive-button-props="{ type: 'error' }"
+              <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
+                <n-tag :type="termosSigned ? 'success' : 'warning'">
+                  {{ termosSigned ? 'Aceito' : 'Aceite necessário' }}
+                </n-tag>
+                <n-button
+                  v-if="!termosSigned"
+                  type="primary"
+                  :loading="signing"
+                  @click="handleSignTermos"
                 >
-                  <template #trigger>
-                    <n-button type="error" ghost :loading="revoking">
-                      Revogar aceite
-                    </n-button>
-                  </template>
-                  Ao revogar, você será deslogado imediatamente e precisará aceitar os Termos novamente para entrar. Continuar?
-                </n-popconfirm>
+                  Aceitar Termos de Uso
+                </n-button>
               </n-space>
             </template>
           </n-tab-pane>
@@ -49,43 +60,38 @@
               <n-empty description="Nenhuma Política de Privacidade publicada" />
             </div>
             <template v-else>
-              <n-scrollbar style="max-height: 400px;">
+              <div class="doc-scroll">
                 <pre class="doc-text">{{ politica.text }}</pre>
-              </n-scrollbar>
+              </div>
               <n-divider />
-              <n-space justify="space-between" align="center">
-                <div>
-                  <n-tag v-if="politicaSignedActive" type="success">Aceita</n-tag>
-                  <n-tag v-else type="warning">Não aceita</n-tag>
-                  <n-text v-if="politicaSignedAt" depth="3" style="margin-left: 8px; font-size: 0.85rem;">
-                    em {{ formatDate(politicaSignedAt) }}
-                  </n-text>
-                </div>
-                <n-popconfirm
-                  v-if="politicaSignedActive"
-                  @positive-click="handleRevokePolitica"
-                  positive-text="Revogar"
-                  negative-text="Cancelar"
-                  positive-button-props="{ type: 'error' }"
+              <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
+                <n-tag :type="politicaSigned ? 'success' : 'warning'">
+                  {{ politicaSigned ? 'Aceita' : 'Aceite necessário' }}
+                </n-tag>
+                <n-button
+                  v-if="!politicaSigned"
+                  type="primary"
+                  :loading="signing"
+                  @click="handleSignPolitica"
                 >
-                  <template #trigger>
-                    <n-button type="error" ghost :loading="revoking">
-                      Revogar aceite
-                    </n-button>
-                  </template>
-                  Ao revogar, você será deslogado imediatamente e precisará aceitar a Política novamente para entrar. Continuar?
-                </n-popconfirm>
+                  Aceitar Política de Privacidade
+                </n-button>
               </n-space>
             </template>
           </n-tab-pane>
         </n-tabs>
+
+        <n-divider />
+        <n-space justify="end">
+          <n-button @click="handleLogout">Sair</n-button>
+        </n-space>
       </template>
     </n-card>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/AuthStore'
@@ -96,62 +102,29 @@ const message = useMessage()
 const authStore = useAuthStore()
 
 const loading = ref(true)
-const revoking = ref(false)
-
+const signing = ref(false)
 const termos = ref<{ id: string; text: string; created_at: string } | null>(null)
 const politica = ref<{ id: string; text: string; created_at: string } | null>(null)
-const myDocs = ref<{ termosRecords: any[]; politicaRecords: any[] } | null>(null)
 
-const termosSignedActive = computed(() => {
-  if (!termos.value || !myDocs.value) return false
-  return myDocs.value.termosRecords.some(
-    (r: any) => r.termos_de_uso_id === termos.value!.id && r.signed && !r.revoked,
-  )
+const termosSigned = computed(() => {
+  const cs = authStore.consentStatus
+  return !!cs && !cs.termos.required
 })
-
-const termosSignedAt = computed(() => {
-  if (!termos.value || !myDocs.value) return null
-  const r = myDocs.value.termosRecords.find(
-    (r: any) => r.termos_de_uso_id === termos.value!.id && r.signed && !r.revoked,
-  )
-  return r?.signed_at ?? null
+const politicaSigned = computed(() => {
+  const cs = authStore.consentStatus
+  return !!cs && !cs.politica.required
 })
-
-const politicaSignedActive = computed(() => {
-  if (!politica.value || !myDocs.value) return false
-  return myDocs.value.politicaRecords.some(
-    (r: any) => r.politica_de_privacidade_id === politica.value!.id && r.signed && !r.revoked,
-  )
-})
-
-const politicaSignedAt = computed(() => {
-  if (!politica.value || !myDocs.value) return null
-  const r = myDocs.value.politicaRecords.find(
-    (r: any) => r.politica_de_privacidade_id === politica.value!.id && r.signed && !r.revoked,
-  )
-  return r?.signed_at ?? null
-})
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-}
 
 async function loadAll() {
   loading.value = true
   try {
-    const token = localStorage.getItem('sessionToken')
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-    if (token) headers['Authorization'] = `Bearer ${token}`
-
-    const [termosRes, politicaRes, myDocsRes] = await Promise.all([
+    const [termosRes, politicaRes] = await Promise.all([
       fetch(`${ENDERECO_DE_REDE_DA_API}/terms/termos`),
       fetch(`${ENDERECO_DE_REDE_DA_API}/terms/politica`),
-      fetch(`${ENDERECO_DE_REDE_DA_API}/terms/my-docs`, { headers }),
     ])
-
     termos.value = termosRes.ok ? await termosRes.json() : null
     politica.value = politicaRes.ok ? await politicaRes.json() : null
-    myDocs.value = myDocsRes.ok ? await myDocsRes.json() : null
+    await authStore.refreshConsentStatus()
   } catch {
     message.error('Erro ao carregar documentos')
   } finally {
@@ -159,37 +132,62 @@ async function loadAll() {
   }
 }
 
-async function handleRevokeTermos() {
+async function handleSignTermos() {
   if (!termos.value) return
-  revoking.value = true
+  signing.value = true
   try {
-    const r = await authStore.revokeTermos(termos.value.id)
-    if (r.ok) {
-      message.success('Aceite revogado. Você será redirecionado para o login.')
-      setTimeout(() => router.push({ name: 'login' }), 1500)
-    } else {
-      message.error(r.error ?? 'Erro ao revogar')
-    }
+    const r = await authStore.signTermos(termos.value.id)
+    if (!r.ok) message.error(r.error ?? 'Erro ao aceitar Termos')
   } finally {
-    revoking.value = false
+    signing.value = false
   }
 }
 
-async function handleRevokePolitica() {
+async function handleSignPolitica() {
   if (!politica.value) return
-  revoking.value = true
+  signing.value = true
   try {
-    const r = await authStore.revokePolitica(politica.value.id)
-    if (r.ok) {
-      message.success('Aceite revogado. Você será redirecionado para o login.')
-      setTimeout(() => router.push({ name: 'login' }), 1500)
-    } else {
-      message.error(r.error ?? 'Erro ao revogar')
-    }
+    const r = await authStore.signPolitica(politica.value.id)
+    if (!r.ok) message.error(r.error ?? 'Erro ao aceitar Política')
   } finally {
-    revoking.value = false
+    signing.value = false
   }
 }
+
+async function handleSignBoth() {
+  if (!termos.value || !politica.value) return
+  signing.value = true
+  try {
+    const t = await authStore.signTermos(termos.value.id)
+    if (!t.ok) {
+      message.error(t.error ?? 'Erro ao aceitar Termos de Uso')
+      return
+    }
+    const p = await authStore.signPolitica(politica.value.id)
+    if (!p.ok) {
+      message.error(p.error ?? 'Erro ao aceitar Política de Privacidade')
+      return
+    }
+  } finally {
+    signing.value = false
+  }
+}
+
+async function handleLogout() {
+  await authStore.logout()
+  router.push({ name: 'login' })
+}
+
+// When both docs become signed, send the user to the profile page.
+watch(
+  () => authStore.consentStatus?.consentRequired,
+  (required) => {
+    if (required === false) {
+      message.success('Aceites confirmados!')
+      setTimeout(() => router.push({ name: 'perfil' }), 600)
+    }
+  },
+)
 
 onMounted(loadAll)
 </script>
@@ -197,5 +195,6 @@ onMounted(loadAll)
 <style scoped>
 .page-container { padding: 1.5rem; max-width: 800px; margin: auto; }
 .center { display: flex; justify-content: center; padding: 2rem; }
+.doc-scroll { max-height: 400px; overflow-y: auto; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 4px; }
 .doc-text { white-space: pre-wrap; font-size: 0.875rem; line-height: 1.6; font-family: inherit; margin: 0; padding: 0.5rem; }
 </style>

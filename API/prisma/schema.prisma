@@ -124,7 +124,9 @@ model Usuario {
   ip_blocks_created        IpBlock[]                          @relation("ip_block_blocked_by")
   ip_blocks_unblocked      IpBlock[]                          @relation("ip_block_unblocked_by")
   termos_de_uso_criados    TermosDeUso[]                      @relation("TermosDeUsoCriador")
+  termos_de_uso_revogados  TermosDeUso[]                      @relation("TermosDeUsoRevogador")
   politicas_criadas        PoliticaDePrivacidade[]            @relation("PoliticaDePrivacidadeCriador")
+  politicas_revogadas      PoliticaDePrivacidade[]            @relation("PoliticaDePrivacidadeRevogador")
   usuario_termos_de_uso    UsuarioTermosDeUso[]               @relation("UsuarioTermosDeUso")
   usuario_politicas        UsuarioPoliticaDePrivacidade[]     @relation("UsuarioPoliticaDePrivacidade")
 
@@ -1341,13 +1343,18 @@ model GrupoOuUsuarioFornece {
 // =============================================================================
 
 model TermosDeUso {
-  id         String   @id @default(uuid()) @db.Uuid
-  text       String   @db.Text
-  created_by String   @db.Uuid
-  created_at DateTime @default(now()) @db.Timestamp(3)
+  id          String    @id @default(uuid()) @db.Uuid
+  text        String    @db.Text
+  created_by  String    @db.Uuid
+  created_at  DateTime  @default(now()) @db.Timestamp(3)
+  data_limite DateTime? @db.Timestamp(3)
+  revoked     Boolean   @default(false)
+  revoked_by  String?   @db.Uuid
+  revoked_at  DateTime? @db.Timestamp(3)
 
   // Relations
   creator               Usuario              @relation("TermosDeUsoCriador", fields: [created_by], references: [id], onDelete: Restrict)
+  revoker               Usuario?             @relation("TermosDeUsoRevogador", fields: [revoked_by], references: [id], onDelete: SetNull)
   usuario_termos_de_uso UsuarioTermosDeUso[]
 
   @@map("termos_de_uso")
@@ -1371,13 +1378,18 @@ model UsuarioTermosDeUso {
 }
 
 model PoliticaDePrivacidade {
-  id         String   @id @default(uuid()) @db.Uuid
-  text       String   @db.Text
-  created_by String   @db.Uuid
-  created_at DateTime @default(now()) @db.Timestamp(3)
+  id          String    @id @default(uuid()) @db.Uuid
+  text        String    @db.Text
+  created_by  String    @db.Uuid
+  created_at  DateTime  @default(now()) @db.Timestamp(3)
+  data_limite DateTime? @db.Timestamp(3)
+  revoked     Boolean   @default(false)
+  revoked_by  String?   @db.Uuid
+  revoked_at  DateTime? @db.Timestamp(3)
 
   // Relations
   creator                         Usuario                        @relation("PoliticaDePrivacidadeCriador", fields: [created_by], references: [id], onDelete: Restrict)
+  revoker                         Usuario?                       @relation("PoliticaDePrivacidadeRevogador", fields: [revoked_by], references: [id], onDelete: SetNull)
   usuario_politica_de_privacidade UsuarioPoliticaDePrivacidade[]
 
   @@map("politica_de_privacidade")

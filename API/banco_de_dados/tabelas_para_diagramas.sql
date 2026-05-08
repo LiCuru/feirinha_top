@@ -960,6 +960,10 @@ Table termos_de_uso [headercolor: #011B4E, note: 'Master table for terms of use 
   text text [not null]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  data_limite timestamp(3)
+  revoked boolean [not null, default: false]
+  revoked_by uuid [ref: > usuario.id]
+  revoked_at timestamp(3)
 }
 
 Table usuario_termos_de_uso [headercolor: #011B4E, note: 'Terms of use acceptance records by users'] {
@@ -977,6 +981,10 @@ Table politica_de_privacidade [headercolor: #011B4E, note: 'Master table for pri
   text text [not null]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  data_limite timestamp(3)
+  revoked boolean [not null, default: false]
+  revoked_by uuid [ref: > usuario.id]
+  revoked_at timestamp(3)
 }
 
 Table usuario_politica_de_privacidade [headercolor: #011B4E, note: 'Privacy policy acceptance records by users'] {

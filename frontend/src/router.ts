@@ -7,11 +7,13 @@ import ResetPassword from './views/ResetPassword.vue'
 import TwoFactorRecovery from './views/TwoFactorRecovery.vue'
 import VerifyEmail from './views/VerifyEmail.vue'
 import TermosEPolitica from './views/TermosEPolitica.vue'
+import AdminTermos from './views/AdminTermos.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
     requiresAuth?: boolean
     requiresAdmin?: boolean
+    requiresLegal?: boolean
     requiresGuest?: boolean
   }
 }
@@ -25,6 +27,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/2fa-recovery',    name: '2fa-recovery',    component: TwoFactorRecovery },
   { path: '/verify-email',    name: 'verify-email',    component: VerifyEmail },
   { path: '/termos',          name: 'termos',          component: TermosEPolitica, meta: { requiresAuth: true } },
+  { path: '/admin/termos',    name: 'admin-termos',    component: AdminTermos,     meta: { requiresAuth: true, requiresLegal: true } },
 ]
 
 export const router = createRouter({
@@ -48,7 +51,20 @@ router.beforeEach(async (to) => {
   if (to.meta.requiresAdmin && !authStore.isAdmin) {
     return { name: 'perfil' }
   }
+  if (to.meta.requiresLegal && !authStore.hasLegalAccess) {
+    return { name: 'perfil' }
+  }
   if (to.meta.requiresGuest && authStore.isAuthenticated) {
     return { name: 'perfil' }
+  }
+
+  // Force the consent gate when authenticated user owes a sign-off.
+  if (
+    to.meta.requiresAuth &&
+    authStore.isAuthenticated &&
+    authStore.consentStatus?.consentRequired &&
+    to.name !== 'termos'
+  ) {
+    return { name: 'termos' }
   }
 })

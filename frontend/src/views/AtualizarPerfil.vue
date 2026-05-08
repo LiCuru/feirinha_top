@@ -373,21 +373,155 @@
                 </n-space>
             </n-card>
         </n-modal>
+
+        <!-- ── Termos de Uso e Política de Privacidade ── -->
+        <div class='container'>
+            <h1 class='titulo'>Termos de Uso e Política de Privacidade</h1>
+        </div>
+
+        <div class='container'>
+            <n-card class="terms-card" size="small">
+                <n-spin v-if="termsLoading" />
+
+                <template v-else>
+                    <n-tabs type="line" animated>
+                        <n-tab-pane name="termos" tab="Termos de Uso">
+                            <div v-if="!termos">
+                                <n-empty description="Nenhum Termos de Uso publicado" />
+                            </div>
+                            <template v-else>
+                                <div class="doc-scroll">
+                                    <pre class="doc-text">{{ termos.text }}</pre>
+                                </div>
+                                <n-divider />
+                                <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
+                                    <n-space align="center">
+                                        <n-tag :type="termosSignedActive ? 'success' : 'warning'">
+                                            {{ termosSignedActive ? 'Aceito' : 'Não aceito' }}
+                                        </n-tag>
+                                    </n-space>
+                                    <n-space>
+                                        <n-popconfirm
+                                            v-if="termosSignedActive"
+                                            @positive-click="handleRevokeTermos"
+                                            positive-text="Revogar"
+                                            negative-text="Cancelar"
+                                            :positive-button-props="{ type: 'error' }"
+                                        >
+                                            <template #trigger>
+                                                <n-button type="error" ghost size="small" :loading="termsActionLoading">
+                                                    Revogar aceite
+                                                </n-button>
+                                            </template>
+                                            Para usar o sistema, é obrigatório aceitar os Termos de Uso. Ao revogar,
+                                            você será desconectado e só poderá voltar após aceitar a versão atual.
+                                            Continuar?
+                                        </n-popconfirm>
+                                        <n-button
+                                            v-else
+                                            type="primary"
+                                            size="small"
+                                            :loading="termsActionLoading"
+                                            @click="handleSignTermos"
+                                        >
+                                            Aceitar Termos de Uso
+                                        </n-button>
+                                    </n-space>
+                                </n-space>
+                            </template>
+                        </n-tab-pane>
+
+                        <n-tab-pane name="politica" tab="Política de Privacidade">
+                            <div v-if="!politica">
+                                <n-empty description="Nenhuma Política de Privacidade publicada" />
+                            </div>
+                            <template v-else>
+                                <div class="doc-scroll">
+                                    <pre class="doc-text">{{ politica.text }}</pre>
+                                </div>
+                                <n-divider />
+                                <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
+                                    <n-space align="center">
+                                        <n-tag :type="politicaSignedActive ? 'success' : 'warning'">
+                                            {{ politicaSignedActive ? 'Aceita' : 'Não aceita' }}
+                                        </n-tag>
+                                    </n-space>
+                                    <n-space>
+                                        <n-popconfirm
+                                            v-if="politicaSignedActive"
+                                            @positive-click="handleRevokePolitica"
+                                            positive-text="Revogar"
+                                            negative-text="Cancelar"
+                                            :positive-button-props="{ type: 'error' }"
+                                        >
+                                            <template #trigger>
+                                                <n-button type="error" ghost size="small" :loading="termsActionLoading">
+                                                    Revogar aceite
+                                                </n-button>
+                                            </template>
+                                            Para usar o sistema, é obrigatório aceitar a Política de Privacidade.
+                                            Ao revogar, você será desconectado e só poderá voltar após aceitar a
+                                            versão atual. Continuar?
+                                        </n-popconfirm>
+                                        <n-button
+                                            v-else
+                                            type="primary"
+                                            size="small"
+                                            :loading="termsActionLoading"
+                                            @click="handleSignPolitica"
+                                        >
+                                            Aceitar Política de Privacidade
+                                        </n-button>
+                                    </n-space>
+                                </n-space>
+                            </template>
+                        </n-tab-pane>
+                    </n-tabs>
+                </template>
+            </n-card>
+        </div>
+
+        <!-- ── Post-revoke explanation modal ── -->
+        <n-modal
+            v-model:show="showRevokeNotice"
+            preset="card"
+            :title="`Você revogou: ${revokedDocLabel}`"
+            :mask-closable="false"
+            :closable="false"
+            style="max-width: 480px;"
+        >
+            <n-alert type="warning" :show-icon="false" style="margin-bottom: 12px;">
+                Você não poderá mais utilizar o sistema porque o uso depende de aceitar
+                {{ revokedDocLabel }} na versão atual.
+            </n-alert>
+            <p style="margin: 0 0 8px 0;">
+                Sua sessão foi encerrada em todos os dispositivos. Para continuar usando o
+                sistema, faça login novamente e aceite a versão atual de {{ revokedDocLabel }}.
+            </p>
+            <template #footer>
+                <n-space justify="end">
+                    <n-button type="primary" @click="finishRevokeRedirect">Entendi</n-button>
+                </n-space>
+            </template>
+        </n-modal>
     </n-dialog-provider>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
+import { useRouter } from 'vue-router'
 import type { FormInst, FormRules } from 'naive-ui'
 import InputSimples from '../components/InputSimples.vue'
 import BotaoDeAlterarNome from '../components/BotaoDeAlterarNome.vue'
 import InputPassword from '../components/InputPassword.vue'
 import BotaoDeAlterarSenha from '../components/BotaoDeAlterarSenha.vue'
 import { useAuthStore } from '../stores/AuthStore'
+import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 
 const authStore = useAuthStore()
 const message = useMessage()
+const router = useRouter()
 
 // ── 2FA state ────────────────────────────────────────────────────────────────
 const statusLoading     = ref(true)
@@ -640,6 +774,115 @@ function copyNewBackupCodes() {
   navigator.clipboard.writeText(newBackupCodes.value.join('\n'))
   message.success('Códigos copiados!')
 }
+
+// ── Termos de Uso & Política de Privacidade ──────────────────────────────────
+
+const termsLoading = ref(true)
+const termsActionLoading = ref(false)
+const termos = ref<{ id: string; text: string; created_at: string } | null>(null)
+const politica = ref<{ id: string; text: string; created_at: string } | null>(null)
+
+const termosSignedActive = computed(() => {
+  const cs = authStore.consentStatus
+  return !!cs && !!cs.termos.signedActiveVersionId
+    && (!cs.termos.latestId || cs.termos.signedActiveVersionId === cs.termos.latestId)
+})
+
+const politicaSignedActive = computed(() => {
+  const cs = authStore.consentStatus
+  return !!cs && !!cs.politica.signedActiveVersionId
+    && (!cs.politica.latestId || cs.politica.signedActiveVersionId === cs.politica.latestId)
+})
+
+async function loadTerms() {
+  termsLoading.value = true
+  try {
+    const [termosRes, politicaRes] = await Promise.all([
+      fetch(`${ENDERECO_DE_REDE_DA_API}/terms/termos`),
+      fetch(`${ENDERECO_DE_REDE_DA_API}/terms/politica`),
+    ])
+    termos.value = termosRes.ok ? await termosRes.json() : null
+    politica.value = politicaRes.ok ? await politicaRes.json() : null
+    await authStore.refreshConsentStatus()
+  } catch {
+    message.error('Erro ao carregar documentos')
+  } finally {
+    termsLoading.value = false
+  }
+}
+
+async function handleSignTermos() {
+  if (!termos.value) return
+  termsActionLoading.value = true
+  try {
+    const r = await authStore.signTermos(termos.value.id)
+    if (r.ok) {
+      message.success('Termos de Uso aceitos')
+    } else {
+      message.error(r.error ?? 'Erro ao aceitar')
+    }
+  } finally {
+    termsActionLoading.value = false
+  }
+}
+
+async function handleSignPolitica() {
+  if (!politica.value) return
+  termsActionLoading.value = true
+  try {
+    const r = await authStore.signPolitica(politica.value.id)
+    if (r.ok) {
+      message.success('Política de Privacidade aceita')
+    } else {
+      message.error(r.error ?? 'Erro ao aceitar')
+    }
+  } finally {
+    termsActionLoading.value = false
+  }
+}
+
+// ── Post-revoke notice modal ──
+const showRevokeNotice = ref(false)
+const revokedDocLabel = ref('')
+
+async function handleRevokeTermos() {
+  if (!termos.value) return
+  termsActionLoading.value = true
+  try {
+    const r = await authStore.revokeTermos(termos.value.id)
+    if (r.ok) {
+      revokedDocLabel.value = 'os Termos de Uso'
+      showRevokeNotice.value = true
+    } else {
+      message.error(r.error ?? 'Erro ao revogar')
+    }
+  } finally {
+    termsActionLoading.value = false
+  }
+}
+
+async function handleRevokePolitica() {
+  if (!politica.value) return
+  termsActionLoading.value = true
+  try {
+    const r = await authStore.revokePolitica(politica.value.id)
+    if (r.ok) {
+      revokedDocLabel.value = 'a Política de Privacidade'
+      showRevokeNotice.value = true
+    } else {
+      message.error(r.error ?? 'Erro ao revogar')
+    }
+  } finally {
+    termsActionLoading.value = false
+  }
+}
+
+function finishRevokeRedirect() {
+  showRevokeNotice.value = false
+  router.push({ name: 'login' })
+}
+
+onMounted(loadTerms)
 </script>
 
 <style scoped lang="sass">
@@ -660,6 +903,25 @@ $desktop: 900px
 .twofa-card
     width: 100%
     max-width: 600px
+
+.terms-card
+    width: 100%
+    max-width: 600px
+
+.doc-scroll
+    max-height: 320px
+    overflow-y: auto
+    border: 1px solid rgba(255, 255, 255, 0.08)
+    border-radius: 4px
+
+.doc-text
+    white-space: pre-wrap
+    font-size: 0.875rem
+    line-height: 1.6
+    font-family: inherit
+    margin: 0
+    padding: 0.5rem
+    color: white
 
 //phone
 @media (max-width: $tablet)

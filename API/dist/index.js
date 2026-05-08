@@ -470,9 +470,12 @@ taskRouter.post('/terms/sign-politica', sessionAuth_1.authenticateSession, terms
 // Authenticated: revoke consent (logs user out)
 taskRouter.post('/terms/revoke-termos', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.revokeTermos);
 taskRouter.post('/terms/revoke-politica', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.revokePolitica);
-// Admin: publish new document versions
-taskRouter.post('/admin/terms/termos', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, termsAndPolicy_controllers_1.publishTermos);
-taskRouter.post('/admin/terms/politica', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, termsAndPolicy_controllers_1.publishPolitica);
+// Legal: list publication history of both documents
+taskRouter.get('/admin/terms/termos/history', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('legal', 'manage'), termsAndPolicy_controllers_1.getTermosHistory);
+taskRouter.get('/admin/terms/politica/history', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('legal', 'manage'), termsAndPolicy_controllers_1.getPoliticaHistory);
+// Legal: publish new document versions
+taskRouter.post('/admin/terms/termos', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('legal', 'manage'), termsAndPolicy_controllers_1.publishTermos);
+taskRouter.post('/admin/terms/politica', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('legal', 'manage'), termsAndPolicy_controllers_1.publishPolitica);
 // Debug routes (development only)
 if (process.env.NODE_ENV === 'development') {
     const { debugFingerprintCheck, debugDeploymentInfo } = require('./controllers/debug.controllers');

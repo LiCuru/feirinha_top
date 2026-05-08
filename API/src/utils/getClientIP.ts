@@ -191,8 +191,8 @@ export interface IPSpoofingDetection {
   reason?: string;
 }
 
-export function detectIPSpoofing(req: Request): IPSpoofingDetection {
-  const socketIP = req.socket?.remoteAddress || 'unknown';
+export function detectIPSpoofing(req: Request, socketIPOverride?: string): IPSpoofingDetection {
+  const socketIP = socketIPOverride || req.socket?.remoteAddress || 'unknown';
   const spoofedHeaders: string[] = [];
   let attemptedIP: string | undefined;
   

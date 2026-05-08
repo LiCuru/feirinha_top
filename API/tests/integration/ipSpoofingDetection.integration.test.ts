@@ -8,14 +8,12 @@ import request from 'supertest';
 import { app } from '../../src/index';
 import { prisma } from '../testPrismaClient';
 
-/**
- * IMPORTANT: These integration tests are skipped because supertest requests
- * always originate from localhost (127.0.0.1), which is trusted by design.
- * IP spoofing detection only works on requests from non-localhost IPs.
- * 
- * For manual testing instructions, see: API/docs/IP_SPOOFING_DETECTION_TESTING.md
- */
-describe.skip('IP Spoofing Detection - Integration (Manual Testing Required)', () => {
+// Supertest always connects from 127.0.0.1, which is trusted by the middleware.
+// Each request below sets X-Test-Socket-IP so the middleware treats the
+// connection as coming from an external, untrusted IP while under NODE_ENV=test.
+const EXTERNAL_IP = '203.0.113.99';
+
+describe('IP Spoofing Detection - Integration', () => {
   let testServer: any;
 
   beforeAll(() => {
@@ -43,6 +41,7 @@ describe.skip('IP Spoofing Detection - Integration (Manual Testing Required)', (
       // Make request with spoofed header
       const response = await request(app)
         .get('/usuarios')
+        .set('X-Test-Socket-IP', EXTERNAL_IP)
         .set('X-Forwarded-For', '8.8.8.8')
         .set('User-Agent', 'SpoofingBot/1.0');
 
@@ -75,6 +74,7 @@ describe.skip('IP Spoofing Detection - Integration (Manual Testing Required)', (
       // Make normal request
       const response = await request(app)
         .get('/usuarios')
+        .set('X-Test-Socket-IP', EXTERNAL_IP)
         .set('User-Agent', 'LegitClient/1.0');
 
       expect(response.status).toBe(200);
@@ -100,6 +100,7 @@ describe.skip('IP Spoofing Detection - Integration (Manual Testing Required)', (
     it('should detect spoofing with X-Real-IP header', async () => {
       const response = await request(app)
         .get('/usuarios')
+        .set('X-Test-Socket-IP', EXTERNAL_IP)
         .set('X-Real-IP', '1.1.1.1')
         .set('User-Agent', 'SpoofingBot/2.0');
 
@@ -127,6 +128,7 @@ describe.skip('IP Spoofing Detection - Integration (Manual Testing Required)', (
     it('should detect spoofing with CF-Connecting-IP header (without CF-Ray)', async () => {
       const response = await request(app)
         .get('/usuarios')
+        .set('X-Test-Socket-IP', EXTERNAL_IP)
         .set('CF-Connecting-IP', '9.9.9.9')
         .set('User-Agent', 'SpoofingBot/3.0');
 
@@ -154,6 +156,7 @@ describe.skip('IP Spoofing Detection - Integration (Manual Testing Required)', (
     it('should detect multiple spoofed headers', async () => {
       const response = await request(app)
         .get('/usuarios')
+        .set('X-Test-Socket-IP', EXTERNAL_IP)
         .set('X-Forwarded-For', '8.8.8.8')
         .set('X-Real-IP', '1.1.1.1')
         .set('CF-Connecting-IP', '9.9.9.9')
@@ -187,6 +190,7 @@ describe.skip('IP Spoofing Detection - Integration (Manual Testing Required)', (
       // First, trigger spoofing detection
       await request(app)
         .get('/usuarios')
+        .set('X-Test-Socket-IP', EXTERNAL_IP)
         .set('X-Forwarded-For', '203.0.113.5')
         .set('User-Agent', 'TestBot/1.0');
 

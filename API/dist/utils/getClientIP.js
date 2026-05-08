@@ -157,8 +157,8 @@ function isTrustedProxy(ip) {
     }
     return false;
 }
-function detectIPSpoofing(req) {
-    const socketIP = req.socket?.remoteAddress || 'unknown';
+function detectIPSpoofing(req, socketIPOverride) {
+    const socketIP = socketIPOverride || req.socket?.remoteAddress || 'unknown';
     const spoofedHeaders = [];
     let attemptedIP;
     // Check if socket IP is trusted

@@ -58,8 +58,13 @@ function extractDeviceInfo(req) {
  */
 const detectAndLogIPSpoofing = async (req, res, next) => {
     try {
+        // In test environments allow overriding the socket IP via a header so
+        // integration tests can simulate requests from non-localhost addresses.
+        const socketIPOverride = process.env.NODE_ENV === 'test'
+            ? req.headers['x-test-socket-ip']
+            : undefined;
         // Detect spoofing attempt
-        const detection = (0, getClientIP_1.detectIPSpoofing)(req);
+        const detection = (0, getClientIP_1.detectIPSpoofing)(req, socketIPOverride);
         if (detection.spoofingDetected) {
             console.warn(`[IPSpoofing] Spoofing attempt detected from ${detection.socketIP}`, {
                 attemptedIP: detection.attemptedIP,
@@ -108,7 +113,10 @@ exports.detectAndLogIPSpoofing = detectAndLogIPSpoofing;
  */
 async function checkAndLogIPSpoofing(req, sessionId) {
     try {
-        const detection = (0, getClientIP_1.detectIPSpoofing)(req);
+        const socketIPOverride = process.env.NODE_ENV === 'test'
+            ? req.headers['x-test-socket-ip']
+            : undefined;
+        const detection = (0, getClientIP_1.detectIPSpoofing)(req, socketIPOverride);
         if (detection.spoofingDetected) {
             const deviceInfo = extractDeviceInfo(req);
             let deviceDetailId;

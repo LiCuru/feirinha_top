@@ -65,7 +65,9 @@ jobs:
 
       - name: Run API tests
         working-directory: ./API
-        run: npm test -- --forceExit
+        run: |
+          set -o pipefail
+          npm test -- --forceExit 2>&1 | tee "$RUNNER_TEMP/jest-output.txt"
         env:
           DATABASE_URL: postgresql://ecde_user:test_password@localhost:5432/ecde_db?schema=public
           NODE_ENV: test
@@ -81,6 +83,51 @@ jobs:
           SPACES_CDN_URL: https://esquerda-encontra-imagens.nyc3.cdn.digitaloceanspaces.com
           SIGHTENGINE_API_USER: test-user
           SIGHTENGINE_API_SECRET: test-secret
+
+      - name: Print test summary
+        if: always()
+        run: |
+          OUTPUT="$RUNNER_TEMP/jest-output.txt"
+          [ -f "$OUTPUT" ] || { echo "No test output captured."; exit 0; }
+
+          SUMMARY=$(grep -E "^(Test Suites|Tests|Snapshots|Time):" "$OUTPUT" || true)
+          # Failures: lines Jest prints in verbose mode (✕ / × for failed tests)
+          FAILURES=$(grep -P "^\s+(✕|✗|×)" "$OUTPUT" | sed 's/^[[:space:]]*//' || true)
+          # Suite-level FAIL markers (e.g. "FAIL tests/foo.test.ts")
+          FAIL_SUITES=$(grep -E "^(FAIL|PASS) " "$OUTPUT" | grep "^FAIL" || true)
+
+          echo "========================================"
+          echo "          JEST TEST RESULTS"
+          echo "========================================"
+          echo "$SUMMARY"
+          if [ -n "$FAIL_SUITES" ]; then
+            echo ""
+            echo "--- Failed suites ---"
+            echo "$FAIL_SUITES"
+          fi
+          if [ -n "$FAILURES" ]; then
+            echo ""
+            echo "--- Failed tests ---"
+            echo "$FAILURES"
+          fi
+          echo "========================================"
+
+          # Post to the GitHub Actions step summary (visible in the Summary tab)
+          {
+            echo "## Jest Test Results"
+            echo '```'
+            echo "$SUMMARY"
+            echo '```'
+            if [ -n "$FAIL_SUITES" ] || [ -n "$FAILURES" ]; then
+              echo "### ❌ Failures"
+              echo '```'
+              [ -n "$FAIL_SUITES" ] && echo "$FAIL_SUITES"
+              [ -n "$FAILURES"    ] && echo "$FAILURES"
+              echo '```'
+            else
+              echo "### ✅ All tests passed"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
   test-frontend:
     name: Frontend Tests

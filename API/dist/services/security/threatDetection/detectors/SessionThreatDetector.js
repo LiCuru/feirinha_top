@@ -95,10 +95,12 @@ class SessionThreatDetector {
             return { detected: false };
         }
         const indicators = [];
-        // Check for immediate password change after suspicious login
+        // Check for immediate password change after suspicious login.
+        // OTPs (is_one_time = true) are set by admins intentionally and are NOT suspicious.
         const recentPasswordChange = await prismaClient_1.prisma.usuarioPassword.findFirst({
             where: {
                 usuario_id: context.usuarioId,
+                is_one_time: false,
                 created_at: {
                     gte: new Date(Date.now() - 5 * 60 * 1000), // Last 5 minutes
                 },
@@ -107,11 +109,14 @@ class SessionThreatDetector {
         if (recentPasswordChange) {
             indicators.push('immediate_password_change');
         }
-        // Check for 2FA disable shortly after login
+        // Check for 2FA self-disable shortly after login.
+        // Only count self-initiated disables (cancelled_by = usuario_id).
+        // Admin-initiated disables (e.g. OTP setup) are legitimate and should not be flagged.
         const recent2FADisable = await prismaClient_1.prisma.usuarioTwoFactorMobileEnabled.findFirst({
             where: {
                 usuario_id: context.usuarioId,
                 enabled: false,
+                cancelled_by: context.usuarioId,
                 cancelled_at: {
                     gte: new Date(Date.now() - 5 * 60 * 1000),
                 },

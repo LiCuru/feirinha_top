@@ -200,48 +200,9 @@ export class ModerationService {
       }
     });
 
-    // Find all posts currently displaying this image (latest on_display: true records)
-    const postImageLinks = await prisma.$queryRaw<Array<{ post_id: string, imagem_id: string }>>`
-      SELECT DISTINCT ON (post_id) post_id, imagem_id
-      FROM post_imagem
-      WHERE imagem_id = ${imagemId}::uuid
-      ORDER BY post_id, timestamp DESC
-    `;
+    console.log(`[ModerationService] Image ${imagemId} disapproved`);
 
-    // Filter only those that are currently visible (on_display: true)
-    const visibleLinks = [];
-    for (const link of postImageLinks) {
-      const latestRecord = await prisma.postImagem.findFirst({
-        where: {
-          post_id: link.post_id,
-          imagem_id: link.imagem_id
-        },
-        orderBy: { timestamp: 'desc' }
-      });
-
-      if (latestRecord?.on_display === true) {
-        visibleLinks.push(link);
-      }
-    }
-
-    // Create new temporal records with on_display: false for all visible links
-    let hiddenCount = 0;
-    for (const link of visibleLinks) {
-      await prisma.postImagem.create({
-        data: {
-          post_id: link.post_id,
-          imagem_id: link.imagem_id,
-          modified_by: userId,
-          on_display: false,
-          timestamp: new Date()
-        }
-      });
-      hiddenCount++;
-    }
-
-    console.log(`[ModerationService] Image ${imagemId} disapproved and hidden from ${hiddenCount} posts`);
-
-    return { hiddenFromPosts: hiddenCount };
+    return { hiddenFromPosts: 0 };
   }
 
   /**

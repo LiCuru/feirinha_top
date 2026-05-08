@@ -488,7 +488,7 @@ describe('Suspicious Activity Detection - Enhanced', () => {
       });
 
       expect(withDevice!.device_detail).toBeDefined();
-      expect(withDevice!.device_detail.id).toBe(deviceId);
+      expect(withDevice!.device_detail!.id).toBe(deviceId);
     });
 
     it('should maintain FK relationships to login_attempt', async () => {

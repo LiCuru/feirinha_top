@@ -7,113 +7,13 @@ describe('SecurityAlertService', () => {
   let testSessaoId: string;
 
   beforeAll(async () => {
-    // Create test schema
-    await prisma.$executeRaw`
-      CREATE TABLE IF NOT EXISTS usuario (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        email VARCHAR(100) NOT NULL UNIQUE,
-        email_validado BOOLEAN DEFAULT FALSE,
-        banned BOOLEAN DEFAULT FALSE,
-        deleted_at TIMESTAMP(3),
-        created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-      );
-    `;
+    // Create test data (tables already exist via prisma db push)
+    const usuario = await prisma.usuario.create({
+      data: { email: 'test@security.com', email_validado: true, banned: false },
+    });
+    testUsuarioId = usuario.id;
 
-    await prisma.$executeRaw`
-      CREATE TABLE IF NOT EXISTS usuario_nome (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        usuario_id UUID NOT NULL,
-        nome VARCHAR(255) NOT NULL,
-        timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-      );
-    `;
-
-    await prisma.$executeRaw`
-      CREATE TABLE IF NOT EXISTS device_detail (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        fingerprint_hash VARCHAR(128),
-        user_agent TEXT,
-        device_type VARCHAR(50),
-        created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
-      );
-    `;
-
-    await prisma.$executeRaw`
-      CREATE TABLE IF NOT EXISTS sessao (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        usuario_id UUID NOT NULL,
-        token VARCHAR(255) NOT NULL UNIQUE,
-        expires_at TIMESTAMP(3) NOT NULL,
-        created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        ip_address VARCHAR(45),
-        device_detail_id UUID,
-        revoked BOOLEAN DEFAULT FALSE
-      );
-    `;
-
-    await prisma.$executeRaw`
-      CREATE TABLE IF NOT EXISTS suspicious_activity_log (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        device_detail_id UUID NOT NULL,
-        sessao_id UUID,
-        risk_score INTEGER,
-        reason VARCHAR(255),
-        auto_action_taken VARCHAR(100),
-        reviewed_by UUID,
-        reviewed_at TIMESTAMP(3),
-        created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
-      );
-    `;
-
-    await prisma.$executeRaw`
-      CREATE TABLE IF NOT EXISTS auto_action_log (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        suspicious_activity_log_id UUID NOT NULL,
-        action_type VARCHAR(50) NOT NULL,
-        action_status VARCHAR(20) NOT NULL DEFAULT 'executed',
-        device_detail_id UUID NOT NULL,
-        usuario_id UUID,
-        ip_address VARCHAR(45),
-        risk_score INTEGER NOT NULL,
-        threat_reason VARCHAR(255) NOT NULL,
-        action_result JSONB NOT NULL DEFAULT '{}',
-        executed_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        execution_time_ms INTEGER,
-        error_message TEXT,
-        created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-      );
-    `;
-
-    await prisma.$executeRaw`
-      CREATE TABLE IF NOT EXISTS ip_block (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        ip_address VARCHAR(45) NOT NULL,
-        blocked_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        expires_at TIMESTAMP(3) NOT NULL,
-        reason TEXT NOT NULL,
-        risk_score INTEGER,
-        blocked_by UUID,
-        auto_action_log_id UUID,
-        unblocked_at TIMESTAMP(3),
-        unblocked_by UUID,
-        unblock_reason TEXT,
-        created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-      );
-    `;
-
-    // Create test data
-    const usuario = await prisma.$queryRaw<Array<{ id: string }>>`
-      INSERT INTO usuario (email, email_validado)
-      VALUES ('test@security.com', true)
-      RETURNING id
-    `;
-    testUsuarioId = usuario[0].id;
-
-    await prisma.$executeRaw`
-      INSERT INTO usuario_nome (usuario_id, nome)
-      VALUES (${testUsuarioId}::uuid, 'Test User')
-    `;
+    await prisma.usuarioNome.create({ data: { usuario_id: testUsuarioId, nome: 'Test User' } });
 
     const device = await prisma.$queryRaw<Array<{ id: string }>>`
       INSERT INTO device_detail (fingerprint_hash, user_agent, device_type)
@@ -137,14 +37,13 @@ describe('SecurityAlertService', () => {
   });
 
   afterAll(async () => {
-    // Clean up
-    await prisma.$executeRaw`DROP TABLE IF EXISTS ip_block CASCADE`;
-    await prisma.$executeRaw`DROP TABLE IF EXISTS auto_action_log CASCADE`;
-    await prisma.$executeRaw`DROP TABLE IF EXISTS suspicious_activity_log CASCADE`;
-    await prisma.$executeRaw`DROP TABLE IF EXISTS sessao CASCADE`;
-    await prisma.$executeRaw`DROP TABLE IF EXISTS device_detail CASCADE`;
-    await prisma.$executeRaw`DROP TABLE IF EXISTS usuario_nome CASCADE`;
-    await prisma.$executeRaw`DROP TABLE IF EXISTS usuario CASCADE`;
+    await prisma.$executeRaw`DELETE FROM ip_block`;
+    await prisma.$executeRaw`DELETE FROM auto_action_log`;
+    await prisma.$executeRaw`DELETE FROM suspicious_activity_log`;
+    await prisma.$executeRaw`DELETE FROM sessao WHERE id = ${testSessaoId}::uuid`;
+    await prisma.$executeRaw`DELETE FROM device_detail WHERE id = ${testDeviceDetailId}::uuid`;
+    await prisma.usuarioNome.deleteMany({ where: { usuario_id: testUsuarioId } });
+    await prisma.usuario.deleteMany({ where: { id: testUsuarioId } });
     await prisma.$disconnect();
   });
 

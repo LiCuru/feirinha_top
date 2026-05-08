@@ -53,6 +53,7 @@
     "prod-install": "npm install",
     "ci-prod": "npm ci",
     "debug-docker": "nodemon --inspect=0.0.0.0:9229 dist/index.js",
+    "pretest": "bash scripts/pretest.sh",
     "test": "jest",
     "test:unit": "jest --testPathIgnorePatterns=integration",
     "test:integration": "jest --testPathPattern=integration",

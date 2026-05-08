@@ -118,17 +118,19 @@ class AttackPatternDetector {
      * Detect credential stuffing (many failed attempts with unknown emails from same source)
      */
     static async detectCredentialStuffing(context) {
-        if (!context.deviceDetailId) {
+        if (!context.deviceDetailId && !context.ipAddress) {
             return { detected: false };
         }
-        // Count failed attempts with "user_not_found" from this device in last hour
+        // Count failed attempts with "user_not_found" from this device/IP in last hour
         const whereClause = {
             success: false,
             failure_reason: 'user_not_found',
             attempt_time: {
                 gte: new Date(Date.now() - 60 * 60 * 1000),
             },
-            device_detail_id: context.deviceDetailId,
+            ...(context.deviceDetailId
+                ? { device_detail_id: context.deviceDetailId }
+                : { device_detail: { ip_address: context.ipAddress } }),
         };
         const attempts = await prismaClient_1.prisma.loginAttempt.findMany({
             where: whereClause,
@@ -180,17 +182,19 @@ class AttackPatternDetector {
      * Detect account enumeration (probing for valid accounts)
      */
     static async detectAccountEnumeration(context) {
-        if (!context.deviceDetailId) {
+        if (!context.deviceDetailId && !context.ipAddress) {
             return { detected: false };
         }
-        // Count "user_not_found" attempts from this device in last 30 minutes
+        // Count "user_not_found" attempts from this device/IP in last 30 minutes
         const whereClause = {
             success: false,
             failure_reason: 'user_not_found',
             attempt_time: {
                 gte: new Date(Date.now() - 30 * 60 * 1000),
             },
-            device_detail_id: context.deviceDetailId,
+            ...(context.deviceDetailId
+                ? { device_detail_id: context.deviceDetailId }
+                : { device_detail: { ip_address: context.ipAddress } }),
         };
         const probeAttempts = await prismaClient_1.prisma.loginAttempt.count({ where: whereClause });
         // Account enumeration: multiple "user_not_found" responses

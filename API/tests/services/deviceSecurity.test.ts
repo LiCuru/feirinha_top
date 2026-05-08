@@ -535,7 +535,7 @@ describe('DeviceSecurityService', () => {
 
       records.forEach(r => {
         expect(r.device_detail).toBeDefined();
-        expect(r.device_detail.id).toBe(testDeviceId);
+        expect(r.device_detail!.id).toBe(testDeviceId);
       });
     });
 

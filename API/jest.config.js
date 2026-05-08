@@ -10,6 +10,7 @@ module.exports = {
   // Limit Jest's project roots so it doesn't scan compiled output under dist/
   roots: ['<rootDir>/src', '<rootDir>/tests'],
   testMatch: ['**/tests/**/*.test.ts'],
+  globalSetup: '<rootDir>/tests/globalSetup.js',
   setupFiles: ['<rootDir>/tests/test-environment.ts'],
   setupFilesAfterEnv: ['<rootDir>/tests/setup.ts'],
   // Module name mapper for consistent mocking

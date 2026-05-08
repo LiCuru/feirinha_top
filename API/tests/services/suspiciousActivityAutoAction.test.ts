@@ -412,14 +412,27 @@ describe('Suspicious Activity Auto-Action Service', () => {
         },
       });
 
-      await prisma.suspiciousActivityLog.create({
+      const sal = await prisma.suspiciousActivityLog.create({
         data: {
           device_detail_id: attackerDeviceId,
           login_attempt_id: loginAttempt.id,
           risk_score: 6,
           reason: 'brute_force_pattern_detected',
           auto_action_taken: 'rate_limited',
-          created_at: new Date(), // Just now
+          created_at: new Date(),
+        },
+      });
+
+      // isDeviceRateLimited checks auto_action_log, not suspicious_activity_log
+      await prisma.autoActionLog.create({
+        data: {
+          suspicious_activity_log_id: sal.id,
+          action_type: 'rate_limited',
+          action_status: 'executed',
+          device_detail_id: attackerDeviceId,
+          risk_score: 6,
+          threat_reason: 'brute_force_pattern_detected',
+          executed_at: new Date(),
         },
       });
 

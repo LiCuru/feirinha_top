@@ -29,8 +29,33 @@
             type="line"
             @update:value="handleTabChange"
           >
-            <n-tab-pane name="perfil" tab="Perfil" />
-            <n-tab-pane name="grupos" tab="Grupos" />
+            <n-tab-pane name="perfil">
+              <template #tab>
+                <n-icon :size="20" title="Perfil" style="vertical-align: middle;">
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
+            <n-tab-pane name="grupos">
+              <template #tab>
+                <n-icon :size="20" title="Grupos" style="vertical-align: middle;">
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
+            <n-tab-pane name="plantas">
+              <template #tab>
+                <n-icon :size="20" title="Minhas plantas" style="vertical-align: middle;">
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
             <n-tab-pane v-if="authStore.hasLegalAccess" name="admin-termos" tab="📄 Termos (Admin)" />
             <n-tab-pane v-if="authStore.isAdmin" name="seguranca" tab="🔐 Segurança" />
           </n-tabs>
@@ -55,6 +80,7 @@ const activeTab = computed(() => {
   if (route.name === 'seguranca') return 'seguranca'
   if (route.name === 'admin-termos') return 'admin-termos'
   if (route.name === 'grupos' || route.name === 'atualizar-grupo') return 'grupos'
+  if (route.name === 'plantas' || route.name === 'atualizar-planta') return 'plantas'
   return 'perfil'
 })
 

@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.grantAccessBody = exports.grupoGrantParams = exports.updateGrupoBody = exports.createGrupoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
+exports.addPlantioImagemBody = exports.setPlantioPublicBody = exports.createPlantioBody = exports.plantioImagemParams = exports.plantioIdParams = exports.addPlantaImagemBody = exports.setPlantaPublicBody = exports.updatePlantaEspecieBody = exports.updatePlantaDescricaoBody = exports.updatePlantaNomeBody = exports.createPlantaBody = exports.plantaImagemParams = exports.plantaIdParams = exports.grantAccessBody = exports.grupoGrantParams = exports.updateGrupoBody = exports.createGrupoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
 // Joi validation schemas for the /auth/profile and /auth/grupos endpoints.
 const joi_1 = __importDefault(require("joi"));
 const SLUG_REGEX = /^[a-z0-9-]+$/;
@@ -133,5 +133,84 @@ exports.grantAccessBody = joi_1.default.object({
         'any.required': 'acessoId é obrigatório',
         'string.guid': 'acessoId deve ser um UUID válido',
     }),
+});
+// ── Plantas (Stage 1) ───────────────────────────────────────────────────────
+exports.plantaIdParams = joi_1.default.object({
+    plantaId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+exports.plantaImagemParams = joi_1.default.object({
+    plantaId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+    plantaImagemId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+exports.createPlantaBody = joi_1.default.object({
+    especie_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional(),
+    especie_nome_cientifico: joi_1.default.string().trim().min(2).max(255).optional().allow('', null),
+    grupo_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+    nome: joi_1.default.string().trim().min(2).max(255).required().messages({
+        'string.min': 'Nome deve ter ao menos 2 caracteres',
+        'string.max': 'Nome muito longo (máximo 255 caracteres)',
+        'any.required': 'Nome é obrigatório',
+    }),
+    descricao: joi_1.default.string().trim().max(5000).optional().allow('', null),
+    imagem_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional(),
+});
+exports.updatePlantaNomeBody = joi_1.default.object({
+    nome: joi_1.default.string().trim().min(2).max(255).required().messages({
+        'string.min': 'Nome deve ter ao menos 2 caracteres',
+        'string.max': 'Nome muito longo (máximo 255 caracteres)',
+    }),
+});
+exports.updatePlantaDescricaoBody = joi_1.default.object({
+    descricao: joi_1.default.string().trim().max(5000).required().allow('').messages({
+        'string.max': 'Descrição muito longa (máximo 5000 caracteres)',
+    }),
+});
+exports.updatePlantaEspecieBody = joi_1.default.object({
+    especie_nome_cientifico: joi_1.default.string().trim().max(255).required().allow('').messages({
+        'string.max': 'Nome científico muito longo (máximo 255 caracteres)',
+        'any.required': 'especie_nome_cientifico é obrigatório',
+    }),
+});
+exports.setPlantaPublicBody = joi_1.default.object({
+    public: joi_1.default.boolean().required().messages({
+        'any.required': 'public (boolean) é obrigatório',
+    }),
+});
+exports.addPlantaImagemBody = joi_1.default.object({
+    imagem_id: joi_1.default.string().guid({ version: ['uuidv4'] }).required().messages({
+        'any.required': 'imagem_id é obrigatório',
+        'string.guid': 'imagem_id deve ser um UUID válido',
+    }),
+    principal: joi_1.default.boolean().optional(),
+});
+// ── Plantios (Stage 2) ──────────────────────────────────────────────────────
+exports.plantioIdParams = joi_1.default.object({
+    plantioId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+exports.plantioImagemParams = joi_1.default.object({
+    plantioId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+    plantioImagemId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+exports.createPlantioBody = joi_1.default.object({
+    planta_ou_semente_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional(),
+    especie_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional(),
+    especie_nome_cientifico: joi_1.default.string().trim().min(2).max(255).optional().allow('', null),
+    grupo_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+    data_plantio: joi_1.default.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_plantio deve estar no formato ISO (YYYY-MM-DD)',
+    }),
+    imagem_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional(),
+});
+exports.setPlantioPublicBody = joi_1.default.object({
+    public: joi_1.default.boolean().required().messages({
+        'any.required': 'public (boolean) é obrigatório',
+    }),
+});
+exports.addPlantioImagemBody = joi_1.default.object({
+    imagem_id: joi_1.default.string().guid({ version: ['uuidv4'] }).required().messages({
+        'any.required': 'imagem_id é obrigatório',
+        'string.guid': 'imagem_id deve ser um UUID válido',
+    }),
+    principal: joi_1.default.boolean().optional(),
 });
 //# sourceMappingURL=validationPerfil.js.map

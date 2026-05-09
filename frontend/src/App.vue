@@ -1,13 +1,16 @@
 <template>
   <n-config-provider :theme="darkTheme">
     <n-message-provider>
-      <template v-if="route.meta.requiresAuth">
-        <TopMenu />
-        <div class="filler" />
-      </template>
-      <div :class="{ telaPrincipal: route.meta.requiresAuth }">
-        <RouterView />
-      </div>
+      <n-dialog-provider>
+        <template v-if="route.meta.requiresAuth">
+          <TopMenu />
+          <div class="filler" />
+        </template>
+        <div :class="{ telaPrincipal: route.meta.requiresAuth }">
+          <RouterView />
+        </div>
+        <div v-if="route.meta.requiresAuth" class="bottom-filler" />
+      </n-dialog-provider>
     </n-message-provider>
   </n-config-provider>
 </template>
@@ -23,6 +26,9 @@ const route = useRoute()
 <style scoped lang="sass">
 .filler
   height: 8rem
+
+.bottom-filler
+  height: 4rem
 
 $tablet: 640px
 $desktop: 900px

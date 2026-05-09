@@ -892,6 +892,7 @@ CREATE TABLE plantio (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     grupo_id UUID,
+    planta_ou_semente_id UUID,
     data_plantio DATE,
     public BOOLEAN NOT NULL DEFAULT FALSE,
     denounced BOOLEAN NOT NULL DEFAULT FALSE,
@@ -2597,6 +2598,14 @@ ADD CONSTRAINT fk_plantio_grupo_id
     FOREIGN KEY (grupo_id)
     REFERENCES grupo(id)
     ON DELETE SET NULL;
+
+ALTER TABLE plantio
+ADD CONSTRAINT fk_plantio_planta_ou_semente_id
+    FOREIGN KEY (planta_ou_semente_id)
+    REFERENCES planta_ou_semente(id)
+    ON DELETE SET NULL;
+
+CREATE INDEX IF NOT EXISTS idx_plantio_planta_ou_semente_id ON plantio(planta_ou_semente_id);
 
 -- plantio: moderation FKs
 ALTER TABLE plantio

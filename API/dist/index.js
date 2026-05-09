@@ -53,6 +53,8 @@ const userWhatsapp_controllers_1 = require("./controllers/userWhatsapp.controlle
 const grupo_controllers_1 = require("./controllers/grupo.controllers");
 const grupoSubresources_controllers_1 = require("./controllers/grupoSubresources.controllers");
 const validationPerfil_1 = require("./middleware/validationPerfil");
+const planta_controllers_1 = require("./controllers/planta.controllers");
+const plantio_controllers_1 = require("./controllers/plantio.controllers");
 const grupoMember_controllers_1 = require("./controllers/grupoMember.controllers");
 // Import 2FA specific controllers
 const twoFactor_controllers_1 = require("./controllers/twoFactor.controllers");
@@ -409,6 +411,36 @@ taskRouter.get('/auth/grupos/:grupoId/members', ...A, (0, validation_1.validateP
 taskRouter.get('/auth/grupos/:grupoId/members/search', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.searchGrupoUserCandidates);
 taskRouter.post('/auth/grupos/:grupoId/grants', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.grantAccessBody), grupoMember_controllers_1.grantGrupoMemberAccess);
 taskRouter.delete('/auth/grupos/:grupoId/grants/:grantId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoGrantParams), grupoMember_controllers_1.revokeGrupoMemberAccess);
+// ── Plantas (Stage 1) ────────────────────────────────────────────────────────
+// LGPD-aligned: plants default to private; only owner sees them until they
+// explicitly opt in via PUT /:plantaId/public.
+taskRouter.post('/auth/plantas', ...A, (0, validation_1.validateBody)(validationPerfil_1.createPlantaBody), planta_controllers_1.createPlanta);
+taskRouter.get('/auth/plantas', ...A, planta_controllers_1.listMyPlantas);
+taskRouter.get('/auth/plantas/public', ...A, planta_controllers_1.listPublicPlantas);
+taskRouter.get('/auth/plantas/:plantaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), planta_controllers_1.getPlanta);
+taskRouter.put('/auth/plantas/:plantaId/public', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setPlantaPublicBody), planta_controllers_1.setPlantaPublic);
+taskRouter.delete('/auth/plantas/:plantaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), planta_controllers_1.removePlanta);
+taskRouter.put('/auth/plantas/:plantaId/nome', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaNomeBody), planta_controllers_1.updatePlantaNome);
+taskRouter.put('/auth/plantas/:plantaId/descricao', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaDescricaoBody), planta_controllers_1.updatePlantaDescricao);
+taskRouter.put('/auth/plantas/:plantaId/especie', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaEspecieBody), planta_controllers_1.updatePlantaEspecie);
+taskRouter.get('/auth/plantas/:plantaId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), planta_controllers_1.listPlantaImagens);
+taskRouter.post('/auth/plantas/:plantaId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addPlantaImagemBody), planta_controllers_1.addPlantaImagem);
+taskRouter.put('/auth/plantas/:plantaId/imagens/:plantaImagemId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaImagemParams), planta_controllers_1.setPlantaImagemPrincipal);
+taskRouter.delete('/auth/plantas/:plantaId/imagens/:plantaImagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaImagemParams), planta_controllers_1.removePlantaImagem);
+// Plantios scoped under a planta (handy for "show me this plant's plantings").
+taskRouter.get('/auth/plantas/:plantaId/plantios', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), plantio_controllers_1.listPlantiosByPlanta);
+// ── Plantios (Stage 2) ──────────────────────────────────────────────────────
+// Same LGPD private-by-default + moderation pattern as plantas.
+taskRouter.post('/auth/plantios', ...A, (0, validation_1.validateBody)(validationPerfil_1.createPlantioBody), plantio_controllers_1.createPlantio);
+taskRouter.get('/auth/plantios', ...A, plantio_controllers_1.listMyPlantios);
+taskRouter.get('/auth/plantios/public', ...A, plantio_controllers_1.listPublicPlantios);
+taskRouter.get('/auth/plantios/:plantioId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.getPlantio);
+taskRouter.put('/auth/plantios/:plantioId/public', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), (0, validation_1.validateBody)(validationPerfil_1.setPlantioPublicBody), plantio_controllers_1.setPlantioPublic);
+taskRouter.delete('/auth/plantios/:plantioId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.removePlantio);
+taskRouter.get('/auth/plantios/:plantioId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.listPlantioImagens);
+taskRouter.post('/auth/plantios/:plantioId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), (0, validation_1.validateBody)(validationPerfil_1.addPlantioImagemBody), plantio_controllers_1.addPlantioImagem);
+taskRouter.put('/auth/plantios/:plantioId/imagens/:plantioImagemId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioImagemParams), plantio_controllers_1.setPlantioImagemPrincipal);
+taskRouter.delete('/auth/plantios/:plantioId/imagens/:plantioImagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioImagemParams), plantio_controllers_1.removePlantioImagem);
 taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
 taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, auth_controllers_1.forceChangePassword);
 taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);

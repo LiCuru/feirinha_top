@@ -4,6 +4,8 @@ import Login from './views/Login.vue'
 import AtualizarPerfil from './views/AtualizarPerfil.vue'
 import MeusGrupos from './views/MeusGrupos.vue'
 import AtualizarGrupo from './views/AtualizarGrupo.vue'
+import MinhasPlantas from './views/MinhasPlantas.vue'
+import AtualizarPlanta from './views/AtualizarPlanta.vue'
 import SecurityDashboard from './views/SecurityDashboard.vue'
 import ResetPassword from './views/ResetPassword.vue'
 import TwoFactorRecovery from './views/TwoFactorRecovery.vue'
@@ -26,6 +28,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/perfil',          name: 'perfil',          component: AtualizarPerfil,   meta: { requiresAuth: true } },
   { path: '/grupos',          name: 'grupos',          component: MeusGrupos,        meta: { requiresAuth: true } },
   { path: '/grupos/:grupoId', name: 'atualizar-grupo', component: AtualizarGrupo,    meta: { requiresAuth: true } },
+  { path: '/plantas',           name: 'plantas',           component: MinhasPlantas,    meta: { requiresAuth: true } },
+  { path: '/plantas/:plantaId', name: 'atualizar-planta',  component: AtualizarPlanta,  meta: { requiresAuth: true } },
   { path: '/seguranca',       name: 'seguranca',       component: SecurityDashboard, meta: { requiresAuth: true, requiresAdmin: true } },
   { path: '/reset-password',  name: 'reset-password',  component: ResetPassword },
   { path: '/2fa-recovery',    name: '2fa-recovery',    component: TwoFactorRecovery },

@@ -1,0 +1,123 @@
+import { Request, Response } from 'express';
+import { PlantioService } from '../services/plantio/plantioService';
+import { PlantioImagemService } from '../services/plantio/plantioImagemService';
+import { handleServiceError } from '../middleware/errorHandler';
+import '../middleware/sessionAuth';
+
+const requireAuth = (req: Request, res: Response): string | null => {
+    if (!req.user) {
+        res.status(401).json({ error: 'Usuário não autenticado' });
+        return null;
+    }
+    return String(req.user.id);
+};
+
+export const createPlantio = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const {
+            planta_ou_semente_id,
+            especie_id,
+            especie_nome_cientifico,
+            grupo_id,
+            data_plantio,
+            imagem_id,
+        } = req.body ?? {};
+        const plantio = await PlantioService.create(userId, {
+            planta_ou_semente_id: typeof planta_ou_semente_id === 'string' ? planta_ou_semente_id : undefined,
+            especie_id: typeof especie_id === 'string' ? especie_id : undefined,
+            especie_nome_cientifico: typeof especie_nome_cientifico === 'string' ? especie_nome_cientifico : undefined,
+            grupo_id: grupo_id ?? null,
+            data_plantio: typeof data_plantio === 'string' ? data_plantio : null,
+            imagem_id: typeof imagem_id === 'string' ? imagem_id : undefined,
+        });
+        res.status(201).json({ message: 'Plantio criado com sucesso', plantio });
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const listMyPlantios = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await PlantioService.listMine(userId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const listPublicPlantios = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await PlantioService.listPublic(userId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const listPlantiosByPlanta = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await PlantioService.listByPlanta(userId, req.params.plantaId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const getPlantio = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await PlantioService.getById(req.params.plantioId, userId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const setPlantioPublic = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const isPublic = !!req.body?.public;
+        res.json(await PlantioService.setPublic(req.params.plantioId, userId, isPublic));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const removePlantio = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        await PlantioService.remove(req.params.plantioId, userId);
+        res.status(204).end();
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const listPlantioImagens = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await PlantioImagemService.list(userId, req.params.plantioId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const addPlantioImagem = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const { imagem_id, principal } = req.body ?? {};
+        const img = await PlantioImagemService.add(userId, req.params.plantioId, imagem_id, !!principal);
+        res.status(201).json(img);
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const setPlantioImagemPrincipal = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        await PlantioImagemService.setPrincipal(userId, req.params.plantioId, req.params.plantioImagemId);
+        res.status(204).end();
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const removePlantioImagem = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        await PlantioImagemService.remove(userId, req.params.plantioId, req.params.plantioImagemId);
+        res.status(204).end();
+    } catch (e) { handleServiceError(e, res); }
+};

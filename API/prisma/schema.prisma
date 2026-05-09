@@ -127,6 +127,22 @@ model Usuario {
   politicas_revogadas      PoliticaDePrivacidade[]            @relation("PoliticaDePrivacidadeRevogador")
   usuario_termos_de_uso    UsuarioTermosDeUso[]               @relation("UsuarioTermosDeUso")
   usuario_politicas        UsuarioPoliticaDePrivacidade[]     @relation("UsuarioPoliticaDePrivacidade")
+  // Plantas (Stage 1)
+  plantas_ou_sementes_criadas        PlantaOuSemente[]         @relation("PlantaOuSementeCreator")
+  plantas_ou_sementes_denounced      PlantaOuSemente[]         @relation("PlantaOuSementeDenouncer")
+  plantas_ou_sementes_allowed        PlantaOuSemente[]         @relation("PlantaOuSementeAllower")
+  plantas_ou_sementes_public_changes PlantaOuSementePublic[]   @relation("PlantaOuSementePublicChanger")
+  planta_nomes_criados               PlantaNome[]              @relation("PlantaNomeCreator")
+  planta_descricoes_criadas          PlantaDescricao[]         @relation("PlantaDescricaoCreator")
+  planta_imagens_criadas             PlantaImagem[]            @relation("PlantaImagemCreator")
+  planta_imagens_deletadas           PlantaImagem[]            @relation("PlantaImagemDeleter")
+  // Plantios (Stage 2)
+  plantios_criados                   Plantio[]                 @relation("PlantioCreator")
+  plantios_denounced                 Plantio[]                 @relation("PlantioDenouncer")
+  plantios_allowed                   Plantio[]                 @relation("PlantioAllower")
+  plantios_public_changes            PlantioPublic[]           @relation("PlantioPublicChanger")
+  plantio_imagens_criadas            PlantioImagem[]           @relation("PlantioImagemCreator")
+  plantio_imagens_deletadas          PlantioImagem[]           @relation("PlantioImagemDeleter")
 
   @@map("usuario")
 }
@@ -727,6 +743,8 @@ model Grupo {
   posts_fornecedor      Post[]                             @relation("PostGrupoFornecedor")
   fornece               GrupoOuUsuarioFornece[]            @relation("ForneceGrupo")
   produtos_produtor     Produto[]                          @relation("ProdutoGrupoProdutor")
+  plantas_ou_sementes   PlantaOuSemente[]
+  plantios              Plantio[]
 
   @@map("grupo")
 }
@@ -841,7 +859,9 @@ model Especie {
   especie_crioula  Boolean  @default(false)
 
   // Relations
-  produtos Produto[]
+  produtos          Produto[]
+  plantas_ou_sementes PlantaOuSemente[]
+  plantios          Plantio[]
 
   @@map("especie")
 }
@@ -1125,8 +1145,185 @@ model Imagem {
   post_imagens    PostImagem[]
   usuario_imagens UsuarioImagem[]
   grupo_imagens   GrupoImagem[]
+  planta_imagens  PlantaImagem[]
+  plantio_imagens PlantioImagem[]
 
   @@map("imagem")
+}
+
+// =============================================================================
+// PLANTS — Stage 1: planta_ou_semente + sub-resources
+// =============================================================================
+// public defaults to TRUE in SQL but the API enforces private-by-default at
+// creation time per LGPD. The history table planta_ou_semente_public records
+// every visibility change.
+// =============================================================================
+
+model PlantaOuSemente {
+  id            String    @id @default(uuid()) @db.Uuid
+  especie_id    String    @db.Uuid
+  grupo_id      String?   @db.Uuid
+  public        Boolean   @default(true)
+  denounced     Boolean   @default(false)
+  denounced_by  String?   @db.Uuid
+  denounced_at  DateTime? @db.Timestamp(3)
+  allowed       Boolean   @default(false)
+  allowed_by    String?   @db.Uuid
+  allowed_at    DateTime? @db.Timestamp(3)
+  created_by    String    @db.Uuid
+  created_at    DateTime  @default(now()) @db.Timestamp(3)
+
+  // Relations
+  especie         Especie                 @relation(fields: [especie_id], references: [id], onDelete: Cascade)
+  grupo           Grupo?                  @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
+  creator         Usuario                 @relation("PlantaOuSementeCreator",  fields: [created_by],   references: [id], onDelete: Cascade)
+  denouncer       Usuario?                @relation("PlantaOuSementeDenouncer", fields: [denounced_by], references: [id], onDelete: SetNull)
+  allower         Usuario?                @relation("PlantaOuSementeAllower",   fields: [allowed_by],   references: [id], onDelete: SetNull)
+  planta_nomes      PlantaNome[]
+  planta_descricoes PlantaDescricao[]
+  planta_imagens    PlantaImagem[]
+  public_changes    PlantaOuSementePublic[]
+  plantios          Plantio[]
+
+  @@index([created_by])
+  @@index([especie_id])
+  @@map("planta_ou_semente")
+}
+
+model PlantaNome {
+  id                   String   @id @default(uuid()) @db.Uuid
+  planta_ou_semente_id String   @db.Uuid
+  nome                 String   @db.VarChar(255)
+  created_by           String   @db.Uuid
+  created_at           DateTime @default(now()) @db.Timestamp(3)
+
+  planta_ou_semente PlantaOuSemente @relation(fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
+  creator           Usuario         @relation("PlantaNomeCreator", fields: [created_by], references: [id], onDelete: Cascade)
+
+  @@index([planta_ou_semente_id, created_at])
+  @@map("planta_nome")
+}
+
+model PlantaDescricao {
+  id                   String   @id @default(uuid()) @db.Uuid
+  planta_ou_semente_id String   @db.Uuid
+  descricao            String   @db.Text
+  created_by           String   @db.Uuid
+  created_at           DateTime @default(now()) @db.Timestamp(3)
+
+  planta_ou_semente PlantaOuSemente @relation(fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
+  creator           Usuario         @relation("PlantaDescricaoCreator", fields: [created_by], references: [id], onDelete: Cascade)
+
+  @@index([planta_ou_semente_id, created_at])
+  @@map("planta_descricao")
+}
+
+model PlantaImagem {
+  id                   String    @id @default(uuid()) @db.Uuid
+  planta_ou_semente_id String    @db.Uuid
+  imagem_id            String    @db.Uuid
+  principal            Boolean   @default(false)
+  created_by           String    @db.Uuid
+  created_at           DateTime  @default(now()) @db.Timestamp(3)
+  deleted              Boolean   @default(false)
+  deleted_by           String?   @db.Uuid
+  deleted_at           DateTime? @db.Timestamp(3)
+
+  planta_ou_semente PlantaOuSemente @relation(fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
+  imagem            Imagem          @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+  creator           Usuario         @relation("PlantaImagemCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter           Usuario?        @relation("PlantaImagemDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+
+  @@index([planta_ou_semente_id])
+  @@map("planta_imagem")
+}
+
+model PlantaOuSementePublic {
+  id                   String   @id @default(uuid()) @db.Uuid
+  planta_ou_semente_id String   @db.Uuid
+  public               Boolean
+  public_by            String   @db.Uuid
+  public_at            DateTime @default(now()) @db.Timestamp(3)
+
+  planta_ou_semente PlantaOuSemente @relation(fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
+  public_changer    Usuario         @relation("PlantaOuSementePublicChanger", fields: [public_by], references: [id], onDelete: Cascade)
+
+  @@index([planta_ou_semente_id, public_at])
+  @@map("planta_ou_semente_public")
+}
+
+// =============================================================================
+// PLANTIOS — Stage 2: planting records
+// =============================================================================
+// Same private-by-default + moderation pattern as PlantaOuSemente.
+// Optionally linked to a specific PlantaOuSemente (planta_ou_semente_id).
+// =============================================================================
+
+model Plantio {
+  id                   String    @id @default(uuid()) @db.Uuid
+  especie_id           String    @db.Uuid
+  grupo_id             String?   @db.Uuid
+  planta_ou_semente_id String?   @db.Uuid
+  data_plantio         DateTime? @db.Date
+  public               Boolean   @default(false)
+  denounced            Boolean   @default(false)
+  denounced_by         String?   @db.Uuid
+  denounced_at         DateTime? @db.Timestamp(3)
+  allowed              Boolean   @default(false)
+  allowed_by           String?   @db.Uuid
+  allowed_at           DateTime? @db.Timestamp(3)
+  created_by           String    @db.Uuid
+  created_at           DateTime  @default(now()) @db.Timestamp(3)
+
+  especie           Especie          @relation(fields: [especie_id], references: [id], onDelete: Cascade)
+  grupo             Grupo?           @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
+  planta_ou_semente PlantaOuSemente? @relation(fields: [planta_ou_semente_id], references: [id], onDelete: SetNull)
+  creator           Usuario          @relation("PlantioCreator",   fields: [created_by],   references: [id], onDelete: Cascade)
+  denouncer         Usuario?         @relation("PlantioDenouncer", fields: [denounced_by], references: [id], onDelete: SetNull)
+  allower           Usuario?         @relation("PlantioAllower",   fields: [allowed_by],   references: [id], onDelete: SetNull)
+  plantio_imagens   PlantioImagem[]
+  public_changes    PlantioPublic[]
+
+  @@index([created_by])
+  @@index([especie_id])
+  @@index([planta_ou_semente_id])
+  @@map("plantio")
+}
+
+model PlantioImagem {
+  id          String    @id @default(uuid()) @db.Uuid
+  plantio_id  String    @db.Uuid
+  imagem_id   String    @db.Uuid
+  ordem       Int       @default(0)
+  principal   Boolean   @default(false)
+  created_by  String    @db.Uuid
+  created_at  DateTime  @default(now()) @db.Timestamp(3)
+  deleted     Boolean   @default(false)
+  deleted_by  String?   @db.Uuid
+  deleted_at  DateTime? @db.Timestamp(3)
+
+  plantio  Plantio  @relation(fields: [plantio_id], references: [id], onDelete: Cascade)
+  imagem   Imagem   @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+  creator  Usuario  @relation("PlantioImagemCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter  Usuario? @relation("PlantioImagemDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+
+  @@index([plantio_id])
+  @@index([plantio_id, ordem])
+  @@map("plantio_imagem")
+}
+
+model PlantioPublic {
+  id          String   @id @default(uuid()) @db.Uuid
+  plantio_id  String   @db.Uuid
+  public      Boolean
+  public_by   String   @db.Uuid
+  public_at   DateTime @default(now()) @db.Timestamp(3)
+
+  plantio        Plantio @relation(fields: [plantio_id], references: [id], onDelete: Cascade)
+  public_changer Usuario @relation("PlantioPublicChanger", fields: [public_by], references: [id], onDelete: Cascade)
+
+  @@index([plantio_id, public_at])
+  @@map("plantio_public")
 }
 
 model UsuarioImagem {

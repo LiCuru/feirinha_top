@@ -37,7 +37,24 @@ import {
     cepPreviewBody, addEnderecoBody, socialProfileBody, whatsappBody,
     createGrupoBody, updateGrupoBody,
     grupoGrantParams, grantAccessBody,
+    plantaIdParams, plantaImagemParams,
+    createPlantaBody, updatePlantaNomeBody, updatePlantaDescricaoBody,
+    updatePlantaEspecieBody,
+    setPlantaPublicBody, addPlantaImagemBody,
+    plantioIdParams, plantioImagemParams,
+    createPlantioBody, setPlantioPublicBody, addPlantioImagemBody,
 } from './middleware/validationPerfil';
+import {
+    createPlanta, listMyPlantas, listPublicPlantas, getPlanta,
+    setPlantaPublic, removePlanta,
+    updatePlantaNome, updatePlantaDescricao, updatePlantaEspecie,
+    listPlantaImagens, addPlantaImagem, setPlantaImagemPrincipal, removePlantaImagem,
+} from './controllers/planta.controllers';
+import {
+    createPlantio, listMyPlantios, listPublicPlantios, listPlantiosByPlanta, getPlantio,
+    setPlantioPublic, removePlantio,
+    listPlantioImagens, addPlantioImagem, setPlantioImagemPrincipal, removePlantioImagem,
+} from './controllers/plantio.controllers';
 import {
     listFuncionalidadesAuth, listAcessosAuth,
     listGrupoMembers, searchGrupoUserCandidates,
@@ -555,6 +572,43 @@ taskRouter.get('/auth/grupos/:grupoId/members',                             ...A
 taskRouter.get('/auth/grupos/:grupoId/members/search',                      ...A, validateParams(grupoIdParams),    searchGrupoUserCandidates);
 taskRouter.post('/auth/grupos/:grupoId/grants',                             ...A, validateParams(grupoIdParams),    validateBody(grantAccessBody), grantGrupoMemberAccess);
 taskRouter.delete('/auth/grupos/:grupoId/grants/:grantId',                  ...A, validateParams(grupoGrantParams), revokeGrupoMemberAccess);
+
+// ── Plantas (Stage 1) ────────────────────────────────────────────────────────
+// LGPD-aligned: plants default to private; only owner sees them until they
+// explicitly opt in via PUT /:plantaId/public.
+taskRouter.post  ('/auth/plantas',                              ...A, validateBody(createPlantaBody),                                     createPlanta);
+taskRouter.get   ('/auth/plantas',                              ...A,                                                                     listMyPlantas);
+taskRouter.get   ('/auth/plantas/public',                       ...A,                                                                     listPublicPlantas);
+taskRouter.get   ('/auth/plantas/:plantaId',                    ...A, validateParams(plantaIdParams),                                     getPlanta);
+taskRouter.put   ('/auth/plantas/:plantaId/public',             ...A, validateParams(plantaIdParams),     validateBody(setPlantaPublicBody),    setPlantaPublic);
+taskRouter.delete('/auth/plantas/:plantaId',                    ...A, validateParams(plantaIdParams),                                     removePlanta);
+
+taskRouter.put   ('/auth/plantas/:plantaId/nome',               ...A, validateParams(plantaIdParams),     validateBody(updatePlantaNomeBody),      updatePlantaNome);
+taskRouter.put   ('/auth/plantas/:plantaId/descricao',          ...A, validateParams(plantaIdParams),     validateBody(updatePlantaDescricaoBody), updatePlantaDescricao);
+taskRouter.put   ('/auth/plantas/:plantaId/especie',            ...A, validateParams(plantaIdParams),     validateBody(updatePlantaEspecieBody),   updatePlantaEspecie);
+
+taskRouter.get   ('/auth/plantas/:plantaId/imagens',                       ...A, validateParams(plantaIdParams),                                            listPlantaImagens);
+taskRouter.post  ('/auth/plantas/:plantaId/imagens',                       ...A, validateParams(plantaIdParams),     validateBody(addPlantaImagemBody),     addPlantaImagem);
+taskRouter.put   ('/auth/plantas/:plantaId/imagens/:plantaImagemId/principal', ...A, validateParams(plantaImagemParams),                                     setPlantaImagemPrincipal);
+taskRouter.delete('/auth/plantas/:plantaId/imagens/:plantaImagemId',       ...A, validateParams(plantaImagemParams),                                        removePlantaImagem);
+
+// Plantios scoped under a planta (handy for "show me this plant's plantings").
+taskRouter.get   ('/auth/plantas/:plantaId/plantios',           ...A, validateParams(plantaIdParams),                                       listPlantiosByPlanta);
+
+// ── Plantios (Stage 2) ──────────────────────────────────────────────────────
+// Same LGPD private-by-default + moderation pattern as plantas.
+taskRouter.post  ('/auth/plantios',                              ...A, validateBody(createPlantioBody),                                    createPlantio);
+taskRouter.get   ('/auth/plantios',                              ...A,                                                                     listMyPlantios);
+taskRouter.get   ('/auth/plantios/public',                       ...A,                                                                     listPublicPlantios);
+taskRouter.get   ('/auth/plantios/:plantioId',                   ...A, validateParams(plantioIdParams),                                    getPlantio);
+taskRouter.put   ('/auth/plantios/:plantioId/public',            ...A, validateParams(plantioIdParams),    validateBody(setPlantioPublicBody), setPlantioPublic);
+taskRouter.delete('/auth/plantios/:plantioId',                   ...A, validateParams(plantioIdParams),                                    removePlantio);
+
+taskRouter.get   ('/auth/plantios/:plantioId/imagens',                          ...A, validateParams(plantioIdParams),                                              listPlantioImagens);
+taskRouter.post  ('/auth/plantios/:plantioId/imagens',                          ...A, validateParams(plantioIdParams),     validateBody(addPlantioImagemBody),       addPlantioImagem);
+taskRouter.put   ('/auth/plantios/:plantioId/imagens/:plantioImagemId/principal', ...A, validateParams(plantioImagemParams),                                          setPlantioImagemPrincipal);
+taskRouter.delete('/auth/plantios/:plantioId/imagens/:plantioImagemId',         ...A, validateParams(plantioImagemParams),                                          removePlantioImagem);
+
 taskRouter.put('/auth/change-password',
     authenticateSession,
     verifyDevice,

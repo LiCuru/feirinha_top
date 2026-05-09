@@ -146,3 +146,95 @@ export const grantAccessBody = Joi.object({
         'string.guid':  'acessoId deve ser um UUID válido',
     }),
 });
+
+// ── Plantas (Stage 1) ───────────────────────────────────────────────────────
+export const plantaIdParams = Joi.object({
+    plantaId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const plantaImagemParams = Joi.object({
+    plantaId:        Joi.string().guid({ version: ['uuidv4'] }).required(),
+    plantaImagemId:  Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const createPlantaBody = Joi.object({
+    especie_id:               Joi.string().guid({ version: ['uuidv4'] }).optional(),
+    especie_nome_cientifico:  Joi.string().trim().min(2).max(255).optional().allow('', null),
+    grupo_id:                 Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+    nome:                     Joi.string().trim().min(2).max(255).required().messages({
+        'string.min': 'Nome deve ter ao menos 2 caracteres',
+        'string.max': 'Nome muito longo (máximo 255 caracteres)',
+        'any.required': 'Nome é obrigatório',
+    }),
+    descricao:                Joi.string().trim().max(5000).optional().allow('', null),
+    imagem_id:                Joi.string().guid({ version: ['uuidv4'] }).optional(),
+});
+
+export const updatePlantaNomeBody = Joi.object({
+    nome: Joi.string().trim().min(2).max(255).required().messages({
+        'string.min': 'Nome deve ter ao menos 2 caracteres',
+        'string.max': 'Nome muito longo (máximo 255 caracteres)',
+    }),
+});
+
+export const updatePlantaDescricaoBody = Joi.object({
+    descricao: Joi.string().trim().max(5000).required().allow('').messages({
+        'string.max': 'Descrição muito longa (máximo 5000 caracteres)',
+    }),
+});
+
+export const updatePlantaEspecieBody = Joi.object({
+    especie_nome_cientifico: Joi.string().trim().max(255).required().allow('').messages({
+        'string.max': 'Nome científico muito longo (máximo 255 caracteres)',
+        'any.required': 'especie_nome_cientifico é obrigatório',
+    }),
+});
+
+export const setPlantaPublicBody = Joi.object({
+    public: Joi.boolean().required().messages({
+        'any.required': 'public (boolean) é obrigatório',
+    }),
+});
+
+export const addPlantaImagemBody = Joi.object({
+    imagem_id: Joi.string().guid({ version: ['uuidv4'] }).required().messages({
+        'any.required': 'imagem_id é obrigatório',
+        'string.guid':  'imagem_id deve ser um UUID válido',
+    }),
+    principal: Joi.boolean().optional(),
+});
+
+// ── Plantios (Stage 2) ──────────────────────────────────────────────────────
+export const plantioIdParams = Joi.object({
+    plantioId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const plantioImagemParams = Joi.object({
+    plantioId:        Joi.string().guid({ version: ['uuidv4'] }).required(),
+    plantioImagemId:  Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const createPlantioBody = Joi.object({
+    planta_ou_semente_id:     Joi.string().guid({ version: ['uuidv4'] }).optional(),
+    especie_id:               Joi.string().guid({ version: ['uuidv4'] }).optional(),
+    especie_nome_cientifico:  Joi.string().trim().min(2).max(255).optional().allow('', null),
+    grupo_id:                 Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+    data_plantio:             Joi.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_plantio deve estar no formato ISO (YYYY-MM-DD)',
+    }),
+    imagem_id:                Joi.string().guid({ version: ['uuidv4'] }).optional(),
+});
+
+export const setPlantioPublicBody = Joi.object({
+    public: Joi.boolean().required().messages({
+        'any.required': 'public (boolean) é obrigatório',
+    }),
+});
+
+export const addPlantioImagemBody = Joi.object({
+    imagem_id: Joi.string().guid({ version: ['uuidv4'] }).required().messages({
+        'any.required': 'imagem_id é obrigatório',
+        'string.guid':  'imagem_id deve ser um UUID válido',
+    }),
+    principal: Joi.boolean().optional(),
+});

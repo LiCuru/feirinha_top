@@ -686,6 +686,7 @@ Table plantio [headercolor: #e67e22, note: 'Planting records. public=FALSE by de
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   grupo_id uuid [ref: > grupo.id]
+  planta_ou_semente_id uuid [ref: > planta_ou_semente.id, note: 'Optional link to a specific plant instance']
   data_plantio date
   public boolean [not null, default: false]
   denounced boolean [not null, default: false]

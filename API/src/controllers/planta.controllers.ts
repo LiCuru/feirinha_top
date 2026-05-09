@@ -1,0 +1,141 @@
+import { Request, Response } from 'express';
+import { PlantaService } from '../services/planta/plantaService';
+import { PlantaNomeService } from '../services/planta/plantaNomeService';
+import { PlantaDescricaoService } from '../services/planta/plantaDescricaoService';
+import { PlantaImagemService } from '../services/planta/plantaImagemService';
+import { handleServiceError } from '../middleware/errorHandler';
+import '../middleware/sessionAuth';
+
+const requireAuth = (req: Request, res: Response): string | null => {
+    if (!req.user) {
+        res.status(401).json({ error: 'Usuário não autenticado' });
+        return null;
+    }
+    return String(req.user.id);
+};
+
+// ── Plant CRUD ───────────────────────────────────────────────────────────────
+
+export const createPlanta = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const { especie_id, especie_nome_cientifico, grupo_id, nome, descricao, imagem_id } = req.body ?? {};
+        const planta = await PlantaService.create(userId, {
+            especie_id: typeof especie_id === 'string' ? especie_id : undefined,
+            especie_nome_cientifico: typeof especie_nome_cientifico === 'string' ? especie_nome_cientifico : undefined,
+            grupo_id: grupo_id ?? null,
+            nome,
+            descricao: typeof descricao === 'string' ? descricao : null,
+            imagem_id: typeof imagem_id === 'string' ? imagem_id : undefined,
+        });
+        res.status(201).json({ message: 'Planta criada com sucesso', planta });
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const listMyPlantas = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await PlantaService.listMine(userId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const listPublicPlantas = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await PlantaService.listPublic(userId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const getPlanta = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await PlantaService.getById(req.params.plantaId, userId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const setPlantaPublic = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const isPublic = !!req.body?.public;
+        res.json(await PlantaService.setPublic(req.params.plantaId, userId, isPublic));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const removePlanta = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        await PlantaService.remove(req.params.plantaId, userId);
+        res.status(204).end();
+    } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Sub-resources ────────────────────────────────────────────────────────────
+
+export const updatePlantaNome = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await PlantaNomeService.update(req.params.plantaId, userId, req.body?.nome ?? ''));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const updatePlantaDescricao = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await PlantaDescricaoService.update(req.params.plantaId, userId, req.body?.descricao ?? ''));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const updatePlantaEspecie = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const nomeCientifico = typeof req.body?.especie_nome_cientifico === 'string'
+            ? req.body.especie_nome_cientifico
+            : '';
+        res.json(await PlantaService.setEspecieByName(req.params.plantaId, userId, nomeCientifico));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const listPlantaImagens = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await PlantaImagemService.list(userId, req.params.plantaId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const addPlantaImagem = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const { imagem_id, principal } = req.body ?? {};
+        const img = await PlantaImagemService.add(userId, req.params.plantaId, imagem_id, !!principal);
+        res.status(201).json(img);
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const setPlantaImagemPrincipal = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        await PlantaImagemService.setPrincipal(userId, req.params.plantaId, req.params.plantaImagemId);
+        res.status(204).end();
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const removePlantaImagem = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        await PlantaImagemService.remove(userId, req.params.plantaId, req.params.plantaImagemId);
+        res.status(204).end();
+    } catch (e) { handleServiceError(e, res); }
+};

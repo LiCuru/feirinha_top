@@ -247,3 +247,70 @@ jobs:
             VITE_POSTHOG_HOST=${{ secrets.VITE_POSTHOG_HOST }}
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
+
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment:
+      name: production
+      url: https://feirinhadesementes.com.br
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Install doctl
+        uses: digitalocean/action-doctl@v2
+        with:
+          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Configure kubeconfig
+        run: doctl kubernetes cluster kubeconfig save --expiry-seconds 600 feirinha-project
+
+      - name: Apply manifests
+        run: |
+          kubectl apply -f k8s/production/namespace.yaml
+          kubectl apply -f k8s/production/configmap.yaml
+          kubectl apply -f k8s/cluster-issuer.yaml
+
+          # Create/update runtime secrets
+          kubectl create secret generic feirinha-secrets \
+            --from-literal=turnstile-secret-key=${{ secrets.TURNSTILE_SECRET_KEY }} \
+            --from-literal=spaces-access-key=${{ secrets.SPACES_ACCESS_KEY }} \
+            --from-literal=spaces-secret-key=${{ secrets.SPACES_SECRET_KEY }} \
+            --from-literal=spaces-bucket=${{ secrets.SPACES_BUCKET }} \
+            --from-literal=spaces-endpoint=${{ secrets.SPACES_ENDPOINT }} \
+            --from-literal=spaces-region=${{ secrets.SPACES_REGION }} \
+            --from-literal=spaces-cdn-url=${{ secrets.SPACES_CDN_URL }} \
+            --from-literal=sightengine-api-user=${{ secrets.SIGHTENGINE_API_USER }} \
+            --from-literal=sightengine-api-secret=${{ secrets.SIGHTENGINE_API_SECRET }} \
+            --namespace=production \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+          kubectl apply -f k8s/production/api-deployment.yaml
+          kubectl apply -f k8s/production/frontend-deployment.yaml
+          kubectl apply -f k8s/production/ingress.yaml
+
+      - name: Update image tags
+        run: |
+          kubectl set image deployment/feirinha-api \
+            api=${{ env.API_IMAGE }}:${{ github.sha }} \
+            --namespace=production
+          kubectl set image deployment/feirinha-frontend \
+            frontend=${{ env.FRONTEND_IMAGE }}:${{ github.sha }} \
+            --namespace=production
+
+      - name: Wait for rollout
+        run: |
+          kubectl rollout status deployment/feirinha-api --namespace=production --timeout=180s
+          kubectl rollout status deployment/feirinha-frontend --namespace=production --timeout=180s
+
+      - name: Verify deployment
+        run: |
+          kubectl get pods --namespace=production
+          kubectl get ingress --namespace=production

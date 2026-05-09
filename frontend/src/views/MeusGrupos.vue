@@ -1,0 +1,205 @@
+<template>
+    <n-dialog-provider>
+        <div class="container">
+            <h1 class="titulo">Meus grupos</h1>
+        </div>
+
+        <div class="container">
+            <n-card class="grupos-card" size="small">
+                <n-spin v-if="loading" />
+                <template v-else>
+                    <n-empty
+                        v-if="grupos.length === 0"
+                        description="Você ainda não faz parte de nenhum grupo"
+                        style="margin-bottom: 16px;"
+                    />
+                    <n-space v-else vertical size="medium" style="margin-bottom: 16px;">
+                        <n-card v-for="g in grupos" :key="g.id" size="small" :bordered="true">
+                            <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
+                                <div style="flex: 1; min-width: 200px;">
+                                    <n-text strong>{{ g.nome ?? '(sem nome)' }}</n-text>
+                                    <n-tag
+                                        :type="g.is_creator ? 'success' : 'info'"
+                                        size="small"
+                                        style="margin-left: 8px;"
+                                    >
+                                        {{ g.is_creator ? 'Criador' : 'Membro' }}
+                                    </n-tag>
+                                    <br/>
+                                    <n-text depth="3" style="font-size: 0.85rem;">
+                                        {{ g.username_slug ? `feirinhadesementes.com/g/${g.username_slug}` : 'Sem slug' }}
+                                    </n-text>
+                                </div>
+                                <n-button size="small" type="primary" @click="goToGrupo(g.id)">
+                                    Editar
+                                </n-button>
+                            </n-space>
+                        </n-card>
+                    </n-space>
+
+                    <n-divider style="margin: 12px 0;">Criar novo grupo</n-divider>
+
+                    <n-button type="primary" block @click="showCreate = true">
+                        Criar grupo
+                    </n-button>
+                </template>
+            </n-card>
+        </div>
+
+        <n-modal v-model:show="showCreate" :mask-closable="!creating">
+            <n-card style="width: 480px" title="Criar grupo" :bordered="false" size="huge" role="dialog" aria-modal="true">
+                <n-space vertical size="medium">
+                    <n-input
+                        v-model:value="form.nome"
+                        placeholder="Nome do grupo (obrigatório)"
+                        :disabled="creating"
+                        maxlength="255"
+                        show-count
+                    />
+                    <n-input
+                        v-model:value="form.slug"
+                        placeholder="Slug (opcional, ex: feirinha-da-vila)"
+                        :disabled="creating"
+                        maxlength="100"
+                    />
+                    <n-input
+                        v-model:value="form.cnpj"
+                        placeholder="CNPJ (opcional)"
+                        :disabled="creating"
+                        maxlength="18"
+                    />
+                    <n-switch v-model:value="form.is_vendedor" :disabled="creating">
+                        <template #checked>É vendedor</template>
+                        <template #unchecked>Não é vendedor</template>
+                    </n-switch>
+
+                    <n-space justify="end">
+                        <n-button :disabled="creating" @click="cancelCreate">Cancelar</n-button>
+                        <n-button
+                            type="primary"
+                            :loading="creating"
+                            :disabled="!form.nome.trim()"
+                            @click="handleCreate"
+                        >
+                            Criar
+                        </n-button>
+                    </n-space>
+                </n-space>
+            </n-card>
+        </n-modal>
+    </n-dialog-provider>
+</template>
+
+<script setup lang="ts">
+import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { useMessage } from 'naive-ui'
+import { api } from '../utils/api'
+
+interface GrupoListItem {
+  id: string
+  nome: string | null
+  username_slug: string | null
+  cnpj: string | null
+  is_vendedor: boolean
+  is_creator: boolean
+  created_at: string
+}
+
+const router  = useRouter()
+const message = useMessage()
+
+const grupos     = ref<GrupoListItem[]>([])
+const loading    = ref(true)
+const showCreate = ref(false)
+const creating   = ref(false)
+const form       = ref({ nome: '', slug: '', cnpj: '', is_vendedor: false })
+
+async function loadGrupos() {
+  loading.value = true
+  try {
+    const res = await api.get('/auth/grupos')
+    if (!res.ok) {
+      message.error('Erro ao carregar grupos')
+      return
+    }
+    grupos.value = await res.json()
+  } catch {
+    message.error('Erro de conexão ao carregar grupos')
+  } finally {
+    loading.value = false
+  }
+}
+
+function cancelCreate() {
+  showCreate.value = false
+  form.value = { nome: '', slug: '', cnpj: '', is_vendedor: false }
+}
+
+async function handleCreate() {
+  const body: Record<string, unknown> = { nome: form.value.nome.trim() }
+  if (form.value.slug.trim())  body.slug  = form.value.slug.trim().toLowerCase()
+  if (form.value.cnpj.trim())  body.cnpj  = form.value.cnpj.trim()
+  if (form.value.is_vendedor)  body.is_vendedor = true
+
+  creating.value = true
+  try {
+    const res = await api.post('/auth/grupos', body)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao criar grupo')
+      return
+    }
+    message.success('Grupo criado!')
+    cancelCreate()
+    router.push({ name: 'atualizar-grupo', params: { grupoId: data.grupo.id } })
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    creating.value = false
+  }
+}
+
+function goToGrupo(grupoId: string) {
+  router.push({ name: 'atualizar-grupo', params: { grupoId } })
+}
+
+onMounted(loadGrupos)
+</script>
+
+<style scoped lang="sass">
+$tablet: 640px
+$desktop: 900px
+
+h1
+    color: white
+    text-align: center
+    font-weight: bold
+    font-size: 1.3rem
+    margin-top: 2.5rem
+
+.container
+    display: flex
+    justify-content: center
+
+.grupos-card
+    width: 100%
+    max-width: 600px
+
+@media (max-width: $tablet)
+    .container
+        width: 100vw
+        margin-bottom: 1rem
+
+@media (min-width: $tablet)
+    .container
+        width: 90vw
+        margin: auto
+        margin-bottom: 3rem
+
+@media (min-width: $desktop)
+    .container
+        width: 50vw
+        margin: auto
+        margin-bottom: 3rem
+</style>

@@ -217,6 +217,77 @@ Table endereco [headercolor: #011B4E] {
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
+// =============================================================================
+// GEOGRAPHIC CONTEXT REFERENCE TABLES
+// =============================================================================
+// clima: Köppen-Geiger classification, derived from (latitude, longitude) at
+//        observation insert time via in-process raster lookup.
+// solo:  SiBCS classification, suggested from coordinates via EMBRAPA AgroAPI;
+//        user can override the suggestion with on-site observation.
+// =============================================================================
+
+Table clima [headercolor: #e84393, note: 'Köppen-Geiger climate classifications. Seeded reference table.'] {
+  id uuid [pk]
+  koppen_code varchar(5) [not null, unique, note: 'Standard code: Af, Am, Aw, BWh, Cfa, Dwa, ET, EF, etc.']
+  koppen_label varchar(100) [not null]
+  descricao_pt text
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table solo [headercolor: #e84393, note: 'SiBCS (EMBRAPA) soil classifications. Seeded with the 13 main orders; admins may extend.'] {
+  id uuid [pk]
+  sibcs_code varchar(20) [unique]
+  sibcs_label varchar(255) [not null]
+  descricao_pt text
+  banned boolean [not null, default: false]
+  banned_by uuid [ref: > usuario.id]
+  banned_at timestamp(3)
+  created_by uuid [not null, ref: > usuario.id, note: 'System user 00000000-0000-0000-0000-000000000001 for seeded rows']
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table clima_lookup_cache [headercolor: #e84393, note: 'Cache of (lat, lon) -> clima_id at ~1km grid.'] {
+  lat_rounded decimal(6,2) [not null]
+  lon_rounded decimal(7,2) [not null]
+  clima_id uuid [not null, ref: > clima.id]
+  looked_up_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (lat_rounded, lon_rounded) [pk, name: 'pk_clima_lookup_cache']
+  }
+}
+
+Table solo_lookup_cache [headercolor: #e84393, note: 'Cache of (lat, lon) -> solo_id from EMBRAPA AgroAPI.'] {
+  lat_rounded decimal(6,2) [not null]
+  lon_rounded decimal(7,2) [not null]
+  solo_id uuid [not null, ref: > solo.id]
+  source varchar(20) [not null, default: 'embrapa']
+  looked_up_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (lat_rounded, lon_rounded) [pk, name: 'pk_solo_lookup_cache']
+  }
+}
+
+Table observacao_localizacao [headercolor: #16A085, note: 'Geographic context shared across all especie_* observation tables. One row per observation; clima/solo are derived from coords (Köppen + EMBRAPA AgroAPI).'] {
+  id uuid [pk]
+  city varchar(100)
+  state varchar(100)
+  country varchar(100) [default: 'Brasil']
+  latitude decimal(10,8)
+  longitude decimal(11,8)
+  clima_id uuid [ref: > clima.id]
+  solo_id uuid [ref: > solo.id]
+  solo_source varchar(20) [note: 'embrapa | user | expert | unknown']
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    clima_id [name: 'idx_observacao_localizacao_clima_id']
+    solo_id [name: 'idx_observacao_localizacao_solo_id']
+    (latitude, longitude) [name: 'idx_observacao_localizacao_lat_lon']
+  }
+}
+
 Table especie [headercolor: #808080] {
   id uuid [pk]
   nome_cientifico varchar(255)
@@ -267,21 +338,84 @@ Table parte_da_planta [headercolor: #808080] {
   banned_at timestamp(3)
 }
 
+// =============================================================================
+// BOTANICAL OBSERVATION VOCABULARIES (admin-extensible reference tables)
+// Each replaces a previously free-text VARCHAR(255) attribute on the
+// corresponding especie_* observation table. Pattern matches parte_da_planta.
+// =============================================================================
+
+Table luz [headercolor: #e84393, note: 'Light requirements vocabulary (sol pleno, meia-sombra, sombra, sol filtrado).'] {
+  id uuid [pk]
+  luz varchar(100) [not null, unique]
+  descricao_pt text
+  banned boolean [not null, default: false]
+  banned_by uuid [ref: > usuario.id]
+  banned_at timestamp(3)
+  created_by uuid [not null, ref: > usuario.id, note: 'System user 00000000-0000-0000-0000-000000000001 for seeded rows']
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table necessidade_agua [headercolor: #e84393, note: 'Water requirements vocabulary (baixa, média, alta, muito alta).'] {
+  id uuid [pk]
+  necessidade_agua varchar(100) [not null, unique]
+  descricao_pt text
+  banned boolean [not null, default: false]
+  banned_by uuid [ref: > usuario.id]
+  banned_at timestamp(3)
+  created_by uuid [not null, ref: > usuario.id, note: 'System user 00000000-0000-0000-0000-000000000001 for seeded rows']
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table polinizacao [headercolor: #e84393, note: 'Pollination types vocabulary (anemofilia, entomofilia, ornitofilia, etc.).'] {
+  id uuid [pk]
+  polinizacao varchar(100) [not null, unique]
+  descricao_pt text
+  banned boolean [not null, default: false]
+  banned_by uuid [ref: > usuario.id]
+  banned_at timestamp(3)
+  created_by uuid [not null, ref: > usuario.id, note: 'System user 00000000-0000-0000-0000-000000000001 for seeded rows']
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table propagacao [headercolor: #e84393, note: 'Propagation methods vocabulary (semente, estaca, divisão, etc.).'] {
+  id uuid [pk]
+  propagacao varchar(100) [not null, unique]
+  descricao_pt text
+  banned boolean [not null, default: false]
+  banned_by uuid [ref: > usuario.id]
+  banned_at timestamp(3)
+  created_by uuid [not null, ref: > usuario.id, note: 'System user 00000000-0000-0000-0000-000000000001 for seeded rows']
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table habitat_natural [headercolor: #e84393, note: 'Natural habitats / Brazilian biomes vocabulary (Mata Atlântica, Cerrado, etc.).'] {
+  id uuid [pk]
+  habitat_natural varchar(150) [not null, unique]
+  descricao_pt text
+  banned boolean [not null, default: false]
+  banned_by uuid [ref: > usuario.id]
+  banned_at timestamp(3)
+  created_by uuid [not null, ref: > usuario.id, note: 'System user 00000000-0000-0000-0000-000000000001 for seeded rows']
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table uso_economico [headercolor: #C0392B, note: 'Economic uses vocabulary (alimentação, medicinal, ornamental, etc.).'] {
+  id uuid [pk]
+  uso_economico varchar(150) [not null, unique]
+  descricao_pt text
+  banned boolean [not null, default: false]
+  banned_by uuid [ref: > usuario.id]
+  banned_at timestamp(3)
+  created_by uuid [not null, ref: > usuario.id, note: 'System user 00000000-0000-0000-0000-000000000001 for seeded rows']
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
 Table especie_habitat_natural [headercolor: #27ae60, note: 'Natural habitats where species are found'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
-  habitat_natural varchar(255) [not null]
+  habitat_natural_id uuid [not null, ref: > habitat_natural.id]
   
-  city varchar(100)
-  state varchar(100)
-  country varchar(100) [default: 'Brasil']
-  latitude decimal(10,8)
-  longitude decimal(11,8)
-  clima varchar(100)
-  solo varchar(100)
-  
-  upvotes int [default: 0]
-  downvotes int [default: 0]
+  localizacao_id uuid [ref: > observacao_localizacao.id]
   expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -294,18 +428,9 @@ Table especie_habitat_natural [headercolor: #27ae60, note: 'Natural habitats whe
 Table especie_polinizacao [headercolor: #27ae60, note: 'Pollination types and methods'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
-  polinizacao varchar(255) [not null]
+  polinizacao_id uuid [not null, ref: > polinizacao.id]
   
-  city varchar(100)
-  state varchar(100)
-  country varchar(100) [default: 'Brasil']
-  latitude decimal(10,8)
-  longitude decimal(11,8)
-  clima varchar(100)
-  solo varchar(100)
-  
-  upvotes int [default: 0]
-  downvotes int [default: 0]
+  localizacao_id uuid [ref: > observacao_localizacao.id]
   expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -315,21 +440,12 @@ Table especie_polinizacao [headercolor: #27ae60, note: 'Pollination types and me
   }
 }
 
-Table especie_preferencia_solo [headercolor: #27ae60, note: 'Soil type preferences'] {
+Table especie_preferencia_solo [headercolor: #27ae60, note: 'Soil type preferences. preferencia_solo_id = soil this species prefers; solo_id below = soil observed at the report site.'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
-  preferencia_solo varchar(255) [not null]
+  preferencia_solo_id uuid [not null, ref: > solo.id]
   
-  city varchar(100)
-  state varchar(100)
-  country varchar(100) [default: 'Brasil']
-  latitude decimal(10,8)
-  longitude decimal(11,8)
-  clima varchar(100)
-  solo varchar(100)
-  
-  upvotes int [default: 0]
-  downvotes int [default: 0]
+  localizacao_id uuid [ref: > observacao_localizacao.id]
   expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -342,18 +458,9 @@ Table especie_preferencia_solo [headercolor: #27ae60, note: 'Soil type preferenc
 Table especie_luz [headercolor: #27ae60, note: 'Light requirements (full sun, partial shade, shade, etc.)'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
-  luz varchar(255) [not null]
+  luz_id uuid [not null, ref: > luz.id]
   
-  city varchar(100)
-  state varchar(100)
-  country varchar(100) [default: 'Brasil']
-  latitude decimal(10,8)
-  longitude decimal(11,8)
-  clima varchar(100)
-  solo varchar(100)
-  
-  upvotes int [default: 0]
-  downvotes int [default: 0]
+  localizacao_id uuid [ref: > observacao_localizacao.id]
   expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -366,18 +473,9 @@ Table especie_luz [headercolor: #27ae60, note: 'Light requirements (full sun, pa
 Table especie_necessidade_agua [headercolor: #27ae60, note: 'Water requirements (low, medium, high, etc.)'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
-  necessidade_agua varchar(255) [not null]
+  necessidade_agua_id uuid [not null, ref: > necessidade_agua.id]
   
-  city varchar(100)
-  state varchar(100)
-  country varchar(100) [default: 'Brasil']
-  latitude decimal(10,8)
-  longitude decimal(11,8)
-  clima varchar(100)
-  solo varchar(100)
-  
-  upvotes int [default: 0]
-  downvotes int [default: 0]
+  localizacao_id uuid [ref: > observacao_localizacao.id]
   expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -390,18 +488,9 @@ Table especie_necessidade_agua [headercolor: #27ae60, note: 'Water requirements 
 Table especie_uso_economico [headercolor: #27ae60, note: 'Economic uses of the species'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
-  uso_economico varchar(255) [not null]
+  uso_economico_id uuid [not null, ref: > uso_economico.id]
   
-  city varchar(100)
-  state varchar(100)
-  country varchar(100) [default: 'Brasil']
-  latitude decimal(10,8)
-  longitude decimal(11,8)
-  clima varchar(100)
-  solo varchar(100)
-  
-  upvotes int [default: 0]
-  downvotes int [default: 0]
+  localizacao_id uuid [ref: > observacao_localizacao.id]
   expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -414,18 +503,9 @@ Table especie_uso_economico [headercolor: #27ae60, note: 'Economic uses of the s
 Table especie_propagacao [headercolor: #27ae60, note: 'Propagation methods (seed, cutting, division, etc.)'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
-  propagacao varchar(255) [not null]
+  propagacao_id uuid [not null, ref: > propagacao.id]
   
-  city varchar(100)
-  state varchar(100)
-  country varchar(100) [default: 'Brasil']
-  latitude decimal(10,8)
-  longitude decimal(11,8)
-  clima varchar(100)
-  solo varchar(100)
-  
-  upvotes int [default: 0]
-  downvotes int [default: 0]
+  localizacao_id uuid [ref: > observacao_localizacao.id]
   expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -461,22 +541,7 @@ Table especie_propriedade_medicinal [headercolor: #27ae60] {
   especie_id uuid [not null, ref: > especie.id]
   propriedade_medicinal_id uuid [not null, ref: > propriedade_medicinal.id]
   
-  // Geographic context
-  city varchar(100) [note: 'City where observation was made']
-  state varchar(100) [note: 'State/province']
-  country varchar(100) [default: 'Brasil']
-  latitude decimal(10,8) [note: 'Precise coordinates']
-  longitude decimal(11,8)
-  clima varchar(100)
-  solo varchar(100)
-  
-  // Community voting
-  upvotes int [default: 0, note: 'Community upvotes']
-  downvotes int [default: 0, note: 'Community downvotes']
-  expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
-  expert_downvotes int [default: 0, note: 'Expert downvotes']
-  
-  // Audit
+  localizacao_id uuid [ref: > observacao_localizacao.id]
   expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -498,22 +563,7 @@ Table especie_propriedade_agroecologica [headercolor: #27ae60] {
   especie_id uuid [not null, ref: > especie.id]
   propriedade_agroecologica_id uuid [not null, ref: > propriedade_agroecologica.id]
   
-  // Geographic context
-  city varchar(100) [note: 'City where observation was made']
-  state varchar(100) [note: 'State/province']
-  country varchar(100) [default: 'Brasil']
-  latitude decimal(10,8) [note: 'Precise coordinates']
-  longitude decimal(11,8)
-  clima varchar(100)
-  solo varchar(100)
-  
-  // Community voting
-  upvotes int [default: 0, note: 'Community upvotes']
-  downvotes int [default: 0, note: 'Community downvotes']
-  expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
-  expert_downvotes int [default: 0, note: 'Expert downvotes']
-  
-  // Audit
+  localizacao_id uuid [ref: > observacao_localizacao.id]
   expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -525,22 +575,7 @@ Table especie_mes_evento [headercolor: #27ae60, note: 'Unified table for phenolo
   tipo_evento varchar(50) [not null, note: 'Event type: plantio, floracao, frutificacao']
   mes int [not null, note: 'Month number 1-12 (1=January, 12=December)']
   
-  // Geographic context
-  city varchar(100) [note: 'City where observation was made']
-  state varchar(100) [note: 'State/province']
-  country varchar(100) [default: 'Brasil']
-  latitude decimal(10,8) [note: 'Precise coordinates']
-  longitude decimal(11,8)
-  clima varchar(100)
-  solo varchar(100)
-  
-  // Community voting
-  upvotes int [default: 0, note: 'Community upvotes']
-  downvotes int [default: 0, note: 'Community downvotes']
-  expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
-  expert_downvotes int [default: 0, note: 'Expert downvotes']
-  
-  // Audit
+  localizacao_id uuid [ref: > observacao_localizacao.id]
   expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -560,22 +595,7 @@ Table especie_dias_plantio_colheita [headercolor: #27ae60] {
   dias_max int [note: 'Maximum days from planting to harvest']
   parte_da_planta_id uuid [ref: > parte_da_planta.id]
   
-  // Geographic context
-  city varchar(100) [note: 'City where observation was made']
-  state varchar(100) [note: 'State/province']
-  country varchar(100) [default: 'Brasil']
-  latitude decimal(10,8) [note: 'Precise coordinates']
-  longitude decimal(11,8)
-  clima varchar(100)
-  solo varchar(100)
-  
-  // Community voting
-  upvotes int [default: 0, note: 'Community upvotes']
-  downvotes int [default: 0, note: 'Community downvotes']
-  expert_upvotes int [default: 0, note: 'Expert upvotes (higher weight)']
-  expert_downvotes int [default: 0, note: 'Expert downvotes']
-  
-  // Audit
+  localizacao_id uuid [ref: > observacao_localizacao.id]
   expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -662,13 +682,36 @@ Table produto_imagem [headercolor: #000000, note: 'Images associated with produc
   }
 }
 
-Table plantio [headercolor: #e67e22, note: 'Planting records'] {
+Table plantio [headercolor: #e67e22, note: 'Planting records. public=FALSE by default — owner must opt in to share.'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   grupo_id uuid [ref: > grupo.id]
   data_plantio date
+  public boolean [not null, default: false]
+  denounced boolean [not null, default: false]
+  denounced_by uuid [ref: > usuario.id]
+  denounced_at timestamp(3)
+  allowed boolean [not null, default: false]
+  allowed_by uuid [ref: > usuario.id]
+  allowed_at timestamp(3)
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    created_at [name: 'idx_plantio_public_feed', note: 'WHERE public AND NOT denounced — public-feed queries']
+  }
+}
+
+Table plantio_public [headercolor: #e67e22, note: 'History of public visibility changes for planting records'] {
+  id uuid [pk]
+  plantio_id uuid [not null, ref: > plantio.id]
+  public boolean [not null]
+  public_by uuid [not null, ref: > usuario.id]
+  public_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (plantio_id, public_at) [name: 'idx_plantio_public_plantio_id', note: 'public_at DESC']
+  }
 }
 
 Table planta_ou_semente [headercolor: #e67e22, note: 'Individual plant or seed instances'] {
@@ -710,7 +753,7 @@ Table gasto_aplicado [headercolor: #f1c40f, note: 'Links expenses to plantings, 
   planta_ou_semente_id uuid [ref: > planta_ou_semente.id]
 }
 
-Table colheita [headercolor: #e67e22, note: 'Harvest records'] {
+Table colheita [headercolor: #e67e22, note: 'Harvest records. public=FALSE by default — owner must opt in to share.'] {
   id uuid [pk]
   especie_id uuid [ref: > especie.id]
   plantio_id uuid [ref: > plantio.id]
@@ -718,9 +761,32 @@ Table colheita [headercolor: #e67e22, note: 'Harvest records'] {
   data_colheita date
   quantidade_colhida decimal(14,4)
   unidade_id uuid [ref: > unidade.id]
+  public boolean [not null, default: false]
+  denounced boolean [not null, default: false]
+  denounced_by uuid [ref: > usuario.id]
+  denounced_at timestamp(3)
+  allowed boolean [not null, default: false]
+  allowed_by uuid [ref: > usuario.id]
+  allowed_at timestamp(3)
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   colhido_por uuid [ref: > usuario.id]
+
+  indexes {
+    created_at [name: 'idx_colheita_public_feed', note: 'WHERE public AND NOT denounced — public-feed queries']
+  }
+}
+
+Table colheita_public [headercolor: #e67e22, note: 'History of public visibility changes for harvest records'] {
+  id uuid [pk]
+  colheita_id uuid [not null, ref: > colheita.id]
+  public boolean [not null]
+  public_by uuid [not null, ref: > usuario.id]
+  public_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (colheita_id, public_at) [name: 'idx_colheita_public_colheita_id', note: 'public_at DESC']
+  }
 }
 
 Table planta_nome [headercolor: #f1c40f, note: 'Names/titles for plants'] {
@@ -749,6 +815,42 @@ Table planta_imagem [headercolor: #000000, note: 'Images associated with plants'
   deleted boolean [not null, default: false]
   deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
+}
+
+Table plantio_imagem [headercolor: #000000, note: 'Images of a planting event (bare soil, sowing, seedlings going in). Distinct from planta_imagem, which documents the plant itself.'] {
+  id uuid [pk]
+  plantio_id uuid [not null, ref: > plantio.id]
+  imagem_id uuid [not null, ref: > imagem.id]
+  ordem int [not null, default: 0]
+  principal boolean [not null, default: false, note: 'Main image for this planting']
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+
+  indexes {
+    plantio_id [name: 'idx_plantio_imagem_plantio_id']
+    (plantio_id, ordem) [name: 'idx_plantio_imagem_ordem']
+  }
+}
+
+Table colheita_imagem [headercolor: #000000, note: 'Images of a harvest event (yield evidence, provenance for marketplace listings).'] {
+  id uuid [pk]
+  colheita_id uuid [not null, ref: > colheita.id]
+  imagem_id uuid [not null, ref: > imagem.id]
+  ordem int [not null, default: 0]
+  principal boolean [not null, default: false, note: 'Main image for this harvest']
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+
+  indexes {
+    colheita_id [name: 'idx_colheita_imagem_colheita_id']
+    (colheita_id, ordem) [name: 'idx_colheita_imagem_ordem']
+  }
 }
 
 Table compra [headercolor: #c0392b, note: 'Customer orders with workflow tracking'] {

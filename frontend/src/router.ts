@@ -2,6 +2,8 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from './stores/AuthStore'
 import Login from './views/Login.vue'
 import AtualizarPerfil from './views/AtualizarPerfil.vue'
+import MeusGrupos from './views/MeusGrupos.vue'
+import AtualizarGrupo from './views/AtualizarGrupo.vue'
 import SecurityDashboard from './views/SecurityDashboard.vue'
 import ResetPassword from './views/ResetPassword.vue'
 import TwoFactorRecovery from './views/TwoFactorRecovery.vue'
@@ -22,6 +24,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/perfil' },
   { path: '/login',           name: 'login',           component: Login,             meta: { requiresGuest: true } },
   { path: '/perfil',          name: 'perfil',          component: AtualizarPerfil,   meta: { requiresAuth: true } },
+  { path: '/grupos',          name: 'grupos',          component: MeusGrupos,        meta: { requiresAuth: true } },
+  { path: '/grupos/:grupoId', name: 'atualizar-grupo', component: AtualizarGrupo,    meta: { requiresAuth: true } },
   { path: '/seguranca',       name: 'seguranca',       component: SecurityDashboard, meta: { requiresAuth: true, requiresAdmin: true } },
   { path: '/reset-password',  name: 'reset-password',  component: ResetPassword },
   { path: '/2fa-recovery',    name: '2fa-recovery',    component: TwoFactorRecovery },

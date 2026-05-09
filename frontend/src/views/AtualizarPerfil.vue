@@ -1,29 +1,364 @@
 <template>
     <n-dialog-provider>
         <div class='container'>
+            <h1 class='titulo'>Foto de perfil</h1>
+        </div>
+        <div class='container'>
+            <div class="avatar-wrap">
+                <n-avatar
+                    round
+                    :size="120"
+                    :src="avatarPreview || avatarUrl || undefined"
+                    fallback-src="/logo.png"
+                />
+            </div>
+        </div>
+        <div class='container'>
+            <input
+                ref="avatarFileInput"
+                type="file"
+                accept="image/jpeg,image/png,image/gif,image/webp"
+                style="display: none;"
+                @change="handleAvatarFileChange"
+            />
+            <n-space>
+                <n-button
+                    :disabled="avatarSaving"
+                    @click="triggerAvatarFilePicker"
+                >
+                    Escolher imagem
+                </n-button>
+                <n-button
+                    type="primary"
+                    :loading="avatarSaving"
+                    :disabled="!avatarFile"
+                    @click="handleSaveAvatar"
+                >
+                    Salvar foto
+                </n-button>
+                <n-button
+                    v-if="avatarFile"
+                    quaternary
+                    :disabled="avatarSaving"
+                    @click="cancelAvatarSelection"
+                >
+                    Cancelar
+                </n-button>
+            </n-space>
+        </div>
+
+        <div class='container'>
             <h1 class='titulo'>Alterar Nome</h1>
         </div>
         <div class='container'>
-            <InputSimples tipo='Nome'/>
+            <n-input
+                class="profile-input"
+                v-model:value="nomeInput"
+                placeholder="Seu nome"
+                :disabled="profileLoading || nomeSaving"
+                maxlength="255"
+                show-count
+            />
         </div>
         <div class='container'>
-            <BotaoDeAlterarNome/>
+            <n-button
+                type="primary"
+                :loading="nomeSaving"
+                :disabled="profileLoading || !nomeChanged"
+                @click="handleSaveNome"
+            >
+                Salvar nome
+            </n-button>
+        </div>
+
+        <div class='container'>
+            <h1 class='titulo'>Slug do perfil</h1>
+        </div>
+        <div class='container'>
+            <n-text class="profile-input" depth="3" style="font-size: 0.85rem; text-align: center;">
+                URL pública: feirinhadesementes.com/<strong>{{ slugInput || 'seu-slug' }}</strong>
+                <br/>
+                Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres.
+            </n-text>
+        </div>
+        <div class='container'>
+            <n-input
+                class="profile-input"
+                v-model:value="slugInput"
+                placeholder="meu-slug"
+                :disabled="profileLoading || slugSaving"
+                maxlength="100"
+                show-count
+            />
+        </div>
+        <div class='container'>
+            <n-button
+                type="primary"
+                :loading="slugSaving"
+                :disabled="profileLoading || !slugChanged"
+                @click="handleSaveSlug"
+            >
+                Salvar slug
+            </n-button>
+        </div>
+
+        <div class='container'>
+            <h1 class='titulo'>Endereços</h1>
+        </div>
+        <div class='container'>
+            <n-card class="endereco-card" size="small">
+                <n-spin v-if="enderecosLoading" />
+                <template v-else>
+                    <n-empty
+                        v-if="enderecos.length === 0"
+                        description="Nenhum endereço cadastrado"
+                        style="margin-bottom: 12px;"
+                    />
+                    <n-space v-else vertical size="medium" style="margin-bottom: 16px;">
+                        <n-card
+                            v-for="end in enderecos"
+                            :key="end.id"
+                            size="small"
+                            :bordered="true"
+                        >
+                            <n-space justify="space-between" align="start" style="flex-wrap: wrap; gap: 12px;">
+                                <div style="flex: 1; min-width: 220px;">
+                                    <n-text strong v-if="end.nome">{{ end.nome }}</n-text>
+                                    <n-text v-if="end.nome" depth="3"> — </n-text>
+                                    <n-text>{{ formatEndereco(end) }}</n-text>
+                                    <br/>
+                                    <n-text depth="3" style="font-size: 0.85rem;">
+                                        CEP {{ formatCep(end.cep) }}
+                                        <span v-if="end.complemento"> · {{ end.complemento }}</span>
+                                    </n-text>
+                                </div>
+                                <n-button
+                                    size="small"
+                                    type="error"
+                                    quaternary
+                                    :loading="enderecoRemovingId === end.id"
+                                    :disabled="enderecoRemovingId !== null"
+                                    @click="handleRemoveEndereco(end.id)"
+                                >
+                                    Remover
+                                </n-button>
+                            </n-space>
+                        </n-card>
+                    </n-space>
+
+                    <n-divider style="margin: 12px 0;">Adicionar novo endereço</n-divider>
+
+                    <n-space vertical size="medium">
+                        <n-input
+                            v-model:value="newCepInput"
+                            placeholder="CEP (apenas números)"
+                            :disabled="enderecoSaving || cepPreviewLoading"
+                            maxlength="9"
+                            @blur="handleCepPreview"
+                        />
+                        <n-text v-if="cepPreview" depth="3" style="font-size: 0.85rem;">
+                            {{ formatEndereco(cepPreview) }}
+                        </n-text>
+                        <n-input
+                            v-model:value="newComplementoInput"
+                            placeholder="Complemento (opcional, ex: Apt 42)"
+                            :disabled="enderecoSaving"
+                            maxlength="255"
+                        />
+                        <n-input
+                            v-model:value="newNomeInput"
+                            placeholder="Apelido para este endereço (opcional, ex: Casa)"
+                            :disabled="enderecoSaving"
+                            maxlength="255"
+                        />
+                        <n-button
+                            type="primary"
+                            :loading="enderecoSaving"
+                            :disabled="!newCepInput.trim() || !cepPreview"
+                            @click="handleAddEndereco"
+                        >
+                            Adicionar endereço
+                        </n-button>
+                    </n-space>
+                </template>
+            </n-card>
+        </div>
+
+        <div class='container'>
+            <h1 class='titulo'>Redes sociais</h1>
+        </div>
+        <div class='container'>
+            <n-card class="endereco-card" size="small">
+                <n-spin v-if="socialsLoading" />
+                <template v-else>
+                    <n-empty
+                        v-if="socials.length === 0"
+                        description="Nenhuma rede social cadastrada"
+                        style="margin-bottom: 12px;"
+                    />
+                    <n-space v-else vertical size="small" style="margin-bottom: 16px;">
+                        <n-card
+                            v-for="s in socials"
+                            :key="s.id"
+                            size="small"
+                            :bordered="true"
+                        >
+                            <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
+                                <n-text style="word-break: break-all;">{{ s.social_profile }}</n-text>
+                                <n-button
+                                    size="small"
+                                    type="error"
+                                    quaternary
+                                    :loading="socialRemovingId === s.id"
+                                    :disabled="socialRemovingId !== null"
+                                    @click="handleRemoveSocial(s.id)"
+                                >
+                                    Remover
+                                </n-button>
+                            </n-space>
+                        </n-card>
+                    </n-space>
+
+                    <n-divider style="margin: 12px 0;">Adicionar nova rede social</n-divider>
+
+                    <n-space vertical size="medium">
+                        <n-input
+                            v-model:value="newSocialInput"
+                            placeholder="URL ou @usuario (ex: instagram.com/feirinhadesementes)"
+                            :disabled="socialSaving"
+                            maxlength="255"
+                            show-count
+                            @keyup.enter="handleAddSocial"
+                        />
+                        <n-button
+                            type="primary"
+                            :loading="socialSaving"
+                            :disabled="!newSocialInput.trim()"
+                            @click="handleAddSocial"
+                        >
+                            Adicionar rede social
+                        </n-button>
+                    </n-space>
+                </template>
+            </n-card>
+        </div>
+
+        <div class='container'>
+            <h1 class='titulo'>WhatsApp</h1>
+        </div>
+        <div class='container'>
+            <n-card class="endereco-card" size="small">
+                <n-spin v-if="whatsappsLoading" />
+                <template v-else>
+                    <n-empty
+                        v-if="whatsapps.length === 0"
+                        description="Nenhum número cadastrado"
+                        style="margin-bottom: 12px;"
+                    />
+                    <n-space v-else vertical size="small" style="margin-bottom: 16px;">
+                        <n-card
+                            v-for="w in whatsapps"
+                            :key="w.id"
+                            size="small"
+                            :bordered="true"
+                        >
+                            <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
+                                <n-text>{{ formatPhone(w.whatsapp_number) }}</n-text>
+                                <n-button
+                                    size="small"
+                                    type="error"
+                                    quaternary
+                                    :loading="whatsappRemovingId === w.id"
+                                    :disabled="whatsappRemovingId !== null"
+                                    @click="handleRemoveWhatsapp(w.id)"
+                                >
+                                    Remover
+                                </n-button>
+                            </n-space>
+                        </n-card>
+                    </n-space>
+
+                    <n-divider style="margin: 12px 0;">Adicionar novo número</n-divider>
+
+                    <n-space vertical size="medium">
+                        <n-input
+                            v-model:value="newWhatsappInput"
+                            placeholder="Ex: (11) 91234-5678"
+                            :disabled="whatsappSaving"
+                            maxlength="20"
+                            @keyup.enter="handleAddWhatsapp"
+                        />
+                        <n-text depth="3" style="font-size: 0.85rem;">
+                            DDD + número. Pode incluir +55 (código do país).
+                        </n-text>
+                        <n-button
+                            type="primary"
+                            :loading="whatsappSaving"
+                            :disabled="!newWhatsappInput.trim()"
+                            @click="handleAddWhatsapp"
+                        >
+                            Adicionar WhatsApp
+                        </n-button>
+                    </n-space>
+                </template>
+            </n-card>
         </div>
 
         <div class='container'>
             <h1 class='titulo'>Alterar Senha</h1>
         </div>
         <div class='container'>
-            <InputPassword placeholder='Senha Atual'/>
-        </div>
-        <div class='container'>
-            <InputPassword placeholder='Senha nova'/>
-        </div>
-        <div class='container'>
-            <InputPassword placeholder='Confirme sua senha nova'/>
-        </div>
-        <div class='container'>
-            <BotaoDeAlterarSenha/>
+            <n-card size="small">
+                <n-form
+                    ref="passwordFormRef"
+                    :model="passwordData"
+                    :rules="passwordRules"
+                    label-placement="top"
+                    @submit.prevent="handleChangePassword"
+                >
+                    <n-form-item label="Senha atual" path="senhaAtual">
+                        <n-input
+                            v-model:value="passwordData.senhaAtual"
+                            type="password"
+                            show-password-on="click"
+                            placeholder="Digite sua senha atual"
+                            :maxlength="128"
+                            :disabled="passwordSaving"
+                        />
+                    </n-form-item>
+                    <n-form-item label="Nova senha" path="novaSenha">
+                        <n-input
+                            v-model:value="passwordData.novaSenha"
+                            type="password"
+                            show-password-on="click"
+                            placeholder="Mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo"
+                            :maxlength="128"
+                            :disabled="passwordSaving"
+                        />
+                    </n-form-item>
+                    <n-form-item label="Confirme a nova senha" path="confirmarNovaSenha">
+                        <n-input
+                            v-model:value="passwordData.confirmarNovaSenha"
+                            type="password"
+                            show-password-on="click"
+                            placeholder="Repita a nova senha"
+                            :maxlength="128"
+                            :disabled="passwordSaving"
+                            @keyup.enter="handleChangePassword"
+                        />
+                    </n-form-item>
+                    <n-space justify="end">
+                        <n-button
+                            type="primary"
+                            :loading="passwordSaving"
+                            :disabled="!passwordFormFilled"
+                            @click="handleChangePassword"
+                        >
+                            Alterar senha
+                        </n-button>
+                    </n-space>
+                </n-form>
+            </n-card>
         </div>
 
         <!-- ── Autenticação em dois fatores ── -->
@@ -512,16 +847,532 @@ import { ref, computed, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import type { FormInst, FormRules } from 'naive-ui'
-import InputSimples from '../components/InputSimples.vue'
-import BotaoDeAlterarNome from '../components/BotaoDeAlterarNome.vue'
-import InputPassword from '../components/InputPassword.vue'
-import BotaoDeAlterarSenha from '../components/BotaoDeAlterarSenha.vue'
 import { useAuthStore } from '../stores/AuthStore'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
+import { api, getDeviceInfo } from '../utils/api'
 
 const authStore = useAuthStore()
 const message = useMessage()
 const router = useRouter()
+
+// ── Profile (nome + slug) ────────────────────────────────────────────────────
+const profileLoading = ref(true)
+const nomeInput      = ref('')
+const slugInput      = ref('')
+const originalNome   = ref('')
+const originalSlug   = ref('')
+const nomeSaving     = ref(false)
+const slugSaving     = ref(false)
+
+const nomeChanged = computed(() => nomeInput.value.trim() !== originalNome.value && nomeInput.value.trim().length >= 2)
+const slugChanged = computed(() => {
+  const v = slugInput.value.trim().toLowerCase()
+  return v !== originalSlug.value && v.length >= 2 && /^[a-z0-9-]+$/.test(v)
+})
+
+// ── Avatar ───────────────────────────────────────────────────────────────────
+const avatarUrl       = ref<string | null>(null)
+const avatarFile      = ref<File | null>(null)
+const avatarPreview   = ref<string | null>(null)
+const avatarSaving    = ref(false)
+const avatarFileInput = ref<HTMLInputElement | null>(null)
+
+function triggerAvatarFilePicker() {
+  avatarFileInput.value?.click()
+}
+
+function handleAvatarFileChange(e: Event) {
+  const target = e.target as HTMLInputElement
+  const file = target.files?.[0]
+  if (!file) return
+  if (file.size > 3 * 1024 * 1024) {
+    message.error('Imagem muito grande (máximo 3MB)')
+    target.value = ''
+    return
+  }
+  avatarFile.value    = file
+  avatarPreview.value = URL.createObjectURL(file)
+}
+
+function cancelAvatarSelection() {
+  if (avatarPreview.value) URL.revokeObjectURL(avatarPreview.value)
+  avatarPreview.value = null
+  avatarFile.value    = null
+  if (avatarFileInput.value) avatarFileInput.value.value = ''
+}
+
+async function handleSaveAvatar() {
+  if (!avatarFile.value) return
+  avatarSaving.value = true
+  try {
+    const formData = new FormData()
+    formData.append('file', avatarFile.value, avatarFile.value.name)
+    const deviceInfo = getDeviceInfo()
+    const uploadRes = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${authStore.sessionToken}`,
+        'x-device-info': JSON.stringify({
+          user_agent:         deviceInfo.user_agent,
+          device_type:        deviceInfo.device_type,
+          screen_resolution:  deviceInfo.screen_resolution,
+          screen_color_depth: deviceInfo.screen_color_depth,
+          pixel_ratio:        deviceInfo.pixel_ratio,
+        }),
+      },
+      body: formData,
+    })
+    const uploadData = await uploadRes.json().catch(() => ({}))
+    if (!uploadRes.ok) {
+      message.error(uploadData?.error ?? 'Falha ao enviar imagem')
+      return
+    }
+    const imagemId = uploadData?.imagem?.id
+    if (!imagemId) {
+      message.error('Resposta inesperada do servidor de imagens')
+      return
+    }
+    const linkRes = await api.put('/auth/profile/avatar', { imagem_id: imagemId })
+    const linkData = await linkRes.json().catch(() => ({}))
+    if (!linkRes.ok) {
+      message.error(linkData?.error ?? 'Falha ao definir foto de perfil')
+      return
+    }
+    avatarUrl.value = uploadData.imagem.imagem_url
+    cancelAvatarSelection()
+    message.success('Foto de perfil atualizada')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    avatarSaving.value = false
+  }
+}
+
+async function loadProfile() {
+  profileLoading.value = true
+  try {
+    const res = await api.get('/auth/profile/full')
+    if (!res.ok) {
+      message.error('Erro ao carregar perfil')
+      return
+    }
+    const data = await res.json()
+    nomeInput.value    = data.nome ?? ''
+    slugInput.value    = data.username_slug ?? ''
+    avatarUrl.value    = data.avatar_url ?? null
+    originalNome.value = data.nome ?? ''
+    originalSlug.value = data.username_slug ?? ''
+  } catch {
+    message.error('Erro de conexão ao carregar perfil')
+  } finally {
+    profileLoading.value = false
+  }
+}
+
+async function handleSaveNome() {
+  nomeSaving.value = true
+  try {
+    const res = await api.put('/auth/profile/nome', { nome: nomeInput.value.trim() })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao salvar nome')
+      return
+    }
+    originalNome.value = data.nome
+    nomeInput.value    = data.nome
+    message.success('Nome atualizado')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    nomeSaving.value = false
+  }
+}
+
+async function handleSaveSlug() {
+  slugSaving.value = true
+  try {
+    const res = await api.put('/auth/profile/slug', { slug: slugInput.value.trim().toLowerCase() })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao salvar slug')
+      return
+    }
+    originalSlug.value = data.username_slug
+    slugInput.value    = data.username_slug
+    message.success('Slug atualizado')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    slugSaving.value = false
+  }
+}
+
+// ── Endereços ────────────────────────────────────────────────────────────────
+interface EnderecoItem {
+  id: string
+  cep: string
+  logradouro?: string | null
+  complemento?: string | null
+  bairro?: string | null
+  localidade?: string | null
+  uf?: string | null
+  estado?: string | null
+  regiao?: string | null
+  nome?: string | null
+}
+
+const enderecos             = ref<EnderecoItem[]>([])
+const enderecosLoading      = ref(true)
+const enderecoSaving        = ref(false)
+const enderecoRemovingId    = ref<string | null>(null)
+const newCepInput           = ref('')
+const newComplementoInput   = ref('')
+const newNomeInput          = ref('')
+const cepPreview            = ref<EnderecoItem | null>(null)
+const cepPreviewLoading     = ref(false)
+let lastPreviewedCep        = ''
+
+function normalizeCep(cep: string): string {
+  return cep.replace(/\D/g, '')
+}
+
+function formatCep(cep: string | null | undefined): string {
+  if (!cep) return ''
+  const n = normalizeCep(cep)
+  if (n.length !== 8) return cep
+  return `${n.slice(0, 5)}-${n.slice(5)}`
+}
+
+function formatEndereco(end: Partial<EnderecoItem>): string {
+  const parts = [
+    end.logradouro,
+    end.bairro,
+    end.localidade && end.uf ? `${end.localidade}/${end.uf}` : (end.localidade || end.uf),
+  ].filter(Boolean)
+  return parts.length ? parts.join(', ') : 'Endereço sem detalhes'
+}
+
+async function loadEnderecos() {
+  enderecosLoading.value = true
+  try {
+    const res = await api.get('/auth/profile/enderecos')
+    if (!res.ok) {
+      message.error('Erro ao carregar endereços')
+      return
+    }
+    enderecos.value = await res.json()
+  } catch {
+    message.error('Erro de conexão ao carregar endereços')
+  } finally {
+    enderecosLoading.value = false
+  }
+}
+
+async function handleCepPreview() {
+  const normalized = normalizeCep(newCepInput.value)
+  if (normalized.length !== 8) {
+    cepPreview.value = null
+    lastPreviewedCep = ''
+    return
+  }
+  if (normalized === lastPreviewedCep) return
+
+  cepPreviewLoading.value = true
+  try {
+    const res = await api.post('/auth/profile/enderecos/preview', { cep: normalized })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      cepPreview.value = null
+      message.error(data?.error ?? 'CEP não encontrado')
+      return
+    }
+    cepPreview.value = data
+    lastPreviewedCep = normalized
+  } catch {
+    cepPreview.value = null
+    message.error('Erro de conexão ao buscar CEP')
+  } finally {
+    cepPreviewLoading.value = false
+  }
+}
+
+async function handleAddEndereco() {
+  enderecoSaving.value = true
+  try {
+    const res = await api.post('/auth/profile/enderecos', {
+      cep: normalizeCep(newCepInput.value),
+      complemento: newComplementoInput.value.trim() || undefined,
+      nome: newNomeInput.value.trim() || undefined,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao adicionar endereço')
+      return
+    }
+    enderecos.value = [data.endereco, ...enderecos.value]
+    newCepInput.value         = ''
+    newComplementoInput.value = ''
+    newNomeInput.value        = ''
+    cepPreview.value          = null
+    lastPreviewedCep          = ''
+    message.success('Endereço adicionado')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    enderecoSaving.value = false
+  }
+}
+
+async function handleRemoveEndereco(enderecoId: string) {
+  enderecoRemovingId.value = enderecoId
+  try {
+    const res = await api.delete(`/auth/profile/enderecos/${enderecoId}`)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao remover endereço')
+      return
+    }
+    enderecos.value = enderecos.value.filter((e) => e.id !== enderecoId)
+    message.success('Endereço removido')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    enderecoRemovingId.value = null
+  }
+}
+
+// ── Redes sociais ───────────────────────────────────────────────────────────
+interface SocialProfileItem {
+  id: string
+  social_profile: string
+  added_at: string
+}
+
+const socials            = ref<SocialProfileItem[]>([])
+const socialsLoading     = ref(true)
+const socialSaving       = ref(false)
+const socialRemovingId   = ref<string | null>(null)
+const newSocialInput     = ref('')
+
+async function loadSocials() {
+  socialsLoading.value = true
+  try {
+    const res = await api.get('/auth/profile/social-profiles')
+    if (!res.ok) {
+      message.error('Erro ao carregar redes sociais')
+      return
+    }
+    socials.value = await res.json()
+  } catch {
+    message.error('Erro de conexão ao carregar redes sociais')
+  } finally {
+    socialsLoading.value = false
+  }
+}
+
+async function handleAddSocial() {
+  const value = newSocialInput.value.trim()
+  if (!value) return
+  socialSaving.value = true
+  try {
+    const res = await api.post('/auth/profile/social-profiles', { social_profile: value })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao adicionar rede social')
+      return
+    }
+    socials.value = [data.social_profile, ...socials.value]
+    newSocialInput.value = ''
+    message.success('Rede social adicionada')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    socialSaving.value = false
+  }
+}
+
+async function handleRemoveSocial(id: string) {
+  socialRemovingId.value = id
+  try {
+    const res = await api.delete(`/auth/profile/social-profiles/${id}`)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao remover rede social')
+      return
+    }
+    socials.value = socials.value.filter((s) => s.id !== id)
+    message.success('Rede social removida')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    socialRemovingId.value = null
+  }
+}
+
+// ── WhatsApp ────────────────────────────────────────────────────────────────
+interface WhatsappItem {
+  id: string
+  whatsapp_number: string
+  added_at: string
+}
+
+const whatsapps           = ref<WhatsappItem[]>([])
+const whatsappsLoading    = ref(true)
+const whatsappSaving      = ref(false)
+const whatsappRemovingId  = ref<string | null>(null)
+const newWhatsappInput    = ref('')
+
+function formatPhone(digits: string): string {
+  const d = (digits ?? '').replace(/\D/g, '')
+  // With country code: +55 (DD) NNNNN-NNNN  (12 or 13 digits)
+  if (d.length === 13) {
+    return `+${d.slice(0, 2)} (${d.slice(2, 4)}) ${d.slice(4, 9)}-${d.slice(9)}`
+  }
+  if (d.length === 12) {
+    return `+${d.slice(0, 2)} (${d.slice(2, 4)}) ${d.slice(4, 8)}-${d.slice(8)}`
+  }
+  // Without country code: (DD) NNNNN-NNNN  (10 or 11 digits)
+  if (d.length === 11) {
+    return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`
+  }
+  if (d.length === 10) {
+    return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`
+  }
+  return digits
+}
+
+async function loadWhatsapps() {
+  whatsappsLoading.value = true
+  try {
+    const res = await api.get('/auth/profile/whatsapp')
+    if (!res.ok) {
+      message.error('Erro ao carregar WhatsApp')
+      return
+    }
+    whatsapps.value = await res.json()
+  } catch {
+    message.error('Erro de conexão ao carregar WhatsApp')
+  } finally {
+    whatsappsLoading.value = false
+  }
+}
+
+async function handleAddWhatsapp() {
+  const value = newWhatsappInput.value.trim()
+  if (!value) return
+  whatsappSaving.value = true
+  try {
+    const res = await api.post('/auth/profile/whatsapp', { whatsapp_number: value })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao adicionar WhatsApp')
+      return
+    }
+    whatsapps.value = [data.whatsapp, ...whatsapps.value]
+    newWhatsappInput.value = ''
+    message.success('WhatsApp adicionado')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    whatsappSaving.value = false
+  }
+}
+
+async function handleRemoveWhatsapp(id: string) {
+  whatsappRemovingId.value = id
+  try {
+    const res = await api.delete(`/auth/profile/whatsapp/${id}`)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao remover WhatsApp')
+      return
+    }
+    whatsapps.value = whatsapps.value.filter((w) => w.id !== id)
+    message.success('WhatsApp removido')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    whatsappRemovingId.value = null
+  }
+}
+
+// ── Alterar senha ───────────────────────────────────────────────────────────
+const passwordFormRef = ref<FormInst | null>(null)
+const passwordSaving  = ref(false)
+const passwordData    = ref({
+  senhaAtual: '',
+  novaSenha: '',
+  confirmarNovaSenha: '',
+})
+
+const PASSWORD_PATTERN = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]+$/
+
+const passwordRules: FormRules = {
+  senhaAtual: [
+    { required: true, message: 'Senha atual é obrigatória', trigger: ['blur', 'input'] },
+  ],
+  novaSenha: [
+    { required: true, message: 'Nova senha é obrigatória', trigger: ['blur', 'input'] },
+    {
+      validator: (_r, v: string) => {
+        if (!v) return true
+        if (v.length < 8) return new Error('Mínimo 8 caracteres')
+        if (v.length > 128) return new Error('Máximo 128 caracteres')
+        if (!PASSWORD_PATTERN.test(v))
+          return new Error('Use ao menos: 1 minúscula, 1 maiúscula, 1 número e 1 símbolo (@$!%*?&)')
+        return true
+      },
+      trigger: ['blur', 'input'],
+    },
+  ],
+  confirmarNovaSenha: [
+    { required: true, message: 'Confirme a nova senha', trigger: ['blur', 'input'] },
+    {
+      validator: (_r, v: string) =>
+        v === passwordData.value.novaSenha ? true : new Error('As senhas não coincidem'),
+      trigger: ['blur', 'input'],
+    },
+  ],
+}
+
+const passwordFormFilled = computed(
+  () =>
+    !!passwordData.value.senhaAtual &&
+    !!passwordData.value.novaSenha &&
+    !!passwordData.value.confirmarNovaSenha,
+)
+
+async function handleChangePassword() {
+  if (passwordSaving.value) return
+  try {
+    await passwordFormRef.value?.validate()
+  } catch {
+    return
+  }
+
+  passwordSaving.value = true
+  try {
+    const res = await api.put('/auth/change-password', {
+      senhaAtual: passwordData.value.senhaAtual,
+      novaSenha: passwordData.value.novaSenha,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      const detail = Array.isArray(data?.details) ? data.details.join(' ') : ''
+      message.error(data?.error ? `${data.error}${detail ? ' — ' + detail : ''}` : 'Erro ao alterar senha')
+      return
+    }
+    passwordData.value.senhaAtual = ''
+    passwordData.value.novaSenha = ''
+    passwordData.value.confirmarNovaSenha = ''
+    passwordFormRef.value?.restoreValidation()
+    message.success('Senha alterada com sucesso')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    passwordSaving.value = false
+  }
+}
 
 // ── 2FA state ────────────────────────────────────────────────────────────────
 const statusLoading     = ref(true)
@@ -608,7 +1459,7 @@ async function refreshStatus() {
   statusLoading.value = false
 }
 
-onMounted(refreshStatus)
+onMounted(() => { loadProfile(); refreshStatus(); loadEnderecos(); loadSocials(); loadWhatsapps(); })
 
 // ── Enable flow ───────────────────────────────────────────────────────────────
 
@@ -899,6 +1750,16 @@ $desktop: 900px
 .container
     display: flex
     justify-content: center
+
+.profile-input
+    width: 100%
+    max-width: 600px
+
+.avatar-wrap
+    display: flex
+    justify-content: center
+    align-items: center
+    padding: 0.5rem
 
 .twofa-card
     width: 100%

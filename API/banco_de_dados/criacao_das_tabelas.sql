@@ -39,6 +39,17 @@ CREATE TABLE usuario (
 
 COMMENT ON COLUMN usuario.username_slug IS 'URL-safe username slug: lowercase letters, numbers, and hyphens only. Min length 2 characters.';
 
+-- =============================================================================
+-- SYSTEM USER
+-- =============================================================================
+-- Sentinel user referenced as `created_by` for all seeded reference-data rows.
+-- Has a fixed, recognizable UUID so seed inserts are deterministic across
+-- environments. Application code MUST refuse login/auth for this account.
+-- =============================================================================
+INSERT INTO usuario (id, email, email_validado) VALUES
+    ('00000000-0000-0000-0000-000000000001', 'system@feirinha.local', TRUE)
+ON CONFLICT (id) DO NOTHING;
+
 -- usuario_social_profile
 CREATE TABLE usuario_social_profile (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -246,6 +257,153 @@ CREATE TABLE endereco (
     timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- =============================================================================
+-- GEOGRAPHIC CONTEXT REFERENCE TABLES
+-- =============================================================================
+-- These tables normalize the per-observation `clima` and `solo` columns that
+-- previously lived as free-text VARCHAR(100) on every especie_* table.
+--
+-- clima: Köppen-Geiger classification, deterministically derived from
+--        (latitude, longitude) at insert time via an in-process raster lookup.
+-- solo:  SiBCS classification, suggested from coordinates via EMBRAPA AgroAPI;
+--        the user can override the suggestion with on-site observation.
+-- =============================================================================
+
+-- clima
+CREATE TABLE clima (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    koppen_code VARCHAR(5) NOT NULL UNIQUE,
+    koppen_label VARCHAR(100) NOT NULL,
+    descricao_pt TEXT,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE clima IS 'Köppen-Geiger climate classifications. Seeded reference table; not user-editable.';
+COMMENT ON COLUMN clima.koppen_code IS 'Standard Köppen-Geiger code: Af, Am, Aw, BWh, BSh, Cfa, Cwa, Dfa, ET, EF, etc.';
+
+-- solo
+CREATE TABLE solo (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    sibcs_code VARCHAR(20) UNIQUE,
+    sibcs_label VARCHAR(255) NOT NULL,
+    descricao_pt TEXT,
+    banned BOOLEAN NOT NULL DEFAULT FALSE,
+    banned_by UUID,
+    banned_at TIMESTAMP(3),
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE solo IS 'SiBCS (EMBRAPA) soil classifications. Seeded with the 13 main orders; admins may extend with sub-orders.';
+COMMENT ON COLUMN solo.sibcs_code IS 'EMBRAPA SiBCS code (1-letter for orders, 2 letters for sub-orders).';
+
+-- clima_lookup_cache
+-- Memoizes (lat, lon) -> clima_id at ~1km resolution. The Köppen-Geiger source
+-- raster is ~1km; rounding to 2 decimal places (~1.1km at equator) matches.
+CREATE TABLE clima_lookup_cache (
+    lat_rounded DECIMAL(6, 2) NOT NULL,
+    lon_rounded DECIMAL(7, 2) NOT NULL,
+    clima_id UUID NOT NULL,
+    looked_up_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (lat_rounded, lon_rounded)
+);
+
+COMMENT ON TABLE clima_lookup_cache IS 'Optional cache of (lat, lon) -> clima_id at ~1km grid. The in-process raster lookup is fast; this just lets queries join without recomputing.';
+
+-- solo_lookup_cache
+-- Memoizes EMBRAPA AgroAPI responses to avoid repeat HTTP calls for the same
+-- coordinate cell. Required when AgroAPI is the data source.
+CREATE TABLE solo_lookup_cache (
+    lat_rounded DECIMAL(6, 2) NOT NULL,
+    lon_rounded DECIMAL(7, 2) NOT NULL,
+    solo_id UUID NOT NULL,
+    source VARCHAR(20) NOT NULL DEFAULT 'embrapa',
+    looked_up_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (lat_rounded, lon_rounded)
+);
+
+COMMENT ON TABLE solo_lookup_cache IS 'Cache of (lat, lon) -> solo_id from EMBRAPA AgroAPI. Avoids redundant HTTP calls for the same coordinate cell.';
+COMMENT ON COLUMN solo_lookup_cache.source IS 'Origin of the cached classification: embrapa, manual, etc.';
+
+-- Seed: standard Köppen-Geiger codes (30 classes).
+INSERT INTO clima (koppen_code, koppen_label, descricao_pt) VALUES
+    ('Af',  'Tropical rainforest',          'Tropical úmido (chuvas o ano todo)'),
+    ('Am',  'Tropical monsoon',             'Tropical de monção'),
+    ('Aw',  'Tropical savanna, dry winter', 'Tropical de savana com inverno seco'),
+    ('As',  'Tropical savanna, dry summer', 'Tropical de savana com verão seco'),
+    ('BWh', 'Hot desert',                   'Desértico quente'),
+    ('BWk', 'Cold desert',                  'Desértico frio'),
+    ('BSh', 'Hot semi-arid',                'Semiárido quente'),
+    ('BSk', 'Cold semi-arid',               'Semiárido frio'),
+    ('Csa', 'Hot-summer Mediterranean',     'Mediterrâneo de verão quente'),
+    ('Csb', 'Warm-summer Mediterranean',    'Mediterrâneo de verão ameno'),
+    ('Csc', 'Cool-summer Mediterranean',    'Mediterrâneo de verão fresco'),
+    ('Cwa', 'Monsoon humid subtropical',    'Subtropical úmido com inverno seco'),
+    ('Cwb', 'Subtropical highland, dry winter', 'Subtropical de altitude com inverno seco'),
+    ('Cwc', 'Cold subtropical highland',    'Subtropical de altitude frio'),
+    ('Cfa', 'Humid subtropical',            'Subtropical úmido'),
+    ('Cfb', 'Oceanic',                      'Oceânico temperado'),
+    ('Cfc', 'Subpolar oceanic',             'Oceânico subpolar'),
+    ('Dsa', 'Hot, dry-summer continental',  'Continental de verão quente e seco'),
+    ('Dsb', 'Warm, dry-summer continental', 'Continental de verão ameno e seco'),
+    ('Dsc', 'Dry-summer subarctic',         'Subártico de verão seco'),
+    ('Dsd', 'Dry-summer extreme subarctic', 'Subártico extremo de verão seco'),
+    ('Dwa', 'Hot, dry-winter continental',  'Continental de verão quente e inverno seco'),
+    ('Dwb', 'Warm, dry-winter continental', 'Continental de verão ameno e inverno seco'),
+    ('Dwc', 'Dry-winter subarctic',         'Subártico de inverno seco'),
+    ('Dwd', 'Dry-winter extreme subarctic', 'Subártico extremo de inverno seco'),
+    ('Dfa', 'Hot summer humid continental', 'Continental úmido de verão quente'),
+    ('Dfb', 'Warm summer humid continental','Continental úmido de verão ameno'),
+    ('Dfc', 'Subarctic',                    'Subártico'),
+    ('Dfd', 'Extreme subarctic',            'Subártico extremo'),
+    ('ET',  'Tundra',                       'Tundra'),
+    ('EF',  'Ice cap',                      'Calota polar');
+
+-- Seed: SiBCS main orders (13 classes). Admins may add sub-orders later.
+INSERT INTO solo (sibcs_code, sibcs_label, descricao_pt, created_by) VALUES
+    ('L', 'Latossolos',    'Solos profundos, bem drenados, intemperizados; comuns no Cerrado.',  '00000000-0000-0000-0000-000000000001'),
+    ('P', 'Argissolos',    'Solos com horizonte B textural; gradiente textural marcante.',       '00000000-0000-0000-0000-000000000001'),
+    ('N', 'Nitossolos',    'Solos profundos, argilosos, derivados de rochas básicas.',           '00000000-0000-0000-0000-000000000001'),
+    ('C', 'Cambissolos',   'Solos pouco desenvolvidos com horizonte B incipiente.',              '00000000-0000-0000-0000-000000000001'),
+    ('R', 'Neossolos',     'Solos jovens, pouco desenvolvidos (rasos ou arenosos).',             '00000000-0000-0000-0000-000000000001'),
+    ('F', 'Plintossolos',  'Solos com plintita (concreções de ferro); frequentes em planícies.', '00000000-0000-0000-0000-000000000001'),
+    ('V', 'Vertissolos',   'Solos argilosos expansivos; rachaduras profundas em estações secas.','00000000-0000-0000-0000-000000000001'),
+    ('G', 'Gleissolos',    'Solos hidromórficos, encharcados; comuns em várzeas.',               '00000000-0000-0000-0000-000000000001'),
+    ('O', 'Organossolos',  'Solos com alto teor de matéria orgânica; turfas.',                   '00000000-0000-0000-0000-000000000001'),
+    ('E', 'Espodossolos',  'Solos arenosos com horizonte B espódico; comuns em restingas.',      '00000000-0000-0000-0000-000000000001'),
+    ('S', 'Planossolos',   'Solos com horizonte B planossólico; má drenagem.',                   '00000000-0000-0000-0000-000000000001'),
+    ('M', 'Chernossolos',  'Solos férteis com horizonte A chernozêmico (escuro, rico).',         '00000000-0000-0000-0000-000000000001'),
+    ('T', 'Luvissolos',    'Solos com horizonte B textural e alta saturação por bases.',         '00000000-0000-0000-0000-000000000001');
+
+-- =============================================================================
+-- OBSERVATION LOCATION (shared geographic context)
+-- =============================================================================
+-- Replaces the 8-column geographic block (city/state/country/lat/lon/clima_id/
+-- solo_id/solo_source) that previously appeared on every especie_* observation
+-- table. Each observation row references one location via localizacao_id.
+--
+-- The application's ObservacaoLocalizacaoService creates a row here at
+-- observation insert time:
+--   1. derives clima_id from (lat, lon) via in-process Köppen lookup
+--   2. derives solo_id from (lat, lon) via EMBRAPA AgroAPI (cached) or accepts
+--      the user's manual override; solo_source records the origin.
+-- =============================================================================
+CREATE TABLE observacao_localizacao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100) DEFAULT 'Brasil',
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
+    clima_id UUID,
+    solo_id UUID,
+    solo_source VARCHAR(20),
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE observacao_localizacao IS 'Geographic context shared across all especie_* observation tables. One row per observation; clima/solo are derived from coords.';
+COMMENT ON COLUMN observacao_localizacao.solo_source IS 'Origin of solo_id: embrapa | user | expert | unknown';
+
 -- especie
 CREATE TABLE especie (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -299,23 +457,158 @@ CREATE TABLE parte_da_planta (
     banned_at TIMESTAMP(3)
 );
 
+-- =============================================================================
+-- BOTANICAL OBSERVATION VOCABULARIES (admin-extensible reference tables)
+-- =============================================================================
+-- Each especie_* observation table previously stored its main attribute as a
+-- free-text VARCHAR(255). These reference tables replace that pattern with
+-- controlled vocabularies — same shape as parte_da_planta. created_by is
+-- nullable so seed rows don't need a placeholder user; the API enforces
+-- non-null on user-added entries.
+-- =============================================================================
+
+-- luz: light requirements
+CREATE TABLE luz (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    luz VARCHAR(100) NOT NULL UNIQUE,
+    descricao_pt TEXT,
+    banned BOOLEAN NOT NULL DEFAULT FALSE,
+    banned_by UUID,
+    banned_at TIMESTAMP(3),
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT INTO luz (luz, descricao_pt, created_by) VALUES
+    ('Sol pleno',     'Exposição direta ao sol durante a maior parte do dia.',     '00000000-0000-0000-0000-000000000001'),
+    ('Meia-sombra',   'Algumas horas de sol direto e algumas horas de sombra.',    '00000000-0000-0000-0000-000000000001'),
+    ('Sombra',        'Sem exposição direta ao sol; luz indireta.',                '00000000-0000-0000-0000-000000000001'),
+    ('Sol filtrado',  'Luz solar filtrada por copas de árvores ou tela.',          '00000000-0000-0000-0000-000000000001');
+
+-- necessidade_agua: water requirements
+CREATE TABLE necessidade_agua (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    necessidade_agua VARCHAR(100) NOT NULL UNIQUE,
+    descricao_pt TEXT,
+    banned BOOLEAN NOT NULL DEFAULT FALSE,
+    banned_by UUID,
+    banned_at TIMESTAMP(3),
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT INTO necessidade_agua (necessidade_agua, descricao_pt, created_by) VALUES
+    ('Baixa',       'Tolerante à seca; rega esporádica.',          '00000000-0000-0000-0000-000000000001'),
+    ('Média',       'Rega regular, evitando encharcamento.',       '00000000-0000-0000-0000-000000000001'),
+    ('Alta',        'Solo sempre úmido; rega frequente.',          '00000000-0000-0000-0000-000000000001'),
+    ('Muito alta',  'Aquática ou de áreas alagadas.',              '00000000-0000-0000-0000-000000000001');
+
+-- polinizacao: pollination types
+CREATE TABLE polinizacao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    polinizacao VARCHAR(100) NOT NULL UNIQUE,
+    descricao_pt TEXT,
+    banned BOOLEAN NOT NULL DEFAULT FALSE,
+    banned_by UUID,
+    banned_at TIMESTAMP(3),
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT INTO polinizacao (polinizacao, descricao_pt, created_by) VALUES
+    ('Anemofilia',         'Polinização pelo vento.',                                  '00000000-0000-0000-0000-000000000001'),
+    ('Entomofilia',        'Polinização por insetos (abelhas, besouros, mariposas).',  '00000000-0000-0000-0000-000000000001'),
+    ('Ornitofilia',        'Polinização por pássaros (beija-flores).',                 '00000000-0000-0000-0000-000000000001'),
+    ('Quiropterofilia',    'Polinização por morcegos.',                                '00000000-0000-0000-0000-000000000001'),
+    ('Hidrofilia',         'Polinização pela água.',                                   '00000000-0000-0000-0000-000000000001'),
+    ('Autopolinização',    'A própria flor se poliniza.',                              '00000000-0000-0000-0000-000000000001'),
+    ('Cleistogamia',       'Polinização dentro de flores fechadas.',                   '00000000-0000-0000-0000-000000000001');
+
+-- propagacao: propagation methods
+CREATE TABLE propagacao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    propagacao VARCHAR(100) NOT NULL UNIQUE,
+    descricao_pt TEXT,
+    banned BOOLEAN NOT NULL DEFAULT FALSE,
+    banned_by UUID,
+    banned_at TIMESTAMP(3),
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT INTO propagacao (propagacao, descricao_pt, created_by) VALUES
+    ('Semente',             'Reprodução sexuada por sementes.',                  '00000000-0000-0000-0000-000000000001'),
+    ('Estaca',              'Pedaço de caule, ramo ou raiz que enraíza.',        '00000000-0000-0000-0000-000000000001'),
+    ('Divisão de touceira', 'Separação de plantas-mãe que formam touceira.',     '00000000-0000-0000-0000-000000000001'),
+    ('Mergulhia',           'Galho enraíza enquanto preso à planta-mãe.',        '00000000-0000-0000-0000-000000000001'),
+    ('Enxertia',            'União de garfo e porta-enxerto.',                   '00000000-0000-0000-0000-000000000001'),
+    ('Bulbo',               'Propagação por bulbos.',                            '00000000-0000-0000-0000-000000000001'),
+    ('Rizoma',              'Propagação por rizomas.',                           '00000000-0000-0000-0000-000000000001'),
+    ('Tubérculo',           'Propagação por tubérculos.',                        '00000000-0000-0000-0000-000000000001'),
+    ('Cultura de tecidos',  'Micropropagação in vitro.',                         '00000000-0000-0000-0000-000000000001');
+
+-- habitat_natural: natural habitats / Brazilian biomes
+CREATE TABLE habitat_natural (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    habitat_natural VARCHAR(150) NOT NULL UNIQUE,
+    descricao_pt TEXT,
+    banned BOOLEAN NOT NULL DEFAULT FALSE,
+    banned_by UUID,
+    banned_at TIMESTAMP(3),
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT INTO habitat_natural (habitat_natural, descricao_pt, created_by) VALUES
+    ('Mata Atlântica',         'Bioma de florestas tropicais costeiras.',            '00000000-0000-0000-0000-000000000001'),
+    ('Cerrado',                'Bioma de savana brasileira.',                        '00000000-0000-0000-0000-000000000001'),
+    ('Caatinga',               'Bioma semi-árido do nordeste.',                      '00000000-0000-0000-0000-000000000001'),
+    ('Amazônia',               'Bioma de floresta tropical úmida.',                  '00000000-0000-0000-0000-000000000001'),
+    ('Pampa',                  'Bioma de campos sulinos.',                           '00000000-0000-0000-0000-000000000001'),
+    ('Pantanal',               'Bioma de planície alagada.',                         '00000000-0000-0000-0000-000000000001'),
+    ('Restinga',               'Vegetação costeira sobre solos arenosos.',           '00000000-0000-0000-0000-000000000001'),
+    ('Mangue',                 'Ecossistema costeiro de transição.',                 '00000000-0000-0000-0000-000000000001'),
+    ('Campos de altitude',     'Vegetação rupestre em altitudes elevadas.',          '00000000-0000-0000-0000-000000000001'),
+    ('Mata de araucárias',     'Floresta ombrófila mista.',                          '00000000-0000-0000-0000-000000000001'),
+    ('Várzea',                 'Áreas alagadas periodicamente.',                     '00000000-0000-0000-0000-000000000001'),
+    ('Cultivada',              'Espécie introduzida ou cultivada (não-nativa).',     '00000000-0000-0000-0000-000000000001');
+
+-- uso_economico: economic uses
+CREATE TABLE uso_economico (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    uso_economico VARCHAR(150) NOT NULL UNIQUE,
+    descricao_pt TEXT,
+    banned BOOLEAN NOT NULL DEFAULT FALSE,
+    banned_by UUID,
+    banned_at TIMESTAMP(3),
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT INTO uso_economico (uso_economico, descricao_pt, created_by) VALUES
+    ('Alimentação humana',                'Frutas, verduras, grãos, raízes, etc.',                '00000000-0000-0000-0000-000000000001'),
+    ('Alimentação animal',                'Forragem, ração, suplemento.',                         '00000000-0000-0000-0000-000000000001'),
+    ('Forrageira',                        'Pastagem para animais.',                               '00000000-0000-0000-0000-000000000001'),
+    ('Medicinal',                         'Uso fitoterápico ou farmacológico.',                   '00000000-0000-0000-0000-000000000001'),
+    ('Ornamental',                        'Paisagismo, jardinagem, flor de corte.',               '00000000-0000-0000-0000-000000000001'),
+    ('Madeireira',                        'Produção de madeira para construção ou móveis.',       '00000000-0000-0000-0000-000000000001'),
+    ('Fibras',                            'Produção de fibras têxteis ou estruturais.',           '00000000-0000-0000-0000-000000000001'),
+    ('Tinturaria',                        'Produção de corantes naturais.',                       '00000000-0000-0000-0000-000000000001'),
+    ('Apícola',                           'Plantas melíferas para abelhas.',                      '00000000-0000-0000-0000-000000000001'),
+    ('Adubação verde',                    'Cobertura ou enriquecimento do solo.',                 '00000000-0000-0000-0000-000000000001'),
+    ('Cercas vivas',                      'Demarcação de áreas com plantas.',                     '00000000-0000-0000-0000-000000000001'),
+    ('Quebra-vento',                      'Proteção contra ventos.',                              '00000000-0000-0000-0000-000000000001'),
+    ('Recuperação de áreas degradadas',   'Restauração ecológica.',                               '00000000-0000-0000-0000-000000000001'),
+    ('Combustível',                       'Lenha ou carvão.',                                     '00000000-0000-0000-0000-000000000001'),
+    ('Cosméticos',                        'Óleos, extratos para cuidados pessoais.',              '00000000-0000-0000-0000-000000000001');
+
 -- especie_habitat_natural
 CREATE TABLE especie_habitat_natural (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
-    habitat_natural VARCHAR(255) NOT NULL,
+    habitat_natural_id UUID NOT NULL,
     
-    -- Geographic context
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    latitude DECIMAL(10, 8),
-    longitude DECIMAL(11, 8),
-    clima VARCHAR(100),
-    solo VARCHAR(100),
-    
-    upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0,
+    localizacao_id UUID,
     expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -327,19 +620,9 @@ COMMENT ON TABLE especie_habitat_natural IS 'Natural habitats where species are 
 CREATE TABLE especie_polinizacao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
-    polinizacao VARCHAR(255) NOT NULL,
+    polinizacao_id UUID NOT NULL,
     
-    -- Geographic context
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    latitude DECIMAL(10, 8),
-    longitude DECIMAL(11, 8),
-    clima VARCHAR(100),
-    solo VARCHAR(100),
-    
-    upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0,
+    localizacao_id UUID,
     expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -348,22 +631,15 @@ CREATE TABLE especie_polinizacao (
 COMMENT ON TABLE especie_polinizacao IS 'Pollination types and methods';
 
 -- especie_preferencia_solo
+-- preferencia_solo_id: which soil this species prefers (the species attribute).
+-- solo_id below: which soil was observed at the report location (observation context).
+-- Both reference the same `solo` reference table.
 CREATE TABLE especie_preferencia_solo (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
-    preferencia_solo VARCHAR(255) NOT NULL,
+    preferencia_solo_id UUID NOT NULL,
     
-    -- Geographic context
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    latitude DECIMAL(10, 8),
-    longitude DECIMAL(11, 8),
-    clima VARCHAR(100),
-    solo VARCHAR(100),
-    
-    upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0,
+    localizacao_id UUID,
     expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -375,19 +651,9 @@ COMMENT ON TABLE especie_preferencia_solo IS 'Soil type preferences';
 CREATE TABLE especie_luz (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
-    luz VARCHAR(255) NOT NULL,
+    luz_id UUID NOT NULL,
     
-    -- Geographic context
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    latitude DECIMAL(10, 8),
-    longitude DECIMAL(11, 8),
-    clima VARCHAR(100),
-    solo VARCHAR(100),
-    
-    upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0,
+    localizacao_id UUID,
     expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -399,19 +665,9 @@ COMMENT ON TABLE especie_luz IS 'Light requirements (full sun, partial shade, sh
 CREATE TABLE especie_necessidade_agua (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
-    necessidade_agua VARCHAR(255) NOT NULL,
+    necessidade_agua_id UUID NOT NULL,
     
-    -- Geographic context
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    latitude DECIMAL(10, 8),
-    longitude DECIMAL(11, 8),
-    clima VARCHAR(100),
-    solo VARCHAR(100),
-    
-    upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0,
+    localizacao_id UUID,
     expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -423,19 +679,9 @@ COMMENT ON TABLE especie_necessidade_agua IS 'Water requirements (low, medium, h
 CREATE TABLE especie_uso_economico (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
-    uso_economico VARCHAR(255) NOT NULL,
+    uso_economico_id UUID NOT NULL,
     
-    -- Geographic context
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    latitude DECIMAL(10, 8),
-    longitude DECIMAL(11, 8),
-    clima VARCHAR(100),
-    solo VARCHAR(100),
-    
-    upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0,
+    localizacao_id UUID,
     expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -447,19 +693,9 @@ COMMENT ON TABLE especie_uso_economico IS 'Economic uses of the species';
 CREATE TABLE especie_propagacao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
-    propagacao VARCHAR(255) NOT NULL,
+    propagacao_id UUID NOT NULL,
     
-    -- Geographic context
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    latitude DECIMAL(10, 8),
-    longitude DECIMAL(11, 8),
-    clima VARCHAR(100),
-    solo VARCHAR(100),
-    
-    upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0,
+    localizacao_id UUID,
     expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -496,22 +732,7 @@ CREATE TABLE especie_propriedade_medicinal (
     especie_id UUID NOT NULL,
     propriedade_medicinal_id UUID NOT NULL,
     
-    -- Geographic context
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    latitude DECIMAL(10, 8),
-    longitude DECIMAL(11, 8),
-    clima VARCHAR(100),
-    solo VARCHAR(100),
-    
-    -- Community voting
-    upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0,
-    expert_upvotes INTEGER DEFAULT 0,
-    expert_downvotes INTEGER DEFAULT 0,
-    
-    -- Audit
+    localizacao_id UUID,
     expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -535,22 +756,7 @@ CREATE TABLE especie_propriedade_agroecologica (
     especie_id UUID NOT NULL,
     propriedade_agroecologica_id UUID NOT NULL,
     
-    -- Geographic context
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    latitude DECIMAL(10, 8),
-    longitude DECIMAL(11, 8),
-    clima VARCHAR(100),
-    solo VARCHAR(100),
-    
-    -- Community voting
-    upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0,
-    expert_upvotes INTEGER DEFAULT 0,
-    expert_downvotes INTEGER DEFAULT 0,
-    
-    -- Audit
+    localizacao_id UUID,
     expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -563,22 +769,7 @@ CREATE TABLE especie_mes_evento (
     tipo_evento VARCHAR(50) NOT NULL,
     mes INTEGER NOT NULL CHECK (mes BETWEEN 1 AND 12),
     
-    -- Geographic context
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    latitude DECIMAL(10, 8),
-    longitude DECIMAL(11, 8),
-    clima VARCHAR(100),
-    solo VARCHAR(100),
-    
-    -- Community voting
-    upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0,
-    expert_upvotes INTEGER DEFAULT 0,
-    expert_downvotes INTEGER DEFAULT 0,
-    
-    -- Audit
+    localizacao_id UUID,
     expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -599,22 +790,7 @@ CREATE TABLE especie_dias_plantio_colheita (
     dias_max INTEGER,
     parte_da_planta_id UUID,
     
-    -- Geographic context
-    city VARCHAR(100),
-    state VARCHAR(100),
-    country VARCHAR(100) DEFAULT 'Brasil',
-    latitude DECIMAL(10, 8),
-    longitude DECIMAL(11, 8),
-    clima VARCHAR(100),
-    solo VARCHAR(100),
-    
-    -- Community voting
-    upvotes INTEGER DEFAULT 0,
-    downvotes INTEGER DEFAULT 0,
-    expert_upvotes INTEGER DEFAULT 0,
-    expert_downvotes INTEGER DEFAULT 0,
-    
-    -- Audit
+    localizacao_id UUID,
     expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -708,16 +884,40 @@ COMMENT ON TABLE produto_imagem IS 'Images associated with products';
 COMMENT ON COLUMN produto_imagem.principal IS 'Main/primary product image';
 
 -- plantio (planting records)
+-- public defaults to FALSE: planting records are personal by default;
+-- the user opts in to share. denounced/allowed are the moderation pair
+-- (matches planta_ou_semente / produto). Visibility changes are tracked
+-- in plantio_public for audit.
 CREATE TABLE plantio (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     grupo_id UUID,
     data_plantio DATE,
+    public BOOLEAN NOT NULL DEFAULT FALSE,
+    denounced BOOLEAN NOT NULL DEFAULT FALSE,
+    denounced_by UUID,
+    denounced_at TIMESTAMP(3),
+    allowed BOOLEAN NOT NULL DEFAULT FALSE,
+    allowed_by UUID,
+    allowed_at TIMESTAMP(3),
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE plantio IS 'Planting records';
+COMMENT ON TABLE plantio IS 'Planting records. public=FALSE by default — owner must opt in to share.';
+
+-- plantio_public (visibility-change history for plantio)
+-- One row per public flag change. Lets us reconstruct who shared/unshared
+-- a planting and when. Matches planta_ou_semente_public.
+CREATE TABLE plantio_public (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    plantio_id UUID NOT NULL,
+    public BOOLEAN NOT NULL,
+    public_by UUID NOT NULL,
+    public_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE plantio_public IS 'History of public visibility changes for planting records';
 
 -- planta_ou_semente (individual plant or seed instances)
 CREATE TABLE planta_ou_semente (
@@ -772,6 +972,8 @@ CREATE TABLE gasto_aplicado (
 COMMENT ON TABLE gasto_aplicado IS 'Links expenses to plantings, harvests, and plants';
 
 -- colheita (harvest records)
+-- public defaults to FALSE: harvest records are personal by default. Same
+-- moderation + audit pattern as plantio.
 CREATE TABLE colheita (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID,
@@ -780,12 +982,30 @@ CREATE TABLE colheita (
     data_colheita DATE,
     quantidade_colhida DECIMAL(14,4),
     unidade_id UUID,
+    public BOOLEAN NOT NULL DEFAULT FALSE,
+    denounced BOOLEAN NOT NULL DEFAULT FALSE,
+    denounced_by UUID,
+    denounced_at TIMESTAMP(3),
+    allowed BOOLEAN NOT NULL DEFAULT FALSE,
+    allowed_by UUID,
+    allowed_at TIMESTAMP(3),
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     colhido_por UUID
 );
 
-COMMENT ON TABLE colheita IS 'Harvest records';
+COMMENT ON TABLE colheita IS 'Harvest records. public=FALSE by default — owner must opt in to share.';
+
+-- colheita_public (visibility-change history for colheita)
+CREATE TABLE colheita_public (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    colheita_id UUID NOT NULL,
+    public BOOLEAN NOT NULL,
+    public_by UUID NOT NULL,
+    public_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE colheita_public IS 'History of public visibility changes for harvest records';
 
 -- planta_nome (plant names)
 CREATE TABLE planta_nome (
@@ -823,6 +1043,45 @@ CREATE TABLE planta_imagem (
 );
 
 COMMENT ON TABLE planta_imagem IS 'Images associated with plants';
+
+-- plantio_imagem (planting-event images)
+-- Captures the state of the field at the time of planting (bare soil, sowing,
+-- seedlings going in). Distinct from planta_imagem, which documents the plant
+-- itself over its lifetime.
+CREATE TABLE plantio_imagem (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    plantio_id UUID NOT NULL,
+    imagem_id UUID NOT NULL,
+    ordem INTEGER NOT NULL DEFAULT 0,
+    principal BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
+);
+
+COMMENT ON TABLE plantio_imagem IS 'Images of a planting event (evidence of when/where it happened).';
+COMMENT ON COLUMN plantio_imagem.principal IS 'Main/primary image for this planting.';
+
+-- colheita_imagem (harvest-event images)
+-- Captures the harvest itself (yield photos, baskets full, weighing). Useful
+-- for provenance and verifying quantidade_colhida values claimed in `colheita`.
+CREATE TABLE colheita_imagem (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    colheita_id UUID NOT NULL,
+    imagem_id UUID NOT NULL,
+    ordem INTEGER NOT NULL DEFAULT 0,
+    principal BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
+);
+
+COMMENT ON TABLE colheita_imagem IS 'Images of a harvest event (evidence of yield, provenance for marketplace listings).';
+COMMENT ON COLUMN colheita_imagem.principal IS 'Main/primary image for this harvest.';
 
 -- compra (orders/purchases)
 CREATE TABLE compra (
@@ -2271,6 +2530,56 @@ ADD CONSTRAINT fk_produto_imagem_deleted_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+-- plantio_imagem FKs
+ALTER TABLE plantio_imagem
+ADD CONSTRAINT fk_plantio_imagem_plantio_id
+    FOREIGN KEY (plantio_id)
+    REFERENCES plantio(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE plantio_imagem
+ADD CONSTRAINT fk_plantio_imagem_imagem_id
+    FOREIGN KEY (imagem_id)
+    REFERENCES imagem(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE plantio_imagem
+ADD CONSTRAINT fk_plantio_imagem_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE plantio_imagem
+ADD CONSTRAINT fk_plantio_imagem_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+-- colheita_imagem FKs
+ALTER TABLE colheita_imagem
+ADD CONSTRAINT fk_colheita_imagem_colheita_id
+    FOREIGN KEY (colheita_id)
+    REFERENCES colheita(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE colheita_imagem
+ADD CONSTRAINT fk_colheita_imagem_imagem_id
+    FOREIGN KEY (imagem_id)
+    REFERENCES imagem(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE colheita_imagem
+ADD CONSTRAINT fk_colheita_imagem_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE colheita_imagem
+ADD CONSTRAINT fk_colheita_imagem_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
 ALTER TABLE plantio
 ADD CONSTRAINT fk_plantio_especie_id
     FOREIGN KEY (especie_id)
@@ -2288,6 +2597,32 @@ ADD CONSTRAINT fk_plantio_grupo_id
     FOREIGN KEY (grupo_id)
     REFERENCES grupo(id)
     ON DELETE SET NULL;
+
+-- plantio: moderation FKs
+ALTER TABLE plantio
+ADD CONSTRAINT fk_plantio_denounced_by
+    FOREIGN KEY (denounced_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE plantio
+ADD CONSTRAINT fk_plantio_allowed_by
+    FOREIGN KEY (allowed_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+-- plantio_public: visibility-history FKs
+ALTER TABLE plantio_public
+ADD CONSTRAINT fk_plantio_public_plantio_id
+    FOREIGN KEY (plantio_id)
+    REFERENCES plantio(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE plantio_public
+ADD CONSTRAINT fk_plantio_public_public_by
+    FOREIGN KEY (public_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
 
 ALTER TABLE planta_ou_semente
 ADD CONSTRAINT fk_planta_ou_semente_especie_id
@@ -2396,6 +2731,32 @@ ADD CONSTRAINT fk_colheita_grupo_id
     FOREIGN KEY (grupo_id)
     REFERENCES grupo(id)
     ON DELETE SET NULL;
+
+-- colheita: moderation FKs
+ALTER TABLE colheita
+ADD CONSTRAINT fk_colheita_denounced_by
+    FOREIGN KEY (denounced_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE colheita
+ADD CONSTRAINT fk_colheita_allowed_by
+    FOREIGN KEY (allowed_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+-- colheita_public: visibility-history FKs
+ALTER TABLE colheita_public
+ADD CONSTRAINT fk_colheita_public_colheita_id
+    FOREIGN KEY (colheita_id)
+    REFERENCES colheita(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE colheita_public
+ADD CONSTRAINT fk_colheita_public_public_by
+    FOREIGN KEY (public_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
 
 ALTER TABLE planta_nome
 ADD CONSTRAINT fk_planta_nome_planta_ou_semente_id
@@ -3046,6 +3407,24 @@ CREATE INDEX IF NOT EXISTS idx_produto_created_at ON produto(created_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_produto_imagem_produto_id ON produto_imagem(produto_id);
 CREATE INDEX IF NOT EXISTS idx_produto_imagem_ordem ON produto_imagem(produto_id, ordem);
+CREATE INDEX IF NOT EXISTS idx_plantio_imagem_plantio_id ON plantio_imagem(plantio_id);
+CREATE INDEX IF NOT EXISTS idx_plantio_imagem_ordem ON plantio_imagem(plantio_id, ordem);
+CREATE INDEX IF NOT EXISTS idx_colheita_imagem_colheita_id ON colheita_imagem(colheita_id);
+CREATE INDEX IF NOT EXISTS idx_colheita_imagem_ordem ON colheita_imagem(colheita_id, ordem);
+
+-- Public-feed indexes: support "show me public plantings/harvests, newest first"
+-- queries. Partial indexes (WHERE public AND NOT denounced) keep them small.
+CREATE INDEX IF NOT EXISTS idx_plantio_public_feed
+    ON plantio(created_at DESC)
+    WHERE public = TRUE AND denounced = FALSE;
+
+CREATE INDEX IF NOT EXISTS idx_colheita_public_feed
+    ON colheita(created_at DESC)
+    WHERE public = TRUE AND denounced = FALSE;
+
+-- Visibility-history lookups (e.g., "show me when a planting was made public").
+CREATE INDEX IF NOT EXISTS idx_plantio_public_plantio_id  ON plantio_public(plantio_id, public_at DESC);
+CREATE INDEX IF NOT EXISTS idx_colheita_public_colheita_id ON colheita_public(colheita_id, public_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_compra_usuario_comprador_id ON compra(usuario_comprador_id);
 CREATE INDEX IF NOT EXISTS idx_compra_status ON compra(status);
@@ -3206,10 +3585,198 @@ ON CONFLICT (nome) DO NOTHING;
 -- =============================================================================
 -- This table lists all tables that contain botanical data that can receive votes and references.
 
+-- All especie_* observation tables register here so their rows can receive
+-- votes via dado_botanico_voto and citations via dado_botanico_referencia.
 INSERT INTO dado_botanico (nome) VALUES
+    ('especie_habitat_natural'),
+    ('especie_polinizacao'),
+    ('especie_preferencia_solo'),
+    ('especie_luz'),
+    ('especie_necessidade_agua'),
+    ('especie_uso_economico'),
+    ('especie_propagacao'),
     ('especie_propriedade_medicinal'),
     ('especie_propriedade_agroecologica'),
     ('especie_mes_evento'),
     ('especie_dias_plantio_colheita')
 ON CONFLICT (nome) DO NOTHING;
+
+-- =============================================================================
+-- FOREIGN KEYS & INDEXES: geographic context normalization
+-- =============================================================================
+-- The per-observation 8-column geographic block was extracted into
+-- `observacao_localizacao`. clima_id / solo_id FKs now live there; each
+-- especie_* observation references a location via localizacao_id.
+-- The only column that remains a direct solo FK on an observation table is
+-- `especie_preferencia_solo.preferencia_solo_id` (the species-level attribute,
+-- distinct from the observation's location-level solo_id).
+-- =============================================================================
+
+-- solo: moderation FKs
+ALTER TABLE solo
+ADD CONSTRAINT fk_solo_banned_by
+    FOREIGN KEY (banned_by) REFERENCES usuario(id) ON DELETE SET NULL;
+ALTER TABLE solo
+ADD CONSTRAINT fk_solo_created_by
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
+-- Lookup-cache FKs (reference-table integrity)
+ALTER TABLE clima_lookup_cache
+ADD CONSTRAINT fk_clima_lookup_cache_clima_id
+    FOREIGN KEY (clima_id) REFERENCES clima(id) ON DELETE CASCADE;
+ALTER TABLE solo_lookup_cache
+ADD CONSTRAINT fk_solo_lookup_cache_solo_id
+    FOREIGN KEY (solo_id) REFERENCES solo(id) ON DELETE CASCADE;
+
+-- observacao_localizacao: clima/solo FKs (one row per observation)
+ALTER TABLE observacao_localizacao
+ADD CONSTRAINT fk_observacao_localizacao_clima_id
+    FOREIGN KEY (clima_id) REFERENCES clima(id) ON DELETE SET NULL;
+ALTER TABLE observacao_localizacao
+ADD CONSTRAINT fk_observacao_localizacao_solo_id
+    FOREIGN KEY (solo_id) REFERENCES solo(id) ON DELETE SET NULL;
+
+-- especie_preferencia_solo: species-attribute FK to solo
+-- (distinct from the observation's location.solo_id)
+ALTER TABLE especie_preferencia_solo
+ADD CONSTRAINT fk_especie_preferencia_solo_preferencia_solo_id
+    FOREIGN KEY (preferencia_solo_id) REFERENCES solo(id) ON DELETE RESTRICT;
+
+-- localizacao_id FKs on every especie_* observation table
+ALTER TABLE especie_habitat_natural
+ADD CONSTRAINT fk_especie_habitat_natural_localizacao_id
+    FOREIGN KEY (localizacao_id) REFERENCES observacao_localizacao(id) ON DELETE SET NULL;
+
+ALTER TABLE especie_polinizacao
+ADD CONSTRAINT fk_especie_polinizacao_localizacao_id
+    FOREIGN KEY (localizacao_id) REFERENCES observacao_localizacao(id) ON DELETE SET NULL;
+
+ALTER TABLE especie_preferencia_solo
+ADD CONSTRAINT fk_especie_preferencia_solo_localizacao_id
+    FOREIGN KEY (localizacao_id) REFERENCES observacao_localizacao(id) ON DELETE SET NULL;
+
+ALTER TABLE especie_luz
+ADD CONSTRAINT fk_especie_luz_localizacao_id
+    FOREIGN KEY (localizacao_id) REFERENCES observacao_localizacao(id) ON DELETE SET NULL;
+
+ALTER TABLE especie_necessidade_agua
+ADD CONSTRAINT fk_especie_necessidade_agua_localizacao_id
+    FOREIGN KEY (localizacao_id) REFERENCES observacao_localizacao(id) ON DELETE SET NULL;
+
+ALTER TABLE especie_uso_economico
+ADD CONSTRAINT fk_especie_uso_economico_localizacao_id
+    FOREIGN KEY (localizacao_id) REFERENCES observacao_localizacao(id) ON DELETE SET NULL;
+
+ALTER TABLE especie_propagacao
+ADD CONSTRAINT fk_especie_propagacao_localizacao_id
+    FOREIGN KEY (localizacao_id) REFERENCES observacao_localizacao(id) ON DELETE SET NULL;
+
+ALTER TABLE especie_propriedade_medicinal
+ADD CONSTRAINT fk_especie_propriedade_medicinal_localizacao_id
+    FOREIGN KEY (localizacao_id) REFERENCES observacao_localizacao(id) ON DELETE SET NULL;
+
+ALTER TABLE especie_propriedade_agroecologica
+ADD CONSTRAINT fk_especie_propriedade_agroecologica_localizacao_id
+    FOREIGN KEY (localizacao_id) REFERENCES observacao_localizacao(id) ON DELETE SET NULL;
+
+ALTER TABLE especie_mes_evento
+ADD CONSTRAINT fk_especie_mes_evento_localizacao_id
+    FOREIGN KEY (localizacao_id) REFERENCES observacao_localizacao(id) ON DELETE SET NULL;
+
+ALTER TABLE especie_dias_plantio_colheita
+ADD CONSTRAINT fk_especie_dias_plantio_colheita_localizacao_id
+    FOREIGN KEY (localizacao_id) REFERENCES observacao_localizacao(id) ON DELETE SET NULL;
+
+-- Indexes
+CREATE INDEX idx_observacao_localizacao_clima_id ON observacao_localizacao(clima_id);
+CREATE INDEX idx_observacao_localizacao_solo_id  ON observacao_localizacao(solo_id);
+CREATE INDEX idx_observacao_localizacao_lat_lon  ON observacao_localizacao(latitude, longitude);
+
+CREATE INDEX idx_especie_preferencia_solo_preferencia_solo_id  ON especie_preferencia_solo(preferencia_solo_id);
+
+CREATE INDEX idx_especie_habitat_natural_localizacao_id          ON especie_habitat_natural(localizacao_id);
+CREATE INDEX idx_especie_polinizacao_localizacao_id              ON especie_polinizacao(localizacao_id);
+CREATE INDEX idx_especie_preferencia_solo_localizacao_id         ON especie_preferencia_solo(localizacao_id);
+CREATE INDEX idx_especie_luz_localizacao_id                      ON especie_luz(localizacao_id);
+CREATE INDEX idx_especie_necessidade_agua_localizacao_id         ON especie_necessidade_agua(localizacao_id);
+CREATE INDEX idx_especie_uso_economico_localizacao_id            ON especie_uso_economico(localizacao_id);
+CREATE INDEX idx_especie_propagacao_localizacao_id               ON especie_propagacao(localizacao_id);
+CREATE INDEX idx_especie_propriedade_medicinal_localizacao_id    ON especie_propriedade_medicinal(localizacao_id);
+CREATE INDEX idx_especie_propriedade_agroecologica_localizacao_id ON especie_propriedade_agroecologica(localizacao_id);
+CREATE INDEX idx_especie_mes_evento_localizacao_id               ON especie_mes_evento(localizacao_id);
+CREATE INDEX idx_especie_dias_plantio_colheita_localizacao_id    ON especie_dias_plantio_colheita(localizacao_id);
+
+-- =============================================================================
+-- FOREIGN KEYS & INDEXES: observation-attribute normalization
+-- =============================================================================
+-- Replaces the previous free-text VARCHAR(255) attribute on each especie_*
+-- observation table with FKs into controlled-vocabulary reference tables
+-- (luz, necessidade_agua, polinizacao, propagacao, habitat_natural, uso_economico).
+-- ON DELETE RESTRICT: vocabulary rows shouldn't be hard-deleted while
+-- observations reference them — admins should set `banned=true` instead.
+-- =============================================================================
+
+-- Reference-table moderation FKs (banned_by, created_by → usuario)
+ALTER TABLE luz
+ADD CONSTRAINT fk_luz_banned_by  FOREIGN KEY (banned_by)  REFERENCES usuario(id) ON DELETE SET NULL;
+ALTER TABLE luz
+ADD CONSTRAINT fk_luz_created_by FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
+ALTER TABLE necessidade_agua
+ADD CONSTRAINT fk_necessidade_agua_banned_by  FOREIGN KEY (banned_by)  REFERENCES usuario(id) ON DELETE SET NULL;
+ALTER TABLE necessidade_agua
+ADD CONSTRAINT fk_necessidade_agua_created_by FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
+ALTER TABLE polinizacao
+ADD CONSTRAINT fk_polinizacao_banned_by  FOREIGN KEY (banned_by)  REFERENCES usuario(id) ON DELETE SET NULL;
+ALTER TABLE polinizacao
+ADD CONSTRAINT fk_polinizacao_created_by FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
+ALTER TABLE propagacao
+ADD CONSTRAINT fk_propagacao_banned_by  FOREIGN KEY (banned_by)  REFERENCES usuario(id) ON DELETE SET NULL;
+ALTER TABLE propagacao
+ADD CONSTRAINT fk_propagacao_created_by FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
+ALTER TABLE habitat_natural
+ADD CONSTRAINT fk_habitat_natural_banned_by  FOREIGN KEY (banned_by)  REFERENCES usuario(id) ON DELETE SET NULL;
+ALTER TABLE habitat_natural
+ADD CONSTRAINT fk_habitat_natural_created_by FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
+ALTER TABLE uso_economico
+ADD CONSTRAINT fk_uso_economico_banned_by  FOREIGN KEY (banned_by)  REFERENCES usuario(id) ON DELETE SET NULL;
+ALTER TABLE uso_economico
+ADD CONSTRAINT fk_uso_economico_created_by FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
+-- Observation-attribute FKs
+ALTER TABLE especie_habitat_natural
+ADD CONSTRAINT fk_especie_habitat_natural_habitat_natural_id
+    FOREIGN KEY (habitat_natural_id) REFERENCES habitat_natural(id) ON DELETE RESTRICT;
+
+ALTER TABLE especie_polinizacao
+ADD CONSTRAINT fk_especie_polinizacao_polinizacao_id
+    FOREIGN KEY (polinizacao_id) REFERENCES polinizacao(id) ON DELETE RESTRICT;
+
+ALTER TABLE especie_luz
+ADD CONSTRAINT fk_especie_luz_luz_id
+    FOREIGN KEY (luz_id) REFERENCES luz(id) ON DELETE RESTRICT;
+
+ALTER TABLE especie_necessidade_agua
+ADD CONSTRAINT fk_especie_necessidade_agua_necessidade_agua_id
+    FOREIGN KEY (necessidade_agua_id) REFERENCES necessidade_agua(id) ON DELETE RESTRICT;
+
+ALTER TABLE especie_uso_economico
+ADD CONSTRAINT fk_especie_uso_economico_uso_economico_id
+    FOREIGN KEY (uso_economico_id) REFERENCES uso_economico(id) ON DELETE RESTRICT;
+
+ALTER TABLE especie_propagacao
+ADD CONSTRAINT fk_especie_propagacao_propagacao_id
+    FOREIGN KEY (propagacao_id) REFERENCES propagacao(id) ON DELETE RESTRICT;
+
+-- Indexes for FK joins and filter queries
+CREATE INDEX idx_especie_habitat_natural_habitat_natural_id   ON especie_habitat_natural(habitat_natural_id);
+CREATE INDEX idx_especie_polinizacao_polinizacao_id           ON especie_polinizacao(polinizacao_id);
+CREATE INDEX idx_especie_luz_luz_id                           ON especie_luz(luz_id);
+CREATE INDEX idx_especie_necessidade_agua_necessidade_agua_id ON especie_necessidade_agua(necessidade_agua_id);
+CREATE INDEX idx_especie_uso_economico_uso_economico_id       ON especie_uso_economico(uso_economico_id);
+CREATE INDEX idx_especie_propagacao_propagacao_id             ON especie_propagacao(propagacao_id);
 

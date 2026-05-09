@@ -1,41 +1,35 @@
 "use strict";
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ModerationService = void 0;
 // src/services/content/moderationService.ts
-const sightengine_1 = __importDefault(require("sightengine"));
+const errorHandler_1 = require("../../middleware/errorHandler");
 const prismaClient_1 = require("../../prismaClient");
 /**
  * Service for moderating image content using SightEngine API
  */
+const SIGHTENGINE_URL = 'https://api.sightengine.com/1.0/check.json';
 class ModerationService {
-    /**
-     * Initialize the SightEngine client
-     */
-    static initialize() {
-        const apiUser = process.env.SIGHTENGINE_API_USER;
-        const apiSecret = process.env.SIGHTENGINE_API_SECRET;
-        if (!apiUser || !apiSecret) {
-            console.warn('[ModerationService] SightEngine credentials not configured. Moderation disabled.');
-            this.enabled = false;
-            return;
-        }
-        if (!this.client) {
-            this.client = (0, sightengine_1.default)(apiUser, apiSecret);
-            this.enabled = true;
-            console.log('[ModerationService] SightEngine client initialized successfully');
-        }
-    }
-    /**
-     * Check if moderation service is configured and enabled
-     */
     static isEnabled() {
-        if (!this.client) {
-            this.initialize();
-        }
-        return this.enabled;
+        return !!(process.env.SIGHTENGINE_API_USER && process.env.SIGHTENGINE_API_SECRET);
+    }
+    static async callApi(imageBuffer, mimetype) {
+        const extMap = {
+            'image/jpeg': 'image.jpg',
+            'image/jpg': 'image.jpg',
+            'image/png': 'image.png',
+            'image/gif': 'image.gif',
+            'image/webp': 'image.webp',
+        };
+        const filename = extMap[mimetype] ?? 'image.jpg';
+        const form = new FormData();
+        form.append('api_user', process.env.SIGHTENGINE_API_USER);
+        form.append('api_secret', process.env.SIGHTENGINE_API_SECRET);
+        form.append('models', 'nudity,wad,offensive,gore');
+        form.append('media', new Blob([imageBuffer], { type: mimetype }), filename);
+        const res = await fetch(SIGHTENGINE_URL, { method: 'POST', body: form });
+        if (!res.ok)
+            throw new Error(`SightEngine HTTP ${res.status}: ${await res.text()}`);
+        return res.json();
     }
     /**
      * Moderate an image buffer using SightEngine
@@ -54,10 +48,12 @@ class ModerationService {
         }
         try {
             console.log('[ModerationService] Starting image moderation...');
-            // Use set_bytes for buffer data (works better than data URI)
-            const result = await this.client.check(['nudity', 'wad', 'offensive', 'gore'])
-                .set_bytes(imageBuffer, mimetype);
+            const result = await this.callApi(imageBuffer, mimetype);
             console.log('[ModerationService] Raw result:', JSON.stringify(result, null, 2));
+            if (result.status === 'failure') {
+                console.error('[ModerationService] API returned failure:', result.error);
+                throw new Error(`SightEngine API error: ${result.error?.message ?? JSON.stringify(result.error)}`);
+            }
             // Parse results
             const nudityScore = result.nudity?.raw || 0;
             const violenceScore = result.weapon || 0;
@@ -125,15 +121,8 @@ class ModerationService {
             return moderationResult;
         }
         catch (error) {
-            console.error('[ModerationService] Error during moderation:', error);
-            // On error, log but don't block upload (fail open for better UX)
-            // You can change this to fail closed (reject) for stricter moderation
-            return {
-                approved: true,
-                flagged: false, // Fail open - allow image on API error
-                reason: 'Moderation service error - auto-approved',
-                confidence: 0,
-            };
+            console.error('[ModerationService] Error during moderation:', error?.message ?? error);
+            throw new errorHandler_1.ValidationError(`Erro na moderação de imagem: ${error?.message ?? 'erro desconhecido'}`);
         }
     }
     /**
@@ -144,6 +133,7 @@ class ModerationService {
             enabled: this.isEnabled(),
             service: 'SightEngine',
             apiUser: process.env.SIGHTENGINE_API_USER ? '***configured***' : 'not configured',
+            apiSecret: process.env.SIGHTENGINE_API_SECRET ? '***configured***' : 'not configured',
         };
     }
     /**
@@ -182,6 +172,4 @@ class ModerationService {
     }
 }
 exports.ModerationService = ModerationService;
-ModerationService.client = null;
-ModerationService.enabled = false;
 //# sourceMappingURL=moderationService.js.map

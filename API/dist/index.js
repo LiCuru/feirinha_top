@@ -46,6 +46,7 @@ const cookie_parser_1 = __importDefault(require("cookie-parser")); // Import coo
 const usuarios_controllers_1 = require("./controllers/usuarios.controllers");
 // Import authentication controllers
 const auth_controllers_1 = require("./controllers/auth.controllers");
+const userProfile_controllers_1 = require("./controllers/userProfile.controllers");
 // Import 2FA specific controllers
 const twoFactor_controllers_1 = require("./controllers/twoFactor.controllers");
 // Import image controllers
@@ -356,6 +357,10 @@ taskRouter.post('/auth/logout', sessionAuth_1.authenticateSession, threatDetecti
 taskRouter.post('/auth/logout-all', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, logoutAllLimiter, auth_controllers_1.logoutAll);
 taskRouter.get('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats, auth_controllers_1.getCurrentUser);
 taskRouter.get('/auth/profile', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats, auth_controllers_1.getUserProfile);
+taskRouter.get('/auth/profile/full', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats, userProfile_controllers_1.getFullProfile);
+taskRouter.put('/auth/profile/nome', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats, userProfile_controllers_1.updateNome);
+taskRouter.put('/auth/profile/slug', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats, userProfile_controllers_1.updateSlug);
+taskRouter.put('/auth/profile/avatar', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats, userProfile_controllers_1.setAvatar);
 taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
 taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, auth_controllers_1.forceChangePassword);
 taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);

@@ -6,7 +6,7 @@ const client_s3_1 = require("@aws-sdk/client-s3");
 const s3_request_presigner_1 = require("@aws-sdk/s3-request-presigner");
 const errorHandler_1 = require("../../middleware/errorHandler");
 // DigitalOcean Spaces configuration
-const spacesEndpoint = process.env.SPACES_ENDPOINT || 'nyc3.digitaloceanspaces.com';
+const spacesEndpoint = (process.env.SPACES_ENDPOINT || 'nyc3.digitaloceanspaces.com').replace(/^https?:\/\//, '');
 const spacesRegion = process.env.SPACES_REGION || 'nyc3';
 const spacesBucket = process.env.SPACES_BUCKET || 'ecde-images';
 const spacesAccessKey = process.env.SPACES_ACCESS_KEY;
@@ -69,8 +69,15 @@ class SpacesService {
             };
         }
         catch (error) {
-            console.error('[SpacesService] Upload error:', error);
-            throw new errorHandler_1.ValidationError('Falha ao fazer upload da imagem para o Spaces');
+            console.error('[SpacesService] Upload error:', JSON.stringify({
+                message: error?.message,
+                code: error?.Code || error?.code,
+                statusCode: error?.$metadata?.httpStatusCode,
+                name: error?.name,
+                endpoint: `https://${spacesBucket}.${spacesEndpoint}`,
+                key,
+            }, null, 2));
+            throw new errorHandler_1.ValidationError(`Falha ao fazer upload da imagem para o Spaces: ${error?.message ?? 'unknown'}`);
         }
     }
     /**

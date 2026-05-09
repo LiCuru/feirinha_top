@@ -18,6 +18,7 @@ import {
 
 // Import authentication controllers
 import { register, login, logout, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, deleteMyAccount, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession, enableEmail2FA, disableEmail2FA } from './controllers/auth.controllers';
+import { getFullProfile, updateNome, updateSlug, setAvatar } from './controllers/userProfile.controllers';
 
 // Import 2FA specific controllers
 import { request2FARecovery, verify2FARecovery, get2FARecoveryStatus } from './controllers/twoFactor.controllers';
@@ -470,6 +471,30 @@ taskRouter.get('/auth/profile',
     verifyDevice,
     monitorThreats,
     getUserProfile
+);
+taskRouter.get('/auth/profile/full',
+    authenticateSession,
+    verifyDevice,
+    monitorThreats,
+    getFullProfile
+);
+taskRouter.put('/auth/profile/nome',
+    authenticateSession,
+    verifyDevice,
+    monitorThreats,
+    updateNome
+);
+taskRouter.put('/auth/profile/slug',
+    authenticateSession,
+    verifyDevice,
+    monitorThreats,
+    updateSlug
+);
+taskRouter.put('/auth/profile/avatar',
+    authenticateSession,
+    verifyDevice,
+    monitorThreats,
+    setAvatar
 );
 taskRouter.put('/auth/change-password',
     authenticateSession,

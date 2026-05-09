@@ -4,7 +4,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { ValidationError } from '../../middleware/errorHandler';
 
 // DigitalOcean Spaces configuration
-const spacesEndpoint = process.env.SPACES_ENDPOINT || 'nyc3.digitaloceanspaces.com';
+const spacesEndpoint = (process.env.SPACES_ENDPOINT || 'nyc3.digitaloceanspaces.com').replace(/^https?:\/\//, '');
 const spacesRegion = process.env.SPACES_REGION || 'nyc3';
 const spacesBucket = process.env.SPACES_BUCKET || 'ecde-images';
 const spacesAccessKey = process.env.SPACES_ACCESS_KEY;
@@ -91,9 +91,16 @@ export class SpacesService {
                 bucket: spacesBucket,
                 size: buffer.length,
             };
-        } catch (error) {
-            console.error('[SpacesService] Upload error:', error);
-            throw new ValidationError('Falha ao fazer upload da imagem para o Spaces');
+        } catch (error: any) {
+            console.error('[SpacesService] Upload error:', JSON.stringify({
+                message: error?.message,
+                code: error?.Code || error?.code,
+                statusCode: error?.$metadata?.httpStatusCode,
+                name: error?.name,
+                endpoint: `https://${spacesBucket}.${spacesEndpoint}`,
+                key,
+            }, null, 2));
+            throw new ValidationError(`Falha ao fazer upload da imagem para o Spaces: ${error?.message ?? 'unknown'}`);
         }
     }
 

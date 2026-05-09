@@ -1,0 +1,59 @@
+import { Request, Response } from 'express';
+import { UserProfileService } from '../services/user/userProfileService';
+import { handleServiceError } from '../middleware/errorHandler';
+import '../middleware/sessionAuth';
+
+export const getFullProfile = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        const data = await UserProfileService.getFullProfile(String(req.user.id));
+        res.status(200).json(data);
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+export const updateNome = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        const { nome } = req.body;
+        if (typeof nome !== 'string') {
+            res.status(400).json({ error: 'Nome é obrigatório' });
+            return;
+        }
+        const result = await UserProfileService.updateNome(String(req.user.id), nome);
+        res.status(200).json({ message: 'Nome atualizado com sucesso', ...result });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+export const updateSlug = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        const { slug } = req.body;
+        if (typeof slug !== 'string') {
+            res.status(400).json({ error: 'Slug é obrigatório' });
+            return;
+        }
+        const result = await UserProfileService.updateSlug(String(req.user.id), slug);
+        res.status(200).json({ message: 'Slug atualizado com sucesso', ...result });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+export const setAvatar = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        const { imagem_id } = req.body;
+        if (typeof imagem_id !== 'string') {
+            res.status(400).json({ error: 'imagem_id é obrigatório' });
+            return;
+        }
+        const result = await UserProfileService.setAvatar(String(req.user.id), imagem_id);
+        res.status(200).json({ message: 'Foto de perfil atualizada', ...result });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};

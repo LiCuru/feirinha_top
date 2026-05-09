@@ -19,6 +19,30 @@ import {
 // Import authentication controllers
 import { register, login, logout, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, deleteMyAccount, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession, enableEmail2FA, disableEmail2FA } from './controllers/auth.controllers';
 import { getFullProfile, updateNome, updateSlug, setAvatar } from './controllers/userProfile.controllers';
+import { previewCep, listEnderecos, addEndereco, removeEndereco } from './controllers/userEndereco.controllers';
+import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
+import { listWhatsapp, addWhatsapp, removeWhatsapp } from './controllers/userWhatsapp.controllers';
+import { createGrupo, listMyGrupos, getGrupo, updateGrupo } from './controllers/grupo.controllers';
+import {
+    updateGrupoNome,
+    previewGrupoCep, listGrupoEnderecos, addGrupoEndereco, removeGrupoEndereco,
+    listGrupoSocials, addGrupoSocial, removeGrupoSocial,
+    listGrupoWhatsapps, addGrupoWhatsapp, removeGrupoWhatsapp,
+    setGrupoLogo, getGrupoLogo, clearGrupoLogo,
+} from './controllers/grupoSubresources.controllers';
+import {
+    grupoIdParams, grupoEnderecoParams, grupoSocialParams, grupoWhatsappParams,
+    enderecoIdParams, socialProfileIdParams, whatsappIdParams,
+    updateNomeBody, updateSlugBody, setAvatarBody,
+    cepPreviewBody, addEnderecoBody, socialProfileBody, whatsappBody,
+    createGrupoBody, updateGrupoBody,
+    grupoGrantParams, grantAccessBody,
+} from './middleware/validationPerfil';
+import {
+    listFuncionalidadesAuth, listAcessosAuth,
+    listGrupoMembers, searchGrupoUserCandidates,
+    grantGrupoMemberAccess, revokeGrupoMemberAccess,
+} from './controllers/grupoMember.controllers';
 
 // Import 2FA specific controllers
 import { request2FARecovery, verify2FARecovery, get2FARecoveryStatus } from './controllers/twoFactor.controllers';
@@ -88,7 +112,8 @@ import {
     usernameSlugSchema,
     createIPRateLimiter,
     createUserRateLimiter,
-    createHybridRateLimiter
+    createHybridRateLimiter,
+    globalRateLimiter
 } from './middleware/validation';
 // Import session authentication middleware
 import { authenticateSession, optionalAuth } from './middleware/sessionAuth';
@@ -366,9 +391,12 @@ app.use((req, res, next) => {
     next();
 });
 
-// Create rate limiters for different endpoints
 // Apply global sanitization middleware
 app.use(sanitizeBody);
+
+// Global rate limiter — safety net for every route.
+// Per-route limiters are tighter and fire before this ceiling is reached.
+app.use(globalRateLimiter);
 
 // Start a per-request AsyncLocalStorage context for auto-detecting touched DB tables.
 app.use(initRequestContext);
@@ -376,7 +404,7 @@ app.use(initRequestContext);
 // Device verification middleware is applied per-route after authenticateSession
 // This middleware checks if the device characteristics match the session's stored device
 
-// Create rate limiters for different endpoints
+// Per-route rate limiters (tighter limits for sensitive endpoints)
 // IP-based limiters for public/unauthenticated endpoints (prevent brute force, account enumeration)
 const registerLimiter = createIPRateLimiter(15 * 60 * 1000, 5, 'Máximo 5 registros por IP a cada 15 minutos');
 const loginLimiter = createIPRateLimiter(15 * 60 * 1000, 10, 'Máximo 10 tentativas de login por IP a cada 15 minutos');
@@ -472,30 +500,61 @@ taskRouter.get('/auth/profile',
     monitorThreats,
     getUserProfile
 );
-taskRouter.get('/auth/profile/full',
-    authenticateSession,
-    verifyDevice,
-    monitorThreats,
-    getFullProfile
-);
-taskRouter.put('/auth/profile/nome',
-    authenticateSession,
-    verifyDevice,
-    monitorThreats,
-    updateNome
-);
-taskRouter.put('/auth/profile/slug',
-    authenticateSession,
-    verifyDevice,
-    monitorThreats,
-    updateSlug
-);
-taskRouter.put('/auth/profile/avatar',
-    authenticateSession,
-    verifyDevice,
-    monitorThreats,
-    setAvatar
-);
+// ── User profile routes ────────────────────────────────────────────────────
+const A = [authenticateSession, verifyDevice, monitorThreats] as const;
+
+taskRouter.get('/auth/profile/full',                     ...A, getFullProfile);
+taskRouter.put('/auth/profile/nome',                     ...A, validateBody(updateNomeBody), updateNome);
+taskRouter.put('/auth/profile/slug',                     ...A, validateBody(updateSlugBody), updateSlug);
+taskRouter.put('/auth/profile/avatar',                   ...A, validateBody(setAvatarBody),  setAvatar);
+
+taskRouter.post('/auth/profile/enderecos/preview',       ...A, validateBody(cepPreviewBody),  previewCep);
+taskRouter.get('/auth/profile/enderecos',                ...A, listEnderecos);
+taskRouter.post('/auth/profile/enderecos',               ...A, validateBody(addEnderecoBody), addEndereco);
+taskRouter.delete('/auth/profile/enderecos/:enderecoId', ...A, validateParams(enderecoIdParams), removeEndereco);
+
+taskRouter.get('/auth/profile/social-profiles',                          ...A, listSocialProfiles);
+taskRouter.post('/auth/profile/social-profiles',                         ...A, validateBody(socialProfileBody), addSocialProfile);
+taskRouter.delete('/auth/profile/social-profiles/:socialProfileId',      ...A, validateParams(socialProfileIdParams), removeSocialProfile);
+
+taskRouter.get('/auth/profile/whatsapp',                 ...A, listWhatsapp);
+taskRouter.post('/auth/profile/whatsapp',                ...A, validateBody(whatsappBody), addWhatsapp);
+taskRouter.delete('/auth/profile/whatsapp/:whatsappId',  ...A, validateParams(whatsappIdParams), removeWhatsapp);
+
+// ── Grupo CRUD ─────────────────────────────────────────────────────────────
+taskRouter.post('/auth/grupos',          ...A, validateBody(createGrupoBody),                                    createGrupo);
+taskRouter.get('/auth/grupos',           ...A,                                                                   listMyGrupos);
+taskRouter.get('/auth/grupos/:grupoId',  ...A, validateParams(grupoIdParams),                                    getGrupo);
+taskRouter.put('/auth/grupos/:grupoId',  ...A, validateParams(grupoIdParams), validateBody(updateGrupoBody),     updateGrupo);
+
+// ── Grupo sub-resources ────────────────────────────────────────────────────
+taskRouter.put('/auth/grupos/:grupoId/nome',                        ...A, validateParams(grupoIdParams),       validateBody(updateNomeBody),     updateGrupoNome);
+
+taskRouter.post('/auth/grupos/:grupoId/enderecos/preview',          ...A, validateParams(grupoIdParams),       validateBody(cepPreviewBody),     previewGrupoCep);
+taskRouter.get('/auth/grupos/:grupoId/enderecos',                   ...A, validateParams(grupoIdParams),                                         listGrupoEnderecos);
+taskRouter.post('/auth/grupos/:grupoId/enderecos',                  ...A, validateParams(grupoIdParams),       validateBody(addEnderecoBody),    addGrupoEndereco);
+taskRouter.delete('/auth/grupos/:grupoId/enderecos/:enderecoId',    ...A, validateParams(grupoEnderecoParams),                                   removeGrupoEndereco);
+
+taskRouter.get('/auth/grupos/:grupoId/social-profiles',                     ...A, validateParams(grupoIdParams),                                  listGrupoSocials);
+taskRouter.post('/auth/grupos/:grupoId/social-profiles',                    ...A, validateParams(grupoIdParams),     validateBody(socialProfileBody), addGrupoSocial);
+taskRouter.delete('/auth/grupos/:grupoId/social-profiles/:socialProfileId', ...A, validateParams(grupoSocialParams),                               removeGrupoSocial);
+
+taskRouter.get('/auth/grupos/:grupoId/whatsapp',                    ...A, validateParams(grupoIdParams),         listGrupoWhatsapps);
+taskRouter.post('/auth/grupos/:grupoId/whatsapp',                   ...A, validateParams(grupoIdParams),         validateBody(whatsappBody), addGrupoWhatsapp);
+taskRouter.delete('/auth/grupos/:grupoId/whatsapp/:whatsappId',     ...A, validateParams(grupoWhatsappParams),    removeGrupoWhatsapp);
+
+taskRouter.get('/auth/grupos/:grupoId/logo',                        ...A, validateParams(grupoIdParams),         getGrupoLogo);
+taskRouter.put('/auth/grupos/:grupoId/logo',                        ...A, validateParams(grupoIdParams),         validateBody(setAvatarBody), setGrupoLogo);
+taskRouter.delete('/auth/grupos/:grupoId/logo',                     ...A, validateParams(grupoIdParams),         clearGrupoLogo);
+
+// ── Grupo member access ────────────────────────────────────────────────────
+taskRouter.get('/auth/access/funcionalidades',                              ...A, listFuncionalidadesAuth);
+taskRouter.get('/auth/access/acessos',                                      ...A, listAcessosAuth);
+
+taskRouter.get('/auth/grupos/:grupoId/members',                             ...A, validateParams(grupoIdParams),    listGrupoMembers);
+taskRouter.get('/auth/grupos/:grupoId/members/search',                      ...A, validateParams(grupoIdParams),    searchGrupoUserCandidates);
+taskRouter.post('/auth/grupos/:grupoId/grants',                             ...A, validateParams(grupoIdParams),    validateBody(grantAccessBody), grantGrupoMemberAccess);
+taskRouter.delete('/auth/grupos/:grupoId/grants/:grantId',                  ...A, validateParams(grupoGrantParams), revokeGrupoMemberAccess);
 taskRouter.put('/auth/change-password',
     authenticateSession,
     verifyDevice,

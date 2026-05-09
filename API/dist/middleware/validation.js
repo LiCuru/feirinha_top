@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.createRateLimiter = exports.createHybridRateLimiter = exports.createUserRateLimiter = exports.createIPRateLimiter = exports.sanitizeBody = exports.validateParams = exports.validateBody = exports.registerSchema = exports.passwordResetSchema = exports.passwordResetRequestSchema = exports.changePasswordSchema = exports.loginSchema = exports.usernameSlugSchema = exports.postIdSchema = exports.userIdSchema = exports.uuidSchema = exports.idSchema = exports.usuarioUpdateSchema = exports.usuarioSchema = exports.sanitizePhoneE164 = exports.PHONE_E164_REGEX = exports.sanitizeNumeric = exports.sanitizeEmail = exports.validateImageFile = exports.imageUploadSchema = exports.sanitizePrice = exports.sanitizeSlug = exports.sanitizePostName = exports.sanitizeName = exports.sanitizeString = exports.sanitizeText = void 0;
+exports.globalRateLimiter = exports.createRateLimiter = exports.createHybridRateLimiter = exports.createUserRateLimiter = exports.createIPRateLimiter = exports.sanitizeBody = exports.validateParams = exports.validateBody = exports.registerSchema = exports.passwordResetSchema = exports.passwordResetRequestSchema = exports.changePasswordSchema = exports.loginSchema = exports.usernameSlugSchema = exports.postIdSchema = exports.userIdSchema = exports.uuidSchema = exports.idSchema = exports.usuarioUpdateSchema = exports.usuarioSchema = exports.sanitizePhoneE164 = exports.PHONE_E164_REGEX = exports.sanitizeNumeric = exports.sanitizeEmail = exports.validateImageFile = exports.imageUploadSchema = exports.sanitizePrice = exports.sanitizeSlug = exports.sanitizePostName = exports.sanitizeName = exports.sanitizeString = exports.sanitizeText = void 0;
 const joi_1 = __importDefault(require("joi"));
 const validator_1 = __importDefault(require("validator"));
 const getClientIP_1 = require("../utils/getClientIP");
@@ -502,7 +502,7 @@ const FIELD_TEXT_TYPES = {
 // Fields that should NOT be sanitized (passwords, tokens, URLs)
 const SKIP_SANITIZATION_FIELDS = new Set([
     'senha', 'senhaAtual', 'novaSenha', 'token', 'captchaToken',
-    'website'
+    'website', 'social_profile',
 ]);
 // Additional sanitization middleware
 const sanitizeBody = (req, res, next) => {
@@ -659,4 +659,13 @@ const createHybridRateLimiter = (windowMs, maxPerUser, maxPerIP, messageUser, me
 exports.createHybridRateLimiter = createHybridRateLimiter;
 // Legacy compatibility - defaults to IP-based rate limiting
 exports.createRateLimiter = exports.createIPRateLimiter;
+// Global fallback rate limiter — applied to every route.
+// Generous limits so normal usage is never affected; stops scrapers and abuse.
+// Per-route limiters are stricter and fire before this one reaches its ceiling.
+//   IP  : 200 req / min  (covers unauthenticated clients and shared NAT)
+//   User: 300 req / min  (covers heavy authenticated browsing)
+exports.globalRateLimiter = (0, exports.createHybridRateLimiter)(60 * 1000, // 1-minute window
+300, // max per user
+200, // max per IP
+'Muitas requisições. Aguarde um momento e tente novamente.', 'Muitas requisições deste IP. Aguarde um momento e tente novamente.');
 //# sourceMappingURL=validation.js.map

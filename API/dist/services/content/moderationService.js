@@ -25,7 +25,7 @@ class ModerationService {
         form.append('api_user', process.env.SIGHTENGINE_API_USER);
         form.append('api_secret', process.env.SIGHTENGINE_API_SECRET);
         form.append('models', 'nudity,wad,offensive,gore');
-        form.append('media', new Blob([imageBuffer], { type: mimetype }), filename);
+        form.append('media', new Blob([new Uint8Array(imageBuffer)], { type: mimetype }), filename);
         const res = await fetch(SIGHTENGINE_URL, { method: 'POST', body: form });
         if (!res.ok)
             throw new Error(`SightEngine HTTP ${res.status}: ${await res.text()}`);

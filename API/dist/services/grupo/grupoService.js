@@ -1,0 +1,220 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.GrupoService = void 0;
+const prismaClient_1 = require("../../prismaClient");
+const errorHandler_1 = require("../../middleware/errorHandler");
+const grupoAuthService_1 = require("./grupoAuthService");
+const SLUG_REGEX = /^[a-z0-9-]+$/;
+const PIX_KEY_TYPES = new Set(['cpf', 'cnpj', 'email', 'telefone', 'aleatoria']);
+class GrupoService {
+    static normalizeSlug(slug) {
+        if (!slug)
+            return null;
+        const normalized = slug.trim().toLowerCase();
+        if (!normalized)
+            return null;
+        if (normalized.length < 2 || normalized.length > 100) {
+            throw new errorHandler_1.ValidationError('Slug deve ter entre 2 e 100 caracteres');
+        }
+        if (!SLUG_REGEX.test(normalized)) {
+            throw new errorHandler_1.ValidationError('Slug deve conter apenas letras minúsculas, números e hifens');
+        }
+        return normalized;
+    }
+    static normalizeCnpj(cnpj) {
+        if (!cnpj)
+            return null;
+        const trimmed = cnpj.trim();
+        if (!trimmed)
+            return null;
+        if (trimmed.length > 18) {
+            throw new errorHandler_1.ValidationError('CNPJ muito longo (máximo 18 caracteres)');
+        }
+        return trimmed;
+    }
+    static normalizePixKey(key) {
+        if (!key)
+            return null;
+        const trimmed = key.trim();
+        if (!trimmed)
+            return null;
+        if (trimmed.length > 255) {
+            throw new errorHandler_1.ValidationError('Chave PIX muito longa (máximo 255 caracteres)');
+        }
+        return trimmed;
+    }
+    static normalizePixType(type) {
+        if (!type)
+            return null;
+        const lowered = type.trim().toLowerCase();
+        if (!lowered)
+            return null;
+        if (!PIX_KEY_TYPES.has(lowered)) {
+            throw new errorHandler_1.ValidationError(`Tipo de chave PIX inválido (válidos: ${Array.from(PIX_KEY_TYPES).join(', ')})`);
+        }
+        return lowered;
+    }
+    static validateNome(nome) {
+        const trimmed = (nome ?? '').trim();
+        if (trimmed.length < 2) {
+            throw new errorHandler_1.ValidationError('Nome do grupo deve ter ao menos 2 caracteres');
+        }
+        if (trimmed.length > 255) {
+            throw new errorHandler_1.ValidationError('Nome do grupo muito longo (máximo 255 caracteres)');
+        }
+        return trimmed;
+    }
+    static async assertSlugFree(slug, exceptGrupoId) {
+        const existing = await prismaClient_1.prisma.grupo.findUnique({ where: { username_slug: slug } });
+        if (existing && existing.id !== exceptGrupoId) {
+            throw new errorHandler_1.ConflictError('Este slug já está em uso por outro grupo');
+        }
+    }
+    static async getCurrentNome(grupoId) {
+        const row = await prismaClient_1.prisma.grupoNome.findFirst({
+            where: { grupo_id: grupoId },
+            orderBy: { timestamp: 'desc' },
+            select: { nome: true },
+        });
+        return row?.nome ?? null;
+    }
+    /**
+     * Create a new grupo. Inserts the grupo row + initial grupo_nome history
+     * row. The creator is recorded in `grupo.created_by` and is implicitly the
+     * grupo's owner — they can manage it without holding any explicit grupo
+     * grant. See GrupoAuthService.canManage.
+     */
+    static async create(creatorId, input) {
+        const nome = this.validateNome(input.nome);
+        const slug = this.normalizeSlug(input.slug);
+        const cnpj = this.normalizeCnpj(input.cnpj);
+        const pixKey = this.normalizePixKey(input.pix_key);
+        const pixType = this.normalizePixType(input.pix_key_type);
+        if (slug)
+            await this.assertSlugFree(slug);
+        const isVendedor = input.is_vendedor === true;
+        const grupoId = await prismaClient_1.prisma.$transaction(async (tx) => {
+            const created = await tx.grupo.create({
+                data: {
+                    username_slug: slug,
+                    cnpj,
+                    created_by: creatorId,
+                    pix_key: pixKey,
+                    pix_key_type: pixType,
+                    is_vendedor: isVendedor,
+                },
+                select: { id: true },
+            });
+            await tx.grupoNome.create({
+                data: {
+                    grupo_id: created.id,
+                    nome,
+                    modified_by: creatorId,
+                    modification_type: 'CREATE',
+                },
+            });
+            return created.id;
+        });
+        return this.getById(grupoId, creatorId);
+    }
+    /**
+     * List grupos the user can see — they're the creator or hold any active
+     * grupo-level grant.
+     */
+    static async listMine(usuarioId) {
+        const grupos = await prismaClient_1.prisma.grupo.findMany({
+            where: {
+                OR: [
+                    { created_by: usuarioId },
+                    {
+                        grupo_funcionalidades: {
+                            some: { usuario_id: usuarioId, deleted_at: null },
+                        },
+                    },
+                ],
+            },
+            orderBy: { created_at: 'desc' },
+            select: {
+                id: true,
+                username_slug: true,
+                cnpj: true,
+                created_by: true,
+                created_at: true,
+                pix_key: true,
+                pix_key_type: true,
+                is_vendedor: true,
+                grupo_nomes: {
+                    orderBy: { timestamp: 'desc' },
+                    take: 1,
+                    select: { nome: true },
+                },
+            },
+        });
+        return grupos.map((g) => ({
+            id: g.id,
+            username_slug: g.username_slug,
+            cnpj: g.cnpj,
+            created_by: g.created_by,
+            created_at: g.created_at,
+            pix_key: g.pix_key,
+            pix_key_type: g.pix_key_type,
+            is_vendedor: g.is_vendedor,
+            nome: g.grupo_nomes[0]?.nome ?? null,
+            is_creator: g.created_by === usuarioId,
+        }));
+    }
+    static async getById(grupoId, viewerId) {
+        await grupoAuthService_1.GrupoAuthService.assertCanView(viewerId, grupoId);
+        const grupo = await prismaClient_1.prisma.grupo.findUnique({
+            where: { id: grupoId },
+            select: {
+                id: true,
+                username_slug: true,
+                cnpj: true,
+                created_by: true,
+                created_at: true,
+                pix_key: true,
+                pix_key_type: true,
+                is_vendedor: true,
+                grupo_nomes: {
+                    orderBy: { timestamp: 'desc' },
+                    take: 1,
+                    select: { nome: true },
+                },
+            },
+        });
+        if (!grupo)
+            throw new errorHandler_1.NotFoundError('Grupo');
+        const canManage = await grupoAuthService_1.GrupoAuthService.canManage(viewerId, grupoId);
+        const { grupo_nomes, ...rest } = grupo;
+        return { ...rest, nome: grupo_nomes[0]?.nome ?? null, can_manage: canManage };
+    }
+    static async update(grupoId, userId, input) {
+        await grupoAuthService_1.GrupoAuthService.assertCanManage(userId, grupoId);
+        const data = {};
+        if (input.slug !== undefined) {
+            const slug = input.slug === null ? null : this.normalizeSlug(input.slug);
+            if (slug)
+                await this.assertSlugFree(slug, grupoId);
+            data.username_slug = slug;
+        }
+        if (input.cnpj !== undefined) {
+            data.cnpj = input.cnpj === null ? null : this.normalizeCnpj(input.cnpj);
+        }
+        if (input.pix_key !== undefined) {
+            data.pix_key = input.pix_key === null ? null : this.normalizePixKey(input.pix_key);
+        }
+        if (input.pix_key_type !== undefined) {
+            data.pix_key_type = input.pix_key_type === null ? null : this.normalizePixType(input.pix_key_type);
+        }
+        if (input.is_vendedor !== undefined) {
+            data.is_vendedor = input.is_vendedor;
+        }
+        if (Object.keys(data).length > 0) {
+            await prismaClient_1.prisma.grupo.update({ where: { id: grupoId }, data });
+        }
+        return this.getById(grupoId, userId);
+    }
+}
+exports.GrupoService = GrupoService;
+//# sourceMappingURL=grupoService.js.map

@@ -1,0 +1,87 @@
+import { Request, Response } from 'express';
+import { prisma } from '../prismaClient';
+import { handleServiceError } from '../middleware/errorHandler';
+import { GrupoMemberService } from '../services/grupo/grupoMemberService';
+import '../middleware/sessionAuth';
+
+function authed(req: Request, res: Response): boolean {
+    if (!req.user) {
+        res.status(401).json({ error: 'Usuário não autenticado' });
+        return false;
+    }
+    return true;
+}
+
+// ── Catalog endpoints (any authenticated user can read these) ─────────────
+export const listFuncionalidadesAuth = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        const rows = await prisma.funcionalidade.findMany({ orderBy: { funcionalidade: 'asc' } });
+        res.json(rows);
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+export const listAcessosAuth = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        const rows = await prisma.acesso.findMany({ orderBy: { acesso: 'asc' } });
+        res.json(rows);
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+// ── Member management ─────────────────────────────────────────────────────
+export const listGrupoMembers = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        const data = await GrupoMemberService.listMembers(String(req.user!.id), req.params.grupoId);
+        res.json(data);
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+export const searchGrupoUserCandidates = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        const q = typeof req.query.q === 'string' ? req.query.q : '';
+        const data = await GrupoMemberService.searchUsers(String(req.user!.id), req.params.grupoId, q);
+        res.json(data);
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+export const grantGrupoMemberAccess = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        const { targetUserId, funcionalidadeId, acessoId } = req.body ?? {};
+        const grant = await GrupoMemberService.grantAccess({
+            granterId: String(req.user!.id),
+            grupoId: req.params.grupoId,
+            targetUserId,
+            funcionalidadeId,
+            acessoId,
+        });
+        res.status(201).json({ message: 'Permissão concedida', grant });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+export const revokeGrupoMemberAccess = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        await GrupoMemberService.revokeAccess(
+            String(req.user!.id),
+            req.params.grupoId,
+            req.params.grantId,
+        );
+        res.json({ message: 'Permissão revogada' });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};

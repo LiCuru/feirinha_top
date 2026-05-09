@@ -1,0 +1,148 @@
+// Joi validation schemas for the /auth/profile and /auth/grupos endpoints.
+import Joi from 'joi';
+
+const SLUG_REGEX = /^[a-z0-9-]+$/;
+
+// ── Path params ─────────────────────────────────────────────────────────────
+export const grupoIdParams = Joi.object({
+    grupoId: Joi.string().guid({ version: ['uuidv4'] }).required().messages({
+        'string.guid': 'grupoId deve ser um UUID válido',
+        'any.required': 'grupoId é obrigatório',
+    }),
+}).unknown(true);
+
+export const grupoEnderecoParams = Joi.object({
+    grupoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    enderecoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const grupoSocialParams = Joi.object({
+    grupoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    socialProfileId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const grupoWhatsappParams = Joi.object({
+    grupoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    whatsappId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const enderecoIdParams = Joi.object({
+    enderecoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const socialProfileIdParams = Joi.object({
+    socialProfileId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const whatsappIdParams = Joi.object({
+    whatsappId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+// ── Bodies — user profile ───────────────────────────────────────────────────
+export const updateNomeBody = Joi.object({
+    nome: Joi.string().trim().min(2).max(255).required().messages({
+        'string.min': 'Nome deve ter ao menos 2 caracteres',
+        'string.max': 'Nome muito longo (máximo 255 caracteres)',
+        'any.required': 'Nome é obrigatório',
+    }),
+});
+
+export const updateSlugBody = Joi.object({
+    slug: Joi.string().trim().lowercase().min(2).max(100).pattern(SLUG_REGEX).required().messages({
+        'string.min': 'Slug deve ter ao menos 2 caracteres',
+        'string.max': 'Slug muito longo (máximo 100 caracteres)',
+        'string.pattern.base': 'Slug deve conter apenas letras minúsculas, números e hifens',
+        'any.required': 'Slug é obrigatório',
+    }),
+});
+
+export const setAvatarBody = Joi.object({
+    imagem_id: Joi.string().guid({ version: ['uuidv4'] }).required().messages({
+        'any.required': 'imagem_id é obrigatório',
+        'string.guid': 'imagem_id deve ser um UUID válido',
+    }),
+});
+
+export const cepPreviewBody = Joi.object({
+    cep: Joi.string().trim().pattern(/^\d{5}-?\d{3}$/).required().messages({
+        'string.pattern.base': 'CEP deve ter 8 dígitos (com ou sem hífen)',
+        'any.required': 'CEP é obrigatório',
+    }),
+});
+
+export const addEnderecoBody = Joi.object({
+    cep: Joi.string().trim().pattern(/^\d{5}-?\d{3}$/).required().messages({
+        'string.pattern.base': 'CEP deve ter 8 dígitos (com ou sem hífen)',
+        'any.required': 'CEP é obrigatório',
+    }),
+    complemento: Joi.string().trim().max(255).allow('', null).optional(),
+    nome: Joi.string().trim().max(255).allow('', null).optional(),
+});
+
+export const socialProfileBody = Joi.object({
+    social_profile: Joi.string().trim().min(1).max(255).required().messages({
+        'string.min': 'Perfil social não pode ser vazio',
+        'string.max': 'Perfil social muito longo (máximo 255 caracteres)',
+        'any.required': 'social_profile é obrigatório',
+    }),
+});
+
+export const whatsappBody = Joi.object({
+    whatsapp_number: Joi.string()
+        .trim()
+        // accepts any input that yields 10-13 digits after stripping non-digits
+        .custom((value, helpers) => {
+            const digits = String(value ?? '').replace(/\D/g, '');
+            if (digits.length < 10) return helpers.error('any.invalid', { reason: 'short' });
+            if (digits.length > 13) return helpers.error('any.invalid', { reason: 'long' });
+            return value;
+        })
+        .required()
+        .messages({
+            'any.invalid': 'WhatsApp deve ter entre 10 e 13 dígitos',
+            'any.required': 'whatsapp_number é obrigatório',
+        }),
+});
+
+// ── Bodies — grupo ──────────────────────────────────────────────────────────
+const PIX_TYPES = ['cpf', 'cnpj', 'email', 'telefone', 'aleatoria'];
+
+export const createGrupoBody = Joi.object({
+    nome: Joi.string().trim().min(2).max(255).required(),
+    slug: Joi.string().trim().lowercase().min(2).max(100).pattern(SLUG_REGEX).optional().allow('', null),
+    cnpj: Joi.string().trim().max(18).optional().allow('', null),
+    pix_key: Joi.string().trim().max(255).optional().allow('', null),
+    pix_key_type: Joi.string().trim().lowercase().valid(...PIX_TYPES).optional().allow('', null),
+    is_vendedor: Joi.boolean().optional(),
+});
+
+export const updateGrupoBody = Joi.object({
+    slug: Joi.string().trim().lowercase().min(2).max(100).pattern(SLUG_REGEX).allow('', null).optional(),
+    cnpj: Joi.string().trim().max(18).allow('', null).optional(),
+    pix_key: Joi.string().trim().max(255).allow('', null).optional(),
+    pix_key_type: Joi.string().trim().lowercase().valid(...PIX_TYPES).allow('', null).optional(),
+    is_vendedor: Joi.boolean().optional(),
+}).min(1).messages({
+    'object.min': 'Ao menos um campo deve ser informado',
+});
+
+// ── Grupo member access ─────────────────────────────────────────────────────
+export const grupoGrantParams = Joi.object({
+    grupoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    grantId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const grantAccessBody = Joi.object({
+    targetUserId:     Joi.string().guid({ version: ['uuidv4'] }).required().messages({
+        'any.required': 'targetUserId é obrigatório',
+        'string.guid':  'targetUserId deve ser um UUID válido',
+    }),
+    funcionalidadeId: Joi.string().guid({ version: ['uuidv4'] }).required().messages({
+        'any.required': 'funcionalidadeId é obrigatório',
+        'string.guid':  'funcionalidadeId deve ser um UUID válido',
+    }),
+    acessoId:         Joi.string().guid({ version: ['uuidv4'] }).required().messages({
+        'any.required': 'acessoId é obrigatório',
+        'string.guid':  'acessoId deve ser um UUID válido',
+    }),
+});

@@ -101,9 +101,7 @@ model Usuario {
   produto_imagens          ProdutoImagem[]                    @relation("ProdutoImagemLinkedBy")
   produto_tipos            ProdutoTipo[]
   produto_categorias       ProdutoCategoria[]
-  grupo_nomes              GrupoNome[]
   grupo_descricoes         GrupoDescricao[]
-  grupo_imagens            GrupoImagem[]
   grupo_funcionalidades    GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoUsuario")
   imagens_uploaded         Imagem[]
   fornece_grupo            GrupoOuUsuarioFornece[]            @relation("ForneceUsuario")
@@ -713,6 +711,7 @@ model Grupo {
   created_at    DateTime @default(now()) @db.Timestamp(3)
   pix_key       String?  @db.VarChar(255)
   pix_key_type  String?  @db.VarChar(20)
+  is_vendedor   Boolean  @default(false)
 
   // Relations
   criador               Usuario?                           @relation(fields: [created_by], references: [id], onDelete: SetNull)
@@ -720,6 +719,8 @@ model Grupo {
   grupo_descricoes      GrupoDescricao[]
   grupo_enderecos       GrupoEndereco[]
   grupo_imagens         GrupoImagem[]
+  grupo_social_profiles GrupoSocialProfile[]
+  grupo_whatsapps       GrupoWhatsapp[]
   grupo_commissions     GrupoCommission[]
   grupo_funcionalidades GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoGrupo")
   posts_vendedor        Post[]                             @relation("PostGrupoVendedor")
@@ -731,17 +732,16 @@ model Grupo {
 }
 
 model GrupoNome {
-  id                String   @id @default(uuid()) @db.Uuid
   grupo_id          String   @db.Uuid
   nome              String   @db.VarChar(255)
+  modified_by       String   @db.Uuid
   modification_type String   @db.VarChar(20)
-  named_by          String   @db.Uuid
-  named_at          DateTime @default(now()) @db.Timestamp(3)
+  timestamp         DateTime @default(now()) @db.Timestamp(3)
 
-  // Relations
-  grupo   Grupo   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
-  usuario Usuario @relation(fields: [named_by], references: [id], onDelete: Cascade)
+  grupo Grupo @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
 
+  @@id([grupo_id, modified_by, timestamp])
+  @@index([grupo_id, timestamp])
   @@map("grupo_nome")
 }
 
@@ -1130,34 +1130,63 @@ model Imagem {
 }
 
 model UsuarioImagem {
-  id         String   @id @default(uuid()) @db.Uuid
-  usuario_id String   @db.Uuid
-  imagem_id  String   @db.Uuid
-  is_profile Boolean  @default(false)
-  created_at DateTime @default(now()) @db.Timestamp(3)
+  usuario_id  String    @db.Uuid
+  imagem_id   String    @db.Uuid
+  modified_by String    @db.Uuid
+  timestamp   DateTime  @default(now()) @db.Timestamp(3)
+  on_display  Boolean?  @default(false)
 
-  // Relations
   usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  imagem  Imagem  @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+  imagem  Imagem  @relation(fields: [imagem_id],  references: [id], onDelete: Cascade)
 
+  @@id([usuario_id, imagem_id, timestamp])
+  @@index([usuario_id, timestamp])
   @@map("usuario_imagem")
 }
 
 model GrupoImagem {
-  id                String   @id @default(uuid()) @db.Uuid
   grupo_id          String   @db.Uuid
   imagem_id         String   @db.Uuid
-  is_profile        Boolean  @default(false)
+  modified_by       String   @db.Uuid
   modification_type String   @db.VarChar(20)
-  linked_by         String   @db.Uuid
-  linked_at         DateTime @default(now()) @db.Timestamp(3)
+  timestamp         DateTime @default(now()) @db.Timestamp(3)
 
-  // Relations
-  grupo   Grupo   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
-  imagem  Imagem  @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
-  usuario Usuario @relation(fields: [linked_by], references: [id], onDelete: Cascade)
+  grupo  Grupo  @relation(fields: [grupo_id],  references: [id], onDelete: Cascade)
+  imagem Imagem @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
 
+  @@id([grupo_id, imagem_id, timestamp])
+  @@index([grupo_id, timestamp])
   @@map("grupo_imagem")
+}
+
+model GrupoSocialProfile {
+  id              String    @id @default(uuid()) @db.Uuid
+  grupo_id        String    @db.Uuid
+  social_profile  String    @db.VarChar(255)
+  added_by        String    @db.Uuid
+  added_at        DateTime  @default(now()) @db.Timestamp(3)
+  deleted_by      String?   @db.Uuid
+  deleted_at      DateTime? @db.Timestamp(3)
+
+  grupo Grupo @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+
+  @@index([grupo_id, added_at])
+  @@map("grupo_social_profile")
+}
+
+model GrupoWhatsapp {
+  id              String    @id @default(uuid()) @db.Uuid
+  grupo_id        String    @db.Uuid
+  whatsapp_number String    @db.VarChar(30)
+  added_by        String    @db.Uuid
+  added_at        DateTime  @default(now()) @db.Timestamp(3)
+  deleted_by      String?   @db.Uuid
+  deleted_at      DateTime? @db.Timestamp(3)
+
+  grupo Grupo @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+
+  @@index([grupo_id, added_at])
+  @@map("grupo_whatsapp")
 }
 
 // =============================================================================

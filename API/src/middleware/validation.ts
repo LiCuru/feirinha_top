@@ -549,7 +549,7 @@ const FIELD_TEXT_TYPES: Record<string, TextType> = {
 // Fields that should NOT be sanitized (passwords, tokens, URLs)
 const SKIP_SANITIZATION_FIELDS = new Set([
     'senha', 'senhaAtual', 'novaSenha', 'token', 'captchaToken',
-    'website'
+    'website', 'social_profile',
 ]);
 
 // Additional sanitization middleware
@@ -734,3 +734,16 @@ export const createHybridRateLimiter = (
 
 // Legacy compatibility - defaults to IP-based rate limiting
 export const createRateLimiter = createIPRateLimiter;
+
+// Global fallback rate limiter — applied to every route.
+// Generous limits so normal usage is never affected; stops scrapers and abuse.
+// Per-route limiters are stricter and fire before this one reaches its ceiling.
+//   IP  : 200 req / min  (covers unauthenticated clients and shared NAT)
+//   User: 300 req / min  (covers heavy authenticated browsing)
+export const globalRateLimiter = createHybridRateLimiter(
+    60 * 1000,   // 1-minute window
+    300,         // max per user
+    200,         // max per IP
+    'Muitas requisições. Aguarde um momento e tente novamente.',
+    'Muitas requisições deste IP. Aguarde um momento e tente novamente.',
+);

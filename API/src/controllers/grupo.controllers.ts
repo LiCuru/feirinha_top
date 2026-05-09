@@ -1,0 +1,64 @@
+import { Request, Response } from 'express';
+import { GrupoService } from '../services/grupo/grupoService';
+import { handleServiceError } from '../middleware/errorHandler';
+import '../middleware/sessionAuth';
+
+export const createGrupo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        const { nome, slug, cnpj, pix_key, pix_key_type, is_vendedor } = req.body ?? {};
+        if (typeof nome !== 'string') {
+            res.status(400).json({ error: 'Nome do grupo é obrigatório' });
+            return;
+        }
+        const grupo = await GrupoService.create(String(req.user.id), {
+            nome,
+            slug: typeof slug === 'string' ? slug : undefined,
+            cnpj: typeof cnpj === 'string' ? cnpj : undefined,
+            pix_key: typeof pix_key === 'string' ? pix_key : undefined,
+            pix_key_type: typeof pix_key_type === 'string' ? pix_key_type : undefined,
+            is_vendedor: typeof is_vendedor === 'boolean' ? is_vendedor : undefined,
+        });
+        res.status(201).json({ message: 'Grupo criado com sucesso', grupo });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+export const listMyGrupos = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        const data = await GrupoService.listMine(String(req.user.id));
+        res.status(200).json(data);
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+export const getGrupo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        const grupo = await GrupoService.getById(req.params.grupoId, String(req.user.id));
+        res.status(200).json(grupo);
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+export const updateGrupo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        const { slug, cnpj, pix_key, pix_key_type, is_vendedor } = req.body ?? {};
+        const update: any = {};
+        if (slug !== undefined) update.slug = typeof slug === 'string' ? slug : null;
+        if (cnpj !== undefined) update.cnpj = typeof cnpj === 'string' ? cnpj : null;
+        if (pix_key !== undefined) update.pix_key = typeof pix_key === 'string' ? pix_key : null;
+        if (pix_key_type !== undefined) update.pix_key_type = typeof pix_key_type === 'string' ? pix_key_type : null;
+        if (typeof is_vendedor === 'boolean') update.is_vendedor = is_vendedor;
+
+        const grupo = await GrupoService.update(req.params.grupoId, String(req.user.id), update);
+        res.status(200).json({ message: 'Grupo atualizado', grupo });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};

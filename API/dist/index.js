@@ -47,6 +47,13 @@ const usuarios_controllers_1 = require("./controllers/usuarios.controllers");
 // Import authentication controllers
 const auth_controllers_1 = require("./controllers/auth.controllers");
 const userProfile_controllers_1 = require("./controllers/userProfile.controllers");
+const userEndereco_controllers_1 = require("./controllers/userEndereco.controllers");
+const userSocialProfile_controllers_1 = require("./controllers/userSocialProfile.controllers");
+const userWhatsapp_controllers_1 = require("./controllers/userWhatsapp.controllers");
+const grupo_controllers_1 = require("./controllers/grupo.controllers");
+const grupoSubresources_controllers_1 = require("./controllers/grupoSubresources.controllers");
+const validationPerfil_1 = require("./middleware/validationPerfil");
+const grupoMember_controllers_1 = require("./controllers/grupoMember.controllers");
 // Import 2FA specific controllers
 const twoFactor_controllers_1 = require("./controllers/twoFactor.controllers");
 // Import image controllers
@@ -306,14 +313,16 @@ exports.app.use((req, res, next) => {
     }
     next();
 });
-// Create rate limiters for different endpoints
 // Apply global sanitization middleware
 exports.app.use(validation_1.sanitizeBody);
+// Global rate limiter — safety net for every route.
+// Per-route limiters are tighter and fire before this ceiling is reached.
+exports.app.use(validation_1.globalRateLimiter);
 // Start a per-request AsyncLocalStorage context for auto-detecting touched DB tables.
 exports.app.use(activityLogger_1.initRequestContext);
 // Device verification middleware is applied per-route after authenticateSession
 // This middleware checks if the device characteristics match the session's stored device
-// Create rate limiters for different endpoints
+// Per-route rate limiters (tighter limits for sensitive endpoints)
 // IP-based limiters for public/unauthenticated endpoints (prevent brute force, account enumeration)
 const registerLimiter = (0, validation_1.createIPRateLimiter)(15 * 60 * 1000, 5, 'Máximo 5 registros por IP a cada 15 minutos');
 const loginLimiter = (0, validation_1.createIPRateLimiter)(15 * 60 * 1000, 10, 'Máximo 10 tentativas de login por IP a cada 15 minutos');
@@ -357,10 +366,49 @@ taskRouter.post('/auth/logout', sessionAuth_1.authenticateSession, threatDetecti
 taskRouter.post('/auth/logout-all', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, logoutAllLimiter, auth_controllers_1.logoutAll);
 taskRouter.get('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats, auth_controllers_1.getCurrentUser);
 taskRouter.get('/auth/profile', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats, auth_controllers_1.getUserProfile);
-taskRouter.get('/auth/profile/full', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats, userProfile_controllers_1.getFullProfile);
-taskRouter.put('/auth/profile/nome', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats, userProfile_controllers_1.updateNome);
-taskRouter.put('/auth/profile/slug', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats, userProfile_controllers_1.updateSlug);
-taskRouter.put('/auth/profile/avatar', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats, userProfile_controllers_1.setAvatar);
+// ── User profile routes ────────────────────────────────────────────────────
+const A = [sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats];
+taskRouter.get('/auth/profile/full', ...A, userProfile_controllers_1.getFullProfile);
+taskRouter.put('/auth/profile/nome', ...A, (0, validation_1.validateBody)(validationPerfil_1.updateNomeBody), userProfile_controllers_1.updateNome);
+taskRouter.put('/auth/profile/slug', ...A, (0, validation_1.validateBody)(validationPerfil_1.updateSlugBody), userProfile_controllers_1.updateSlug);
+taskRouter.put('/auth/profile/avatar', ...A, (0, validation_1.validateBody)(validationPerfil_1.setAvatarBody), userProfile_controllers_1.setAvatar);
+taskRouter.post('/auth/profile/enderecos/preview', ...A, (0, validation_1.validateBody)(validationPerfil_1.cepPreviewBody), userEndereco_controllers_1.previewCep);
+taskRouter.get('/auth/profile/enderecos', ...A, userEndereco_controllers_1.listEnderecos);
+taskRouter.post('/auth/profile/enderecos', ...A, (0, validation_1.validateBody)(validationPerfil_1.addEnderecoBody), userEndereco_controllers_1.addEndereco);
+taskRouter.delete('/auth/profile/enderecos/:enderecoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.enderecoIdParams), userEndereco_controllers_1.removeEndereco);
+taskRouter.get('/auth/profile/social-profiles', ...A, userSocialProfile_controllers_1.listSocialProfiles);
+taskRouter.post('/auth/profile/social-profiles', ...A, (0, validation_1.validateBody)(validationPerfil_1.socialProfileBody), userSocialProfile_controllers_1.addSocialProfile);
+taskRouter.delete('/auth/profile/social-profiles/:socialProfileId', ...A, (0, validation_1.validateParams)(validationPerfil_1.socialProfileIdParams), userSocialProfile_controllers_1.removeSocialProfile);
+taskRouter.get('/auth/profile/whatsapp', ...A, userWhatsapp_controllers_1.listWhatsapp);
+taskRouter.post('/auth/profile/whatsapp', ...A, (0, validation_1.validateBody)(validationPerfil_1.whatsappBody), userWhatsapp_controllers_1.addWhatsapp);
+taskRouter.delete('/auth/profile/whatsapp/:whatsappId', ...A, (0, validation_1.validateParams)(validationPerfil_1.whatsappIdParams), userWhatsapp_controllers_1.removeWhatsapp);
+// ── Grupo CRUD ─────────────────────────────────────────────────────────────
+taskRouter.post('/auth/grupos', ...A, (0, validation_1.validateBody)(validationPerfil_1.createGrupoBody), grupo_controllers_1.createGrupo);
+taskRouter.get('/auth/grupos', ...A, grupo_controllers_1.listMyGrupos);
+taskRouter.get('/auth/grupos/:grupoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupo_controllers_1.getGrupo);
+taskRouter.put('/auth/grupos/:grupoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateGrupoBody), grupo_controllers_1.updateGrupo);
+// ── Grupo sub-resources ────────────────────────────────────────────────────
+taskRouter.put('/auth/grupos/:grupoId/nome', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateNomeBody), grupoSubresources_controllers_1.updateGrupoNome);
+taskRouter.post('/auth/grupos/:grupoId/enderecos/preview', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.cepPreviewBody), grupoSubresources_controllers_1.previewGrupoCep);
+taskRouter.get('/auth/grupos/:grupoId/enderecos', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoSubresources_controllers_1.listGrupoEnderecos);
+taskRouter.post('/auth/grupos/:grupoId/enderecos', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.addEnderecoBody), grupoSubresources_controllers_1.addGrupoEndereco);
+taskRouter.delete('/auth/grupos/:grupoId/enderecos/:enderecoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoEnderecoParams), grupoSubresources_controllers_1.removeGrupoEndereco);
+taskRouter.get('/auth/grupos/:grupoId/social-profiles', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoSubresources_controllers_1.listGrupoSocials);
+taskRouter.post('/auth/grupos/:grupoId/social-profiles', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.socialProfileBody), grupoSubresources_controllers_1.addGrupoSocial);
+taskRouter.delete('/auth/grupos/:grupoId/social-profiles/:socialProfileId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoSocialParams), grupoSubresources_controllers_1.removeGrupoSocial);
+taskRouter.get('/auth/grupos/:grupoId/whatsapp', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoSubresources_controllers_1.listGrupoWhatsapps);
+taskRouter.post('/auth/grupos/:grupoId/whatsapp', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.whatsappBody), grupoSubresources_controllers_1.addGrupoWhatsapp);
+taskRouter.delete('/auth/grupos/:grupoId/whatsapp/:whatsappId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoWhatsappParams), grupoSubresources_controllers_1.removeGrupoWhatsapp);
+taskRouter.get('/auth/grupos/:grupoId/logo', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoSubresources_controllers_1.getGrupoLogo);
+taskRouter.put('/auth/grupos/:grupoId/logo', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.setAvatarBody), grupoSubresources_controllers_1.setGrupoLogo);
+taskRouter.delete('/auth/grupos/:grupoId/logo', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoSubresources_controllers_1.clearGrupoLogo);
+// ── Grupo member access ────────────────────────────────────────────────────
+taskRouter.get('/auth/access/funcionalidades', ...A, grupoMember_controllers_1.listFuncionalidadesAuth);
+taskRouter.get('/auth/access/acessos', ...A, grupoMember_controllers_1.listAcessosAuth);
+taskRouter.get('/auth/grupos/:grupoId/members', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.listGrupoMembers);
+taskRouter.get('/auth/grupos/:grupoId/members/search', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.searchGrupoUserCandidates);
+taskRouter.post('/auth/grupos/:grupoId/grants', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.grantAccessBody), grupoMember_controllers_1.grantGrupoMemberAccess);
+taskRouter.delete('/auth/grupos/:grupoId/grants/:grantId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoGrantParams), grupoMember_controllers_1.revokeGrupoMemberAccess);
 taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
 taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, auth_controllers_1.forceChangePassword);
 taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);

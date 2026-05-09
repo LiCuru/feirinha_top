@@ -163,9 +163,9 @@ const corsOptions = {
         }
 
         const PROD_ORIGINS = [
-            'https://feirinhadaesquina.com',
-            'https://www.feirinhadaesquina.com',
-            'https://staging.feirinhadaesquina.com',
+            'https://feirinhadesementes.com',
+            'https://www.feirinhadesementes.com',
+            'https://staging.feirinhadesementes.com',
         ];
 
         const extraDev = (process.env.DEV_CORS_ALLOW_ORIGINS || '')
@@ -288,7 +288,7 @@ app.use((req, res, next) => {
     // Allow broader connect-src in development so that a mobile device accessing the frontend via a LAN IP
     // can still reach the API (which may be the same host:3000). In production keep it strict (self + primary domains).
     const connectSrc = isProd
-        ? "'self' https://feirinhadaesquina.com https://www.feirinhadaesquina.com"
+        ? "'self' https://feirinhadesementes.com https://www.feirinhadesementes.com"
         : "*"; // In development allow any connect target to simplify LAN/mobile testing
     res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src ${connectSrc}; frame-ancestors 'none';`);
     
@@ -875,11 +875,11 @@ app.use(taskRouter);
 
 const allowedOrigins = [
     // Production
-    'https://feirinhadaesquina.com',
-    'https://www.feirinhadaesquina.com',
+    'https://feirinhadesementes.com',
+    'https://www.feirinhadesementes.com',
     
     // Staging
-    'https://staging.feirinhadaesquina.com',
+    'https://staging.feirinhadesementes.com',
     
     // Development
     'http://localhost:5173',

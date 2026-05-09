@@ -1,4 +1,4 @@
-## Bem Vind@ ao projeto Feirinha da Esquina !
+## Bem Vind@ ao projeto Feirinha de Sementes !
 
 **Última Atualização**: 21 JAN 2026
 
@@ -7,7 +7,7 @@ Vá em Projects aqui neste repositório mesmo:
 
 <img width="126" height="43" alt="projects-github" src="https://github.com/user-attachments/assets/f7496240-7474-4907-9037-9e5e07a5e883" />
 
-e acesse o projeto Feirinha da Esquina.
+e acesse o projeto Feirinha de Sementes.
 
 Lá você ficará sabendo o que está sendo trabalhado atualmente, e o contexto do que precisa ser feito.
 
@@ -18,7 +18,7 @@ Este projeto está estruturado como um monorepo contendo a API, o frontend e doc
 
 
 ```
-|- 📁 feirinha_da_esquina
+|- 📁 feirinha_de_sementes
   |-------- ⚓ compose.yaml
   |-------- 📁 API
   |-------- 📁 frontend
@@ -67,15 +67,15 @@ O diagrama do banco de dados pode ser consultado em https://dbdiagram.io/d/68e72
 
 
 
-**feirinha_da_esquina/docs**
+**feirinha_de_sementes/docs**
 Contém instruções para deploy pelo github actions. Mas suspendi os deploys devido ao custo e ao fato de estar refazendo o sistema de autenticação e login. Não tem deploy nem para testes e nem para produção no momento.
 
 
 
-**feirinha_da_esquina/API/docs**
+**feirinha_de_sementes/API/docs**
 Contém documentação extensiva dos incrementos do código gerada via IA. Lendo esses arquivos é possível perceber que uma revisão do sistema e uma documentação mais organizada é tarefa de um futuro próximo.
 
-**feirinha_da_esquina/API**
+**feirinha_de_sementes/API**
 Contém explicações do andamento dos últimos desenvolvimentos gerados pela IA.
 
 
@@ -90,21 +90,21 @@ Clone o projeto:
 
 Se quiser HTTPS:
 ```
-git clone https://github.com/LiCuru/feirinha_da_esquina.git
+git clone https://github.com/LiCuru/feirinha_de_sementes.git
 ```
 
 Se quiser SSH:
 ```
-git clone git@github.com:LiCuru/feirinha_da_esquina.git
+git clone git@github.com:LiCuru/feirinha_de_sementes.git
 ```
 
 
 
 ### Passo 2 - Criação do aquivo secret
 
-Entre na pasta feirinha_da_esquina:
+Entre na pasta feirinha_de_sementes:
 
-`cd feirinha_da_esquina/API`
+`cd feirinha_de_sementes/API`
 
 Crie a pasta `secrets`:
 
@@ -120,20 +120,20 @@ Crie o arquivo `db-password.txt`:
 
 Crie a senha do banco de dados dentro do arquivo e salve.
 
-(O arquivo `feirinha_da_esquina/API/secrets/db-password.txt` é solicitado pelo docker no final do arquivo `compose.yaml`)
+(O arquivo `feirinha_de_sementes/API/secrets/db-password.txt` é solicitado pelo docker no final do arquivo `compose.yaml`)
 
 
 
 ### Passo 3 - Edite os API/exemplo.env.*
 
-Edite o arquivo `feirinha_da_esquina/API/exemplo.env.docker` e renomeie o arquivo `exemplo.env.docker` para `.env.docker`
+Edite o arquivo `feirinha_de_sementes/API/exemplo.env.docker` e renomeie o arquivo `exemplo.env.docker` para `.env.docker`
 
-Edite o arquivo `feirinha_da_esquina/API/exemplo.env.test` e renomeie o arquivo `exemplo.env.test` para  `.env.test`
+Edite o arquivo `feirinha_de_sementes/API/exemplo.env.test` e renomeie o arquivo `exemplo.env.test` para  `.env.test`
 
 
 
 ### Passo 4 - Rode o projeto com Docker
-Vá na pasta `feirinha_da_esquina` e rode:
+Vá na pasta `feirinha_de_sementes` e rode:
 
 `docker compose up`
 

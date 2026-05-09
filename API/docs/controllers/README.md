@@ -1,7 +1,7 @@
 # Controllers Documentation - Overview
 
 **Last Updated:** February 2025  
-**Feirinha Da Esquina API Version:** 2.0 (Refactored)
+**Feirinha de Sementes API Version:** 2.0 (Refactored)
 
 ---
 
@@ -21,7 +21,7 @@
 
 ## 🏗️ Architecture Overview
 
-The Feirinha Da Esquina API follows a **thin controller pattern** with all four controllers delegating business logic to a dedicated service layer. This architecture provides clear separation of concerns and maintainable code.
+The Feirinha de Sementes API follows a **thin controller pattern** with all four controllers delegating business logic to a dedicated service layer. This architecture provides clear separation of concerns and maintainable code.
 
 ### High-Level Architecture
 
@@ -703,4 +703,4 @@ Before deploying new controllers or endpoints:
 
 ---
 
-**© 2024 **Feirinha Da Esquina Project - All controllers documented and production-ready** ✅
+**© 2024 **Feirinha de Sementes Project - All controllers documented and production-ready** ✅

@@ -1,8 +1,8 @@
-# Feirinha da Esquina - System Functionalities
+# Feirinha de Sementes - System Functionalities
 
 ## Overview
 
-Feirinha da Esquina is a comprehensive platform that combines a **collaborative botanical knowledge base** with a **local marketplace for agricultural products**. The system enables crowdsourced botanical data collection while facilitating the exchange of plants, seeds, and produce between local producers and consumers.
+Feirinha de Sementes is a comprehensive platform that combines a **collaborative botanical knowledge base** with a **local marketplace for agricultural products**. The system enables crowdsourced botanical data collection while facilitating the exchange of plants, seeds, and produce between local producers and consumers.
 
 ---
 
@@ -439,7 +439,7 @@ See **MVP Botanical Data Question** section below for the full strategic rationa
 
 #### The problem with name/description/photo only
 
-A listing with just a name, text, and photos is indistinguishable from a post on Facebook Marketplace, Enjoei, or a WhatsApp group. There is no reason for a user to come to Feirinha da Esquina specifically, no reason to come back, and no defensible competitive position. The platform would be competing with free, entrenched, zero-friction alternatives on their home turf — and losing.
+A listing with just a name, text, and photos is indistinguishable from a post on Facebook Marketplace, Enjoei, or a WhatsApp group. There is no reason for a user to come to Feirinha de Sementes specifically, no reason to come back, and no defensible competitive position. The platform would be competing with free, entrenched, zero-friction alternatives on their home turf — and losing.
 
 #### What botanical data actually does for the exchange
 

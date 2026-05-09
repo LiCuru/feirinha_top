@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.sendVerificationEmail = sendVerificationEmail;
 exports.sendPasswordResetEmail = sendPasswordResetEmail;
 exports.sendTwoFactorOtpEmail = sendTwoFactorOtpEmail;
+exports.sendLoginAlertEmail = sendLoginAlertEmail;
 exports.sendTwoFactorRecoveryEmail = sendTwoFactorRecoveryEmail;
 const resend_1 = require("resend");
 const nodemailer_1 = __importDefault(require("nodemailer"));
@@ -30,7 +31,7 @@ function getSmtpTransport() {
     });
 }
 function getFrom() {
-    return process.env.SMTP_FROM || 'Feirinha da Esquina <noreply@feirinhadaesquina.com>';
+    return process.env.SMTP_FROM || 'Feirinha de Sementes <noreply@feirinhadesementes.com>';
 }
 /**
  * Sends an email using Resend if RESEND_API_KEY is set, otherwise falls back
@@ -59,39 +60,56 @@ async function sendEmail(to, subject, html) {
 }
 // ── Public send functions ──────────────────────────────────────────────────
 async function sendVerificationEmail(to, verifyUrl) {
-    await sendEmail(to, 'Verifique seu email - Feirinha Da Esquina', `
+    await sendEmail(to, 'Verifique seu email - Feirinha de Sementes', `
       <p>Olá!</p>
       <p>Para concluir seu cadastro, por favor <strong>verifique seu email</strong> clicando no botão abaixo:</p>
       <p><a href="${verifyUrl}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px">Verificar Email</a></p>
       <p>Ou copie e cole este link no seu navegador:</p>
       <p><a href="${verifyUrl}">${verifyUrl}</a></p>
       <p>Se você não solicitou este cadastro, ignore esta mensagem.</p>
-      <p>Obrigado,<br/>Equipe Feirinha Da Esquina</p>
+      <p>Obrigado,<br/>Equipe Feirinha de Sementes</p>
     `);
 }
 async function sendPasswordResetEmail(to, resetUrl) {
-    await sendEmail(to, 'Redefinição de senha - Feirinha da Esquina', `
+    await sendEmail(to, 'Redefinição de senha - Feirinha de Sementes', `
       <p>Olá!</p>
       <p>Recebemos uma solicitação para <strong>redefinir sua senha</strong>. Se foi você, clique no botão abaixo:</p>
       <p><a href="${resetUrl}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px">Redefinir Senha</a></p>
       <p>Ou copie e cole este link no seu navegador:</p>
       <p><a href="${resetUrl}">${resetUrl}</a></p>
       <p>Se você não solicitou a redefinição, ignore este email.</p>
-      <p>Obrigado,<br/>Equipe Feirinha da Esquina</p>
+      <p>Obrigado,<br/>Equipe Feirinha de Sementes</p>
     `);
 }
 async function sendTwoFactorOtpEmail(to, code) {
-    await sendEmail(to, 'Código de verificação - Feirinha da Esquina', `
+    await sendEmail(to, 'Código de verificação - Feirinha de Sementes', `
       <p>Olá!</p>
       <p>Seu código de verificação em duas etapas é:</p>
       <p style="font-size:32px;font-weight:bold;letter-spacing:8px;color:#4f46e5">${code}</p>
       <p><strong>Este código é válido por 10 minutos e só pode ser usado uma vez.</strong></p>
       <p>Se você não solicitou este código, ignore este email. Sua conta permanece segura.</p>
-      <p>Obrigado,<br/>Equipe Feirinha da Esquina</p>
+      <p>Obrigado,<br/>Equipe Feirinha de Sementes</p>
+    `);
+}
+async function sendLoginAlertEmail(to, info) {
+    const when = info.timestamp.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+    const ip = info.ip || 'desconhecido';
+    const ua = info.userAgent || 'desconhecido';
+    await sendEmail(to, 'Novo acesso à sua conta - Feirinha de Sementes', `
+      <p>Olá!</p>
+      <p>Detectamos um <strong>novo acesso</strong> à sua conta:</p>
+      <table style="border-collapse:collapse;margin:12px 0;">
+        <tr><td style="padding:4px 12px 4px 0;color:#888">Horário</td><td>${when}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#888">IP</td><td>${ip}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#888">Dispositivo</td><td>${ua}</td></tr>
+      </table>
+      <p>Se foi você, pode ignorar este email.</p>
+      <p>Se <strong>não foi você</strong>, troque sua senha imediatamente e entre em contato com o suporte.</p>
+      <p>Obrigado,<br/>Equipe Feirinha de Sementes</p>
     `);
 }
 async function sendTwoFactorRecoveryEmail(to, recoveryUrl) {
-    await sendEmail(to, 'Recuperação de acesso 2FA - Feirinha da Esquina', `
+    await sendEmail(to, 'Recuperação de acesso 2FA - Feirinha de Sementes', `
       <p>Olá!</p>
       <p>Recebemos uma solicitação para <strong>desativar o 2FA</strong> da sua conta.</p>
       <p>Se foi você, clique no botão abaixo. Você também precisará informar sua <strong>senha</strong> para confirmar:</p>
@@ -100,7 +118,7 @@ async function sendTwoFactorRecoveryEmail(to, recoveryUrl) {
       <p><a href="${recoveryUrl}">${recoveryUrl}</a></p>
       <p><strong>Este link é válido por 1 hora e só pode ser usado uma vez.</strong></p>
       <p>Se você não solicitou a recuperação, ignore este email. Sua conta permanece segura.</p>
-      <p>Obrigado,<br/>Equipe Feirinha da Esquina</p>
+      <p>Obrigado,<br/>Equipe Feirinha de Sementes</p>
     `);
 }
 //# sourceMappingURL=emailService.js.map

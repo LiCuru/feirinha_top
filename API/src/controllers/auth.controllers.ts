@@ -8,7 +8,7 @@ import { LoginAttemptService } from '../services/auth/loginAttemptService';
 import { handleServiceError } from '../middleware/errorHandler';
 import { createEmailVerifyToken, verifyEmailVerifyToken } from '../services/auth/emailVerificationService';
 import { verifyAndConsumeToken } from '../services/auth/passwordResetService';
-import { sendVerificationEmail, sendTwoFactorOtpEmail } from '../services/infra/emailService';
+import { sendVerificationEmail, sendTwoFactorOtpEmail, sendLoginAlertEmail } from '../services/infra/emailService';
 import { prisma } from '../prismaClient';
 import { TwoFactorService } from '../services/auth/twoFactorService';
 import { ActivityLogService } from '../services/security/activityLogService';
@@ -261,6 +261,12 @@ export const login = async (req: Request, res: Response): Promise<void> => {
             }
 
             logAuthenticatedAction(String(result.user!.id), req as any, 200, { deviceDetailId: (result as any).deviceDetailId ?? null }).catch(() => { /* non-fatal */ });
+
+            sendLoginAlertEmail(email, {
+                ip: getClientIP(req) ?? null,
+                userAgent: deviceInfo.userAgent || null,
+                timestamp: new Date(),
+            }).catch(() => { /* non-fatal */ });
 
             const consentStatus = await TermsService.getUserConsentStatus(String(result.user!.id));
 
@@ -1041,6 +1047,12 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
             });
             deviceAlreadyTrusted = trust !== null;
         }
+
+        sendLoginAlertEmail(user.email, {
+            ip: getClientIP(req) ?? null,
+            userAgent: deviceInfo?.userAgent || null,
+            timestamp: new Date(),
+        }).catch(() => { /* non-fatal */ });
 
         res.status(200).json({
             message: '2FA verificado com sucesso',

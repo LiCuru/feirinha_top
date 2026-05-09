@@ -21,6 +21,7 @@
     "breakpoint-sass": "^3.0.0",
     "dotenv": "^17.2.2",
     "pinia": "^3.0.3",
+    "posthog-js": "^1.372.10",
     "primevue": "^4.3.9",
     "tailwindcss": "^4.1.13",
     "tailwindcss-primeui": "^0.6.1",

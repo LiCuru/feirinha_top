@@ -1,8 +1,8 @@
-# Feirinha da Esquina — Architecture Documentation
+# Feirinha de Sementes — Architecture Documentation
 
 ## Overview
 
-Feirinha da Esquina is a farmer's market / agribusiness platform supporting user accounts, product listings, marketplace transactions, and admin security monitoring. It is built as a monorepo containing a Node.js REST API and a Vue 3 SPA.
+Feirinha de Sementes is a farmer's market / agribusiness platform supporting user accounts, product listings, marketplace transactions, and admin security monitoring. It is built as a monorepo containing a Node.js REST API and a Vue 3 SPA.
 
 ---
 
@@ -32,7 +32,7 @@ Feirinha da Esquina is a farmer's market / agribusiness platform supporting user
 ## Repository Structure
 
 ```
-feirinha_da_esquina/
+feirinha_de_sementes/
 ├── API/                   # Node.js Express backend
 ├── frontend/              # Vue 3 SPA
 ├── k8s/staging/           # Kubernetes manifests

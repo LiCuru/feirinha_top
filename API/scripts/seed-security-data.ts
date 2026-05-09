@@ -361,7 +361,7 @@ async function cleanup() {
 
 async function main() {
   console.log('\n══════════════════════════════════════════════════════════');
-  console.log('  Feirinha da Esquina — Security Dashboard Seed (30 days)');
+  console.log('  Feirinha de Sementes — Security Dashboard Seed (30 days)');
   console.log('══════════════════════════════════════════════════════════');
 
   await cleanup();

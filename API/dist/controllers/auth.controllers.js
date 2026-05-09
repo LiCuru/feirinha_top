@@ -273,6 +273,11 @@ const login = async (req, res) => {
                 }
             }
             (0, activityLogger_1.logAuthenticatedAction)(String(result.user.id), req, 200, { deviceDetailId: result.deviceDetailId ?? null }).catch(() => { });
+            (0, emailService_1.sendLoginAlertEmail)(email, {
+                ip: (0, getClientIP_1.getClientIP)(req) ?? null,
+                userAgent: deviceInfo.userAgent || null,
+                timestamp: new Date(),
+            }).catch(() => { });
             const consentStatus = await termsService_1.TermsService.getUserConsentStatus(String(result.user.id));
             res.status(200).json({
                 message: 'Login realizado com sucesso',
@@ -969,6 +974,11 @@ const verifyLogin2FA = async (req, res) => {
             });
             deviceAlreadyTrusted = trust !== null;
         }
+        (0, emailService_1.sendLoginAlertEmail)(user.email, {
+            ip: (0, getClientIP_1.getClientIP)(req) ?? null,
+            userAgent: deviceInfo?.userAgent || null,
+            timestamp: new Date(),
+        }).catch(() => { });
         res.status(200).json({
             message: '2FA verificado com sucesso',
             requiresPasswordChange,

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed, readonly } from 'vue'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import { getDeviceInfo, clearDeviceInfoCache, api } from '../utils/api'
+import { identifyUser, resetUser } from '../posthog'
 
 export interface User {
   id: number;
@@ -149,6 +150,7 @@ export const useAuthStore = defineStore('auth', () => {
         consentStatus.value = data.consentStatus ?? null;
         requiresPasswordChange.value = false;
         localStorage.setItem('sessionToken', data.sessionToken);
+        if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
         return { success: true, requiresPasswordChange: false };
       }
 
@@ -269,6 +271,7 @@ export const useAuthStore = defineStore('auth', () => {
       consentStatus.value = null;
       localStorage.removeItem('sessionToken');
       clearDeviceInfoCache();
+      resetUser();
       isLoading.value = false;
     }
   };
@@ -308,6 +311,7 @@ export const useAuthStore = defineStore('auth', () => {
         isAdmin.value = data.isAdmin === true;
         hasLegalAccess.value = data.hasLegalAccess === true;
         consentStatus.value = data.consentStatus ?? null;
+        if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
       } else {
         sessionToken.value = null;
         user.value = null;
@@ -519,6 +523,7 @@ export const useAuthStore = defineStore('auth', () => {
     pendingIsAdmin.value = false;
     pendingHasLegalAccess.value = false;
     requiresPasswordChange.value = false;
+    if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
   };
 
   // ── Consent management ────────────────────────────────────────────────────
@@ -562,6 +567,7 @@ export const useAuthStore = defineStore('auth', () => {
       hasLegalAccess.value = false;
       consentStatus.value = null;
       localStorage.removeItem('sessionToken');
+      resetUser();
       return { ok: true };
     } catch { return { ok: false, error: 'Erro de conexão' }; }
   };
@@ -577,6 +583,7 @@ export const useAuthStore = defineStore('auth', () => {
       hasLegalAccess.value = false;
       consentStatus.value = null;
       localStorage.removeItem('sessionToken');
+      resetUser();
       return { ok: true };
     } catch { return { ok: false, error: 'Erro de conexão' }; }
   };

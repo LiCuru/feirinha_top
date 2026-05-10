@@ -1,12 +1,10 @@
 import { prisma } from '../../prismaClient';
 import { ForbiddenError, NotFoundError } from '../../middleware/errorHandler';
+import { SocialGraphService } from '../social/socialGraphService';
 
 /**
- * Authorization helper for plantio (planting record).
- *
- * canManage: only the creator (and root admin) can edit/delete/toggle visibility.
- * canView:   creator always; everyone else only when public AND not denounced.
- *            (LGPD-aligned: privacy by default; explicit opt-in to share.)
+ * Authorization helper for plantio (planting record). Same visibility-aware
+ * logic as PlantaAuthService — see there for the visibility-tier semantics.
  */
 export class PlantioAuthService {
     private static async isRootAdmin(usuarioId: string): Promise<boolean> {
@@ -35,12 +33,18 @@ export class PlantioAuthService {
     static async canView(usuarioId: string, plantioId: string): Promise<boolean> {
         const plantio = await prisma.plantio.findUnique({
             where: { id: plantioId },
-            select: { created_by: true, public: true, denounced: true },
+            select: { created_by: true, visibility: true, denounced: true },
         });
         if (!plantio) return false;
         if (plantio.created_by === usuarioId) return true;
         if (await this.isRootAdmin(usuarioId)) return true;
-        return plantio.public && !plantio.denounced;
+        if (plantio.denounced) return false;
+
+        if (await SocialGraphService.isBlocked(usuarioId, plantio.created_by)) return false;
+
+        if (plantio.visibility === 'super_public') return true;
+        if (plantio.visibility === 'public')        return SocialGraphService.isFriend(usuarioId, plantio.created_by);
+        return false; // private
     }
 
     static async assertCanManage(usuarioId: string, plantioId: string): Promise<void> {

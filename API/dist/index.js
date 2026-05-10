@@ -55,6 +55,7 @@ const grupoSubresources_controllers_1 = require("./controllers/grupoSubresources
 const validationPerfil_1 = require("./middleware/validationPerfil");
 const planta_controllers_1 = require("./controllers/planta.controllers");
 const plantio_controllers_1 = require("./controllers/plantio.controllers");
+const social_controllers_1 = require("./controllers/social.controllers");
 const grupoMember_controllers_1 = require("./controllers/grupoMember.controllers");
 // Import 2FA specific controllers
 const twoFactor_controllers_1 = require("./controllers/twoFactor.controllers");
@@ -419,6 +420,7 @@ taskRouter.get('/auth/plantas', ...A, planta_controllers_1.listMyPlantas);
 taskRouter.get('/auth/plantas/public', ...A, planta_controllers_1.listPublicPlantas);
 taskRouter.get('/auth/plantas/:plantaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), planta_controllers_1.getPlanta);
 taskRouter.put('/auth/plantas/:plantaId/public', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setPlantaPublicBody), planta_controllers_1.setPlantaPublic);
+taskRouter.put('/auth/plantas/:plantaId/visibility', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setPlantaVisibilityBody), planta_controllers_1.setPlantaVisibility);
 taskRouter.delete('/auth/plantas/:plantaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), planta_controllers_1.removePlanta);
 taskRouter.put('/auth/plantas/:plantaId/nome', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaNomeBody), planta_controllers_1.updatePlantaNome);
 taskRouter.put('/auth/plantas/:plantaId/descricao', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaDescricaoBody), planta_controllers_1.updatePlantaDescricao);
@@ -429,6 +431,7 @@ taskRouter.put('/auth/plantas/:plantaId/imagens/:plantaImagemId/principal', ...A
 taskRouter.delete('/auth/plantas/:plantaId/imagens/:plantaImagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaImagemParams), planta_controllers_1.removePlantaImagem);
 // Plantios scoped under a planta (handy for "show me this plant's plantings").
 taskRouter.get('/auth/plantas/:plantaId/plantios', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), plantio_controllers_1.listPlantiosByPlanta);
+taskRouter.get('/auth/plantas/:plantaId/plantios/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), plantio_controllers_1.listDeletedPlantiosByPlanta);
 // ── Plantios (Stage 2) ──────────────────────────────────────────────────────
 // Same LGPD private-by-default + moderation pattern as plantas.
 taskRouter.post('/auth/plantios', ...A, (0, validation_1.validateBody)(validationPerfil_1.createPlantioBody), plantio_controllers_1.createPlantio);
@@ -436,11 +439,27 @@ taskRouter.get('/auth/plantios', ...A, plantio_controllers_1.listMyPlantios);
 taskRouter.get('/auth/plantios/public', ...A, plantio_controllers_1.listPublicPlantios);
 taskRouter.get('/auth/plantios/:plantioId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.getPlantio);
 taskRouter.put('/auth/plantios/:plantioId/public', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), (0, validation_1.validateBody)(validationPerfil_1.setPlantioPublicBody), plantio_controllers_1.setPlantioPublic);
+taskRouter.put('/auth/plantios/:plantioId/visibility', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), (0, validation_1.validateBody)(validationPerfil_1.setPlantioVisibilityBody), plantio_controllers_1.setPlantioVisibility);
 taskRouter.delete('/auth/plantios/:plantioId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.removePlantio);
+taskRouter.put('/auth/plantios/:plantioId/restore', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.restorePlantio);
 taskRouter.get('/auth/plantios/:plantioId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.listPlantioImagens);
 taskRouter.post('/auth/plantios/:plantioId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), (0, validation_1.validateBody)(validationPerfil_1.addPlantioImagemBody), plantio_controllers_1.addPlantioImagem);
 taskRouter.put('/auth/plantios/:plantioId/imagens/:plantioImagemId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioImagemParams), plantio_controllers_1.setPlantioImagemPrincipal);
 taskRouter.delete('/auth/plantios/:plantioId/imagens/:plantioImagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioImagemParams), plantio_controllers_1.removePlantioImagem);
+// Comentários
+taskRouter.get('/auth/plantios/:plantioId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.listPlantioComentarios);
+taskRouter.post('/auth/plantios/:plantioId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), (0, validation_1.validateBody)(validationPerfil_1.addPlantioComentarioBody), plantio_controllers_1.addPlantioComentario);
+taskRouter.delete('/auth/plantios/:plantioId/comentarios/:plantioComentarioId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioComentarioParams), plantio_controllers_1.removePlantioComentario);
+// ── Social graph (follow / block) ──────────────────────────────────────────
+// Follow is asymmetric. A friendship (for "public" visibility) requires a
+// mutual follow. Blocks override everything.
+taskRouter.get('/auth/follow/following', ...A, social_controllers_1.listFollowing);
+taskRouter.get('/auth/follow/followers', ...A, social_controllers_1.listFollowers);
+taskRouter.post('/auth/follow/:targetUserId', ...A, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), social_controllers_1.followUser);
+taskRouter.delete('/auth/follow/:targetUserId', ...A, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), social_controllers_1.unfollowUser);
+taskRouter.get('/auth/block', ...A, social_controllers_1.listBlocked);
+taskRouter.post('/auth/block/:targetUserId', ...A, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), (0, validation_1.validateBody)(validationPerfil_1.blockUserBody), social_controllers_1.blockUser);
+taskRouter.delete('/auth/block/:targetUserId', ...A, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), social_controllers_1.unblockUser);
 taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
 taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, auth_controllers_1.forceChangePassword);
 taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);

@@ -688,25 +688,31 @@ Table plantio [headercolor: #e67e22, note: 'Planting records. public=FALSE by de
   grupo_id uuid [ref: > grupo.id]
   planta_ou_semente_id uuid [ref: > planta_ou_semente.id, note: 'Optional link to a specific plant instance']
   data_plantio date
-  public boolean [not null, default: false]
+  descricao text
+  visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
   denounced boolean [not null, default: false]
   denounced_by uuid [ref: > usuario.id]
   denounced_at timestamp(3)
   allowed boolean [not null, default: false]
   allowed_by uuid [ref: > usuario.id]
   allowed_at timestamp(3)
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 
   indexes {
-    created_at [name: 'idx_plantio_public_feed', note: 'WHERE public AND NOT denounced — public-feed queries']
+    created_at [name: 'idx_plantio_public_feed', note: 'WHERE public AND NOT denounced AND NOT deleted']
+    (planta_ou_semente_id, created_at) [name: 'idx_plantio_planta_active', note: 'WHERE NOT deleted']
+    (planta_ou_semente_id, deleted_at) [name: 'idx_plantio_planta_deleted', note: 'WHERE deleted']
   }
 }
 
 Table plantio_public [headercolor: #e67e22, note: 'History of public visibility changes for planting records'] {
   id uuid [pk]
   plantio_id uuid [not null, ref: > plantio.id]
-  public boolean [not null]
+  visibility varchar(20) [not null, note: 'private | public | super_public']
   public_by uuid [not null, ref: > usuario.id]
   public_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 
@@ -719,7 +725,7 @@ Table planta_ou_semente [headercolor: #e67e22, note: 'Individual plant or seed i
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   grupo_id uuid [ref: > grupo.id]
-  public boolean [not null, default: true]
+  visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
   denounced boolean [not null, default: false]
   denounced_by uuid [ref: > usuario.id]
   denounced_at timestamp(3)
@@ -733,7 +739,7 @@ Table planta_ou_semente [headercolor: #e67e22, note: 'Individual plant or seed i
 Table planta_ou_semente_public [headercolor: #e67e22, note: 'History of public visibility changes for plant/seed instances'] {
   id uuid [pk]
   planta_ou_semente_id uuid [not null, ref: > planta_ou_semente.id]
-  public boolean [not null]
+  visibility varchar(20) [not null, note: 'private | public | super_public']
   public_by uuid [not null, ref: > usuario.id]
   public_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
@@ -762,26 +768,30 @@ Table colheita [headercolor: #e67e22, note: 'Harvest records. public=FALSE by de
   data_colheita date
   quantidade_colhida decimal(14,4)
   unidade_id uuid [ref: > unidade.id]
-  public boolean [not null, default: false]
+  descricao text
+  visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
   denounced boolean [not null, default: false]
   denounced_by uuid [ref: > usuario.id]
   denounced_at timestamp(3)
   allowed boolean [not null, default: false]
   allowed_by uuid [ref: > usuario.id]
   allowed_at timestamp(3)
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   colhido_por uuid [ref: > usuario.id]
 
   indexes {
-    created_at [name: 'idx_colheita_public_feed', note: 'WHERE public AND NOT denounced — public-feed queries']
+    created_at [name: 'idx_colheita_public_feed', note: 'WHERE public AND NOT denounced AND NOT deleted']
   }
 }
 
 Table colheita_public [headercolor: #e67e22, note: 'History of public visibility changes for harvest records'] {
   id uuid [pk]
   colheita_id uuid [not null, ref: > colheita.id]
-  public boolean [not null]
+  visibility varchar(20) [not null, note: 'private | public | super_public']
   public_by uuid [not null, ref: > usuario.id]
   public_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 
@@ -824,6 +834,7 @@ Table plantio_imagem [headercolor: #000000, note: 'Images of a planting event (b
   imagem_id uuid [not null, ref: > imagem.id]
   ordem int [not null, default: 0]
   principal boolean [not null, default: false, note: 'Main image for this planting']
+  data_da_imagem date [note: 'Optional date the photo was taken (separate from upload time)']
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted boolean [not null, default: false]
@@ -842,6 +853,7 @@ Table colheita_imagem [headercolor: #000000, note: 'Images of a harvest event (y
   imagem_id uuid [not null, ref: > imagem.id]
   ordem int [not null, default: 0]
   principal boolean [not null, default: false, note: 'Main image for this harvest']
+  data_da_imagem date [note: 'Optional date the photo was taken (separate from upload time)']
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted boolean [not null, default: false]
@@ -851,6 +863,38 @@ Table colheita_imagem [headercolor: #000000, note: 'Images of a harvest event (y
   indexes {
     colheita_id [name: 'idx_colheita_imagem_colheita_id']
     (colheita_id, ordem) [name: 'idx_colheita_imagem_ordem']
+  }
+}
+
+Table plantio_comentario [headercolor: #34495E, note: 'Dated user comments on a planting (observation log). data_do_comentario is the date the comment refers to; multiple comments per plantio allowed.'] {
+  id uuid [pk]
+  plantio_id uuid [not null, ref: > plantio.id]
+  comentario text [not null]
+  data_do_comentario date [note: 'Optional date the comment refers to']
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+
+  indexes {
+    (plantio_id, data_do_comentario, created_at) [name: 'idx_plantio_comentario_plantio_id']
+  }
+}
+
+Table colheita_comentario [headercolor: #34495E, note: 'Dated user comments on a harvest (observation log).'] {
+  id uuid [pk]
+  colheita_id uuid [not null, ref: > colheita.id]
+  comentario text [not null]
+  data_do_comentario date [note: 'Optional date the comment refers to']
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+
+  indexes {
+    (colheita_id, data_do_comentario, created_at) [name: 'idx_colheita_comentario_colheita_id']
   }
 }
 
@@ -1436,6 +1480,40 @@ Table usuario_funcionalidade_acesso [headercolor: #4B82B0] {
   granted_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted_by uuid
   deleted_at timestamp(3)
+}
+
+// =============================================================================
+// SOCIAL GRAPH (follow + block)
+// =============================================================================
+// usuario_follow: one-way follow. Mutual follow = friendship for visibility.
+// usuario_block: blocker hides their content from blocked. Overrides everything.
+// =============================================================================
+
+Table usuario_follow [headercolor: #4B82B0, note: 'One-way follow relationships. Mutual = friendship for visibility purposes.'] {
+  id uuid [pk]
+  follower_id uuid [not null, ref: > usuario.id]
+  followed_id uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (follower_id, followed_id) [unique, name: 'uq_usuario_follow']
+    follower_id [name: 'idx_usuario_follow_follower']
+    followed_id [name: 'idx_usuario_follow_followed']
+  }
+}
+
+Table usuario_block [headercolor: #4B82B0, note: 'User blocks. blocker_id has hidden their content from blocked_id.'] {
+  id uuid [pk]
+  blocker_id uuid [not null, ref: > usuario.id]
+  blocked_id uuid [not null, ref: > usuario.id]
+  reason text
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (blocker_id, blocked_id) [unique, name: 'uq_usuario_block']
+    blocker_id [name: 'idx_usuario_block_blocker']
+    blocked_id [name: 'idx_usuario_block_blocked']
+  }
 }
 
 Ref: usuario_is_vendedor.usuario_id > usuario.id

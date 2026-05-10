@@ -3,12 +3,16 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.PlantaAuthService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
+const socialGraphService_1 = require("../social/socialGraphService");
 /**
  * Authorization helper for planta_ou_semente.
  *
  * canManage: only the creator (and root admin) can edit/delete/toggle visibility.
- * canView:   creator always; everyone else only when public AND not denounced.
- *            (LGPD-aligned: privacy by default; explicit opt-in to share.)
+ * canView:   visibility-aware (LGPD-aligned: privacy by default).
+ *   - private      → only the creator
+ *   - public       → creator + friends (mutual followers); blocked users excluded
+ *   - super_public → anyone except blocked users
+ *   Denounced content is hidden from non-owners regardless of visibility.
  */
 class PlantaAuthService {
     static async isRootAdmin(usuarioId) {
@@ -38,7 +42,7 @@ class PlantaAuthService {
     static async canView(usuarioId, plantaId) {
         const planta = await prismaClient_1.prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
-            select: { created_by: true, public: true, denounced: true },
+            select: { created_by: true, visibility: true, denounced: true },
         });
         if (!planta)
             return false;
@@ -46,7 +50,16 @@ class PlantaAuthService {
             return true;
         if (await this.isRootAdmin(usuarioId))
             return true;
-        return planta.public && !planta.denounced;
+        if (planta.denounced)
+            return false;
+        // Either side blocking the other hides content from the viewer.
+        if (await socialGraphService_1.SocialGraphService.isBlocked(usuarioId, planta.created_by))
+            return false;
+        if (planta.visibility === 'super_public')
+            return true;
+        if (planta.visibility === 'public')
+            return socialGraphService_1.SocialGraphService.isFriend(usuarioId, planta.created_by);
+        return false; // private
     }
     static async assertCanManage(usuarioId, plantaId) {
         const exists = await prismaClient_1.prisma.plantaOuSemente.findUnique({ where: { id: plantaId }, select: { id: true } });

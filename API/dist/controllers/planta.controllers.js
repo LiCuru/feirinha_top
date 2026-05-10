@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.removePlantaImagem = exports.setPlantaImagemPrincipal = exports.addPlantaImagem = exports.listPlantaImagens = exports.updatePlantaEspecie = exports.updatePlantaDescricao = exports.updatePlantaNome = exports.removePlanta = exports.setPlantaPublic = exports.getPlanta = exports.listPublicPlantas = exports.listMyPlantas = exports.createPlanta = void 0;
+exports.removePlantaImagem = exports.setPlantaImagemPrincipal = exports.addPlantaImagem = exports.listPlantaImagens = exports.updatePlantaEspecie = exports.updatePlantaDescricao = exports.updatePlantaNome = exports.removePlanta = exports.setPlantaVisibility = exports.setPlantaPublic = exports.getPlanta = exports.listPublicPlantas = exports.listMyPlantas = exports.createPlanta = void 0;
 const plantaService_1 = require("../services/planta/plantaService");
 const plantaNomeService_1 = require("../services/planta/plantaNomeService");
 const plantaDescricaoService_1 = require("../services/planta/plantaDescricaoService");
@@ -20,7 +20,7 @@ const createPlanta = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        const { especie_id, especie_nome_cientifico, grupo_id, nome, descricao, imagem_id } = req.body ?? {};
+        const { especie_id, especie_nome_cientifico, grupo_id, nome, descricao, imagem_id, imagem_ids } = req.body ?? {};
         const planta = await plantaService_1.PlantaService.create(userId, {
             especie_id: typeof especie_id === 'string' ? especie_id : undefined,
             especie_nome_cientifico: typeof especie_nome_cientifico === 'string' ? especie_nome_cientifico : undefined,
@@ -28,6 +28,7 @@ const createPlanta = async (req, res) => {
             nome,
             descricao: typeof descricao === 'string' ? descricao : null,
             imagem_id: typeof imagem_id === 'string' ? imagem_id : undefined,
+            imagem_ids: Array.isArray(imagem_ids) ? imagem_ids : undefined,
         });
         res.status(201).json({ message: 'Planta criada com sucesso', planta });
     }
@@ -85,6 +86,18 @@ const setPlantaPublic = async (req, res) => {
     }
 };
 exports.setPlantaPublic = setPlantaPublic;
+const setPlantaVisibility = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await plantaService_1.PlantaService.setVisibility(req.params.plantaId, userId, req.body?.visibility));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.setPlantaVisibility = setPlantaVisibility;
 const removePlanta = async (req, res) => {
     try {
         const userId = requireAuth(req, res);

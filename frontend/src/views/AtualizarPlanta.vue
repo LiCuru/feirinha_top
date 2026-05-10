@@ -227,6 +227,12 @@
                                         >
                                             {{ pl.public ? '🌍 Público' : '🔒 Privado' }}
                                         </n-tag>
+                                        <n-text
+                                            v-if="pl.descricao"
+                                            style="display: block; margin-top: 4px; font-size: 0.85rem; white-space: pre-wrap;"
+                                        >
+                                            {{ pl.descricao }}
+                                        </n-text>
                                     </div>
                                     <n-space>
                                         <n-button
@@ -273,27 +279,45 @@
                             clearable
                         />
 
-                        <!-- Photo -->
-                        <n-divider style="margin: 4px 0;">Foto do plantio (opcional)</n-divider>
+                        <n-input
+                            v-model:value="plantioForm.descricao"
+                            type="textarea"
+                            placeholder="Descrição do plantio (opcional)"
+                            :disabled="plantioCreating"
+                            :autosize="{ minRows: 3, maxRows: 6 }"
+                            maxlength="5000"
+                            show-count
+                        />
+
+                        <!-- Photos -->
+                        <n-divider style="margin: 4px 0;">Fotos do plantio (opcional)</n-divider>
                         <input
                             ref="plantioFileInputRef"
                             type="file"
                             accept="image/*"
+                            multiple
                             style="display: none;"
                             @change="onPlantioFileSelected"
                         />
-                        <div v-if="plantioFilePreview" style="text-align: center;">
-                            <img
-                                :src="plantioFilePreview"
-                                alt="Pré-visualização"
-                                style="max-width: 100%; max-height: 200px; border-radius: 4px;"
-                            />
-                            <n-space justify="center" style="margin-top: 8px;">
-                                <n-button size="small" :disabled="plantioCreating" @click="clearPlantioFile">Remover foto</n-button>
-                            </n-space>
+                        <div v-if="plantioFiles.length > 0" class="multi-photo-preview">
+                            <div v-for="(f, i) in plantioFiles" :key="i" class="multi-photo-thumb">
+                                <img :src="plantioFilePreviews[i]" alt="Pré-visualização" />
+                                <n-button
+                                    circle
+                                    size="tiny"
+                                    type="error"
+                                    :disabled="plantioCreating"
+                                    class="multi-photo-remove"
+                                    title="Remover"
+                                    @click="removePlantioFileAt(i)"
+                                >
+                                    ✕
+                                </n-button>
+                            </div>
+                            <n-button class="multi-photo-add" :disabled="plantioCreating" @click="triggerPlantioFilePicker">+</n-button>
                         </div>
                         <n-button v-else block :disabled="plantioCreating" @click="triggerPlantioFilePicker">
-                            + Selecionar foto
+                            + Selecionar fotos
                         </n-button>
 
                         <n-alert type="info" :show-icon="false" style="font-size: 0.8rem;">
@@ -669,6 +693,7 @@ function goBack() {
 interface PlantioListItem {
   id: string
   data_plantio: string | null
+  descricao: string | null
   public: boolean
   denounced: boolean
   imagem_url: string | null
@@ -682,10 +707,10 @@ const plantioDeletingId      = ref<string | null>(null)
 
 const showPlantioModal       = ref(false)
 const plantioCreating        = ref(false)
-const plantioForm            = ref<{ data: number | null }>({ data: null })
+const plantioForm            = ref<{ data: number | null; descricao: string }>({ data: null, descricao: '' })
 const plantioFileInputRef    = ref<HTMLInputElement | null>(null)
-const plantioFile            = ref<File | null>(null)
-const plantioFilePreview     = ref<string | null>(null)
+const plantioFiles           = ref<File[]>([])
+const plantioFilePreviews    = ref<string[]>([])
 
 async function loadPlantios() {
   plantiosLoading.value = true
@@ -705,41 +730,49 @@ function triggerPlantioFilePicker() {
 
 function onPlantioFileSelected(e: Event) {
   const target = e.target as HTMLInputElement
-  const f = target.files?.[0]
-  if (!f) return
-  if (f.size > 3 * 1024 * 1024) {
-    message.error('Imagem muito grande (máximo 3MB)')
-    target.value = ''
-    return
+  const picked = target.files
+  if (!picked || picked.length === 0) return
+  for (let i = 0; i < picked.length; i++) {
+    const f = picked[i]
+    if (f.size > 3 * 1024 * 1024) {
+      message.warning(`"${f.name}" foi ignorada (máximo 3MB)`)
+      continue
+    }
+    plantioFiles.value.push(f)
+    plantioFilePreviews.value.push(URL.createObjectURL(f))
   }
-  if (plantioFilePreview.value) URL.revokeObjectURL(plantioFilePreview.value)
-  plantioFile.value = f
-  plantioFilePreview.value = URL.createObjectURL(f)
+  target.value = ''
+}
+
+function removePlantioFileAt(idx: number) {
+  const url = plantioFilePreviews.value[idx]
+  if (url) URL.revokeObjectURL(url)
+  plantioFiles.value.splice(idx, 1)
+  plantioFilePreviews.value.splice(idx, 1)
 }
 
 function clearPlantioFile() {
-  if (plantioFilePreview.value) URL.revokeObjectURL(plantioFilePreview.value)
-  plantioFile.value = null
-  plantioFilePreview.value = null
+  for (const url of plantioFilePreviews.value) URL.revokeObjectURL(url)
+  plantioFiles.value = []
+  plantioFilePreviews.value = []
   if (plantioFileInputRef.value) plantioFileInputRef.value.value = ''
 }
 
 function openPlantioModal() {
-  plantioForm.value = { data: null }
+  plantioForm.value = { data: null, descricao: '' }
   clearPlantioFile()
   showPlantioModal.value = true
 }
 
 function cancelPlantioCreate() {
   showPlantioModal.value = false
-  plantioForm.value = { data: null }
+  plantioForm.value = { data: null, descricao: '' }
   clearPlantioFile()
 }
 
-async function uploadPlantioImage(): Promise<string | null> {
-  if (!plantioFile.value) return null
+async function uploadOnePlantioFile(f: File): Promise<string> {
   const formData = new FormData()
-  formData.append('file', plantioFile.value, plantioFile.value.name)
+  formData.append('file', f, f.name)
   const deviceInfo = getDeviceInfo()
   const uploadRes = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
     method: 'POST',
@@ -756,20 +789,28 @@ async function uploadPlantioImage(): Promise<string | null> {
     body: formData,
   })
   const uploadData = await uploadRes.json().catch(() => ({}))
-  if (!uploadRes.ok) throw new Error(uploadData?.error ?? 'Falha ao enviar imagem')
+  if (!uploadRes.ok) throw new Error(uploadData?.error ?? `Falha ao enviar "${f.name}"`)
   const imagemId = uploadData?.imagem?.id
   if (!imagemId) throw new Error('Resposta inesperada do servidor de imagens')
   return imagemId
 }
 
+async function uploadPlantioImages(): Promise<string[]> {
+  const ids: string[] = []
+  for (const f of plantioFiles.value) {
+    ids.push(await uploadOnePlantioFile(f))
+  }
+  return ids
+}
+
 async function handleCreatePlantio() {
   plantioCreating.value = true
   try {
-    let imagemId: string | null = null
+    let imagemIds: string[] = []
     try {
-      imagemId = await uploadPlantioImage()
+      imagemIds = await uploadPlantioImages()
     } catch (err) {
-      message.error((err as Error).message ?? 'Erro ao enviar foto')
+      message.error((err as Error).message ?? 'Erro ao enviar fotos')
       return
     }
 
@@ -777,7 +818,8 @@ async function handleCreatePlantio() {
     if (plantioForm.value.data) {
       body.data_plantio = new Date(plantioForm.value.data).toISOString().slice(0, 10)
     }
-    if (imagemId) body.imagem_id = imagemId
+    if (plantioForm.value.descricao.trim()) body.descricao = plantioForm.value.descricao.trim()
+    if (imagemIds.length > 0) body.imagem_ids = imagemIds
 
     const res = await api.post('/auth/plantios', body)
     const data = await res.json().catch(() => ({}))
@@ -939,4 +981,39 @@ h2.subtitulo
     font-size: 1.4rem
     line-height: 1
     opacity: 0.6
+
+.multi-photo-preview
+    display: flex
+    flex-wrap: wrap
+    gap: 8px
+
+.multi-photo-thumb
+    position: relative
+    width: 80px
+    height: 80px
+    border-radius: 4px
+    overflow: hidden
+    background-color: rgba(255, 255, 255, 0.05)
+
+    img
+        width: 100%
+        height: 100%
+        object-fit: cover
+        display: block
+
+.multi-photo-remove
+    position: absolute
+    top: 2px
+    right: 2px
+    z-index: 1
+    opacity: 0.85
+
+    &:hover
+        opacity: 1
+
+.multi-photo-add
+    width: 80px
+    height: 80px
+    font-size: 1.5rem
+    border: 1px dashed rgba(255, 255, 255, 0.2)
 </style>

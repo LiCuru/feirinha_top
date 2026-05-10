@@ -43,18 +43,26 @@ import {
     setPlantaPublicBody, addPlantaImagemBody,
     plantioIdParams, plantioImagemParams,
     createPlantioBody, setPlantioPublicBody, addPlantioImagemBody,
+    addPlantioComentarioBody, plantioComentarioParams,
+    setPlantaVisibilityBody, setPlantioVisibilityBody,
+    targetUserIdParams, blockUserBody,
 } from './middleware/validationPerfil';
 import {
     createPlanta, listMyPlantas, listPublicPlantas, getPlanta,
-    setPlantaPublic, removePlanta,
+    setPlantaPublic, setPlantaVisibility, removePlanta,
     updatePlantaNome, updatePlantaDescricao, updatePlantaEspecie,
     listPlantaImagens, addPlantaImagem, setPlantaImagemPrincipal, removePlantaImagem,
 } from './controllers/planta.controllers';
 import {
     createPlantio, listMyPlantios, listPublicPlantios, listPlantiosByPlanta, getPlantio,
-    setPlantioPublic, removePlantio,
+    setPlantioPublic, setPlantioVisibility, removePlantio, restorePlantio, listDeletedPlantiosByPlanta,
     listPlantioImagens, addPlantioImagem, setPlantioImagemPrincipal, removePlantioImagem,
+    listPlantioComentarios, addPlantioComentario, removePlantioComentario,
 } from './controllers/plantio.controllers';
+import {
+    followUser, unfollowUser, listFollowing, listFollowers,
+    blockUser, unblockUser, listBlocked,
+} from './controllers/social.controllers';
 import {
     listFuncionalidadesAuth, listAcessosAuth,
     listGrupoMembers, searchGrupoUserCandidates,
@@ -581,6 +589,7 @@ taskRouter.get   ('/auth/plantas',                              ...A,           
 taskRouter.get   ('/auth/plantas/public',                       ...A,                                                                     listPublicPlantas);
 taskRouter.get   ('/auth/plantas/:plantaId',                    ...A, validateParams(plantaIdParams),                                     getPlanta);
 taskRouter.put   ('/auth/plantas/:plantaId/public',             ...A, validateParams(plantaIdParams),     validateBody(setPlantaPublicBody),    setPlantaPublic);
+taskRouter.put   ('/auth/plantas/:plantaId/visibility',         ...A, validateParams(plantaIdParams),     validateBody(setPlantaVisibilityBody), setPlantaVisibility);
 taskRouter.delete('/auth/plantas/:plantaId',                    ...A, validateParams(plantaIdParams),                                     removePlanta);
 
 taskRouter.put   ('/auth/plantas/:plantaId/nome',               ...A, validateParams(plantaIdParams),     validateBody(updatePlantaNomeBody),      updatePlantaNome);
@@ -594,6 +603,7 @@ taskRouter.delete('/auth/plantas/:plantaId/imagens/:plantaImagemId',       ...A,
 
 // Plantios scoped under a planta (handy for "show me this plant's plantings").
 taskRouter.get   ('/auth/plantas/:plantaId/plantios',           ...A, validateParams(plantaIdParams),                                       listPlantiosByPlanta);
+taskRouter.get   ('/auth/plantas/:plantaId/plantios/deleted',   ...A, validateParams(plantaIdParams),                                       listDeletedPlantiosByPlanta);
 
 // ── Plantios (Stage 2) ──────────────────────────────────────────────────────
 // Same LGPD private-by-default + moderation pattern as plantas.
@@ -602,12 +612,31 @@ taskRouter.get   ('/auth/plantios',                              ...A,          
 taskRouter.get   ('/auth/plantios/public',                       ...A,                                                                     listPublicPlantios);
 taskRouter.get   ('/auth/plantios/:plantioId',                   ...A, validateParams(plantioIdParams),                                    getPlantio);
 taskRouter.put   ('/auth/plantios/:plantioId/public',            ...A, validateParams(plantioIdParams),    validateBody(setPlantioPublicBody), setPlantioPublic);
+taskRouter.put   ('/auth/plantios/:plantioId/visibility',        ...A, validateParams(plantioIdParams),    validateBody(setPlantioVisibilityBody), setPlantioVisibility);
 taskRouter.delete('/auth/plantios/:plantioId',                   ...A, validateParams(plantioIdParams),                                    removePlantio);
+taskRouter.put   ('/auth/plantios/:plantioId/restore',           ...A, validateParams(plantioIdParams),                                    restorePlantio);
 
 taskRouter.get   ('/auth/plantios/:plantioId/imagens',                          ...A, validateParams(plantioIdParams),                                              listPlantioImagens);
 taskRouter.post  ('/auth/plantios/:plantioId/imagens',                          ...A, validateParams(plantioIdParams),     validateBody(addPlantioImagemBody),       addPlantioImagem);
 taskRouter.put   ('/auth/plantios/:plantioId/imagens/:plantioImagemId/principal', ...A, validateParams(plantioImagemParams),                                          setPlantioImagemPrincipal);
 taskRouter.delete('/auth/plantios/:plantioId/imagens/:plantioImagemId',         ...A, validateParams(plantioImagemParams),                                          removePlantioImagem);
+
+// Comentários
+taskRouter.get   ('/auth/plantios/:plantioId/comentarios',                              ...A, validateParams(plantioIdParams),                                              listPlantioComentarios);
+taskRouter.post  ('/auth/plantios/:plantioId/comentarios',                              ...A, validateParams(plantioIdParams),     validateBody(addPlantioComentarioBody),  addPlantioComentario);
+taskRouter.delete('/auth/plantios/:plantioId/comentarios/:plantioComentarioId',         ...A, validateParams(plantioComentarioParams),                                      removePlantioComentario);
+
+// ── Social graph (follow / block) ──────────────────────────────────────────
+// Follow is asymmetric. A friendship (for "public" visibility) requires a
+// mutual follow. Blocks override everything.
+taskRouter.get   ('/auth/follow/following',                        ...A,                                                                                        listFollowing);
+taskRouter.get   ('/auth/follow/followers',                        ...A,                                                                                        listFollowers);
+taskRouter.post  ('/auth/follow/:targetUserId',                    ...A, validateParams(targetUserIdParams),                                                     followUser);
+taskRouter.delete('/auth/follow/:targetUserId',                    ...A, validateParams(targetUserIdParams),                                                     unfollowUser);
+
+taskRouter.get   ('/auth/block',                                   ...A,                                                                                        listBlocked);
+taskRouter.post  ('/auth/block/:targetUserId',                     ...A, validateParams(targetUserIdParams),     validateBody(blockUserBody),                    blockUser);
+taskRouter.delete('/auth/block/:targetUserId',                     ...A, validateParams(targetUserIdParams),                                                     unblockUser);
 
 taskRouter.put('/auth/change-password',
     authenticateSession,

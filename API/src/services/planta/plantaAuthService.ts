@@ -1,12 +1,16 @@
 import { prisma } from '../../prismaClient';
 import { ForbiddenError, NotFoundError } from '../../middleware/errorHandler';
+import { SocialGraphService } from '../social/socialGraphService';
 
 /**
  * Authorization helper for planta_ou_semente.
  *
  * canManage: only the creator (and root admin) can edit/delete/toggle visibility.
- * canView:   creator always; everyone else only when public AND not denounced.
- *            (LGPD-aligned: privacy by default; explicit opt-in to share.)
+ * canView:   visibility-aware (LGPD-aligned: privacy by default).
+ *   - private      → only the creator
+ *   - public       → creator + friends (mutual followers); blocked users excluded
+ *   - super_public → anyone except blocked users
+ *   Denounced content is hidden from non-owners regardless of visibility.
  */
 export class PlantaAuthService {
     private static async isRootAdmin(usuarioId: string): Promise<boolean> {
@@ -35,12 +39,19 @@ export class PlantaAuthService {
     static async canView(usuarioId: string, plantaId: string): Promise<boolean> {
         const planta = await prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
-            select: { created_by: true, public: true, denounced: true },
+            select: { created_by: true, visibility: true, denounced: true },
         });
         if (!planta) return false;
         if (planta.created_by === usuarioId) return true;
         if (await this.isRootAdmin(usuarioId)) return true;
-        return planta.public && !planta.denounced;
+        if (planta.denounced) return false;
+
+        // Either side blocking the other hides content from the viewer.
+        if (await SocialGraphService.isBlocked(usuarioId, planta.created_by)) return false;
+
+        if (planta.visibility === 'super_public') return true;
+        if (planta.visibility === 'public')        return SocialGraphService.isFriend(usuarioId, planta.created_by);
+        return false; // private
     }
 
     static async assertCanManage(usuarioId: string, plantaId: string): Promise<void> {

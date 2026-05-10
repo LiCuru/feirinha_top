@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.addPlantioImagemBody = exports.setPlantioPublicBody = exports.createPlantioBody = exports.plantioImagemParams = exports.plantioIdParams = exports.addPlantaImagemBody = exports.setPlantaPublicBody = exports.updatePlantaEspecieBody = exports.updatePlantaDescricaoBody = exports.updatePlantaNomeBody = exports.createPlantaBody = exports.plantaImagemParams = exports.plantaIdParams = exports.grantAccessBody = exports.grupoGrantParams = exports.updateGrupoBody = exports.createGrupoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
+exports.plantioComentarioParams = exports.addPlantioComentarioBody = exports.addPlantioImagemBody = exports.setPlantioPublicBody = exports.createPlantioBody = exports.plantioImagemParams = exports.plantioIdParams = exports.addPlantaImagemBody = exports.blockUserBody = exports.targetUserIdParams = exports.setPlantioVisibilityBody = exports.setPlantaVisibilityBody = exports.setPlantaPublicBody = exports.updatePlantaEspecieBody = exports.updatePlantaDescricaoBody = exports.updatePlantaNomeBody = exports.createPlantaBody = exports.plantaImagemParams = exports.plantaIdParams = exports.grantAccessBody = exports.grupoGrantParams = exports.updateGrupoBody = exports.createGrupoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
 // Joi validation schemas for the /auth/profile and /auth/grupos endpoints.
 const joi_1 = __importDefault(require("joi"));
 const SLUG_REGEX = /^[a-z0-9-]+$/;
@@ -153,6 +153,11 @@ exports.createPlantaBody = joi_1.default.object({
     }),
     descricao: joi_1.default.string().trim().max(5000).optional().allow('', null),
     imagem_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional(),
+    imagem_ids: joi_1.default.array()
+        .items(joi_1.default.string().guid({ version: ['uuidv4'] }))
+        .max(20)
+        .optional()
+        .messages({ 'array.max': 'Máximo 20 imagens por planta na criação' }),
 });
 exports.updatePlantaNomeBody = joi_1.default.object({
     nome: joi_1.default.string().trim().min(2).max(255).required().messages({
@@ -175,6 +180,23 @@ exports.setPlantaPublicBody = joi_1.default.object({
     public: joi_1.default.boolean().required().messages({
         'any.required': 'public (boolean) é obrigatório',
     }),
+});
+exports.setPlantaVisibilityBody = joi_1.default.object({
+    visibility: joi_1.default.string()
+        .valid('private', 'public', 'super_public')
+        .required()
+        .messages({
+        'any.required': 'visibility é obrigatório',
+        'any.only': 'visibility deve ser private | public | super_public',
+    }),
+});
+exports.setPlantioVisibilityBody = exports.setPlantaVisibilityBody;
+// ── Follow / Block ──────────────────────────────────────────────────────────
+exports.targetUserIdParams = joi_1.default.object({
+    targetUserId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+exports.blockUserBody = joi_1.default.object({
+    reason: joi_1.default.string().trim().max(5000).optional().allow('', null),
 });
 exports.addPlantaImagemBody = joi_1.default.object({
     imagem_id: joi_1.default.string().guid({ version: ['uuidv4'] }).required().messages({
@@ -199,7 +221,15 @@ exports.createPlantioBody = joi_1.default.object({
     data_plantio: joi_1.default.string().isoDate().optional().allow('', null).messages({
         'string.isoDate': 'data_plantio deve estar no formato ISO (YYYY-MM-DD)',
     }),
+    descricao: joi_1.default.string().trim().max(5000).optional().allow('', null).messages({
+        'string.max': 'Descrição muito longa (máximo 5000 caracteres)',
+    }),
     imagem_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional(),
+    imagem_ids: joi_1.default.array()
+        .items(joi_1.default.string().guid({ version: ['uuidv4'] }))
+        .max(20)
+        .optional()
+        .messages({ 'array.max': 'Máximo 20 imagens por plantio na criação' }),
 });
 exports.setPlantioPublicBody = joi_1.default.object({
     public: joi_1.default.boolean().required().messages({
@@ -212,5 +242,23 @@ exports.addPlantioImagemBody = joi_1.default.object({
         'string.guid': 'imagem_id deve ser um UUID válido',
     }),
     principal: joi_1.default.boolean().optional(),
+    data_da_imagem: joi_1.default.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_da_imagem deve estar no formato ISO (YYYY-MM-DD)',
+    }),
 });
+// ── Plantio comentários ─────────────────────────────────────────────────────
+exports.addPlantioComentarioBody = joi_1.default.object({
+    comentario: joi_1.default.string().trim().min(1).max(5000).required().messages({
+        'string.empty': 'Comentário não pode ser vazio',
+        'string.max': 'Comentário muito longo (máximo 5000 caracteres)',
+        'any.required': 'Comentário é obrigatório',
+    }),
+    data_do_comentario: joi_1.default.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_do_comentario deve estar no formato ISO (YYYY-MM-DD)',
+    }),
+});
+exports.plantioComentarioParams = joi_1.default.object({
+    plantioId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+    plantioComentarioId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
 //# sourceMappingURL=validationPerfil.js.map

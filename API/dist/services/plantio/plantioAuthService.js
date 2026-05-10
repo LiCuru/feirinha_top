@@ -3,12 +3,10 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.PlantioAuthService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
+const socialGraphService_1 = require("../social/socialGraphService");
 /**
- * Authorization helper for plantio (planting record).
- *
- * canManage: only the creator (and root admin) can edit/delete/toggle visibility.
- * canView:   creator always; everyone else only when public AND not denounced.
- *            (LGPD-aligned: privacy by default; explicit opt-in to share.)
+ * Authorization helper for plantio (planting record). Same visibility-aware
+ * logic as PlantaAuthService — see there for the visibility-tier semantics.
  */
 class PlantioAuthService {
     static async isRootAdmin(usuarioId) {
@@ -38,7 +36,7 @@ class PlantioAuthService {
     static async canView(usuarioId, plantioId) {
         const plantio = await prismaClient_1.prisma.plantio.findUnique({
             where: { id: plantioId },
-            select: { created_by: true, public: true, denounced: true },
+            select: { created_by: true, visibility: true, denounced: true },
         });
         if (!plantio)
             return false;
@@ -46,7 +44,15 @@ class PlantioAuthService {
             return true;
         if (await this.isRootAdmin(usuarioId))
             return true;
-        return plantio.public && !plantio.denounced;
+        if (plantio.denounced)
+            return false;
+        if (await socialGraphService_1.SocialGraphService.isBlocked(usuarioId, plantio.created_by))
+            return false;
+        if (plantio.visibility === 'super_public')
+            return true;
+        if (plantio.visibility === 'public')
+            return socialGraphService_1.SocialGraphService.isFriend(usuarioId, plantio.created_by);
+        return false; // private
     }
     static async assertCanManage(usuarioId, plantioId) {
         const exists = await prismaClient_1.prisma.plantio.findUnique({ where: { id: plantioId }, select: { id: true } });

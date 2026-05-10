@@ -1,6 +1,7 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { PlantaAuthService } from './plantaAuthService';
+import { Visibility, isValidVisibility, visibilityFromBoolean } from '../social/socialGraphService';
 
 interface CreatePlantaInput {
     /** Optional: existing especie_id. */
@@ -12,9 +13,11 @@ interface CreatePlantaInput {
     grupo_id?: string | null;
     nome: string;
     descricao?: string | null;
-    /** Optional: imagem_id of an already-uploaded image to attach as the
-     *  plant's principal photo. */
+    /** Optional (single): imagem_id of an already-uploaded image. */
     imagem_id?: string;
+    /** Optional (multi): imagem_ids of already-uploaded images. The first one
+     *  is set as principal. Takes precedence over imagem_id when provided. */
+    imagem_ids?: string[];
 }
 
 /**
@@ -48,7 +51,7 @@ export class PlantaService {
      * Path 3 supports the common case where a user knows only the popular name
      * ("Tomate cereja"). The espécie can be reconciled later by an admin.
      */
-    private static async resolveEspecieId(input: CreatePlantaInput): Promise<string> {
+    private static async resolveEspecieId(input: Pick<CreatePlantaInput, 'especie_id' | 'especie_nome_cientifico'>): Promise<string> {
         if (input.especie_id) {
             const found = await prisma.especie.findUnique({ where: { id: input.especie_id }, select: { id: true } });
             if (!found) throw new NotFoundError('Espécie');
@@ -85,16 +88,28 @@ export class PlantaService {
         const nome = this.validateNome(input.nome);
         const descricao = this.validateDescricao(input.descricao);
 
-        // If an image is being attached, validate ownership BEFORE the transaction
-        // so we don't half-commit on a bad imagem_id.
-        if (input.imagem_id) {
-            const img = await prisma.imagem.findUnique({
-                where: { id: input.imagem_id },
-                select: { uploaded_by: true, deleted: true },
+        // Normalize the photo input: imagem_ids takes precedence; fall back to
+        // imagem_id (single) for back-compat with existing callers.
+        const imagemIds = (input.imagem_ids?.length
+            ? input.imagem_ids
+            : input.imagem_id
+                ? [input.imagem_id]
+                : []
+        ).filter((id): id is string => typeof id === 'string' && id.length > 0);
+
+        // Validate ownership of every imagem BEFORE the transaction so we don't
+        // half-commit on a bad id.
+        if (imagemIds.length > 0) {
+            const imgs = await prisma.imagem.findMany({
+                where: { id: { in: imagemIds } },
+                select: { id: true, uploaded_by: true, deleted: true },
             });
-            if (!img || img.deleted) throw new NotFoundError('Imagem');
-            if (img.uploaded_by !== creatorId) {
-                throw new ValidationError('Você só pode usar imagens que você mesmo enviou');
+            if (imgs.length !== imagemIds.length) throw new NotFoundError('Imagem');
+            for (const img of imgs) {
+                if (img.deleted) throw new NotFoundError('Imagem');
+                if (img.uploaded_by !== creatorId) {
+                    throw new ValidationError('Você só pode usar imagens que você mesmo enviou');
+                }
             }
         }
 
@@ -105,7 +120,7 @@ export class PlantaService {
                 data: {
                     especie_id: especieId,
                     grupo_id: input.grupo_id ?? null,
-                    public: false,
+                    visibility: 'private',
                     created_by: creatorId,
                 },
                 select: { id: true },
@@ -121,12 +136,12 @@ export class PlantaService {
                 });
             }
 
-            if (input.imagem_id) {
+            for (let i = 0; i < imagemIds.length; i++) {
                 await tx.plantaImagem.create({
                     data: {
                         planta_ou_semente_id: created.id,
-                        imagem_id: input.imagem_id,
-                        principal: true, // first image of a new plant
+                        imagem_id: imagemIds[i],
+                        principal: i === 0, // first one is principal
                         created_by: creatorId,
                     },
                 });
@@ -151,7 +166,7 @@ export class PlantaService {
     /** Public feed of plants from other users (LGPD: only public AND not denounced). */
     static async listPublic(viewerId: string, limit = 50) {
         const plantas = await prisma.plantaOuSemente.findMany({
-            where: { public: true, denounced: false, created_by: { not: viewerId } },
+            where: { visibility: 'super_public', denounced: false, created_by: { not: viewerId } },
             orderBy: { created_at: 'desc' },
             take: Math.min(Math.max(limit, 1), 100),
             select: this.summarySelect,
@@ -168,7 +183,7 @@ export class PlantaService {
                 id: true,
                 especie_id: true,
                 grupo_id: true,
-                public: true,
+                visibility: true,
                 denounced: true,
                 allowed: true,
                 created_by: true,
@@ -184,6 +199,9 @@ export class PlantaService {
         const { planta_nomes, planta_descricoes, ...rest } = planta;
         return {
             ...rest,
+            // Back-compat: also expose a boolean `public` derived from visibility,
+            // so the existing frontend (which still reads `p.public`) keeps working.
+            public: rest.visibility === 'super_public',
             nome: planta_nomes[0]?.nome ?? null,
             descricao: planta_descricoes[0]?.descricao ?? null,
             is_owner: isOwner,
@@ -232,24 +250,40 @@ export class PlantaService {
         return { especie_id: updated!.id, nome_cientifico: updated!.nome_cientifico };
     }
 
-    /** Toggle visibility. Records change in planta_ou_semente_public. */
-    static async setPublic(plantaId: string, userId: string, isPublic: boolean) {
+    /** Set visibility level. Records the change in planta_ou_semente_public. */
+    static async setVisibility(
+        plantaId: string,
+        userId: string,
+        visibility: Visibility,
+    ) {
+        if (!isValidVisibility(visibility)) {
+            throw new ValidationError('Visibilidade inválida (private | public | super_public)');
+        }
         await PlantaAuthService.assertCanManage(userId, plantaId);
 
         const current = await prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
-            select: { public: true },
+            select: { visibility: true },
         });
         if (!current) throw new NotFoundError('Planta');
-        if (current.public === isPublic) return { public: isPublic };
+        if (current.visibility === visibility) {
+            return { visibility, public: visibility === 'super_public' };
+        }
 
         await prisma.$transaction([
-            prisma.plantaOuSemente.update({ where: { id: plantaId }, data: { public: isPublic } }),
+            prisma.plantaOuSemente.update({ where: { id: plantaId }, data: { visibility } }),
             prisma.plantaOuSementePublic.create({
-                data: { planta_ou_semente_id: plantaId, public: isPublic, public_by: userId },
+                data: { planta_ou_semente_id: plantaId, visibility, public_by: userId },
             }),
         ]);
-        return { public: isPublic };
+        // Back-compat: also expose `public` boolean for existing frontends.
+        return { visibility, public: visibility === 'super_public' };
+    }
+
+    /** Legacy boolean toggle. Translates: false→private, true→super_public.
+     *  The 3-way "public for friends" tier requires setVisibility. */
+    static async setPublic(plantaId: string, userId: string, isPublic: boolean) {
+        return this.setVisibility(plantaId, userId, visibilityFromBoolean(isPublic));
     }
 
     /** Soft-delete via cascade not used here — plantings/harvests reference plantas
@@ -268,7 +302,7 @@ export class PlantaService {
         id: true,
         especie_id: true,
         grupo_id: true,
-        public: true,
+        visibility: true,
         denounced: true,
         allowed: true,
         created_by: true,
@@ -280,7 +314,36 @@ export class PlantaService {
             where: { deleted: false },
             orderBy: [{ principal: 'desc' as const }, { created_at: 'desc' as const }],
             take: 10,
-            select: { imagem: { select: { imagem_url: true } } },
+            // Need the planta_imagem id (not just imagem) so the frontend can
+            // call DELETE /auth/plantas/:id/imagens/:plantaImagemId.
+            select: {
+                id: true,
+                principal: true,
+                imagem: { select: { imagem_url: true } },
+            },
+        },
+        // Inline plantios for the list view. Capped at 10 to bound payload size.
+        // Most-recent first by data_plantio (falling back to created_at).
+        // Soft-deleted plantios are hidden here — the recovery view fetches them
+        // separately via /auth/plantas/:plantaId/plantios/deleted.
+        plantios: {
+            where: { deleted: false },
+            orderBy: [{ data_plantio: 'desc' as const }, { created_at: 'desc' as const }],
+            take: 10,
+            select: {
+                id: true,
+                data_plantio: true,
+                descricao: true,
+                visibility: true,
+                denounced: true,
+                created_at: true,
+                plantio_imagens: {
+                    where: { deleted: false },
+                    orderBy: [{ principal: 'desc' as const }, { created_at: 'desc' as const }],
+                    take: 1,
+                    select: { imagem: { select: { imagem_url: true } } },
+                },
+            },
         },
     };
 
@@ -288,7 +351,9 @@ export class PlantaService {
         id: p.id,
         especie_id: p.especie_id,
         grupo_id: p.grupo_id,
-        public: p.public,
+        visibility: p.visibility,
+        // Back-compat boolean for existing frontends still reading p.public.
+        public: p.visibility === 'super_public',
         denounced: p.denounced,
         allowed: p.allowed,
         created_by: p.created_by,
@@ -298,5 +363,20 @@ export class PlantaService {
         descricao: p.planta_descricoes[0]?.descricao ?? null,
         imagem_url: p.planta_imagens[0]?.imagem?.imagem_url ?? null,
         imagem_urls: p.planta_imagens.map((pi: any) => pi.imagem?.imagem_url).filter(Boolean),
+        imagens: p.planta_imagens.map((pi: any) => ({
+            id:        pi.id,
+            url:       pi.imagem?.imagem_url ?? null,
+            principal: pi.principal,
+        })).filter((i: any) => i.url),
+        plantios: (p.plantios ?? []).map((pl: any) => ({
+            id: pl.id,
+            data_plantio: pl.data_plantio,
+            descricao: pl.descricao,
+            visibility: pl.visibility,
+            public: pl.visibility === 'super_public', // back-compat
+            denounced: pl.denounced,
+            created_at: pl.created_at,
+            imagem_url: pl.plantio_imagens[0]?.imagem?.imagem_url ?? null,
+        })),
     });
 }

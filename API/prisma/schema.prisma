@@ -140,9 +140,17 @@ model Usuario {
   plantios_criados                   Plantio[]                 @relation("PlantioCreator")
   plantios_denounced                 Plantio[]                 @relation("PlantioDenouncer")
   plantios_allowed                   Plantio[]                 @relation("PlantioAllower")
+  plantios_deleted                   Plantio[]                 @relation("PlantioDeleter")
   plantios_public_changes            PlantioPublic[]           @relation("PlantioPublicChanger")
   plantio_imagens_criadas            PlantioImagem[]           @relation("PlantioImagemCreator")
   plantio_imagens_deletadas          PlantioImagem[]           @relation("PlantioImagemDeleter")
+  plantio_comentarios_criados        PlantioComentario[]       @relation("PlantioComentarioCreator")
+  plantio_comentarios_deletados      PlantioComentario[]       @relation("PlantioComentarioDeleter")
+  // Social graph
+  follows_outgoing                   UsuarioFollow[]           @relation("UsuarioFollower")
+  follows_incoming                   UsuarioFollow[]           @relation("UsuarioFollowed")
+  blocks_made                        UsuarioBlock[]            @relation("UsuarioBlocker")
+  blocks_received                    UsuarioBlock[]            @relation("UsuarioBlocked")
 
   @@map("usuario")
 }
@@ -1163,7 +1171,7 @@ model PlantaOuSemente {
   id            String    @id @default(uuid()) @db.Uuid
   especie_id    String    @db.Uuid
   grupo_id      String?   @db.Uuid
-  public        Boolean   @default(true)
+  visibility    String    @default("private") @db.VarChar(20)
   denounced     Boolean   @default(false)
   denounced_by  String?   @db.Uuid
   denounced_at  DateTime? @db.Timestamp(3)
@@ -1241,7 +1249,7 @@ model PlantaImagem {
 model PlantaOuSementePublic {
   id                   String   @id @default(uuid()) @db.Uuid
   planta_ou_semente_id String   @db.Uuid
-  public               Boolean
+  visibility           String   @db.VarChar(20)
   public_by            String   @db.Uuid
   public_at            DateTime @default(now()) @db.Timestamp(3)
 
@@ -1265,13 +1273,17 @@ model Plantio {
   grupo_id             String?   @db.Uuid
   planta_ou_semente_id String?   @db.Uuid
   data_plantio         DateTime? @db.Date
-  public               Boolean   @default(false)
+  descricao            String?   @db.Text
+  visibility           String    @default("private") @db.VarChar(20)
   denounced            Boolean   @default(false)
   denounced_by         String?   @db.Uuid
   denounced_at         DateTime? @db.Timestamp(3)
   allowed              Boolean   @default(false)
   allowed_by           String?   @db.Uuid
   allowed_at           DateTime? @db.Timestamp(3)
+  deleted              Boolean   @default(false)
+  deleted_by           String?   @db.Uuid
+  deleted_at           DateTime? @db.Timestamp(3)
   created_by           String    @db.Uuid
   created_at           DateTime  @default(now()) @db.Timestamp(3)
 
@@ -1281,8 +1293,10 @@ model Plantio {
   creator           Usuario          @relation("PlantioCreator",   fields: [created_by],   references: [id], onDelete: Cascade)
   denouncer         Usuario?         @relation("PlantioDenouncer", fields: [denounced_by], references: [id], onDelete: SetNull)
   allower           Usuario?         @relation("PlantioAllower",   fields: [allowed_by],   references: [id], onDelete: SetNull)
-  plantio_imagens   PlantioImagem[]
-  public_changes    PlantioPublic[]
+  deleter           Usuario?         @relation("PlantioDeleter",   fields: [deleted_by],   references: [id], onDelete: SetNull)
+  plantio_imagens     PlantioImagem[]
+  plantio_comentarios PlantioComentario[]
+  public_changes      PlantioPublic[]
 
   @@index([created_by])
   @@index([especie_id])
@@ -1291,16 +1305,17 @@ model Plantio {
 }
 
 model PlantioImagem {
-  id          String    @id @default(uuid()) @db.Uuid
-  plantio_id  String    @db.Uuid
-  imagem_id   String    @db.Uuid
-  ordem       Int       @default(0)
-  principal   Boolean   @default(false)
-  created_by  String    @db.Uuid
-  created_at  DateTime  @default(now()) @db.Timestamp(3)
-  deleted     Boolean   @default(false)
-  deleted_by  String?   @db.Uuid
-  deleted_at  DateTime? @db.Timestamp(3)
+  id              String    @id @default(uuid()) @db.Uuid
+  plantio_id      String    @db.Uuid
+  imagem_id       String    @db.Uuid
+  ordem           Int       @default(0)
+  principal       Boolean   @default(false)
+  data_da_imagem  DateTime? @db.Date
+  created_by      String    @db.Uuid
+  created_at      DateTime  @default(now()) @db.Timestamp(3)
+  deleted         Boolean   @default(false)
+  deleted_by      String?   @db.Uuid
+  deleted_at      DateTime? @db.Timestamp(3)
 
   plantio  Plantio  @relation(fields: [plantio_id], references: [id], onDelete: Cascade)
   imagem   Imagem   @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
@@ -1312,10 +1327,29 @@ model PlantioImagem {
   @@map("plantio_imagem")
 }
 
+model PlantioComentario {
+  id                  String    @id @default(uuid()) @db.Uuid
+  plantio_id          String    @db.Uuid
+  comentario          String    @db.Text
+  data_do_comentario  DateTime? @db.Date
+  created_by          String    @db.Uuid
+  created_at          DateTime  @default(now()) @db.Timestamp(3)
+  deleted             Boolean   @default(false)
+  deleted_by          String?   @db.Uuid
+  deleted_at          DateTime? @db.Timestamp(3)
+
+  plantio  Plantio  @relation(fields: [plantio_id], references: [id], onDelete: Cascade)
+  creator  Usuario  @relation("PlantioComentarioCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter  Usuario? @relation("PlantioComentarioDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+
+  @@index([plantio_id, data_do_comentario, created_at])
+  @@map("plantio_comentario")
+}
+
 model PlantioPublic {
   id          String   @id @default(uuid()) @db.Uuid
   plantio_id  String   @db.Uuid
-  public      Boolean
+  visibility  String   @db.VarChar(20)
   public_by   String   @db.Uuid
   public_at   DateTime @default(now()) @db.Timestamp(3)
 
@@ -1324,6 +1358,41 @@ model PlantioPublic {
 
   @@index([plantio_id, public_at])
   @@map("plantio_public")
+}
+
+// =============================================================================
+// SOCIAL GRAPH (follow + block)
+// =============================================================================
+
+model UsuarioFollow {
+  id           String   @id @default(uuid()) @db.Uuid
+  follower_id  String   @db.Uuid
+  followed_id  String   @db.Uuid
+  created_at   DateTime @default(now()) @db.Timestamp(3)
+
+  follower Usuario @relation("UsuarioFollower",  fields: [follower_id], references: [id], onDelete: Cascade)
+  followed Usuario @relation("UsuarioFollowed",  fields: [followed_id], references: [id], onDelete: Cascade)
+
+  @@unique([follower_id, followed_id])
+  @@index([follower_id])
+  @@index([followed_id])
+  @@map("usuario_follow")
+}
+
+model UsuarioBlock {
+  id          String   @id @default(uuid()) @db.Uuid
+  blocker_id  String   @db.Uuid
+  blocked_id  String   @db.Uuid
+  reason      String?  @db.Text
+  created_at  DateTime @default(now()) @db.Timestamp(3)
+
+  blocker Usuario @relation("UsuarioBlocker", fields: [blocker_id], references: [id], onDelete: Cascade)
+  blocked Usuario @relation("UsuarioBlocked", fields: [blocked_id], references: [id], onDelete: Cascade)
+
+  @@unique([blocker_id, blocked_id])
+  @@index([blocker_id])
+  @@index([blocked_id])
+  @@map("usuario_block")
 }
 
 model UsuarioImagem {

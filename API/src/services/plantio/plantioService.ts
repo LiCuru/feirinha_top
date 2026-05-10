@@ -2,6 +2,7 @@ import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { PlantaAuthService } from '../planta/plantaAuthService';
 import { PlantioAuthService } from './plantioAuthService';
+import { Visibility, isValidVisibility, visibilityFromBoolean } from '../social/socialGraphService';
 
 interface CreatePlantioInput {
     /** Optional: link to a specific plant. If provided, especie is inherited. */
@@ -12,8 +13,13 @@ interface CreatePlantioInput {
     especie_nome_cientifico?: string;
     grupo_id?: string | null;
     data_plantio?: string | null;
-    /** Optional: imagem_id of an already-uploaded image to attach as principal. */
+    /** Optional: free-text description of the planting. */
+    descricao?: string | null;
+    /** Optional (single): imagem_id of an already-uploaded image. */
     imagem_id?: string;
+    /** Optional (multi): imagem_ids to attach. First is set as principal. Takes
+     *  precedence over imagem_id when provided. */
+    imagem_ids?: string[];
 }
 
 /**
@@ -70,6 +76,16 @@ export class PlantioService {
         return created.id;
     }
 
+    private static normalizeDescricao(d: string | null | undefined): string | null {
+        if (d == null) return null;
+        const trimmed = d.trim();
+        if (!trimmed) return null;
+        if (trimmed.length > 5000) {
+            throw new ValidationError('Descrição muito longa (máximo 5000 caracteres)');
+        }
+        return trimmed;
+    }
+
     private static parseDate(d: string | null | undefined): Date | null {
         if (!d) return null;
         const trimmed = d.trim();
@@ -82,20 +98,32 @@ export class PlantioService {
     }
 
     static async create(creatorId: string, input: CreatePlantioInput) {
-        // Validate image ownership BEFORE the transaction.
-        if (input.imagem_id) {
-            const img = await prisma.imagem.findUnique({
-                where: { id: input.imagem_id },
-                select: { uploaded_by: true, deleted: true },
+        // Normalize photo input — imagem_ids takes precedence over single imagem_id.
+        const imagemIds = (input.imagem_ids?.length
+            ? input.imagem_ids
+            : input.imagem_id
+                ? [input.imagem_id]
+                : []
+        ).filter((id): id is string => typeof id === 'string' && id.length > 0);
+
+        // Validate ownership of every imagem BEFORE the transaction.
+        if (imagemIds.length > 0) {
+            const imgs = await prisma.imagem.findMany({
+                where: { id: { in: imagemIds } },
+                select: { id: true, uploaded_by: true, deleted: true },
             });
-            if (!img || img.deleted) throw new NotFoundError('Imagem');
-            if (img.uploaded_by !== creatorId) {
-                throw new ValidationError('Você só pode usar imagens que você mesmo enviou');
+            if (imgs.length !== imagemIds.length) throw new NotFoundError('Imagem');
+            for (const img of imgs) {
+                if (img.deleted) throw new NotFoundError('Imagem');
+                if (img.uploaded_by !== creatorId) {
+                    throw new ValidationError('Você só pode usar imagens que você mesmo enviou');
+                }
             }
         }
 
         const especieId = await this.resolveEspecieId(creatorId, input);
         const dataPlantio = this.parseDate(input.data_plantio);
+        const descricao = this.normalizeDescricao(input.descricao);
 
         const plantioId = await prisma.$transaction(async (tx) => {
             const created = await tx.plantio.create({
@@ -104,18 +132,19 @@ export class PlantioService {
                     grupo_id: input.grupo_id ?? null,
                     planta_ou_semente_id: input.planta_ou_semente_id ?? null,
                     data_plantio: dataPlantio,
-                    public: false,
+                    descricao,
+                    visibility: 'private',
                     created_by: creatorId,
                 },
                 select: { id: true },
             });
 
-            if (input.imagem_id) {
+            for (let i = 0; i < imagemIds.length; i++) {
                 await tx.plantioImagem.create({
                     data: {
                         plantio_id: created.id,
-                        imagem_id: input.imagem_id,
-                        principal: true,
+                        imagem_id: imagemIds[i],
+                        principal: i === 0,
                         created_by: creatorId,
                     },
                 });
@@ -127,28 +156,29 @@ export class PlantioService {
         return this.getById(plantioId, creatorId);
     }
 
-    /** All plantios the user owns. */
+    /** All active plantios the user owns. (Soft-deleted ones are hidden;
+     *  see listDeletedByPlanta for recovery.) */
     static async listMine(usuarioId: string) {
         const plantios = await prisma.plantio.findMany({
-            where: { created_by: usuarioId },
+            where: { created_by: usuarioId, deleted: false },
             orderBy: { created_at: 'desc' },
             select: this.summarySelect,
         });
         return plantios.map(this.toSummary);
     }
 
-    /** Plantios linked to a specific planta_ou_semente. The viewer must be
-     *  able to view the planta (creator or planta is public). */
+    /** Active plantios linked to a specific planta_ou_semente. */
     static async listByPlanta(viewerId: string, plantaId: string) {
         await PlantaAuthService.assertCanView(viewerId, plantaId);
 
         const plantios = await prisma.plantio.findMany({
             where: {
                 planta_ou_semente_id: plantaId,
+                deleted: false,
                 // For non-owners we still respect each plantio's own privacy.
                 OR: [
                     { created_by: viewerId },
-                    { public: true, denounced: false },
+                    { visibility: 'super_public', denounced: false },
                 ],
             },
             orderBy: { created_at: 'desc' },
@@ -157,10 +187,32 @@ export class PlantioService {
         return plantios.map(this.toSummary);
     }
 
-    /** Public feed (excludes own + denounced). */
+    /** Soft-deleted plantios linked to a planta. Owner-only — the recovery view
+     *  is private regardless of public flags. */
+    static async listDeletedByPlanta(viewerId: string, plantaId: string) {
+        await PlantaAuthService.assertCanManage(viewerId, plantaId);
+
+        const plantios = await prisma.plantio.findMany({
+            where: {
+                planta_ou_semente_id: plantaId,
+                deleted: true,
+                created_by: viewerId,
+            },
+            orderBy: { deleted_at: 'desc' },
+            select: this.summarySelect,
+        });
+        return plantios.map(this.toSummary);
+    }
+
+    /** Public feed — only super_public; excludes own, denounced, and deleted. */
     static async listPublic(viewerId: string, limit = 50) {
         const plantios = await prisma.plantio.findMany({
-            where: { public: true, denounced: false, created_by: { not: viewerId } },
+            where: {
+                visibility: 'super_public',
+                denounced: false,
+                deleted: false,
+                created_by: { not: viewerId },
+            },
             orderBy: { created_at: 'desc' },
             take: Math.min(Math.max(limit, 1), 100),
             select: this.summarySelect,
@@ -179,7 +231,8 @@ export class PlantioService {
                 grupo_id: true,
                 planta_ou_semente_id: true,
                 data_plantio: true,
-                public: true,
+                descricao: true,
+                visibility: true,
                 denounced: true,
                 allowed: true,
                 created_by: true,
@@ -205,6 +258,8 @@ export class PlantioService {
         const { plantio_imagens, planta_ou_semente, ...rest } = plantio;
         return {
             ...rest,
+            // Back-compat: also expose `public` boolean for existing frontends.
+            public: rest.visibility === 'super_public',
             planta: planta_ou_semente ? {
                 id: planta_ou_semente.id,
                 nome: planta_ou_semente.planta_nomes[0]?.nome ?? null,
@@ -214,29 +269,70 @@ export class PlantioService {
         };
     }
 
-    /** Toggle visibility. Records change in plantio_public. */
-    static async setPublic(plantioId: string, userId: string, isPublic: boolean) {
+    /** Set visibility level. Records the change in plantio_public. */
+    static async setVisibility(
+        plantioId: string,
+        userId: string,
+        visibility: Visibility,
+    ) {
+        if (!isValidVisibility(visibility)) {
+            throw new ValidationError('Visibilidade inválida (private | public | super_public)');
+        }
         await PlantioAuthService.assertCanManage(userId, plantioId);
 
         const current = await prisma.plantio.findUnique({
             where: { id: plantioId },
-            select: { public: true },
+            select: { visibility: true },
         });
         if (!current) throw new NotFoundError('Plantio');
-        if (current.public === isPublic) return { public: isPublic };
+        if (current.visibility === visibility) {
+            return { visibility, public: visibility === 'super_public' };
+        }
 
         await prisma.$transaction([
-            prisma.plantio.update({ where: { id: plantioId }, data: { public: isPublic } }),
+            prisma.plantio.update({ where: { id: plantioId }, data: { visibility } }),
             prisma.plantioPublic.create({
-                data: { plantio_id: plantioId, public: isPublic, public_by: userId },
+                data: { plantio_id: plantioId, visibility, public_by: userId },
             }),
         ]);
-        return { public: isPublic };
+        return { visibility, public: visibility === 'super_public' };
     }
 
+    /** Legacy boolean toggle (translates to private/super_public). */
+    static async setPublic(plantioId: string, userId: string, isPublic: boolean) {
+        return this.setVisibility(plantioId, userId, visibilityFromBoolean(isPublic));
+    }
+
+    /** Soft-delete: marks the plantio as deleted but keeps the row so the
+     *  user can recover it via restore(). */
     static async remove(plantioId: string, userId: string) {
         await PlantioAuthService.assertCanManage(userId, plantioId);
-        await prisma.plantio.delete({ where: { id: plantioId } });
+
+        const result = await prisma.plantio.updateMany({
+            where: { id: plantioId, deleted: false },
+            data: { deleted: true, deleted_by: userId, deleted_at: new Date() },
+        });
+        if (result.count === 0) throw new NotFoundError('Plantio');
+    }
+
+    /** Restore a previously soft-deleted plantio. */
+    static async restore(plantioId: string, userId: string) {
+        // We can't use canManage here because canView/canManage filter on
+        // record existence — and the deleted plantio still exists. Look it
+        // up directly and check ownership manually.
+        const plantio = await prisma.plantio.findUnique({
+            where: { id: plantioId },
+            select: { created_by: true, deleted: true },
+        });
+        if (!plantio || !plantio.deleted) throw new NotFoundError('Plantio');
+        if (plantio.created_by !== userId) {
+            throw new ForbiddenError('Você não tem permissão para restaurar este plantio');
+        }
+
+        await prisma.plantio.update({
+            where: { id: plantioId },
+            data: { deleted: false, deleted_by: null, deleted_at: null },
+        });
     }
 
     // ── shared select shape for list views ─────────────────────────────────────
@@ -246,7 +342,8 @@ export class PlantioService {
         grupo_id: true,
         planta_ou_semente_id: true,
         data_plantio: true,
-        public: true,
+        descricao: true,
+        visibility: true,
         denounced: true,
         allowed: true,
         created_by: true,
@@ -266,7 +363,9 @@ export class PlantioService {
         grupo_id: p.grupo_id,
         planta_ou_semente_id: p.planta_ou_semente_id,
         data_plantio: p.data_plantio,
-        public: p.public,
+        descricao: p.descricao,
+        visibility: p.visibility,
+        public: p.visibility === 'super_public', // back-compat
         denounced: p.denounced,
         allowed: p.allowed,
         created_by: p.created_by,

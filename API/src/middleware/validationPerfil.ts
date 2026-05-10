@@ -168,6 +168,11 @@ export const createPlantaBody = Joi.object({
     }),
     descricao:                Joi.string().trim().max(5000).optional().allow('', null),
     imagem_id:                Joi.string().guid({ version: ['uuidv4'] }).optional(),
+    imagem_ids:               Joi.array()
+        .items(Joi.string().guid({ version: ['uuidv4'] }))
+        .max(20)
+        .optional()
+        .messages({ 'array.max': 'Máximo 20 imagens por planta na criação' }),
 });
 
 export const updatePlantaNomeBody = Joi.object({
@@ -196,6 +201,27 @@ export const setPlantaPublicBody = Joi.object({
     }),
 });
 
+export const setPlantaVisibilityBody = Joi.object({
+    visibility: Joi.string()
+        .valid('private', 'public', 'super_public')
+        .required()
+        .messages({
+            'any.required':  'visibility é obrigatório',
+            'any.only':      'visibility deve ser private | public | super_public',
+        }),
+});
+
+export const setPlantioVisibilityBody = setPlantaVisibilityBody;
+
+// ── Follow / Block ──────────────────────────────────────────────────────────
+export const targetUserIdParams = Joi.object({
+    targetUserId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const blockUserBody = Joi.object({
+    reason: Joi.string().trim().max(5000).optional().allow('', null),
+});
+
 export const addPlantaImagemBody = Joi.object({
     imagem_id: Joi.string().guid({ version: ['uuidv4'] }).required().messages({
         'any.required': 'imagem_id é obrigatório',
@@ -222,7 +248,15 @@ export const createPlantioBody = Joi.object({
     data_plantio:             Joi.string().isoDate().optional().allow('', null).messages({
         'string.isoDate': 'data_plantio deve estar no formato ISO (YYYY-MM-DD)',
     }),
+    descricao:                Joi.string().trim().max(5000).optional().allow('', null).messages({
+        'string.max': 'Descrição muito longa (máximo 5000 caracteres)',
+    }),
     imagem_id:                Joi.string().guid({ version: ['uuidv4'] }).optional(),
+    imagem_ids:               Joi.array()
+        .items(Joi.string().guid({ version: ['uuidv4'] }))
+        .max(20)
+        .optional()
+        .messages({ 'array.max': 'Máximo 20 imagens por plantio na criação' }),
 });
 
 export const setPlantioPublicBody = Joi.object({
@@ -232,9 +266,29 @@ export const setPlantioPublicBody = Joi.object({
 });
 
 export const addPlantioImagemBody = Joi.object({
-    imagem_id: Joi.string().guid({ version: ['uuidv4'] }).required().messages({
+    imagem_id:      Joi.string().guid({ version: ['uuidv4'] }).required().messages({
         'any.required': 'imagem_id é obrigatório',
         'string.guid':  'imagem_id deve ser um UUID válido',
     }),
-    principal: Joi.boolean().optional(),
+    principal:      Joi.boolean().optional(),
+    data_da_imagem: Joi.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_da_imagem deve estar no formato ISO (YYYY-MM-DD)',
+    }),
 });
+
+// ── Plantio comentários ─────────────────────────────────────────────────────
+export const addPlantioComentarioBody = Joi.object({
+    comentario:        Joi.string().trim().min(1).max(5000).required().messages({
+        'string.empty':  'Comentário não pode ser vazio',
+        'string.max':    'Comentário muito longo (máximo 5000 caracteres)',
+        'any.required':  'Comentário é obrigatório',
+    }),
+    data_do_comentario: Joi.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_do_comentario deve estar no formato ISO (YYYY-MM-DD)',
+    }),
+});
+
+export const plantioComentarioParams = Joi.object({
+    plantioId:           Joi.string().guid({ version: ['uuidv4'] }).required(),
+    plantioComentarioId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);

@@ -884,48 +884,64 @@ COMMENT ON TABLE produto_imagem IS 'Images associated with products';
 COMMENT ON COLUMN produto_imagem.principal IS 'Main/primary product image';
 
 -- plantio (planting records)
--- public defaults to FALSE: planting records are personal by default;
--- the user opts in to share. denounced/allowed are the moderation pair
--- (matches planta_ou_semente / produto). Visibility changes are tracked
--- in plantio_public for audit.
+-- visibility defaults to 'private': planting records are personal by default;
+-- the user opts in to share. The three levels are:
+--   'private'      → only the creator can view
+--   'public'       → friends (mutual followers) can view; non-friends cannot
+--   'super_public' → anyone can view (subject to blocks)
+-- denounced/allowed are the moderation pair (matches planta_ou_semente / produto).
+-- Visibility changes are tracked in plantio_public for audit.
 CREATE TABLE plantio (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     grupo_id UUID,
     planta_ou_semente_id UUID,
     data_plantio DATE,
-    public BOOLEAN NOT NULL DEFAULT FALSE,
+    descricao TEXT,
+    visibility VARCHAR(20) NOT NULL DEFAULT 'private'
+        CHECK (visibility IN ('private', 'public', 'super_public')),
     denounced BOOLEAN NOT NULL DEFAULT FALSE,
     denounced_by UUID,
     denounced_at TIMESTAMP(3),
     allowed BOOLEAN NOT NULL DEFAULT FALSE,
     allowed_by UUID,
     allowed_at TIMESTAMP(3),
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3),
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE plantio IS 'Planting records. public=FALSE by default — owner must opt in to share.';
+COMMENT ON TABLE plantio IS 'Planting records. visibility=private by default — owner must opt in to share.';
+COMMENT ON COLUMN plantio.visibility IS 'private | public | super_public — see usuario_follow + usuario_block for enforcement.';
 
 -- plantio_public (visibility-change history for plantio)
--- One row per public flag change. Lets us reconstruct who shared/unshared
--- a planting and when. Matches planta_ou_semente_public.
+-- One row per visibility change. Lets us reconstruct who set what visibility
+-- and when. Matches planta_ou_semente_public. Table name kept for continuity
+-- but the column is now `visibility` (string), not `public` (boolean).
 CREATE TABLE plantio_public (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     plantio_id UUID NOT NULL,
-    public BOOLEAN NOT NULL,
+    visibility VARCHAR(20) NOT NULL
+        CHECK (visibility IN ('private', 'public', 'super_public')),
     public_by UUID NOT NULL,
     public_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE plantio_public IS 'History of public visibility changes for planting records';
+COMMENT ON TABLE plantio_public IS 'History of visibility changes for planting records';
 
 -- planta_ou_semente (individual plant or seed instances)
+-- visibility levels:
+--   'private'      → only the creator can view
+--   'public'       → friends (mutual followers) can view
+--   'super_public' → anyone can view (subject to blocks)
 CREATE TABLE planta_ou_semente (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     grupo_id UUID,
-    public BOOLEAN NOT NULL DEFAULT TRUE,
+    visibility VARCHAR(20) NOT NULL DEFAULT 'private'
+        CHECK (visibility IN ('private', 'public', 'super_public')),
     denounced BOOLEAN NOT NULL DEFAULT FALSE,
     denounced_by UUID,
     denounced_at TIMESTAMP(3),
@@ -937,17 +953,19 @@ CREATE TABLE planta_ou_semente (
 );
 
 COMMENT ON TABLE planta_ou_semente IS 'Individual plant or seed instances';
+COMMENT ON COLUMN planta_ou_semente.visibility IS 'private | public | super_public — see usuario_follow + usuario_block for enforcement.';
 
--- planta_ou_semente_public (public visibility history)
+-- planta_ou_semente_public (visibility-change history)
 CREATE TABLE planta_ou_semente_public (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     planta_ou_semente_id UUID NOT NULL,
-    public BOOLEAN NOT NULL,
+    visibility VARCHAR(20) NOT NULL
+        CHECK (visibility IN ('private', 'public', 'super_public')),
     public_by UUID NOT NULL,
     public_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE planta_ou_semente_public IS 'History of public visibility changes for plant/seed instances';
+COMMENT ON TABLE planta_ou_semente_public IS 'History of visibility changes for plant/seed instances';
 
 -- gasto (expenses)
 CREATE TABLE gasto (
@@ -973,8 +991,9 @@ CREATE TABLE gasto_aplicado (
 COMMENT ON TABLE gasto_aplicado IS 'Links expenses to plantings, harvests, and plants';
 
 -- colheita (harvest records)
--- public defaults to FALSE: harvest records are personal by default. Same
--- moderation + audit pattern as plantio.
+-- visibility defaults to 'private': harvest records are personal by default.
+-- Same moderation + audit pattern as plantio. See plantio comments for the
+-- meaning of each visibility level.
 CREATE TABLE colheita (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID,
@@ -983,30 +1002,37 @@ CREATE TABLE colheita (
     data_colheita DATE,
     quantidade_colhida DECIMAL(14,4),
     unidade_id UUID,
-    public BOOLEAN NOT NULL DEFAULT FALSE,
+    descricao TEXT,
+    visibility VARCHAR(20) NOT NULL DEFAULT 'private'
+        CHECK (visibility IN ('private', 'public', 'super_public')),
     denounced BOOLEAN NOT NULL DEFAULT FALSE,
     denounced_by UUID,
     denounced_at TIMESTAMP(3),
     allowed BOOLEAN NOT NULL DEFAULT FALSE,
     allowed_by UUID,
     allowed_at TIMESTAMP(3),
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3),
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     colhido_por UUID
 );
 
-COMMENT ON TABLE colheita IS 'Harvest records. public=FALSE by default — owner must opt in to share.';
+COMMENT ON TABLE colheita IS 'Harvest records. visibility=private by default — owner must opt in to share.';
+COMMENT ON COLUMN colheita.visibility IS 'private | public | super_public — see usuario_follow + usuario_block for enforcement.';
 
 -- colheita_public (visibility-change history for colheita)
 CREATE TABLE colheita_public (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     colheita_id UUID NOT NULL,
-    public BOOLEAN NOT NULL,
+    visibility VARCHAR(20) NOT NULL
+        CHECK (visibility IN ('private', 'public', 'super_public')),
     public_by UUID NOT NULL,
     public_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE colheita_public IS 'History of public visibility changes for harvest records';
+COMMENT ON TABLE colheita_public IS 'History of visibility changes for harvest records';
 
 -- planta_nome (plant names)
 CREATE TABLE planta_nome (
@@ -1055,6 +1081,7 @@ CREATE TABLE plantio_imagem (
     imagem_id UUID NOT NULL,
     ordem INTEGER NOT NULL DEFAULT 0,
     principal BOOLEAN NOT NULL DEFAULT FALSE,
+    data_da_imagem DATE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
@@ -1064,6 +1091,7 @@ CREATE TABLE plantio_imagem (
 
 COMMENT ON TABLE plantio_imagem IS 'Images of a planting event (evidence of when/where it happened).';
 COMMENT ON COLUMN plantio_imagem.principal IS 'Main/primary image for this planting.';
+COMMENT ON COLUMN plantio_imagem.data_da_imagem IS 'Optional date the photo was taken (distinct from upload time in created_at).';
 
 -- colheita_imagem (harvest-event images)
 -- Captures the harvest itself (yield photos, baskets full, weighing). Useful
@@ -1074,6 +1102,7 @@ CREATE TABLE colheita_imagem (
     imagem_id UUID NOT NULL,
     ordem INTEGER NOT NULL DEFAULT 0,
     principal BOOLEAN NOT NULL DEFAULT FALSE,
+    data_da_imagem DATE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
@@ -1083,6 +1112,42 @@ CREATE TABLE colheita_imagem (
 
 COMMENT ON TABLE colheita_imagem IS 'Images of a harvest event (evidence of yield, provenance for marketplace listings).';
 COMMENT ON COLUMN colheita_imagem.principal IS 'Main/primary image for this harvest.';
+COMMENT ON COLUMN colheita_imagem.data_da_imagem IS 'Optional date the photo was taken (distinct from upload time in created_at).';
+
+-- plantio_comentario (dated user comments on a planting)
+-- The user can attach multiple comments to the same plantio over time
+-- (e.g. observation logs). data_do_comentario lets the comment refer to a
+-- specific day, separate from the upload time in created_at.
+CREATE TABLE plantio_comentario (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    plantio_id UUID NOT NULL,
+    comentario TEXT NOT NULL,
+    data_do_comentario DATE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
+);
+
+COMMENT ON TABLE plantio_comentario IS 'Dated user comments on a planting (observation log).';
+COMMENT ON COLUMN plantio_comentario.data_do_comentario IS 'Optional date the comment refers to (separate from when it was written).';
+
+-- colheita_comentario (dated user comments on a harvest)
+CREATE TABLE colheita_comentario (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    colheita_id UUID NOT NULL,
+    comentario TEXT NOT NULL,
+    data_do_comentario DATE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
+);
+
+COMMENT ON TABLE colheita_comentario IS 'Dated user comments on a harvest (observation log).';
+COMMENT ON COLUMN colheita_comentario.data_do_comentario IS 'Optional date the comment refers to (separate from when it was written).';
 
 -- compra (orders/purchases)
 CREATE TABLE compra (
@@ -1701,6 +1766,45 @@ CREATE TABLE usuario_imagem (
     timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     on_display BOOLEAN DEFAULT FALSE
 );
+
+-- =============================================================================
+-- SOCIAL GRAPH (follow + block)
+-- =============================================================================
+-- usuario_follow is asymmetric: A follows B is a one-way edge.
+-- A "friend" for visibility purposes is a MUTUAL follow (A follows B AND
+-- B follows A). The "public" visibility level on plantas/plantios/colheitas
+-- maps to "visible to friends".
+--
+-- usuario_block is asymmetric: blocker_id has chosen to block blocked_id,
+-- meaning the blocked user cannot view the blocker's content. Blocks override
+-- friendships and super_public — a blocked user sees nothing from the blocker.
+-- =============================================================================
+
+CREATE TABLE usuario_follow (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    follower_id UUID NOT NULL,
+    followed_id UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (follower_id, followed_id),
+    CHECK (follower_id <> followed_id)
+);
+
+COMMENT ON TABLE usuario_follow IS 'One-way follow relationships. Mutual = friendship for visibility purposes.';
+COMMENT ON COLUMN usuario_follow.follower_id IS 'The user doing the following.';
+COMMENT ON COLUMN usuario_follow.followed_id IS 'The user being followed.';
+
+CREATE TABLE usuario_block (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    blocker_id UUID NOT NULL,
+    blocked_id UUID NOT NULL,
+    reason TEXT,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (blocker_id, blocked_id),
+    CHECK (blocker_id <> blocked_id)
+);
+
+COMMENT ON TABLE usuario_block IS 'User blocks. blocker_id has hidden their content from blocked_id.';
+COMMENT ON COLUMN usuario_block.reason IS 'Optional free-text reason captured at block time (for the blockers own records).';
 
 -- usuario_funcionalidade_acesso
 CREATE TABLE usuario_funcionalidade_acesso (
@@ -2581,6 +2685,28 @@ ADD CONSTRAINT fk_colheita_imagem_deleted_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+-- plantio_comentario FKs
+ALTER TABLE plantio_comentario
+ADD CONSTRAINT fk_plantio_comentario_plantio_id
+    FOREIGN KEY (plantio_id) REFERENCES plantio(id) ON DELETE CASCADE;
+ALTER TABLE plantio_comentario
+ADD CONSTRAINT fk_plantio_comentario_created_by
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE plantio_comentario
+ADD CONSTRAINT fk_plantio_comentario_deleted_by
+    FOREIGN KEY (deleted_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
+-- colheita_comentario FKs
+ALTER TABLE colheita_comentario
+ADD CONSTRAINT fk_colheita_comentario_colheita_id
+    FOREIGN KEY (colheita_id) REFERENCES colheita(id) ON DELETE CASCADE;
+ALTER TABLE colheita_comentario
+ADD CONSTRAINT fk_colheita_comentario_created_by
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE colheita_comentario
+ADD CONSTRAINT fk_colheita_comentario_deleted_by
+    FOREIGN KEY (deleted_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
 ALTER TABLE plantio
 ADD CONSTRAINT fk_plantio_especie_id
     FOREIGN KEY (especie_id)
@@ -2617,6 +2743,12 @@ ADD CONSTRAINT fk_plantio_denounced_by
 ALTER TABLE plantio
 ADD CONSTRAINT fk_plantio_allowed_by
     FOREIGN KEY (allowed_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE plantio
+ADD CONSTRAINT fk_plantio_deleted_by
+    FOREIGN KEY (deleted_by)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
@@ -2751,6 +2883,12 @@ ADD CONSTRAINT fk_colheita_denounced_by
 ALTER TABLE colheita
 ADD CONSTRAINT fk_colheita_allowed_by
     FOREIGN KEY (allowed_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE colheita
+ADD CONSTRAINT fk_colheita_deleted_by
+    FOREIGN KEY (deleted_by)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
@@ -3280,6 +3418,28 @@ ADD CONSTRAINT fk_usuario_imagem_modified_by
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
+-- usuario_follow FKs
+ALTER TABLE usuario_follow
+ADD CONSTRAINT fk_usuario_follow_follower_id
+    FOREIGN KEY (follower_id) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE usuario_follow
+ADD CONSTRAINT fk_usuario_follow_followed_id
+    FOREIGN KEY (followed_id) REFERENCES usuario(id) ON DELETE CASCADE;
+
+CREATE INDEX IF NOT EXISTS idx_usuario_follow_follower ON usuario_follow(follower_id);
+CREATE INDEX IF NOT EXISTS idx_usuario_follow_followed ON usuario_follow(followed_id);
+
+-- usuario_block FKs
+ALTER TABLE usuario_block
+ADD CONSTRAINT fk_usuario_block_blocker_id
+    FOREIGN KEY (blocker_id) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE usuario_block
+ADD CONSTRAINT fk_usuario_block_blocked_id
+    FOREIGN KEY (blocked_id) REFERENCES usuario(id) ON DELETE CASCADE;
+
+CREATE INDEX IF NOT EXISTS idx_usuario_block_blocker ON usuario_block(blocker_id);
+CREATE INDEX IF NOT EXISTS idx_usuario_block_blocked ON usuario_block(blocked_id);
+
 ALTER TABLE usuario_funcionalidade_acesso
 ADD CONSTRAINT fk_usuario_funcionalidade_acesso_usuario_id
     FOREIGN KEY (usuario_id)
@@ -3421,15 +3581,30 @@ CREATE INDEX IF NOT EXISTS idx_plantio_imagem_ordem ON plantio_imagem(plantio_id
 CREATE INDEX IF NOT EXISTS idx_colheita_imagem_colheita_id ON colheita_imagem(colheita_id);
 CREATE INDEX IF NOT EXISTS idx_colheita_imagem_ordem ON colheita_imagem(colheita_id, ordem);
 
--- Public-feed indexes: support "show me public plantings/harvests, newest first"
--- queries. Partial indexes (WHERE public AND NOT denounced) keep them small.
+-- Comment indexes: list by plantio/colheita ordered by data, fall back to created_at
+CREATE INDEX IF NOT EXISTS idx_plantio_comentario_plantio_id   ON plantio_comentario(plantio_id, data_do_comentario DESC NULLS LAST, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_colheita_comentario_colheita_id ON colheita_comentario(colheita_id, data_do_comentario DESC NULLS LAST, created_at DESC);
+
+-- Public-feed indexes: support "show me super-public plantings/harvests, newest first"
+-- queries. Partial indexes (WHERE visibility='super_public' AND NOT denounced) keep them small.
+-- Note: 'public' (friends-only) content does NOT live in these indexes — that
+-- query path is per-friend and goes through the application's friend lookup.
 CREATE INDEX IF NOT EXISTS idx_plantio_public_feed
     ON plantio(created_at DESC)
-    WHERE public = TRUE AND denounced = FALSE;
+    WHERE visibility = 'super_public' AND denounced = FALSE AND deleted = FALSE;
 
 CREATE INDEX IF NOT EXISTS idx_colheita_public_feed
     ON colheita(created_at DESC)
-    WHERE public = TRUE AND denounced = FALSE;
+    WHERE visibility = 'super_public' AND denounced = FALSE AND deleted = FALSE;
+
+-- Soft-delete filter indexes: fast "active plantios for this plant".
+CREATE INDEX IF NOT EXISTS idx_plantio_planta_active
+    ON plantio(planta_ou_semente_id, created_at DESC)
+    WHERE deleted = FALSE;
+
+CREATE INDEX IF NOT EXISTS idx_plantio_planta_deleted
+    ON plantio(planta_ou_semente_id, deleted_at DESC)
+    WHERE deleted = TRUE;
 
 -- Visibility-history lookups (e.g., "show me when a planting was made public").
 CREATE INDEX IF NOT EXISTS idx_plantio_public_plantio_id  ON plantio_public(plantio_id, public_at DESC);

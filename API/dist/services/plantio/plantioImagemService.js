@@ -9,7 +9,7 @@ const plantioAuthService_1 = require("./plantioAuthService");
  * principal at a time. Mirrors PlantaImagemService.
  */
 class PlantioImagemService {
-    static async add(userId, plantioId, imagemId, makePrincipal = false) {
+    static async add(userId, plantioId, imagemId, opts = {}) {
         await plantioAuthService_1.PlantioAuthService.assertCanManage(userId, plantioId);
         if (!imagemId)
             throw new errorHandler_1.ValidationError('imagem_id é obrigatório');
@@ -22,10 +22,21 @@ class PlantioImagemService {
         if (imagem.uploaded_by !== userId) {
             throw new errorHandler_1.ValidationError('Você só pode usar imagens que você mesmo enviou');
         }
+        let dataDaImagem = null;
+        if (opts.dataDaImagem) {
+            const trimmed = opts.dataDaImagem.trim();
+            if (trimmed) {
+                const parsed = new Date(trimmed);
+                if (Number.isNaN(parsed.getTime())) {
+                    throw new errorHandler_1.ValidationError('data_da_imagem inválida');
+                }
+                dataDaImagem = parsed;
+            }
+        }
         const existing = await prismaClient_1.prisma.plantioImagem.count({
             where: { plantio_id: plantioId, deleted: false },
         });
-        const principal = makePrincipal || existing === 0;
+        const principal = !!opts.makePrincipal || existing === 0;
         if (principal) {
             await prismaClient_1.prisma.plantioImagem.updateMany({
                 where: { plantio_id: plantioId, deleted: false, principal: true },
@@ -37,11 +48,13 @@ class PlantioImagemService {
                 plantio_id: plantioId,
                 imagem_id: imagemId,
                 principal,
+                data_da_imagem: dataDaImagem,
                 created_by: userId,
             },
             select: {
                 id: true,
                 principal: true,
+                data_da_imagem: true,
                 created_at: true,
                 imagem: { select: { id: true, imagem_url: true } },
             },
@@ -51,10 +64,18 @@ class PlantioImagemService {
         await plantioAuthService_1.PlantioAuthService.assertCanView(userId, plantioId);
         return prismaClient_1.prisma.plantioImagem.findMany({
             where: { plantio_id: plantioId, deleted: false },
-            orderBy: [{ principal: 'desc' }, { created_at: 'asc' }],
+            // Strict chronological order. Photos without an explicit
+            // data_da_imagem (typically the photo uploaded at plantio creation,
+            // which represents the planting day itself) go first, then dated
+            // photos in ascending order — i.e. timeline reads top-to-bottom.
+            orderBy: [
+                { data_da_imagem: { sort: 'asc', nulls: 'first' } },
+                { created_at: 'asc' },
+            ],
             select: {
                 id: true,
                 principal: true,
+                data_da_imagem: true,
                 created_at: true,
                 imagem: { select: { id: true, imagem_url: true } },
             },

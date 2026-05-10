@@ -20,7 +20,7 @@ export const createPlanta = async (req: Request, res: Response): Promise<void> =
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { especie_id, especie_nome_cientifico, grupo_id, nome, descricao, imagem_id } = req.body ?? {};
+        const { especie_id, especie_nome_cientifico, grupo_id, nome, descricao, imagem_id, imagem_ids } = req.body ?? {};
         const planta = await PlantaService.create(userId, {
             especie_id: typeof especie_id === 'string' ? especie_id : undefined,
             especie_nome_cientifico: typeof especie_nome_cientifico === 'string' ? especie_nome_cientifico : undefined,
@@ -28,6 +28,7 @@ export const createPlanta = async (req: Request, res: Response): Promise<void> =
             nome,
             descricao: typeof descricao === 'string' ? descricao : null,
             imagem_id: typeof imagem_id === 'string' ? imagem_id : undefined,
+            imagem_ids: Array.isArray(imagem_ids) ? imagem_ids : undefined,
         });
         res.status(201).json({ message: 'Planta criada com sucesso', planta });
     } catch (e) { handleServiceError(e, res); }
@@ -63,6 +64,14 @@ export const setPlantaPublic = async (req: Request, res: Response): Promise<void
         if (!userId) return;
         const isPublic = !!req.body?.public;
         res.json(await PlantaService.setPublic(req.params.plantaId, userId, isPublic));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const setPlantaVisibility = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await PlantaService.setVisibility(req.params.plantaId, userId, req.body?.visibility));
     } catch (e) { handleServiceError(e, res); }
 };
 

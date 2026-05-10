@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.plantioComentarioParams = exports.addPlantioComentarioBody = exports.addPlantioImagemBody = exports.setPlantioPublicBody = exports.createPlantioBody = exports.plantioImagemParams = exports.plantioIdParams = exports.addPlantaImagemBody = exports.blockUserBody = exports.targetUserIdParams = exports.setPlantioVisibilityBody = exports.setPlantaVisibilityBody = exports.setPlantaPublicBody = exports.updatePlantaEspecieBody = exports.updatePlantaDescricaoBody = exports.updatePlantaNomeBody = exports.createPlantaBody = exports.plantaImagemParams = exports.plantaIdParams = exports.grantAccessBody = exports.grupoGrantParams = exports.updateGrupoBody = exports.createGrupoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
+exports.plantioComentarioParams = exports.addPlantioComentarioBody = exports.addPlantioImagemBody = exports.setPlantioPublicBody = exports.createPlantioBody = exports.plantioImagemParams = exports.plantioIdParams = exports.addPlantaImagemBody = exports.addColheitaComentarioBody = exports.addColheitaImagemBody = exports.setColheitaUnidadeBody = exports.setColheitaQuantidadeBody = exports.setColheitaVisibilityBody = exports.setColheitaPublicBody = exports.createColheitaBody = exports.colheitaComentarioParams = exports.colheitaImagemParams = exports.colheitaIdParams = exports.blockUserBody = exports.targetUserIdParams = exports.plantaVisibilityVoteBody = exports.plantaVisibilityProposalParams = exports.proposePlantaVisibilityBody = exports.setPlantioVisibilityBody = exports.setPlantaVisibilityBody = exports.setPlantaPublicBody = exports.updatePlantaEspecieBody = exports.updatePlantaDescricaoBody = exports.updatePlantaNomeBody = exports.createPlantaBody = exports.plantaImagemParams = exports.plantaIdParams = exports.grantAccessBody = exports.grupoGrantParams = exports.updateGrupoBody = exports.createGrupoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
 // Joi validation schemas for the /auth/profile and /auth/grupos endpoints.
 const joi_1 = __importDefault(require("joi"));
 const SLUG_REGEX = /^[a-z0-9-]+$/;
@@ -191,12 +191,85 @@ exports.setPlantaVisibilityBody = joi_1.default.object({
     }),
 });
 exports.setPlantioVisibilityBody = exports.setPlantaVisibilityBody;
+// ── Planta visibility-consent voting (LGPD / Marco Civil) ──────────────────
+exports.proposePlantaVisibilityBody = joi_1.default.object({
+    visibility: joi_1.default.string().valid('public', 'super_public').required().messages({
+        'any.required': 'visibility é obrigatório',
+        'any.only': 'visibility deve ser public | super_public (privada não precisa de proposta)',
+    }),
+});
+exports.plantaVisibilityProposalParams = joi_1.default.object({
+    plantaId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+    proposalId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+exports.plantaVisibilityVoteBody = joi_1.default.object({
+    vote: joi_1.default.string().valid('yes', 'no').required().messages({
+        'any.required': 'vote é obrigatório',
+        'any.only': 'vote deve ser yes | no',
+    }),
+});
 // ── Follow / Block ──────────────────────────────────────────────────────────
 exports.targetUserIdParams = joi_1.default.object({
     targetUserId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
 exports.blockUserBody = joi_1.default.object({
     reason: joi_1.default.string().trim().max(5000).optional().allow('', null),
+});
+// ── Colheitas (Stage 3) ─────────────────────────────────────────────────────
+exports.colheitaIdParams = joi_1.default.object({
+    colheitaId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+exports.colheitaImagemParams = joi_1.default.object({
+    colheitaId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+    colheitaImagemId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+exports.colheitaComentarioParams = joi_1.default.object({
+    colheitaId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+    colheitaComentarioId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+exports.createColheitaBody = joi_1.default.object({
+    plantio_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional(),
+    especie_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional(),
+    especie_nome_cientifico: joi_1.default.string().trim().min(2).max(255).optional().allow('', null),
+    grupo_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+    data_colheita: joi_1.default.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_colheita deve estar no formato ISO (YYYY-MM-DD)',
+    }),
+    quantidade_colhida: joi_1.default.alternatives()
+        .try(joi_1.default.number().min(0), joi_1.default.string().pattern(/^\d+(\.\d+)?$/))
+        .optional()
+        .allow('', null),
+    unidade_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow('', null),
+    descricao: joi_1.default.string().trim().max(5000).optional().allow('', null),
+    imagem_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional(),
+    imagem_ids: joi_1.default.array()
+        .items(joi_1.default.string().guid({ version: ['uuidv4'] }))
+        .max(20)
+        .optional(),
+});
+exports.setColheitaPublicBody = joi_1.default.object({
+    public: joi_1.default.boolean().required(),
+});
+exports.setColheitaVisibilityBody = joi_1.default.object({
+    visibility: joi_1.default.string().valid('private', 'public', 'super_public').required(),
+});
+exports.setColheitaQuantidadeBody = joi_1.default.object({
+    quantidade_colhida: joi_1.default.alternatives()
+        .try(joi_1.default.number().min(0), joi_1.default.string().pattern(/^\d+(\.\d+)?$/))
+        .optional()
+        .allow('', null),
+});
+exports.setColheitaUnidadeBody = joi_1.default.object({
+    unidade_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow('', null),
+});
+exports.addColheitaImagemBody = joi_1.default.object({
+    imagem_id: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+    principal: joi_1.default.boolean().optional(),
+    data_da_imagem: joi_1.default.string().isoDate().optional().allow('', null),
+});
+exports.addColheitaComentarioBody = joi_1.default.object({
+    comentario: joi_1.default.string().trim().min(1).max(5000).required(),
+    data_do_comentario: joi_1.default.string().isoDate().optional().allow('', null),
 });
 exports.addPlantaImagemBody = joi_1.default.object({
     imagem_id: joi_1.default.string().guid({ version: ['uuidv4'] }).required().messages({

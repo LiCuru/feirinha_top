@@ -3,6 +3,7 @@ import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware
 import { PlantaAuthService } from '../planta/plantaAuthService';
 import { PlantioAuthService } from './plantioAuthService';
 import { Visibility, isValidVisibility, visibilityFromBoolean } from '../social/socialGraphService';
+import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 
 interface CreatePlantioInput {
     /** Optional: link to a specific plant. If provided, especie is inherited. */
@@ -244,6 +245,12 @@ export class PlantioService {
                         planta_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
                     },
                 },
+                creator: { select: userProfileSelect },
+                public_changes: {
+                    orderBy: { public_at: 'desc' },
+                    take: 1,
+                    select: { public_changer: { select: userProfileSelect } },
+                },
                 plantio_imagens: {
                     where: { deleted: false },
                     orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
@@ -255,9 +262,11 @@ export class PlantioService {
         if (!plantio) throw new NotFoundError('Plantio');
 
         const isOwner = plantio.created_by === viewerId;
-        const { plantio_imagens, planta_ou_semente, ...rest } = plantio;
+        const { plantio_imagens, planta_ou_semente, public_changes, ...rest } = plantio;
         return {
             ...rest,
+            creator: toUserProfile(rest.creator),
+            visibility_creator: toUserProfile(public_changes[0]?.public_changer ?? null),
             // Back-compat: also expose `public` boolean for existing frontends.
             public: rest.visibility === 'super_public',
             planta: planta_ou_semente ? {

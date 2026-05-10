@@ -408,18 +408,6 @@ exports.passwordResetSchema = joi_1.default.object({
     })
 });
 exports.registerSchema = joi_1.default.object({
-    nome: joi_1.default.string()
-        .trim()
-        .min(2)
-        .max(100)
-        .pattern(NOME_WHITELIST)
-        .required()
-        .messages({
-        'string.empty': 'Nome é obrigatório',
-        'string.min': 'Nome deve ter pelo menos 2 caracteres',
-        'string.max': 'Nome deve ter no máximo 100 caracteres',
-        'string.pattern.base': 'Nome deve conter apenas letras, espaços, hífens e apostrofes'
-    }),
     email: joi_1.default.string()
         .email({ minDomainSegments: 2 })
         .trim()
@@ -499,10 +487,16 @@ const FIELD_TEXT_TYPES = {
     descricao: 'description',
     // All other text fields use 'general' type
 };
-// Fields that should NOT be sanitized (passwords, tokens, URLs)
+// Fields that should NOT be sanitized (passwords, tokens, URLs, enum values).
+// Enum-style fields (visibility, vote, etc.) hold a fixed set of allowed
+// strings — Joi rejects anything outside that whitelist, so sanitization here
+// is at best redundant and at worst destructive: stripping `_` from
+// `super_public` produces `superpublic`, which then fails the enum check.
 const SKIP_SANITIZATION_FIELDS = new Set([
     'senha', 'senhaAtual', 'novaSenha', 'token', 'captchaToken',
     'website', 'social_profile',
+    // Enum / closed-vocabulary fields — let Joi.valid() do the validation.
+    'visibility', 'proposed_visibility', 'vote',
 ]);
 // Additional sanitization middleware
 const sanitizeBody = (req, res, next) => {

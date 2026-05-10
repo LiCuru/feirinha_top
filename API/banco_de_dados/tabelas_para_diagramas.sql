@@ -744,6 +744,29 @@ Table planta_ou_semente_public [headercolor: #e67e22, note: 'History of public v
   public_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
+// LGPD (Lei nº 13.709/2018) + Marco Civil (Lei nº 12.965/2014) — when a
+// planta_ou_semente has data from more than one user, every contributor must
+// consent before it can be made non-private. Unanimous 'yes' on the proposal
+// flips planta_ou_semente.visibility to the proposed level.
+Table planta_visibility_proposal [headercolor: #e67e22, note: 'Multi-contributor visibility-consent proposals (LGPD / Marco Civil).'] {
+  id uuid [pk]
+  planta_ou_semente_id uuid [not null, ref: > planta_ou_semente.id]
+  proposed_visibility varchar(20) [not null, note: 'public | super_public']
+  proposed_by uuid [not null, ref: > usuario.id]
+  proposed_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  status varchar(20) [not null, default: 'pending', note: 'pending | approved | rejected | cancelled | superseded']
+  resolved_at timestamp(3)
+  resolved_by uuid [ref: > usuario.id]
+}
+
+Table planta_visibility_vote [headercolor: #e67e22, note: 'One yes/no vote per contributor on a visibility proposal. UNIQUE (proposal_id, voter_id).'] {
+  id uuid [pk]
+  proposal_id uuid [not null, ref: > planta_visibility_proposal.id]
+  voter_id uuid [not null, ref: > usuario.id]
+  vote varchar(10) [not null, note: 'yes | no']
+  voted_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
 Table gasto [headercolor: #f1c40f, note: 'Expense records'] {
   id uuid [pk]
   nome varchar(255) [not null]

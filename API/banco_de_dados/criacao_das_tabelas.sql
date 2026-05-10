@@ -808,6 +808,22 @@ CREATE TABLE unidade (
 
 COMMENT ON TABLE unidade IS 'Units of measurement for products (kg, unidade, muda, pacote, etc.)';
 
+-- Seed common Brazilian units used by Colheita / Post. Idempotent.
+INSERT INTO unidade (unidade) VALUES
+    ('kg'),
+    ('g'),
+    ('unidade'),
+    ('dúzia'),
+    ('maço'),
+    ('mão'),
+    ('l'),
+    ('ml'),
+    ('cabeça'),
+    ('pé'),
+    ('caixa'),
+    ('pacote')
+ON CONFLICT (unidade) DO NOTHING;
+
 -- produto_titulo (product titles)
 CREATE TABLE produto_titulo (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -966,6 +982,67 @@ CREATE TABLE planta_ou_semente_public (
 );
 
 COMMENT ON TABLE planta_ou_semente_public IS 'History of visibility changes for plant/seed instances';
+
+-- =============================================================================
+-- LGPD / MARCO CIVIL — multi-contributor visibility consent
+-- =============================================================================
+-- A planta_ou_semente whose data (name, description, photos, etc.) has
+-- contributions from more than one user CANNOT be made public unilaterally.
+-- Brazilian law requires the consent of every data subject before their
+-- personal contributions are exposed:
+--   * LGPD (Lei nº 13.709/2018) — Art. 7º, I and Art. 8º on consent.
+--   * Marco Civil da Internet (Lei nº 12.965/2014) — Art. 7º on user control
+--     over personal data.
+-- The two tables below implement a unanimous-consent voting flow: any
+-- contributor can propose a non-private visibility level; every other
+-- contributor must vote 'yes' before the change takes effect. A single 'no'
+-- (or any not-yet-voted contributor) keeps the proposal pending. The
+-- application layer is responsible for: (a) locking the planta to 'private'
+-- while no proposal is approved, (b) auto-superseding older pending
+-- proposals when a new one is opened, (c) updating planta_ou_semente.visibility
+-- atomically once a proposal reaches unanimous approval.
+
+-- planta_visibility_proposal (proposed visibility-change awaiting consent)
+CREATE TABLE planta_visibility_proposal (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    planta_ou_semente_id UUID NOT NULL,
+    proposed_visibility VARCHAR(20) NOT NULL
+        CHECK (proposed_visibility IN ('public', 'super_public')),
+    proposed_by UUID NOT NULL,
+    proposed_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- pending  : awaiting votes
+    -- approved : every contributor voted 'yes'; visibility was applied
+    -- rejected : at least one contributor voted 'no'
+    -- cancelled: proposer (or contributor with same status) cancelled the proposal
+    -- superseded: a newer proposal replaced this one before resolution
+    status VARCHAR(20) NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled', 'superseded')),
+    resolved_at TIMESTAMP(3),
+    resolved_by UUID
+);
+
+CREATE INDEX idx_planta_visibility_proposal_planta_status
+    ON planta_visibility_proposal (planta_ou_semente_id, status);
+
+COMMENT ON TABLE planta_visibility_proposal IS 'Multi-contributor visibility-consent proposals — see LGPD/Marco Civil note above.';
+COMMENT ON COLUMN planta_visibility_proposal.proposed_visibility IS 'Target level (only public or super_public — going back to private never needs consent).';
+COMMENT ON COLUMN planta_visibility_proposal.status IS 'Lifecycle state — only one row per planta_ou_semente_id should be pending at a time.';
+
+-- planta_visibility_vote (one row per contributor per proposal)
+CREATE TABLE planta_visibility_vote (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    proposal_id UUID NOT NULL,
+    voter_id UUID NOT NULL,
+    vote VARCHAR(10) NOT NULL
+        CHECK (vote IN ('yes', 'no')),
+    voted_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (proposal_id, voter_id)
+);
+
+CREATE INDEX idx_planta_visibility_vote_proposal ON planta_visibility_vote (proposal_id);
+CREATE INDEX idx_planta_visibility_vote_voter    ON planta_visibility_vote (voter_id);
+
+COMMENT ON TABLE planta_visibility_vote IS 'A contributor''s yes/no vote on a planta_visibility_proposal. Unanimous yes is required for the proposal to be approved.';
 
 -- gasto (expenses)
 CREATE TABLE gasto (
@@ -2804,6 +2881,37 @@ ADD CONSTRAINT fk_planta_ou_semente_public_planta_ou_semente_id
 ALTER TABLE planta_ou_semente_public
 ADD CONSTRAINT fk_planta_ou_semente_public_public_by
     FOREIGN KEY (public_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+-- planta_visibility_proposal / planta_visibility_vote: LGPD-consent voting FKs
+ALTER TABLE planta_visibility_proposal
+ADD CONSTRAINT fk_planta_visibility_proposal_planta_ou_semente_id
+    FOREIGN KEY (planta_ou_semente_id)
+    REFERENCES planta_ou_semente(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE planta_visibility_proposal
+ADD CONSTRAINT fk_planta_visibility_proposal_proposed_by
+    FOREIGN KEY (proposed_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE planta_visibility_proposal
+ADD CONSTRAINT fk_planta_visibility_proposal_resolved_by
+    FOREIGN KEY (resolved_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE planta_visibility_vote
+ADD CONSTRAINT fk_planta_visibility_vote_proposal_id
+    FOREIGN KEY (proposal_id)
+    REFERENCES planta_visibility_proposal(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE planta_visibility_vote
+ADD CONSTRAINT fk_planta_visibility_vote_voter_id
+    FOREIGN KEY (voter_id)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 

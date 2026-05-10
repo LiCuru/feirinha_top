@@ -213,6 +213,26 @@ export const setPlantaVisibilityBody = Joi.object({
 
 export const setPlantioVisibilityBody = setPlantaVisibilityBody;
 
+// ── Planta visibility-consent voting (LGPD / Marco Civil) ──────────────────
+export const proposePlantaVisibilityBody = Joi.object({
+    visibility: Joi.string().valid('public', 'super_public').required().messages({
+        'any.required': 'visibility é obrigatório',
+        'any.only':     'visibility deve ser public | super_public (privada não precisa de proposta)',
+    }),
+});
+
+export const plantaVisibilityProposalParams = Joi.object({
+    plantaId:   Joi.string().guid({ version: ['uuidv4'] }).required(),
+    proposalId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const plantaVisibilityVoteBody = Joi.object({
+    vote: Joi.string().valid('yes', 'no').required().messages({
+        'any.required': 'vote é obrigatório',
+        'any.only':     'vote deve ser yes | no',
+    }),
+});
+
 // ── Follow / Block ──────────────────────────────────────────────────────────
 export const targetUserIdParams = Joi.object({
     targetUserId: Joi.string().guid({ version: ['uuidv4'] }).required(),
@@ -220,6 +240,72 @@ export const targetUserIdParams = Joi.object({
 
 export const blockUserBody = Joi.object({
     reason: Joi.string().trim().max(5000).optional().allow('', null),
+});
+
+// ── Colheitas (Stage 3) ─────────────────────────────────────────────────────
+export const colheitaIdParams = Joi.object({
+    colheitaId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const colheitaImagemParams = Joi.object({
+    colheitaId:        Joi.string().guid({ version: ['uuidv4'] }).required(),
+    colheitaImagemId:  Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const colheitaComentarioParams = Joi.object({
+    colheitaId:           Joi.string().guid({ version: ['uuidv4'] }).required(),
+    colheitaComentarioId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const createColheitaBody = Joi.object({
+    plantio_id:               Joi.string().guid({ version: ['uuidv4'] }).optional(),
+    especie_id:               Joi.string().guid({ version: ['uuidv4'] }).optional(),
+    especie_nome_cientifico:  Joi.string().trim().min(2).max(255).optional().allow('', null),
+    grupo_id:                 Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+    data_colheita:            Joi.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_colheita deve estar no formato ISO (YYYY-MM-DD)',
+    }),
+    quantidade_colhida:       Joi.alternatives()
+        .try(Joi.number().min(0), Joi.string().pattern(/^\d+(\.\d+)?$/))
+        .optional()
+        .allow('', null),
+    unidade_id:               Joi.string().guid({ version: ['uuidv4'] }).optional().allow('', null),
+    descricao:                Joi.string().trim().max(5000).optional().allow('', null),
+    imagem_id:                Joi.string().guid({ version: ['uuidv4'] }).optional(),
+    imagem_ids:               Joi.array()
+        .items(Joi.string().guid({ version: ['uuidv4'] }))
+        .max(20)
+        .optional(),
+});
+
+export const setColheitaPublicBody = Joi.object({
+    public: Joi.boolean().required(),
+});
+
+export const setColheitaVisibilityBody = Joi.object({
+    visibility: Joi.string().valid('private', 'public', 'super_public').required(),
+});
+
+export const setColheitaQuantidadeBody = Joi.object({
+    quantidade_colhida: Joi.alternatives()
+        .try(Joi.number().min(0), Joi.string().pattern(/^\d+(\.\d+)?$/))
+        .optional()
+        .allow('', null),
+});
+
+export const setColheitaUnidadeBody = Joi.object({
+    unidade_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow('', null),
+});
+
+export const addColheitaImagemBody = Joi.object({
+    imagem_id:      Joi.string().guid({ version: ['uuidv4'] }).required(),
+    principal:      Joi.boolean().optional(),
+    data_da_imagem: Joi.string().isoDate().optional().allow('', null),
+});
+
+export const addColheitaComentarioBody = Joi.object({
+    comentario:        Joi.string().trim().min(1).max(5000).required(),
+    data_do_comentario: Joi.string().isoDate().optional().allow('', null),
 });
 
 export const addPlantaImagemBody = Joi.object({

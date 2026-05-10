@@ -917,7 +917,7 @@ export class SecurityDashboardService {
       compra:                         ['id'],
       especie:                        ['id'],
       produto_tipo:                   ['id'],
-      post_unidade:                   ['id'],
+      unidade:                        ['id'],
       flag_reason:                    ['id'],
       usuario_nome:                   ['nome'],
       usuario_social_profile:         ['social_profile'],

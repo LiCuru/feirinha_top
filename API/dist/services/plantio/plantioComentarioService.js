@@ -4,6 +4,7 @@ exports.PlantioComentarioService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const plantioAuthService_1 = require("./plantioAuthService");
+const userProfileSelect_1 = require("../user/userProfileSelect");
 /**
  * Dated comments on a plantio. Many comments per plantio over time. Soft-delete
  * via deleted/deleted_by/deleted_at; only the comment author (or root admin via
@@ -53,7 +54,7 @@ class PlantioComentarioService {
     }
     static async list(userId, plantioId) {
         await plantioAuthService_1.PlantioAuthService.assertCanView(userId, plantioId);
-        return prismaClient_1.prisma.plantioComentario.findMany({
+        const rows = await prismaClient_1.prisma.plantioComentario.findMany({
             where: { plantio_id: plantioId, deleted: false },
             // Chronological (oldest first). Undated comments go at the end —
             // they read as miscellaneous notes after the timeline.
@@ -67,8 +68,10 @@ class PlantioComentarioService {
                 data_do_comentario: true,
                 created_by: true,
                 created_at: true,
+                creator: { select: userProfileSelect_1.userProfileSelect },
             },
         });
+        return rows.map((r) => ({ ...r, creator: (0, userProfileSelect_1.toUserProfile)(r.creator) }));
     }
     static async remove(userId, plantioId, comentarioId) {
         const existing = await prismaClient_1.prisma.plantioComentario.findUnique({

@@ -54,8 +54,10 @@ const grupo_controllers_1 = require("./controllers/grupo.controllers");
 const grupoSubresources_controllers_1 = require("./controllers/grupoSubresources.controllers");
 const validationPerfil_1 = require("./middleware/validationPerfil");
 const planta_controllers_1 = require("./controllers/planta.controllers");
+const plantaVisibilityProposal_controllers_1 = require("./controllers/plantaVisibilityProposal.controllers");
 const plantio_controllers_1 = require("./controllers/plantio.controllers");
 const social_controllers_1 = require("./controllers/social.controllers");
+const colheita_controllers_1 = require("./controllers/colheita.controllers");
 const grupoMember_controllers_1 = require("./controllers/grupoMember.controllers");
 // Import 2FA specific controllers
 const twoFactor_controllers_1 = require("./controllers/twoFactor.controllers");
@@ -421,6 +423,10 @@ taskRouter.get('/auth/plantas/public', ...A, planta_controllers_1.listPublicPlan
 taskRouter.get('/auth/plantas/:plantaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), planta_controllers_1.getPlanta);
 taskRouter.put('/auth/plantas/:plantaId/public', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setPlantaPublicBody), planta_controllers_1.setPlantaPublic);
 taskRouter.put('/auth/plantas/:plantaId/visibility', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setPlantaVisibilityBody), planta_controllers_1.setPlantaVisibility);
+taskRouter.get('/auth/plantas/:plantaId/visibility-proposal', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), plantaVisibilityProposal_controllers_1.getPlantaVisibilityProposal);
+taskRouter.post('/auth/plantas/:plantaId/visibility-proposal', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.proposePlantaVisibilityBody), plantaVisibilityProposal_controllers_1.proposePlantaVisibility);
+taskRouter.post('/auth/plantas/:plantaId/visibility-proposal/:proposalId/vote', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaVisibilityProposalParams), (0, validation_1.validateBody)(validationPerfil_1.plantaVisibilityVoteBody), plantaVisibilityProposal_controllers_1.votePlantaVisibility);
+taskRouter.delete('/auth/plantas/:plantaId/visibility-proposal/:proposalId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaVisibilityProposalParams), plantaVisibilityProposal_controllers_1.cancelPlantaVisibilityProposal);
 taskRouter.delete('/auth/plantas/:plantaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), planta_controllers_1.removePlanta);
 taskRouter.put('/auth/plantas/:plantaId/nome', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaNomeBody), planta_controllers_1.updatePlantaNome);
 taskRouter.put('/auth/plantas/:plantaId/descricao', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaDescricaoBody), planta_controllers_1.updatePlantaDescricao);
@@ -460,6 +466,34 @@ taskRouter.delete('/auth/follow/:targetUserId', ...A, (0, validation_1.validateP
 taskRouter.get('/auth/block', ...A, social_controllers_1.listBlocked);
 taskRouter.post('/auth/block/:targetUserId', ...A, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), (0, validation_1.validateBody)(validationPerfil_1.blockUserBody), social_controllers_1.blockUser);
 taskRouter.delete('/auth/block/:targetUserId', ...A, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), social_controllers_1.unblockUser);
+// ── Colheitas (Stage 3) ────────────────────────────────────────────────────
+// Same LGPD private-by-default + 3-tier visibility + soft-delete pattern as plantios.
+taskRouter.post('/auth/colheitas', ...A, (0, validation_1.validateBody)(validationPerfil_1.createColheitaBody), colheita_controllers_1.createColheita);
+taskRouter.get('/auth/colheitas', ...A, colheita_controllers_1.listMyColheitas);
+taskRouter.get('/auth/colheitas/public', ...A, colheita_controllers_1.listPublicColheitas);
+taskRouter.get('/auth/colheitas/:colheitaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.getColheita);
+taskRouter.put('/auth/colheitas/:colheitaId/public', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setColheitaPublicBody), colheita_controllers_1.setColheitaPublic);
+taskRouter.put('/auth/colheitas/:colheitaId/visibility', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setColheitaVisibilityBody), colheita_controllers_1.setColheitaVisibility);
+taskRouter.put('/auth/colheitas/:colheitaId/quantidade', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setColheitaQuantidadeBody), colheita_controllers_1.setColheitaQuantidade);
+taskRouter.put('/auth/colheitas/:colheitaId/unidade', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setColheitaUnidadeBody), colheita_controllers_1.setColheitaUnidade);
+taskRouter.get('/auth/unidades', ...A, colheita_controllers_1.listUnidades);
+taskRouter.delete('/auth/colheitas/:colheitaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.removeColheita);
+taskRouter.put('/auth/colheitas/:colheitaId/restore', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.restoreColheita);
+// Imagens
+taskRouter.get('/auth/colheitas/:colheitaId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.listColheitaImagens);
+taskRouter.post('/auth/colheitas/:colheitaId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addColheitaImagemBody), colheita_controllers_1.addColheitaImagem);
+taskRouter.put('/auth/colheitas/:colheitaId/imagens/:colheitaImagemId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaImagemParams), colheita_controllers_1.setColheitaImagemPrincipal);
+taskRouter.delete('/auth/colheitas/:colheitaId/imagens/:colheitaImagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaImagemParams), colheita_controllers_1.removeColheitaImagem);
+// Comentários
+taskRouter.get('/auth/colheitas/:colheitaId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.listColheitaComentarios);
+taskRouter.post('/auth/colheitas/:colheitaId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addColheitaComentarioBody), colheita_controllers_1.addColheitaComentario);
+taskRouter.delete('/auth/colheitas/:colheitaId/comentarios/:colheitaComentarioId', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaComentarioParams), colheita_controllers_1.removeColheitaComentario);
+// Plantio-scoped helpers
+taskRouter.get('/auth/plantios/:plantioId/colheitas', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), colheita_controllers_1.listColheitasByPlantio);
+taskRouter.get('/auth/plantios/:plantioId/colheitas/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), colheita_controllers_1.listDeletedColheitasByPlantio);
+// Planta-scoped helper (plant card view)
+taskRouter.get('/auth/plantas/:plantaId/colheitas', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), colheita_controllers_1.listColheitasByPlanta);
+taskRouter.get('/auth/plantas/:plantaId/colheitas/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), colheita_controllers_1.listDeletedColheitasByPlanta);
 taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
 taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, auth_controllers_1.forceChangePassword);
 taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);

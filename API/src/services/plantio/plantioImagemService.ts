@@ -1,6 +1,7 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { PlantioAuthService } from './plantioAuthService';
+import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 
 /**
  * Plantio images. Soft-delete via deleted/deleted_by/deleted_at. One image is
@@ -70,7 +71,7 @@ export class PlantioImagemService {
     static async list(userId: string, plantioId: string) {
         await PlantioAuthService.assertCanView(userId, plantioId);
 
-        return prisma.plantioImagem.findMany({
+        const rows = await prisma.plantioImagem.findMany({
             where: { plantio_id: plantioId, deleted: false },
             // Strict chronological order. Photos without an explicit
             // data_da_imagem (typically the photo uploaded at plantio creation,
@@ -86,8 +87,10 @@ export class PlantioImagemService {
                 data_da_imagem: true,
                 created_at: true,
                 imagem: { select: { id: true, imagem_url: true } },
+                creator: { select: userProfileSelect },
             },
         });
+        return rows.map((r) => ({ ...r, creator: toUserProfile(r.creator) }));
     }
 
     static async setPrincipal(userId: string, plantioId: string, plantioImagemId: string) {

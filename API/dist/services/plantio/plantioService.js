@@ -6,6 +6,7 @@ const errorHandler_1 = require("../../middleware/errorHandler");
 const plantaAuthService_1 = require("../planta/plantaAuthService");
 const plantioAuthService_1 = require("./plantioAuthService");
 const socialGraphService_1 = require("../social/socialGraphService");
+const userProfileSelect_1 = require("../user/userProfileSelect");
 /**
  * Plantio CRUD. Privacy-first per LGPD: created with public=false; owner
  * explicitly opts in via setPublic, which records the change in plantio_public.
@@ -215,6 +216,12 @@ class PlantioService {
                         planta_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
                     },
                 },
+                creator: { select: userProfileSelect_1.userProfileSelect },
+                public_changes: {
+                    orderBy: { public_at: 'desc' },
+                    take: 1,
+                    select: { public_changer: { select: userProfileSelect_1.userProfileSelect } },
+                },
                 plantio_imagens: {
                     where: { deleted: false },
                     orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
@@ -226,9 +233,11 @@ class PlantioService {
         if (!plantio)
             throw new errorHandler_1.NotFoundError('Plantio');
         const isOwner = plantio.created_by === viewerId;
-        const { plantio_imagens, planta_ou_semente, ...rest } = plantio;
+        const { plantio_imagens, planta_ou_semente, public_changes, ...rest } = plantio;
         return {
             ...rest,
+            creator: (0, userProfileSelect_1.toUserProfile)(rest.creator),
+            visibility_creator: (0, userProfileSelect_1.toUserProfile)(public_changes[0]?.public_changer ?? null),
             // Back-compat: also expose `public` boolean for existing frontends.
             public: rest.visibility === 'super_public',
             planta: planta_ou_semente ? {

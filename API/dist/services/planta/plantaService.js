@@ -5,6 +5,7 @@ const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const plantaAuthService_1 = require("./plantaAuthService");
 const socialGraphService_1 = require("../social/socialGraphService");
+const userProfileSelect_1 = require("../user/userProfileSelect");
 /**
  * Plant CRUD. Privacy-first per LGPD:
  *   - Plants are created with `public = false`. Owner explicitly opts in via
@@ -139,7 +140,46 @@ class PlantaService {
             orderBy: { created_at: 'desc' },
             select: this.summarySelect,
         });
-        return plantas.map(this.toSummary);
+        const plantaIds = plantas.map((p) => p.id);
+        // Bulk lookup of plants that have ANY contribution from someone other
+        // than the owner (the requesting user). Used to lock visibility to
+        // `private` for those plants — see hasExternalContributions for why.
+        const blockedSet = await this.idsWithExternalContributions(plantaIds, usuarioId);
+        return plantas.map((p) => this.toSummary(p, !blockedSet.has(p.id)));
+    }
+    static async idsWithExternalContributions(plantaIds, ownerId) {
+        if (plantaIds.length === 0)
+            return new Set();
+        const filter = (col) => ({
+            ...col,
+            planta_ou_semente_id: { in: plantaIds },
+            created_by: { not: ownerId },
+        });
+        const [nomes, descs, imgs] = await Promise.all([
+            prismaClient_1.prisma.plantaNome.findMany({
+                where: filter({}),
+                distinct: ['planta_ou_semente_id'],
+                select: { planta_ou_semente_id: true },
+            }),
+            prismaClient_1.prisma.plantaDescricao.findMany({
+                where: filter({}),
+                distinct: ['planta_ou_semente_id'],
+                select: { planta_ou_semente_id: true },
+            }),
+            prismaClient_1.prisma.plantaImagem.findMany({
+                where: filter({}),
+                distinct: ['planta_ou_semente_id'],
+                select: { planta_ou_semente_id: true },
+            }),
+        ]);
+        const ids = new Set();
+        for (const r of nomes)
+            ids.add(r.planta_ou_semente_id);
+        for (const r of descs)
+            ids.add(r.planta_ou_semente_id);
+        for (const r of imgs)
+            ids.add(r.planta_ou_semente_id);
+        return ids;
     }
     /** Public feed of plants from other users (LGPD: only public AND not denounced). */
     static async listPublic(viewerId, limit = 50) {
@@ -149,7 +189,9 @@ class PlantaService {
             take: Math.min(Math.max(limit, 1), 100),
             select: this.summarySelect,
         });
-        return plantas.map(this.toSummary);
+        // Viewer is not the owner — `can_share` is irrelevant from the viewer's
+        // perspective (they can't change visibility anyway).
+        return plantas.map((p) => this.toSummary(p, false));
     }
     static async getById(plantaId, viewerId) {
         await plantaAuthService_1.PlantaAuthService.assertCanView(viewerId, plantaId);
@@ -173,6 +215,9 @@ class PlantaService {
             throw new errorHandler_1.NotFoundError('Planta');
         const isOwner = planta.created_by === viewerId;
         const { planta_nomes, planta_descricoes, ...rest } = planta;
+        const canShare = isOwner
+            ? !(await this.hasExternalContributions(plantaId, planta.created_by))
+            : false;
         return {
             ...rest,
             // Back-compat: also expose a boolean `public` derived from visibility,
@@ -181,6 +226,7 @@ class PlantaService {
             nome: planta_nomes[0]?.nome ?? null,
             descricao: planta_descricoes[0]?.descricao ?? null,
             is_owner: isOwner,
+            can_share: canShare,
         };
     }
     /**
@@ -219,6 +265,32 @@ class PlantaService {
         });
         return { especie_id: updated.id, nome_cientifico: updated.nome_cientifico };
     }
+    /**
+     * True when *anyone other than the plant's owner* has touched the plant's
+     * data (name, description, or photo). When this is the case the plant is
+     * locked to `private` visibility — sharing it publicly would expose
+     * contributions made by other people without their consent, which conflicts
+     * with LGPD (Lei Geral de Proteção de Dados, Lei nº 13.709/2018) and with
+     * the Marco Civil da Internet (Lei nº 12.965/2014, Art. 7º on data control).
+     *
+     * Soft-deleted contributions still count: a deleted photo by user B was at
+     * one point exposed and we treat the historical contribution as a privacy
+     * concern. Only consider contributions that come from a different user.
+     */
+    static async hasExternalContributions(plantaId, ownerId) {
+        const [nomeCount, descCount, imgCount] = await Promise.all([
+            prismaClient_1.prisma.plantaNome.count({
+                where: { planta_ou_semente_id: plantaId, created_by: { not: ownerId } },
+            }),
+            prismaClient_1.prisma.plantaDescricao.count({
+                where: { planta_ou_semente_id: plantaId, created_by: { not: ownerId } },
+            }),
+            prismaClient_1.prisma.plantaImagem.count({
+                where: { planta_ou_semente_id: plantaId, created_by: { not: ownerId } },
+            }),
+        ]);
+        return nomeCount > 0 || descCount > 0 || imgCount > 0;
+    }
     /** Set visibility level. Records the change in planta_ou_semente_public. */
     static async setVisibility(plantaId, userId, visibility) {
         if (!(0, socialGraphService_1.isValidVisibility)(visibility)) {
@@ -227,12 +299,22 @@ class PlantaService {
         await plantaAuthService_1.PlantaAuthService.assertCanManage(userId, plantaId);
         const current = await prismaClient_1.prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
-            select: { visibility: true },
+            select: { visibility: true, created_by: true },
         });
         if (!current)
             throw new errorHandler_1.NotFoundError('Planta');
         if (current.visibility === visibility) {
             return { visibility, public: visibility === 'super_public' };
+        }
+        // LGPD/Marco Civil gate: refuse to broaden visibility beyond `private`
+        // when other users have contributed to this plant's data.
+        if (visibility !== 'private') {
+            const hasOthers = await this.hasExternalContributions(plantaId, current.created_by);
+            if (hasOthers) {
+                throw new errorHandler_1.ValidationError('Esta planta tem contribuições de outros usuários e por isso só pode ser '
+                    + 'mantida privada (LGPD / Marco Civil da Internet). Para compartilhar, '
+                    + 'remova as contribuições alheias ou crie uma nova planta apenas com seus dados.');
+            }
         }
         await prismaClient_1.prisma.$transaction([
             prismaClient_1.prisma.plantaOuSemente.update({ where: { id: plantaId }, data: { visibility } }),
@@ -271,7 +353,20 @@ PlantaService.summarySelect = {
     created_by: true,
     created_at: true,
     especie: { select: { id: true, nome_cientifico: true, genero: true, familia: true } },
-    planta_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
+    creator: { select: userProfileSelect_1.userProfileSelect },
+    // For the popular name we want the most-recent name's setter as the
+    // attribution, so keep the join alongside the value itself.
+    planta_nomes: {
+        orderBy: { created_at: 'desc' },
+        take: 1,
+        select: { nome: true, creator: { select: userProfileSelect_1.userProfileSelect } },
+    },
+    // Whoever last changed the plant's visibility (audit-history latest row).
+    public_changes: {
+        orderBy: { public_at: 'desc' },
+        take: 1,
+        select: { public_changer: { select: userProfileSelect_1.userProfileSelect } },
+    },
     planta_descricoes: { orderBy: { created_at: 'desc' }, take: 1, select: { descricao: true } },
     planta_imagens: {
         where: { deleted: false },
@@ -283,6 +378,7 @@ PlantaService.summarySelect = {
             id: true,
             principal: true,
             imagem: { select: { imagem_url: true } },
+            creator: { select: userProfileSelect_1.userProfileSelect },
         },
     },
     // Inline plantios for the list view. Capped at 10 to bound payload size.
@@ -300,6 +396,7 @@ PlantaService.summarySelect = {
             visibility: true,
             denounced: true,
             created_at: true,
+            creator: { select: userProfileSelect_1.userProfileSelect },
             plantio_imagens: {
                 where: { deleted: false },
                 orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
@@ -309,7 +406,7 @@ PlantaService.summarySelect = {
         },
     },
 };
-PlantaService.toSummary = (p) => ({
+PlantaService.toSummary = (p, canShare = true) => ({
     id: p.id,
     especie_id: p.especie_id,
     grupo_id: p.grupo_id,
@@ -321,7 +418,14 @@ PlantaService.toSummary = (p) => ({
     created_by: p.created_by,
     created_at: p.created_at,
     especie: p.especie,
+    creator: (0, userProfileSelect_1.toUserProfile)(p.creator),
+    can_share: canShare,
     nome: p.planta_nomes[0]?.nome ?? null,
+    // Whoever last set the name (audit-history latest row).
+    nome_creator: (0, userProfileSelect_1.toUserProfile)(p.planta_nomes[0]?.creator),
+    // Whoever last changed the visibility. Null when nobody has flipped
+    // it yet — UI hides the chip in that case (no fake attribution).
+    visibility_creator: (0, userProfileSelect_1.toUserProfile)(p.public_changes[0]?.public_changer ?? null),
     descricao: p.planta_descricoes[0]?.descricao ?? null,
     imagem_url: p.planta_imagens[0]?.imagem?.imagem_url ?? null,
     imagem_urls: p.planta_imagens.map((pi) => pi.imagem?.imagem_url).filter(Boolean),
@@ -329,6 +433,7 @@ PlantaService.toSummary = (p) => ({
         id: pi.id,
         url: pi.imagem?.imagem_url ?? null,
         principal: pi.principal,
+        creator: (0, userProfileSelect_1.toUserProfile)(pi.creator),
     })).filter((i) => i.url),
     plantios: (p.plantios ?? []).map((pl) => ({
         id: pl.id,
@@ -339,6 +444,7 @@ PlantaService.toSummary = (p) => ({
         denounced: pl.denounced,
         created_at: pl.created_at,
         imagem_url: pl.plantio_imagens[0]?.imagem?.imagem_url ?? null,
+        creator: (0, userProfileSelect_1.toUserProfile)(pl.creator),
     })),
 });
 //# sourceMappingURL=plantaService.js.map

@@ -45,7 +45,12 @@ import {
     createPlantioBody, setPlantioPublicBody, addPlantioImagemBody,
     addPlantioComentarioBody, plantioComentarioParams,
     setPlantaVisibilityBody, setPlantioVisibilityBody,
+    proposePlantaVisibilityBody, plantaVisibilityProposalParams, plantaVisibilityVoteBody,
     targetUserIdParams, blockUserBody,
+    colheitaIdParams, colheitaImagemParams, colheitaComentarioParams,
+    createColheitaBody, setColheitaPublicBody, setColheitaVisibilityBody,
+    setColheitaQuantidadeBody, setColheitaUnidadeBody,
+    addColheitaImagemBody, addColheitaComentarioBody,
 } from './middleware/validationPerfil';
 import {
     createPlanta, listMyPlantas, listPublicPlantas, getPlanta,
@@ -53,6 +58,10 @@ import {
     updatePlantaNome, updatePlantaDescricao, updatePlantaEspecie,
     listPlantaImagens, addPlantaImagem, setPlantaImagemPrincipal, removePlantaImagem,
 } from './controllers/planta.controllers';
+import {
+    getPlantaVisibilityProposal, proposePlantaVisibility,
+    votePlantaVisibility, cancelPlantaVisibilityProposal,
+} from './controllers/plantaVisibilityProposal.controllers';
 import {
     createPlantio, listMyPlantios, listPublicPlantios, listPlantiosByPlanta, getPlantio,
     setPlantioPublic, setPlantioVisibility, removePlantio, restorePlantio, listDeletedPlantiosByPlanta,
@@ -63,6 +72,13 @@ import {
     followUser, unfollowUser, listFollowing, listFollowers,
     blockUser, unblockUser, listBlocked,
 } from './controllers/social.controllers';
+import {
+    createColheita, listMyColheitas, listPublicColheitas, listColheitasByPlantio, listColheitasByPlanta, listDeletedColheitasByPlanta, listDeletedColheitasByPlantio,
+    getColheita, setColheitaPublic, setColheitaVisibility, setColheitaQuantidade, setColheitaUnidade, listUnidades,
+    removeColheita, restoreColheita,
+    listColheitaImagens, addColheitaImagem, setColheitaImagemPrincipal, removeColheitaImagem,
+    listColheitaComentarios, addColheitaComentario, removeColheitaComentario,
+} from './controllers/colheita.controllers';
 import {
     listFuncionalidadesAuth, listAcessosAuth,
     listGrupoMembers, searchGrupoUserCandidates,
@@ -590,6 +606,10 @@ taskRouter.get   ('/auth/plantas/public',                       ...A,           
 taskRouter.get   ('/auth/plantas/:plantaId',                    ...A, validateParams(plantaIdParams),                                     getPlanta);
 taskRouter.put   ('/auth/plantas/:plantaId/public',             ...A, validateParams(plantaIdParams),     validateBody(setPlantaPublicBody),    setPlantaPublic);
 taskRouter.put   ('/auth/plantas/:plantaId/visibility',         ...A, validateParams(plantaIdParams),     validateBody(setPlantaVisibilityBody), setPlantaVisibility);
+taskRouter.get   ('/auth/plantas/:plantaId/visibility-proposal', ...A, validateParams(plantaIdParams),                                              getPlantaVisibilityProposal);
+taskRouter.post  ('/auth/plantas/:plantaId/visibility-proposal', ...A, validateParams(plantaIdParams),     validateBody(proposePlantaVisibilityBody), proposePlantaVisibility);
+taskRouter.post  ('/auth/plantas/:plantaId/visibility-proposal/:proposalId/vote', ...A, validateParams(plantaVisibilityProposalParams), validateBody(plantaVisibilityVoteBody), votePlantaVisibility);
+taskRouter.delete('/auth/plantas/:plantaId/visibility-proposal/:proposalId',      ...A, validateParams(plantaVisibilityProposalParams),                                       cancelPlantaVisibilityProposal);
 taskRouter.delete('/auth/plantas/:plantaId',                    ...A, validateParams(plantaIdParams),                                     removePlanta);
 
 taskRouter.put   ('/auth/plantas/:plantaId/nome',               ...A, validateParams(plantaIdParams),     validateBody(updatePlantaNomeBody),      updatePlantaNome);
@@ -637,6 +657,38 @@ taskRouter.delete('/auth/follow/:targetUserId',                    ...A, validat
 taskRouter.get   ('/auth/block',                                   ...A,                                                                                        listBlocked);
 taskRouter.post  ('/auth/block/:targetUserId',                     ...A, validateParams(targetUserIdParams),     validateBody(blockUserBody),                    blockUser);
 taskRouter.delete('/auth/block/:targetUserId',                     ...A, validateParams(targetUserIdParams),                                                     unblockUser);
+
+// ── Colheitas (Stage 3) ────────────────────────────────────────────────────
+// Same LGPD private-by-default + 3-tier visibility + soft-delete pattern as plantios.
+taskRouter.post  ('/auth/colheitas',                                 ...A, validateBody(createColheitaBody),                                  createColheita);
+taskRouter.get   ('/auth/colheitas',                                 ...A,                                                                    listMyColheitas);
+taskRouter.get   ('/auth/colheitas/public',                          ...A,                                                                    listPublicColheitas);
+taskRouter.get   ('/auth/colheitas/:colheitaId',                     ...A, validateParams(colheitaIdParams),                                  getColheita);
+taskRouter.put   ('/auth/colheitas/:colheitaId/public',              ...A, validateParams(colheitaIdParams),    validateBody(setColheitaPublicBody),     setColheitaPublic);
+taskRouter.put   ('/auth/colheitas/:colheitaId/visibility',          ...A, validateParams(colheitaIdParams),    validateBody(setColheitaVisibilityBody), setColheitaVisibility);
+taskRouter.put   ('/auth/colheitas/:colheitaId/quantidade',          ...A, validateParams(colheitaIdParams),    validateBody(setColheitaQuantidadeBody), setColheitaQuantidade);
+taskRouter.put   ('/auth/colheitas/:colheitaId/unidade',             ...A, validateParams(colheitaIdParams),    validateBody(setColheitaUnidadeBody),    setColheitaUnidade);
+taskRouter.get   ('/auth/unidades',                                  ...A,                                                                    listUnidades);
+taskRouter.delete('/auth/colheitas/:colheitaId',                     ...A, validateParams(colheitaIdParams),                                  removeColheita);
+taskRouter.put   ('/auth/colheitas/:colheitaId/restore',             ...A, validateParams(colheitaIdParams),                                  restoreColheita);
+
+// Imagens
+taskRouter.get   ('/auth/colheitas/:colheitaId/imagens',                              ...A, validateParams(colheitaIdParams),                                              listColheitaImagens);
+taskRouter.post  ('/auth/colheitas/:colheitaId/imagens',                              ...A, validateParams(colheitaIdParams),     validateBody(addColheitaImagemBody),       addColheitaImagem);
+taskRouter.put   ('/auth/colheitas/:colheitaId/imagens/:colheitaImagemId/principal',  ...A, validateParams(colheitaImagemParams),                                          setColheitaImagemPrincipal);
+taskRouter.delete('/auth/colheitas/:colheitaId/imagens/:colheitaImagemId',            ...A, validateParams(colheitaImagemParams),                                          removeColheitaImagem);
+
+// Comentários
+taskRouter.get   ('/auth/colheitas/:colheitaId/comentarios',                              ...A, validateParams(colheitaIdParams),                                              listColheitaComentarios);
+taskRouter.post  ('/auth/colheitas/:colheitaId/comentarios',                              ...A, validateParams(colheitaIdParams),     validateBody(addColheitaComentarioBody), addColheitaComentario);
+taskRouter.delete('/auth/colheitas/:colheitaId/comentarios/:colheitaComentarioId',        ...A, validateParams(colheitaComentarioParams),                                      removeColheitaComentario);
+
+// Plantio-scoped helpers
+taskRouter.get   ('/auth/plantios/:plantioId/colheitas',                                  ...A, validateParams(plantioIdParams),                                              listColheitasByPlantio);
+taskRouter.get   ('/auth/plantios/:plantioId/colheitas/deleted',                          ...A, validateParams(plantioIdParams),                                              listDeletedColheitasByPlantio);
+// Planta-scoped helper (plant card view)
+taskRouter.get   ('/auth/plantas/:plantaId/colheitas',                                    ...A, validateParams(plantaIdParams),                                               listColheitasByPlanta);
+taskRouter.get   ('/auth/plantas/:plantaId/colheitas/deleted',                            ...A, validateParams(plantaIdParams),                                               listDeletedColheitasByPlanta);
 
 taskRouter.put('/auth/change-password',
     authenticateSession,

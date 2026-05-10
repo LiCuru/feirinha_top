@@ -1,6 +1,7 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { PlantioAuthService } from './plantioAuthService';
+import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 
 /**
  * Dated comments on a plantio. Many comments per plantio over time. Soft-delete
@@ -58,7 +59,7 @@ export class PlantioComentarioService {
     static async list(userId: string, plantioId: string) {
         await PlantioAuthService.assertCanView(userId, plantioId);
 
-        return prisma.plantioComentario.findMany({
+        const rows = await prisma.plantioComentario.findMany({
             where: { plantio_id: plantioId, deleted: false },
             // Chronological (oldest first). Undated comments go at the end —
             // they read as miscellaneous notes after the timeline.
@@ -72,8 +73,10 @@ export class PlantioComentarioService {
                 data_do_comentario: true,
                 created_by: true,
                 created_at: true,
+                creator: { select: userProfileSelect },
             },
         });
+        return rows.map((r) => ({ ...r, creator: toUserProfile(r.creator) }));
     }
 
     static async remove(userId: string, plantioId: string, comentarioId: string) {

@@ -184,17 +184,17 @@ export const useAuthStore = defineStore('auth', () => {
     }
   };
 
-  const register = async (nome: string, email: string, senha: string): Promise<RegisterResponse> => {
+  const register = async (email: string, senha: string): Promise<RegisterResponse> => {
     isLoading.value = true;
     error.value = null;
-    
+
     try {
       const response = await fetch(`${ENDERECO_DE_REDE_DA_API}/register`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ nome, email, senha }),
+        body: JSON.stringify({ email, senha }),
       });
 
       const data = await response.json();

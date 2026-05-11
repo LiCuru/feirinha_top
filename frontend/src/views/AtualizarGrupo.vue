@@ -514,9 +514,11 @@ const grantForm = ref<{ targetUserId: string | null; funcionalidadeId: string | 
   acessoId: null,
 })
 
+const GRUPO_FUNCIONALIDADES = new Set(['plantas', 'produtos', 'financeiro', 'pessoas'])
+
 const funcionalidadeOptions = computed(() =>
   funcionalidades.value
-    .filter((f) => f.funcionalidade !== 'admin') // admin/manage is system root
+    .filter((f) => GRUPO_FUNCIONALIDADES.has(f.funcionalidade!))
     .map((f) => ({ label: f.funcionalidade!, value: f.id }))
 )
 const acessoOptions = computed(() => acessos.value.map((a) => ({ label: a.acesso!, value: a.id })))

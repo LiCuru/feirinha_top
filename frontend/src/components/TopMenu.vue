@@ -50,14 +50,30 @@
             <n-tab-pane name="plantas">
               <template #tab>
                 <n-icon :size="20" title="Minhas plantas" style="vertical-align: middle;">
-                  <svg viewBox="0 0 24 24">
-                    <path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z" />
+                  <svg viewBox="0 0 15 15" fill="none">
+                    <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
                   </svg>
                 </n-icon>
               </template>
             </n-tab-pane>
-            <n-tab-pane v-if="authStore.hasLegalAccess" name="admin-termos" tab="📄 Termos (Admin)" />
-            <n-tab-pane v-if="authStore.isAdmin" name="seguranca" tab="🔐 Segurança" />
+            <n-tab-pane v-if="authStore.hasLegalAccess" name="admin-termos">
+              <template #tab>
+                <n-icon :size="20" title="Termos (Admin)" style="vertical-align: middle;">
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20M10,19L12,15H9V10H15V15L13,19H10Z" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
+            <n-tab-pane v-if="authStore.isAdmin" name="seguranca">
+              <template #tab>
+                <n-icon :size="20" title="Segurança" style="vertical-align: middle;">
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
           </n-tabs>
         </n-card>
       </div>

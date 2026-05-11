@@ -5,9 +5,6 @@
         </div>
 
         <div class="container">
-            <n-alert type="info" style="max-width: 600px; margin-bottom: 16px;">
-                Suas plantas são <n-text strong>privadas por padrão</n-text> (LGPD). Você pode marcá-las como públicas individualmente.
-            </n-alert>
         </div>
 
         <!-- Search bar — sticky at the top of the tab so users can find a plant
@@ -37,7 +34,38 @@
                         style="margin-bottom: 16px;"
                     />
                     <n-space v-else-if="filteredPlantas.length > 0" vertical size="medium" style="margin-bottom: 16px;">
-                        <n-card v-for="p in filteredPlantas" :key="p.id" size="small" :bordered="true">
+                        <n-card v-for="p in filteredPlantas" :key="p.id" class="planta-card" size="small" :bordered="true">
+                            <!-- Top row: visibility toggle (right). -->
+                            <div class="planta-card-top-actions">
+                                <div style="display: flex; align-items: center; gap: 8px; margin-left: auto;">
+                                <n-tag v-if="p.denounced" type="error" size="small">Denunciada</n-tag>
+                                <n-dropdown
+                                    trigger="click"
+                                    :options="visibilityMenuOptions(p.visibility, p.can_share)"
+                                    @select="(level) => changeVisibility(p, level as Visibility)"
+                                >
+                                    <n-button
+                                        text
+                                        size="small"
+                                        :loading="publicSavingId === p.id"
+                                    >
+                                        <template #icon>
+                                            <n-icon :size="16">
+                                                <svg v-if="p.visibility === 'private'" viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/></svg>
+                                                <svg v-else-if="p.visibility === 'public'" viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+                                                <svg v-else viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/></svg>
+                                            </n-icon>
+                                        </template>
+                                    </n-button>
+                                </n-dropdown>
+                                </div>
+                            </div>
+                            <div v-if="p.visibility_creator ?? p.creator" style="display: flex; justify-content: flex-end; margin-top: -4px; margin-bottom: 4px;">
+                                <span class="visibility-creator-chip" title="Quem definiu a visibilidade atual">
+                                    <UserChip :user="(p.visibility_creator ?? p.creator)!" />
+                                </span>
+                            </div>
+
                             <!-- Photo carousel with per-slide delete buttons -->
                             <n-carousel
                                 v-if="p.imagens.length > 0"
@@ -48,6 +76,9 @@
                             >
                                 <div v-for="img in p.imagens" :key="img.id" class="planta-carousel-slide">
                                     <img :src="img.url" :alt="p.nome ?? 'Planta'" />
+                                    <div v-if="img.creator" class="planta-carousel-author">
+                                        <UserChip :user="img.creator" />
+                                    </div>
                                     <n-button
                                         circle
                                         size="small"
@@ -83,15 +114,11 @@
                                 style="display: none;"
                                 @change="(e) => onPlantaPhotoSelected(p, e)"
                             />
-                            <n-space justify="end" style="margin-top: 6px;">
-                                <n-button
-                                    size="tiny"
-                                    :loading="plantaPhotoUploadingId === p.id"
-                                    @click="triggerPlantaPhotoPicker(p.id)"
-                                >
-                                    + Adicionar foto
+                            <div style="display: flex; justify-content: center; margin-bottom: 50px; margin-top: 6px;">
+                                <n-button type="primary" :loading="plantaPhotoUploadingId === p.id" @click="triggerPlantaPhotoPicker(p.id)">
+                                    + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
                                 </n-button>
-                            </n-space>
+                            </div>
 
                             <!-- Title + edit pencil + tags -->
                             <div
@@ -100,7 +127,7 @@
                                 <!-- Editable popular name -->
                                 <div style="flex: 1; min-width: 200px;">
                                     <template v-if="editingNomeForId !== p.id">
-                                        <n-text strong style="font-size: 1.05rem;">{{ p.nome ?? '(sem nome)' }}</n-text>
+                                        <n-text strong style="font-size: 1.3rem; font-weight: 700;">{{ p.nome ?? '(sem nome)' }}</n-text>
                                         <n-button
                                             text
                                             size="tiny"
@@ -108,8 +135,13 @@
                                             title="Editar nome"
                                             @click="startEditNome(p)"
                                         >
-                                            ✏️
+                                            <template #icon>
+                                                <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                            </template>
                                         </n-button>
+                                        <span v-if="p.nome_creator" style="margin-left: 6px;">
+                                            <UserChip :user="p.nome_creator" />
+                                        </span>
                                     </template>
                                     <template v-else>
                                         <n-input
@@ -138,21 +170,6 @@
                                     </template>
                                 </div>
 
-                                <div style="display: flex; gap: 4px; flex-wrap: wrap;">
-                                    <n-tag
-                                        :type="VIS_TAG_TYPE[p.visibility]"
-                                        size="small"
-                                    >
-                                        {{ VIS_LABELS[p.visibility] }}
-                                    </n-tag>
-                                    <n-tag
-                                        v-if="p.denounced"
-                                        type="error"
-                                        size="small"
-                                    >
-                                        Denunciada
-                                    </n-tag>
-                                </div>
                             </div>
 
                             <!-- Editable scientific name -->
@@ -168,7 +185,9 @@
                                         title="Editar nome científico"
                                         @click="startEditCientifico(p)"
                                     >
-                                        ✏️
+                                        <template #icon>
+                                            <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                        </template>
                                     </n-button>
                                 </template>
                                 <template v-else>
@@ -198,23 +217,103 @@
                                 </template>
                             </div>
 
-                            <!-- Description -->
-                            <n-text
-                                v-if="p.descricao"
-                                style="display: block; margin-top: 8px; font-size: 0.9rem; white-space: pre-wrap;"
-                            >
-                                {{ p.descricao }}
-                            </n-text>
+                            <!-- Editable variety -->
+                            <div style="margin-top: 4px;">
+                                <template v-if="editingVariedadeForId !== p.id">
+                                    <n-text depth="3" style="font-size: 0.85rem;">
+                                        <em>{{ p.especie?.variedade ?? 'Sem variedade registrada' }}</em>
+                                    </n-text>
+                                    <n-button
+                                        text
+                                        size="tiny"
+                                        class="inline-edit-pencil"
+                                        title="Editar variedade"
+                                        @click="startEditVariedade(p)"
+                                    >
+                                        <template #icon>
+                                            <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                        </template>
+                                    </n-button>
+                                </template>
+                                <template v-else>
+                                    <n-input
+                                        v-model:value="variedadeEditInput"
+                                        size="small"
+                                        :disabled="savingVariedadeId === p.id"
+                                        maxlength="255"
+                                        placeholder="Variedade (deixe em branco se desconhecida)"
+                                        @keyup.enter="saveVariedade(p)"
+                                        @keyup.escape="cancelEditVariedade"
+                                        style="max-width: 320px;"
+                                    />
+                                    <n-space style="margin-top: 4px; gap: 4px;">
+                                        <n-button
+                                            size="tiny"
+                                            type="primary"
+                                            :loading="savingVariedadeId === p.id"
+                                            @click="saveVariedade(p)"
+                                        >
+                                            Salvar
+                                        </n-button>
+                                        <n-button size="tiny" :disabled="savingVariedadeId === p.id" @click="cancelEditVariedade">
+                                            Cancelar
+                                        </n-button>
+                                    </n-space>
+                                </template>
+                            </div>
 
-                            <!-- Plantios — active OR recently-deleted view -->
-                            <div
-                                v-if="(p.plantios && p.plantios.length > 0) || isViewingDeleted(p.id)"
-                                class="plantios-list"
-                            >
+                            <!-- Editable description -->
+                            <div style="margin-top: 8px;">
+                                <template v-if="editingDescricaoForId !== p.id">
+                                    <n-text style="font-size: 0.9rem; white-space: pre-wrap;">{{ p.descricao ?? '' }}</n-text>
+                                    <n-button
+                                        text
+                                        size="tiny"
+                                        class="inline-edit-pencil"
+                                        title="Editar descrição"
+                                        @click="startEditDescricao(p)"
+                                    >
+                                        <template #icon>
+                                            <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                        </template>
+                                    </n-button>
+                                </template>
+                                <template v-else>
+                                    <n-input
+                                        v-model:value="descricaoEditInput"
+                                        type="textarea"
+                                        size="small"
+                                        :disabled="savingDescricaoId === p.id"
+                                        maxlength="1000"
+                                        show-count
+                                        placeholder="Descrição (opcional)"
+                                        @keyup.escape="cancelEditDescricao"
+                                        style="max-width: 480px;"
+                                    />
+                                    <n-space style="margin-top: 4px; gap: 4px;">
+                                        <n-button
+                                            size="tiny"
+                                            type="primary"
+                                            :loading="savingDescricaoId === p.id"
+                                            @click="saveDescricao(p)"
+                                        >
+                                            Salvar
+                                        </n-button>
+                                        <n-button size="tiny" :disabled="savingDescricaoId === p.id" @click="cancelEditDescricao">
+                                            Cancelar
+                                        </n-button>
+                                    </n-space>
+                                </template>
+                            </div>
+
+                            <!-- Plantios — active OR recently-deleted view; always rendered
+                                 so the user can always reach "Ver excluídos". -->
+                            <div class="plantios-list">
                                 <div class="plantios-list-header">
-                                    <span>
-                                        🌱 Plantios{{ isViewingDeleted(p.id) ? ' excluídos' : '' }}
-                                        ({{ isViewingDeleted(p.id) ? (deletedPlantiosByPlant[p.id]?.length ?? 0) : p.plantios.length }})
+                                    <span style="display: flex; align-items: center; gap: 6px;">
+                                        <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg>
+                                        <span>Plantios{{ isViewingDeleted(p.id) ? ' excluídos' : '' }}
+                                        ({{ isViewingDeleted(p.id) ? (deletedPlantiosByPlant[p.id]?.length ?? 0) : p.plantios.length }})</span>
                                     </span>
                                     <n-button
                                         text
@@ -228,6 +327,12 @@
 
                                 <!-- ACTIVE plantios -->
                                 <template v-if="!isViewingDeleted(p.id)">
+                                    <n-empty
+                                        v-if="!p.plantios || p.plantios.length === 0"
+                                        description="Nenhum plantio cadastrado"
+                                        size="small"
+                                        style="padding: 8px 0;"
+                                    />
                                     <div
                                         v-for="pl in p.plantios"
                                         :key="pl.id"
@@ -237,29 +342,28 @@
                                         @click="openPlantioDetail(pl)"
                                         @keyup.enter="openPlantioDetail(pl)"
                                     >
-                                        <div class="plantio-row-thumb">
-                                            <img v-if="pl.imagem_url" :src="pl.imagem_url" alt="" />
-                                            <span v-else class="plantio-row-emoji">🌱</span>
+                                        <div v-if="pl.imagem_url" class="plantio-row-thumb">
+                                            <img :src="pl.imagem_url" alt="" />
                                         </div>
+                                        <n-icon v-else :size="20" style="align-self: center; flex-shrink: 0; opacity: 0.5;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/></svg></n-icon>
                                         <div class="plantio-row-body">
                                             <div class="plantio-row-meta">
                                                 <span class="plantio-row-date">
                                                     {{ pl.data_plantio
-                                                        ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { dateStyle: 'medium' })
+                                                        ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
                                                         : 'Data não informada' }}
                                                 </span>
-                                                <n-tag
-                                                    :type="VIS_TAG_TYPE[pl.visibility]"
-                                                    size="tiny"
-                                                    :title="VIS_LABELS[pl.visibility]"
-                                                >
-                                                    {{ VIS_ICONS[pl.visibility] }}
-                                                </n-tag>
+                                                <UserChip v-if="pl.creator" :user="pl.creator" />
                                             </div>
                                             <div v-if="pl.descricao" class="plantio-row-desc">
                                                 {{ pl.descricao }}
                                             </div>
                                         </div>
+                                        <svg class="plantio-row-action" :title="VIS_LABELS[pl.visibility]" viewBox="0 0 24 24" style="width: 14px; height: 14px; opacity: 0.6;">
+                                            <path v-if="pl.visibility === 'private'" fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/>
+                                            <path v-else-if="pl.visibility === 'public'" fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
+                                            <path v-else fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/>
+                                        </svg>
                                         <n-button
                                             text
                                             size="tiny"
@@ -269,7 +373,7 @@
                                             :loading="plantioActionId === pl.id"
                                             @click.stop="confirmDeletePlantio(p.id, pl.id)"
                                         >
-                                            🗑
+                                            <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
                                         </n-button>
                                     </div>
                                 </template>
@@ -287,15 +391,15 @@
                                         :key="pl.id"
                                         class="plantio-row plantio-row-deleted"
                                     >
-                                        <div class="plantio-row-thumb">
-                                            <img v-if="pl.imagem_url" :src="pl.imagem_url" alt="" />
-                                            <span v-else class="plantio-row-emoji">🌱</span>
+                                        <div v-if="pl.imagem_url" class="plantio-row-thumb">
+                                            <img :src="pl.imagem_url" alt="" />
                                         </div>
+                                        <n-icon v-else :size="20" style="align-self: center; flex-shrink: 0; opacity: 0.5;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/></svg></n-icon>
                                         <div class="plantio-row-body">
                                             <div class="plantio-row-meta">
                                                 <span class="plantio-row-date">
                                                     {{ pl.data_plantio
-                                                        ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { dateStyle: 'medium' })
+                                                        ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
                                                         : 'Data não informada' }}
                                                 </span>
                                             </div>
@@ -318,52 +422,211 @@
                                 </template>
                             </div>
 
-                            <!-- Action buttons -->
-                            <n-space justify="end" style="margin-top: 12px; gap: 8px; flex-wrap: wrap;">
-                                <n-button
-                                    size="small"
-                                    @click="openPlantioModal(p)"
-                                >
-                                    🌱 Cadastrar plantio
+                            <!-- + plantio (centered, attached to its section) -->
+                            <div style="display: flex; justify-content: center; margin-top: 8px;">
+                                <n-button type="primary" style="width: max-content;" @click="openPlantioModal(p)">
+                                    <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg></n-icon><span style="font-weight: bold;">+ plantio</span>
                                 </n-button>
-                                <n-dropdown
-                                    trigger="click"
-                                    :options="visibilityMenuOptions(p.visibility)"
-                                    @select="(level) => changeVisibility(p, level as Visibility)"
-                                >
+                            </div>
+
+                            <!-- Colheitas — active OR recently-deleted view; always rendered
+                                 so the user can always reach "Ver excluídas". -->
+                            <div class="plantios-list">
+                                <div class="plantios-list-header">
+                                    <span style="display: flex; align-items: center; gap: 6px;">
+                                        <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+                                        <span>Colheitas{{ isViewingDeletedColheitasForPlanta(p.id) ? ' excluídas' : '' }}
+                                        ({{ isViewingDeletedColheitasForPlanta(p.id)
+                                            ? (deletedColheitasByPlanta[p.id]?.length ?? 0)
+                                            : (colheitasByPlanta[p.id]?.length ?? 0) }})</span>
+                                    </span>
                                     <n-button
-                                        size="small"
-                                        :type="VIS_TAG_TYPE[p.visibility]"
-                                        :loading="publicSavingId === p.id"
+                                        text
+                                        size="tiny"
+                                        :loading="deletedColheitasByPlantaLoading.includes(p.id)"
+                                        @click="toggleDeletedColheitasViewForPlanta(p.id)"
                                     >
-                                        {{ VIS_LABELS[p.visibility] }} ▾
+                                        {{ isViewingDeletedColheitasForPlanta(p.id) ? '↩ Ver ativas' : '🗑 Ver excluídas' }}
                                     </n-button>
-                                </n-dropdown>
+                                </div>
+
+                                <!-- ACTIVE colheitas -->
+                                <template v-if="!isViewingDeletedColheitasForPlanta(p.id)">
+                                    <n-spin v-if="colheitasByPlantaLoading.includes(p.id)" size="small" />
+                                    <n-empty
+                                        v-else-if="(colheitasByPlanta[p.id]?.length ?? 0) === 0"
+                                        description="Nenhuma colheita cadastrada"
+                                        size="small"
+                                        style="padding: 8px 0;"
+                                    />
+                                    <div
+                                        v-for="c in colheitasByPlanta[p.id] ?? []"
+                                        :key="c.id"
+                                        class="plantio-row plantio-row-clickable"
+                                        role="button"
+                                        tabindex="0"
+                                        @click="openColheitaDetail(c)"
+                                        @keyup.enter="openColheitaDetail(c)"
+                                    >
+                                        <div v-if="c.imagem_url" class="plantio-row-thumb">
+                                            <img :src="c.imagem_url" alt="" />
+                                        </div>
+                                        <n-icon v-else :size="20" style="align-self: center; flex-shrink: 0; opacity: 0.5;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/></svg></n-icon>
+                                        <div class="plantio-row-body">
+                                            <div class="plantio-row-meta">
+                                                <span class="plantio-row-date">
+                                                    {{ c.data_colheita
+                                                        ? new Date(c.data_colheita).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                        : 'Data não informada' }}
+                                                </span>
+                                                <UserChip v-if="c.creator" :user="c.creator" />
+                                            </div>
+                                            <div v-if="c.descricao" class="plantio-row-desc">
+                                                {{ c.descricao }}
+                                            </div>
+                                        </div>
+                                        <svg class="plantio-row-action" :title="VIS_LABELS_M[c.visibility]" viewBox="0 0 24 24" style="width: 14px; height: 14px; opacity: 0.6;">
+                                            <path v-if="c.visibility === 'private'" fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/>
+                                            <path v-else-if="c.visibility === 'public'" fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
+                                            <path v-else fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/>
+                                        </svg>
+                                        <n-button
+                                            text
+                                            size="tiny"
+                                            type="error"
+                                            class="plantio-row-action"
+                                            title="Excluir colheita"
+                                            :loading="colheitaActionId === c.id"
+                                            @click.stop="confirmDeleteColheita(c.id, p.id)"
+                                        >
+                                            <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
+                                        </n-button>
+                                    </div>
+                                </template>
+
+                                <!-- DELETED colheitas -->
+                                <template v-else>
+                                    <n-empty
+                                        v-if="(deletedColheitasByPlanta[p.id]?.length ?? 0) === 0"
+                                        description="Nenhuma colheita excluída"
+                                        size="small"
+                                        style="padding: 8px 0;"
+                                    />
+                                    <div
+                                        v-for="c in deletedColheitasByPlanta[p.id] ?? []"
+                                        :key="c.id"
+                                        class="plantio-row plantio-row-deleted"
+                                    >
+                                        <div v-if="c.imagem_url" class="plantio-row-thumb">
+                                            <img :src="c.imagem_url" alt="" />
+                                        </div>
+                                        <n-icon v-else :size="20" style="align-self: center; flex-shrink: 0; opacity: 0.5;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/></svg></n-icon>
+                                        <div class="plantio-row-body">
+                                            <div class="plantio-row-meta">
+                                                <span class="plantio-row-date">
+                                                    {{ c.data_colheita
+                                                        ? new Date(c.data_colheita).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                        : 'Data não informada' }}
+                                                </span>
+                                            </div>
+                                            <div v-if="c.descricao" class="plantio-row-desc">
+                                                {{ c.descricao }}
+                                            </div>
+                                        </div>
+                                        <n-button
+                                            text
+                                            size="tiny"
+                                            type="success"
+                                            class="plantio-row-action"
+                                            title="Restaurar colheita"
+                                            :loading="colheitaActionId === c.id"
+                                            @click="restoreColheitaForPlanta(p.id, c.id)"
+                                        >
+                                            ↩ Restaurar
+                                        </n-button>
+                                    </div>
+                                </template>
+                            </div>
+
+                            <!-- + colheita (centered, attached to its section) -->
+                            <div style="display: flex; justify-content: center; margin-top: 8px;">
                                 <n-button
-                                    size="small"
                                     type="primary"
-                                    title="Editar planta"
-                                    @click="goToPlanta(p.id)"
+                                    style="width: max-content;"
+                                    @click="openColheitaCreateModalForPlanta(p.id, p.especie_id, p.nome)"
                                 >
-                                    <template #icon>
-                                        <n-icon>
-                                            <svg viewBox="0 0 24 24">
-                                                <path
-                                                    fill="currentColor"
-                                                    d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z"
-                                                />
-                                            </svg>
-                                        </n-icon>
-                                    </template>
+                                    <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg></n-icon><span style="font-weight: bold;">+ colheita</span>
                                 </n-button>
-                            </n-space>
+                            </div>
+
+                            <!-- LGPD voting panel — shown when an open proposal exists -->
+                            <n-alert
+                                v-if="visibilityProposalsByPlanta[p.id]"
+                                type="info"
+                                :show-icon="false"
+                                style="margin-top: 12px;"
+                            >
+                                <div class="vote-panel">
+                                    <div class="vote-panel-header">
+                                        🗳 Votação:
+                                        <strong>{{ VIS_LABELS[visibilityProposalsByPlanta[p.id]!.proposed_visibility] }}</strong>
+                                        — proposto
+                                        <UserChip :user="visibilityProposalsByPlanta[p.id]!.proposer" />
+                                    </div>
+                                    <div class="vote-panel-tally">
+                                        ✓ {{ visibilityProposalsByPlanta[p.id]!.yes_votes }}
+                                        / ✗ {{ visibilityProposalsByPlanta[p.id]!.no_votes }}
+                                        / ⏳ {{ visibilityProposalsByPlanta[p.id]!.pending_count }}
+                                        de {{ visibilityProposalsByPlanta[p.id]!.contributors_count }} contribuintes
+                                    </div>
+                                    <div
+                                        v-if="visibilityProposalsByPlanta[p.id]!.i_am_contributor && visibilityProposalsByPlanta[p.id]!.my_vote === null"
+                                        class="vote-panel-actions"
+                                    >
+                                        <n-button
+                                            size="tiny"
+                                            type="success"
+                                            :loading="visibilityProposalLoadingId === p.id"
+                                            @click="castVisibilityVote(p.id, visibilityProposalsByPlanta[p.id]!.id, 'yes')"
+                                        >
+                                            ✓ Aprovar
+                                        </n-button>
+                                        <n-button
+                                            size="tiny"
+                                            type="error"
+                                            :loading="visibilityProposalLoadingId === p.id"
+                                            @click="castVisibilityVote(p.id, visibilityProposalsByPlanta[p.id]!.id, 'no')"
+                                        >
+                                            ✗ Rejeitar
+                                        </n-button>
+                                    </div>
+                                    <div
+                                        v-else-if="visibilityProposalsByPlanta[p.id]!.my_vote"
+                                        class="vote-panel-mine"
+                                    >
+                                        Seu voto:
+                                        <strong>{{ visibilityProposalsByPlanta[p.id]!.my_vote === 'yes' ? '✓ aprovado' : '✗ rejeitado' }}</strong>
+                                    </div>
+                                    <div
+                                        v-if="visibilityProposalsByPlanta[p.id]!.i_am_proposer"
+                                        class="vote-panel-actions"
+                                    >
+                                        <n-button
+                                            size="tiny"
+                                            :loading="visibilityProposalLoadingId === p.id"
+                                            @click="cancelVisibilityProposal(p.id, visibilityProposalsByPlanta[p.id]!.id)"
+                                        >
+                                            Cancelar votação
+                                        </n-button>
+                                    </div>
+                                </div>
+                            </n-alert>
+
                         </n-card>
                     </n-space>
 
-                    <n-divider style="margin: 12px 0;">Cadastrar nova planta</n-divider>
-
                     <n-button type="primary" block @click="openCreateModal">
-                        + Cadastrar planta
+                        <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 15 15" fill="none"><path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor"/></svg></n-icon><span style="font-weight: bold;">+ planta</span>
                     </n-button>
                 </template>
             </n-card>
@@ -373,38 +636,71 @@
         <n-modal v-model:show="showPlantioDetail" @after-leave="onPlantioDetailAfterLeave">
             <n-card
                 v-if="plantioDetail"
-                style="width: 560px; max-width: 95vw;"
-                :title="plantioDetailTitle"
+                class="detail-modal-card"
+                style="width: 560px; max-width: 100vw;"
                 :bordered="false"
                 size="huge"
+                :content-style="detailModalContentStyle"
+                :header-style="detailModalHeaderStyle"
                 role="dialog"
                 aria-modal="true"
                 closable
                 @close="closePlantioDetail"
             >
+                <template #header>
+                    <div class="modal-title-header">
+                        <span class="modal-title-text" style="display: flex; align-items: center; gap: 8px;">
+                            <svg viewBox="0 0 24 24" style="width: 20px; height: 20px;"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg>
+                            <span>Plantio</span>
+                        </span>
+                        <div v-if="plantioDetail.creator" class="modal-creator-chip">
+                            <UserChip :user="plantioDetail.creator" />
+                        </div>
+                    </div>
+                </template>
+
                 <n-space vertical size="medium">
-                    <!-- Status + visibility selector (3-way) -->
-                    <n-space justify="end" align="center" style="gap: 8px; flex-wrap: wrap;">
-                        <n-tag :type="VIS_TAG_TYPE[plantioDetail.visibility]" size="small">
-                            {{ VIS_LABELS_M[plantioDetail.visibility] }}
-                        </n-tag>
-                        <n-tag v-if="plantioDetail.denounced" type="error" size="small">
-                            Denunciado
-                        </n-tag>
+
+                    <!-- Share button (left) + visibility toggle (right), space-between. -->
+                    <div class="visibility-share-row">
+                        <n-button
+                            text
+                            size="small"
+                            title="Compartilhar este plantio"
+                            @click="sharePlantio(plantioDetail.id)"
+                        >
+                            <template #icon>
+                                <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg></n-icon>
+                            </template>
+                            Compartilhar
+                        </n-button>
                         <n-dropdown
                             trigger="click"
                             :options="visibilityMenuOptions(plantioDetail.visibility)"
                             @select="(level) => changePlantioDetailVisibility(level as Visibility)"
                         >
                             <n-button
-                                size="tiny"
-                                :type="VIS_TAG_TYPE[plantioDetail.visibility]"
+                                text
+                                size="small"
                                 :loading="plantioDetailPublicSaving"
                             >
-                                Mudar visibilidade ▾
+                                <template #icon>
+                                    <n-icon :size="16">
+                                        <svg v-if="plantioDetail.visibility === 'private'" viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/></svg>
+                                        <svg v-else-if="plantioDetail.visibility === 'public'" viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+                                        <svg v-else viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/></svg>
+                                    </n-icon>
+                                </template>
                             </n-button>
                         </n-dropdown>
-                    </n-space>
+                    </div>
+                    <div v-if="plantioDetail.visibility_creator" style="display: flex; justify-content: flex-end; margin-top: -4px;">
+                        <span class="visibility-creator-chip" title="Quem definiu a visibilidade atual">
+                            <UserChip :user="plantioDetail.visibility_creator" />
+                        </span>
+                    </div>
+
+                    <n-tag v-if="plantioDetail.denounced" type="error" size="small">Denunciado</n-tag>
 
                     <!-- Description -->
                     <div v-if="plantioDetail.descricao" class="plantio-detail-desc">
@@ -412,10 +708,9 @@
                     </div>
 
                     <!-- Image carousel -->
-                    <n-divider style="margin: 4px 0;">Fotos</n-divider>
                     <n-spin v-if="plantioImagensLoading" />
                     <template v-else>
-                        <div v-if="plantioImagens.length > 0" class="plantio-detail-gallery">
+                        <div v-if="plantioImagens.length > 0" class="plantio-detail-gallery" :style="isMobileViewport ? 'margin: 0 -10px; width: calc(100% + 20px); border-radius: 0;' : ''">
                             <n-carousel
                                 :show-dots="plantioImagens.length > 1"
                                 :show-arrow="plantioImagens.length > 1"
@@ -430,7 +725,10 @@
                                     <img :src="img.imagem.imagem_url" alt="" />
                                     <div class="plantio-detail-slide-date">
                                         {{ new Date(img.data_da_imagem ?? plantioDetail?.data_plantio ?? img.created_at)
-                                            .toLocaleDateString('pt-BR', { dateStyle: 'medium' }) }}
+                                            .toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) }}
+                                        <div v-if="img.creator" class="plantio-detail-slide-author">
+                                            <UserChip :user="img.creator" />
+                                        </div>
                                     </div>
                                     <n-button
                                         circle
@@ -509,34 +807,53 @@
                             </n-space>
                         </n-space>
                     </div>
-                    <n-button v-else block size="small" @click="triggerDetailFilePicker">
-                        + Adicionar foto
-                    </n-button>
+                    <div v-else style="display: flex; justify-content: center; margin-bottom: 50px;">
+                        <n-button type="primary" :disabled="detailUploading" @click="triggerDetailFilePicker">
+                            + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
+                        </n-button>
+                    </div>
 
-                    <!-- Comments -->
-                    <n-divider style="margin: 4px 0;">Comentários</n-divider>
+                    <!-- Plantio date stamp, sits right above the "Anotações" divider. -->
+                    <div class="modal-date-stamp" style="justify-content: flex-start;">
+                        <span class="modal-date-stamp-label">Data do Plantio:</span>
+                        <span class="colheita-detail-value">
+                            {{ plantioDetail.data_plantio
+                                ? new Date(plantioDetail.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                : 'sem data' }}
+                        </span>
+                    </div>
+
+                    <n-divider style="margin: 4px 0;">Anotações</n-divider>
                     <n-spin v-if="plantioComentariosLoading" />
                     <template v-else>
                         <n-empty
                             v-if="plantioComentarios.length === 0"
-                            description="Nenhum comentário ainda"
+                            description="Nenhuma anotação ainda"
                             size="small"
                         />
                         <div v-else class="plantio-comentarios-list">
                             <div v-for="c in plantioComentarios" :key="c.id" class="plantio-comentario-row">
                                 <div class="plantio-comentario-meta">
+                                    <UserChip :user="c.creator" />
                                     <span v-if="c.data_do_comentario" class="plantio-comentario-date">
-                                        {{ new Date(c.data_do_comentario).toLocaleDateString('pt-BR', { dateStyle: 'medium' }) }}
+                                        {{ new Date(c.data_do_comentario).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) }}
                                     </span>
                                     <span v-else class="plantio-comentario-date-empty">sem data</span>
                                     <n-button
-                                        text
+                                        circle
                                         size="tiny"
                                         type="error"
+                                        title="Excluir anotação"
                                         :loading="comentarioDeletingId === c.id"
                                         @click="removeComentario(c.id)"
                                     >
-                                        Excluir
+                                        <template #icon>
+                                            <n-icon>
+                                                <svg viewBox="0 0 24 24">
+                                                    <path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z" />
+                                                </svg>
+                                            </n-icon>
+                                        </template>
                                     </n-button>
                                 </div>
                                 <div class="plantio-comentario-text">{{ c.comentario }}</div>
@@ -544,108 +861,699 @@
                         </div>
                     </template>
 
-                    <!-- Add comment -->
-                    <n-space vertical size="small">
-                        <n-text depth="3" style="font-size: 0.8rem;">Data do comentário (opcional)</n-text>
-                        <n-date-picker
-                            v-model:value="newComentarioDate"
-                            type="date"
-                            :disabled="comentarioPosting"
-                            format="dd/MM/yyyy"
-                            clearable
+                    <div style="display: flex; justify-content: center; margin-top: 12px;">
+                        <n-button size="small" type="primary" @click="showPlantioAnotacaoModal = true">
+                            + anotação
+                        </n-button>
+                    </div>
+
+                    <!-- Colheitas section, now at the bottom. -->
+                    <n-divider style="margin: 4px 0;">
+                        <span style="display: inline-flex; align-items: center; gap: 6px;">
+                            <svg viewBox="0 0 24 24" style="width: 16px; height: 16px;"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+                            <span>Colheitas</span>
+                        </span>
+                    </n-divider>
+                    <n-spin v-if="colheitasLoading" />
+                    <template v-else>
+                        <n-empty
+                            v-if="colheitas.length === 0 && !viewingDeletedColheitas"
+                            description="Nenhuma colheita cadastrada"
+                            size="small"
                         />
-                        <n-input
-                            v-model:value="newComentarioText"
-                            type="textarea"
-                            placeholder="Escreva um comentário sobre este plantio..."
-                            :disabled="comentarioPosting"
-                            :autosize="{ minRows: 2, maxRows: 5 }"
-                            maxlength="5000"
-                            show-count
-                        />
-                        <n-space justify="end">
+                        <div v-else>
+                            <div class="plantios-list-header" style="margin-bottom: 6px;">
+                                <span style="display: flex; align-items: center; gap: 6px;">
+                                    <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+                                    <span>{{ viewingDeletedColheitas ? 'Colheitas excluídas' : 'Colheitas' }}
+                                    ({{ viewingDeletedColheitas ? deletedColheitas.length : colheitas.length }})</span>
+                                </span>
+                            </div>
+
+                            <template v-if="!viewingDeletedColheitas">
+                                <div
+                                    v-for="c in colheitas"
+                                    :key="c.id"
+                                    class="plantio-row plantio-row-clickable"
+                                    role="button"
+                                    tabindex="0"
+                                    @click="openColheitaDetail(c)"
+                                    @keyup.enter="openColheitaDetail(c)"
+                                >
+                                    <div class="plantio-row-thumb">
+                                        <img v-if="c.imagem_url" :src="c.imagem_url" alt="" />
+                                        <n-icon v-else :size="32" class="plantio-row-emoji-icon"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/></svg></n-icon>
+                                    </div>
+                                    <div class="plantio-row-body">
+                                        <div class="plantio-row-meta">
+                                            <span class="plantio-row-date">
+                                                {{ c.data_colheita
+                                                    ? new Date(c.data_colheita).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                    : 'Data não informada' }}
+                                            </span>
+                                            <span v-if="c.quantidade_colhida !== null" class="colheita-qty">
+                                                {{ c.quantidade_colhida }}{{ c.unidade ? ` ${c.unidade.unidade}` : '' }}
+                                            </span>
+                                            <UserChip v-if="c.creator" :user="c.creator" />
+                                        </div>
+                                        <div v-if="c.descricao" class="plantio-row-desc">
+                                            {{ c.descricao }}
+                                        </div>
+                                    </div>
+                                    <svg class="plantio-row-action" :title="VIS_LABELS_M[c.visibility]" viewBox="0 0 24 24" style="width: 14px; height: 14px; opacity: 0.6;">
+                                        <path v-if="c.visibility === 'private'" fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/>
+                                        <path v-else-if="c.visibility === 'public'" fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
+                                        <path v-else fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/>
+                                    </svg>
+                                    <n-button
+                                        circle
+                                        size="tiny"
+                                        type="error"
+                                        class="plantio-row-action"
+                                        title="Desvincular colheita"
+                                        :loading="colheitaActionId === c.id"
+                                        @click.stop="unlinkColheitaFromPlantio(c.id)"
+                                    >
+                                        <template #icon>
+                                            <n-icon>
+                                                <svg viewBox="0 0 24 24">
+                                                    <path fill="#000" d="M17 7h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1 0 1.43-.98 2.63-2.31 2.98l1.46 1.46C20.88 15.61 22 13.86 22 12c0-2.76-2.24-5-5-5zm-1 4h-2.19l2 2H16v-2zM2 4.27l3.11 3.11A4.991 4.991 0 0 0 2 12c0 2.76 2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1 0-1.71 1.39-3.1 3.1-3.1h1.73L10 10.1V10H8.27L2 3.73 2 4.27zM8 13h2.1l-2-2H8v2z" />
+                                                </svg>
+                                            </n-icon>
+                                        </template>
+                                    </n-button>
+                                </div>
+                            </template>
+                            <template v-else>
+                                <n-empty
+                                    v-if="deletedColheitas.length === 0"
+                                    description="Nenhuma colheita excluída"
+                                    size="small"
+                                    style="padding: 8px 0;"
+                                />
+                                <div
+                                    v-for="c in deletedColheitas"
+                                    :key="c.id"
+                                    class="plantio-row plantio-row-deleted"
+                                >
+                                    <div class="plantio-row-thumb">
+                                        <img v-if="c.imagem_url" :src="c.imagem_url" alt="" />
+                                        <n-icon v-else :size="32" class="plantio-row-emoji-icon"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/></svg></n-icon>
+                                    </div>
+                                    <div class="plantio-row-body">
+                                        <div class="plantio-row-meta">
+                                            <span class="plantio-row-date">
+                                                {{ c.data_colheita
+                                                    ? new Date(c.data_colheita).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                    : 'Data não informada' }}
+                                            </span>
+                                        </div>
+                                        <div v-if="c.descricao" class="plantio-row-desc">
+                                            {{ c.descricao }}
+                                        </div>
+                                    </div>
+                                    <n-button
+                                        text
+                                        size="tiny"
+                                        type="success"
+                                        class="plantio-row-action"
+                                        :loading="colheitaActionId === c.id"
+                                        @click="restoreColheita(c.id)"
+                                    >
+                                        ↩ Restaurar
+                                    </n-button>
+                                </div>
+                            </template>
+                        </div>
+                        <n-button
+                            v-if="!viewingDeletedColheitas"
+                            type="primary"
+                            block
+                            style="margin-top: 8px;"
+                            @click="openColheitaCreateModalForPlantio(
+                                plantioDetail!.id,
+                                plantioDetail!.data_plantio,
+                                null,
+                                plantioDetail!.planta_ou_semente_id,
+                            )"
+                        >
+                            <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg></n-icon><span style="font-weight: bold;">+ colheita</span>
+                        </n-button>
+                    </template>
+                </n-space>
+            </n-card>
+        </n-modal>
+
+        <!-- Colheita detail modal (mirrors plantio detail) -->
+        <n-modal v-model:show="showColheitaDetail" @after-leave="onColheitaDetailAfterLeave">
+            <n-card
+                v-if="colheitaDetail"
+                class="detail-modal-card"
+                style="width: 560px; max-width: 100vw;"
+                :bordered="false"
+                size="huge"
+                :content-style="detailModalContentStyle"
+                :header-style="detailModalHeaderStyle"
+                role="dialog"
+                aria-modal="true"
+                closable
+                @close="closeColheitaDetail"
+            >
+                <template #header>
+                    <div class="modal-title-header">
+                        <span class="modal-title-text" style="display: flex; align-items: center; gap: 8px;">
+                            <svg viewBox="0 0 24 24" style="width: 20px; height: 20px;"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+                            <span>Colheita</span>
+                        </span>
+                        <div v-if="colheitaDetail.creator" class="modal-creator-chip">
+                            <UserChip :user="colheitaDetail.creator" />
+                        </div>
+                    </div>
+                </template>
+
+                <n-space vertical size="medium">
+
+                    <!-- Share button (left) + visibility toggle (right), space-between. -->
+                    <div class="visibility-share-row">
+                        <n-button
+                            text
+                            size="small"
+                            title="Compartilhar esta colheita"
+                            @click="shareColheita(colheitaDetail.id)"
+                        >
+                            <template #icon>
+                                <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg></n-icon>
+                            </template>
+                            Compartilhar
+                        </n-button>
+                        <n-dropdown
+                            trigger="click"
+                            :options="visibilityMenuOptions(colheitaDetail.visibility)"
+                            @select="(level) => changeColheitaDetailVisibility(level as Visibility)"
+                        >
                             <n-button
+                                text
                                 size="small"
-                                type="primary"
-                                :loading="comentarioPosting"
-                                :disabled="!newComentarioText.trim()"
-                                @click="postComentario"
+                                :loading="colheitaDetailVisSaving"
                             >
-                                Adicionar comentário
+                                <template #icon>
+                                    <n-icon :size="16">
+                                        <svg v-if="colheitaDetail.visibility === 'private'" viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/></svg>
+                                        <svg v-else-if="colheitaDetail.visibility === 'public'" viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+                                        <svg v-else viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/></svg>
+                                    </n-icon>
+                                </template>
+                            </n-button>
+                        </n-dropdown>
+                    </div>
+                    <div v-if="colheitaDetail.visibility_creator" style="display: flex; justify-content: flex-end; margin-top: -4px;">
+                        <span class="visibility-creator-chip" title="Quem definiu a visibilidade atual">
+                            <UserChip :user="colheitaDetail.visibility_creator" />
+                        </span>
+                    </div>
+
+                    <n-tag v-if="colheitaDetail.denounced" type="error" size="small">Denunciada</n-tag>
+
+                    <div v-if="colheitaDetail.descricao" class="plantio-detail-desc">
+                        {{ colheitaDetail.descricao }}
+                    </div>
+
+                    <!-- Image carousel -->
+                    <n-spin v-if="colheitaImagensLoading" />
+                    <template v-else>
+                        <div v-if="colheitaImagens.length > 0" class="plantio-detail-gallery" :style="isMobileViewport ? 'margin: 0 -10px; width: calc(100% + 20px); border-radius: 0;' : ''">
+                            <n-carousel
+                                :show-dots="colheitaImagens.length > 1"
+                                :show-arrow="colheitaImagens.length > 1"
+                                :autoplay="false"
+                                class="plantio-detail-carousel"
+                            >
+                                <div v-for="img in colheitaImagens" :key="img.id" class="plantio-detail-slide">
+                                    <img :src="img.imagem.imagem_url" alt="" />
+                                    <div class="plantio-detail-slide-date">
+                                        {{ new Date(img.data_da_imagem ?? colheitaDetail?.data_colheita ?? img.created_at)
+                                            .toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) }}
+                                        <div v-if="img.creator" class="plantio-detail-slide-author">
+                                            <UserChip :user="img.creator" />
+                                        </div>
+                                    </div>
+                                    <n-button
+                                        circle
+                                        size="small"
+                                        type="error"
+                                        class="plantio-detail-slide-delete"
+                                        :loading="colheitaImagemDeletingId === img.id"
+                                        title="Excluir foto"
+                                        @click="removeColheitaImage(img.id)"
+                                    >
+                                        <template #icon>
+                                            <n-icon>
+                                                <svg viewBox="0 0 24 24">
+                                                    <path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z" />
+                                                </svg>
+                                            </n-icon>
+                                        </template>
+                                    </n-button>
+                                </div>
+                            </n-carousel>
+                        </div>
+                        <div v-else class="plantio-detail-photo-empty">🌾 Nenhuma foto ainda</div>
+                    </template>
+
+                    <input
+                        ref="colheitaDetailFileInputRef"
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        style="display: none;"
+                        @change="onColheitaDetailFileSelected"
+                    />
+                    <div v-if="colheitaDetailFiles.length > 0" class="plantio-detail-add-photo">
+                        <div class="multi-photo-preview">
+                            <div v-for="(f, i) in colheitaDetailFiles" :key="i" class="multi-photo-thumb">
+                                <img :src="colheitaDetailFilePreviews[i]" alt="" />
+                                <n-button circle size="tiny" type="error" :disabled="colheitaDetailUploading" class="multi-photo-remove" @click="removeColheitaDetailFileAt(i)">✕</n-button>
+                            </div>
+                            <n-button class="multi-photo-add" :disabled="colheitaDetailUploading" @click="triggerColheitaDetailFilePicker">+</n-button>
+                        </div>
+                        <n-space vertical size="small" style="margin-top: 8px;">
+                            <n-text depth="3" style="font-size: 0.8rem;">
+                                Data {{ colheitaDetailFiles.length === 1 ? 'da foto' : `das ${colheitaDetailFiles.length} fotos` }} (opcional)
+                            </n-text>
+                            <n-date-picker v-model:value="colheitaDetailFileDate" type="date" :disabled="colheitaDetailUploading" format="dd/MM/yyyy" clearable />
+                            <n-space justify="end">
+                                <n-button size="small" :disabled="colheitaDetailUploading" @click="clearColheitaDetailFile">Cancelar</n-button>
+                                <n-button size="small" type="primary" :loading="colheitaDetailUploading" @click="handleAddColheitaDetailPhotos">
+                                    Enviar {{ colheitaDetailFiles.length === 1 ? 'foto' : `${colheitaDetailFiles.length} fotos` }}
+                                </n-button>
+                            </n-space>
+                        </n-space>
+                    </div>
+                    <div v-else style="display: flex; justify-content: center; margin-bottom: 50px;">
+                        <n-button type="primary" :disabled="colheitaDetailUploading" @click="triggerColheitaDetailFilePicker">
+                            + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
+                        </n-button>
+                    </div>
+
+                    <!-- Quantity + unidade (inline editable), styled like the date stamp. -->
+                    <div class="modal-date-stamp" style="justify-content: flex-start;">
+                        <span class="modal-date-stamp-label">Quantidade colhida:</span>
+                        <template v-if="!editingColheitaQty">
+                            <span class="colheita-detail-value">
+                                {{ colheitaDetail.quantidade_colhida ?? '—' }}
+                                <span v-if="colheitaDetail.unidade" style="margin-left: 4px;">
+                                    {{ colheitaDetail.unidade.unidade }}
+                                </span>
+                            </span>
+                            <n-button
+                                text
+                                size="tiny"
+                                class="inline-edit-pencil"
+                                title="Editar quantidade e unidade"
+                                @click="startEditColheitaQty"
+                            >
+                                <template #icon>
+                                    <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                </template>
+                            </n-button>
+                        </template>
+                    </div>
+                    <template v-if="editingColheitaQty">
+                        <n-space :wrap="false" justify="center" style="gap: 4px;">
+                            <n-input
+                                v-model:value="colheitaQtyInput"
+                                size="small"
+                                placeholder="Ex: 1.5"
+                                :disabled="savingColheitaQty"
+                                style="max-width: 140px;"
+                                @keyup.enter="saveColheitaQty"
+                                @keyup.escape="cancelEditColheitaQty"
+                            />
+                            <n-select
+                                v-model:value="colheitaUnidadeInput"
+                                size="small"
+                                :options="unidadeSelectOptions"
+                                :disabled="savingColheitaQty || unidades.length === 0"
+                                placeholder="unidade"
+                                clearable
+                                filterable
+                                style="width: 140px;"
+                            />
+                        </n-space>
+                        <n-space justify="center" style="margin-top: 4px; gap: 4px;">
+                            <n-button
+                                size="tiny"
+                                type="primary"
+                                :loading="savingColheitaQty"
+                                @click="saveColheitaQty"
+                            >
+                                Salvar
+                            </n-button>
+                            <n-button size="tiny" :disabled="savingColheitaQty" @click="cancelEditColheitaQty">
+                                Cancelar
                             </n-button>
                         </n-space>
-                    </n-space>
+                    </template>
+
+                    <!-- Date stamp + Anotações section -->
+                    <div class="modal-date-stamp" style="justify-content: flex-start;">
+                        <span class="modal-date-stamp-label">Data da Colheita:</span>
+                        <span class="colheita-detail-value">
+                            {{ colheitaDetail.data_colheita
+                                ? new Date(colheitaDetail.data_colheita).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                : 'sem data' }}
+                        </span>
+                    </div>
+                    <n-divider style="margin: 4px 0;">Anotações</n-divider>
+                    <n-spin v-if="colheitaComentariosLoading" />
+                    <template v-else>
+                        <n-empty v-if="colheitaComentarios.length === 0" description="Nenhuma anotação ainda" size="small" />
+                        <div v-else class="plantio-comentarios-list">
+                            <div v-for="cm in colheitaComentarios" :key="cm.id" class="plantio-comentario-row">
+                                <div class="plantio-comentario-meta">
+                                    <UserChip :user="cm.creator" />
+                                    <span v-if="cm.data_do_comentario" class="plantio-comentario-date">
+                                        {{ new Date(cm.data_do_comentario).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) }}
+                                    </span>
+                                    <span v-else class="plantio-comentario-date-empty">sem data</span>
+                                    <n-button
+                                        circle
+                                        size="tiny"
+                                        type="error"
+                                        title="Excluir anotação"
+                                        :loading="colheitaComentarioDeletingId === cm.id"
+                                        @click="removeColheitaComentario(cm.id)"
+                                    >
+                                        <template #icon>
+                                            <n-icon>
+                                                <svg viewBox="0 0 24 24">
+                                                    <path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z" />
+                                                </svg>
+                                            </n-icon>
+                                        </template>
+                                    </n-button>
+                                </div>
+                                <div class="plantio-comentario-text">{{ cm.comentario }}</div>
+                            </div>
+                        </div>
+                    </template>
+
+                    <div style="display: flex; justify-content: center; margin-top: 12px;">
+                        <n-button size="small" type="primary" @click="showColheitaAnotacaoModal = true">
+                            + anotação
+                        </n-button>
+                    </div>
+
+                    <!-- Plantio vinculado section -->
+                    <n-divider style="margin: 4px 0;">Plantio vinculado</n-divider>
+                    <n-button v-if="!colheitaDetail.plantio" type="primary" block style="margin-bottom: 12px;" @click="openPlantioModalForColheita">
+                        <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg></n-icon><span style="font-weight: bold;">+ plantio</span>
+                    </n-button>
+                    <div v-else style="margin-bottom: 12px;">
+                        <div class="plantios-list-header" style="margin-bottom: 6px;">
+                            <span style="display: flex; align-items: center; gap: 6px;">
+                                <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg>
+                                Plantio (1)
+                            </span>
+                        </div>
+                        <div
+                            class="plantio-row plantio-row-clickable"
+                            role="button"
+                            tabindex="0"
+                            @click="goToPlantio(colheitaDetail.plantio.id)"
+                            @keyup.enter="goToPlantio(colheitaDetail.plantio.id)"
+                        >
+                            <div class="plantio-row-thumb">
+                                <img v-if="colheitaDetail.plantio.imagem_url" :src="colheitaDetail.plantio.imagem_url" alt="" />
+                                <n-icon v-else :size="32" class="plantio-row-emoji-icon"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17.92 7.02C17.45 4.18 14.97 2 12 2c-2.97 0-5.45 2.18-5.92 5.02C4.97 7.55 3 9.75 3 12.5c0 3.31 2.69 6 6 6h8c3.31 0 6-2.69 6-6 0-2.75-1.97-5.02-4.08-5.48z"/></svg></n-icon>
+                            </div>
+                            <div class="plantio-row-body">
+                                <div class="plantio-row-meta">
+                                    <span class="plantio-row-date">
+                                        {{ colheitaDetail.plantio.data_plantio
+                                            ? new Date(colheitaDetail.plantio.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                            : 'Data não informada' }}
+                                    </span>
+                                    <UserChip v-if="colheitaDetail.plantio.creator" :user="colheitaDetail.plantio.creator" />
+                                </div>
+                                <div v-if="colheitaDetail.plantio.descricao" class="plantio-row-desc">
+                                    {{ colheitaDetail.plantio.descricao }}
+                                </div>
+                            </div>
+                            <svg class="plantio-row-action" :title="VIS_LABELS_M[colheitaDetail.plantio.visibility]" viewBox="0 0 24 24" style="width: 14px; height: 14px; opacity: 0.6;">
+                                <path v-if="colheitaDetail.plantio.visibility === 'private'" fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/>
+                                <path v-else-if="colheitaDetail.plantio.visibility === 'public'" fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
+                                <path v-else fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/>
+                            </svg>
+                            <n-button
+                                circle
+                                size="tiny"
+                                type="error"
+                                class="plantio-row-action"
+                                title="Desvincular plantio"
+                                :loading="colheitaUnlinkingPlantio"
+                                @click.stop="unlinkColheitaPlantio"
+                            >
+                                <template #icon>
+                                    <n-icon>
+                                        <svg viewBox="0 0 24 24">
+                                            <path fill="#000" d="M17 7h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1 0 1.43-.98 2.63-2.31 2.98l1.46 1.46C20.88 15.61 22 13.86 22 12c0-2.76-2.24-5-5-5zm-1 4h-2.19l2 2H16v-2zM2 4.27l3.11 3.11A4.991 4.991 0 0 0 2 12c0 2.76 2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1 0-1.71 1.39-3.1 3.1-3.1h1.73L10 10.1V10H8.27L2 3.73 2 4.27zM8 13h2.1l-2-2H8v2z" />
+                                        </svg>
+                                    </n-icon>
+                                </template>
+                            </n-button>
+                        </div>
+                    </div>
+                </n-space>
+            </n-card>
+        </n-modal>
+
+        <!-- Create colheita modal -->
+        <n-modal v-model:show="showColheitaCreateModal" :mask-closable="!colheitaCreating">
+            <n-card style="width: 480px" :bordered="false" size="huge" role="dialog" aria-modal="true">
+                <template #header>
+                    <div style="display: flex; align-items: center; gap: 6px;">
+                        <n-icon :size="18">
+                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+                        </n-icon>
+                        <span>+ colheita</span>
+                    </div>
+                </template>
+                <template #header-extra>
+                    <n-button text :disabled="colheitaCreating && linkingExistingColheita" @click="cancelColheitaCreate">
+                        <span style="font-size: 2rem; line-height: 1; font-weight: 300;">✕</span>
+                    </n-button>
+                </template>
+                <n-space vertical size="medium">
+                    <!-- Mode toggle — only when opened from plantio detail -->
+                    <template v-if="colheitaCreateContext?.kind === 'plantio'">
+                        <n-button-group style="width: 100%;">
+                            <n-button
+                                :type="colheitaFromPlantioMode === 'criar' ? 'primary' : 'default'"
+                                style="flex: 1;"
+                                :disabled="colheitaCreating || linkingExistingColheita"
+                                @click="colheitaFromPlantioMode = 'criar'"
+                            >+ Criar</n-button>
+                            <n-button
+                                :type="colheitaFromPlantioMode === 'vincular' ? 'primary' : 'default'"
+                                style="flex: 1;"
+                                :disabled="colheitaCreating || linkingExistingColheita"
+                                @click="colheitaFromPlantioMode = 'vincular'"
+                            >
+                                <template #icon>
+                                    <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg></n-icon>
+                                </template>
+                                Vincular
+                            </n-button>
+                        </n-button-group>
+
+                        <template v-if="colheitaFromPlantioMode === 'vincular'">
+                            <div style="margin-top: 70px; max-height: 220px; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column;">
+                                <n-empty v-if="linkableColheitasOptions.length === 0" description="Nenhuma colheita disponível" size="small" style="padding: 8px 0;" />
+                                <div
+                                    v-for="opt in linkableColheitasOptions"
+                                    :key="opt.value"
+                                    class="plantio-row plantio-row-clickable"
+                                    :style="linkExistingColheitaSelectedId === opt.value ? 'background-color: rgba(24,160,88,0.15); outline: 2px solid rgba(24,160,88,0.6); outline-offset: -2px;' : ''"
+                                    role="button"
+                                    tabindex="0"
+                                    @click="linkExistingColheitaSelectedId = linkExistingColheitaSelectedId === opt.value ? null : opt.value"
+                                    @keyup.enter="linkExistingColheitaSelectedId = linkExistingColheitaSelectedId === opt.value ? null : opt.value"
+                                >
+                                    <div class="plantio-row-thumb">
+                                        <img v-if="opt.imagem_url" :src="opt.imagem_url" alt="" />
+                                        <n-icon v-else :size="32" class="plantio-row-emoji-icon"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/></svg></n-icon>
+                                    </div>
+                                    <div class="plantio-row-body">
+                                        <div class="plantio-row-meta">
+                                            <span class="plantio-row-date">{{ opt.label }}</span>
+                                            <UserChip v-if="opt.creator" :user="opt.creator" />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <n-button
+                                type="primary"
+                                :block="true"
+                                :disabled="!linkExistingColheitaSelectedId"
+                                :loading="linkingExistingColheita"
+                                @click="handleLinkExistingColheitaToPlantio"
+                            >
+                                <template #icon>
+                                    <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg></n-icon>
+                                </template>
+                                <span style="font-weight: bold;">vincular colheita</span>
+                            </n-button>
+                        </template>
+                    </template>
+
+                    <!-- Create form — always for from-planta, only when mode=criar for from-plantio -->
+                    <template v-if="colheitaCreateContext?.kind !== 'plantio' || colheitaFromPlantioMode === 'criar'">
+                        <template v-if="colheitaCreateContext?.kind === 'planta'">
+                            <n-text depth="3" style="font-size: 0.85rem;">Vincular a um plantio (opcional)</n-text>
+                            <n-select
+                                v-model:value="colheitaForm.linkedPlantioId"
+                                :options="colheitaCreatePlantioOptions"
+                                :disabled="colheitaCreating"
+                                placeholder="Sem plantio (colheita avulsa)"
+                                clearable
+                                filterable
+                            />
+                        </template>
+
+                        <div :style="{ marginTop: colheitaCreateContext?.kind === 'plantio' ? '70px' : '50px' }">
+                            <n-date-picker v-model:value="colheitaForm.data" type="date" :disabled="colheitaCreating" format="dd/MM/yyyy" clearable placeholder="Selecionar Data" />
+                        </div>
+
+                        <n-text depth="3" style="font-size: 0.85rem;">Quantidade colhida (opcional)</n-text>
+                        <div class="qty-row">
+                            <n-input v-model:value="colheitaForm.quantidade" placeholder="Ex: 1.5" :disabled="colheitaCreating" class="qty-input" />
+                            <n-select v-model:value="colheitaForm.unidadeId" :options="unidadeSelectOptions" :disabled="colheitaCreating" :loading="unidades.length === 0" placeholder="unidade" clearable filterable class="qty-unit-select" />
+                        </div>
+
+                        <input ref="colheitaFileInputRef" type="file" accept="image/*" multiple style="display: none;" @change="onColheitaFileSelected" />
+                        <div v-if="colheitaFiles.length > 0" class="multi-photo-preview">
+                            <div v-for="(f, i) in colheitaFiles" :key="i" class="multi-photo-thumb">
+                                <img :src="colheitaFilePreviews[i]" alt="" />
+                                <n-button circle size="tiny" type="error" :disabled="colheitaCreating" class="multi-photo-remove" @click="removeColheitaFileAt(i)">✕</n-button>
+                            </div>
+                            <n-button class="multi-photo-add" :disabled="colheitaCreating" @click="triggerColheitaFilePicker">+</n-button>
+                        </div>
+                        <div v-else style="display: flex; justify-content: center; margin-bottom: 50px;">
+                            <n-button type="primary" :disabled="colheitaCreating" @click="triggerColheitaFilePicker">
+                                + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
+                            </n-button>
+                        </div>
+                        <n-button type="primary" :block="true" :loading="colheitaCreating" @click="handleCreateColheita">
+                            <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg></n-icon><span style="font-weight: bold;">+ colheita</span>
+                        </n-button>
+                    </template>
                 </n-space>
             </n-card>
         </n-modal>
 
         <!-- Create plantio modal (inline, attached to the selected plant) -->
-        <n-modal v-model:show="showPlantioModal" :mask-closable="!plantioCreating">
-            <n-card style="width: 480px" :title="plantioModalTitle" :bordered="false" size="huge" role="dialog" aria-modal="true">
+        <n-modal v-model:show="showPlantioModal" :mask-closable="!plantioCreating && !linkingExistingPlantio">
+            <n-card style="width: 480px" :bordered="false" size="huge" role="dialog" aria-modal="true">
+                <template #header>
+                    <div style="display: flex; align-items: center; gap: 6px;">
+                        <n-icon :size="18">
+                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z" /></svg>
+                        </n-icon>
+                        <span><span style="font-size: 1.5rem; font-weight: 800; line-height: 1;">+</span> plantio</span>
+                    </div>
+                </template>
+                <template #header-extra>
+                    <n-button text :disabled="plantioCreating || linkingExistingPlantio" @click="cancelPlantioCreate">
+                        <span style="font-size: 2rem; line-height: 1; font-weight: 300;">✕</span>
+                    </n-button>
+                </template>
                 <n-space vertical size="medium">
-                    <n-text depth="3" style="font-size: 0.85rem;">Data do plantio (opcional)</n-text>
-                    <n-date-picker
-                        v-model:value="plantioForm.data"
-                        type="date"
-                        :disabled="plantioCreating"
-                        format="dd/MM/yyyy"
-                        clearable
-                    />
-
-                    <n-input
-                        v-model:value="plantioForm.descricao"
-                        type="textarea"
-                        placeholder="Descrição do plantio (opcional, ex: canteiro 3, profundidade ~1cm, espaçamento 30cm)"
-                        :disabled="plantioCreating"
-                        :autosize="{ minRows: 3, maxRows: 6 }"
-                        maxlength="5000"
-                        show-count
-                    />
-
-                    <n-divider style="margin: 4px 0;">Fotos do plantio (opcional)</n-divider>
-                    <input
-                        ref="plantioFileInputRef"
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        style="display: none;"
-                        @change="onPlantioFileSelected"
-                    />
-                    <div v-if="plantioFiles.length > 0" class="multi-photo-preview">
-                        <div v-for="(f, i) in plantioFiles" :key="i" class="multi-photo-thumb">
-                            <img :src="plantioFilePreviews[i]" alt="Pré-visualização" />
+                    <!-- Mode toggle — only when opened from colheita detail -->
+                    <template v-if="colheitaToLinkPlantioId !== null">
+                        <n-button-group style="width: 100%;">
                             <n-button
-                                circle
-                                size="tiny"
-                                type="error"
-                                :disabled="plantioCreating"
-                                class="multi-photo-remove"
-                                title="Remover"
-                                @click="removePlantioFileAt(i)"
+                                :type="plantioFromColheitaMode === 'criar' ? 'primary' : 'default'"
+                                style="flex: 1;"
+                                :disabled="plantioCreating || linkingExistingPlantio"
+                                @click="plantioFromColheitaMode = 'criar'"
+                            >+ Criar</n-button>
+                            <n-button
+                                :type="plantioFromColheitaMode === 'vincular' ? 'primary' : 'default'"
+                                style="flex: 1;"
+                                :disabled="plantioCreating || linkingExistingPlantio"
+                                @click="plantioFromColheitaMode = 'vincular'"
                             >
-                                ✕
+                                <template #icon>
+                                    <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg></n-icon>
+                                </template>
+                                Vincular
+                            </n-button>
+                        </n-button-group>
+
+                        <template v-if="plantioFromColheitaMode === 'vincular'">
+                            <div style="margin-top: 70px; max-height: 220px; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column;">
+                                <n-empty v-if="linkablePlantiosForColheitaOptions.length === 0" description="Nenhuma plantio disponível" size="small" style="padding: 8px 0;" />
+                                <div
+                                    v-for="opt in linkablePlantiosForColheitaOptions"
+                                    :key="opt.value"
+                                    class="plantio-row plantio-row-clickable"
+                                    :style="linkExistingPlantioSelectedId === opt.value ? 'background-color: rgba(24,160,88,0.15); outline: 2px solid rgba(24,160,88,0.6); outline-offset: -2px;' : ''"
+                                    role="button"
+                                    tabindex="0"
+                                    @click="linkExistingPlantioSelectedId = linkExistingPlantioSelectedId === opt.value ? null : opt.value"
+                                    @keyup.enter="linkExistingPlantioSelectedId = linkExistingPlantioSelectedId === opt.value ? null : opt.value"
+                                >
+                                    <div class="plantio-row-thumb">
+                                        <img v-if="opt.imagem_url" :src="opt.imagem_url" alt="" />
+                                        <n-icon v-else :size="32" class="plantio-row-emoji-icon"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg></n-icon>
+                                    </div>
+                                    <div class="plantio-row-body">
+                                        <div class="plantio-row-meta">
+                                            <span class="plantio-row-date">{{ opt.label }}</span>
+                                            <UserChip v-if="opt.creator" :user="opt.creator" />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <n-button
+                                type="primary"
+                                :block="true"
+                                :disabled="!linkExistingPlantioSelectedId"
+                                :loading="linkingExistingPlantio"
+                                @click="handleLinkExistingPlantioToColheita"
+                            >
+                                <template #icon>
+                                    <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg></n-icon>
+                                </template>
+                                <span style="font-weight: bold;">vincular plantio</span>
+                            </n-button>
+                        </template>
+                    </template>
+
+                    <!-- Create form — always for from-planta, only when mode=criar for from-colheita -->
+                    <template v-if="colheitaToLinkPlantioId === null || plantioFromColheitaMode === 'criar'">
+                        <div :style="{ marginTop: colheitaToLinkPlantioId !== null ? '70px' : '50px' }">
+                            <n-date-picker v-model:value="plantioForm.data" type="date" :disabled="plantioCreating" format="dd/MM/yyyy" clearable placeholder="Selecionar Data" />
+                        </div>
+
+                        <input ref="plantioFileInputRef" type="file" accept="image/*" multiple style="display: none;" @change="onPlantioFileSelected" />
+                        <div v-if="plantioFiles.length > 0" class="multi-photo-preview">
+                            <div v-for="(f, i) in plantioFiles" :key="i" class="multi-photo-thumb">
+                                <img :src="plantioFilePreviews[i]" alt="Pré-visualização" />
+                                <n-button circle size="tiny" type="error" :disabled="plantioCreating" class="multi-photo-remove" title="Remover" @click="removePlantioFileAt(i)">✕</n-button>
+                            </div>
+                            <n-button class="multi-photo-add" :disabled="plantioCreating" @click="triggerPlantioFilePicker">+</n-button>
+                        </div>
+                        <div v-else style="display: flex; justify-content: center; margin-bottom: 50px;">
+                            <n-button type="primary" :disabled="plantioCreating" @click="triggerPlantioFilePicker">
+                                + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
                             </n-button>
                         </div>
-                        <n-button class="multi-photo-add" :disabled="plantioCreating" @click="triggerPlantioFilePicker">+</n-button>
-                    </div>
-                    <n-button v-else block :disabled="plantioCreating" @click="triggerPlantioFilePicker">
-                        + Selecionar fotos
-                    </n-button>
-
-                    <n-alert type="info" :show-icon="false" style="font-size: 0.8rem;">
-                        Plantios começam <strong>privados</strong>. Você pode torná-los públicos depois.
-                    </n-alert>
-
-                    <n-space justify="end">
-                        <n-button :disabled="plantioCreating" @click="cancelPlantioCreate">Cancelar</n-button>
-                        <n-button
-                            type="primary"
-                            :loading="plantioCreating"
-                            @click="handleCreatePlantio"
-                        >
-                            Cadastrar plantio
+                        <n-button type="primary" :block="true" :loading="plantioCreating" @click="handleCreatePlantio">
+                            <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg></n-icon><span style="font-weight: bold;">+ plantio</span>
                         </n-button>
-                    </n-space>
+                    </template>
                 </n-space>
             </n-card>
         </n-modal>
@@ -663,14 +1571,18 @@
                     />
                     <n-input
                         v-model:value="form.especie_nome_cientifico"
-                        placeholder="Nome científico (opcional, ex: Solanum lycopersicum)"
+                        placeholder="Nome científico ( Genero especie)"
                         :disabled="creating"
                         maxlength="255"
                         show-count
                     />
-                    <n-text depth="3" style="font-size: 0.75rem; margin-top: -8px;">
-                        Não sabe o nome científico? Tudo bem, pode deixar em branco.
-                    </n-text>
+                    <n-input
+                        v-model:value="form.especie_variedade"
+                        placeholder="Variedade (opcional, ex: Cereja, Caqui, Roxa)"
+                        :disabled="creating"
+                        maxlength="255"
+                        show-count
+                    />
                     <n-input
                         v-model:value="form.descricao"
                         type="textarea"
@@ -681,8 +1593,6 @@
                         show-count
                     />
 
-                    <!-- Fotos iniciais -->
-                    <n-divider style="margin: 4px 0;">Fotos iniciais (opcional)</n-divider>
                     <input
                         ref="fileInputRef"
                         type="file"
@@ -714,18 +1624,12 @@
                             +
                         </n-button>
                     </div>
-                    <n-button
-                        v-else
-                        @click="triggerFilePicker"
-                        :disabled="creating"
-                        block
-                    >
-                        + Selecionar fotos
-                    </n-button>
+                    <div v-else style="display: flex; justify-content: center; margin-bottom: 50px;">
+                        <n-button type="primary" :disabled="creating" @click="triggerFilePicker">
+                            + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
+                        </n-button>
+                    </div>
 
-                    <n-alert type="info" :show-icon="false" style="font-size: 0.8rem;">
-                        Esta planta começará como <strong>privada</strong>. Você pode torná-la pública depois.
-                    </n-alert>
 
                     <n-space justify="end">
                         <n-button :disabled="creating" @click="cancelCreate">Cancelar</n-button>
@@ -741,19 +1645,111 @@
                 </n-space>
             </n-card>
         </n-modal>
+
+        <!-- Plantio annotation modal -->
+        <n-modal v-model:show="showPlantioAnotacaoModal" :mask-closable="!comentarioPosting">
+            <n-card style="width: 440px;" :bordered="false" size="huge" role="dialog" aria-modal="true">
+                <template #header>
+                    <span style="display: flex; align-items: center; gap: 6px;">
+                        <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg>
+                        <span style="font-size: 1rem; font-weight: 600;">+ anotação</span>
+                    </span>
+                </template>
+                <template #header-extra>
+                    <n-button text :disabled="comentarioPosting" @click="showPlantioAnotacaoModal = false">
+                        <span style="font-size: 2rem; line-height: 1; font-weight: 300;">✕</span>
+                    </n-button>
+                </template>
+                <n-space vertical size="medium">
+                    <n-date-picker
+                        v-model:value="newComentarioDate"
+                        type="date"
+                        :disabled="comentarioPosting"
+                        format="dd/MM/yyyy"
+                        placeholder="Data da anotação (opcional)"
+                        clearable
+                    />
+                    <n-input
+                        v-model:value="newComentarioText"
+                        type="textarea"
+                        placeholder="Escreva uma anotação sobre este plantio..."
+                        :disabled="comentarioPosting"
+                        :autosize="{ minRows: 3, maxRows: 8 }"
+                        maxlength="5000"
+                        show-count
+                    />
+                    <n-button
+                        type="primary"
+                        block
+                        :loading="comentarioPosting"
+                        :disabled="!newComentarioText.trim()"
+                        @click="postComentario"
+                    >
+                        + anotação
+                    </n-button>
+                </n-space>
+            </n-card>
+        </n-modal>
+
+        <!-- Colheita annotation modal -->
+        <n-modal v-model:show="showColheitaAnotacaoModal" :mask-closable="!colheitaComentarioPosting">
+            <n-card style="width: 440px;" :bordered="false" size="huge" role="dialog" aria-modal="true">
+                <template #header>
+                    <span style="display: flex; align-items: center; gap: 6px;">
+                        <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+                        <span style="font-size: 1rem; font-weight: 600;">+ anotação</span>
+                    </span>
+                </template>
+                <template #header-extra>
+                    <n-button text :disabled="colheitaComentarioPosting" @click="showColheitaAnotacaoModal = false">
+                        <span style="font-size: 2rem; line-height: 1; font-weight: 300;">✕</span>
+                    </n-button>
+                </template>
+                <n-space vertical size="medium">
+                    <n-date-picker
+                        v-model:value="newColheitaComentarioDate"
+                        type="date"
+                        :disabled="colheitaComentarioPosting"
+                        format="dd/MM/yyyy"
+                        placeholder="Data da anotação (opcional)"
+                        clearable
+                    />
+                    <n-input
+                        v-model:value="newColheitaComentarioText"
+                        type="textarea"
+                        placeholder="Escreva uma anotação sobre esta colheita..."
+                        :disabled="colheitaComentarioPosting"
+                        :autosize="{ minRows: 3, maxRows: 8 }"
+                        maxlength="5000"
+                        show-count
+                    />
+                    <n-button
+                        type="primary"
+                        block
+                        :loading="colheitaComentarioPosting"
+                        :disabled="!newColheitaComentarioText.trim()"
+                        @click="postColheitaComentario"
+                    >
+                        + anotação
+                    </n-button>
+                </n-space>
+            </n-card>
+        </n-modal>
     </n-dialog-provider>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, h } from 'vue'
 import { useRouter } from 'vue-router'
 import { useDialog, useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
+import UserChip from '../components/UserChip.vue'
 
 interface PlantioInline {
   id: string
+  planta_ou_semente_id: string | null
   data_plantio: string | null
   descricao: string | null
   visibility: Visibility
@@ -762,6 +1758,9 @@ interface PlantioInline {
   denounced: boolean
   imagem_url: string | null
   created_at: string
+  /** Filled in after fetchPlantioDetail() runs on modal open. */
+  creator?: { id: string; username_slug: string | null; nome: string | null } | null
+  visibility_creator?: { id: string; username_slug: string | null; nome: string | null } | null
 }
 
 const VIS_ICONS: Record<Visibility, string> = {
@@ -770,11 +1769,17 @@ const VIS_ICONS: Record<Visibility, string> = {
   super_public: '🌍',
 }
 
+const VIS_PATHS: Record<Visibility, string> = {
+  private:      'M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z',
+  public:       'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
+  super_public: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z',
+}
+
 // Masculine forms for plantio (planta is feminine).
 const VIS_LABELS_M: Record<Visibility, string> = {
-  private:      '🔒 Privado',
-  public:       '👥 Amigos',
-  super_public: '🌍 Público',
+  private:      'Privado',
+  public:       'Amigos',
+  super_public: 'Público',
 }
 
 type Visibility = 'private' | 'public' | 'super_public'
@@ -783,30 +1788,43 @@ interface PlantaImagemItem {
   id: string
   url: string
   principal: boolean
+  creator: { id: string; username_slug: string | null; nome: string | null } | null
 }
 
 interface PlantaListItem {
   id: string
   nome: string | null
+  /** Whoever set the current popular name (most-recent planta_nomes row). */
+  nome_creator: { id: string; username_slug: string | null; nome: string | null } | null
   descricao: string | null
   imagem_url: string | null
   imagem_urls: string[]
   imagens: PlantaImagemItem[]
   especie_id: string
-  especie: { id: string; nome_cientifico: string | null; genero: string | null; familia: string | null } | null
+  especie: { id: string; nome_cientifico: string | null; variedade: string | null; genero: string | null; familia: string | null } | null
   visibility: Visibility
   /** @deprecated derived from visibility — kept for back-compat in some helpers */
   public: boolean
   denounced: boolean
   allowed: boolean
   created_at: string
+  /** Plant owner — used to attribute scientific-name (Especie has no creator). */
+  creator: { id: string; username_slug: string | null; nome: string | null } | null
+  /** Whoever last changed visibility — falls back to plant creator on the backend. */
+  visibility_creator: { id: string; username_slug: string | null; nome: string | null } | null
+  /**
+   * False when other users have contributed to this plant's data — in that case
+   * sharing it publicly would expose third-party data without consent (LGPD /
+   * Marco Civil), so the visibility dropdown locks to `private`.
+   */
+  can_share: boolean
   plantios: PlantioInline[]
 }
 
 const VIS_LABELS: Record<Visibility, string> = {
-  private:      '🔒 Privada',
-  public:       '👥 Amigos',
-  super_public: '🌍 Pública',
+  private:      'Privada',
+  public:       'Amigos',
+  super_public: 'Pública',
 }
 
 const VIS_TAG_TYPE: Record<Visibility, 'default' | 'info' | 'success'> = {
@@ -826,6 +1844,40 @@ const message   = useMessage()
 const dialog    = useDialog()
 const authStore = useAuthStore()
 
+// Track viewport width so the detail modals can drop n-card's huge default
+// padding on mobile only — Naive UI sets that padding via CSS vars + inline
+// styles that scoped CSS (even with !important) cannot reliably override.
+const isMobileViewport = ref(typeof window !== 'undefined' && window.innerWidth <= 640)
+function handleMobileViewportResize() {
+    isMobileViewport.value = window.innerWidth <= 640
+}
+onMounted(() => window.addEventListener('resize', handleMobileViewportResize))
+onBeforeUnmount(() => window.removeEventListener('resize', handleMobileViewportResize))
+const detailModalContentStyle = computed(() =>
+    isMobileViewport.value ? { padding: '10px' } : undefined,
+)
+
+const detailModalHeaderStyle = computed(() =>
+    isMobileViewport.value ? { paddingLeft: '0' } : undefined,
+)
+
+// Map the system / browser back button to "close the open detail modal"
+// instead of leaving the page. We push one history entry per modal open and
+// consume it on UI close; popstate from the back button just hides the modal.
+let closingDetailModalViaBack = false
+function handleDetailModalPopstate() {
+    // Close the topmost open modal first — colheita can sit on top of plantio.
+    if (showColheitaDetail.value) {
+        closingDetailModalViaBack = true
+        showColheitaDetail.value = false
+    } else if (showPlantioDetail.value) {
+        closingDetailModalViaBack = true
+        showPlantioDetail.value = false
+    }
+}
+onMounted(() => window.addEventListener('popstate', handleDetailModalPopstate))
+onBeforeUnmount(() => window.removeEventListener('popstate', handleDetailModalPopstate))
+
 const plantas        = ref<PlantaListItem[]>([])
 const loading        = ref(true)
 const showCreate     = ref(false)
@@ -840,6 +1892,14 @@ const savingNomeId            = ref<string | null>(null)
 const editingCientificoForId  = ref<string | null>(null)
 const cientificoEditInput     = ref('')
 const savingCientificoId      = ref<string | null>(null)
+
+const editingVariedadeForId   = ref<string | null>(null)
+const variedadeEditInput      = ref('')
+const savingVariedadeId       = ref<string | null>(null)
+
+const editingDescricaoForId   = ref<string | null>(null)
+const descricaoEditInput      = ref('')
+const savingDescricaoId       = ref<string | null>(null)
 
 // ── Photo add / delete on plant cards ──────────────────────────────────────
 const plantaPhotoInputRefs    = ref<Record<string, HTMLInputElement | null>>({})
@@ -861,7 +1921,7 @@ const filteredPlantas = computed(() => {
     return popular.includes(q) || cientifico.includes(q)
   })
 })
-const form        = ref({ nome: '', especie_nome_cientifico: '', descricao: '' })
+const form        = ref({ nome: '', especie_nome_cientifico: '', especie_variedade: '', descricao: '' })
 
 // File state for the optional initial photos (multi).
 const fileInputRef = ref<HTMLInputElement | null>(null)
@@ -879,6 +1939,14 @@ async function loadPlantas() {
       return
     }
     plantas.value = await res.json()
+    // Fetch colheitas in parallel after the plant list is loaded — they're a
+    // separate endpoint per plant (plantio-linked + standalone via espécie).
+    loadColheitasForAllPlantas()
+    // For plants with external contributors, peek for an open visibility
+    // proposal so the card can render the voting panel right away.
+    for (const p of plantas.value) {
+      if (!p.can_share) loadVisibilityProposal(p.id)
+    }
   } catch {
     message.error('Erro de conexão')
   } finally {
@@ -921,14 +1989,14 @@ function clearFile() {
 }
 
 function openCreateModal() {
-  form.value = { nome: '', especie_nome_cientifico: '', descricao: '' }
+  form.value = { nome: '', especie_nome_cientifico: '', especie_variedade: '', descricao: '' }
   clearFile()
   showCreate.value = true
 }
 
 function cancelCreate() {
   showCreate.value = false
-  form.value = { nome: '', especie_nome_cientifico: '', descricao: '' }
+  form.value = { nome: '', especie_nome_cientifico: '', especie_variedade: '', descricao: '' }
   clearFile()
 }
 
@@ -983,6 +2051,8 @@ async function handleCreate() {
     const body: Record<string, unknown> = { nome: form.value.nome.trim() }
     const cientifico = form.value.especie_nome_cientifico.trim()
     if (cientifico) body.especie_nome_cientifico = cientifico
+    const variedade = form.value.especie_variedade.trim()
+    if (variedade) body.especie_variedade = variedade
     if (form.value.descricao.trim()) body.descricao = form.value.descricao.trim()
     if (imagemIds.length > 0) body.imagem_ids = imagemIds
 
@@ -1090,6 +2160,18 @@ async function restorePlantio(plantaId: string, plantioId: string) {
       return
     }
     message.success('Plantio restaurado')
+
+    // Optimistic UI: drop the row from the cached deleted list immediately so
+    // the user sees it disappear without waiting for the server round-trip.
+    const cached = deletedPlantiosByPlant.value[plantaId]
+    if (cached) {
+      deletedPlantiosByPlant.value = {
+        ...deletedPlantiosByPlant.value,
+        [plantaId]: cached.filter((pl) => pl.id !== plantioId),
+      }
+    }
+
+    // Authoritative refresh: source of truth still wins if anything diverged.
     await loadPlantas()
     await refreshDeletedFor(plantaId)
   } catch {
@@ -1100,12 +2182,19 @@ async function restorePlantio(plantaId: string, plantioId: string) {
 }
 
 // ── Plantio detail modal ────────────────────────────────────────────────────
+interface UserChip {
+  id: string
+  username_slug: string | null
+  nome: string | null
+}
+
 interface PlantioImagemFull {
   id: string
   principal: boolean
   data_da_imagem: string | null
   created_at: string
   imagem: { id: string; imagem_url: string }
+  creator: UserChip | null
 }
 
 interface PlantioComentario {
@@ -1114,6 +2203,7 @@ interface PlantioComentario {
   data_do_comentario: string | null
   created_by: string
   created_at: string
+  creator: UserChip | null
 }
 
 const showPlantioDetail        = ref(false)
@@ -1130,20 +2220,13 @@ const detailFilePreviews       = ref<string[]>([])
 const detailFileDate           = ref<number | null>(null)
 const detailUploading          = ref(false)
 
+const showPlantioAnotacaoModal  = ref(false)
 const newComentarioText        = ref('')
 const newComentarioDate        = ref<number | null>(null)
 const comentarioPosting        = ref(false)
 const comentarioDeletingId     = ref<string | null>(null)
 const imagemDeletingId         = ref<string | null>(null)
 const plantioDetailPublicSaving = ref(false)
-
-const plantioDetailTitle = computed(() => {
-  const pl = plantioDetail.value
-  if (!pl) return ''
-  return pl.data_plantio
-    ? `Plantio · ${new Date(pl.data_plantio).toLocaleDateString('pt-BR', { dateStyle: 'medium' })}`
-    : 'Plantio · sem data'
-})
 
 async function openPlantioDetail(pl: PlantioInline) {
   plantioDetail.value = pl
@@ -1153,7 +2236,23 @@ async function openPlantioDetail(pl: PlantioInline) {
   newComentarioText.value = ''
   newComentarioDate.value = null
   clearDetailFile()
+  // Push a history entry so the system back button closes the modal first.
+  history.pushState({ detailModal: 'plantio' }, '')
+  // Pull the full record (which includes the creator profile) in parallel so
+  // the modal's "@username" attributions can render without a second click.
+  fetchPlantioDetail(pl.id)
   await Promise.all([loadDetailImagens(pl.id), loadDetailComentarios(pl.id)])
+}
+
+async function fetchPlantioDetail(plantioId: string) {
+  try {
+    const res = await api.get(`/auth/plantios/${plantioId}`)
+    if (!res.ok) return
+    const full = await res.json()
+    if (plantioDetail.value && plantioDetail.value.id === plantioId) {
+      plantioDetail.value = { ...plantioDetail.value, ...full }
+    }
+  } catch { /* silent — modal still works without the creator chip */ }
 }
 
 function closePlantioDetail() {
@@ -1170,6 +2269,11 @@ function onPlantioDetailAfterLeave() {
   clearDetailFile()
   newComentarioText.value = ''
   newComentarioDate.value = null
+  // If the modal closed via UI (X / mask / Esc), pop the history entry we
+  // pushed on open so the back stack stays in sync. The popstate listener
+  // sets the flag so we don't double-pop when back was the trigger.
+  if (closingDetailModalViaBack) closingDetailModalViaBack = false
+  else history.back()
 }
 
 async function loadDetailImagens(plantioId: string) {
@@ -1293,6 +2397,7 @@ async function postComentario() {
     plantioComentarios.value = [...plantioComentarios.value, data]
     newComentarioText.value = ''
     newComentarioDate.value = null
+    showPlantioAnotacaoModal.value = false
     message.success('Comentário adicionado')
   } catch {
     message.error('Erro de conexão')
@@ -1389,7 +2494,9 @@ async function changePlantioDetailVisibility(next: Visibility) {
     plantioDetail.value.visibility = data.visibility ?? next
     plantioDetail.value.public     = plantioDetail.value.visibility === 'super_public'
     message.success(`Plantio agora é ${VIS_LABELS_M[plantioDetail.value.visibility].toLowerCase()}`)
-    // Sync the inline plantio badge in the plant list.
+    // Refresh the modal's full state (so visibility_creator chip updates) and
+    // the plant list (so the inline plantio row tag reflects the new level).
+    fetchPlantioDetail(plantioDetail.value.id)
     await loadPlantas()
   } catch {
     message.error('Erro de conexão')
@@ -1406,6 +2513,9 @@ const plantioPlanta       = ref<PlantaListItem | null>(null)
 const plantioFileInputRef = ref<HTMLInputElement | null>(null)
 const plantioFiles        = ref<File[]>([])
 const plantioFilePreviews = ref<string[]>([])
+const plantioFromColheitaMode       = ref<'criar' | 'vincular'>('criar')
+const linkExistingPlantioSelectedId = ref<string | null>(null)
+const linkingExistingPlantio        = ref(false)
 
 const plantioModalTitle = computed(
   () => `Cadastrar plantio: ${plantioPlanta.value?.nome ?? '(sem nome)'}`,
@@ -1413,7 +2523,9 @@ const plantioModalTitle = computed(
 
 function openPlantioModal(p: PlantaListItem) {
   plantioPlanta.value = p
-  plantioForm.value = { data: null, descricao: '' }
+  plantioForm.value = { data: null, descricao: '', visibility: 'private' as Visibility }
+  plantioFromColheitaMode.value = 'criar'
+  linkExistingPlantioSelectedId.value = null
   clearPlantioFile()
   showPlantioModal.value = true
 }
@@ -1421,7 +2533,10 @@ function openPlantioModal(p: PlantaListItem) {
 function cancelPlantioCreate() {
   showPlantioModal.value = false
   plantioPlanta.value = null
-  plantioForm.value = { data: null, descricao: '' }
+  plantioForm.value = { data: null, descricao: '', visibility: 'private' as Visibility }
+  plantioFromColheitaMode.value = 'criar'
+  linkExistingPlantioSelectedId.value = null
+  colheitaToLinkPlantioId.value = null
   clearPlantioFile()
 }
 
@@ -1484,6 +2599,7 @@ async function handleCreatePlantio() {
       body.data_plantio = new Date(plantioForm.value.data).toISOString().slice(0, 10)
     }
     if (plantioForm.value.descricao.trim()) body.descricao = plantioForm.value.descricao.trim()
+    if (colheitaToLinkPlantioId.value) body.visibility = plantioForm.value.visibility
     if (imagemIds.length > 0) body.imagem_ids = imagemIds
 
     const res = await api.post('/auth/plantios', body)
@@ -1493,8 +2609,18 @@ async function handleCreatePlantio() {
       return
     }
     message.success('Plantio cadastrado!')
+    const newPlantioId = data?.plantio?.id as string | undefined
     cancelPlantioCreate()
     await loadPlantas()
+    if (newPlantioId && colheitaToLinkPlantioId.value) {
+      const colheitaId = colheitaToLinkPlantioId.value
+      colheitaToLinkPlantioId.value = null
+      const linkRes = await api.put(`/auth/colheitas/${colheitaId}/plantio`, { plantio_id: newPlantioId })
+      if (linkRes.ok) {
+        message.success('Plantio vinculado à colheita!')
+        fetchColheitaDetail(colheitaId)
+      }
+    }
   } catch {
     message.error('Erro de conexão')
   } finally {
@@ -1502,34 +2628,88 @@ async function handleCreatePlantio() {
   }
 }
 
-function goToPlanta(plantaId: string) {
-  router.push({ name: 'atualizar-planta', params: { plantaId } })
+function goToPlantio(plantioId: string) {
+  router.push({ name: 'plantio-detail', params: { plantioId } })
+}
+
+function goToColheita(colheitaId: string) {
+  router.push({ name: 'colheita-detail', params: { colheitaId } })
+}
+
+/**
+ * Build a shareable absolute URL for a plantio/colheita and either copy it to
+ * the clipboard or fall back to the Web Share API on mobile. Visibility still
+ * applies — the recipient must have permission to view.
+ */
+async function shareUrl(absoluteUrl: string, kind: 'plantio' | 'colheita') {
+  const title = kind === 'plantio' ? 'Plantio' : 'Colheita'
+  // Prefer the native share sheet on mobile when available — otherwise copy.
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title, url: absoluteUrl })
+      return
+    } catch (err) {
+      // User cancelled or share unsupported — fall through to clipboard.
+      if ((err as Error)?.name === 'AbortError') return
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(absoluteUrl)
+    message.success(`Link copiado: ${absoluteUrl}`)
+  } catch {
+    // Clipboard blocked (insecure context, no permission) — show the URL so the
+    // user can copy manually.
+    message.info(absoluteUrl, { duration: 8000 })
+  }
+}
+
+function sharePlantio(plantioId: string) {
+  const route = router.resolve({ name: 'plantio-detail', params: { plantioId } })
+  shareUrl(window.location.origin + route.href, 'plantio')
+}
+
+function shareColheita(colheitaId: string) {
+  const route = router.resolve({ name: 'colheita-detail', params: { colheitaId } })
+  shareUrl(window.location.origin + route.href, 'colheita')
 }
 
 /**
  * Builds the 3-option dropdown for the visibility selector. The current
  * level is shown but disabled so the user knows what's active.
  */
-function visibilityMenuOptions(current: Visibility) {
+function visibilityMenuOptions(current: Visibility, canShare: boolean = true) {
   const opts: Visibility[] = ['private', 'public', 'super_public']
-  return opts.map((level) => ({
-    key:      level,
-    label:    `${VIS_LABELS[level]} — ${VIS_DESCRIPTIONS[level]}`,
-    disabled: level === current,
-  }))
+  return opts.map((level) => {
+    const blockedByLgpd = !canShare && level !== 'private'
+    const text = blockedByLgpd ? `${VIS_LABELS[level]} 🔒 LGPD` : VIS_LABELS[level]
+    return {
+      key:   level,
+      label: () => h('div', { style: 'display: flex; align-items: center; justify-content: space-between; gap: 16px;' }, [
+        h('span', text),
+        h('svg', { viewBox: '0 0 24 24', style: 'width: 14px; height: 14px; flex-shrink: 0;' }, [
+          h('path', { fill: 'currentColor', d: VIS_PATHS[level] }),
+        ]),
+      ]),
+      disabled: level === current || blockedByLgpd,
+    }
+  })
 }
 
 async function changeVisibility(p: PlantaListItem, next: Visibility) {
   if (publicSavingId.value) return
   if (next === p.visibility) return
 
+  // Multi-contributor plants need a vote; route through the proposal flow.
+  const sharingMore =
+    (p.visibility === 'private' && (next === 'public' || next === 'super_public')) ||
+    (p.visibility === 'public'  && next === 'super_public')
+  if (sharingMore && !p.can_share) {
+    return openVisibilityProposal(p, next)
+  }
+
   // Confirmation only when sharing more (private → friends, anything → super).
   // Going more private (super → friends, friends → private) is one-tap.
-  const isSharingMore =
-    (p.visibility === 'private'      && (next === 'public' || next === 'super_public')) ||
-    (p.visibility === 'public'       && next === 'super_public')
-
-  if (isSharingMore) {
+  if (sharingMore) {
     const ok = await new Promise<boolean>((resolve) => {
       dialog.warning({
         title:        `Mudar visibilidade para "${VIS_LABELS[next]}"?`,
@@ -1560,6 +2740,123 @@ async function changeVisibility(p: PlantaListItem, next: Visibility) {
   } finally {
     publicSavingId.value = null
   }
+}
+
+// ── LGPD-consent voting flow ───────────────────────────────────────────────
+interface VoterEntry {
+  voter: { id: string; username_slug: string | null; nome: string | null } | null
+  vote: 'yes' | 'no'
+  voted_at: string
+}
+interface VisibilityProposal {
+  id: string
+  planta_ou_semente_id: string
+  proposed_visibility: Visibility
+  proposed_by: string
+  proposed_at: string
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'superseded'
+  proposer: { id: string; username_slug: string | null; nome: string | null } | null
+  contributors_count: number
+  yes_votes: number
+  no_votes: number
+  pending_count: number
+  my_vote: 'yes' | 'no' | null
+  i_am_contributor: boolean
+  i_am_proposer: boolean
+  voters: VoterEntry[]
+}
+
+const visibilityProposalsByPlanta = ref<Record<string, VisibilityProposal | null>>({})
+const visibilityProposalLoadingId = ref<string | null>(null)
+
+async function loadVisibilityProposal(plantaId: string) {
+  try {
+    const res = await api.get(`/auth/plantas/${plantaId}/visibility-proposal`)
+    if (res.ok) {
+      visibilityProposalsByPlanta.value = {
+        ...visibilityProposalsByPlanta.value,
+        [plantaId]: await res.json(),
+      }
+    }
+  } catch { /* silent — UI just hides the panel */ }
+}
+
+async function openVisibilityProposal(p: PlantaListItem, next: Visibility) {
+  if (next !== 'public' && next !== 'super_public') return
+  const ok = await new Promise<boolean>((resolve) => {
+    dialog.warning({
+      title:   `Abrir votação para tornar a planta "${VIS_LABELS[next]}"?`,
+      content: 'Outros usuários contribuíram com dados desta planta. '
+             + 'Por LGPD/Marco Civil, todos precisam aprovar antes de ela ficar visível.',
+      positiveText: 'Abrir votação',
+      negativeText: 'Cancelar',
+      onPositiveClick: () => resolve(true),
+      onNegativeClick: () => resolve(false),
+      onClose:         () => resolve(false),
+    })
+  })
+  if (!ok) return
+
+  visibilityProposalLoadingId.value = p.id
+  try {
+    const res = await api.post(`/auth/plantas/${p.id}/visibility-proposal`, { visibility: next })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao abrir votação')
+      return
+    }
+    visibilityProposalsByPlanta.value = {
+      ...visibilityProposalsByPlanta.value,
+      [p.id]: data,
+    }
+    message.success('Votação aberta — aguardando consentimento dos contribuintes.')
+  } catch { message.error('Erro de conexão') }
+  finally { visibilityProposalLoadingId.value = null }
+}
+
+async function castVisibilityVote(plantaId: string, proposalId: string, vote: 'yes' | 'no') {
+  visibilityProposalLoadingId.value = plantaId
+  try {
+    const res = await api.post(
+      `/auth/plantas/${plantaId}/visibility-proposal/${proposalId}/vote`,
+      { vote },
+    )
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao registrar voto')
+      return
+    }
+    visibilityProposalsByPlanta.value = {
+      ...visibilityProposalsByPlanta.value,
+      [plantaId]: data,
+    }
+    if (data === null) {
+      // Proposal was approved/rejected — reload plant to pick up new visibility.
+      await loadPlantas()
+      message.success(vote === 'yes' ? 'Voto a favor registrado' : 'Voto contrário registrado — proposta rejeitada.')
+    } else {
+      message.success('Voto registrado')
+    }
+  } catch { message.error('Erro de conexão') }
+  finally { visibilityProposalLoadingId.value = null }
+}
+
+async function cancelVisibilityProposal(plantaId: string, proposalId: string) {
+  visibilityProposalLoadingId.value = plantaId
+  try {
+    const res = await api.delete(`/auth/plantas/${plantaId}/visibility-proposal/${proposalId}`)
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      message.error(data?.error ?? 'Erro ao cancelar votação')
+      return
+    }
+    visibilityProposalsByPlanta.value = {
+      ...visibilityProposalsByPlanta.value,
+      [plantaId]: null,
+    }
+    message.success('Votação cancelada')
+  } catch { message.error('Erro de conexão') }
+  finally { visibilityProposalLoadingId.value = null }
 }
 
 // ── Inline name editing ─────────────────────────────────────────────────────
@@ -1633,7 +2930,7 @@ async function saveCientifico(p: PlantaListItem) {
       p.especie.id = data.especie_id
       p.especie.nome_cientifico = data.nome_cientifico
     } else {
-      p.especie = { id: data.especie_id, nome_cientifico: data.nome_cientifico, genero: null, familia: null }
+      p.especie = { id: data.especie_id, nome_cientifico: data.nome_cientifico, variedade: null, genero: null, familia: null }
     }
     message.success('Nome científico atualizado')
     cancelEditCientifico()
@@ -1641,6 +2938,86 @@ async function saveCientifico(p: PlantaListItem) {
     message.error('Erro de conexão')
   } finally {
     savingCientificoId.value = null
+  }
+}
+
+function startEditVariedade(p: PlantaListItem) {
+  cancelEditNome()
+  cancelEditCientifico()
+  editingVariedadeForId.value = p.id
+  variedadeEditInput.value = p.especie?.variedade ?? ''
+}
+
+function cancelEditVariedade() {
+  editingVariedadeForId.value = null
+  variedadeEditInput.value = ''
+}
+
+async function saveVariedade(p: PlantaListItem) {
+  const trimmed = variedadeEditInput.value.trim()
+  if (trimmed === (p.especie?.variedade ?? '').trim()) {
+    cancelEditVariedade()
+    return
+  }
+  savingVariedadeId.value = p.id
+  try {
+    const res = await api.put(`/auth/plantas/${p.id}/especie`, {
+      especie_variedade: trimmed,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao salvar variedade')
+      return
+    }
+    if (p.especie) {
+      p.especie.id = data.especie_id
+      p.especie.variedade = data.variedade
+    } else {
+      p.especie = { id: data.especie_id, variedade: data.variedade, nome_cientifico: null, genero: null, familia: null }
+    }
+    message.success('Variedade atualizada')
+    cancelEditVariedade()
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    savingVariedadeId.value = null
+  }
+}
+
+function startEditDescricao(p: PlantaListItem) {
+  cancelEditNome()
+  cancelEditCientifico()
+  cancelEditVariedade()
+  editingDescricaoForId.value = p.id
+  descricaoEditInput.value = p.descricao ?? ''
+}
+
+function cancelEditDescricao() {
+  editingDescricaoForId.value = null
+  descricaoEditInput.value = ''
+}
+
+async function saveDescricao(p: PlantaListItem) {
+  const trimmed = descricaoEditInput.value.trim()
+  if (trimmed === (p.descricao ?? '').trim()) {
+    cancelEditDescricao()
+    return
+  }
+  savingDescricaoId.value = p.id
+  try {
+    const res = await api.put(`/auth/plantas/${p.id}`, { descricao: trimmed || null })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao salvar descrição')
+      return
+    }
+    p.descricao = data.descricao ?? (trimmed || null)
+    message.success('Descrição atualizada')
+    cancelEditDescricao()
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    savingDescricaoId.value = null
   }
 }
 
@@ -1723,7 +3100,966 @@ async function confirmDeletePlantaImagem(p: PlantaListItem, plantaImagemId: stri
   }
 }
 
-onMounted(loadPlantas)
+// ── Colheitas (Stage 3) — mirrors plantio behavior under plant cards ───────
+interface ColheitaSummary {
+  id: string
+  especie_id: string | null
+  plantio_id: string | null
+  data_colheita: string | null
+  quantidade_colhida: number | string | null
+  unidade_id: string | null
+  descricao: string | null
+  visibility: Visibility
+  public: boolean
+  denounced: boolean
+  imagem_url: string | null
+  created_at: string
+  plantio: {
+    id: string
+    data_plantio: string | null
+    descricao: string | null
+    visibility: Visibility
+    imagem_url: string | null
+    creator?: UserChip | null
+  } | null
+  unidade: { id: string; unidade: string } | null
+  creator?: UserChip | null
+  visibility_creator?: UserChip | null
+}
+
+interface UnidadeOption {
+  id: string
+  unidade: string
+}
+
+interface ColheitaImagemFull {
+  id: string
+  principal: boolean
+  data_da_imagem: string | null
+  created_at: string
+  imagem: { id: string; imagem_url: string }
+  creator: UserChip | null
+}
+
+interface ColheitaComentarioItem {
+  id: string
+  comentario: string
+  data_do_comentario: string | null
+  created_by: string
+  created_at: string
+  creator: UserChip | null
+}
+
+const colheitas             = ref<ColheitaSummary[]>([])
+const colheitasLoading      = ref(false)
+const deletedColheitas      = ref<ColheitaSummary[]>([])
+const deletedColheitasLoading = ref(false)
+const viewingDeletedColheitas = ref(false)
+const colheitaActionId      = ref<string | null>(null)
+
+// Colheitas keyed by plant id — populated when the plant card needs to render
+// the Colheitas section. Loaded eagerly when plants list refreshes.
+const colheitasByPlanta     = ref<Record<string, ColheitaSummary[]>>({})
+const colheitasByPlantaLoading = ref<string[]>([])
+
+// Plant-card-level "view excluded colheitas" toggle + cache.
+const viewingDeletedColheitasFor   = ref<string[]>([])
+const deletedColheitasByPlanta     = ref<Record<string, ColheitaSummary[]>>({})
+const deletedColheitasByPlantaLoading = ref<string[]>([])
+
+function isViewingDeletedColheitasForPlanta(plantaId: string) {
+  return viewingDeletedColheitasFor.value.includes(plantaId)
+}
+
+async function toggleDeletedColheitasViewForPlanta(plantaId: string) {
+  if (isViewingDeletedColheitasForPlanta(plantaId)) {
+    viewingDeletedColheitasFor.value = viewingDeletedColheitasFor.value.filter((id) => id !== plantaId)
+    return
+  }
+  deletedColheitasByPlantaLoading.value = [...deletedColheitasByPlantaLoading.value, plantaId]
+  try {
+    const res = await api.get(`/auth/plantas/${plantaId}/colheitas/deleted`)
+    if (!res.ok) { message.error('Erro ao carregar colheitas excluídas'); return }
+    deletedColheitasByPlanta.value = {
+      ...deletedColheitasByPlanta.value,
+      [plantaId]: await res.json(),
+    }
+    viewingDeletedColheitasFor.value = [...viewingDeletedColheitasFor.value, plantaId]
+  } catch { message.error('Erro de conexão') }
+  finally {
+    deletedColheitasByPlantaLoading.value = deletedColheitasByPlantaLoading.value.filter((id) => id !== plantaId)
+  }
+}
+
+async function restoreColheitaForPlanta(plantaId: string, colheitaId: string) {
+  colheitaActionId.value = colheitaId
+  try {
+    const res = await api.put(`/auth/colheitas/${colheitaId}/restore`)
+    if (!res.ok) { message.error('Erro ao restaurar colheita'); return }
+    message.success('Colheita restaurada')
+
+    // Optimistic prune from the deleted cache so the row vanishes instantly.
+    const cached = deletedColheitasByPlanta.value[plantaId]
+    if (cached) {
+      deletedColheitasByPlanta.value = {
+        ...deletedColheitasByPlanta.value,
+        [plantaId]: cached.filter((c) => c.id !== colheitaId),
+      }
+    }
+
+    // Authoritative refresh of both lists.
+    const [r1, r2] = await Promise.all([
+      api.get(`/auth/plantas/${plantaId}/colheitas`),
+      api.get(`/auth/plantas/${plantaId}/colheitas/deleted`),
+    ])
+    if (r1.ok) {
+      colheitasByPlanta.value = { ...colheitasByPlanta.value, [plantaId]: await r1.json() }
+    }
+    if (r2.ok) {
+      deletedColheitasByPlanta.value = { ...deletedColheitasByPlanta.value, [plantaId]: await r2.json() }
+    }
+  } catch { message.error('Erro de conexão') }
+  finally { colheitaActionId.value = null }
+}
+
+// Unit-of-measure catalog. Loaded once on mount.
+const unidades                = ref<UnidadeOption[]>([])
+const unidadeSelectOptions    = computed(() =>
+  unidades.value.map((u) => ({ label: u.unidade, value: u.id })),
+)
+
+// Colheita create modal state
+const showColheitaCreateModal = ref(false)
+const colheitaCreating        = ref(false)
+const colheitaForm            = ref<{
+  data: number | null
+  quantidade: string
+  unidadeId: string | null
+  /** Optional — when context is 'planta', user can pick a plantio of this plant to link. */
+  linkedPlantioId: string | null
+  descricao: string
+  visibility: Visibility
+}>({
+  data: null, quantidade: '', unidadeId: null, linkedPlantioId: null, descricao: '', visibility: 'private' as Visibility,
+})
+const colheitaFileInputRef    = ref<HTMLInputElement | null>(null)
+const colheitaFiles           = ref<File[]>([])
+const colheitaFilePreviews    = ref<string[]>([])
+
+// Colheita detail modal state
+const showColheitaDetail            = ref(false)
+const colheitaDetail                = ref<ColheitaSummary | null>(null)
+const colheitaImagens               = ref<ColheitaImagemFull[]>([])
+const colheitaImagensLoading        = ref(false)
+const colheitaComentarios           = ref<ColheitaComentarioItem[]>([])
+const colheitaComentariosLoading    = ref(false)
+const colheitaDetailFileInputRef    = ref<HTMLInputElement | null>(null)
+const colheitaDetailFiles           = ref<File[]>([])
+const colheitaDetailFilePreviews    = ref<string[]>([])
+const colheitaDetailFileDate        = ref<number | null>(null)
+const colheitaDetailUploading       = ref(false)
+const colheitaImagemDeletingId      = ref<string | null>(null)
+const colheitaDetailVisSaving       = ref(false)
+const editingColheitaQty            = ref(false)
+const colheitaQtyInput              = ref('')
+const colheitaUnidadeInput          = ref<string | null>(null)
+const savingColheitaQty             = ref(false)
+const showColheitaAnotacaoModal     = ref(false)
+const newColheitaComentarioText     = ref('')
+const newColheitaComentarioDate     = ref<number | null>(null)
+const colheitaComentarioPosting     = ref(false)
+const colheitaComentarioDeletingId  = ref<string | null>(null)
+const colheitaUnlinkingPlantio      = ref(false)
+
+const linkPlantioSelectedId         = ref<string | null>(null)
+const linkingPlantio                = ref(false)
+const loadingLinkablePlantios       = ref(false)
+const linkablePlantios              = ref<{ id: string; especie_id: string | null; data_plantio: string | null; descricao: string | null; imagem_url: string | null; creator: { id: string; username_slug: string | null; nome: string | null } | null }[]>([])
+
+const linkablePlantiosOptions = computed(() =>
+  linkablePlantios.value.map((pl) => ({
+    label: pl.data_plantio
+      ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+      : 'Sem data',
+    value: pl.id,
+    imagem_url: pl.imagem_url,
+    creator: pl.creator,
+  }))
+)
+
+function renderSelectOption(option: any, emoji: string) {
+  return h('div', { style: 'display: flex; align-items: center; gap: 8px; padding: 2px 0;' }, [
+    option.imagem_url
+      ? h('img', { src: option.imagem_url, style: 'width: 32px; height: 32px; object-fit: cover; border-radius: 4px; flex-shrink: 0;' })
+      : h('span', { style: 'font-size: 1.1rem; width: 32px; text-align: center; flex-shrink: 0;' }, emoji),
+    h('div', { style: 'display: flex; flex-direction: column; min-width: 0;' }, [
+      h('span', { style: 'font-size: 0.85rem; font-weight: 500;' }, option.label),
+      option.creator?.username_slug
+        ? h('span', { style: 'font-size: 0.75rem; color: rgba(255,255,255,0.5);' }, `@${option.creator.username_slug}`)
+        : null,
+    ]),
+  ])
+}
+
+/** Load colheitas for a given plant card (plantio-linked + standalone-by-espécie). */
+async function loadColheitasForPlanta(plantaId: string) {
+  if (colheitasByPlantaLoading.value.includes(plantaId)) return
+  colheitasByPlantaLoading.value = [...colheitasByPlantaLoading.value, plantaId]
+  try {
+    const res = await api.get(`/auth/plantas/${plantaId}/colheitas`)
+    if (res.ok) {
+      colheitasByPlanta.value = {
+        ...colheitasByPlanta.value,
+        [plantaId]: await res.json(),
+      }
+    }
+  } catch { /* silent */ }
+  finally {
+    colheitasByPlantaLoading.value = colheitasByPlantaLoading.value.filter((id) => id !== plantaId)
+  }
+}
+
+/** After loadPlantas refreshes the list, fetch each plant's colheitas in parallel. */
+async function loadColheitasForAllPlantas() {
+  await Promise.all(plantas.value.map((p) => loadColheitasForPlanta(p.id)))
+}
+
+// Load colheitas whenever the plantio detail modal opens / refreshes.
+async function loadColheitas() {
+  if (!plantioDetail.value) return
+  colheitasLoading.value = true
+  try {
+    const res = await api.get(`/auth/plantios/${plantioDetail.value.id}/colheitas`)
+    if (res.ok) colheitas.value = await res.json()
+  } catch { /* silent */ }
+  finally { colheitasLoading.value = false }
+}
+
+async function toggleDeletedColheitasView() {
+  if (!plantioDetail.value) return
+  if (viewingDeletedColheitas.value) {
+    viewingDeletedColheitas.value = false
+    return
+  }
+  deletedColheitasLoading.value = true
+  try {
+    const res = await api.get(`/auth/plantios/${plantioDetail.value.id}/colheitas/deleted`)
+    if (!res.ok) { message.error('Erro ao carregar colheitas excluídas'); return }
+    deletedColheitas.value = await res.json()
+    viewingDeletedColheitas.value = true
+  } catch { message.error('Erro de conexão') }
+  finally { deletedColheitasLoading.value = false }
+}
+
+// ── Colheita create ────────────────────────────────────────────────────────
+function triggerColheitaFilePicker() { colheitaFileInputRef.value?.click() }
+
+function onColheitaFileSelected(e: Event) {
+  const target = e.target as HTMLInputElement
+  const picked = target.files
+  if (!picked || picked.length === 0) return
+  for (let i = 0; i < picked.length; i++) {
+    const f = picked[i]
+    if (f.size > 3 * 1024 * 1024) {
+      message.warning(`"${f.name}" foi ignorada (máximo 3MB)`)
+      continue
+    }
+    colheitaFiles.value.push(f)
+    colheitaFilePreviews.value.push(URL.createObjectURL(f))
+  }
+  target.value = ''
+}
+
+function removeColheitaFileAt(idx: number) {
+  const url = colheitaFilePreviews.value[idx]
+  if (url) URL.revokeObjectURL(url)
+  colheitaFiles.value.splice(idx, 1)
+  colheitaFilePreviews.value.splice(idx, 1)
+}
+
+function clearColheitaFiles() {
+  for (const u of colheitaFilePreviews.value) URL.revokeObjectURL(u)
+  colheitaFiles.value = []
+  colheitaFilePreviews.value = []
+  if (colheitaFileInputRef.value) colheitaFileInputRef.value.value = ''
+}
+
+/** Source context for the colheita create flow.
+ *  - { plantio } → linked to that plantio (also inherits its plant indirectly)
+ *  - { planta }  → standalone colheita matching the plant's espécie
+ */
+type ColheitaCreateContext =
+  | { kind: 'plantio'; plantioId: string; plantioDate: string | null; plantaName: string | null; plantaId: string | null }
+  | { kind: 'planta';  plantaId: string;  especieId: string;          plantaName: string | null }
+
+const colheitaCreateContext = ref<ColheitaCreateContext | null>(null)
+
+/**
+ * Plantios available for linking when the user opens the standalone (planta-context)
+ * colheita modal. Empty when context is plantio-bound or no plant is selected.
+ */
+const colheitaCreatePlantioOptions = computed(() => {
+  const ctx = colheitaCreateContext.value
+  if (!ctx || ctx.kind !== 'planta') return []
+  const planta = plantas.value.find((p) => p.id === ctx.plantaId)
+  if (!planta) return []
+  return planta.plantios.map((pl) => ({
+    label: pl.data_plantio
+      ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+      : 'sem data',
+    value: pl.id,
+    imagem_url: pl.imagem_url,
+    creator: pl.creator,
+  }))
+})
+
+
+
+/** Standalone colheitas (no plantio) of the same plant — shown in "link existing" mode. */
+const linkableColheitasOptions = computed(() => {
+  const ctx = colheitaCreateContext.value
+  if (!ctx || ctx.kind !== 'plantio' || !ctx.plantaId) return []
+  const list = colheitasByPlanta.value[ctx.plantaId] ?? []
+  return list
+    .filter((c) => c.plantio_id === null)
+    .map((c) => ({
+      label: c.data_colheita
+        ? new Date(c.data_colheita).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+        : 'Sem data',
+      value: c.id,
+      imagem_url: c.imagem_url,
+      creator: c.creator,
+    }))
+})
+
+const colheitaFromPlantioMode        = ref<'criar' | 'vincular'>('criar')
+const linkingExistingColheita        = ref(false)
+const linkExistingColheitaSelectedId = ref<string | null>(null)
+
+async function handleLinkExistingColheitaToPlantio() {
+  const ctx = colheitaCreateContext.value
+  if (!ctx || ctx.kind !== 'plantio' || !linkExistingColheitaSelectedId.value) return
+  linkingExistingColheita.value = true
+  try {
+    const res = await api.put(`/auth/colheitas/${linkExistingColheitaSelectedId.value}/plantio`, {
+      plantio_id: ctx.plantioId,
+    })
+    if (!res.ok) { message.error('Erro ao vincular colheita'); return }
+    message.success('Colheita vinculada ao plantio!')
+    cancelColheitaCreate()
+    if (ctx.plantaId) await loadColheitasForPlanta(ctx.plantaId)
+    await loadColheitas()
+  } catch { message.error('Erro de conexão') }
+  finally { linkingExistingColheita.value = false }
+}
+
+const colheitaCreateModalTitle = computed(() => {
+  const ctx = colheitaCreateContext.value
+  if (!ctx) return 'Cadastrar colheita'
+  if (ctx.kind === 'plantio') {
+    const date = ctx.plantioDate
+      ? new Date(ctx.plantioDate).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+      : 'sem data'
+    return `Cadastrar colheita do plantio · ${date}`
+  }
+  // standalone (planta) colheita — no plantio
+  return `Cadastrar colheita avulsa${ctx.plantaName ? ` (${ctx.plantaName})` : ''}`
+})
+
+function openColheitaCreateModalForPlantio(plantioId: string, plantioDate: string | null, plantaName: string | null = null, plantaId: string | null = null) {
+  colheitaCreateContext.value = { kind: 'plantio', plantioId, plantioDate, plantaName, plantaId }
+  colheitaForm.value = { data: null, quantidade: '', unidadeId: null, linkedPlantioId: null, descricao: '', visibility: 'private' as Visibility }
+  colheitaFromPlantioMode.value = 'criar'
+  linkExistingColheitaSelectedId.value = null
+  clearColheitaFiles()
+  showColheitaCreateModal.value = true
+  if (unidades.value.length === 0) loadUnidades()
+  if (plantaId) loadColheitasForPlanta(plantaId)
+}
+
+function openColheitaCreateModalForPlanta(plantaId: string, especieId: string, plantaName: string | null) {
+  colheitaCreateContext.value = { kind: 'planta', plantaId, especieId, plantaName }
+  colheitaForm.value = { data: null, quantidade: '', unidadeId: null, linkedPlantioId: null, descricao: '', visibility: 'private' as Visibility }
+  clearColheitaFiles()
+  showColheitaCreateModal.value = true
+  if (unidades.value.length === 0) loadUnidades()
+}
+
+function cancelColheitaCreate() {
+  showColheitaCreateModal.value = false
+  colheitaCreateContext.value = null
+  colheitaFromPlantioMode.value = 'criar'
+  linkExistingColheitaSelectedId.value = null
+  colheitaForm.value = { data: null, quantidade: '', unidadeId: null, linkedPlantioId: null, descricao: '', visibility: 'private' as Visibility }
+  clearColheitaFiles()
+}
+
+async function uploadColheitaCreateImages(): Promise<string[]> {
+  const ids: string[] = []
+  for (const f of colheitaFiles.value) ids.push(await uploadOneImage(f))
+  return ids
+}
+
+async function handleCreateColheita() {
+  const ctx = colheitaCreateContext.value
+  if (!ctx) return
+  colheitaCreating.value = true
+  try {
+    let imagemIds: string[] = []
+    try { imagemIds = await uploadColheitaCreateImages() }
+    catch (err) { message.error((err as Error).message ?? 'Erro ao enviar fotos'); return }
+
+    const body: Record<string, unknown> = {}
+    if (ctx.kind === 'plantio') {
+      body.plantio_id = ctx.plantioId
+    } else if (colheitaForm.value.linkedPlantioId) {
+      // User opted in to linking this colheita to a specific plantio of the plant.
+      body.plantio_id = colheitaForm.value.linkedPlantioId
+    } else {
+      // Standalone — no plantio_id; tie loosely to the plant via espécie.
+      body.especie_id = ctx.especieId
+    }
+    if (colheitaCreateContext.value?.kind === 'plantio') body.visibility = colheitaForm.value.visibility
+    if (colheitaForm.value.data) {
+      body.data_colheita = new Date(colheitaForm.value.data).toISOString().slice(0, 10)
+    }
+    if (colheitaForm.value.quantidade.trim()) body.quantidade_colhida = colheitaForm.value.quantidade.trim()
+    if (colheitaForm.value.unidadeId) body.unidade_id = colheitaForm.value.unidadeId
+    if (colheitaForm.value.descricao.trim()) body.descricao = colheitaForm.value.descricao.trim()
+    if (imagemIds.length > 0) body.imagem_ids = imagemIds
+
+    const res = await api.post('/auth/colheitas', body)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar colheita')
+      return
+    }
+    message.success('Colheita cadastrada!')
+
+    // Refresh: the plant card view AND (if open) the plantio detail's colheitas list.
+    const plantaToRefresh =
+      ctx.kind === 'planta'
+        ? ctx.plantaId
+        : findPlantaIdByPlantio(ctx.plantioId)
+    cancelColheitaCreate()
+    if (plantaToRefresh) await loadColheitasForPlanta(plantaToRefresh)
+    if (plantioDetail.value) await loadColheitas() // refresh inline list inside plantio detail modal
+  } catch { message.error('Erro de conexão') }
+  finally { colheitaCreating.value = false }
+}
+
+/** Find which planta a given plantio belongs to, by walking the in-memory list. */
+function findPlantaIdByPlantio(plantioId: string): string | null {
+  for (const p of plantas.value) {
+    if (p.plantios.some((pl) => pl.id === plantioId)) return p.id
+  }
+  return null
+}
+
+// ── Colheita delete + restore ──────────────────────────────────────────────
+async function confirmDeleteColheita(colheitaId: string, plantaIdHint?: string) {
+  const ok = await new Promise<boolean>((resolve) => {
+    dialog.warning({
+      title: 'Excluir colheita?',
+      content: 'A colheita será movida para "excluídas" e poderá ser recuperada depois.',
+      positiveText: 'Excluir',
+      negativeText: 'Cancelar',
+      onPositiveClick: () => resolve(true),
+      onNegativeClick: () => resolve(false),
+      onClose: () => resolve(false),
+    })
+  })
+  if (!ok) return
+  colheitaActionId.value = colheitaId
+  try {
+    const res = await api.delete(`/auth/colheitas/${colheitaId}`)
+    if (!res.ok) { message.error('Erro ao excluir colheita'); return }
+    message.success('Colheita excluída (pode ser recuperada)')
+
+    // Plantio-detail-modal context (if open) — refresh its inline lists.
+    if (plantioDetail.value) {
+      await loadColheitas()
+      if (viewingDeletedColheitas.value) {
+        const r = await api.get(`/auth/plantios/${plantioDetail.value.id}/colheitas/deleted`)
+        if (r.ok) deletedColheitas.value = await r.json()
+      }
+    }
+
+    // Plant-card context — refresh active and (if open) deleted lists for the plant.
+    const plantaId = plantaIdHint
+      ?? (plantioDetail.value ? findPlantaIdByPlantio(plantioDetail.value.id) : null)
+    if (plantaId) {
+      await loadColheitasForPlanta(plantaId)
+      if (isViewingDeletedColheitasForPlanta(plantaId)) {
+        const r = await api.get(`/auth/plantas/${plantaId}/colheitas/deleted`)
+        if (r.ok) {
+          deletedColheitasByPlanta.value = {
+            ...deletedColheitasByPlanta.value,
+            [plantaId]: await r.json(),
+          }
+        }
+      }
+    }
+  } catch { message.error('Erro de conexão') }
+  finally { colheitaActionId.value = null }
+}
+
+async function restoreColheita(colheitaId: string) {
+  colheitaActionId.value = colheitaId
+  try {
+    const res = await api.put(`/auth/colheitas/${colheitaId}/restore`)
+    if (!res.ok) { message.error('Erro ao restaurar colheita'); return }
+    message.success('Colheita restaurada')
+    await loadColheitas()
+    const r = await api.get(`/auth/plantios/${plantioDetail.value!.id}/colheitas/deleted`)
+    if (r.ok) deletedColheitas.value = await r.json()
+    if (plantioDetail.value) {
+      const plantaId = findPlantaIdByPlantio(plantioDetail.value.id)
+      if (plantaId) await loadColheitasForPlanta(plantaId)
+    }
+  } catch { message.error('Erro de conexão') }
+  finally { colheitaActionId.value = null }
+}
+
+// ── Colheita detail modal ──────────────────────────────────────────────────
+async function openColheitaDetail(c: ColheitaSummary) {
+  colheitaDetail.value = c
+  showColheitaDetail.value = true
+  colheitaImagens.value = []
+  colheitaComentarios.value = []
+  newColheitaComentarioText.value = ''
+  newColheitaComentarioDate.value = null
+  clearColheitaDetailFile()
+  linkablePlantios.value = []
+  linkPlantioSelectedId.value = null
+  // Push a history entry so the system back button closes the modal first.
+  history.pushState({ detailModal: 'colheita' }, '')
+  fetchColheitaDetail(c.id)
+  const tasks: Promise<unknown>[] = [loadColheitaImagens(c.id), loadColheitaComentarios(c.id)]
+  if (!c.plantio) tasks.push(loadLinkablePlantios(c.especie_id))
+  await Promise.all(tasks)
+}
+
+async function fetchColheitaDetail(colheitaId: string) {
+  try {
+    const res = await api.get(`/auth/colheitas/${colheitaId}`)
+    if (!res.ok) return
+    const full = await res.json()
+    if (colheitaDetail.value && colheitaDetail.value.id === colheitaId) {
+      colheitaDetail.value = { ...colheitaDetail.value, ...full }
+      if (!full.plantio && linkablePlantios.value.length === 0) {
+        loadLinkablePlantios(full.especie_id)
+      }
+    }
+  } catch { /* silent */ }
+}
+
+async function loadLinkablePlantios(especieId: string | null | undefined) {
+  loadingLinkablePlantios.value = true
+  try {
+    const res = await api.get('/auth/plantios')
+    if (!res.ok) return
+    const all = await res.json()
+    linkablePlantios.value = especieId
+      ? all.filter((pl: any) => pl.especie_id === especieId)
+      : all
+  } catch { /* silent */ }
+  finally { loadingLinkablePlantios.value = false }
+}
+
+async function handleLinkPlantio() {
+  if (!colheitaDetail.value || !linkPlantioSelectedId.value) return
+  linkingPlantio.value = true
+  try {
+    const res = await api.put(`/auth/colheitas/${colheitaDetail.value.id}/plantio`, {
+      plantio_id: linkPlantioSelectedId.value,
+    })
+    if (!res.ok) { message.error('Erro ao vincular plantio'); return }
+    message.success('Plantio vinculado!')
+    linkPlantioSelectedId.value = null
+    fetchColheitaDetail(colheitaDetail.value.id)
+  } catch { message.error('Erro de conexão') }
+  finally { linkingPlantio.value = false }
+}
+
+const colheitaToLinkPlantioId = ref<string | null>(null)
+
+const linkablePlantiosForColheitaOptions = computed(() => {
+  if (!colheitaToLinkPlantioId.value || !plantioPlanta.value) return []
+  return plantioPlanta.value.plantios.map((pl) => ({
+    label: pl.data_plantio
+      ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+      : 'Sem data',
+    value: pl.id,
+    imagem_url: pl.imagem_url,
+    creator: pl.creator ?? null,
+  }))
+})
+
+async function handleLinkExistingPlantioToColheita() {
+  if (!colheitaToLinkPlantioId.value || !linkExistingPlantioSelectedId.value) return
+  linkingExistingPlantio.value = true
+  try {
+    const colheitaId = colheitaToLinkPlantioId.value
+    const res = await api.put(`/auth/colheitas/${colheitaId}/plantio`, {
+      plantio_id: linkExistingPlantioSelectedId.value,
+    })
+    if (!res.ok) { message.error('Erro ao vincular plantio'); return }
+    message.success('Plantio vinculado à colheita!')
+    cancelPlantioCreate()
+    fetchColheitaDetail(colheitaId)
+  } catch { message.error('Erro de conexão') }
+  finally { linkingExistingPlantio.value = false }
+}
+
+function openPlantioModalForColheita() {
+  if (!colheitaDetail.value) return
+  colheitaToLinkPlantioId.value = colheitaDetail.value.id
+  const especie = colheitaDetail.value.especie_id
+  const matchingPlanta = plantas.value.find((p) => p.especie_id === especie)
+  if (matchingPlanta) {
+    openPlantioModal(matchingPlanta)
+  } else {
+    message.info('Nenhuma planta com essa espécie encontrada. Crie o plantio pela planta.')
+    colheitaToLinkPlantioId.value = null
+  }
+}
+
+async function unlinkColheitaPlantio() {
+  if (!colheitaDetail.value) return
+  colheitaUnlinkingPlantio.value = true
+  try {
+    const res = await api.delete(`/auth/colheitas/${colheitaDetail.value.id}/plantio`)
+    if (!res.ok) { message.error('Erro ao desvincular plantio'); return }
+    colheitaDetail.value = { ...colheitaDetail.value, plantio: null }
+    message.success('Plantio desvinculado')
+  } catch { message.error('Erro de conexão') }
+  finally { colheitaUnlinkingPlantio.value = false }
+}
+
+async function unlinkColheitaFromPlantio(colheitaId: string) {
+  colheitaActionId.value = colheitaId
+  try {
+    const res = await api.delete(`/auth/colheitas/${colheitaId}/plantio`)
+    if (!res.ok) { message.error('Erro ao desvincular colheita'); return }
+    message.success('Colheita desvinculada do plantio')
+    await loadColheitas()
+  } catch { message.error('Erro de conexão') }
+  finally { colheitaActionId.value = null }
+}
+
+function closeColheitaDetail() {
+  showColheitaDetail.value = false
+}
+
+function onColheitaDetailAfterLeave() {
+  linkablePlantios.value = []
+  colheitaDetail.value = null
+  colheitaImagens.value = []
+  colheitaComentarios.value = []
+  clearColheitaDetailFile()
+  newColheitaComentarioText.value = ''
+  newColheitaComentarioDate.value = null
+  if (closingDetailModalViaBack) closingDetailModalViaBack = false
+  else history.back()
+}
+
+async function loadColheitaImagens(colheitaId: string) {
+  colheitaImagensLoading.value = true
+  try {
+    const res = await api.get(`/auth/colheitas/${colheitaId}/imagens`)
+    if (res.ok) colheitaImagens.value = await res.json()
+  } catch { /* silent */ }
+  finally { colheitaImagensLoading.value = false }
+}
+
+async function loadColheitaComentarios(colheitaId: string) {
+  colheitaComentariosLoading.value = true
+  try {
+    const res = await api.get(`/auth/colheitas/${colheitaId}/comentarios`)
+    if (res.ok) colheitaComentarios.value = await res.json()
+  } catch { /* silent */ }
+  finally { colheitaComentariosLoading.value = false }
+}
+
+function triggerColheitaDetailFilePicker() { colheitaDetailFileInputRef.value?.click() }
+
+function onColheitaDetailFileSelected(e: Event) {
+  const target = e.target as HTMLInputElement
+  const picked = target.files
+  if (!picked || picked.length === 0) return
+  for (let i = 0; i < picked.length; i++) {
+    const f = picked[i]
+    if (f.size > 3 * 1024 * 1024) {
+      message.warning(`"${f.name}" foi ignorada (máximo 3MB)`)
+      continue
+    }
+    colheitaDetailFiles.value.push(f)
+    colheitaDetailFilePreviews.value.push(URL.createObjectURL(f))
+  }
+  target.value = ''
+}
+
+function removeColheitaDetailFileAt(idx: number) {
+  const u = colheitaDetailFilePreviews.value[idx]
+  if (u) URL.revokeObjectURL(u)
+  colheitaDetailFiles.value.splice(idx, 1)
+  colheitaDetailFilePreviews.value.splice(idx, 1)
+}
+
+function clearColheitaDetailFile() {
+  for (const u of colheitaDetailFilePreviews.value) URL.revokeObjectURL(u)
+  colheitaDetailFiles.value = []
+  colheitaDetailFilePreviews.value = []
+  colheitaDetailFileDate.value = null
+  if (colheitaDetailFileInputRef.value) colheitaDetailFileInputRef.value.value = ''
+}
+
+async function handleAddColheitaDetailPhotos() {
+  if (colheitaDetailFiles.value.length === 0 || !colheitaDetail.value) return
+  colheitaDetailUploading.value = true
+  let added = 0
+  try {
+    for (const f of colheitaDetailFiles.value) {
+      let imagemId: string
+      try { imagemId = await uploadOneImage(f) }
+      catch (err) { message.error(`"${f.name}": ${(err as Error).message ?? 'falha no envio'}`); continue }
+
+      const dateMillis = colheitaDetailFileDate.value ?? Date.now()
+      const body: Record<string, unknown> = {
+        imagem_id: imagemId,
+        data_da_imagem: new Date(dateMillis).toISOString().slice(0, 10),
+      }
+      const linkRes = await api.post(`/auth/colheitas/${colheitaDetail.value.id}/imagens`, body)
+      if (linkRes.ok) added++
+      else message.error(`"${f.name}": falha ao vincular`)
+    }
+    clearColheitaDetailFile()
+    await loadColheitaImagens(colheitaDetail.value.id)
+    if (added > 0) message.success(`${added} ${added === 1 ? 'foto adicionada' : 'fotos adicionadas'}`)
+  } catch { message.error('Erro de conexão') }
+  finally { colheitaDetailUploading.value = false }
+}
+
+async function removeColheitaImage(colheitaImagemId: string) {
+  if (!colheitaDetail.value) return
+  const ok = await new Promise<boolean>((resolve) => {
+    dialog.warning({
+      title: 'Excluir foto?',
+      content: 'Esta foto será removida da colheita.',
+      positiveText: 'Excluir',
+      negativeText: 'Cancelar',
+      onPositiveClick: () => resolve(true),
+      onNegativeClick: () => resolve(false),
+      onClose: () => resolve(false),
+    })
+  })
+  if (!ok) return
+  colheitaImagemDeletingId.value = colheitaImagemId
+  try {
+    const res = await api.delete(`/auth/colheitas/${colheitaDetail.value.id}/imagens/${colheitaImagemId}`)
+    if (!res.ok) { message.error('Erro ao excluir foto'); return }
+    colheitaImagens.value = colheitaImagens.value.filter((i) => i.id !== colheitaImagemId)
+    message.success('Foto excluída')
+    await loadColheitas()
+  } catch { message.error('Erro de conexão') }
+  finally { colheitaImagemDeletingId.value = null }
+}
+
+async function postColheitaComentario() {
+  if (!colheitaDetail.value) return
+  const text = newColheitaComentarioText.value.trim()
+  if (!text) return
+  colheitaComentarioPosting.value = true
+  try {
+    const body: Record<string, unknown> = { comentario: text }
+    if (newColheitaComentarioDate.value) {
+      body.data_do_comentario = new Date(newColheitaComentarioDate.value).toISOString().slice(0, 10)
+    }
+    const res = await api.post(`/auth/colheitas/${colheitaDetail.value.id}/comentarios`, body)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Erro ao adicionar comentário'); return }
+    colheitaComentarios.value = [...colheitaComentarios.value, data]
+    newColheitaComentarioText.value = ''
+    newColheitaComentarioDate.value = null
+    showColheitaAnotacaoModal.value = false
+    message.success('Comentário adicionado')
+  } catch { message.error('Erro de conexão') }
+  finally { colheitaComentarioPosting.value = false }
+}
+
+async function removeColheitaComentario(comentarioId: string) {
+  if (!colheitaDetail.value) return
+  colheitaComentarioDeletingId.value = comentarioId
+  try {
+    const res = await api.delete(`/auth/colheitas/${colheitaDetail.value.id}/comentarios/${comentarioId}`)
+    if (!res.ok) { message.error('Erro ao excluir comentário'); return }
+    colheitaComentarios.value = colheitaComentarios.value.filter((c) => c.id !== comentarioId)
+    message.success('Comentário excluído')
+  } catch { message.error('Erro de conexão') }
+  finally { colheitaComentarioDeletingId.value = null }
+}
+
+// ── Colheita quantity + unidade inline edit ────────────────────────────────
+function startEditColheitaQty() {
+  if (!colheitaDetail.value) return
+  editingColheitaQty.value = true
+  colheitaQtyInput.value = colheitaDetail.value.quantidade_colhida == null
+    ? ''
+    : String(colheitaDetail.value.quantidade_colhida)
+  colheitaUnidadeInput.value = colheitaDetail.value.unidade?.id ?? null
+}
+
+function cancelEditColheitaQty() {
+  editingColheitaQty.value = false
+  colheitaQtyInput.value = ''
+  colheitaUnidadeInput.value = null
+}
+
+async function saveColheitaQty() {
+  if (!colheitaDetail.value) return
+  const trimmed = colheitaQtyInput.value.trim()
+  if (trimmed && !/^\d+(\.\d+)?$/.test(trimmed)) {
+    message.warning('Quantidade deve ser um número (ex: 1.5)')
+    return
+  }
+  savingColheitaQty.value = true
+  try {
+    // Persist quantity and unidade independently — both endpoints accept null
+    // to clear, and we only call the second when the unit changed.
+    const qtyRes = await api.put(`/auth/colheitas/${colheitaDetail.value.id}/quantidade`, {
+      quantidade_colhida: trimmed,
+    })
+    const qtyData = await qtyRes.json().catch(() => ({}))
+    if (!qtyRes.ok) {
+      message.error(qtyData?.error ?? 'Erro ao salvar quantidade')
+      return
+    }
+    colheitaDetail.value.quantidade_colhida = qtyData.quantidade_colhida
+
+    const newUnidadeId = colheitaUnidadeInput.value
+    const oldUnidadeId = colheitaDetail.value.unidade?.id ?? null
+    if (newUnidadeId !== oldUnidadeId) {
+      const uRes = await api.put(`/auth/colheitas/${colheitaDetail.value.id}/unidade`, {
+        unidade_id: newUnidadeId,
+      })
+      const uData = await uRes.json().catch(() => ({}))
+      if (!uRes.ok) {
+        message.error(uData?.error ?? 'Erro ao salvar unidade')
+        return
+      }
+      colheitaDetail.value.unidade_id = uData.unidade_id ?? null
+      colheitaDetail.value.unidade = newUnidadeId
+        ? unidades.value.find((u) => u.id === newUnidadeId) ?? null
+        : null
+    }
+
+    cancelEditColheitaQty()
+    message.success('Quantidade atualizada')
+    await loadColheitas()
+    // Also refresh the plant card colheita list so the chip there reflects the change.
+    if (plantioDetail.value) {
+      const plantaId = findPlantaIdByPlantio(plantioDetail.value.id)
+      if (plantaId) await loadColheitasForPlanta(plantaId)
+    }
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    savingColheitaQty.value = false
+  }
+}
+
+async function changeColheitaDetailVisibility(next: Visibility) {
+  if (!colheitaDetail.value) return
+  if (next === colheitaDetail.value.visibility) return
+
+  const current = colheitaDetail.value.visibility
+  const isSharingMore =
+    (current === 'private' && (next === 'public' || next === 'super_public')) ||
+    (current === 'public'  && next === 'super_public')
+
+  if (isSharingMore) {
+    const ok = await new Promise<boolean>((resolve) => {
+      dialog.warning({
+        title: `Mudar visibilidade da colheita para "${VIS_LABELS[next]}"?`,
+        content: VIS_DESCRIPTIONS[next] + ' Você pode reverter a qualquer momento.',
+        positiveText: 'Confirmar',
+        negativeText: 'Cancelar',
+        onPositiveClick: () => resolve(true),
+        onNegativeClick: () => resolve(false),
+        onClose: () => resolve(false),
+      })
+    })
+    if (!ok) return
+  }
+
+  colheitaDetailVisSaving.value = true
+  try {
+    const res = await api.put(`/auth/colheitas/${colheitaDetail.value.id}/visibility`, { visibility: next })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Erro ao alterar visibilidade'); return }
+    const colheitaId = colheitaDetail.value.id
+    const newVis = (data.visibility ?? next) as Visibility
+    colheitaDetail.value.visibility = newVis
+    colheitaDetail.value.public     = newVis === 'super_public'
+    message.success(`Colheita agora é ${VIS_LABELS[newVis].toLowerCase()}`)
+
+    // Optimistic: patch the visibility on every cached plant-card list that
+    // happens to include this colheita, so the inline tag updates without
+    // waiting for a full refresh.
+    for (const plantaId of Object.keys(colheitasByPlanta.value)) {
+      const list = colheitasByPlanta.value[plantaId]
+      if (!list) continue
+      const idx = list.findIndex((c) => c.id === colheitaId)
+      if (idx >= 0) {
+        const updated = [...list]
+        updated[idx] = { ...updated[idx], visibility: newVis, public: newVis === 'super_public' }
+        colheitasByPlanta.value = { ...colheitasByPlanta.value, [plantaId]: updated }
+      }
+    }
+
+    // Authoritative refresh of the modal (so visibility_creator chip updates)
+    // and of the inline list inside the plantio detail modal (if open).
+    fetchColheitaDetail(colheitaId)
+    await loadColheitas()
+  } catch { message.error('Erro de conexão') }
+  finally { colheitaDetailVisSaving.value = false }
+}
+
+// Auto-load colheitas whenever a plantio detail modal is opened.
+watch(plantioDetail, async (pd) => {
+  if (pd) {
+    viewingDeletedColheitas.value = false
+    await loadColheitas()
+  } else {
+    colheitas.value = []
+    deletedColheitas.value = []
+    viewingDeletedColheitas.value = false
+  }
+})
+
+async function loadUnidades() {
+  try {
+    const res = await api.get('/auth/unidades')
+    if (!res.ok) {
+      console.error('[unidades] HTTP', res.status, await res.text().catch(() => ''))
+      message.warning(`Não foi possível carregar a lista de unidades (HTTP ${res.status})`)
+      return
+    }
+    unidades.value = await res.json()
+    if (unidades.value.length === 0) {
+      console.warn('[unidades] backend returned empty list — seed may have failed')
+    }
+  } catch (err) {
+    console.error('[unidades] network error', err)
+    message.warning('Erro de conexão ao carregar unidades')
+  }
+}
+
+onMounted(() => {
+  loadPlantas()
+  loadUnidades()
+})
 </script>
 
 <style scoped lang="sass">
@@ -1768,6 +4104,36 @@ h1
 
     &:hover
         opacity: 1
+
+.planta-carousel-author
+    position: absolute
+    bottom: 8px
+    left: 8px
+    background: rgba(0, 0, 0, 0.6)
+    color: #fff
+    font-size: 0.72rem
+    padding: 3px 8px
+    border-radius: 4px
+    z-index: 1
+
+.planta-card-top-actions
+    display: flex
+    justify-content: space-between
+    align-items: center
+    gap: 8px
+    flex-wrap: wrap
+    margin-bottom: 8px
+
+// On phones the plant card's default inner padding (and rounded border) eats
+// a chunk of the already-narrow viewport. Drop borders and padding so content
+// uses the full screen width.
+.planta-card
+    @media (max-width: 640px)
+        border-radius: 0
+        border-left: none
+        border-right: none
+        :deep(.n-card__content)
+            padding: 8px 0
 
 .inline-edit-pencil
     margin-left: 6px
@@ -1831,6 +4197,7 @@ h1
     opacity: 0.65
     font-style: italic
 
+
 .plantio-row-action
     align-self: center
     flex-shrink: 0
@@ -1881,6 +4248,11 @@ h1
     padding: 4px 8px
     border-radius: 4px
     z-index: 1
+
+.plantio-detail-slide-author
+    margin-top: 2px
+    font-size: 0.72rem
+    opacity: 0.9
 
 .plantio-detail-slide-delete
     position: absolute
@@ -1936,6 +4308,119 @@ h1
     word-wrap: break-word
     line-height: 1.4
 
+.colheita-qty
+    display: inline-block
+    margin-left: 8px
+    padding: 1px 6px
+    border-radius: 3px
+    background-color: rgba(255, 255, 255, 0.05)
+    font-size: 0.8rem
+
+// Modal cards reach the screen edge on narrow viewports; flatten the rounded
+// corners and the shadow there so there's no visible gap between card and edge.
+.detail-modal-card
+    @media (max-width: 640px)
+        border-radius: 0
+        border: none
+        box-shadow: none
+        margin: 0
+        max-width: 100vw
+        width: 100vw
+
+// Enforce the title styling via CSS in case the theme override misses
+// (different size prop, slot, etc.). Both modals get the exact same look.
+:deep(.detail-modal-card .n-card-header)
+    position: relative
+
+:deep(.detail-modal-card .n-card-header__main)
+    font-weight: 700 !important
+    font-size: 1.5rem !important
+    position: absolute !important
+    left: 0 !important
+    right: 0 !important
+    display: flex !important
+    flex-direction: column !important
+    align-items: center !important
+    pointer-events: none
+
+// On phones drop the n-card's huge default horizontal padding to zero so
+// content uses the full viewport width.
+:deep(.detail-modal-card .n-card-header)
+    @media (max-width: 640px)
+        padding: 8px 6px
+
+.visibility-share-row
+    display: flex
+    justify-content: space-between
+    align-items: center
+    gap: 8px
+    flex-wrap: wrap
+
+
+.modal-title-header
+    display: flex
+    flex-direction: column
+    align-items: center
+    gap: 2px
+
+.modal-title-text
+    font-size: 16px
+    font-weight: 600
+
+.modal-creator-chip
+    display: flex
+    justify-content: flex-start
+    align-items: baseline
+
+:deep(.detail-modal-card .n-card__footer)
+    @media (max-width: 640px)
+        padding: 6px 0
+
+
+
+.modal-date-stamp
+    display: flex
+    justify-content: center
+    align-items: baseline
+    gap: 6px
+    margin-top: 4px
+
+// Mirrors the n-divider title style so "Plantio:" / "Colheita:" reads the
+// same weight/size as the "Anotações" divider beneath it.
+.modal-date-stamp-label
+    font-size: 14px
+    font-weight: 400
+    color: rgba(255, 255, 255, 0.82)
+
+.colheita-detail-value
+    font-weight: 400
+    font-size: 0.95rem
+    color: rgba(255, 255, 255, 0.7)
+
+// Light green so the linked plantio date reads as clickable while staying
+// visually distinct from the blue @username chips next to it.
+.plantio-link
+    color: #9be9a8
+    text-decoration: none
+
+    &:hover
+        text-decoration: underline
+
+.plantio-link-arrow
+    color: rgba(255, 255, 255, 0.4)
+
+.qty-row
+    display: flex
+    gap: 8px
+    align-items: stretch
+
+.qty-input
+    flex: 1 1 auto
+    min-width: 0
+
+.qty-unit-select
+    flex: 0 0 140px
+
 .plantio-row-thumb
     width: 40px
     height: 40px
@@ -1969,6 +4454,47 @@ h1
 
 .plantio-row-date
     font-weight: 500
+
+.plantio-row-date-right
+    margin-left: auto
+    align-self: center
+
+.plantio-row-meta-right
+    margin-left: auto
+    display: inline-flex
+    align-items: center
+    gap: 8px
+
+.visibility-creator-chip
+    display: inline-flex
+    align-items: center
+    gap: 4px
+    font-size: 0.75rem
+    color: rgba(255, 255, 255, 0.55)
+    margin-left: 4px
+
+.vote-panel
+    display: flex
+    flex-direction: column
+    gap: 6px
+    font-size: 0.85rem
+
+.vote-panel-header
+    display: flex
+    align-items: center
+    gap: 6px
+    flex-wrap: wrap
+
+.vote-panel-tally
+    color: rgba(255, 255, 255, 0.7)
+
+.vote-panel-actions
+    display: flex
+    gap: 6px
+    flex-wrap: wrap
+
+.vote-panel-mine
+    color: rgba(255, 255, 255, 0.7)
 
 .plantio-row-desc
     margin-top: 2px

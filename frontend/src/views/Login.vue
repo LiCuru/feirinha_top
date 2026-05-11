@@ -120,14 +120,6 @@
           :rules="registerRules"
           @submit.prevent="handleRegister"
         >
-          <n-form-item label="Nome" path="nome">
-            <n-input
-              v-model:value="registerData.nome"
-              placeholder="Digite seu nome completo"
-              :disabled="authStore.isLoading"
-            />
-          </n-form-item>
-
           <n-form-item label="Email" path="email">
             <n-input
               v-model:value="registerData.email"
@@ -670,7 +662,6 @@ const formData = ref({
   senha: ''
 });
 const registerData = ref({
-  nome: '',
   email: '',
   senha: '',
   confirmarSenha: ''
@@ -718,11 +709,6 @@ const forgotRules: FormRules = {
 
 // Registration form validation rules
 const registerRules: FormRules = {
-  nome: [
-    { required: true, message: 'Nome é obrigatório', trigger: 'blur' },
-    { min: 2, message: 'Nome deve ter pelo menos 2 caracteres', trigger: 'blur' },
-    { max: 100, message: 'Nome deve ter no máximo 100 caracteres', trigger: 'blur' }
-  ],
   email: [
     { required: true, message: 'Email é obrigatório', trigger: 'blur' },
     { type: 'email', message: 'Email deve ter um formato válido', trigger: 'blur' }
@@ -1056,14 +1042,13 @@ const handleRegister = async () => {
       return;
     }
     const result = await authStore.register(
-      registerData.value.nome,
       registerData.value.email,
       registerData.value.senha
     );
-    
+
     if (result.success) {
       // Clear registration form
-      registerData.value = { nome: '', email: '', senha: '', confirmarSenha: '' };
+      registerData.value = { email: '', senha: '', confirmarSenha: '' };
       showRegister.value = false;
       // Show success modal with validation instructions
       showRegistrationSuccess.value = true;

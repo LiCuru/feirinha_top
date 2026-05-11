@@ -233,6 +233,9 @@ const corsOptions = {
             'https://feirinhadesementes.com',
             'https://www.feirinhadesementes.com',
             'https://staging.feirinhadesementes.com',
+            'https://feirinhadaesquina.com',
+            'https://www.feirinhadaesquina.com',
+            'https://staging.feirinhadaesquina.com',
         ];
 
         const extraDev = (process.env.DEV_CORS_ALLOW_ORIGINS || '')
@@ -1098,9 +1101,12 @@ const allowedOrigins = [
     // Production
     'https://feirinhadesementes.com',
     'https://www.feirinhadesementes.com',
-    
+    'https://feirinhadaesquina.com',
+    'https://www.feirinhadaesquina.com',
+
     // Staging
     'https://staging.feirinhadesementes.com',
+    'https://staging.feirinhadaesquina.com',
     
     // Development
     'http://localhost:5173',

@@ -55,6 +55,9 @@ services:
         source: ./API/dist
         target: /usr/dist
       - type: bind
+        source: ./API/prisma
+        target: /usr/prisma
+      - type: bind
         source: ./API/nodemon.json
         target: /usr/nodemon.json
     depends_on:

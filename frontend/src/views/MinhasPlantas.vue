@@ -807,7 +807,7 @@
                             </n-space>
                         </n-space>
                     </div>
-                    <div v-else style="display: flex; justify-content: center; margin-bottom: 50px;">
+                    <div v-else style="display: flex; justify-content: center;">
                         <n-button type="primary" :disabled="detailUploading" @click="triggerDetailFilePicker">
                             + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
                         </n-button>
@@ -823,7 +823,12 @@
                         </span>
                     </div>
 
-                    <n-divider style="margin: 4px 0;">Anotações</n-divider>
+                    <div class="plantios-list-header" style="margin-top: 85px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 14px;">
+                        <span style="display: flex; align-items: center; gap: 6px;">
+                            <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M20,2H4A2,2 0 0,0 2,4V22L6,18H20A2,2 0 0,0 22,16V4A2,2 0 0,0 20,2Z"/></svg>
+                            Anotações ({{ plantioComentarios.length }})
+                        </span>
+                    </div>
                     <n-spin v-if="plantioComentariosLoading" />
                     <template v-else>
                         <n-empty
@@ -868,27 +873,21 @@
                     </div>
 
                     <!-- Colheitas section, now at the bottom. -->
-                    <n-divider style="margin: 4px 0;">
-                        <span style="display: inline-flex; align-items: center; gap: 6px;">
-                            <svg viewBox="0 0 24 24" style="width: 16px; height: 16px;"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
-                            <span>Colheitas</span>
-                        </span>
-                    </n-divider>
                     <n-spin v-if="colheitasLoading" />
                     <template v-else>
+                        <div class="plantios-list-header" style="margin-top: 85px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 14px;">
+                            <span style="display: flex; align-items: center; gap: 6px;">
+                                <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+                                <span>{{ viewingDeletedColheitas ? 'Colheitas excluídas' : 'Colheitas' }}
+                                ({{ viewingDeletedColheitas ? deletedColheitas.length : colheitas.length }})</span>
+                            </span>
+                        </div>
                         <n-empty
                             v-if="colheitas.length === 0 && !viewingDeletedColheitas"
                             description="Nenhuma colheita cadastrada"
                             size="small"
                         />
-                        <div v-else>
-                            <div class="plantios-list-header" style="margin-bottom: 6px;">
-                                <span style="display: flex; align-items: center; gap: 6px;">
-                                    <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
-                                    <span>{{ viewingDeletedColheitas ? 'Colheitas excluídas' : 'Colheitas' }}
-                                    ({{ viewingDeletedColheitas ? deletedColheitas.length : colheitas.length }})</span>
-                                </span>
-                            </div>
+                        <div v-if="colheitas.length > 0 || viewingDeletedColheitas">
 
                             <template v-if="!viewingDeletedColheitas">
                                 <div
@@ -1149,7 +1148,7 @@
                             </n-space>
                         </n-space>
                     </div>
-                    <div v-else style="display: flex; justify-content: center; margin-bottom: 50px;">
+                    <div v-else style="display: flex; justify-content: center;">
                         <n-button type="primary" :disabled="colheitaDetailUploading" @click="triggerColheitaDetailFilePicker">
                             + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
                         </n-button>
@@ -1224,7 +1223,12 @@
                                 : 'sem data' }}
                         </span>
                     </div>
-                    <n-divider style="margin: 4px 0;">Anotações</n-divider>
+                    <div class="plantios-list-header" style="margin-top: 85px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 14px;">
+                        <span style="display: flex; align-items: center; gap: 6px;">
+                            <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M20,2H4A2,2 0 0,0 2,4V22L6,18H20A2,2 0 0,0 22,16V4A2,2 0 0,0 20,2Z"/></svg>
+                            Anotações ({{ colheitaComentarios.length }})
+                        </span>
+                    </div>
                     <n-spin v-if="colheitaComentariosLoading" />
                     <template v-else>
                         <n-empty v-if="colheitaComentarios.length === 0" description="Nenhuma anotação ainda" size="small" />
@@ -1265,17 +1269,16 @@
                     </div>
 
                     <!-- Plantio vinculado section -->
-                    <n-divider style="margin: 4px 0;">Plantio vinculado</n-divider>
+                    <div class="plantios-list-header" style="margin-top: 85px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 14px;">
+                        <span style="display: flex; align-items: center; gap: 6px;">
+                            <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg>
+                            Plantio vinculado ({{ colheitaDetail.plantio ? 1 : 0 }})
+                        </span>
+                    </div>
                     <n-button v-if="!colheitaDetail.plantio" type="primary" block style="margin-bottom: 12px;" @click="openPlantioModalForColheita">
                         <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg></n-icon><span style="font-weight: bold;">+ plantio</span>
                     </n-button>
                     <div v-else style="margin-bottom: 12px;">
-                        <div class="plantios-list-header" style="margin-bottom: 6px;">
-                            <span style="display: flex; align-items: center; gap: 6px;">
-                                <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg>
-                                Plantio (1)
-                            </span>
-                        </div>
                         <div
                             class="plantio-row plantio-row-clickable"
                             role="button"
@@ -4329,19 +4332,9 @@ h1
 
 // Enforce the title styling via CSS in case the theme override misses
 // (different size prop, slot, etc.). Both modals get the exact same look.
-:deep(.detail-modal-card .n-card-header)
-    position: relative
-
 :deep(.detail-modal-card .n-card-header__main)
     font-weight: 700 !important
     font-size: 1.5rem !important
-    position: absolute !important
-    left: 0 !important
-    right: 0 !important
-    display: flex !important
-    flex-direction: column !important
-    align-items: center !important
-    pointer-events: none
 
 // On phones drop the n-card's huge default horizontal padding to zero so
 // content uses the full viewport width.
@@ -4360,7 +4353,7 @@ h1
 .modal-title-header
     display: flex
     flex-direction: column
-    align-items: center
+    align-items: flex-start
     gap: 2px
 
 .modal-title-text
@@ -4389,7 +4382,7 @@ h1
 // same weight/size as the "Anotações" divider beneath it.
 .modal-date-stamp-label
     font-size: 14px
-    font-weight: 400
+    font-weight: 700
     color: rgba(255, 255, 255, 0.82)
 
 .colheita-detail-value

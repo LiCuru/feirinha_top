@@ -2,13 +2,8 @@
   <n-config-provider :theme="darkTheme">
     <div class="containerDoContainer">
       <div class="container">
-        <n-card title="" style="margin-bottom: 16px; border-style: none;">
-          <div class="menu-header">
-            <div class="user-info">
-              <n-text style="color: #fff; font-size: 0.9rem;">
-                {{ authStore.user?.nome }}!
-              </n-text>
-            </div>
+        <n-card title="" style="border-style: none; position: relative;" :content-style="{ padding: '0' }">
+          <div style="position: absolute; top: 6px; right: 8px; z-index: 1;">
             <n-button
               text
               style="color: #fff;"
@@ -20,7 +15,6 @@
                   <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 17v-3H9v-4h7V7l5 5-5 5M14 2a2 2 0 0 1 2 2v2h-2V4H4v16h10v-2h2v2a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10Z"/></svg>
                 </n-icon>
               </template>
-              Sair
             </n-button>
           </div>
           <n-tabs

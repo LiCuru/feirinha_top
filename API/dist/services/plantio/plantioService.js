@@ -321,6 +321,7 @@ PlantioService.summarySelect = {
     created_by: true,
     created_at: true,
     especie: { select: { id: true, nome_cientifico: true } },
+    creator: { select: userProfileSelect_1.userProfileSelect },
     plantio_imagens: {
         where: { deleted: false },
         orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
@@ -342,6 +343,7 @@ PlantioService.toSummary = (p) => ({
     created_by: p.created_by,
     created_at: p.created_at,
     especie: p.especie,
+    creator: (0, userProfileSelect_1.toUserProfile)(p.creator),
     imagem_url: p.plantio_imagens[0]?.imagem?.imagem_url ?? null,
 });
 //# sourceMappingURL=plantioService.js.map

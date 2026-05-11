@@ -2,7 +2,7 @@
 /**
  * grant-legal.ts
  *
- * Grants the 'legal / manage' privilege to an existing user by email.
+ * Grants the 'compliance / gerenciar' privilege to an existing user by email.
  * This unlocks the /admin/termos page (publish + history of Termos / Política).
  *
  * Usage (from API/ directory):
@@ -40,8 +40,8 @@ async function main() {
 
   // 1. Resolve funcionalidade and acesso rows
   const [funcRow, acessoRow] = await Promise.all([
-    prisma.funcionalidade.findUnique({ where: { funcionalidade: 'legal' } }),
-    prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+    prisma.funcionalidade.findUnique({ where: { funcionalidade: 'compliance' } }),
+    prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
   ]);
 
   if (!funcRow || !acessoRow) {
@@ -63,7 +63,7 @@ async function main() {
 
   console.log(`[grant-legal] Found user: ${user.id} (${email})`);
 
-  // 3. Grant legal / manage if no active grant exists
+  // 3. Grant compliance / gerenciar if no active grant exists
   const existingGrant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
     where: {
       usuario_id:        user.id,
@@ -74,7 +74,7 @@ async function main() {
   });
 
   if (existingGrant) {
-    console.log('[grant-legal] legal/manage grant already active — nothing to do');
+    console.log('[grant-legal] compliance/gerenciar grant already active — nothing to do');
   } else {
     await prisma.usuarioFuncionalidadeAcesso.create({
       data: {
@@ -84,7 +84,7 @@ async function main() {
         granted_by:        user.id,
       },
     });
-    console.log('[grant-legal] legal/manage grant created');
+    console.log('[grant-legal] compliance/gerenciar grant created');
   }
 
   const nameRow = await prisma.usuarioNome.findFirst({
@@ -96,7 +96,7 @@ async function main() {
   console.log(`    id    : ${user.id}`);
   console.log(`    name  : ${nameRow?.nome ?? '(no name set)'}`);
   console.log(`    email : ${email}`);
-  console.log(`    grant : legal / manage\n`);
+  console.log(`    grant : compliance / gerenciar\n`);
   console.log('   The user must log out and back in for the new tab to appear.\n');
 }
 

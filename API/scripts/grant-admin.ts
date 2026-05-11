@@ -39,8 +39,8 @@ async function main() {
 
   // 1. Resolve funcionalidade and acesso rows
   const [funcRow, acessoRow] = await Promise.all([
-    prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
-    prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+    prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
+    prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
   ]);
 
   if (!funcRow || !acessoRow) {
@@ -62,7 +62,7 @@ async function main() {
 
   console.log(`[grant-admin] Found user: ${user.id} (${email})`);
 
-  // 3. Grant admin / manage if no active grant exists
+  // 3. Grant seguranca / gerenciar if no active grant exists
   const existingGrant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
     where: {
       usuario_id:        user.id,
@@ -73,7 +73,7 @@ async function main() {
   });
 
   if (existingGrant) {
-    console.log('[grant-admin] admin/manage grant already active — nothing to do');
+    console.log('[grant-admin] seguranca/gerenciar grant already active — nothing to do');
   } else {
     await prisma.usuarioFuncionalidadeAcesso.create({
       data: {
@@ -83,7 +83,7 @@ async function main() {
         granted_by:        user.id,
       },
     });
-    console.log('[grant-admin] admin/manage grant created');
+    console.log('[grant-admin] seguranca/gerenciar grant created');
   }
 
   const nameRow = await prisma.usuarioNome.findFirst({
@@ -95,7 +95,7 @@ async function main() {
   console.log(`    id    : ${user.id}`);
   console.log(`    name  : ${nameRow?.nome ?? '(no name set)'}`);
   console.log(`    email : ${email}`);
-  console.log(`    grant : admin / manage\n`);
+  console.log(`    grant : seguranca / gerenciar\n`);
 }
 
 main()

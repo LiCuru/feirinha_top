@@ -141,6 +141,24 @@ export const removeColheita = async (req: Request, res: Response): Promise<void>
     } catch (e) { handleServiceError(e, res); }
 };
 
+export const linkColheitaPlantio = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        await ColheitaService.linkPlantio(req.params.colheitaId, userId, req.body?.plantio_id);
+        res.status(204).end();
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const unlinkColheitaPlantio = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        await ColheitaService.unlinkPlantio(req.params.colheitaId, userId);
+        res.status(204).end();
+    } catch (e) { handleServiceError(e, res); }
+};
+
 export const restoreColheita = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = requireAuth(req, res);

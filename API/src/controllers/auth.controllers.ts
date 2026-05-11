@@ -229,29 +229,29 @@ export const login = async (req: Request, res: Response): Promise<void> => {
             let isAdmin = false;
             let hasLegalAccess = false;
             if (result.user?.id) {
-                const [adminFunc, legalFunc, manageAcesso] = await Promise.all([
-                    prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
-                    prisma.funcionalidade.findUnique({ where: { funcionalidade: 'legal' } }),
-                    prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+                const [segurancaFunc, complianceFunc, gerenciarAcesso] = await Promise.all([
+                    prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
+                    prisma.funcionalidade.findUnique({ where: { funcionalidade: 'compliance' } }),
+                    prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
                 ]);
-                if (manageAcesso) {
-                    if (adminFunc) {
+                if (gerenciarAcesso) {
+                    if (segurancaFunc) {
                         const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
                             where: {
                                 usuario_id: String(result.user.id),
-                                funcionalidade_id: adminFunc.id,
-                                acesso_id: manageAcesso.id,
+                                funcionalidade_id: segurancaFunc.id,
+                                acesso_id: gerenciarAcesso.id,
                                 deleted_at: null,
                             },
                         });
                         isAdmin = grant !== null;
                     }
-                    if (legalFunc) {
+                    if (complianceFunc) {
                         const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
                             where: {
                                 usuario_id: String(result.user.id),
-                                funcionalidade_id: legalFunc.id,
-                                acesso_id: manageAcesso.id,
+                                funcionalidade_id: complianceFunc.id,
+                                acesso_id: gerenciarAcesso.id,
                                 deleted_at: null,
                             },
                         });
@@ -360,32 +360,32 @@ export const getCurrentUser = async (req: Request, res: Response): Promise<void>
         }
 
         // Resolve admin/legal grants by name so the check is env-agnostic.
-        const [adminFunc, legalFunc, manageAcesso] = await Promise.all([
-            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
-            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'legal' } }),
-            prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+        const [segurancaFunc, complianceFunc, gerenciarAcesso] = await Promise.all([
+            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
+            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'compliance' } }),
+            prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
         ]);
 
         let isAdmin = false;
         let hasLegalAccess = false;
-        if (manageAcesso) {
-            if (adminFunc) {
+        if (gerenciarAcesso) {
+            if (segurancaFunc) {
                 const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
                     where: {
                         usuario_id: String(req.user.id),
-                        funcionalidade_id: adminFunc.id,
-                        acesso_id: manageAcesso.id,
+                        funcionalidade_id: segurancaFunc.id,
+                        acesso_id: gerenciarAcesso.id,
                         deleted_at: null,
                     },
                 });
                 isAdmin = grant !== null;
             }
-            if (legalFunc) {
+            if (complianceFunc) {
                 const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
                     where: {
                         usuario_id: String(req.user.id),
-                        funcionalidade_id: legalFunc.id,
-                        acesso_id: manageAcesso.id,
+                        funcionalidade_id: complianceFunc.id,
+                        acesso_id: gerenciarAcesso.id,
                         deleted_at: null,
                     },
                 });
@@ -1004,29 +1004,29 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
         // Resolve admin + legal status
         let isAdmin = false;
         let hasLegalAccess = false;
-        const [adminFunc, legalFunc, manageAcesso] = await Promise.all([
-            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
-            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'legal' } }),
-            prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+        const [segurancaFunc, complianceFunc, gerenciarAcesso] = await Promise.all([
+            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
+            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'compliance' } }),
+            prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
         ]);
-        if (manageAcesso) {
-            if (adminFunc) {
+        if (gerenciarAcesso) {
+            if (segurancaFunc) {
                 const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
                     where: {
                         usuario_id: String(user.id),
-                        funcionalidade_id: adminFunc.id,
-                        acesso_id: manageAcesso.id,
+                        funcionalidade_id: segurancaFunc.id,
+                        acesso_id: gerenciarAcesso.id,
                         deleted_at: null,
                     },
                 });
                 isAdmin = grant !== null;
             }
-            if (legalFunc) {
+            if (complianceFunc) {
                 const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
                     where: {
                         usuario_id: String(user.id),
-                        funcionalidade_id: legalFunc.id,
-                        acesso_id: manageAcesso.id,
+                        funcionalidade_id: complianceFunc.id,
+                        acesso_id: gerenciarAcesso.id,
                         deleted_at: null,
                     },
                 });

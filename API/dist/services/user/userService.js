@@ -422,8 +422,8 @@ class UserService {
         // Resolve admin status
         let isAdmin = false;
         const [funcRow, acessoRow] = await Promise.all([
-            prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
-            prismaClient_1.prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+            prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
+            prismaClient_1.prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
         ]);
         if (funcRow && acessoRow) {
             const grant = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findFirst({

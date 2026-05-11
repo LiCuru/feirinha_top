@@ -50,7 +50,7 @@ import {
     colheitaIdParams, colheitaImagemParams, colheitaComentarioParams,
     createColheitaBody, setColheitaPublicBody, setColheitaVisibilityBody,
     setColheitaQuantidadeBody, setColheitaUnidadeBody,
-    addColheitaImagemBody, addColheitaComentarioBody,
+    addColheitaImagemBody, addColheitaComentarioBody, linkColheitaPlantioBody,
 } from './middleware/validationPerfil';
 import {
     createPlanta, listMyPlantas, listPublicPlantas, getPlanta,
@@ -75,7 +75,7 @@ import {
 import {
     createColheita, listMyColheitas, listPublicColheitas, listColheitasByPlantio, listColheitasByPlanta, listDeletedColheitasByPlanta, listDeletedColheitasByPlantio,
     getColheita, setColheitaPublic, setColheitaVisibility, setColheitaQuantidade, setColheitaUnidade, listUnidades,
-    removeColheita, restoreColheita,
+    removeColheita, restoreColheita, linkColheitaPlantio, unlinkColheitaPlantio,
     listColheitaImagens, addColheitaImagem, setColheitaImagemPrincipal, removeColheitaImagem,
     listColheitaComentarios, addColheitaComentario, removeColheitaComentario,
 } from './controllers/colheita.controllers';
@@ -671,6 +671,8 @@ taskRouter.put   ('/auth/colheitas/:colheitaId/unidade',             ...A, valid
 taskRouter.get   ('/auth/unidades',                                  ...A,                                                                    listUnidades);
 taskRouter.delete('/auth/colheitas/:colheitaId',                     ...A, validateParams(colheitaIdParams),                                  removeColheita);
 taskRouter.put   ('/auth/colheitas/:colheitaId/restore',             ...A, validateParams(colheitaIdParams),                                  restoreColheita);
+taskRouter.put   ('/auth/colheitas/:colheitaId/plantio',             ...A, validateParams(colheitaIdParams),    validateBody(linkColheitaPlantioBody),   linkColheitaPlantio);
+taskRouter.delete('/auth/colheitas/:colheitaId/plantio',             ...A, validateParams(colheitaIdParams),                                  unlinkColheitaPlantio);
 
 // Imagens
 taskRouter.get   ('/auth/colheitas/:colheitaId/imagens',                              ...A, validateParams(colheitaIdParams),                                              listColheitaImagens);
@@ -934,13 +936,13 @@ taskRouter.post('/terms/sign-politica', authenticateSession, signPolitica);
 taskRouter.post('/terms/revoke-termos',   authenticateSession, revokeTermos);
 taskRouter.post('/terms/revoke-politica', authenticateSession, revokePolitica);
 
-// Legal: list publication history of both documents
-taskRouter.get('/admin/terms/termos/history',   authenticateSession, requireGrant('legal', 'manage'), getTermosHistory);
-taskRouter.get('/admin/terms/politica/history', authenticateSession, requireGrant('legal', 'manage'), getPoliticaHistory);
+// Compliance: list publication history of both documents
+taskRouter.get('/admin/terms/termos/history',   authenticateSession, requireGrant('compliance', 'gerenciar'), getTermosHistory);
+taskRouter.get('/admin/terms/politica/history', authenticateSession, requireGrant('compliance', 'gerenciar'), getPoliticaHistory);
 
-// Legal: publish new document versions
-taskRouter.post('/admin/terms/termos',   authenticateSession, requireGrant('legal', 'manage'), publishTermos);
-taskRouter.post('/admin/terms/politica', authenticateSession, requireGrant('legal', 'manage'), publishPolitica);
+// Compliance: publish new document versions
+taskRouter.post('/admin/terms/termos',   authenticateSession, requireGrant('compliance', 'gerenciar'), publishTermos);
+taskRouter.post('/admin/terms/politica', authenticateSession, requireGrant('compliance', 'gerenciar'), publishPolitica);
 
 // Debug routes (development only)
 if (process.env.NODE_ENV === 'development') {

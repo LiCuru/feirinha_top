@@ -26,7 +26,7 @@ class ColheitaComentarioService {
         if (trimmed.length > 5000) {
             throw new errorHandler_1.ValidationError('Comentário muito longo (máximo 5000 caracteres)');
         }
-        return prismaClient_1.prisma.colheitaComentario.create({
+        const row = await prismaClient_1.prisma.colheitaComentario.create({
             data: {
                 colheita_id: colheitaId,
                 comentario: trimmed,
@@ -39,8 +39,10 @@ class ColheitaComentarioService {
                 data_do_comentario: true,
                 created_by: true,
                 created_at: true,
+                creator: { select: userProfileSelect_1.userProfileSelect },
             },
         });
+        return { ...row, creator: (0, userProfileSelect_1.toUserProfile)(row.creator) };
     }
     static async list(userId, colheitaId) {
         await colheitaAuthService_1.ColheitaAuthService.assertCanView(userId, colheitaId);

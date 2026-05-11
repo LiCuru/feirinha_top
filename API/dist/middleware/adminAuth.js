@@ -4,7 +4,7 @@ exports.requireGrant = exports.requireAdmin = void 0;
 const prismaClient_1 = require("../prismaClient");
 /**
  * Require the authenticated user to hold an active grant for
- * funcionalidade='admin' / acesso='manage'.
+ * funcionalidade='seguranca' / acesso='gerenciar'.
  *
  * Resolution is done by name lookup at runtime so it stays correct even if
  * the UUIDs change across environments (test DB vs production DB).
@@ -33,15 +33,15 @@ const requireAdmin = async (req, res, next) => {
             });
             return;
         }
-        // Resolve the IDs for 'admin' + 'manage' by name so the check is
+        // Resolve the IDs for 'seguranca' + 'gerenciar' by name so the check is
         // environment-agnostic (UUIDs differ between test and production DBs).
         const [funcRow, acessoRow] = await Promise.all([
-            prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
-            prismaClient_1.prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+            prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
+            prismaClient_1.prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
         ]);
         if (!funcRow || !acessoRow) {
             // The seed has not been applied to this environment yet.
-            console.error('[adminAuth] funcionalidade "admin" or acesso "manage" not found in DB — ' +
+            console.error('[adminAuth] funcionalidade "seguranca" or acesso "gerenciar" not found in DB — ' +
                 'run the seed section of criacao_das_tabelas.sql');
             res.status(503).json({
                 error: 'Configuração de permissões incompleta',

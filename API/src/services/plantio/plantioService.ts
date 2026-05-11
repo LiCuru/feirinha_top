@@ -358,6 +358,7 @@ export class PlantioService {
         created_by: true,
         created_at: true,
         especie: { select: { id: true, nome_cientifico: true } },
+        creator: { select: userProfileSelect },
         plantio_imagens: {
             where: { deleted: false },
             orderBy: [{ principal: 'desc' as const }, { created_at: 'desc' as const }],
@@ -380,6 +381,7 @@ export class PlantioService {
         created_by: p.created_by,
         created_at: p.created_at,
         especie: p.especie,
+        creator: toUserProfile(p.creator),
         imagem_url: p.plantio_imagens[0]?.imagem?.imagem_url ?? null,
     });
 }

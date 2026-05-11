@@ -36,7 +36,7 @@ class PlantioComentarioService {
         if (trimmed.length > 5000) {
             throw new errorHandler_1.ValidationError('Comentário muito longo (máximo 5000 caracteres)');
         }
-        return prismaClient_1.prisma.plantioComentario.create({
+        const row = await prismaClient_1.prisma.plantioComentario.create({
             data: {
                 plantio_id: plantioId,
                 comentario: trimmed,
@@ -49,8 +49,10 @@ class PlantioComentarioService {
                 data_do_comentario: true,
                 created_by: true,
                 created_at: true,
+                creator: { select: userProfileSelect_1.userProfileSelect },
             },
         });
+        return { ...row, creator: (0, userProfileSelect_1.toUserProfile)(row.creator) };
     }
     static async list(userId, plantioId) {
         await plantioAuthService_1.PlantioAuthService.assertCanView(userId, plantioId);

@@ -308,6 +308,10 @@ export const addColheitaComentarioBody = Joi.object({
     data_do_comentario: Joi.string().isoDate().optional().allow('', null),
 });
 
+export const linkColheitaPlantioBody = Joi.object({
+    plantio_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+});
+
 export const addPlantaImagemBody = Joi.object({
     imagem_id: Joi.string().guid({ version: ['uuidv4'] }).required().messages({
         'any.required': 'imagem_id é obrigatório',

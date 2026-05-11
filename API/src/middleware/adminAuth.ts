@@ -4,7 +4,7 @@ import { AuthenticatedRequest } from './sessionAuth';
 
 /**
  * Require the authenticated user to hold an active grant for
- * funcionalidade='admin' / acesso='manage'.
+ * funcionalidade='seguranca' / acesso='gerenciar'.
  *
  * Resolution is done by name lookup at runtime so it stays correct even if
  * the UUIDs change across environments (test DB vs production DB).
@@ -41,17 +41,17 @@ export const requireAdmin = async (
       return;
     }
 
-    // Resolve the IDs for 'admin' + 'manage' by name so the check is
+    // Resolve the IDs for 'seguranca' + 'gerenciar' by name so the check is
     // environment-agnostic (UUIDs differ between test and production DBs).
     const [funcRow, acessoRow] = await Promise.all([
-      prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
-      prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+      prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
+      prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
     ]);
 
     if (!funcRow || !acessoRow) {
       // The seed has not been applied to this environment yet.
       console.error(
-        '[adminAuth] funcionalidade "admin" or acesso "manage" not found in DB — ' +
+        '[adminAuth] funcionalidade "seguranca" or acesso "gerenciar" not found in DB — ' +
         'run the seed section of criacao_das_tabelas.sql'
       );
       res.status(503).json({

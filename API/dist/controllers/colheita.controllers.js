@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.removeColheitaComentario = exports.addColheitaComentario = exports.listColheitaComentarios = exports.removeColheitaImagem = exports.setColheitaImagemPrincipal = exports.addColheitaImagem = exports.listColheitaImagens = exports.restoreColheita = exports.removeColheita = exports.setColheitaVisibility = exports.setColheitaQuantidade = exports.setColheitaPublic = exports.getColheita = exports.listDeletedColheitasByPlantio = exports.listDeletedColheitasByPlanta = exports.listColheitasByPlanta = exports.listColheitasByPlantio = exports.listPublicColheitas = exports.listMyColheitas = exports.setColheitaUnidade = exports.listUnidades = exports.createColheita = void 0;
+exports.removeColheitaComentario = exports.addColheitaComentario = exports.listColheitaComentarios = exports.removeColheitaImagem = exports.setColheitaImagemPrincipal = exports.addColheitaImagem = exports.listColheitaImagens = exports.restoreColheita = exports.unlinkColheitaPlantio = exports.linkColheitaPlantio = exports.removeColheita = exports.setColheitaVisibility = exports.setColheitaQuantidade = exports.setColheitaPublic = exports.getColheita = exports.listDeletedColheitasByPlantio = exports.listDeletedColheitasByPlanta = exports.listColheitasByPlanta = exports.listColheitasByPlantio = exports.listPublicColheitas = exports.listMyColheitas = exports.setColheitaUnidade = exports.listUnidades = exports.createColheita = void 0;
 const colheitaService_1 = require("../services/colheita/colheitaService");
 const colheitaImagemService_1 = require("../services/colheita/colheitaImagemService");
 const colheitaComentarioService_1 = require("../services/colheita/colheitaComentarioService");
@@ -193,6 +193,32 @@ const removeColheita = async (req, res) => {
     }
 };
 exports.removeColheita = removeColheita;
+const linkColheitaPlantio = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        await colheitaService_1.ColheitaService.linkPlantio(req.params.colheitaId, userId, req.body?.plantio_id);
+        res.status(204).end();
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.linkColheitaPlantio = linkColheitaPlantio;
+const unlinkColheitaPlantio = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        await colheitaService_1.ColheitaService.unlinkPlantio(req.params.colheitaId, userId);
+        res.status(204).end();
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.unlinkColheitaPlantio = unlinkColheitaPlantio;
 const restoreColheita = async (req, res) => {
     try {
         const userId = requireAuth(req, res);

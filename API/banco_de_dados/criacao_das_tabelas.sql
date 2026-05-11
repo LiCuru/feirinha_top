@@ -3759,24 +3759,17 @@ ANALYZE tabela_modificada;
 -- INSERT ... ON CONFLICT DO NOTHING makes this script safe to re-run.
 
 INSERT INTO acesso (acesso) VALUES
-    ('read'),
-    ('write'),
-    ('edit'),
-    ('delete'),
-    ('manage')
+    ('gerenciar'),
+    ('visualizar')
 ON CONFLICT (acesso) DO NOTHING;
 
 INSERT INTO funcionalidade (funcionalidade) VALUES
-    ('admin'),
-    ('usuarios'),
-    ('grupos'),
-    ('imagens'),
-    ('enderecos'),
-    ('moderacao'),
-    ('sessoes'),
+    ('plantas'),
     ('seguranca'),
-    ('especies'),
-    ('legal')
+    ('compliance'),
+    ('produtos'),
+    ('financeiro'),
+    ('pessoas')
 ON CONFLICT (funcionalidade) DO NOTHING;
 
 -- =============================================================================

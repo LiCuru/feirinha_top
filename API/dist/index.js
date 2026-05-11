@@ -479,6 +479,8 @@ taskRouter.put('/auth/colheitas/:colheitaId/unidade', ...A, (0, validation_1.val
 taskRouter.get('/auth/unidades', ...A, colheita_controllers_1.listUnidades);
 taskRouter.delete('/auth/colheitas/:colheitaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.removeColheita);
 taskRouter.put('/auth/colheitas/:colheitaId/restore', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.restoreColheita);
+taskRouter.put('/auth/colheitas/:colheitaId/plantio', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.linkColheitaPlantioBody), colheita_controllers_1.linkColheitaPlantio);
+taskRouter.delete('/auth/colheitas/:colheitaId/plantio', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.unlinkColheitaPlantio);
 // Imagens
 taskRouter.get('/auth/colheitas/:colheitaId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.listColheitaImagens);
 taskRouter.post('/auth/colheitas/:colheitaId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addColheitaImagemBody), colheita_controllers_1.addColheitaImagem);
@@ -608,12 +610,12 @@ taskRouter.post('/terms/sign-politica', sessionAuth_1.authenticateSession, terms
 // Authenticated: revoke consent (logs user out)
 taskRouter.post('/terms/revoke-termos', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.revokeTermos);
 taskRouter.post('/terms/revoke-politica', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.revokePolitica);
-// Legal: list publication history of both documents
-taskRouter.get('/admin/terms/termos/history', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('legal', 'manage'), termsAndPolicy_controllers_1.getTermosHistory);
-taskRouter.get('/admin/terms/politica/history', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('legal', 'manage'), termsAndPolicy_controllers_1.getPoliticaHistory);
-// Legal: publish new document versions
-taskRouter.post('/admin/terms/termos', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('legal', 'manage'), termsAndPolicy_controllers_1.publishTermos);
-taskRouter.post('/admin/terms/politica', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('legal', 'manage'), termsAndPolicy_controllers_1.publishPolitica);
+// Compliance: list publication history of both documents
+taskRouter.get('/admin/terms/termos/history', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('compliance', 'gerenciar'), termsAndPolicy_controllers_1.getTermosHistory);
+taskRouter.get('/admin/terms/politica/history', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('compliance', 'gerenciar'), termsAndPolicy_controllers_1.getPoliticaHistory);
+// Compliance: publish new document versions
+taskRouter.post('/admin/terms/termos', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('compliance', 'gerenciar'), termsAndPolicy_controllers_1.publishTermos);
+taskRouter.post('/admin/terms/politica', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('compliance', 'gerenciar'), termsAndPolicy_controllers_1.publishPolitica);
 // Debug routes (development only)
 if (process.env.NODE_ENV === 'development') {
     const { debugFingerprintCheck, debugDeploymentInfo } = require('./controllers/debug.controllers');

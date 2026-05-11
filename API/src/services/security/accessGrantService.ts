@@ -59,21 +59,21 @@ export class ProtectedPermissionError extends Error {
 // The "admin / manage" permission is the bootstrap root. It can only be
 // assigned out-of-band (seed / create-admin script). Holders bypass the
 // ceiling check so they can delegate any other permission freely, but
-// "admin / manage" itself is never grantable or revokable through this service.
+// "seguranca / gerenciar" itself is never grantable or revokable through this service.
 
-const ROOT_FUNCIONALIDADE = 'admin';
-const ROOT_ACESSO         = 'admin_manage'; // internal slug used for lookup
+const ROOT_FUNCIONALIDADE = 'seguranca';
+const ROOT_ACESSO         = 'seguranca_gerenciar'; // internal slug used for lookup
 
 async function getRootPermission(): Promise<{ funcionalidadeId: string; acessoId: string } | null> {
   const [f, a] = await Promise.all([
-    prisma.funcionalidade.findFirst({ where: { funcionalidade: 'admin' }, select: { id: true } }),
-    prisma.acesso.findFirst({ where: { acesso: 'manage' }, select: { id: true } }),
+    prisma.funcionalidade.findFirst({ where: { funcionalidade: 'seguranca' }, select: { id: true } }),
+    prisma.acesso.findFirst({ where: { acesso: 'gerenciar' }, select: { id: true } }),
   ]);
   if (!f || !a) return null;
   return { funcionalidadeId: f.id, acessoId: a.id };
 }
 
-/** Returns true when the user holds an active admin/manage grant. */
+/** Returns true when the user holds an active seguranca/gerenciar grant. */
 async function isRootAdmin(userId: string): Promise<boolean> {
   const root = await getRootPermission();
   if (!root) return false;

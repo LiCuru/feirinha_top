@@ -318,7 +318,14 @@ export class ColheitaService {
                 plantio: {
                     select: {
                         id: true, data_plantio: true, descricao: true,
+                        visibility: true,
                         creator: { select: userProfileSelect },
+                        plantio_imagens: {
+                            where: { deleted: false },
+                            orderBy: [{ principal: 'desc' as const }, { created_at: 'desc' as const }],
+                            take: 1,
+                            select: { imagem: { select: { imagem_url: true } } },
+                        },
                     },
                 },
                 unidade: { select: { id: true, unidade: true } },
@@ -345,12 +352,43 @@ export class ColheitaService {
             creator: toUserProfile(rest.creator),
             visibility_creator: toUserProfile(public_changes[0]?.public_changer ?? null),
             plantio: rest.plantio
-                ? { ...rest.plantio, creator: toUserProfile((rest.plantio as any).creator) }
+                ? {
+                    id: rest.plantio.id,
+                    data_plantio: rest.plantio.data_plantio,
+                    descricao: rest.plantio.descricao,
+                    visibility: (rest.plantio as any).visibility,
+                    imagem_url: (rest.plantio as any).plantio_imagens?.[0]?.imagem?.imagem_url ?? null,
+                    creator: toUserProfile((rest.plantio as any).creator),
+                }
                 : null,
             public: rest.visibility === 'super_public',
             imagem_url: colheita_imagens[0]?.imagem?.imagem_url ?? null,
             is_owner: isOwner,
         };
+    }
+
+    /** Link this colheita to a plantio (sets plantio_id and inherits especie). */
+    static async linkPlantio(colheitaId: string, userId: string, plantioId: string) {
+        await ColheitaAuthService.assertCanManage(userId, colheitaId);
+        await PlantioAuthService.assertCanManage(userId, plantioId);
+        const plantio = await prisma.plantio.findUnique({
+            where: { id: plantioId },
+            select: { especie_id: true },
+        });
+        if (!plantio) throw new NotFoundError('Plantio');
+        await prisma.colheita.update({
+            where: { id: colheitaId },
+            data: { plantio_id: plantioId, especie_id: plantio.especie_id },
+        });
+    }
+
+    /** Remove the link between this colheita and its plantio (sets plantio_id = null). */
+    static async unlinkPlantio(colheitaId: string, userId: string) {
+        await ColheitaAuthService.assertCanManage(userId, colheitaId);
+        await prisma.colheita.update({
+            where: { id: colheitaId },
+            data: { plantio_id: null },
+        });
     }
 
     /** Update just the harvested quantity. Pass null/empty string to clear. */

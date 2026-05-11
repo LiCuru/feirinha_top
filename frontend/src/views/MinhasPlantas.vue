@@ -1348,6 +1348,51 @@
                     </n-button>
                 </template>
                 <n-space vertical size="medium">
+                    <!-- Plant selector — only when opened from bottom bar -->
+                    <template v-if="globalColheitaMode">
+                        <div class="plantios-list-header">
+                            <span style="display: flex; align-items: center; gap: 6px;">
+                                <svg viewBox="0 0 15 15" fill="none" style="width: 16px; height: 16px;"><path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor"/></svg>
+                                Selecionar planta
+                            </span>
+                        </div>
+                        <div style="max-height: 220px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column;">
+                            <n-empty v-if="plantas.length === 0" description="Nenhuma planta cadastrada" size="small" style="padding: 8px 0;" />
+                            <div
+                                v-for="p in plantas"
+                                :key="p.id"
+                                class="plantio-row plantio-row-clickable"
+                                :style="colheitaCreateContext?.kind === 'planta' && colheitaCreateContext.plantaId === p.id ? 'background-color: rgba(24,160,88,0.15); outline: 2px solid rgba(24,160,88,0.6); outline-offset: -2px;' : ''"
+                                role="button"
+                                tabindex="0"
+                                @click="selectGlobalColheitaPlanta(p)"
+                                @keyup.enter="selectGlobalColheitaPlanta(p)"
+                            >
+                                <div class="plantio-row-thumb">
+                                    <img v-if="p.imagem_url" :src="p.imagem_url" alt="" />
+                                    <n-icon v-else :size="32" class="plantio-row-emoji-icon"><svg viewBox="0 0 15 15" fill="none"><path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor"/></svg></n-icon>
+                                </div>
+                                <div class="plantio-row-body">
+                                    <div class="plantio-row-meta">
+                                        <span class="plantio-row-date" style="font-weight: 600;">{{ p.nome ?? '(sem nome)' }}</span>
+                                    </div>
+                                    <div v-if="p.especie?.nome_cientifico" class="plantio-row-desc" style="font-style: italic;">{{ p.especie.nome_cientifico }}</div>
+                                </div>
+                            </div>
+                            <div
+                                class="plantio-row plantio-row-clickable"
+                                role="button"
+                                tabindex="0"
+                                style="flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #7fe7c4; border-top: 1px dashed rgba(255,255,255,0.1); padding: 8px 0; margin-top: 60px;"
+                                @click="openCreateModal"
+                                @keyup.enter="openCreateModal"
+                            >
+                                <n-icon :size="20"><svg viewBox="0 0 15 15" fill="none"><path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor"/></svg></n-icon>
+                                <span style="font-size: 0.72rem;">+ planta</span>
+                            </div>
+                        </div>
+                    </template>
+
                     <!-- Mode toggle — only when opened from plantio detail -->
                     <template v-if="colheitaCreateContext?.kind === 'plantio'">
                         <n-button-group style="width: 100%;">
@@ -1410,9 +1455,9 @@
                         </template>
                     </template>
 
-                    <!-- Create form — always for from-planta, only when mode=criar for from-plantio -->
-                    <template v-if="colheitaCreateContext?.kind !== 'plantio' || colheitaFromPlantioMode === 'criar'">
-                        <template v-if="colheitaCreateContext?.kind === 'planta'">
+                    <!-- Create form — always for from-planta, only when mode=criar for from-plantio, and only after plant chosen in global mode -->
+                    <template v-if="(colheitaCreateContext?.kind !== 'plantio' || colheitaFromPlantioMode === 'criar') && (!globalColheitaMode || colheitaCreateContext !== null)">
+                        <template v-if="colheitaCreateContext?.kind === 'planta' && !globalColheitaMode">
                             <n-text depth="3" style="font-size: 0.85rem;">Vincular a um plantio (opcional)</n-text>
                             <n-select
                                 v-model:value="colheitaForm.linkedPlantioId"
@@ -1472,6 +1517,51 @@
                     </n-button>
                 </template>
                 <n-space vertical size="medium">
+                    <!-- Plant selector — only when opened from bottom bar -->
+                    <template v-if="globalPlantioMode">
+                        <div class="plantios-list-header">
+                            <span style="display: flex; align-items: center; gap: 6px;">
+                                <svg viewBox="0 0 15 15" fill="none" style="width: 16px; height: 16px;"><path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor"/></svg>
+                                Selecionar planta
+                            </span>
+                        </div>
+                        <div style="max-height: 220px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column;">
+                            <n-empty v-if="plantas.length === 0" description="Nenhuma planta cadastrada" size="small" style="padding: 8px 0;" />
+                            <div
+                                v-for="p in plantas"
+                                :key="p.id"
+                                class="plantio-row plantio-row-clickable"
+                                :style="plantioPlanta?.id === p.id ? 'background-color: rgba(24,160,88,0.15); outline: 2px solid rgba(24,160,88,0.6); outline-offset: -2px;' : ''"
+                                role="button"
+                                tabindex="0"
+                                @click="plantioPlanta = plantioPlanta?.id === p.id ? null : p"
+                                @keyup.enter="plantioPlanta = plantioPlanta?.id === p.id ? null : p"
+                            >
+                                <div class="plantio-row-thumb">
+                                    <img v-if="p.imagem_url" :src="p.imagem_url" alt="" />
+                                    <n-icon v-else :size="32" class="plantio-row-emoji-icon"><svg viewBox="0 0 15 15" fill="none"><path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor"/></svg></n-icon>
+                                </div>
+                                <div class="plantio-row-body">
+                                    <div class="plantio-row-meta">
+                                        <span class="plantio-row-date" style="font-weight: 600;">{{ p.nome ?? '(sem nome)' }}</span>
+                                    </div>
+                                    <div v-if="p.especie?.nome_cientifico" class="plantio-row-desc" style="font-style: italic;">{{ p.especie.nome_cientifico }}</div>
+                                </div>
+                            </div>
+                            <div
+                                class="plantio-row plantio-row-clickable"
+                                role="button"
+                                tabindex="0"
+                                style="flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #7fe7c4; border-top: 1px dashed rgba(255,255,255,0.1); padding: 8px 0; margin-top: 60px;"
+                                @click="openCreateModal"
+                                @keyup.enter="openCreateModal"
+                            >
+                                <n-icon :size="20"><svg viewBox="0 0 15 15" fill="none"><path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor"/></svg></n-icon>
+                                <span style="font-size: 0.72rem;">+ planta</span>
+                            </div>
+                        </div>
+                    </template>
+
                     <!-- Mode toggle — only when opened from colheita detail -->
                     <template v-if="colheitaToLinkPlantioId !== null">
                         <n-button-group style="width: 100%;">
@@ -1534,8 +1624,8 @@
                         </template>
                     </template>
 
-                    <!-- Create form — always for from-planta, only when mode=criar for from-colheita -->
-                    <template v-if="colheitaToLinkPlantioId === null || plantioFromColheitaMode === 'criar'">
+                    <!-- Create form — always for from-planta, only when mode=criar for from-colheita, and only after plant chosen in global mode -->
+                    <template v-if="(colheitaToLinkPlantioId === null || plantioFromColheitaMode === 'criar') && (!globalPlantioMode || plantioPlanta !== null)">
                         <div :style="{ marginTop: colheitaToLinkPlantioId !== null ? '70px' : '50px' }">
                             <n-date-picker v-model:value="plantioForm.data" type="date" :disabled="plantioCreating" format="dd/MM/yyyy" clearable placeholder="Selecionar Data" />
                         </div>
@@ -1738,6 +1828,27 @@
                 </n-space>
             </n-card>
         </n-modal>
+        <!-- Global bottom action bar -->
+        <div class="bottom-action-bar">
+            <button class="bottom-action-btn" @click="openGlobalPlantioModal">
+                <n-icon :size="20">
+                    <svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg>
+                </n-icon>
+                <span>+ plantio</span>
+            </button>
+            <button class="bottom-action-btn" @click="openGlobalColheitaModal">
+                <n-icon :size="20">
+                    <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+                </n-icon>
+                <span>+ colheita</span>
+            </button>
+            <button class="bottom-action-btn" @click="openCreateModal">
+                <n-icon :size="20">
+                    <svg viewBox="0 0 15 15" fill="none"><path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor"/></svg>
+                </n-icon>
+                <span>+ planta</span>
+            </button>
+        </div>
     </n-dialog-provider>
 </template>
 
@@ -1861,7 +1972,7 @@ const detailModalContentStyle = computed(() =>
 )
 
 const detailModalHeaderStyle = computed(() =>
-    isMobileViewport.value ? { paddingLeft: '0' } : undefined,
+    isMobileViewport.value ? { padding: '8px 10px' } : undefined,
 )
 
 // Map the system / browser back button to "close the open detail modal"
@@ -2510,6 +2621,7 @@ async function changePlantioDetailVisibility(next: Visibility) {
 
 // ── Inline "Cadastrar plantio" modal ────────────────────────────────────────
 const showPlantioModal    = ref(false)
+const globalPlantioMode   = ref(false)
 const plantioCreating     = ref(false)
 const plantioForm         = ref<{ data: number | null; descricao: string }>({ data: null, descricao: '' })
 const plantioPlanta       = ref<PlantaListItem | null>(null)
@@ -2524,7 +2636,19 @@ const plantioModalTitle = computed(
   () => `Cadastrar plantio: ${plantioPlanta.value?.nome ?? '(sem nome)'}`,
 )
 
+function openGlobalPlantioModal() {
+  globalPlantioMode.value = true
+  plantioPlanta.value = null
+  plantioForm.value = { data: null, descricao: '', visibility: 'private' as Visibility }
+  plantioFromColheitaMode.value = 'criar'
+  linkExistingPlantioSelectedId.value = null
+  colheitaToLinkPlantioId.value = null
+  clearPlantioFile()
+  showPlantioModal.value = true
+}
+
 function openPlantioModal(p: PlantaListItem) {
+  globalPlantioMode.value = false
   plantioPlanta.value = p
   plantioForm.value = { data: null, descricao: '', visibility: 'private' as Visibility }
   plantioFromColheitaMode.value = 'criar'
@@ -2535,6 +2659,7 @@ function openPlantioModal(p: PlantaListItem) {
 
 function cancelPlantioCreate() {
   showPlantioModal.value = false
+  globalPlantioMode.value = false
   plantioPlanta.value = null
   plantioForm.value = { data: null, descricao: '', visibility: 'private' as Visibility }
   plantioFromColheitaMode.value = 'criar'
@@ -3233,6 +3358,7 @@ const unidadeSelectOptions    = computed(() =>
 
 // Colheita create modal state
 const showColheitaCreateModal = ref(false)
+const globalColheitaMode      = ref(false)
 const colheitaCreating        = ref(false)
 const colheitaForm            = ref<{
   data: number | null
@@ -3469,7 +3595,29 @@ const colheitaCreateModalTitle = computed(() => {
   return `Cadastrar colheita avulsa${ctx.plantaName ? ` (${ctx.plantaName})` : ''}`
 })
 
+function openGlobalColheitaModal() {
+  globalColheitaMode.value = true
+  colheitaCreateContext.value = null
+  colheitaForm.value = { data: null, quantidade: '', unidadeId: null, linkedPlantioId: null, descricao: '', visibility: 'private' as Visibility }
+  colheitaFromPlantioMode.value = 'criar'
+  linkExistingColheitaSelectedId.value = null
+  clearColheitaFiles()
+  showColheitaCreateModal.value = true
+  if (unidades.value.length === 0) loadUnidades()
+}
+
+function selectGlobalColheitaPlanta(p: PlantaListItem) {
+  const ctx = colheitaCreateContext.value
+  if (ctx?.kind === 'planta' && ctx.plantaId === p.id) {
+    colheitaCreateContext.value = null
+  } else {
+    colheitaCreateContext.value = { kind: 'planta', plantaId: p.id, especieId: p.especie_id, plantaName: p.nome }
+    loadColheitasForPlanta(p.id)
+  }
+}
+
 function openColheitaCreateModalForPlantio(plantioId: string, plantioDate: string | null, plantaName: string | null = null, plantaId: string | null = null) {
+  globalColheitaMode.value = false
   colheitaCreateContext.value = { kind: 'plantio', plantioId, plantioDate, plantaName, plantaId }
   colheitaForm.value = { data: null, quantidade: '', unidadeId: null, linkedPlantioId: null, descricao: '', visibility: 'private' as Visibility }
   colheitaFromPlantioMode.value = 'criar'
@@ -3481,6 +3629,7 @@ function openColheitaCreateModalForPlantio(plantioId: string, plantioDate: strin
 }
 
 function openColheitaCreateModalForPlanta(plantaId: string, especieId: string, plantaName: string | null) {
+  globalColheitaMode.value = false
   colheitaCreateContext.value = { kind: 'planta', plantaId, especieId, plantaName }
   colheitaForm.value = { data: null, quantidade: '', unidadeId: null, linkedPlantioId: null, descricao: '', visibility: 'private' as Visibility }
   clearColheitaFiles()
@@ -3490,6 +3639,7 @@ function openColheitaCreateModalForPlanta(plantaId: string, especieId: string, p
 
 function cancelColheitaCreate() {
   showColheitaCreateModal.value = false
+  globalColheitaMode.value = false
   colheitaCreateContext.value = null
   colheitaFromPlantioMode.value = 'criar'
   linkExistingColheitaSelectedId.value = null
@@ -4322,6 +4472,7 @@ h1
 // Modal cards reach the screen edge on narrow viewports; flatten the rounded
 // corners and the shadow there so there's no visible gap between card and edge.
 .detail-modal-card
+    background-color: #101014 !important
     @media (max-width: 640px)
         border-radius: 0
         border: none
@@ -4340,7 +4491,7 @@ h1
 // content uses the full viewport width.
 :deep(.detail-modal-card .n-card-header)
     @media (max-width: 640px)
-        padding: 8px 6px
+        padding: 8px 10px
 
 .visibility-share-row
     display: flex
@@ -4546,17 +4697,53 @@ h1
 @media (max-width: $tablet)
     .container
         width: 100vw
-        margin-bottom: 1rem
+        padding-bottom: 90px
 
 @media (min-width: $tablet)
     .container
         width: 90vw
         margin: auto
-        margin-bottom: 3rem
+        padding-bottom: 90px
 
 @media (min-width: $desktop)
     .container
         width: 50vw
         margin: auto
-        margin-bottom: 3rem
+        padding-bottom: 90px
+
+.bottom-action-bar
+    position: fixed
+    bottom: 0
+    left: 0
+    right: 0
+    z-index: 1000
+    background-color: rgb(24, 24, 28)
+    border-top: 1px solid rgba(255, 255, 255, 0.1)
+    display: flex
+    justify-content: space-evenly
+    align-items: stretch
+    height: 64px
+
+.bottom-action-btn
+    flex: 1
+    display: flex
+    flex-direction: column
+    align-items: center
+    justify-content: center
+    gap: 3px
+    background: none
+    border: none
+    cursor: pointer
+    color: rgba(255, 255, 255, 0.75)
+    font-size: 0.72rem
+    font-family: inherit
+    padding: 0
+    transition: background-color 0.15s, color 0.15s
+
+    &:hover
+        background-color: rgba(255, 255, 255, 0.06)
+        color: #fff
+
+    &:active
+        background-color: rgba(255, 255, 255, 0.1)
 </style>

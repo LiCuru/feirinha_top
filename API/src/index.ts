@@ -51,6 +51,7 @@ import {
     createColheitaBody, setColheitaPublicBody, setColheitaVisibilityBody,
     setColheitaQuantidadeBody, setColheitaUnidadeBody,
     addColheitaImagemBody, addColheitaComentarioBody, linkColheitaPlantioBody,
+    createEspecieBody, especieIdParams, createVariedadeBody,
 } from './middleware/validationPerfil';
 import {
     createPlanta, listMyPlantas, listPublicPlantas, getPlanta,
@@ -58,6 +59,9 @@ import {
     updatePlantaNome, updatePlantaDescricao, updatePlantaEspecie,
     listPlantaImagens, addPlantaImagem, setPlantaImagemPrincipal, removePlantaImagem,
 } from './controllers/planta.controllers';
+import {
+    searchEspecies, createEspecie, listVariedadesForEspecie, createVariedade,
+} from './controllers/especie.controllers';
 import {
     getPlantaVisibilityProposal, proposePlantaVisibility,
     votePlantaVisibility, cancelPlantaVisibilityProposal,
@@ -627,6 +631,16 @@ taskRouter.delete('/auth/plantas/:plantaId/imagens/:plantaImagemId',       ...A,
 // Plantios scoped under a planta (handy for "show me this plant's plantings").
 taskRouter.get   ('/auth/plantas/:plantaId/plantios',           ...A, validateParams(plantaIdParams),                                       listPlantiosByPlanta);
 taskRouter.get   ('/auth/plantas/:plantaId/plantios/deleted',   ...A, validateParams(plantaIdParams),                                       listDeletedPlantiosByPlanta);
+
+// ── Espécie / Variedade (shared botanical catalog) ──────────────────────────
+// Read-write to the community-contributed Especie + Variedade tables. Used by
+// the planta create flow to explicitly link a plant to its species & variety
+// (instead of accepting free-text scientific names that would silently create
+// duplicate especie rows).
+taskRouter.get   ('/auth/especies/search',                                ...A,                                                                       searchEspecies);
+taskRouter.post  ('/auth/especies',                                       ...A, validateBody(createEspecieBody),                                      createEspecie);
+taskRouter.get   ('/auth/especies/:especieId/variedades',                 ...A, validateParams(especieIdParams),                                      listVariedadesForEspecie);
+taskRouter.post  ('/auth/especies/:especieId/variedades',                 ...A, validateParams(especieIdParams), validateBody(createVariedadeBody),   createVariedade);
 
 // ── Plantios (Stage 2) ──────────────────────────────────────────────────────
 // Same LGPD private-by-default + moderation pattern as plantas.

@@ -101,10 +101,25 @@ class PlantaService {
             }
         }
         const especieId = await this.resolveEspecieId(input);
+        // Validate variedade belongs to the resolved especie before inserting.
+        let variedadeId = null;
+        if (input.variedade_id) {
+            const v = await prismaClient_1.prisma.variedade.findUnique({
+                where: { id: input.variedade_id },
+                select: { id: true, especie_id: true, banned: true },
+            });
+            if (!v || v.banned)
+                throw new errorHandler_1.NotFoundError('Variedade');
+            if (v.especie_id !== especieId) {
+                throw new errorHandler_1.ValidationError('Variedade não pertence à espécie selecionada');
+            }
+            variedadeId = v.id;
+        }
         const plantaId = await prismaClient_1.prisma.$transaction(async (tx) => {
             const created = await tx.plantaOuSemente.create({
                 data: {
                     especie_id: especieId,
+                    variedade_id: variedadeId,
                     grupo_id: input.grupo_id ?? null,
                     visibility: 'private',
                     created_by: creatorId,

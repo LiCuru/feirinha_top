@@ -20,9 +20,10 @@ export const createPlanta = async (req: Request, res: Response): Promise<void> =
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { especie_id, especie_nome_cientifico, grupo_id, nome, descricao, imagem_id, imagem_ids } = req.body ?? {};
+        const { especie_id, variedade_id, especie_nome_cientifico, grupo_id, nome, descricao, imagem_id, imagem_ids } = req.body ?? {};
         const planta = await PlantaService.create(userId, {
             especie_id: typeof especie_id === 'string' ? especie_id : undefined,
+            variedade_id: typeof variedade_id === 'string' ? variedade_id : undefined,
             especie_nome_cientifico: typeof especie_nome_cientifico === 'string' ? especie_nome_cientifico : undefined,
             grupo_id: grupo_id ?? null,
             nome,

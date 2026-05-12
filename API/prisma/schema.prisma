@@ -167,6 +167,10 @@ model Usuario {
   follows_incoming                   UsuarioFollow[]           @relation("UsuarioFollowed")
   blocks_made                        UsuarioBlock[]            @relation("UsuarioBlocker")
   blocks_received                    UsuarioBlock[]            @relation("UsuarioBlocked")
+  // Botanical contributions
+  variedades_criadas                 Variedade[]               @relation("VariedadeCreator")
+  variedades_banidas                 Variedade[]               @relation("VariedadeBanner")
+  nomes_populares_criados            EspecieNomePopular[]      @relation("EspecieNomePopularCreator")
 
   @@map("usuario")
 }
@@ -826,6 +830,7 @@ model Produto {
   grupo_produtor_id   String?   @db.Uuid
   tipo_id             String    @db.Uuid
   especie_id          String?   @db.Uuid
+  variedade_id        String?   @db.Uuid
   certificado         Boolean?
   ingrediente_nao_organico Boolean?
   validade_estimada_dias Int?
@@ -838,12 +843,14 @@ model Produto {
   grupo_produtor     Grupo?                  @relation("ProdutoGrupoProdutor", fields: [grupo_produtor_id], references: [id], onDelete: SetNull)
   produto_tipo       ProdutoTipo             @relation(fields: [tipo_id], references: [id], onDelete: Cascade)
   especie            Especie?                @relation(fields: [especie_id], references: [id], onDelete: Cascade)
+  variedade          Variedade?              @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
   produto_nomes      ProdutoNome[]
   produto_descricoes ProdutoDescricao[]
   produto_imagens    ProdutoImagem[]
   posts              Post[]
   fornece            GrupoOuUsuarioFornece[]
 
+  @@index([variedade_id])
   @@map("produto")
 }
 
@@ -880,16 +887,54 @@ model Especie {
   nome_cientifico  String?  @db.VarChar(255)
   genero           String?  @db.VarChar(100)
   familia          String?  @db.VarChar(100)
-  variedade        String?  @db.VarChar(255)
-  especie_crioula  Boolean  @default(false)
 
   // Relations
-  produtos          Produto[]
+  produtos            Produto[]
   plantas_ou_sementes PlantaOuSemente[]
-  plantios          Plantio[]
-  colheitas         Colheita[]
+  plantios            Plantio[]
+  colheitas           Colheita[]
+  variedades          Variedade[]
+  nomes_populares     EspecieNomePopular[]
 
   @@map("especie")
+}
+
+model Variedade {
+  id          String    @id @default(uuid()) @db.Uuid
+  especie_id  String    @db.Uuid
+  nome        String?   @db.VarChar(255)
+  is_crioula  Boolean   @default(false)
+  banned      Boolean   @default(false)
+  banned_by   String?   @db.Uuid
+  banned_at   DateTime? @db.Timestamp(3)
+  created_by  String    @db.Uuid
+  created_at  DateTime  @default(now()) @db.Timestamp(3)
+
+  // Relations
+  especie     Especie   @relation(fields: [especie_id], references: [id], onDelete: Cascade)
+  creator     Usuario   @relation("VariedadeCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  banner      Usuario?  @relation("VariedadeBanner",  fields: [banned_by],  references: [id], onDelete: SetNull)
+  plantas_ou_sementes PlantaOuSemente[]
+  plantios            Plantio[]
+  colheitas           Colheita[]
+  produtos            Produto[]
+
+  @@index([especie_id])
+  @@map("variedade")
+}
+
+model EspecieNomePopular {
+  id            String   @id @default(uuid()) @db.Uuid
+  especie_id    String   @db.Uuid
+  nome_popular  String   @db.VarChar(255)
+  created_by    String   @db.Uuid
+  created_at    DateTime @default(now()) @db.Timestamp(3)
+
+  especie       Especie  @relation(fields: [especie_id], references: [id], onDelete: Cascade)
+  creator       Usuario  @relation("EspecieNomePopularCreator", fields: [created_by], references: [id], onDelete: Cascade)
+
+  @@index([especie_id])
+  @@map("especie_nome_popular")
 }
 
 model ProdutoNome {
@@ -1190,6 +1235,7 @@ model Imagem {
 model PlantaOuSemente {
   id            String    @id @default(uuid()) @db.Uuid
   especie_id    String    @db.Uuid
+  variedade_id  String?   @db.Uuid
   grupo_id      String?   @db.Uuid
   visibility    String    @default("private") @db.VarChar(20)
   denounced     Boolean   @default(false)
@@ -1203,6 +1249,7 @@ model PlantaOuSemente {
 
   // Relations
   especie         Especie                 @relation(fields: [especie_id], references: [id], onDelete: Cascade)
+  variedade       Variedade?              @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
   grupo           Grupo?                  @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
   creator         Usuario                 @relation("PlantaOuSementeCreator",  fields: [created_by],   references: [id], onDelete: Cascade)
   denouncer       Usuario?                @relation("PlantaOuSementeDenouncer", fields: [denounced_by], references: [id], onDelete: SetNull)
@@ -1216,6 +1263,7 @@ model PlantaOuSemente {
 
   @@index([created_by])
   @@index([especie_id])
+  @@index([variedade_id])
   @@map("planta_ou_semente")
 }
 
@@ -1329,6 +1377,7 @@ model PlantaVisibilityVote {
 model Plantio {
   id                   String    @id @default(uuid()) @db.Uuid
   especie_id           String    @db.Uuid
+  variedade_id         String?   @db.Uuid
   grupo_id             String?   @db.Uuid
   planta_ou_semente_id String?   @db.Uuid
   data_plantio         DateTime? @db.Date
@@ -1347,6 +1396,7 @@ model Plantio {
   created_at           DateTime  @default(now()) @db.Timestamp(3)
 
   especie           Especie          @relation(fields: [especie_id], references: [id], onDelete: Cascade)
+  variedade         Variedade?       @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
   grupo             Grupo?           @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
   planta_ou_semente PlantaOuSemente? @relation(fields: [planta_ou_semente_id], references: [id], onDelete: SetNull)
   creator           Usuario          @relation("PlantioCreator",   fields: [created_by],   references: [id], onDelete: Cascade)
@@ -1360,6 +1410,7 @@ model Plantio {
 
   @@index([created_by])
   @@index([especie_id])
+  @@index([variedade_id])
   @@index([planta_ou_semente_id])
   @@map("plantio")
 }
@@ -1430,6 +1481,7 @@ model PlantioPublic {
 model Colheita {
   id                  String    @id @default(uuid()) @db.Uuid
   especie_id          String?   @db.Uuid
+  variedade_id        String?   @db.Uuid
   plantio_id          String?   @db.Uuid
   grupo_id            String?   @db.Uuid
   data_colheita       DateTime? @db.Date
@@ -1451,6 +1503,7 @@ model Colheita {
   colhido_por         String?   @db.Uuid
 
   especie     Especie?     @relation(fields: [especie_id], references: [id], onDelete: SetNull)
+  variedade   Variedade?   @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
   plantio     Plantio?     @relation(fields: [plantio_id], references: [id], onDelete: SetNull)
   grupo       Grupo?       @relation(fields: [grupo_id],   references: [id], onDelete: SetNull)
   unidade     PostUnidade? @relation(fields: [unidade_id], references: [id], onDelete: SetNull)
@@ -1465,6 +1518,7 @@ model Colheita {
 
   @@index([created_by])
   @@index([plantio_id])
+  @@index([variedade_id])
   @@map("colheita")
 }
 

@@ -411,11 +411,31 @@ CREATE TABLE especie (
     genero VARCHAR(100),
     familia VARCHAR(100),
     variedade VARCHAR(255),
-    especie_crioula BOOLEAN DEFAULT FALSE,
     banned BOOLEAN NOT NULL DEFAULT FALSE,
     banned_by UUID,
     banned_at TIMESTAMP(3)
 );
+
+-- variedade (variety/cultivar within a species)
+-- A variety is a named sub-population of a species selected by farmers or
+-- breeders. is_crioula marks traditional landrace varieties — maintained by
+-- farming communities, adapted to local conditions, distinct from commercial
+-- cultivars. nome is nullable to allow recording informally-named varieties.
+CREATE TABLE variedade (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
+    nome VARCHAR(255),
+    is_crioula BOOLEAN NOT NULL DEFAULT FALSE,
+    banned BOOLEAN NOT NULL DEFAULT FALSE,
+    banned_by UUID,
+    banned_at TIMESTAMP(3),
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE variedade IS 'Variety/cultivar within a species. is_crioula marks traditional landrace varieties.';
+COMMENT ON COLUMN variedade.nome IS 'Variety name; NULL = unnamed or informally known variety.';
+COMMENT ON COLUMN variedade.is_crioula IS 'TRUE = traditional landrace selected and maintained by farming communities.';
 
 -- especie_nome_popular
 CREATE TABLE especie_nome_popular (
@@ -606,6 +626,7 @@ INSERT INTO uso_economico (uso_economico, descricao_pt, created_by) VALUES
 CREATE TABLE especie_habitat_natural (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
+    variedade_id UUID,
     habitat_natural_id UUID NOT NULL,
     
     localizacao_id UUID,
@@ -620,6 +641,7 @@ COMMENT ON TABLE especie_habitat_natural IS 'Natural habitats where species are 
 CREATE TABLE especie_polinizacao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
+    variedade_id UUID,
     polinizacao_id UUID NOT NULL,
     
     localizacao_id UUID,
@@ -637,6 +659,7 @@ COMMENT ON TABLE especie_polinizacao IS 'Pollination types and methods';
 CREATE TABLE especie_preferencia_solo (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
+    variedade_id UUID,
     preferencia_solo_id UUID NOT NULL,
     
     localizacao_id UUID,
@@ -651,6 +674,7 @@ COMMENT ON TABLE especie_preferencia_solo IS 'Soil type preferences';
 CREATE TABLE especie_luz (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
+    variedade_id UUID,
     luz_id UUID NOT NULL,
     
     localizacao_id UUID,
@@ -665,6 +689,7 @@ COMMENT ON TABLE especie_luz IS 'Light requirements (full sun, partial shade, sh
 CREATE TABLE especie_necessidade_agua (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
+    variedade_id UUID,
     necessidade_agua_id UUID NOT NULL,
     
     localizacao_id UUID,
@@ -679,6 +704,7 @@ COMMENT ON TABLE especie_necessidade_agua IS 'Water requirements (low, medium, h
 CREATE TABLE especie_uso_economico (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
+    variedade_id UUID,
     uso_economico_id UUID NOT NULL,
     
     localizacao_id UUID,
@@ -693,6 +719,7 @@ COMMENT ON TABLE especie_uso_economico IS 'Economic uses of the species';
 CREATE TABLE especie_propagacao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
+    variedade_id UUID,
     propagacao_id UUID NOT NULL,
     
     localizacao_id UUID,
@@ -730,6 +757,7 @@ CREATE TABLE propriedade_medicinal (
 CREATE TABLE especie_propriedade_medicinal (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
+    variedade_id UUID,
     propriedade_medicinal_id UUID NOT NULL,
     
     localizacao_id UUID,
@@ -754,6 +782,7 @@ CREATE TABLE propriedade_agroecologica (
 CREATE TABLE especie_propriedade_agroecologica (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
+    variedade_id UUID,
     propriedade_agroecologica_id UUID NOT NULL,
     
     localizacao_id UUID,
@@ -766,16 +795,17 @@ CREATE TABLE especie_propriedade_agroecologica (
 CREATE TABLE especie_mes_evento (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
+    variedade_id UUID,
     tipo_evento VARCHAR(50) NOT NULL,
     mes INTEGER NOT NULL CHECK (mes BETWEEN 1 AND 12),
-    
+
     localizacao_id UUID,
     expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    
-    -- Ensure unique combination of species, event type, and month
-    UNIQUE(especie_id, tipo_evento, mes)
+
+    -- Unique per species/variety + event type + month
+    UNIQUE(especie_id, variedade_id, tipo_evento, mes)
 );
 
 COMMENT ON TABLE especie_mes_evento IS 'Unified table for phenological events (planting, flowering, fruiting)';
@@ -786,6 +816,7 @@ COMMENT ON COLUMN especie_mes_evento.mes IS 'Month number 1-12 (1=January, 12=De
 CREATE TABLE especie_dias_plantio_colheita (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
+    variedade_id UUID,
     dias_min INTEGER,
     dias_max INTEGER,
     parte_da_planta_id UUID,
@@ -865,6 +896,7 @@ CREATE TABLE produto (
     grupo_origem_id UUID,
     usuario_origem_id UUID,
     especie_id UUID,
+    variedade_id UUID,
     quantidade_disponivel INTEGER NOT NULL DEFAULT 0,
     unidade_id UUID NOT NULL,
     ativo BOOLEAN NOT NULL DEFAULT TRUE,
@@ -910,6 +942,7 @@ COMMENT ON COLUMN produto_imagem.principal IS 'Main/primary product image';
 CREATE TABLE plantio (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
+    variedade_id UUID,
     grupo_id UUID,
     planta_ou_semente_id UUID,
     data_plantio DATE,
@@ -955,6 +988,7 @@ COMMENT ON TABLE plantio_public IS 'History of visibility changes for planting r
 CREATE TABLE planta_ou_semente (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
+    variedade_id UUID,
     grupo_id UUID,
     visibility VARCHAR(20) NOT NULL DEFAULT 'private'
         CHECK (visibility IN ('private', 'public', 'super_public')),
@@ -1074,6 +1108,7 @@ COMMENT ON TABLE gasto_aplicado IS 'Links expenses to plantings, harvests, and p
 CREATE TABLE colheita (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID,
+    variedade_id UUID,
     plantio_id UUID,
     grupo_id UUID,
     data_colheita DATE,
@@ -2176,6 +2211,16 @@ ADD CONSTRAINT fk_especie_banned_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+ALTER TABLE variedade
+ADD CONSTRAINT fk_variedade_especie_id
+    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
+ALTER TABLE variedade
+ADD CONSTRAINT fk_variedade_created_by
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE variedade
+ADD CONSTRAINT fk_variedade_banned_by
+    FOREIGN KEY (banned_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
 ALTER TABLE especie_nome_popular
 ADD CONSTRAINT fk_especie_nome_popular_especie_id
     FOREIGN KEY (especie_id)
@@ -2220,153 +2265,122 @@ ADD CONSTRAINT fk_parte_da_planta_banned_by
 
 ALTER TABLE especie_habitat_natural
 ADD CONSTRAINT fk_especie_habitat_natural_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE CASCADE;
-
+    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
+ALTER TABLE especie_habitat_natural
+ADD CONSTRAINT fk_especie_habitat_natural_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 ALTER TABLE especie_habitat_natural
 ADD CONSTRAINT fk_especie_habitat_natural_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
 
 ALTER TABLE especie_polinizacao
 ADD CONSTRAINT fk_especie_polinizacao_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE CASCADE;
-
+    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
+ALTER TABLE especie_polinizacao
+ADD CONSTRAINT fk_especie_polinizacao_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 ALTER TABLE especie_polinizacao
 ADD CONSTRAINT fk_especie_polinizacao_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
 
 ALTER TABLE especie_preferencia_solo
 ADD CONSTRAINT fk_especie_preferencia_solo_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE CASCADE;
-
+    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
+ALTER TABLE especie_preferencia_solo
+ADD CONSTRAINT fk_especie_preferencia_solo_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 ALTER TABLE especie_preferencia_solo
 ADD CONSTRAINT fk_especie_preferencia_solo_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
 
 ALTER TABLE especie_luz
 ADD CONSTRAINT fk_especie_luz_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE CASCADE;
-
+    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
+ALTER TABLE especie_luz
+ADD CONSTRAINT fk_especie_luz_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 ALTER TABLE especie_luz
 ADD CONSTRAINT fk_especie_luz_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
 
 ALTER TABLE especie_necessidade_agua
 ADD CONSTRAINT fk_especie_necessidade_agua_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE CASCADE;
-
+    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
+ALTER TABLE especie_necessidade_agua
+ADD CONSTRAINT fk_especie_necessidade_agua_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 ALTER TABLE especie_necessidade_agua
 ADD CONSTRAINT fk_especie_necessidade_agua_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
 
 ALTER TABLE especie_uso_economico
 ADD CONSTRAINT fk_especie_uso_economico_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE CASCADE;
-
+    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
+ALTER TABLE especie_uso_economico
+ADD CONSTRAINT fk_especie_uso_economico_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 ALTER TABLE especie_uso_economico
 ADD CONSTRAINT fk_especie_uso_economico_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
 
 ALTER TABLE especie_propagacao
 ADD CONSTRAINT fk_especie_propagacao_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE CASCADE;
-
+    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
+ALTER TABLE especie_propagacao
+ADD CONSTRAINT fk_especie_propagacao_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 ALTER TABLE especie_propagacao
 ADD CONSTRAINT fk_especie_propagacao_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
 
 ALTER TABLE especie_propriedade_medicinal
 ADD CONSTRAINT fk_especie_propriedade_medicinal_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE CASCADE;
-
+    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
+ALTER TABLE especie_propriedade_medicinal
+ADD CONSTRAINT fk_especie_propriedade_medicinal_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 ALTER TABLE especie_propriedade_medicinal
 ADD CONSTRAINT fk_especie_propriedade_medicinal_propriedade_id
-    FOREIGN KEY (propriedade_medicinal_id)
-    REFERENCES propriedade_medicinal(id)
-    ON DELETE CASCADE;
-
+    FOREIGN KEY (propriedade_medicinal_id) REFERENCES propriedade_medicinal(id) ON DELETE CASCADE;
 ALTER TABLE especie_propriedade_medicinal
 ADD CONSTRAINT fk_especie_propriedade_medicinal_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
 
 ALTER TABLE especie_propriedade_agroecologica
 ADD CONSTRAINT fk_especie_propriedade_agroecologica_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE CASCADE;
-
+    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
+ALTER TABLE especie_propriedade_agroecologica
+ADD CONSTRAINT fk_especie_propriedade_agroecologica_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 ALTER TABLE especie_propriedade_agroecologica
 ADD CONSTRAINT fk_especie_propriedade_agroecologica_propriedade_id
-    FOREIGN KEY (propriedade_agroecologica_id)
-    REFERENCES propriedade_agroecologica(id)
-    ON DELETE CASCADE;
-
+    FOREIGN KEY (propriedade_agroecologica_id) REFERENCES propriedade_agroecologica(id) ON DELETE CASCADE;
 ALTER TABLE especie_propriedade_agroecologica
 ADD CONSTRAINT fk_especie_propriedade_agroecologica_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
 
 ALTER TABLE especie_mes_evento
 ADD CONSTRAINT fk_especie_mes_evento_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE CASCADE;
-
+    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
+ALTER TABLE especie_mes_evento
+ADD CONSTRAINT fk_especie_mes_evento_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 ALTER TABLE especie_mes_evento
 ADD CONSTRAINT fk_especie_mes_evento_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
 
 ALTER TABLE especie_dias_plantio_colheita
 ADD CONSTRAINT fk_especie_dias_plantio_colheita_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE CASCADE;
-
+    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
+ALTER TABLE especie_dias_plantio_colheita
+ADD CONSTRAINT fk_especie_dias_plantio_colheita_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 ALTER TABLE especie_dias_plantio_colheita
 ADD CONSTRAINT fk_especie_dias_plantio_colheita_parte_da_planta_id
-    FOREIGN KEY (parte_da_planta_id)
-    REFERENCES parte_da_planta(id)
-    ON DELETE SET NULL;
-
+    FOREIGN KEY (parte_da_planta_id) REFERENCES parte_da_planta(id) ON DELETE SET NULL;
 ALTER TABLE especie_dias_plantio_colheita
 ADD CONSTRAINT fk_especie_dias_plantio_colheita_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
 
 ALTER TABLE usuario_badge
 ADD CONSTRAINT fk_usuario_badge_usuario_id
@@ -2671,6 +2685,10 @@ ADD CONSTRAINT fk_produto_especie_id
     ON DELETE SET NULL;
 
 ALTER TABLE produto
+ADD CONSTRAINT fk_produto_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
+
+ALTER TABLE produto
 ADD CONSTRAINT fk_produto_unidade_id
     FOREIGN KEY (unidade_id)
     REFERENCES unidade(id)
@@ -2791,6 +2809,10 @@ ADD CONSTRAINT fk_plantio_especie_id
     ON DELETE CASCADE;
 
 ALTER TABLE plantio
+ADD CONSTRAINT fk_plantio_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
+
+ALTER TABLE plantio
 ADD CONSTRAINT fk_plantio_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
@@ -2847,6 +2869,10 @@ ADD CONSTRAINT fk_planta_ou_semente_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
     ON DELETE CASCADE;
+
+ALTER TABLE planta_ou_semente
+ADD CONSTRAINT fk_planta_ou_semente_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 
 ALTER TABLE planta_ou_semente
 ADD CONSTRAINT fk_planta_ou_semente_grupo_id
@@ -2950,6 +2976,10 @@ ADD CONSTRAINT fk_colheita_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
     ON DELETE SET NULL;
+
+ALTER TABLE colheita
+ADD CONSTRAINT fk_colheita_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 
 ALTER TABLE colheita
 ADD CONSTRAINT fk_colheita_plantio_id
@@ -3657,6 +3687,28 @@ CREATE INDEX IF NOT EXISTS idx_especie_uso_economico_especie_id ON especie_uso_e
 -- especie_propagacao indexes
 CREATE INDEX IF NOT EXISTS idx_especie_propagacao_especie_id ON especie_propagacao(especie_id);
 
+-- variedade indexes
+CREATE INDEX IF NOT EXISTS idx_variedade_especie_id ON variedade(especie_id);
+
+-- especie_*_variedade_id indexes (partial — most rows will be species-level)
+CREATE INDEX IF NOT EXISTS idx_especie_habitat_natural_variedade_id          ON especie_habitat_natural(variedade_id)          WHERE variedade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_especie_polinizacao_variedade_id              ON especie_polinizacao(variedade_id)              WHERE variedade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_especie_preferencia_solo_variedade_id         ON especie_preferencia_solo(variedade_id)         WHERE variedade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_especie_luz_variedade_id                      ON especie_luz(variedade_id)                      WHERE variedade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_especie_necessidade_agua_variedade_id         ON especie_necessidade_agua(variedade_id)         WHERE variedade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_especie_uso_economico_variedade_id            ON especie_uso_economico(variedade_id)            WHERE variedade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_especie_propagacao_variedade_id               ON especie_propagacao(variedade_id)               WHERE variedade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_especie_propriedade_medicinal_variedade_id    ON especie_propriedade_medicinal(variedade_id)    WHERE variedade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_especie_propriedade_agroecologica_variedade_id ON especie_propriedade_agroecologica(variedade_id) WHERE variedade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_especie_mes_evento_variedade_id               ON especie_mes_evento(variedade_id)               WHERE variedade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_especie_dias_plantio_colheita_variedade_id    ON especie_dias_plantio_colheita(variedade_id)    WHERE variedade_id IS NOT NULL;
+
+-- entity variedade_id indexes (partial — most rows identify only species)
+CREATE INDEX IF NOT EXISTS idx_planta_ou_semente_variedade_id ON planta_ou_semente(variedade_id) WHERE variedade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_plantio_variedade_id           ON plantio(variedade_id)           WHERE variedade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_colheita_variedade_id          ON colheita(variedade_id)          WHERE variedade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_produto_variedade_id           ON produto(variedade_id)           WHERE variedade_id IS NOT NULL;
+
 -- especie_activity_log indexes
 CREATE INDEX IF NOT EXISTS idx_especie_activity_log_especie_id ON especie_activity_log(especie_id);
 CREATE INDEX IF NOT EXISTS idx_especie_activity_log_tabela_item ON especie_activity_log(dado_botanico_id, id_no_dado_botanico);
@@ -3823,6 +3875,7 @@ INSERT INTO tabela (nome) VALUES
     ('imagem'),
     ('endereco'),
     ('especie'),
+    ('variedade'),
     ('parte_da_planta'),
     ('especie_habitat_natural'),
     ('especie_polinizacao'),

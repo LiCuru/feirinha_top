@@ -293,11 +293,25 @@ Table especie [headercolor: #808080] {
   nome_cientifico varchar(255)
   genero varchar(100)
   familia varchar(100)
-  variedade varchar(255)
-  especie_crioula boolean [default: false]
   banned boolean [not null, default: false]
   banned_by uuid [ref: > usuario.id]
   banned_at timestamp(3)
+}
+
+Table variedade [headercolor: #808080, note: 'Variety/cultivar within a species. is_crioula marks traditional landrace varieties.'] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  nome varchar(255) [note: 'Variety name; NULL = unnamed or informally known variety']
+  is_crioula boolean [not null, default: false, note: 'TRUE = traditional landrace maintained by farming communities']
+  banned boolean [not null, default: false]
+  banned_by uuid [ref: > usuario.id]
+  banned_at timestamp(3)
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    especie_id [name: 'idx_variedade_especie_id']
+  }
 }
 
 Table especie_nome_popular [headercolor: #808080, note: 'Popular/common names for species'] {
@@ -413,6 +427,7 @@ Table uso_economico [headercolor: #C0392B, note: 'Economic uses vocabulary (alim
 Table especie_habitat_natural [headercolor: #27ae60, note: 'Natural habitats where species are found'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
   habitat_natural_id uuid [not null, ref: > habitat_natural.id]
   
   localizacao_id uuid [ref: > observacao_localizacao.id]
@@ -428,6 +443,7 @@ Table especie_habitat_natural [headercolor: #27ae60, note: 'Natural habitats whe
 Table especie_polinizacao [headercolor: #27ae60, note: 'Pollination types and methods'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
   polinizacao_id uuid [not null, ref: > polinizacao.id]
   
   localizacao_id uuid [ref: > observacao_localizacao.id]
@@ -443,6 +459,7 @@ Table especie_polinizacao [headercolor: #27ae60, note: 'Pollination types and me
 Table especie_preferencia_solo [headercolor: #27ae60, note: 'Soil type preferences. preferencia_solo_id = soil this species prefers; solo_id below = soil observed at the report site.'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
   preferencia_solo_id uuid [not null, ref: > solo.id]
   
   localizacao_id uuid [ref: > observacao_localizacao.id]
@@ -458,6 +475,7 @@ Table especie_preferencia_solo [headercolor: #27ae60, note: 'Soil type preferenc
 Table especie_luz [headercolor: #27ae60, note: 'Light requirements (full sun, partial shade, shade, etc.)'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
   luz_id uuid [not null, ref: > luz.id]
   
   localizacao_id uuid [ref: > observacao_localizacao.id]
@@ -473,6 +491,7 @@ Table especie_luz [headercolor: #27ae60, note: 'Light requirements (full sun, pa
 Table especie_necessidade_agua [headercolor: #27ae60, note: 'Water requirements (low, medium, high, etc.)'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
   necessidade_agua_id uuid [not null, ref: > necessidade_agua.id]
   
   localizacao_id uuid [ref: > observacao_localizacao.id]
@@ -488,6 +507,7 @@ Table especie_necessidade_agua [headercolor: #27ae60, note: 'Water requirements 
 Table especie_uso_economico [headercolor: #27ae60, note: 'Economic uses of the species'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
   uso_economico_id uuid [not null, ref: > uso_economico.id]
   
   localizacao_id uuid [ref: > observacao_localizacao.id]
@@ -503,6 +523,7 @@ Table especie_uso_economico [headercolor: #27ae60, note: 'Economic uses of the s
 Table especie_propagacao [headercolor: #27ae60, note: 'Propagation methods (seed, cutting, division, etc.)'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
   propagacao_id uuid [not null, ref: > propagacao.id]
   
   localizacao_id uuid [ref: > observacao_localizacao.id]
@@ -539,6 +560,7 @@ Table propriedade_medicinal [headercolor: #808080] {
 Table especie_propriedade_medicinal [headercolor: #27ae60] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
   propriedade_medicinal_id uuid [not null, ref: > propriedade_medicinal.id]
   
   localizacao_id uuid [ref: > observacao_localizacao.id]
@@ -561,6 +583,7 @@ Table propriedade_agroecologica [headercolor: #808080] {
 Table especie_propriedade_agroecologica [headercolor: #27ae60] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
   propriedade_agroecologica_id uuid [not null, ref: > propriedade_agroecologica.id]
   
   localizacao_id uuid [ref: > observacao_localizacao.id]
@@ -572,16 +595,17 @@ Table especie_propriedade_agroecologica [headercolor: #27ae60] {
 Table especie_mes_evento [headercolor: #27ae60, note: 'Unified table for phenological events (planting, flowering, fruiting)'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
   tipo_evento varchar(50) [not null, note: 'Event type: plantio, floracao, frutificacao']
   mes int [not null, note: 'Month number 1-12 (1=January, 12=December)']
-  
+
   localizacao_id uuid [ref: > observacao_localizacao.id]
   expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  
+
   indexes {
-    (especie_id, tipo_evento, mes) [unique, name: 'uq_especie_mes_evento', note: 'Unique combination of species, event type, and month']
+    (especie_id, variedade_id, tipo_evento, mes) [unique, name: 'uq_especie_mes_evento', note: 'Unique combination of species/variety + event type + month']
     especie_id [name: 'idx_especie_mes_evento_especie_id']
     tipo_evento [name: 'idx_especie_mes_evento_tipo']
     (especie_id, tipo_evento) [name: 'idx_especie_mes_evento_especie_tipo']
@@ -591,10 +615,11 @@ Table especie_mes_evento [headercolor: #27ae60, note: 'Unified table for phenolo
 Table especie_dias_plantio_colheita [headercolor: #27ae60] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
   dias_min int [note: 'Minimum days from planting to harvest']
   dias_max int [note: 'Maximum days from planting to harvest']
   parte_da_planta_id uuid [ref: > parte_da_planta.id]
-  
+
   localizacao_id uuid [ref: > observacao_localizacao.id]
   expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
@@ -641,6 +666,7 @@ Table produto [headercolor: #2ECC71, note: 'Product listings from sellers'] {
   grupo_origem_id uuid [ref: > grupo.id]
   usuario_origem_id uuid [ref: > usuario.id]
   especie_id uuid [ref: > especie.id, note: 'Optional link to species']
+  variedade_id uuid [ref: > variedade.id, note: 'Optional link to variety']
   quantidade_disponivel int [not null, default: 0]
   unidade_id uuid [not null, ref: > unidade.id]
   ativo boolean [not null, default: true]
@@ -685,6 +711,7 @@ Table produto_imagem [headercolor: #000000, note: 'Images associated with produc
 Table plantio [headercolor: #e67e22, note: 'Planting records. public=FALSE by default — owner must opt in to share.'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
   grupo_id uuid [ref: > grupo.id]
   planta_ou_semente_id uuid [ref: > planta_ou_semente.id, note: 'Optional link to a specific plant instance']
   data_plantio date
@@ -724,6 +751,7 @@ Table plantio_public [headercolor: #e67e22, note: 'History of public visibility 
 Table planta_ou_semente [headercolor: #e67e22, note: 'Individual plant or seed instances'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
   grupo_id uuid [ref: > grupo.id]
   visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
   denounced boolean [not null, default: false]
@@ -786,6 +814,7 @@ Table gasto_aplicado [headercolor: #f1c40f, note: 'Links expenses to plantings, 
 Table colheita [headercolor: #e67e22, note: 'Harvest records. public=FALSE by default — owner must opt in to share.'] {
   id uuid [pk]
   especie_id uuid [ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
   plantio_id uuid [ref: > plantio.id]
   grupo_id uuid [ref: > grupo.id]
   data_colheita date

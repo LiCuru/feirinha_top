@@ -76,7 +76,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, onBeforeUnmount } from 'vue'
 import { darkTheme, useMessage } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/AuthStore'
@@ -94,6 +94,13 @@ const activeTab = computed(() => {
   return 'perfil'
 })
 
+const visibleTabs = computed(() => {
+  const tabs = ['perfil', 'grupos', 'plantas']
+  if (authStore.hasLegalAccess) tabs.push('admin-termos')
+  if (authStore.isAdmin) tabs.push('seguranca')
+  return tabs
+})
+
 function handleTabChange(name: string) {
   router.push({ name })
 }
@@ -107,6 +114,48 @@ async function handleLogout() {
     message.error('Erro ao fazer logout')
   }
 }
+
+// ── Swipe between tabs ─────────────────────────────────────────────────────
+let swipeStartX = 0
+let swipeStartY = 0
+let swipeBlocked = false
+
+function hasHorizontalScroll(el: Element | null): boolean {
+  while (el && el !== document.body) {
+    const { overflowX } = getComputedStyle(el)
+    if ((overflowX === 'auto' || overflowX === 'scroll') && el.scrollWidth > el.clientWidth) return true
+    el = el.parentElement
+  }
+  return false
+}
+
+function onSwipeStart(e: TouchEvent) {
+  swipeStartX = e.touches[0].clientX
+  swipeStartY = e.touches[0].clientY
+  swipeBlocked = hasHorizontalScroll(e.target as Element) || !!document.querySelector('.n-modal-mask')
+}
+
+function onSwipeEnd(e: TouchEvent) {
+  if (swipeBlocked) return
+  const dx = e.changedTouches[0].clientX - swipeStartX
+  const dy = e.changedTouches[0].clientY - swipeStartY
+  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return
+  const tabs = visibleTabs.value
+  const idx = tabs.indexOf(activeTab.value)
+  if (idx === -1) return
+  if (dx < 0 && idx < tabs.length - 1) router.push({ name: tabs[idx + 1] })
+  else if (dx > 0 && idx > 0) router.push({ name: tabs[idx - 1] })
+}
+
+onMounted(() => {
+  document.addEventListener('touchstart', onSwipeStart, { passive: true })
+  document.addEventListener('touchend', onSwipeEnd, { passive: true })
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('touchstart', onSwipeStart)
+  document.removeEventListener('touchend', onSwipeEnd)
+})
 </script>
 
 <style scoped lang="sass">

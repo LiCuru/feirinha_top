@@ -7,6 +7,8 @@ import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 interface CreatePlantaInput {
     /** Optional: existing especie_id. */
     especie_id?: string;
+    /** Optional: existing variedade_id (must belong to especie_id). */
+    variedade_id?: string;
     /** Optional: scientific name; espécie is search-or-created. If neither this
      *  nor especie_id is provided, an anonymous espécie is created (LGPD-friendly:
      *  most users don't know scientific names). */
@@ -116,10 +118,25 @@ export class PlantaService {
 
         const especieId = await this.resolveEspecieId(input);
 
+        // Validate variedade belongs to the resolved especie before inserting.
+        let variedadeId: string | null = null;
+        if (input.variedade_id) {
+            const v = await prisma.variedade.findUnique({
+                where: { id: input.variedade_id },
+                select: { id: true, especie_id: true, banned: true },
+            });
+            if (!v || v.banned) throw new NotFoundError('Variedade');
+            if (v.especie_id !== especieId) {
+                throw new ValidationError('Variedade não pertence à espécie selecionada');
+            }
+            variedadeId = v.id;
+        }
+
         const plantaId = await prisma.$transaction(async (tx) => {
             const created = await tx.plantaOuSemente.create({
                 data: {
                     especie_id: especieId,
+                    variedade_id: variedadeId,
                     grupo_id: input.grupo_id ?? null,
                     visibility: 'private',
                     created_by: creatorId,

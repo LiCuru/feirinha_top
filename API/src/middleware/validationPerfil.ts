@@ -159,6 +159,7 @@ export const plantaImagemParams = Joi.object({
 
 export const createPlantaBody = Joi.object({
     especie_id:               Joi.string().guid({ version: ['uuidv4'] }).optional(),
+    variedade_id:             Joi.string().guid({ version: ['uuidv4'] }).optional(),
     especie_nome_cientifico:  Joi.string().trim().min(2).max(255).optional().allow('', null),
     grupo_id:                 Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
     nome:                     Joi.string().trim().min(2).max(255).required().messages({
@@ -173,6 +174,36 @@ export const createPlantaBody = Joi.object({
         .max(20)
         .optional()
         .messages({ 'array.max': 'Máximo 20 imagens por planta na criação' }),
+});
+
+// ── Espécie / Variedade ─────────────────────────────────────────────────────
+
+export const createEspecieBody = Joi.object({
+    nome_cientifico: Joi.string().trim().min(3).max(255).required().messages({
+        'string.min': 'Nome científico deve ter ao menos 3 caracteres',
+        'string.max': 'Nome científico muito longo (máximo 255 caracteres)',
+        'any.required': 'Nome científico é obrigatório',
+    }),
+    nome_popular: Joi.string().trim().min(2).max(255).required().messages({
+        'string.min': 'Nome popular deve ter ao menos 2 caracteres',
+        'string.max': 'Nome popular muito longo (máximo 255 caracteres)',
+        'any.required': 'Nome popular é obrigatório',
+    }),
+    familia: Joi.string().trim().max(100).optional().allow('', null),
+    genero:  Joi.string().trim().max(100).optional().allow('', null),
+});
+
+export const especieIdParams = Joi.object({
+    especieId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const createVariedadeBody = Joi.object({
+    nome:       Joi.string().trim().min(1).max(255).required().messages({
+        'string.min': 'Nome da variedade é obrigatório',
+        'string.max': 'Nome da variedade muito longo (máximo 255 caracteres)',
+        'any.required': 'Nome da variedade é obrigatório',
+    }),
+    is_crioula: Joi.boolean().optional(),
 });
 
 export const updatePlantaNomeBody = Joi.object({

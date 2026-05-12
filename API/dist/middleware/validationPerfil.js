@@ -3,8 +3,8 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.addPlantioComentarioBody = exports.addPlantioImagemBody = exports.setPlantioPublicBody = exports.createPlantioBody = exports.plantioImagemParams = exports.plantioIdParams = exports.addPlantaImagemBody = exports.linkColheitaPlantioBody = exports.addColheitaComentarioBody = exports.addColheitaImagemBody = exports.setColheitaUnidadeBody = exports.setColheitaQuantidadeBody = exports.setColheitaVisibilityBody = exports.setColheitaPublicBody = exports.createColheitaBody = exports.colheitaComentarioParams = exports.colheitaImagemParams = exports.colheitaIdParams = exports.blockUserBody = exports.targetUserIdParams = exports.plantaVisibilityVoteBody = exports.plantaVisibilityProposalParams = exports.proposePlantaVisibilityBody = exports.setPlantioVisibilityBody = exports.setPlantaVisibilityBody = exports.setPlantaPublicBody = exports.updatePlantaEspecieBody = exports.updatePlantaDescricaoBody = exports.updatePlantaNomeBody = exports.createPlantaBody = exports.plantaImagemParams = exports.plantaIdParams = exports.grantAccessBody = exports.grupoGrantParams = exports.updateGrupoBody = exports.createGrupoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
-exports.plantioComentarioParams = void 0;
+exports.createPlantioBody = exports.plantioImagemParams = exports.plantioIdParams = exports.addPlantaImagemBody = exports.linkColheitaPlantioBody = exports.addColheitaComentarioBody = exports.addColheitaImagemBody = exports.setColheitaUnidadeBody = exports.setColheitaQuantidadeBody = exports.setColheitaVisibilityBody = exports.setColheitaPublicBody = exports.createColheitaBody = exports.colheitaComentarioParams = exports.colheitaImagemParams = exports.colheitaIdParams = exports.blockUserBody = exports.targetUserIdParams = exports.plantaVisibilityVoteBody = exports.plantaVisibilityProposalParams = exports.proposePlantaVisibilityBody = exports.setPlantioVisibilityBody = exports.setPlantaVisibilityBody = exports.setPlantaPublicBody = exports.updatePlantaEspecieBody = exports.updatePlantaDescricaoBody = exports.updatePlantaNomeBody = exports.createVariedadeBody = exports.especieIdParams = exports.createEspecieBody = exports.createPlantaBody = exports.plantaImagemParams = exports.plantaIdParams = exports.grantAccessBody = exports.grupoGrantParams = exports.updateGrupoBody = exports.createGrupoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
+exports.plantioComentarioParams = exports.addPlantioComentarioBody = exports.addPlantioImagemBody = exports.setPlantioPublicBody = void 0;
 // Joi validation schemas for the /auth/profile and /auth/grupos endpoints.
 const joi_1 = __importDefault(require("joi"));
 const SLUG_REGEX = /^[a-z0-9-]+$/;
@@ -145,6 +145,7 @@ exports.plantaImagemParams = joi_1.default.object({
 }).unknown(true);
 exports.createPlantaBody = joi_1.default.object({
     especie_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional(),
+    variedade_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional(),
     especie_nome_cientifico: joi_1.default.string().trim().min(2).max(255).optional().allow('', null),
     grupo_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null),
     nome: joi_1.default.string().trim().min(2).max(255).required().messages({
@@ -159,6 +160,32 @@ exports.createPlantaBody = joi_1.default.object({
         .max(20)
         .optional()
         .messages({ 'array.max': 'Máximo 20 imagens por planta na criação' }),
+});
+// ── Espécie / Variedade ─────────────────────────────────────────────────────
+exports.createEspecieBody = joi_1.default.object({
+    nome_cientifico: joi_1.default.string().trim().min(3).max(255).required().messages({
+        'string.min': 'Nome científico deve ter ao menos 3 caracteres',
+        'string.max': 'Nome científico muito longo (máximo 255 caracteres)',
+        'any.required': 'Nome científico é obrigatório',
+    }),
+    nome_popular: joi_1.default.string().trim().min(2).max(255).required().messages({
+        'string.min': 'Nome popular deve ter ao menos 2 caracteres',
+        'string.max': 'Nome popular muito longo (máximo 255 caracteres)',
+        'any.required': 'Nome popular é obrigatório',
+    }),
+    familia: joi_1.default.string().trim().max(100).optional().allow('', null),
+    genero: joi_1.default.string().trim().max(100).optional().allow('', null),
+});
+exports.especieIdParams = joi_1.default.object({
+    especieId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+exports.createVariedadeBody = joi_1.default.object({
+    nome: joi_1.default.string().trim().min(1).max(255).required().messages({
+        'string.min': 'Nome da variedade é obrigatório',
+        'string.max': 'Nome da variedade muito longo (máximo 255 caracteres)',
+        'any.required': 'Nome da variedade é obrigatório',
+    }),
+    is_crioula: joi_1.default.boolean().optional(),
 });
 exports.updatePlantaNomeBody = joi_1.default.object({
     nome: joi_1.default.string().trim().min(2).max(255).required().messages({

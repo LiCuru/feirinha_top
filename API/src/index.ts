@@ -1,3 +1,9 @@
+// Prepend ISO timestamp to every console output so logs are interpretable without a log aggregator
+(['log', 'warn', 'error', 'info', 'debug'] as const).forEach(method => {
+    const original = console[method].bind(console);
+    (console[method] as any) = (...args: unknown[]) => original(`[${new Date().toISOString()}]`, ...args);
+});
+
 // Import necessary modules and types
 import express, { Router } from 'express';
 import cors from 'cors'; // Import the cors package

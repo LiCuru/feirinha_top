@@ -1173,6 +1173,99 @@ app.get('/ping', (req, res) => {
     res.status(200).send('pong');
 });
 
+// Proxy/CORS diagnostic page — enabled via CORS_DEBUG=true env var.
+// Navigate to /proxy-debug in the browser address bar (no dev tools needed).
+// Shows exactly what the proxy is sending so the CORS issue can be diagnosed.
+if ((process.env.CORS_DEBUG || '').toLowerCase() === 'true') {
+    app.get('/proxy-debug', (req, res) => {
+        const h = req.headers;
+        const origin = h['origin'] || '(not sent)';
+        const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+
+        // Would this origin pass CORS?
+        const PROD_ORIGINS = [
+            'https://feirinhadesementes.com', 'https://www.feirinhadesementes.com',
+            'https://staging.feirinhadesementes.com', 'https://feirinhadaesquina.com',
+            'https://www.feirinhadaesquina.com', 'https://staging.feirinhadaesquina.com',
+        ];
+        const extraDev = (process.env.DEV_CORS_ALLOW_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+        const DEV_EXPLICIT = ['http://localhost:5173', 'https://localhost:5173', 'http://localhost:3000', ...extraDev];
+        const PRIVATE_NET_REGEX = /^https?:\/\/(?:192\.168|10\.|172\.(1[6-9]|2[0-9]|3[0-1]))\.(?:\d{1,3})\.(?:\d{1,3}):(?:3000|5173)$/;
+
+        let corsVerdict = '⚠️ No origin header — proxy stripped it (browser may still block response)';
+        if (h['origin']) {
+            if (!isProd && DEV_EXPLICIT.includes(h['origin'] as string)) corsVerdict = '✅ Allowed (dev explicit)';
+            else if (!isProd && PRIVATE_NET_REGEX.test(h['origin'] as string)) corsVerdict = '✅ Allowed (dev LAN)';
+            else if (isProd && PROD_ORIGINS.includes(h['origin'] as string)) corsVerdict = '✅ Allowed (prod allowlist)';
+            else corsVerdict = '❌ BLOCKED — this origin is not in the allowlist';
+        }
+
+        const row = (label: string, value: string) =>
+            `<tr><td style="padding:6px 12px;font-weight:600;white-space:nowrap;color:#555">${label}</td><td style="padding:6px 12px;font-family:monospace;word-break:break-all">${value || '<em style="color:#aaa">not present</em>'}</td></tr>`;
+
+        const allHeaders = Object.entries(h)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([k, v]) => row(k, Array.isArray(v) ? v.join(', ') : (v ?? '')))
+            .join('');
+
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(200).send(`<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Proxy / CORS Diagnostic</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  body{font-family:system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;color:#222}
+  h1{font-size:1.4rem;margin-bottom:0.25rem}
+  h2{font-size:1rem;margin:1.5rem 0 0.5rem;color:#444;border-bottom:1px solid #ddd;padding-bottom:4px}
+  table{width:100%;border-collapse:collapse;font-size:0.9rem}
+  tr:nth-child(even){background:#f8f8f8}
+  .verdict{padding:10px 14px;border-radius:6px;font-size:1rem;margin:0.5rem 0 1rem}
+  .ok{background:#d4edda;color:#155724} .warn{background:#fff3cd;color:#856404} .fail{background:#f8d7da;color:#721c24}
+  .recent{font-size:0.85rem}
+  .recent-entry{padding:6px 10px;margin:4px 0;border-radius:4px;font-family:monospace}
+  .recent-ok{background:#d4edda} .recent-fail{background:#f8d7da}
+</style></head>
+<body>
+<h1>🔍 Proxy / CORS Diagnostic</h1>
+<p style="color:#666;font-size:0.9rem">Generated at ${new Date().toISOString()} · server env: <strong>${process.env.NODE_ENV || 'unknown'}</strong></p>
+
+<h2>Origin header</h2>
+<p style="font-family:monospace;font-size:1.05rem">${origin}</p>
+
+<h2>CORS verdict for this origin</h2>
+<div class="verdict ${corsVerdict.startsWith('✅') ? 'ok' : corsVerdict.startsWith('❌') ? 'fail' : 'warn'}">${corsVerdict}</div>
+
+<h2>Key proxy / forwarding headers</h2>
+<table>
+${row('x-forwarded-for', Array.isArray(h['x-forwarded-for']) ? h['x-forwarded-for'].join(', ') : (h['x-forwarded-for'] as string ?? ''))}
+${row('x-forwarded-host', h['x-forwarded-host'] as string ?? '')}
+${row('x-forwarded-proto', h['x-forwarded-proto'] as string ?? '')}
+${row('x-real-ip', h['x-real-ip'] as string ?? '')}
+${row('cf-connecting-ip', h['cf-connecting-ip'] as string ?? '')}
+${row('cf-ray', h['cf-ray'] as string ?? '')}
+${row('cf-ipcountry', h['cf-ipcountry'] as string ?? '')}
+${row('via', h['via'] as string ?? '')}
+${row('host', h['host'] as string ?? '')}
+${row('socket IP (req.socket)', req.socket?.remoteAddress ?? '')}
+${row('req.ip (express)', req.ip ?? '')}
+</table>
+
+<h2>Recent CORS decisions (last 10)</h2>
+<div class="recent">
+${recentCorsDecisions.slice(0, 10).map(d =>
+    `<div class="recent-entry ${d.allowed ? 'recent-ok' : 'recent-fail'}">
+      ${d.allowed ? '✅' : '❌'} <strong>${d.origin || '(no origin)'}</strong> — ${d.reason} <span style="color:#888">${d.time}</span>
+    </div>`
+).join('') || '<p style="color:#aaa">No decisions recorded yet.</p>'}
+</div>
+
+<h2>All request headers</h2>
+<table>${allHeaders}</table>
+</body></html>`);
+    });
+}
+
 // Debug endpoints - ONLY available in development
 if (process.env.NODE_ENV === 'development') {
     app.get('/__debug/cors', (req, res) => {

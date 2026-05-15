@@ -158,24 +158,33 @@ function ipToInt(ip: string): number | null {
 /**
  * Check if IP is in Cloudflare's trusted IP ranges
  */
+// RFC 1918 private ranges — internal load balancers, nginx, Docker/k8s networking
+const PRIVATE_IP_RANGES = [
+  '10.0.0.0/8',
+  '172.16.0.0/12',
+  '192.168.0.0/16',
+];
+
 export function isTrustedProxy(ip: string | undefined): boolean {
   if (!ip) return false;
-  
-  // Localhost is always trusted (for development)
-  if (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1') {
-    return true;
+
+  // Strip IPv6-mapped IPv4 prefix for comparisons below
+  const normalised = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
+
+  // Localhost
+  if (normalised === '127.0.0.1' || ip === '::1') return true;
+
+  // Internal/private network — nginx, Docker bridge, k8s node IPs, etc.
+  for (const cidr of PRIVATE_IP_RANGES) {
+    if (isIPInCIDR(normalised, cidr)) return true;
   }
-  
-  // Check against Cloudflare IP ranges
+
+  // Cloudflare edge nodes
   for (const cidr of CLOUDFLARE_IP_RANGES) {
-    // Only check IPv4 ranges for now (skip IPv6)
-    if (cidr.includes(':')) continue;
-    
-    if (isIPInCIDR(ip, cidr)) {
-      return true;
-    }
+    if (cidr.includes(':')) continue; // skip IPv6 ranges
+    if (isIPInCIDR(normalised, cidr)) return true;
   }
-  
+
   return false;
 }
 

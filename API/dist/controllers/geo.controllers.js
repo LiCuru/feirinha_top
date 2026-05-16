@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.listZarcRecomendacoes = exports.assessZarc = exports.getPrevisaoTempo = exports.getLocalizacao = exports.createLocalizacao = exports.classifyClima = exports.getClimaByCode = exports.listClimas = void 0;
+exports.listZarcRecomendacoes = exports.recommendZarcCrops = exports.assessZarc = exports.getPrevisaoTempo = exports.getLocalizacao = exports.createLocalizacao = exports.classifyClima = exports.getClimaByCode = exports.listClimas = void 0;
 const climaService_1 = require("../services/geo/climaService");
 const observacaoLocalizacaoService_1 = require("../services/geo/observacaoLocalizacaoService");
 const climaPrevisaoService_1 = require("../services/geo/climaPrevisaoService");
@@ -123,9 +123,10 @@ const assessZarc = async (req, res) => {
             especieId,
             latitude: toNum(req.query.lat),
             longitude: toNum(req.query.lon),
-            soloTipo: Number.isFinite(soloTipo) ? soloTipo : null,
+            soloTextural: Number.isFinite(soloTipo) ? soloTipo : null,
             dataPlantio,
             cicloGrupo: typeof req.query.ciclo_grupo === 'string' ? req.query.ciclo_grupo : null,
+            manejo: typeof req.query.manejo === 'string' ? req.query.manejo : null,
             safra: typeof req.query.safra === 'string' ? req.query.safra : null,
         }));
     }
@@ -134,6 +135,35 @@ const assessZarc = async (req, res) => {
     }
 };
 exports.assessZarc = assessZarc;
+// "What to plant" — given a place (coords or município code) and a date, the
+// crops whose ZARC window is open now. The inverse of assessZarc.
+const recommendZarcCrops = async (req, res) => {
+    try {
+        if (!requireAuth(req, res))
+            return;
+        const dataPlantio = toDate(req.query.data);
+        if (!dataPlantio || Number.isNaN(dataPlantio.getTime())) {
+            res.status(400).json({ error: 'data é obrigatória (use YYYY-MM-DD)', code: 'VALIDATION_ERROR' });
+            return;
+        }
+        const lat = toNum(req.query.lat);
+        const lon = toNum(req.query.lon);
+        const soloTipo = toNum(req.query.solo_tipo);
+        res.json(await zarcService_1.ZarcService.recommendCrops({
+            latitude: Number.isFinite(lat) ? lat : undefined,
+            longitude: Number.isFinite(lon) ? lon : undefined,
+            municipioIbge: typeof req.query.municipio === 'string' ? req.query.municipio : null,
+            dataPlantio,
+            soloTextural: Number.isFinite(soloTipo) ? soloTipo : null,
+            manejo: typeof req.query.manejo === 'string' ? req.query.manejo : null,
+            safra: typeof req.query.safra === 'string' ? req.query.safra : null,
+        }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.recommendZarcCrops = recommendZarcCrops;
 const listZarcRecomendacoes = async (req, res) => {
     try {
         if (!requireAuth(req, res))

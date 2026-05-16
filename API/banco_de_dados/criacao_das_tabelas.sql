@@ -472,24 +472,41 @@ COMMENT ON TABLE municipio_lookup_cache IS 'Cache of (lat, lon) -> IBGE municíp
 -- from MAPA portarias or refreshed from the ZARC API via ZarcService.refreshSafra.
 CREATE TABLE zarc_recomendacao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    zarc_crop_code VARCHAR(40) NOT NULL,
+    zarc_crop_code VARCHAR(60) NOT NULL,
+    cultura_nome VARCHAR(120),
     municipio_ibge VARCHAR(7) NOT NULL,
     uf VARCHAR(2) NOT NULL,
     solo_tipo SMALLINT NOT NULL,
     ciclo_grupo VARCHAR(40) NOT NULL DEFAULT 'todos',
+    manejo VARCHAR(20) NOT NULL DEFAULT 'sequeiro',
     safra VARCHAR(9) NOT NULL,
     risco_pct SMALLINT NOT NULL,
     decendios JSONB NOT NULL,
     fonte_portaria VARCHAR(255),
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT zarc_recomendacao_chave
-        UNIQUE (zarc_crop_code, municipio_ibge, solo_tipo, ciclo_grupo, safra, risco_pct)
+        UNIQUE (zarc_crop_code, municipio_ibge, solo_tipo, ciclo_grupo, manejo, safra, risco_pct)
 );
 
-COMMENT ON TABLE zarc_recomendacao IS 'Official ZARC planting windows (MAPA/Embrapa). Reference data; not user-editable. One row per crop/município/soil/cycle/safra/risk level.';
-COMMENT ON COLUMN zarc_recomendacao.solo_tipo IS 'ZARC textural soil class: 1=arenoso, 2=médio, 3=argiloso. Joins to solo.zarc_solo_tipo.';
+COMMENT ON TABLE zarc_recomendacao IS 'Official ZARC planting windows (MAPA/Embrapa). Reference data; populated by the open-data importer. One row per crop/município/soil/cycle/manejo/safra/risk level.';
+COMMENT ON COLUMN zarc_recomendacao.solo_tipo IS 'Raw ZARC Cod_Solo. Crop-dependent: a 3-class scheme (1=arenoso,2=médio,3=argiloso) or a finer 6-class scheme (11..16). solo.zarc_solo_tipo (1/2/3) is expanded to the matching codes at query time.';
+COMMENT ON COLUMN zarc_recomendacao.manejo IS 'Management system: sequeiro (rainfed) or irrigado.';
 COMMENT ON COLUMN zarc_recomendacao.risco_pct IS 'Climate-frustration risk threshold this window holds to: 20, 30 or 40 (%).';
 COMMENT ON COLUMN zarc_recomendacao.decendios IS 'JSON array of safe 10-day periods, numbered 1..36 across the year (3 per month).';
+
+-- municipio
+-- IBGE município reference (geocódigo, name, UF). Resolves a geocoded place name
+-- to a 7-digit município code for ZARC lookups. Seeded by the ZARC importer.
+CREATE TABLE municipio (
+    geocodigo VARCHAR(7) PRIMARY KEY,
+    nome VARCHAR(120) NOT NULL,
+    nome_normalizado VARCHAR(120) NOT NULL,
+    uf VARCHAR(2) NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE municipio IS 'IBGE município reference (geocódigo, name, UF). Resolves a geocoded place name to a município code for ZARC lookups.';
+COMMENT ON COLUMN municipio.nome_normalizado IS 'Lowercased, accent-stripped name for tolerant matching against geocoder output.';
 
 -- Seed: standard Köppen-Geiger codes (30 classes).
 INSERT INTO clima (koppen_code, koppen_label, descricao_pt) VALUES
@@ -582,7 +599,7 @@ CREATE TABLE especie (
     nome_cientifico VARCHAR(255),
     genero VARCHAR(100),
     familia VARCHAR(100),
-    zarc_crop_code VARCHAR(40),
+    zarc_crop_code VARCHAR(60),
     variedade VARCHAR(255),
     unificada_para_id UUID,
     localizacao_id UUID,
@@ -4300,6 +4317,9 @@ CREATE INDEX idx_observacao_localizacao_solo_deteccao_id ON observacao_localizac
 -- zarc_recomendacao: assessments filter by município, then by crop
 CREATE INDEX idx_zarc_recomendacao_municipio ON zarc_recomendacao(municipio_ibge);
 CREATE INDEX idx_zarc_recomendacao_crop      ON zarc_recomendacao(zarc_crop_code);
+
+-- municipio: tolerant name lookups from geocoder output
+CREATE INDEX idx_municipio_nome_uf ON municipio(nome_normalizado, uf);
 
 -- plantio: ZARC assessment joins through the planting's location
 CREATE INDEX IF NOT EXISTS idx_plantio_localizacao_id ON plantio(localizacao_id) WHERE localizacao_id IS NOT NULL;

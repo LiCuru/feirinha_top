@@ -1,6 +1,7 @@
 # ZARC — Planting-Risk Zoning
 
-**Status:** implemented, seams not yet wired to live data sources
+**Status:** implemented and live — schema applied, official open data loaded.
+Reverse geocoding needs a LocationIQ key (see *Configuration*).
 **Area:** geographic-context services (`API/src/services/geo/`)
 
 ---
@@ -8,163 +9,173 @@
 ## 🌱 What this is, in plain words
 
 Imagine a friend who has farmed your area for forty years. Before you put seeds
-in the ground, you ask them: *"Is now a good time to plant beans here?"* They
-think about your town, your soil, and the time of year, and they answer
-*"yes, plant in the next two weeks"* or *"no, wait — you'll likely lose the crop
-to drought."*
+in the ground you ask them two kinds of question:
 
-**ZARC is that friend, turned into software.**
+- *"Is now a good time to plant beans here?"* — and they say yes or no.
+- *"What can I plant here this week?"* — and they list the safe options.
+
+**ZARC is that friend, turned into software**, and this feature answers *both*
+questions.
 
 ZARC stands for **Zoneamento Agrícola de Risco Climático** — "Agricultural
 Climate Risk Zoning." It's an official program of the Brazilian government
-(the Ministry of Agriculture, with the research agency Embrapa). Every year the
+(the Ministry of Agriculture — MAPA — with the research agency Embrapa). The
 government studies decades of weather records and publishes, for **every
 município (town) in Brazil**, the safest dates to plant each crop.
 
-This feature brings that official advice into the app. When a user records a
-planting, the app can now tell them whether they planted during the
-government-recommended safe window — or warn them if they didn't.
-
-> **Why it matters beyond advice:** in Brazil, ZARC is the official basis for
-> farm credit and crop insurance. Planting outside the ZARC window can cost a
-> farmer access to subsidized loans and insurance. So this isn't just a
-> "nice to know" — it reflects a real financial decision.
+> **Why it matters beyond advice:** ZARC is the official basis for farm credit
+> and crop insurance in Brazil. For family farming it gates **Proagro Mais** —
+> planting outside the ZARC window can cost a grower their insurance coverage.
+> So this is a real financial decision, not just a tip.
 
 ---
 
-## 🧩 The four things ZARC needs to give an answer
+## 🧩 The four things ZARC needs
 
-ZARC's recommendation depends on four inputs. Think of them as four questions:
+ZARC's recommendation depends on four inputs:
 
 | Question | Where the app gets it |
 |---|---|
 | **What crop?** | The species (`especie`) attached to the planting |
 | **Where?** | The planting's location (latitude/longitude → town) |
 | **What soil?** | The soil type at that location (sandy, medium, or clayey) |
-| **When?** | The planting date (`data_plantio`) |
-
-With those four, ZARC returns a **planting window**: the stretches of the year
-when planting that crop, there, in that soil, keeps the risk of weather-related
-crop failure acceptably low.
+| **When?** | The planting date |
 
 ### The year in "decêndios"
 
-ZARC doesn't think in months — it thinks in **decêndios**. A decêndio is a
-~10-day slice of the year. There are **36 of them** (3 per month: days 1–10,
-11–20, and 21–end). So a ZARC window is really a list of decêndio numbers, like
-*"decêndios 28 through 33 are safe."* The app converts a planting date into its
-decêndio number and checks whether it lands inside a safe window.
+ZARC thinks in **decêndios** — ~10-day slices of the year, **36 of them**
+(3 per month: days 1–10, 11–20, 21–end). A ZARC window is a list of decêndio
+numbers. The app converts a date into its decêndio and checks the window.
 
 ### Risk levels
 
-ZARC publishes its advice at three **risk levels** — 20%, 30%, and 40%. This is
-the chance of the crop *failing* due to weather. A 20% window is the most
-cautious (smaller, safer); a 40% window is more permissive. The app reports the
-**lowest (safest) risk level** whose window still contains the planting date.
+ZARC publishes advice at three **risk levels** — 20%, 30%, 40% — the chance of
+the crop failing due to weather. A 20% window is the most cautious. The app
+reports the **lowest (safest) risk level** whose window contains the date.
+
+### Soil & management
+
+The official data also splits by **soil texture** (sandy / medium / clayey) and
+by **management** — *sequeiro* (rainfed) vs *irrigado* (irrigated). The same crop
+in the same town has different windows for each. The app stores and respects
+all of these.
 
 ---
 
 ## 🔍 How it works under the hood
 
-### The translation problem
+### Where the data comes from — the open-data importer
 
-There's one wrinkle worth understanding. The app knows a planting's location as
-**GPS coordinates** (latitude/longitude). But ZARC's data is organized by
-**município** (town), identified by a 7-digit government code (IBGE code).
+The zoning data is **not** fetched from an API. It is loaded from the official
+**"Tábua de Risco"** CSV that MAPA publishes on the Portal de Dados Abertos da
+Agricultura — the complete, official ZARC, free, no credentials.
 
-So before anything else, the app must translate coordinates into a town. That's
-called **reverse geocoding**. To avoid doing this translation over and over for
-nearby points, the result is **remembered** (cached) in a table called
-`municipio_lookup_cache`.
-
-### The flow, step by step
+The file is large (~220 MB, ~1 million rows). The importer
+(`scripts/import-zarc.ts` + `src/services/geo/zarcImporter.ts`) streams it row
+by row and loads two tables. Crucially, the CSV already contains each
+município's **IBGE code**, so the importer needs no geocoding.
 
 ```
-   Planting (crop + coordinates + soil + date)
+  scripts/import-zarc.ts  <CSV file or --download>
                   │
                   ▼
-   1. Coordinates ──► reverse-geocode ──► município (town code)
-                                          (cached for next time)
-                  │
-                  ▼
-   2. Look up ZARC windows for:
-        crop  +  município  +  soil class  +  cultivar cycle  +  crop-year
-                  │
-                  ▼
-   3. Convert the planting date to a decêndio (1–36)
-                  │
-                  ▼
-   4. Is that decêndio inside a recommended window?
-        ├── Yes ──► "ok"            (+ the safe risk level)
-        └── No  ──► "out_of_window" (the planting is risky)
+   stream ~1M rows ──► zarc_recomendacao   (the planting windows)
+                  └──► municipio           (every town + its IBGE code)
 ```
+
+Each CSV row gives a per-decêndio risk value (0 = not indicated, or 20/30/40).
+The importer groups those into one window row per risk level.
+
+### Turning coordinates into a town — LocationIQ
+
+A planting's location is GPS coordinates, but ZARC is organised by **município**.
+So at *query* time the app reverse-geocodes the coordinate with **LocationIQ**,
+gets the town name, and matches it against the `municipio` table to get the
+IBGE code. The coordinate→town result is cached in `municipio_lookup_cache`.
+
+```
+   coordinates ──► LocationIQ ──► town name ──► municipio table ──► IBGE code
+                                               (result cached)
+```
+
+### The two questions
+
+**"Is this a good time?"** (`assess`) — given crop + place + soil + date,
+returns `in_window` true/false and the risk level.
+
+**"What can I plant?"** (`recommendCrops`) — given just place + date, returns
+every crop whose window is open in that town's current decêndio, ranked by risk.
 
 ### It never breaks the app
 
-The assessment is **advisory**. If any piece is missing — no location on the
-planting, no ZARC data for that town, the external service is switched off —
-the app does **not** error. It simply returns a `reason` explaining why there's
-no verdict, and the planting is saved and shown normally. A user who never
-provides a location just never sees a ZARC box; nothing else changes.
-
-Possible `reason` values:
+Every assessment is **advisory**. If a piece is missing — no location, no
+LocationIQ key, no data for that town — the app returns a `reason` instead of an
+error, and the planting is saved and shown normally.
 
 | `reason` | Meaning |
 |---|---|
-| `ok` | The planting date is inside a safe window 🎉 |
+| `ok` | The date is inside a safe window 🎉 |
 | `out_of_window` | ZARC data exists, but this date is risky ⚠️ |
-| `no_data` | No ZARC zoning published for this crop/town/soil |
-| `no_municipio` | The coordinates couldn't be matched to a town |
-| `no_crop_code` | This species isn't covered by ZARC (it covers ~40 crops) |
+| `no_data` | No ZARC zoning for this crop/town/soil |
+| `no_municipio` | Coordinates couldn't be matched to a town (or no LocationIQ key) |
+| `no_crop_code` | This species isn't covered by ZARC |
 | `no_solo` | The soil type at this location isn't known |
-| `no_date` | The planting has no recorded planting date |
+| `no_date` | No planting date to evaluate |
 
 ---
 
 ## 🗄️ What changed in the database
 
-**Two new tables:**
+**Three new tables:**
 
-- **`zarc_recomendacao`** — the official ZARC windows themselves. One row per
-  combination of crop, town, soil class, cultivar cycle group, crop-year, and
-  risk level. This is *reference data* — it comes from the government, not from
-  users.
-- **`municipio_lookup_cache`** — the coordinates→town memory described above.
+- **`zarc_recomendacao`** — the official ZARC windows. One row per crop /
+  município / soil class / cultivar cycle / management / safra / risk level.
+- **`municipio`** — every Brazilian município with its 7-digit IBGE code; lets
+  the app turn a geocoded town name into a code.
+- **`municipio_lookup_cache`** — remembers coordinate → town so LocationIQ isn't
+  re-queried for nearby points.
 
-**Three new columns on existing tables:**
+**Three new columns:**
 
-- **`especie.zarc_crop_code`** — links a species in our catalogue to ZARC's
-  crop list. Empty for species ZARC doesn't cover.
-- **`solo.zarc_solo_tipo`** — labels each soil as ZARC's class **1 (sandy)**,
-  **2 (medium)**, or **3 (clayey)**.
-- **`plantio.localizacao_id`** — links a planting to *where it happened*. This
-  is new: previously a planting recorded *what* and *when* but not *where*, and
-  ZARC needs *where*.
+- **`especie.zarc_crop_code`** — links a species to a ZARC crop (a slug such as
+  `soja` or `milho-1a-safra`). Empty for species ZARC doesn't cover.
+- **`solo.zarc_solo_tipo`** — labels each soil as ZARC class **1 (sandy)**,
+  **2 (medium)** or **3 (clayey)**. Pre-seeded for the 13 standard SiBCS orders.
+- **`plantio.localizacao_id`** — links a planting to *where it happened*, the
+  geographic context a ZARC assessment needs.
+
+> **Note on soil codes:** ZARC uses a 3-class soil scheme for some crops and a
+> finer 6-class scheme (codes 11–16) for others (soja, feijão, trigo). The app
+> stores the raw codes and expands a soil's 1/2/3 textural class to the matching
+> codes at query time — see `SOLO_TIPO_CODES` in `zarcUtils.ts`.
 
 ---
 
-## 🔌 What's working now vs. what's pending
+## ⚙️ Configuration
 
-**Working today:** all the database logic, caching, the decêndio math, the API
-endpoints, and the planting integration. You can call everything; it just
-returns "no verdict" reasons because the live data isn't connected.
+The schema and zoning data are loaded by migrations + the importer. The one
+thing that needs a credential is reverse geocoding:
 
-**Pending — to make it give real answers:**
+| Variable | Purpose | How to get it |
+|---|---|---|
+| `LOCATIONIQ_API_KEY` | Coordinates → town | Free account at https://locationiq.com/ |
+| `LOCATIONIQ_API_URL` | *(optional)* endpoint region | Defaults to `us1`; set to an `eu1` URL if preferred |
 
-1. Load the new tables/columns into the database (run the updated
-   `API/banco_de_dados/criacao_das_tabelas.sql`).
-2. Turn on the external data sources by setting environment variables:
-   - `GEOCODE_API_URL` — the coordinates→town service.
-   - `ZARC_API_URL` (+ `ZARC_API_TOKEN`) — the official ZARC data feed
-     (MAPA/Embrapa "Plantio Certo" service).
-3. Fill in the reference mappings: which species map to which ZARC crop
-   (`especie.zarc_crop_code`) and which soils are sandy/medium/clayey
-   (`solo.zarc_solo_tipo`).
-4. Load a year's worth of ZARC windows by calling `ZarcService.refreshSafra()`.
+Set `LOCATIONIQ_API_KEY` in `API/.env.docker` and restart the `api` container.
+Without it, coordinate-based assessments return `no_municipio` (no error) — but
+anything that passes a `municipio` code directly still works.
 
-This is the same "env-gated seam" design used by the existing climate and soil
-services — the feature degrades gracefully until the data sources are switched
-on.
+### Loading / refreshing the ZARC data
+
+```bash
+# from API/ — uses the running database
+DATABASE_URL="postgresql://..." npx ts-node scripts/import-zarc.ts --download
+# or, with an already-downloaded CSV:
+DATABASE_URL="postgresql://..." npx ts-node scripts/import-zarc.ts ./tabua-risco.csv
+```
+
+The importer is idempotent per safra — re-run it each year when MAPA publishes a
+new "Tábua de Risco" file.
 
 ---
 
@@ -174,64 +185,78 @@ All endpoints require an authenticated user.
 
 ### `GET /auth/zarc/avaliar` — "Is this a good time to plant?"
 
-A standalone check, useful **before** a planting even exists.
-
-**Query parameters:**
-
 | Parameter | Required | Description |
 |---|---|---|
 | `especie_id` | yes | The species to plant |
 | `lat`, `lon` | yes | Where you intend to plant |
 | `data` | recommended | Intended planting date (`YYYY-MM-DD`) |
 | `solo_tipo` | recommended | Soil class: `1` sandy, `2` medium, `3` clayey |
-| `ciclo_grupo` | optional | Cultivar cycle group (defaults to "todos") |
-| `safra` | optional | Crop-year, e.g. `2025/2026` (otherwise derived from the date) |
+| `ciclo_grupo` | optional | Cultivar cycle group |
+| `manejo` | optional | `sequeiro` or `irrigado` |
+| `safra` | optional | Crop-year, e.g. `2025/2026` (else derived from the date) |
+
+Returns `in_window`, `risco_pct`, `decendio_plantio` (+ a `decendio_label` like
+*"2º decêndio de maio"*), the município, the list of `janelas`, and a `reason`.
+
+### `GET /auth/zarc/o-que-plantar` — "What can I plant here now?"
+
+The inverse — given a place and date, the crops whose window is open.
+
+| Parameter | Required | Description |
+|---|---|---|
+| `data` | yes | The date to check (`YYYY-MM-DD`) |
+| `lat`, `lon` | yes* | Where — *or* pass `municipio` instead |
+| `municipio` | yes* | A 7-digit IBGE code (alternative to `lat`/`lon`) |
+| `solo_tipo` | optional | Narrow to one soil class |
+| `manejo` | optional | Narrow to `sequeiro` / `irrigado` |
+| `safra` | optional | Crop-year |
 
 **Example response:**
 
 ```json
 {
-  "in_window": true,
-  "risco_pct": 20,
-  "decendio_plantio": 31,
+  "municipio_ibge": "2206506",
+  "municipio_nome": "Monsenhor Hipólito",
+  "uf": "PI",
+  "decendio": 14,
+  "decendio_label": "2º decêndio de maio",
   "safra": "2025/2026",
-  "municipio_ibge": "3550308",
-  "uf": "SP",
-  "janelas": [
-    { "risco_pct": 20, "decendios": [28, 29, 30, 31, 32, 33] },
-    { "risco_pct": 30, "decendios": [25, 26, 27, 28, 29, 30, 31, 32, 33, 34] }
+  "culturas": [
+    {
+      "zarc_crop_code": "feijao-caupi",
+      "cultura_nome": "Feijão Caupi",
+      "melhor_risco_pct": 20,
+      "opcoes": [
+        { "risco_pct": 20, "solo_tipo": 2, "ciclo_grupo": "22", "manejo": "sequeiro" }
+      ]
+    }
   ],
   "reason": "ok"
 }
 ```
 
-Read as: *"You're planting in decêndio 31; that's inside the safest (20% risk)
-window, so this is a good time."*
+### `GET /auth/zarc/recomendacoes` — the full planting calendar
 
-### `GET /auth/zarc/recomendacoes` — "Show me the planting calendar here"
-
-Lists every ZARC window registered for a location's town. Parameters: `lat`,
-`lon`, optional `crop` (a ZARC crop code), optional `safra`.
+Lists every ZARC window registered for a coordinate's município. Parameters:
+`lat`, `lon`, optional `crop`, optional `safra`.
 
 ### Planting detail view
 
-When a user opens a single planting (`GET` a plantio), the response now carries
-a **`zarc`** field — the same assessment shape as above, automatically computed
-from the planting's species, location, soil, and date. List views don't include
-it (to stay fast).
+Opening a single plantio returns a `zarc` field — the automatic assessment from
+its species, location, soil and date. (List views skip it, to stay fast.)
 
 ---
 
 ## 🧠 Key terms glossary
 
 - **ZARC** — the Brazilian government's official "safest planting dates" program.
-- **Município** — a Brazilian town/municipality; ZARC's unit of geography.
-- **IBGE code** — the 7-digit government ID for a município.
-- **Decêndio** — a ~10-day slice of the year; there are 36 in a year.
+- **Município** — a Brazilian town; ZARC's unit of geography.
+- **IBGE code / geocódigo** — the 7-digit government ID for a município.
+- **Decêndio** — a ~10-day slice of the year; 36 in a year.
 - **Safra** — the crop-year, written like `2025/2026`.
-- **Reverse geocoding** — turning GPS coordinates into a place name/code.
-- **Seam** — a point in the code wired for an external service but switched off
-  by default until configured.
+- **Sequeiro / Irrigado** — rainfed vs. irrigated management.
+- **Tábua de Risco** — the official ZARC open-data file published by MAPA.
+- **Reverse geocoding** — turning GPS coordinates into a place name.
 
 ---
 

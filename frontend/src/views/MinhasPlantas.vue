@@ -4,7 +4,17 @@
             <h1 class="titulo">Minhas plantas</h1>
         </div>
 
-        <div class="container">
+        <!-- ZARC discovery entry point — forward-looking "what should I plant?"
+             lives in its own view; this is just the link into it. -->
+        <div class="container" style="margin-bottom: 12px;">
+            <n-button
+                size="large"
+                block
+                dashed
+                @click="router.push({ name: 'o-que-plantar' })"
+            >
+                🌱 O que plantar? — veja a recomendação ZARC para o seu local
+            </n-button>
         </div>
 
         <!-- Search bar — sticky at the top of the tab so users can find a plant

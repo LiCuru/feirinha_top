@@ -1014,21 +1014,36 @@ model MunicipioLookupCache {
 // MAPA portarias / refreshed from the ZARC API via ZarcService.refreshSafra.
 model ZarcRecomendacao {
   id             String   @id @default(uuid()) @db.Uuid
-  zarc_crop_code String   @db.VarChar(40)
+  zarc_crop_code String   @db.VarChar(60)
+  cultura_nome   String?  @db.VarChar(120)
   municipio_ibge String   @db.VarChar(7)
   uf             String   @db.VarChar(2)
   solo_tipo      Int      @db.SmallInt
   ciclo_grupo    String   @default("todos") @db.VarChar(40)
+  manejo         String   @default("sequeiro") @db.VarChar(20)
   safra          String   @db.VarChar(9)
   risco_pct      Int      @db.SmallInt
   decendios      Json
   fonte_portaria String?  @db.VarChar(255)
   created_at     DateTime @default(now()) @db.Timestamp(3)
 
-  @@unique([zarc_crop_code, municipio_ibge, solo_tipo, ciclo_grupo, safra, risco_pct], name: "zarc_recomendacao_chave")
+  @@unique([zarc_crop_code, municipio_ibge, solo_tipo, ciclo_grupo, manejo, safra, risco_pct], name: "zarc_recomendacao_chave")
   @@index([municipio_ibge])
   @@index([zarc_crop_code])
   @@map("zarc_recomendacao")
+}
+
+// IBGE município reference (geocódigo, name, UF). Resolves a geocoded place name
+// to a 7-digit município code for ZARC lookups. Seeded by the ZARC importer.
+model Municipio {
+  geocodigo        String   @id @db.VarChar(7)
+  nome             String   @db.VarChar(120)
+  nome_normalizado String   @db.VarChar(120)
+  uf               String   @db.VarChar(2)
+  created_at       DateTime @default(now()) @db.Timestamp(3)
+
+  @@index([nome_normalizado, uf])
+  @@map("municipio")
 }
 
 model Especie {
@@ -1038,7 +1053,7 @@ model Especie {
   familia            String?  @db.VarChar(100)
   // ZARC crop key — maps this espécie onto the official ZARC crop catalogue.
   // Null when the espécie has no ZARC zoning (ZARC covers ~40 crops).
-  zarc_crop_code     String?  @db.VarChar(40)
+  zarc_crop_code     String?  @db.VarChar(60)
   // When set, this row is a merged-away duplicate pointing at the canonical especie.
   unificada_para_id  String?  @db.Uuid
   localizacao_id     String?  @db.Uuid

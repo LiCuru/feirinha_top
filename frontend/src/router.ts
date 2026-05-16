@@ -15,12 +15,14 @@ import TwoFactorRecovery from './views/TwoFactorRecovery.vue'
 import VerifyEmail from './views/VerifyEmail.vue'
 import TermosEPolitica from './views/TermosEPolitica.vue'
 import AdminTermos from './views/AdminTermos.vue'
+import PlantaAdmin from './views/PlantaAdmin.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
     requiresAuth?: boolean
     requiresAdmin?: boolean
     requiresLegal?: boolean
+    requiresPlantaAdmin?: boolean
     requiresGuest?: boolean
   }
 }
@@ -42,6 +44,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/verify-email',    name: 'verify-email',    component: VerifyEmail },
   { path: '/termos',          name: 'termos',          component: TermosEPolitica, meta: { requiresAuth: true } },
   { path: '/admin/termos',    name: 'admin-termos',    component: AdminTermos,     meta: { requiresAuth: true, requiresLegal: true } },
+  { path: '/admin/plantas',   name: 'planta-admin',    component: PlantaAdmin,     meta: { requiresAuth: true, requiresPlantaAdmin: true } },
 ]
 
 export const router = createRouter({
@@ -66,6 +69,9 @@ router.beforeEach(async (to) => {
     return { name: 'perfil' }
   }
   if (to.meta.requiresLegal && !authStore.hasLegalAccess) {
+    return { name: 'perfil' }
+  }
+  if (to.meta.requiresPlantaAdmin && !authStore.hasPlantaAdminAccess) {
     return { name: 'perfil' }
   }
   if (to.meta.requiresGuest && authStore.isAuthenticated) {

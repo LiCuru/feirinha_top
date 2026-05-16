@@ -54,7 +54,10 @@ export class PlantaService {
      * Path 3 supports the common case where a user knows only the popular name
      * ("Tomate cereja"). The espécie can be reconciled later by an admin.
      */
-    private static async resolveEspecieId(input: Pick<CreatePlantaInput, 'especie_id' | 'especie_nome_cientifico'>): Promise<string> {
+    private static async resolveEspecieId(
+        creatorId: string,
+        input: Pick<CreatePlantaInput, 'especie_id' | 'especie_nome_cientifico'>,
+    ): Promise<string> {
         if (input.especie_id) {
             const found = await prisma.especie.findUnique({ where: { id: input.especie_id }, select: { id: true } });
             if (!found) throw new NotFoundError('Espécie');
@@ -63,7 +66,7 @@ export class PlantaService {
         const nome = (input.especie_nome_cientifico ?? '').trim();
         if (!nome) {
             // No scientific name → anonymous espécie.
-            const anon = await prisma.especie.create({ data: {}, select: { id: true } });
+            const anon = await prisma.especie.create({ data: { created_by: creatorId }, select: { id: true } });
             return anon.id;
         }
         if (nome.length > 255) throw new ValidationError('Nome científico muito longo (máximo 255 caracteres)');
@@ -76,7 +79,7 @@ export class PlantaService {
         if (existing) return existing.id;
 
         const created = await prisma.especie.create({
-            data: { nome_cientifico: nome },
+            data: { nome_cientifico: nome, created_by: creatorId },
             select: { id: true },
         });
         return created.id;
@@ -116,7 +119,7 @@ export class PlantaService {
             }
         }
 
-        const especieId = await this.resolveEspecieId(input);
+        const especieId = await this.resolveEspecieId(creatorId, input);
 
         // Validate variedade belongs to the resolved especie before inserting.
         let variedadeId: string | null = null;
@@ -297,7 +300,7 @@ export class PlantaService {
             return { especie_id: planta.especie.id, nome_cientifico: planta.especie.nome_cientifico };
         }
 
-        const newEspecieId = await this.resolveEspecieId({
+        const newEspecieId = await this.resolveEspecieId(userId, {
             especie_nome_cientifico: trimmed || undefined,
         });
 

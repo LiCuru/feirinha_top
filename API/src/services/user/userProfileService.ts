@@ -1,7 +1,6 @@
 import { prisma } from '../../prismaClient';
-import { ValidationError, ConflictError, NotFoundError } from '../../middleware/errorHandler';
-
-const SLUG_REGEX = /^[a-z0-9-]+$/;
+import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
+import { assertSlugAvailable } from '../../utils/slugValidation';
 
 export class UserProfileService {
     /**
@@ -26,20 +25,7 @@ export class UserProfileService {
      * and uniqueness across the usuario table.
      */
     static async updateSlug(usuarioId: string, slug: string) {
-        const normalized = (slug ?? '').trim().toLowerCase();
-        if (normalized.length < 2) {
-            throw new ValidationError('Slug deve ter ao menos 2 caracteres');
-        }
-        if (normalized.length > 100) {
-            throw new ValidationError('Slug muito longo (máximo 100 caracteres)');
-        }
-        if (!SLUG_REGEX.test(normalized)) {
-            throw new ValidationError('Slug deve conter apenas letras minúsculas, números e hifens');
-        }
-        const existing = await prisma.usuario.findUnique({ where: { username_slug: normalized } });
-        if (existing && existing.id !== usuarioId) {
-            throw new ConflictError('Este slug já está em uso');
-        }
+        const normalized = await assertSlugAvailable(slug, { excludeUserId: usuarioId });
         await prisma.usuario.update({
             where: { id: usuarioId },
             data: { username_slug: normalized },

@@ -30,6 +30,43 @@ import bcrypt from 'bcrypt';
 import '../middleware/sessionAuth';
 
 /**
+ * Resolve the platform-level access flags for a user, used to drive which
+ * admin tabs the frontend shows. Each flag is a `<funcionalidade>/gerenciar`
+ * grant: seguranca → admin, compliance → legal, planta_admin → species catalog.
+ */
+async function resolveAccessFlags(userId: string): Promise<{
+    isAdmin: boolean;
+    hasLegalAccess: boolean;
+    hasPlantaAdminAccess: boolean;
+}> {
+    const [segurancaFunc, complianceFunc, plantaAdminFunc, gerenciarAcesso] = await Promise.all([
+        prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
+        prisma.funcionalidade.findUnique({ where: { funcionalidade: 'compliance' } }),
+        prisma.funcionalidade.findUnique({ where: { funcionalidade: 'planta_admin' } }),
+        prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
+    ]);
+    const hasGrant = async (func: { id: string } | null): Promise<boolean> => {
+        if (!func || !gerenciarAcesso) return false;
+        const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
+            where: {
+                usuario_id: userId,
+                funcionalidade_id: func.id,
+                acesso_id: gerenciarAcesso.id,
+                deleted_at: null,
+            },
+            select: { id: true },
+        });
+        return grant !== null;
+    };
+    const [isAdmin, hasLegalAccess, hasPlantaAdminAccess] = await Promise.all([
+        hasGrant(segurancaFunc),
+        hasGrant(complianceFunc),
+        hasGrant(plantaAdminFunc),
+    ]);
+    return { isAdmin, hasLegalAccess, hasPlantaAdminAccess };
+}
+
+/**
  * Parse raw device info out of a request without touching the database.
  * Returns a DeviceInfo object (plus ip) or null when no device data is present.
  */
@@ -225,39 +262,12 @@ export const login = async (req: Request, res: Response): Promise<void> => {
                 path: '/'
             });
 
-            // Resolve admin + legal status inline so the frontend can show tabs immediately.
+            // Resolve admin/legal/planta-admin status so the frontend can show tabs immediately.
             let isAdmin = false;
             let hasLegalAccess = false;
+            let hasPlantaAdminAccess = false;
             if (result.user?.id) {
-                const [segurancaFunc, complianceFunc, gerenciarAcesso] = await Promise.all([
-                    prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
-                    prisma.funcionalidade.findUnique({ where: { funcionalidade: 'compliance' } }),
-                    prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
-                ]);
-                if (gerenciarAcesso) {
-                    if (segurancaFunc) {
-                        const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
-                            where: {
-                                usuario_id: String(result.user.id),
-                                funcionalidade_id: segurancaFunc.id,
-                                acesso_id: gerenciarAcesso.id,
-                                deleted_at: null,
-                            },
-                        });
-                        isAdmin = grant !== null;
-                    }
-                    if (complianceFunc) {
-                        const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
-                            where: {
-                                usuario_id: String(result.user.id),
-                                funcionalidade_id: complianceFunc.id,
-                                acesso_id: gerenciarAcesso.id,
-                                deleted_at: null,
-                            },
-                        });
-                        hasLegalAccess = grant !== null;
-                    }
-                }
+                ({ isAdmin, hasLegalAccess, hasPlantaAdminAccess } = await resolveAccessFlags(String(result.user.id)));
             }
 
             logAuthenticatedAction(String(result.user!.id), req as any, 200, { deviceDetailId: (result as any).deviceDetailId ?? null }).catch(() => { /* non-fatal */ });
@@ -279,6 +289,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
                 user: result.user,
                 isAdmin,
                 hasLegalAccess,
+                hasPlantaAdminAccess,
                 consentStatus,
             });
         } else {
@@ -359,43 +370,11 @@ export const getCurrentUser = async (req: Request, res: Response): Promise<void>
             return;
         }
 
-        // Resolve admin/legal grants by name so the check is env-agnostic.
-        const [segurancaFunc, complianceFunc, gerenciarAcesso] = await Promise.all([
-            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
-            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'compliance' } }),
-            prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
-        ]);
-
-        let isAdmin = false;
-        let hasLegalAccess = false;
-        if (gerenciarAcesso) {
-            if (segurancaFunc) {
-                const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
-                    where: {
-                        usuario_id: String(req.user.id),
-                        funcionalidade_id: segurancaFunc.id,
-                        acesso_id: gerenciarAcesso.id,
-                        deleted_at: null,
-                    },
-                });
-                isAdmin = grant !== null;
-            }
-            if (complianceFunc) {
-                const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
-                    where: {
-                        usuario_id: String(req.user.id),
-                        funcionalidade_id: complianceFunc.id,
-                        acesso_id: gerenciarAcesso.id,
-                        deleted_at: null,
-                    },
-                });
-                hasLegalAccess = grant !== null;
-            }
-        }
+        const { isAdmin, hasLegalAccess, hasPlantaAdminAccess } = await resolveAccessFlags(String(req.user.id));
 
         const consentStatus = await TermsService.getUserConsentStatus(req.user.id);
 
-        res.status(200).json({ user: req.user, isAdmin, hasLegalAccess, consentStatus });
+        res.status(200).json({ user: req.user, isAdmin, hasLegalAccess, hasPlantaAdminAccess, consentStatus });
     } catch (error) {
         handleServiceError(error, res);
     }
@@ -1001,38 +980,8 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
         ]);
         const requiresPasswordChange = latestPassword?.is_one_time ?? false;
 
-        // Resolve admin + legal status
-        let isAdmin = false;
-        let hasLegalAccess = false;
-        const [segurancaFunc, complianceFunc, gerenciarAcesso] = await Promise.all([
-            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
-            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'compliance' } }),
-            prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
-        ]);
-        if (gerenciarAcesso) {
-            if (segurancaFunc) {
-                const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
-                    where: {
-                        usuario_id: String(user.id),
-                        funcionalidade_id: segurancaFunc.id,
-                        acesso_id: gerenciarAcesso.id,
-                        deleted_at: null,
-                    },
-                });
-                isAdmin = grant !== null;
-            }
-            if (complianceFunc) {
-                const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
-                    where: {
-                        usuario_id: String(user.id),
-                        funcionalidade_id: complianceFunc.id,
-                        acesso_id: gerenciarAcesso.id,
-                        deleted_at: null,
-                    },
-                });
-                hasLegalAccess = grant !== null;
-            }
-        }
+        // Resolve admin / legal / planta-admin status
+        const { isAdmin, hasLegalAccess, hasPlantaAdminAccess } = await resolveAccessFlags(String(user.id));
 
         // Check if this device is already trusted
         let deviceAlreadyTrusted = false;
@@ -1062,6 +1011,7 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
             user: fullUser,
             isAdmin,
             hasLegalAccess,
+            hasPlantaAdminAccess,
             deviceAlreadyTrusted,
         });
     } catch (error) {

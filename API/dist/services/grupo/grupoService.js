@@ -4,23 +4,9 @@ exports.GrupoService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const grupoAuthService_1 = require("./grupoAuthService");
-const SLUG_REGEX = /^[a-z0-9-]+$/;
+const slugValidation_1 = require("../../utils/slugValidation");
 const PIX_KEY_TYPES = new Set(['cpf', 'cnpj', 'email', 'telefone', 'aleatoria']);
 class GrupoService {
-    static normalizeSlug(slug) {
-        if (!slug)
-            return null;
-        const normalized = slug.trim().toLowerCase();
-        if (!normalized)
-            return null;
-        if (normalized.length < 2 || normalized.length > 100) {
-            throw new errorHandler_1.ValidationError('Slug deve ter entre 2 e 100 caracteres');
-        }
-        if (!SLUG_REGEX.test(normalized)) {
-            throw new errorHandler_1.ValidationError('Slug deve conter apenas letras minúsculas, números e hifens');
-        }
-        return normalized;
-    }
     static normalizeCnpj(cnpj) {
         if (!cnpj)
             return null;
@@ -64,12 +50,6 @@ class GrupoService {
         }
         return trimmed;
     }
-    static async assertSlugFree(slug, exceptGrupoId) {
-        const existing = await prismaClient_1.prisma.grupo.findUnique({ where: { username_slug: slug } });
-        if (existing && existing.id !== exceptGrupoId) {
-            throw new errorHandler_1.ConflictError('Este slug já está em uso por outro grupo');
-        }
-    }
     static async getCurrentNome(grupoId) {
         const row = await prismaClient_1.prisma.grupoNome.findFirst({
             where: { grupo_id: grupoId },
@@ -86,12 +66,10 @@ class GrupoService {
      */
     static async create(creatorId, input) {
         const nome = this.validateNome(input.nome);
-        const slug = this.normalizeSlug(input.slug);
+        const slug = input.slug ? await (0, slugValidation_1.assertSlugAvailable)(input.slug) : null;
         const cnpj = this.normalizeCnpj(input.cnpj);
         const pixKey = this.normalizePixKey(input.pix_key);
         const pixType = this.normalizePixType(input.pix_key_type);
-        if (slug)
-            await this.assertSlugFree(slug);
         const isVendedor = input.is_vendedor === true;
         const grupoId = await prismaClient_1.prisma.$transaction(async (tx) => {
             const created = await tx.grupo.create({
@@ -193,10 +171,9 @@ class GrupoService {
         await grupoAuthService_1.GrupoAuthService.assertCanManage(userId, grupoId);
         const data = {};
         if (input.slug !== undefined) {
-            const slug = input.slug === null ? null : this.normalizeSlug(input.slug);
-            if (slug)
-                await this.assertSlugFree(slug, grupoId);
-            data.username_slug = slug;
+            data.username_slug = input.slug
+                ? await (0, slugValidation_1.assertSlugAvailable)(input.slug, { excludeGroupId: grupoId })
+                : null;
         }
         if (input.cnpj !== undefined) {
             data.cnpj = input.cnpj === null ? null : this.normalizeCnpj(input.cnpj);

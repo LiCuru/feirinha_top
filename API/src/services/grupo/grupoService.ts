@@ -1,8 +1,8 @@
 import { prisma } from '../../prismaClient';
-import { ValidationError, ConflictError, NotFoundError } from '../../middleware/errorHandler';
+import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { GrupoAuthService } from './grupoAuthService';
+import { assertSlugAvailable } from '../../utils/slugValidation';
 
-const SLUG_REGEX = /^[a-z0-9-]+$/;
 const PIX_KEY_TYPES = new Set(['cpf', 'cnpj', 'email', 'telefone', 'aleatoria']);
 
 interface CreateGrupoInput {
@@ -23,19 +23,6 @@ interface UpdateGrupoInput {
 }
 
 export class GrupoService {
-    private static normalizeSlug(slug: string | null | undefined): string | null {
-        if (!slug) return null;
-        const normalized = slug.trim().toLowerCase();
-        if (!normalized) return null;
-        if (normalized.length < 2 || normalized.length > 100) {
-            throw new ValidationError('Slug deve ter entre 2 e 100 caracteres');
-        }
-        if (!SLUG_REGEX.test(normalized)) {
-            throw new ValidationError('Slug deve conter apenas letras minúsculas, números e hifens');
-        }
-        return normalized;
-    }
-
     private static normalizeCnpj(cnpj: string | null | undefined): string | null {
         if (!cnpj) return null;
         const trimmed = cnpj.trim();
@@ -77,13 +64,6 @@ export class GrupoService {
         return trimmed;
     }
 
-    private static async assertSlugFree(slug: string, exceptGrupoId?: string) {
-        const existing = await prisma.grupo.findUnique({ where: { username_slug: slug } });
-        if (existing && existing.id !== exceptGrupoId) {
-            throw new ConflictError('Este slug já está em uso por outro grupo');
-        }
-    }
-
     private static async getCurrentNome(grupoId: string): Promise<string | null> {
         const row = await prisma.grupoNome.findFirst({
             where: { grupo_id: grupoId },
@@ -101,12 +81,10 @@ export class GrupoService {
      */
     static async create(creatorId: string, input: CreateGrupoInput) {
         const nome = this.validateNome(input.nome);
-        const slug = this.normalizeSlug(input.slug);
+        const slug = input.slug ? await assertSlugAvailable(input.slug) : null;
         const cnpj = this.normalizeCnpj(input.cnpj);
         const pixKey = this.normalizePixKey(input.pix_key);
         const pixType = this.normalizePixType(input.pix_key_type);
-
-        if (slug) await this.assertSlugFree(slug);
 
         const isVendedor = input.is_vendedor === true;
 
@@ -219,9 +197,9 @@ export class GrupoService {
 
         const data: Record<string, unknown> = {};
         if (input.slug !== undefined) {
-            const slug = input.slug === null ? null : this.normalizeSlug(input.slug);
-            if (slug) await this.assertSlugFree(slug, grupoId);
-            data.username_slug = slug;
+            data.username_slug = input.slug
+                ? await assertSlugAvailable(input.slug, { excludeGroupId: grupoId })
+                : null;
         }
         if (input.cnpj !== undefined) {
             data.cnpj = input.cnpj === null ? null : this.normalizeCnpj(input.cnpj);

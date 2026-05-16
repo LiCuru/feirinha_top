@@ -206,6 +206,58 @@ export const createVariedadeBody = Joi.object({
     is_crioula: Joi.boolean().optional(),
 });
 
+export const mergeEspeciesBody = Joi.object({
+    especie_duplicada_id: Joi.string().guid().required().messages({
+        'string.guid': 'especie_duplicada_id deve ser um UUID válido',
+        'any.required': 'especie_duplicada_id é obrigatório',
+    }),
+    especie_canonica_id: Joi.string().guid().required().messages({
+        'string.guid': 'especie_canonica_id deve ser um UUID válido',
+        'any.required': 'especie_canonica_id é obrigatório',
+    }),
+    motivo: Joi.string().trim().max(2000).optional().allow('', null),
+});
+
+export const unificacaoIdParams = Joi.object({
+    unificacaoId: Joi.string().guid().required().messages({
+        'string.guid': 'unificacaoId deve ser um UUID válido',
+        'any.required': 'unificacaoId é obrigatório',
+    }),
+}).unknown(true);
+
+// ── Contexto geográfico (clima / solo / localização) ────────────────────────
+
+export const createLocalizacaoBody = Joi.object({
+    city:    Joi.string().trim().max(100).optional().allow('', null),
+    state:   Joi.string().trim().max(100).optional().allow('', null),
+    country: Joi.string().trim().max(100).optional().allow('', null),
+    // latitude/longitude must be sent together; the service rejects a lone one.
+    latitude:  Joi.number().min(-90).max(90).optional().allow(null).messages({
+        'number.min': 'Latitude fora do intervalo (-90 a 90)',
+        'number.max': 'Latitude fora do intervalo (-90 a 90)',
+    }),
+    longitude: Joi.number().min(-180).max(180).optional().allow(null).messages({
+        'number.min': 'Longitude fora do intervalo (-180 a 180)',
+        'number.max': 'Longitude fora do intervalo (-180 a 180)',
+    }),
+    solo_id:     Joi.string().guid().optional().allow(null),
+    solo_source: Joi.string().valid('pronasolos', 'user', 'expert', 'unknown').optional().allow(null),
+    koppen_code: Joi.string().trim().max(5).optional().allow('', null),
+});
+
+export const localizacaoIdParams = Joi.object({
+    localizacaoId: Joi.string().guid().required().messages({
+        'string.guid': 'localizacaoId deve ser um UUID válido',
+        'any.required': 'localizacaoId é obrigatório',
+    }),
+}).unknown(true);
+
+export const koppenCodeParams = Joi.object({
+    koppenCode: Joi.string().trim().min(1).max(5).required().messages({
+        'any.required': 'koppenCode é obrigatório',
+    }),
+}).unknown(true);
+
 export const updatePlantaNomeBody = Joi.object({
     nome: Joi.string().trim().min(2).max(255).required().messages({
         'string.min': 'Nome deve ter ao menos 2 caracteres',
@@ -366,6 +418,9 @@ export const createPlantioBody = Joi.object({
     especie_id:               Joi.string().guid({ version: ['uuidv4'] }).optional(),
     especie_nome_cientifico:  Joi.string().trim().min(2).max(255).optional().allow('', null),
     grupo_id:                 Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+    // Optional geographic context (an observacao_localizacao) — feeds the ZARC
+    // planting-risk assessment.
+    localizacao_id:           Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
     data_plantio:             Joi.string().isoDate().optional().allow('', null).messages({
         'string.isoDate': 'data_plantio deve estar no formato ISO (YYYY-MM-DD)',
     }),

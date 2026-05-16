@@ -61,6 +61,8 @@ model Usuario {
   grupo_funcionalidades_deleted   GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoDeleter")
   tags_criadas             Tag[]                              @relation("TagCriador")
   tags_banidas             Tag[]                              @relation("TagBanidor")
+  especie_unificacoes      EspecieUnificacao[]                @relation("EspecieUnificacaoUnifier")
+  especie_unificacoes_desfeitas EspecieUnificacao[]           @relation("EspecieUnificacaoDesfazedor")
   grupos_criados           Grupo[]
   usuario_forbidden             UsuarioForbiddenDevice[]
   devices_forbidden_by_user     UsuarioForbiddenDevice[]   @relation("ForbiddenByUsuario")
@@ -882,11 +884,166 @@ model ProdutoCategoria {
   @@map("produto_categoria")
 }
 
+// ── Geographic context ──────────────────────────────────────────────────────
+// Normalizes the per-observation clima/solo data. clima is a stable Köppen
+// classification; solo a SiBCS classification. Both are derived from
+// (latitude, longitude); the lookup-cache tables memoize that derivation.
+
+model Clima {
+  id           String   @id @default(uuid()) @db.Uuid
+  koppen_code  String   @unique @db.VarChar(5)
+  koppen_label String   @db.VarChar(100)
+  descricao_pt String?
+  created_at   DateTime @default(now()) @db.Timestamp(3)
+
+  lookup_cache ClimaLookupCache[]
+  observacoes  ObservacaoLocalizacao[]
+
+  @@map("clima")
+}
+
+model Solo {
+  id           String    @id @default(uuid()) @db.Uuid
+  sibcs_code   String?   @unique @db.VarChar(20)
+  sibcs_label  String    @db.VarChar(255)
+  descricao_pt String?
+  // ZARC textural class this SiBCS soil maps to: 1=arenoso, 2=médio, 3=argiloso.
+  // Nullable — ZARC groups by texture, not SiBCS order, so the mapping is curated.
+  zarc_solo_tipo Int?    @db.SmallInt
+  banned       Boolean   @default(false)
+  banned_by    String?   @db.Uuid
+  banned_at    DateTime? @db.Timestamp(3)
+  created_by   String    @db.Uuid
+  created_at   DateTime  @default(now()) @db.Timestamp(3)
+
+  lookup_cache SoloLookupCache[]
+  observacoes  ObservacaoLocalizacao[]
+
+  @@map("solo")
+}
+
+// (lat, lon) -> clima_id at ~1km grid. Memoizes the in-process Köppen raster
+// lookup so queries can join without recomputing.
+model ClimaLookupCache {
+  lat_rounded  Decimal  @db.Decimal(6, 2)
+  lon_rounded  Decimal  @db.Decimal(7, 2)
+  clima_id     String   @db.Uuid
+  looked_up_at DateTime @default(now()) @db.Timestamp(3)
+
+  clima Clima @relation(fields: [clima_id], references: [id], onDelete: Cascade)
+
+  @@id([lat_rounded, lon_rounded])
+  @@map("clima_lookup_cache")
+}
+
+// (lat, lon) -> solo_id. Memoizes PronaSolos point queries to avoid repeat HTTP.
+model SoloLookupCache {
+  lat_rounded  Decimal  @db.Decimal(6, 2)
+  lon_rounded  Decimal  @db.Decimal(7, 2)
+  solo_id      String   @db.Uuid
+  source       String   @default("pronasolos") @db.VarChar(20)
+  looked_up_at DateTime @default(now()) @db.Timestamp(3)
+
+  solo Solo @relation(fields: [solo_id], references: [id], onDelete: Cascade)
+
+  @@id([lat_rounded, lon_rounded])
+  @@map("solo_lookup_cache")
+}
+
+// Short-range EMBRAPA ClimAPI weather forecast. Ephemeral GFS data (refreshed
+// ~6h, ±10 days) — a time-bounded cache, not a classification, so it carries an
+// expires_at and is intentionally unreferenced by observacao_localizacao.
+model ClimaPrevisaoCache {
+  lat_rounded   Decimal  @db.Decimal(4, 1)
+  lon_rounded   Decimal  @db.Decimal(5, 1)
+  data_execucao DateTime @db.Date
+  previsao      Json
+  source        String   @default("climapi") @db.VarChar(20)
+  fetched_at    DateTime @default(now()) @db.Timestamp(3)
+  expires_at    DateTime @db.Timestamp(3)
+
+  @@id([lat_rounded, lon_rounded])
+  @@index([expires_at])
+  @@map("clima_previsao_cache")
+}
+
+// Geographic context shared across all especie_* observation tables. One row
+// per observation; clima/solo are derived from coords.
+model ObservacaoLocalizacao {
+  id          String   @id @default(uuid()) @db.Uuid
+  city        String?  @db.VarChar(100)
+  state       String?  @db.VarChar(100)
+  country     String?  @default("Brasil") @db.VarChar(100)
+  latitude    Decimal? @db.Decimal(10, 8)
+  longitude   Decimal? @db.Decimal(11, 8)
+  clima_id    String?  @db.Uuid
+  solo_id     String?  @db.Uuid
+  solo_source String?  @db.VarChar(20)
+  created_at  DateTime @default(now()) @db.Timestamp(3)
+
+  clima      Clima?      @relation(fields: [clima_id], references: [id], onDelete: SetNull)
+  solo       Solo?       @relation(fields: [solo_id],  references: [id], onDelete: SetNull)
+  especies   Especie[]
+  variedades Variedade[]
+  plantios   Plantio[]
+
+  @@index([clima_id])
+  @@index([solo_id])
+  @@index([latitude, longitude])
+  @@map("observacao_localizacao")
+}
+
+// (lat, lon) -> IBGE município. Memoizes the reverse-geocode seam so ZARC
+// lookups — which key on município, not on a coordinate — avoid repeat HTTP.
+model MunicipioLookupCache {
+  lat_rounded    Decimal  @db.Decimal(6, 2)
+  lon_rounded    Decimal  @db.Decimal(7, 2)
+  municipio_ibge String   @db.VarChar(7)
+  municipio_nome String?  @db.VarChar(120)
+  uf             String   @db.VarChar(2)
+  looked_up_at   DateTime @default(now()) @db.Timestamp(3)
+
+  @@id([lat_rounded, lon_rounded])
+  @@map("municipio_lookup_cache")
+}
+
+// Official ZARC (Zoneamento Agrícola de Risco Climático) planting window.
+// One row per (crop, município, soil class, cultivar cycle group, safra, risk
+// level): `decendios` is the list of 10-day periods (1..36) in which planting
+// that crop keeps climate-frustration risk at or below `risco_pct`. Seeded from
+// MAPA portarias / refreshed from the ZARC API via ZarcService.refreshSafra.
+model ZarcRecomendacao {
+  id             String   @id @default(uuid()) @db.Uuid
+  zarc_crop_code String   @db.VarChar(40)
+  municipio_ibge String   @db.VarChar(7)
+  uf             String   @db.VarChar(2)
+  solo_tipo      Int      @db.SmallInt
+  ciclo_grupo    String   @default("todos") @db.VarChar(40)
+  safra          String   @db.VarChar(9)
+  risco_pct      Int      @db.SmallInt
+  decendios      Json
+  fonte_portaria String?  @db.VarChar(255)
+  created_at     DateTime @default(now()) @db.Timestamp(3)
+
+  @@unique([zarc_crop_code, municipio_ibge, solo_tipo, ciclo_grupo, safra, risco_pct], name: "zarc_recomendacao_chave")
+  @@index([municipio_ibge])
+  @@index([zarc_crop_code])
+  @@map("zarc_recomendacao")
+}
+
 model Especie {
-  id               String   @id @default(uuid()) @db.Uuid
-  nome_cientifico  String?  @db.VarChar(255)
-  genero           String?  @db.VarChar(100)
-  familia          String?  @db.VarChar(100)
+  id                 String   @id @default(uuid()) @db.Uuid
+  nome_cientifico    String?  @db.VarChar(255)
+  genero             String?  @db.VarChar(100)
+  familia            String?  @db.VarChar(100)
+  // ZARC crop key — maps this espécie onto the official ZARC crop catalogue.
+  // Null when the espécie has no ZARC zoning (ZARC covers ~40 crops).
+  zarc_crop_code     String?  @db.VarChar(40)
+  // When set, this row is a merged-away duplicate pointing at the canonical especie.
+  unificada_para_id  String?  @db.Uuid
+  localizacao_id     String?  @db.Uuid
+  created_by         String?  @db.Uuid
+  created_at         DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
   produtos            Produto[]
@@ -896,15 +1053,50 @@ model Especie {
   variedades          Variedade[]
   nomes_populares     EspecieNomePopular[]
 
+  localizacao     ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
+  unificada_para  Especie?  @relation("EspecieMerge", fields: [unificada_para_id], references: [id], onDelete: SetNull)
+  duplicatas      Especie[] @relation("EspecieMerge")
+  unificacoes_como_duplicada EspecieUnificacao[] @relation("UnificacaoDuplicada")
+  unificacoes_como_canonica  EspecieUnificacao[] @relation("UnificacaoCanonica")
+
+  @@index([unificada_para_id])
   @@map("especie")
 }
 
+model EspecieUnificacao {
+  id                        String    @id @default(uuid()) @db.Uuid
+  especie_duplicada_id      String    @db.Uuid
+  especie_canonica_id       String    @db.Uuid
+  nome_cientifico_duplicado String?   @db.VarChar(255)
+  genero_duplicado          String?   @db.VarChar(100)
+  familia_duplicado         String?   @db.VarChar(100)
+  nome_cientifico_canonico  String?   @db.VarChar(255)
+  motivo                    String?
+  rows_movidas              Json      @default("{}")
+  rows_removidas            Json      @default("{}")
+  unified_by                String    @db.Uuid
+  unified_at                DateTime  @default(now()) @db.Timestamp(3)
+  desfeita_em               DateTime? @db.Timestamp(3)
+  desfeita_por              String?   @db.Uuid
+
+  especie_duplicada Especie  @relation("UnificacaoDuplicada", fields: [especie_duplicada_id], references: [id], onDelete: Restrict)
+  especie_canonica  Especie  @relation("UnificacaoCanonica",  fields: [especie_canonica_id],  references: [id], onDelete: Restrict)
+  unifier           Usuario  @relation("EspecieUnificacaoUnifier", fields: [unified_by], references: [id], onDelete: Restrict)
+  desfazedor        Usuario? @relation("EspecieUnificacaoDesfazedor", fields: [desfeita_por], references: [id], onDelete: SetNull)
+
+  @@index([especie_canonica_id])
+  @@index([especie_duplicada_id])
+  @@index([unified_at])
+  @@map("especie_unificacao")
+}
+
 model Variedade {
-  id          String    @id @default(uuid()) @db.Uuid
-  especie_id  String    @db.Uuid
-  nome        String?   @db.VarChar(255)
-  is_crioula  Boolean   @default(false)
-  banned      Boolean   @default(false)
+  id             String    @id @default(uuid()) @db.Uuid
+  especie_id     String    @db.Uuid
+  nome           String?   @db.VarChar(255)
+  is_crioula     Boolean   @default(false)
+  localizacao_id String?   @db.Uuid
+  banned         Boolean   @default(false)
   banned_by   String?   @db.Uuid
   banned_at   DateTime? @db.Timestamp(3)
   created_by  String    @db.Uuid
@@ -914,6 +1106,7 @@ model Variedade {
   especie     Especie   @relation(fields: [especie_id], references: [id], onDelete: Cascade)
   creator     Usuario   @relation("VariedadeCreator", fields: [created_by], references: [id], onDelete: Cascade)
   banner      Usuario?  @relation("VariedadeBanner",  fields: [banned_by],  references: [id], onDelete: SetNull)
+  localizacao ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
   plantas_ou_sementes PlantaOuSemente[]
   plantios            Plantio[]
   colheitas           Colheita[]
@@ -1380,6 +1573,8 @@ model Plantio {
   variedade_id         String?   @db.Uuid
   grupo_id             String?   @db.Uuid
   planta_ou_semente_id String?   @db.Uuid
+  // Where this planting happened — geographic context for the ZARC assessment.
+  localizacao_id       String?   @db.Uuid
   data_plantio         DateTime? @db.Date
   descricao            String?   @db.Text
   visibility           String    @default("private") @db.VarChar(20)
@@ -1399,6 +1594,7 @@ model Plantio {
   variedade         Variedade?       @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
   grupo             Grupo?           @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
   planta_ou_semente PlantaOuSemente? @relation(fields: [planta_ou_semente_id], references: [id], onDelete: SetNull)
+  localizacao       ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
   creator           Usuario          @relation("PlantioCreator",   fields: [created_by],   references: [id], onDelete: Cascade)
   denouncer         Usuario?         @relation("PlantioDenouncer", fields: [denounced_by], references: [id], onDelete: SetNull)
   allower           Usuario?         @relation("PlantioAllower",   fields: [allowed_by],   references: [id], onDelete: SetNull)
@@ -1412,6 +1608,7 @@ model Plantio {
   @@index([especie_id])
   @@index([variedade_id])
   @@index([planta_ou_semente_id])
+  @@index([localizacao_id])
   @@map("plantio")
 }
 

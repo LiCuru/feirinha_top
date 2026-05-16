@@ -1,0 +1,127 @@
+import { Request, Response } from 'express';
+import { ClimaService } from '../services/geo/climaService';
+import { ObservacaoLocalizacaoService } from '../services/geo/observacaoLocalizacaoService';
+import { ClimaPrevisaoService } from '../services/geo/climaPrevisaoService';
+import { ZarcService } from '../services/geo/zarcService';
+import { handleServiceError } from '../middleware/errorHandler';
+import '../middleware/sessionAuth';
+
+const requireAuth = (req: Request, res: Response): string | null => {
+  if (!req.user) {
+    res.status(401).json({ error: 'Usuário não autenticado' });
+    return null;
+  }
+  return String(req.user.id);
+};
+
+// Coerce a query-string value to a number; NaN when absent or invalid. The
+// services' parseCoords does the real range validation and throws ValidationError.
+const toNum = (v: unknown): number => (typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+
+// ── Clima (Köppen reference + classification) ───────────────────────────────
+
+export const listClimas = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!requireAuth(req, res)) return;
+    res.json(await ClimaService.listAll());
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const getClimaByCode = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!requireAuth(req, res)) return;
+    res.json(await ClimaService.getByCode(req.params.koppenCode));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const classifyClima = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!requireAuth(req, res)) return;
+    res.json(await ClimaService.classify(toNum(req.query.lat), toNum(req.query.lon)));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Localização (geographic context for observations) ───────────────────────
+
+export const createLocalizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!requireAuth(req, res)) return;
+    const { city, state, country, latitude, longitude, solo_id, solo_source, koppen_code } =
+      req.body ?? {};
+    const created = await ObservacaoLocalizacaoService.create({
+      city, state, country, latitude, longitude, solo_id, solo_source, koppen_code,
+    });
+    res.status(201).json(created);
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const getLocalizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!requireAuth(req, res)) return;
+    res.json(await ObservacaoLocalizacaoService.getById(req.params.localizacaoId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Previsão do tempo (short-range ClimAPI forecast) ────────────────────────
+
+export const getPrevisaoTempo = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!requireAuth(req, res)) return;
+    const forecast = await ClimaPrevisaoService.getForecast(toNum(req.query.lat), toNum(req.query.lon));
+    if (!forecast) {
+      res.status(503).json({ error: 'Previsão do tempo indisponível no momento' });
+      return;
+    }
+    res.json(forecast);
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// ── ZARC (zoneamento agrícola de risco climático) ───────────────────────────
+
+// Parse an optional ISO date query param; throws nothing — returns null when
+// absent, and the caller rejects an unparseable value.
+const toDate = (v: unknown): Date | null => {
+  if (typeof v !== 'string' || v.trim() === '') return null;
+  const d = new Date(v.trim());
+  return Number.isNaN(d.getTime()) ? new Date(NaN) : d;
+};
+
+export const assessZarc = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!requireAuth(req, res)) return;
+
+    const especieId = typeof req.query.especie_id === 'string' ? req.query.especie_id.trim() : '';
+    if (!especieId) {
+      res.status(400).json({ error: 'especie_id é obrigatório', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    const dataPlantio = toDate(req.query.data);
+    if (dataPlantio && Number.isNaN(dataPlantio.getTime())) {
+      res.status(400).json({ error: 'data inválida (use YYYY-MM-DD)', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    const soloTipo = toNum(req.query.solo_tipo);
+
+    res.json(await ZarcService.assessByEspecie({
+      especieId,
+      latitude: toNum(req.query.lat),
+      longitude: toNum(req.query.lon),
+      soloTipo: Number.isFinite(soloTipo) ? soloTipo : null,
+      dataPlantio,
+      cicloGrupo: typeof req.query.ciclo_grupo === 'string' ? req.query.ciclo_grupo : null,
+      safra: typeof req.query.safra === 'string' ? req.query.safra : null,
+    }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const listZarcRecomendacoes = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!requireAuth(req, res)) return;
+    res.json(await ZarcService.listRecomendacoes({
+      latitude: toNum(req.query.lat),
+      longitude: toNum(req.query.lon),
+      zarcCropCode: typeof req.query.crop === 'string' ? req.query.crop : null,
+      safra: typeof req.query.safra === 'string' ? req.query.safra : null,
+    }));
+  } catch (e) { handleServiceError(e, res); }
+};

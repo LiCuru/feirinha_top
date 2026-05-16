@@ -68,6 +68,13 @@
                 </n-icon>
               </template>
             </n-tab-pane>
+            <n-tab-pane v-if="authStore.hasPlantaAdminAccess" name="planta-admin">
+              <template #tab>
+                <n-icon :size="20" title="Admin de plantas" style="vertical-align: middle;">
+                  <span class="clipboard-icon" />
+                </n-icon>
+              </template>
+            </n-tab-pane>
           </n-tabs>
         </n-card>
       </div>
@@ -89,6 +96,7 @@ const message = useMessage()
 const activeTab = computed(() => {
   if (route.name === 'seguranca') return 'seguranca'
   if (route.name === 'admin-termos') return 'admin-termos'
+  if (route.name === 'planta-admin') return 'planta-admin'
   if (route.name === 'grupos' || route.name === 'atualizar-grupo') return 'grupos'
   if (route.name === 'plantas' || route.name === 'atualizar-planta') return 'plantas'
   return 'perfil'
@@ -98,6 +106,7 @@ const visibleTabs = computed(() => {
   const tabs = ['perfil', 'grupos', 'plantas']
   if (authStore.hasLegalAccess) tabs.push('admin-termos')
   if (authStore.isAdmin) tabs.push('seguranca')
+  if (authStore.hasPlantaAdminAccess) tabs.push('planta-admin')
   return tabs
 })
 
@@ -161,6 +170,16 @@ onBeforeUnmount(() => {
 <style scoped lang="sass">
 $tablet: 640px
 $desktop: 900px
+
+// clipboard.svg rendered as a mask so it picks up the tab's currentColor,
+// matching the other top-menu icons (including the active/inactive states).
+.clipboard-icon
+  display: inline-block
+  width: 100%
+  height: 100%
+  background-color: currentColor
+  -webkit-mask: url('/clipboard.svg') no-repeat center / contain
+  mask: url('/clipboard.svg') no-repeat center / contain
 
 .containerDoContainer
   position: fixed

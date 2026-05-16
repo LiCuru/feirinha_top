@@ -3,7 +3,7 @@
  * create-admin.ts
  *
  * Creates (or re-uses) the bootstrap admin account and ensures it holds the
- * 'admin / manage' grant that requireAdmin checks.
+ * 'seguranca / gerenciar' grant that requireAdmin checks.
  *
  * Usage (from API/ directory):
  *   npx ts-node scripts/create-admin.ts               # uses .env.test (default)
@@ -47,8 +47,8 @@ const ADMIN_PASS  = '5up3rR3logioL4ranj4#&';
 async function main() {
   // 1. Resolve funcionalidade and acesso rows — fail early if seed is missing
   const [funcRow, acessoRow] = await Promise.all([
-    prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
-    prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+    prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
+    prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
   ]);
 
   if (!funcRow || !acessoRow) {
@@ -113,7 +113,7 @@ async function main() {
     console.log('[create-admin] Password created');
   }
 
-  // 5. Grant admin / manage if no active grant exists yet
+  // 5. Grant seguranca / gerenciar if no active grant exists yet
   const existingGrant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
     where: {
       usuario_id: user.id,
@@ -124,7 +124,7 @@ async function main() {
   });
 
   if (existingGrant) {
-    console.log('[create-admin] admin/manage grant already active — skipping');
+    console.log('[create-admin] seguranca/gerenciar grant already active — skipping');
   } else {
     await prisma.usuarioFuncionalidadeAcesso.create({
       data: {
@@ -134,14 +134,14 @@ async function main() {
         granted_by:        user.id,   // self-bootstrap
       },
     });
-    console.log('[create-admin] admin/manage grant created');
+    console.log('[create-admin] seguranca/gerenciar grant created');
   }
 
   console.log('\n✅  Admin account ready:');
   console.log(`    id    : ${user.id}`);
   console.log(`    name  : ${ADMIN_NAME}`);
   console.log(`    email : ${ADMIN_EMAIL}`);
-  console.log(`    grant : admin / manage\n`);
+  console.log(`    grant : seguranca / gerenciar\n`);
 }
 
 main()

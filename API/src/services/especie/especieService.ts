@@ -39,6 +39,7 @@ export class EspecieService {
     // Match against scientific name or any popular name (case-insensitive).
     const matches = await prisma.especie.findMany({
       where: {
+        unificada_para_id: null,
         OR: [
           { nome_cientifico: { contains: q, mode: 'insensitive' } },
           { genero: { contains: q, mode: 'insensitive' } },
@@ -136,7 +137,7 @@ export class EspecieService {
     } else {
       const created = await prisma.$transaction(async (tx) => {
         const esp = await tx.especie.create({
-          data: { nome_cientifico: nomeCientifico, familia, genero },
+          data: { nome_cientifico: nomeCientifico, familia, genero, created_by: creatorId },
           select: { id: true },
         });
         await tx.especieNomePopular.create({

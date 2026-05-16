@@ -1,9 +1,14 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.GrupoMemberService = void 0;
+exports.GrupoMemberService = exports.GROUP_FUNCIONALIDADES = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const grupoAuthService_1 = require("./grupoAuthService");
+/**
+ * Funcionalidades that may be granted at the grupo level. `seguranca` and
+ * `compliance` are platform-scoped and never group-grantable.
+ */
+exports.GROUP_FUNCIONALIDADES = ['plantas', 'pessoas', 'produtos', 'financeiro', 'perfil'];
 /**
  * Member access management for a single grupo.
  *
@@ -11,24 +16,15 @@ const grupoAuthService_1 = require("./grupoAuthService");
  *  - Read endpoints (listMembers, listGrants, searchUsers) require canView.
  *  - Write endpoints (grant, revoke) require canManage.
  *
- * The system-root permission (`admin / manage`) is reserved and cannot be
- * issued or revoked at the grupo level — it's a global root permission only
- * assignable through the seed/admin-creation tooling.
+ * Only the funcionalidades in GROUP_FUNCIONALIDADES can be granted at the grupo
+ * level — platform-scoped permissions (`seguranca`, `compliance`) are reserved
+ * and assignable only through the seed/admin-creation tooling.
  */
 class GrupoMemberService {
-    static async getRootPair() {
-        const [f, a] = await Promise.all([
-            prismaClient_1.prisma.funcionalidade.findFirst({ where: { funcionalidade: 'admin' }, select: { id: true } }),
-            prismaClient_1.prisma.acesso.findFirst({ where: { acesso: 'manage' }, select: { id: true } }),
-        ]);
-        if (!f || !a)
-            return null;
-        return { funcionalidadeId: f.id, acessoId: a.id };
-    }
-    static async assertNotRootPair(funcionalidadeId, acessoId) {
-        const root = await this.getRootPair();
-        if (root && root.funcionalidadeId === funcionalidadeId && root.acessoId === acessoId) {
-            throw new errorHandler_1.ForbiddenError('A permissão "admin / manage" é reservada e não pode ser concedida a um grupo.');
+    static assertGroupGrantable(funcionalidadeName) {
+        if (!exports.GROUP_FUNCIONALIDADES.includes(funcionalidadeName)) {
+            throw new errorHandler_1.ForbiddenError(`A funcionalidade "${funcionalidadeName}" não pode ser concedida em um grupo. `
+                + `Permitidas: ${exports.GROUP_FUNCIONALIDADES.join(', ')}.`);
         }
     }
     /**
@@ -153,7 +149,6 @@ class GrupoMemberService {
     static async grantAccess(input) {
         const { granterId, grupoId, targetUserId, funcionalidadeId, acessoId } = input;
         await grupoAuthService_1.GrupoAuthService.assertCanManage(granterId, grupoId);
-        await this.assertNotRootPair(funcionalidadeId, acessoId);
         const [funcionalidade, acesso, target] = await Promise.all([
             prismaClient_1.prisma.funcionalidade.findUnique({ where: { id: funcionalidadeId }, select: { id: true, funcionalidade: true } }),
             prismaClient_1.prisma.acesso.findUnique({ where: { id: acessoId }, select: { id: true, acesso: true } }),
@@ -163,6 +158,7 @@ class GrupoMemberService {
             throw new errorHandler_1.NotFoundError('Funcionalidade');
         if (!acesso)
             throw new errorHandler_1.NotFoundError('Acesso');
+        this.assertGroupGrantable(funcionalidade.funcionalidade);
         if (!target || target.banned || target.deleted_at)
             throw new errorHandler_1.NotFoundError('Usuário');
         const existing = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findFirst({

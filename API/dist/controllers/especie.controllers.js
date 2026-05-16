@@ -1,8 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.createVariedade = exports.listVariedadesForEspecie = exports.createEspecie = exports.searchEspecies = void 0;
+exports.desfazerUnificacao = exports.listEspecieUnificacoes = exports.mergeEspecies = exports.createVariedade = exports.listVariedadesForEspecie = exports.createEspecie = exports.searchEspecies = void 0;
 const especieService_1 = require("../services/especie/especieService");
 const variedadeService_1 = require("../services/especie/variedadeService");
+const especieUnificacaoService_1 = require("../services/especie/especieUnificacaoService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
 const requireAuth = (req, res) => {
@@ -77,4 +78,44 @@ const createVariedade = async (req, res) => {
     }
 };
 exports.createVariedade = createVariedade;
+// ── Planta admin: species deduplication ─────────────────────────────────────
+const mergeEspecies = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const { especie_duplicada_id, especie_canonica_id, motivo } = req.body ?? {};
+        const result = await especieUnificacaoService_1.EspecieUnificacaoService.merge(userId, typeof especie_duplicada_id === 'string' ? especie_duplicada_id : '', typeof especie_canonica_id === 'string' ? especie_canonica_id : '', typeof motivo === 'string' ? motivo : null);
+        res.status(201).json({ message: 'Espécies unificadas com sucesso', unificacao: result });
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.mergeEspecies = mergeEspecies;
+const listEspecieUnificacoes = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await especieUnificacaoService_1.EspecieUnificacaoService.listHistory());
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listEspecieUnificacoes = listEspecieUnificacoes;
+const desfazerUnificacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const result = await especieUnificacaoService_1.EspecieUnificacaoService.unmerge(userId, req.params.unificacaoId);
+        res.json({ message: 'Unificação desfeita com sucesso', unificacao: result });
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.desfazerUnificacao = desfazerUnificacao;
 //# sourceMappingURL=especie.controllers.js.map

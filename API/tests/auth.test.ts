@@ -1338,18 +1338,18 @@ describe('Authentication Endpoints', () => {
 
 // ─── One-time password feature ────────────────────────────────────────────────
 
-/** Create funcionalidade='admin' and acesso='manage' (idempotent) and grant them to a user. */
+/** Create funcionalidade='seguranca' and acesso='gerenciar' (idempotent) and grant them to a user. */
 async function makeAdmin(userId: string): Promise<void> {
   const [func, acesso] = await Promise.all([
     prisma.funcionalidade.upsert({
-      where: { funcionalidade: 'admin' },
+      where: { funcionalidade: 'seguranca' },
       update: {},
-      create: { funcionalidade: 'admin' },
+      create: { funcionalidade: 'seguranca' },
     }),
     prisma.acesso.upsert({
-      where: { acesso: 'manage' },
+      where: { acesso: 'gerenciar' },
       update: {},
-      create: { acesso: 'manage' },
+      create: { acesso: 'gerenciar' },
     }),
   ]);
 

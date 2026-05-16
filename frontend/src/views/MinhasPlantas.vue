@@ -1711,6 +1711,27 @@
                                     <div v-if="especieResults.length === 0 && especieSearch.trim().length >= 2" class="picker-empty">
                                         Nenhuma espécie encontrada.
                                     </div>
+                                    <div v-if="gbifLoading" class="picker-empty">Buscando sugestões no GBIF…</div>
+                                    <template v-else-if="gbifSuggestions.length > 0">
+                                        <div class="picker-empty" style="border-top: 1px dashed rgba(255,255,255,0.1); color: rgba(127,231,196,0.85);">
+                                            Sugestões do GBIF — confirme antes de cadastrar
+                                        </div>
+                                        <div
+                                            v-for="(s, i) in gbifSuggestions"
+                                            :key="'gbif-' + i"
+                                            class="plantio-row plantio-row-clickable"
+                                            style="padding: 8px 10px;"
+                                            @click="selectGbifSuggestion(s)"
+                                        >
+                                            <div class="plantio-row-body">
+                                                <div style="font-weight: 600;">{{ s.nome_popular ?? s.scientific_name }}</div>
+                                                <div style="font-size: 0.78rem; color: rgba(255,255,255,0.55);">
+                                                    <i>{{ s.scientific_name }}</i>
+                                                    <span v-if="s.familia"> · {{ s.familia }}</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </template>
                                     <div
                                         class="plantio-row plantio-row-clickable picker-create-row"
                                         style="flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #7fe7c4; border-top: 1px dashed rgba(255,255,255,0.1); padding: 8px 0; margin-top: 6px;"
@@ -1969,19 +1990,19 @@
                     </div>
 
                     <div>
-                        <label class="picker-label">Nome científico *</label>
+                        <label class="picker-label">Nome popular *</label>
                         <n-input
-                            v-model:value="novaEspecieForm.nome_cientifico"
-                            placeholder="Gênero espécie (ex: Solanum lycopersicum)"
+                            v-model:value="novaEspecieForm.nome_popular"
+                            placeholder="ex: Tomate, Alface, Mandioca"
                             :disabled="novaEspecieCreating"
                             maxlength="255"
                         />
                     </div>
                     <div>
-                        <label class="picker-label">Nome popular *</label>
+                        <label class="picker-label">Nome científico *</label>
                         <n-input
-                            v-model:value="novaEspecieForm.nome_popular"
-                            placeholder="ex: Tomate, Alface, Mandioca"
+                            v-model:value="novaEspecieForm.nome_cientifico"
+                            placeholder="Gênero espécie (ex: Solanum lycopersicum)"
                             :disabled="novaEspecieCreating"
                             maxlength="255"
                         />
@@ -2305,6 +2326,13 @@ interface VariedadeOption {
   nome: string | null
   is_crioula: boolean
 }
+// A "did you mean" suggestion from GBIF, shown when the local catalog has no match.
+interface GbifSuggestion {
+  scientific_name: string
+  nome_popular: string | null
+  familia: string | null
+  genero: string | null
+}
 
 const selectedEspecie   = ref<EspecieOption | null>(null)
 const selectedVariedade = ref<VariedadeOption | null>(null)
@@ -2313,6 +2341,8 @@ const especieSearch     = ref('')
 const especieResults    = ref<EspecieOption[]>([])
 const especieSearchLoading = ref(false)
 const especieDropdownOpen  = ref(false)
+const gbifSuggestions   = ref<GbifSuggestion[]>([])
+const gbifLoading       = ref(false)
 let   especieSearchTimer: ReturnType<typeof setTimeout> | null = null
 
 const variedadeSearch   = ref('')
@@ -2400,6 +2430,7 @@ function openCreateModal() {
   variedadeSearch.value = ''
   especieResults.value = []
   variedadeResults.value = []
+  gbifSuggestions.value = []
   especieDropdownOpen.value = false
   variedadeDropdownOpen.value = false
   clearFile()
@@ -2540,14 +2571,77 @@ function onEspecieSearchInput(value: string) {
 
 async function runEspecieSearch(q: string) {
   const term = q.trim()
-  if (term.length < 2) { especieResults.value = []; especieSearchLoading.value = false; return }
+  if (term.length < 2) {
+    especieResults.value = []
+    gbifSuggestions.value = []
+    especieSearchLoading.value = false
+    return
+  }
   especieSearchLoading.value = true
+  gbifSuggestions.value = []
   try {
     const res = await api.get(`/auth/especies/search?q=${encodeURIComponent(term)}`)
     if (res.ok) especieResults.value = await res.json()
     else especieResults.value = []
   } catch { especieResults.value = [] }
   finally { especieSearchLoading.value = false }
+  // No match in our shared catalog → ask GBIF for "did you mean" suggestions.
+  if (especieResults.value.length === 0 && term.length >= 3) {
+    runGbifSearch(term)
+  }
+}
+
+// GBIF (Global Biodiversity Information Facility) lookup — public, no API key.
+// highertaxonKey=6 restricts results to kingdom Plantae.
+async function runGbifSearch(term: string) {
+  gbifLoading.value = true
+  gbifSuggestions.value = []
+  try {
+    const url = `https://api.gbif.org/v1/species/search`
+      + `?q=${encodeURIComponent(term)}&rank=SPECIES&highertaxonKey=6&limit=5`
+    const res = await fetch(url)
+    if (!res.ok) return
+    const data = await res.json()
+    const seen = new Set<string>()
+    const out: GbifSuggestion[] = []
+    for (const r of data.results ?? []) {
+      const sci: string | undefined = r.canonicalName || r.species || r.scientificName
+      if (!sci || seen.has(sci)) continue
+      seen.add(sci)
+      const ptName = (r.vernacularNames ?? []).find((v: any) =>
+        ['por', 'pt', 'pt-br'].includes(String(v.language ?? '').toLowerCase()),
+      )?.vernacularName ?? null
+      out.push({
+        scientific_name: sci,
+        nome_popular: ptName,
+        familia: r.family ?? null,
+        genero: r.genus ?? null,
+      })
+      if (out.length >= 5) break
+    }
+    // Guard against a stale response landing after the user typed something else.
+    if (especieSearch.value.trim() === term) gbifSuggestions.value = out
+  } catch {
+    // GBIF unreachable — the manual "cadastrar nova espécie" flow still works.
+  } finally {
+    gbifLoading.value = false
+  }
+}
+
+// Picking a GBIF suggestion opens the "cadastrar nova espécie" modal pre-filled,
+// so the user confirms and contributes the species to the shared catalog.
+function selectGbifSuggestion(s: GbifSuggestion) {
+  closingDetailModalViaBack = false
+  novaEspecieForm.value = {
+    nome_cientifico: s.scientific_name,
+    nome_popular: s.nome_popular ?? especieSearch.value.trim(),
+    familia: s.familia ?? '',
+    genero: s.genero ?? '',
+  }
+  especieDropdownOpen.value = false
+  gbifSuggestions.value = []
+  showNovaEspecieModal.value = true
+  history.pushState({ modal: 'nova-especie' }, '')
 }
 
 function selectEspecie(e: EspecieOption) {
@@ -2557,6 +2651,7 @@ function selectEspecie(e: EspecieOption) {
   variedadeResults.value = []
   especieDropdownOpen.value = false
   especieSearch.value = ''
+  gbifSuggestions.value = []
 }
 
 function clearSelectedEspecie() {
@@ -2569,8 +2664,8 @@ function clearSelectedEspecie() {
 function openNovaEspecieModal() {
   closingDetailModalViaBack = false
   novaEspecieForm.value = {
-    nome_cientifico: especieSearch.value.trim(),
-    nome_popular: '',
+    nome_cientifico: '',
+    nome_popular: especieSearch.value.trim(),
     familia: '',
     genero: '',
   }

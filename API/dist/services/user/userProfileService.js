@@ -3,7 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.UserProfileService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
-const SLUG_REGEX = /^[a-z0-9-]+$/;
+const slugValidation_1 = require("../../utils/slugValidation");
 class UserProfileService {
     /**
      * Append a new name row to usuario_nome. Latest row by timestamp = current name.
@@ -26,20 +26,7 @@ class UserProfileService {
      * and uniqueness across the usuario table.
      */
     static async updateSlug(usuarioId, slug) {
-        const normalized = (slug ?? '').trim().toLowerCase();
-        if (normalized.length < 2) {
-            throw new errorHandler_1.ValidationError('Slug deve ter ao menos 2 caracteres');
-        }
-        if (normalized.length > 100) {
-            throw new errorHandler_1.ValidationError('Slug muito longo (máximo 100 caracteres)');
-        }
-        if (!SLUG_REGEX.test(normalized)) {
-            throw new errorHandler_1.ValidationError('Slug deve conter apenas letras minúsculas, números e hifens');
-        }
-        const existing = await prismaClient_1.prisma.usuario.findUnique({ where: { username_slug: normalized } });
-        if (existing && existing.id !== usuarioId) {
-            throw new errorHandler_1.ConflictError('Este slug já está em uso');
-        }
+        const normalized = await (0, slugValidation_1.assertSlugAvailable)(slug, { excludeUserId: usuarioId });
         await prismaClient_1.prisma.usuario.update({
             where: { id: usuarioId },
             data: { username_slug: normalized },

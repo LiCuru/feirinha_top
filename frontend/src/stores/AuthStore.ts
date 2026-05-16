@@ -49,6 +49,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAdmin = ref(false)
   const hasLegalAccess = ref(false)
+  const hasPlantaAdminAccess = ref(false)
   const requiresPasswordChange = ref(false)
   const consentStatus = ref<ConsentStatus | null>(null)
   // Holds the session token when a password change is required before full login
@@ -56,6 +57,7 @@ export const useAuthStore = defineStore('auth', () => {
   const pendingUser = ref<User | null>(null)
   const pendingIsAdmin = ref(false)
   const pendingHasLegalAccess = ref(false)
+  const pendingHasPlantaAdminAccess = ref(false)
   // Holds the email while 2FA verification is pending
   const pendingTwoFactorEmail = ref<string | null>(null)
   // Available 2FA methods returned by the login endpoint
@@ -101,7 +103,7 @@ export const useAuthStore = defineStore('auth', () => {
       console.log('🟢 [AuthStore.login] Response status:', response.status);
 
   // Use a typed structure with optional known fields to avoid 'any'
-  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; consentStatus?: ConsentStatus } = {};
+  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; hasPlantaAdminAccess?: boolean; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; consentStatus?: ConsentStatus } = {};
       const contentType = response.headers.get('content-type');
       try {
         if (contentType && contentType.includes('application/json')) {
@@ -129,6 +131,7 @@ export const useAuthStore = defineStore('auth', () => {
           pendingUser.value = (data.user as User) ?? null;
           pendingIsAdmin.value = data.isAdmin === true;
           pendingHasLegalAccess.value = data.hasLegalAccess === true;
+          pendingHasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
           requiresPasswordChange.value = true;
           return { success: true, requiresPasswordChange: true };
         }
@@ -139,6 +142,7 @@ export const useAuthStore = defineStore('auth', () => {
           pendingUser.value = (data.user as User) ?? null;
           pendingIsAdmin.value = data.isAdmin === true;
           pendingHasLegalAccess.value = data.hasLegalAccess === true;
+          pendingHasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
           return { success: true, requiresTwoFactorSetup: true };
         }
         sessionToken.value = data.sessionToken;
@@ -147,6 +151,7 @@ export const useAuthStore = defineStore('auth', () => {
         }
         isAdmin.value = data.isAdmin === true;
         hasLegalAccess.value = data.hasLegalAccess === true;
+        hasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
         consentStatus.value = data.consentStatus ?? null;
         requiresPasswordChange.value = false;
         localStorage.setItem('sessionToken', data.sessionToken);
@@ -268,6 +273,7 @@ export const useAuthStore = defineStore('auth', () => {
       user.value = null;
       isAdmin.value = false;
       hasLegalAccess.value = false;
+      hasPlantaAdminAccess.value = false;
       consentStatus.value = null;
       localStorage.removeItem('sessionToken');
       clearDeviceInfoCache();
@@ -310,6 +316,7 @@ export const useAuthStore = defineStore('auth', () => {
         user.value = data.user;
         isAdmin.value = data.isAdmin === true;
         hasLegalAccess.value = data.hasLegalAccess === true;
+        hasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
         consentStatus.value = data.consentStatus ?? null;
         if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
       } else {
@@ -317,6 +324,7 @@ export const useAuthStore = defineStore('auth', () => {
         user.value = null;
         isAdmin.value = false;
         hasLegalAccess.value = false;
+        hasPlantaAdminAccess.value = false;
         consentStatus.value = null;
         localStorage.removeItem('sessionToken');
       }
@@ -326,6 +334,7 @@ export const useAuthStore = defineStore('auth', () => {
       user.value = null;
       isAdmin.value = false;
       hasLegalAccess.value = false;
+      hasPlantaAdminAccess.value = false;
       consentStatus.value = null;
       localStorage.removeItem('sessionToken');
     } finally {
@@ -489,6 +498,7 @@ export const useAuthStore = defineStore('auth', () => {
       pendingUser.value  = (data.user as User) ?? null;
       pendingIsAdmin.value = data.isAdmin === true;
       pendingHasLegalAccess.value = data.hasLegalAccess === true;
+      pendingHasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
       return { success: true, deviceAlreadyTrusted: data.deviceAlreadyTrusted === true };
     } catch {
       error.value = 'Erro de conexão';
@@ -517,11 +527,13 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = pendingUser.value;
     isAdmin.value = pendingIsAdmin.value;
     hasLegalAccess.value = pendingHasLegalAccess.value;
+    hasPlantaAdminAccess.value = pendingHasPlantaAdminAccess.value;
     localStorage.setItem('sessionToken', pendingSessionToken.value);
     pendingSessionToken.value = null;
     pendingUser.value = null;
     pendingIsAdmin.value = false;
     pendingHasLegalAccess.value = false;
+    pendingHasPlantaAdminAccess.value = false;
     requiresPasswordChange.value = false;
     if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
   };
@@ -565,6 +577,7 @@ export const useAuthStore = defineStore('auth', () => {
       user.value = null;
       isAdmin.value = false;
       hasLegalAccess.value = false;
+      hasPlantaAdminAccess.value = false;
       consentStatus.value = null;
       localStorage.removeItem('sessionToken');
       resetUser();
@@ -581,6 +594,7 @@ export const useAuthStore = defineStore('auth', () => {
       user.value = null;
       isAdmin.value = false;
       hasLegalAccess.value = false;
+      hasPlantaAdminAccess.value = false;
       consentStatus.value = null;
       localStorage.removeItem('sessionToken');
       resetUser();
@@ -598,6 +612,7 @@ export const useAuthStore = defineStore('auth', () => {
     isAuthenticated,
     isAdmin: readonly(isAdmin),
     hasLegalAccess: readonly(hasLegalAccess),
+    hasPlantaAdminAccess: readonly(hasPlantaAdminAccess),
     requiresPasswordChange: readonly(requiresPasswordChange),
     
     // Actions

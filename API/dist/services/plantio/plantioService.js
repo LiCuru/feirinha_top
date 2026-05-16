@@ -7,6 +7,7 @@ const plantaAuthService_1 = require("../planta/plantaAuthService");
 const plantioAuthService_1 = require("./plantioAuthService");
 const socialGraphService_1 = require("../social/socialGraphService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
+const zarcService_1 = require("../geo/zarcService");
 /**
  * Plantio CRUD. Privacy-first per LGPD: created with public=false; owner
  * explicitly opts in via setPublic, which records the change in plantio_public.
@@ -108,12 +109,24 @@ class PlantioService {
         const especieId = await this.resolveEspecieId(creatorId, input);
         const dataPlantio = this.parseDate(input.data_plantio);
         const descricao = this.normalizeDescricao(input.descricao);
+        // Validate the optional location BEFORE the transaction — a bad id here
+        // should be a clean 404, not a foreign-key error mid-transaction.
+        const localizacaoId = input.localizacao_id ?? null;
+        if (localizacaoId) {
+            const loc = await prismaClient_1.prisma.observacaoLocalizacao.findUnique({
+                where: { id: localizacaoId },
+                select: { id: true },
+            });
+            if (!loc)
+                throw new errorHandler_1.NotFoundError('Localização');
+        }
         const plantioId = await prismaClient_1.prisma.$transaction(async (tx) => {
             const created = await tx.plantio.create({
                 data: {
                     especie_id: especieId,
                     grupo_id: input.grupo_id ?? null,
                     planta_ou_semente_id: input.planta_ou_semente_id ?? null,
+                    localizacao_id: localizacaoId,
                     data_plantio: dataPlantio,
                     descricao,
                     visibility: 'private',
@@ -202,6 +215,7 @@ class PlantioService {
                 especie_id: true,
                 grupo_id: true,
                 planta_ou_semente_id: true,
+                localizacao_id: true,
                 data_plantio: true,
                 descricao: true,
                 visibility: true,
@@ -232,10 +246,17 @@ class PlantioService {
         });
         if (!plantio)
             throw new errorHandler_1.NotFoundError('Plantio');
+        // ZARC planting-risk assessment — advisory context for the detail view.
+        // A ZARC failure must never block a plantio read, so it degrades to null.
+        const zarc = await zarcService_1.ZarcService.assessPlantio(plantioId).catch((err) => {
+            console.error('PlantioService.getById: ZARC assessment failed', err);
+            return null;
+        });
         const isOwner = plantio.created_by === viewerId;
         const { plantio_imagens, planta_ou_semente, public_changes, ...rest } = plantio;
         return {
             ...rest,
+            zarc,
             creator: (0, userProfileSelect_1.toUserProfile)(rest.creator),
             visibility_creator: (0, userProfileSelect_1.toUserProfile)(public_changes[0]?.public_changer ?? null),
             // Back-compat: also expose `public` boolean for existing frontends.

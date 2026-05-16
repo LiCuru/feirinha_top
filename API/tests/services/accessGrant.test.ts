@@ -374,7 +374,7 @@ describe('AccessGrantService — grupo grants', () => {
   });
 });
 
-// ─── Protected permission (admin / manage) ────────────────────────────────────
+// ─── Protected permission (seguranca / gerenciar) ────────────────────────────────────
 
 describe('AccessGrantService — protected permission', () => {
   let rootFuncId: string;
@@ -385,11 +385,11 @@ describe('AccessGrantService — protected permission', () => {
   beforeAll(async () => {
     const ts = Date.now();
 
-    // Resolve the real 'admin' funcionalidade and 'manage' acesso from the seed.
+    // Resolve the real 'seguranca' funcionalidade and 'gerenciar' acesso from the seed.
     // These must exist in the DB — the seed script sets them up.
     const [funcRow, acessoRow] = await Promise.all([
-      prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
-      prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+      prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
+      prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
     ]);
     expect(funcRow).not.toBeNull();
     expect(acessoRow).not.toBeNull();
@@ -403,7 +403,7 @@ describe('AccessGrantService — protected permission', () => {
     rootUserId  = root.id;
     plainUserId = plain.id;
 
-    // Seed root user with admin/manage directly (simulating the bootstrap script).
+    // Seed root user with seguranca/gerenciar directly (simulating the bootstrap script).
     await prisma.usuarioFuncionalidadeAcesso.create({
       data: {
         usuario_id:        rootUserId,
@@ -421,7 +421,7 @@ describe('AccessGrantService — protected permission', () => {
     await prisma.usuario.deleteMany({ where: { id: { in: [rootUserId, plainUserId] } } });
   });
 
-  it('throws ProtectedPermissionError when trying to grant admin/manage', async () => {
+  it('throws ProtectedPermissionError when trying to grant seguranca/gerenciar', async () => {
     await expect(
       AccessGrantService.grantUserAccess({
         granterId:        rootUserId,
@@ -432,7 +432,7 @@ describe('AccessGrantService — protected permission', () => {
     ).rejects.toThrow(ProtectedPermissionError);
   });
 
-  it('throws ProtectedPermissionError when trying to revoke admin/manage', async () => {
+  it('throws ProtectedPermissionError when trying to revoke seguranca/gerenciar', async () => {
     await expect(
       AccessGrantService.revokeUserAccess({
         revokerId:        rootUserId,
@@ -503,10 +503,10 @@ describe('Admin session management endpoints', () => {
   beforeAll(async () => {
     const ts = Date.now();
 
-    // Resolve 'admin' funcionalidade + 'manage' acesso from seed.
+    // Resolve 'seguranca' funcionalidade + 'gerenciar' acesso from seed.
     const [funcRow, acessoRow] = await Promise.all([
-      prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
-      prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+      prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
+      prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
     ]);
     expect(funcRow).not.toBeNull();
     expect(acessoRow).not.toBeNull();
@@ -518,7 +518,7 @@ describe('Admin session management endpoints', () => {
     adminUserId  = admin.id;
     targetUserId = target.id;
 
-    // Grant admin/manage to adminUserId directly (bootstrap pattern).
+    // Grant seguranca/gerenciar to adminUserId directly (bootstrap pattern).
     await prisma.usuarioFuncionalidadeAcesso.create({
       data: {
         usuario_id:        adminUserId,
@@ -646,8 +646,8 @@ describe('Admin device blacklist endpoints', () => {
     const ts = Date.now();
 
     const [funcRow, acessoRow] = await Promise.all([
-      prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
-      prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+      prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
+      prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
     ]);
     expect(funcRow).not.toBeNull();
     expect(acessoRow).not.toBeNull();
@@ -946,8 +946,8 @@ describe('Global device blacklist endpoints', () => {
     const ts = Date.now();
 
     const [funcRow, acessoRow] = await Promise.all([
-      prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
-      prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+      prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
+      prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
     ]);
     expect(funcRow).not.toBeNull();
     expect(acessoRow).not.toBeNull();
@@ -1235,8 +1235,8 @@ describe('Admin lockout endpoints', () => {
     const ts = Date.now();
 
     const [funcRow, acessoRow] = await Promise.all([
-      prisma.funcionalidade.findUnique({ where: { funcionalidade: 'admin' } }),
-      prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+      prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
+      prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
     ]);
     expect(funcRow).not.toBeNull();
     expect(acessoRow).not.toBeNull();

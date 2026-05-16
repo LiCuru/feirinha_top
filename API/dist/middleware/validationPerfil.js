@@ -3,8 +3,8 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.createPlantioBody = exports.plantioImagemParams = exports.plantioIdParams = exports.addPlantaImagemBody = exports.linkColheitaPlantioBody = exports.addColheitaComentarioBody = exports.addColheitaImagemBody = exports.setColheitaUnidadeBody = exports.setColheitaQuantidadeBody = exports.setColheitaVisibilityBody = exports.setColheitaPublicBody = exports.createColheitaBody = exports.colheitaComentarioParams = exports.colheitaImagemParams = exports.colheitaIdParams = exports.blockUserBody = exports.targetUserIdParams = exports.plantaVisibilityVoteBody = exports.plantaVisibilityProposalParams = exports.proposePlantaVisibilityBody = exports.setPlantioVisibilityBody = exports.setPlantaVisibilityBody = exports.setPlantaPublicBody = exports.updatePlantaEspecieBody = exports.updatePlantaDescricaoBody = exports.updatePlantaNomeBody = exports.createVariedadeBody = exports.especieIdParams = exports.createEspecieBody = exports.createPlantaBody = exports.plantaImagemParams = exports.plantaIdParams = exports.grantAccessBody = exports.grupoGrantParams = exports.updateGrupoBody = exports.createGrupoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
-exports.plantioComentarioParams = exports.addPlantioComentarioBody = exports.addPlantioImagemBody = exports.setPlantioPublicBody = void 0;
+exports.addColheitaComentarioBody = exports.addColheitaImagemBody = exports.setColheitaUnidadeBody = exports.setColheitaQuantidadeBody = exports.setColheitaVisibilityBody = exports.setColheitaPublicBody = exports.createColheitaBody = exports.colheitaComentarioParams = exports.colheitaImagemParams = exports.colheitaIdParams = exports.blockUserBody = exports.targetUserIdParams = exports.plantaVisibilityVoteBody = exports.plantaVisibilityProposalParams = exports.proposePlantaVisibilityBody = exports.setPlantioVisibilityBody = exports.setPlantaVisibilityBody = exports.setPlantaPublicBody = exports.updatePlantaEspecieBody = exports.updatePlantaDescricaoBody = exports.updatePlantaNomeBody = exports.koppenCodeParams = exports.localizacaoIdParams = exports.createLocalizacaoBody = exports.unificacaoIdParams = exports.mergeEspeciesBody = exports.createVariedadeBody = exports.especieIdParams = exports.createEspecieBody = exports.createPlantaBody = exports.plantaImagemParams = exports.plantaIdParams = exports.grantAccessBody = exports.grupoGrantParams = exports.updateGrupoBody = exports.createGrupoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
+exports.plantioComentarioParams = exports.addPlantioComentarioBody = exports.addPlantioImagemBody = exports.setPlantioPublicBody = exports.createPlantioBody = exports.plantioImagemParams = exports.plantioIdParams = exports.addPlantaImagemBody = exports.linkColheitaPlantioBody = void 0;
 // Joi validation schemas for the /auth/profile and /auth/grupos endpoints.
 const joi_1 = __importDefault(require("joi"));
 const SLUG_REGEX = /^[a-z0-9-]+$/;
@@ -187,6 +187,52 @@ exports.createVariedadeBody = joi_1.default.object({
     }),
     is_crioula: joi_1.default.boolean().optional(),
 });
+exports.mergeEspeciesBody = joi_1.default.object({
+    especie_duplicada_id: joi_1.default.string().guid().required().messages({
+        'string.guid': 'especie_duplicada_id deve ser um UUID válido',
+        'any.required': 'especie_duplicada_id é obrigatório',
+    }),
+    especie_canonica_id: joi_1.default.string().guid().required().messages({
+        'string.guid': 'especie_canonica_id deve ser um UUID válido',
+        'any.required': 'especie_canonica_id é obrigatório',
+    }),
+    motivo: joi_1.default.string().trim().max(2000).optional().allow('', null),
+});
+exports.unificacaoIdParams = joi_1.default.object({
+    unificacaoId: joi_1.default.string().guid().required().messages({
+        'string.guid': 'unificacaoId deve ser um UUID válido',
+        'any.required': 'unificacaoId é obrigatório',
+    }),
+}).unknown(true);
+// ── Contexto geográfico (clima / solo / localização) ────────────────────────
+exports.createLocalizacaoBody = joi_1.default.object({
+    city: joi_1.default.string().trim().max(100).optional().allow('', null),
+    state: joi_1.default.string().trim().max(100).optional().allow('', null),
+    country: joi_1.default.string().trim().max(100).optional().allow('', null),
+    // latitude/longitude must be sent together; the service rejects a lone one.
+    latitude: joi_1.default.number().min(-90).max(90).optional().allow(null).messages({
+        'number.min': 'Latitude fora do intervalo (-90 a 90)',
+        'number.max': 'Latitude fora do intervalo (-90 a 90)',
+    }),
+    longitude: joi_1.default.number().min(-180).max(180).optional().allow(null).messages({
+        'number.min': 'Longitude fora do intervalo (-180 a 180)',
+        'number.max': 'Longitude fora do intervalo (-180 a 180)',
+    }),
+    solo_id: joi_1.default.string().guid().optional().allow(null),
+    solo_source: joi_1.default.string().valid('pronasolos', 'user', 'expert', 'unknown').optional().allow(null),
+    koppen_code: joi_1.default.string().trim().max(5).optional().allow('', null),
+});
+exports.localizacaoIdParams = joi_1.default.object({
+    localizacaoId: joi_1.default.string().guid().required().messages({
+        'string.guid': 'localizacaoId deve ser um UUID válido',
+        'any.required': 'localizacaoId é obrigatório',
+    }),
+}).unknown(true);
+exports.koppenCodeParams = joi_1.default.object({
+    koppenCode: joi_1.default.string().trim().min(1).max(5).required().messages({
+        'any.required': 'koppenCode é obrigatório',
+    }),
+}).unknown(true);
 exports.updatePlantaNomeBody = joi_1.default.object({
     nome: joi_1.default.string().trim().min(2).max(255).required().messages({
         'string.min': 'Nome deve ter ao menos 2 caracteres',
@@ -322,6 +368,9 @@ exports.createPlantioBody = joi_1.default.object({
     especie_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional(),
     especie_nome_cientifico: joi_1.default.string().trim().min(2).max(255).optional().allow('', null),
     grupo_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+    // Optional geographic context (an observacao_localizacao) — feeds the ZARC
+    // planting-risk assessment.
+    localizacao_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null),
     data_plantio: joi_1.default.string().isoDate().optional().allow('', null).messages({
         'string.isoDate': 'data_plantio deve estar no formato ISO (YYYY-MM-DD)',
     }),

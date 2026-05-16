@@ -9,8 +9,8 @@ import { SocialGraphService } from '../social/socialGraphService';
 export class PlantioAuthService {
     private static async isRootAdmin(usuarioId: string): Promise<boolean> {
         const [f, a] = await Promise.all([
-            prisma.funcionalidade.findFirst({ where: { funcionalidade: 'admin' }, select: { id: true } }),
-            prisma.acesso.findFirst({ where: { acesso: 'manage' }, select: { id: true } }),
+            prisma.funcionalidade.findFirst({ where: { funcionalidade: 'seguranca' }, select: { id: true } }),
+            prisma.acesso.findFirst({ where: { acesso: 'gerenciar' }, select: { id: true } }),
         ]);
         if (!f || !a) return false;
         const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({

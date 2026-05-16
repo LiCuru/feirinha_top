@@ -17,8 +17,8 @@ const socialGraphService_1 = require("../social/socialGraphService");
 class PlantaAuthService {
     static async isRootAdmin(usuarioId) {
         const [f, a] = await Promise.all([
-            prismaClient_1.prisma.funcionalidade.findFirst({ where: { funcionalidade: 'admin' }, select: { id: true } }),
-            prismaClient_1.prisma.acesso.findFirst({ where: { acesso: 'manage' }, select: { id: true } }),
+            prismaClient_1.prisma.funcionalidade.findFirst({ where: { funcionalidade: 'seguranca' }, select: { id: true } }),
+            prismaClient_1.prisma.acesso.findFirst({ where: { acesso: 'gerenciar' }, select: { id: true } }),
         ]);
         if (!f || !a)
             return false;

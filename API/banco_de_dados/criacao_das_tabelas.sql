@@ -208,11 +208,38 @@ CREATE TABLE funcionalidade (
     funcionalidade VARCHAR(100) NOT NULL UNIQUE
 );
 
+-- Seed: application functionalities that access grants are scoped to. Idempotent.
+--   Group-scoped (grantable to members of a grupo):
+--     plantas, pessoas, produtos, financeiro, perfil
+--     (perfil / gerenciar is what allows editing the grupo's own profile)
+--   Platform-scoped (granted only via admin/legal tooling, never group-level):
+--     seguranca     → root admin
+--     compliance    → legal/terms management
+--     planta_admin  → species-catalog administration (e.g. merging duplicates)
+INSERT INTO funcionalidade (funcionalidade) VALUES
+    ('plantas'),
+    ('pessoas'),
+    ('produtos'),
+    ('financeiro'),
+    ('perfil'),
+    ('planta_admin'),
+    ('seguranca'),
+    ('compliance')
+ON CONFLICT (funcionalidade) DO NOTHING;
+
 -- acesso
 CREATE TABLE acesso (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     acesso VARCHAR(50) NOT NULL UNIQUE
 );
+
+-- Seed: access levels a grant can confer. Idempotent.
+--   visualizar → read-only
+--   gerenciar  → full management
+INSERT INTO acesso (acesso) VALUES
+    ('visualizar'),
+    ('gerenciar')
+ON CONFLICT (acesso) DO NOTHING;
 
 -- usuario_commission
 CREATE TABLE usuario_commission (
@@ -264,9 +291,17 @@ CREATE TABLE endereco (
 -- previously lived as free-text VARCHAR(100) on every especie_* table.
 --
 -- clima: Köppen-Geiger classification, deterministically derived from
---        (latitude, longitude) at insert time via an in-process raster lookup.
--- solo:  SiBCS classification, suggested from coordinates via EMBRAPA AgroAPI;
---        the user can override the suggestion with on-site observation.
+--        (latitude, longitude) at insert time via an in-process raster lookup
+--        (a Köppen-Geiger climate-normals raster). A stable, long-term attribute.
+-- solo:  SiBCS classification, derived from coordinates via a PronaSolos point
+--        query against the EMBRAPA GeoServer WFS (memoized in solo_lookup_cache;
+--        every lookup logged in solo_deteccao); the user can override the
+--        suggestion with on-site observation.
+--
+-- Short-range weather forecast (EMBRAPA ClimAPI) is a SEPARATE concern: it is
+-- ephemeral GFS data refreshed every ~6h, so it lives in clima_previsao_cache
+-- as a time-bounded cache, NOT as a classification on observacao_localizacao.
+-- ClimAPI requests are logged in clima_previsao_log for free-tier quota control.
 -- =============================================================================
 
 -- clima
@@ -287,6 +322,7 @@ CREATE TABLE solo (
     sibcs_code VARCHAR(20) UNIQUE,
     sibcs_label VARCHAR(255) NOT NULL,
     descricao_pt TEXT,
+    zarc_solo_tipo SMALLINT,
     banned BOOLEAN NOT NULL DEFAULT FALSE,
     banned_by UUID,
     banned_at TIMESTAMP(3),
@@ -296,6 +332,7 @@ CREATE TABLE solo (
 
 COMMENT ON TABLE solo IS 'SiBCS (EMBRAPA) soil classifications. Seeded with the 13 main orders; admins may extend with sub-orders.';
 COMMENT ON COLUMN solo.sibcs_code IS 'EMBRAPA SiBCS code (1-letter for orders, 2 letters for sub-orders).';
+COMMENT ON COLUMN solo.zarc_solo_tipo IS 'ZARC textural class this soil maps to: 1=arenoso, 2=médio, 3=argiloso. NULL when unmapped — ZARC groups by texture, not SiBCS order.';
 
 -- clima_lookup_cache
 -- Memoizes (lat, lon) -> clima_id at ~1km resolution. The Köppen-Geiger source
@@ -311,19 +348,148 @@ CREATE TABLE clima_lookup_cache (
 COMMENT ON TABLE clima_lookup_cache IS 'Optional cache of (lat, lon) -> clima_id at ~1km grid. The in-process raster lookup is fast; this just lets queries join without recomputing.';
 
 -- solo_lookup_cache
--- Memoizes EMBRAPA AgroAPI responses to avoid repeat HTTP calls for the same
--- coordinate cell. Required when AgroAPI is the data source.
+-- Memoizes PronaSolos point-query responses to avoid repeat HTTP calls for the
+-- same coordinate cell. Required when PronaSolos is the data source.
 CREATE TABLE solo_lookup_cache (
     lat_rounded DECIMAL(6, 2) NOT NULL,
     lon_rounded DECIMAL(7, 2) NOT NULL,
     solo_id UUID NOT NULL,
-    source VARCHAR(20) NOT NULL DEFAULT 'embrapa',
+    source VARCHAR(20) NOT NULL DEFAULT 'pronasolos',
     looked_up_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (lat_rounded, lon_rounded)
 );
 
-COMMENT ON TABLE solo_lookup_cache IS 'Cache of (lat, lon) -> solo_id from EMBRAPA AgroAPI. Avoids redundant HTTP calls for the same coordinate cell.';
-COMMENT ON COLUMN solo_lookup_cache.source IS 'Origin of the cached classification: embrapa, manual, etc.';
+COMMENT ON TABLE solo_lookup_cache IS 'Cache of (lat, lon) -> solo_id from PronaSolos. Avoids redundant HTTP calls for the same coordinate cell.';
+COMMENT ON COLUMN solo_lookup_cache.source IS 'Origin of the cached classification: pronasolos, manual, etc.';
+
+-- solo_deteccao
+-- Append-only audit log of every PronaSolos soil-detection lookup. The service
+-- queries the EMBRAPA GeoServer WFS layer geonode:brasil_solos_5m_20201104 with
+-- a point-in-polygon filter at (latitude, longitude); one row is written here
+-- per lookup -- success, no-coverage, no-match or HTTP error alike -- capturing
+-- the raw SiBCS attributes returned so any detection can be audited later.
+-- solo_lookup_cache holds the fast (cell -> solo_id) memo; this is the full
+-- history behind it.
+CREATE TABLE solo_deteccao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    latitude DECIMAL(10, 8) NOT NULL,
+    longitude DECIMAL(11, 8) NOT NULL,
+    lat_rounded DECIMAL(6, 2) NOT NULL,
+    lon_rounded DECIMAL(7, 2) NOT NULL,
+    -- Raw PronaSolos (SiBCS) attributes from the matched soil-map polygon.
+    pronasolos_simbolos VARCHAR(50),
+    pronasolos_ordem VARCHAR(100),
+    pronasolos_subordem VARCHAR(100),
+    pronasolos_grande_grupo VARCHAR(100),
+    pronasolos_classe_dom VARCHAR(255),
+    pronasolos_leg_desc TEXT,
+    resposta_bruta JSONB,
+    solo_id UUID,
+    status VARCHAR(20) NOT NULL,
+    erro_mensagem TEXT,
+    http_status INTEGER,
+    wfs_layer VARCHAR(120) NOT NULL DEFAULT 'geonode:brasil_solos_5m_20201104',
+    source VARCHAR(20) NOT NULL DEFAULT 'pronasolos',
+    detected_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE solo_deteccao IS 'Audit log of PronaSolos soil-detection lookups (EMBRAPA GeoServer WFS point queries).';
+COMMENT ON COLUMN solo_deteccao.resposta_bruta IS 'Full raw "properties" object of the matched PronaSolos feature (all components: comp1..3, ordem2..3, etc.).';
+COMMENT ON COLUMN solo_deteccao.status IS 'sucesso | sem_dados (point outside coverage) | sem_correspondencia (polygon found but ordem maps to no solo row) | erro (WFS/network failure)';
+COMMENT ON COLUMN solo_deteccao.solo_id IS 'Resolved `solo` reference row; NULL unless status = sucesso.';
+
+-- clima_previsao_cache
+-- Caches EMBRAPA ClimAPI weather-forecast responses. Unlike `clima` (a stable
+-- Köppen classification), this is short-range GFS forecast data: ClimAPI
+-- refreshes it every ~6h and it only spans ±10 days. Rows therefore carry an
+-- expires_at and are re-fetched on demand. This is NOT a classification and is
+-- intentionally not referenced by observacao_localizacao.
+CREATE TABLE clima_previsao_cache (
+    lat_rounded DECIMAL(4, 1) NOT NULL,
+    lon_rounded DECIMAL(5, 1) NOT NULL,
+    data_execucao DATE NOT NULL,
+    previsao JSONB NOT NULL,
+    source VARCHAR(20) NOT NULL DEFAULT 'climapi',
+    fetched_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMP(3) NOT NULL,
+    PRIMARY KEY (lat_rounded, lon_rounded)
+);
+
+COMMENT ON TABLE clima_previsao_cache IS 'Cache of EMBRAPA ClimAPI weather forecast (short-range GFS, +/-10 days). Ephemeral; refreshed once expired. Grid rounded to ~0.1 deg (ClimAPI native grid is ~25 km).';
+COMMENT ON COLUMN clima_previsao_cache.data_execucao IS 'GFS model run date the cached forecast was generated from.';
+COMMENT ON COLUMN clima_previsao_cache.previsao IS 'Assembled ClimAPI forecast payload: per-variable time series.';
+
+-- clima_previsao_log
+-- Append-only request log for EMBRAPA ClimAPI. ClimAPI's forecast endpoint
+-- (/ncep-gfs/{variavel}/{data}/{longitude}/{latitude}) is per-variable, so one
+-- assembled forecast costs several HTTP calls. Each getForecast operation writes
+-- one row here recording how many ClimAPI requests it spent -- required to track
+-- the platform quota (the free tier allows only 1.000 requests/month).
+CREATE TABLE clima_previsao_log (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    latitude DECIMAL(10, 8) NOT NULL,
+    longitude DECIMAL(11, 8) NOT NULL,
+    lat_rounded DECIMAL(4, 1) NOT NULL,
+    lon_rounded DECIMAL(5, 1) NOT NULL,
+    data_execucao DATE,
+    variaveis JSONB,
+    requisicoes_api INTEGER NOT NULL DEFAULT 0,
+    from_cache BOOLEAN NOT NULL DEFAULT FALSE,
+    status VARCHAR(20) NOT NULL,
+    erro_mensagem TEXT,
+    http_status INTEGER,
+    source VARCHAR(20) NOT NULL DEFAULT 'climapi',
+    requested_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE clima_previsao_log IS 'Request log for EMBRAPA ClimAPI forecast lookups; requisicoes_api tracks free-tier quota consumption (1.000/month).';
+COMMENT ON COLUMN clima_previsao_log.variaveis IS 'GFS variables requested in this operation, e.g. ["tmax2m","tmin2m","apcpsfc"].';
+COMMENT ON COLUMN clima_previsao_log.requisicoes_api IS 'Number of ClimAPI HTTP calls this operation made (0 when served from clima_previsao_cache).';
+COMMENT ON COLUMN clima_previsao_log.status IS 'sucesso | parcial (some variables failed) | erro | cache';
+
+-- municipio_lookup_cache
+-- Memoizes (lat, lon) -> IBGE município. ZARC zoning is published per município
+-- (not per coordinate), so a planting's coordinate must first be reverse-geocoded
+-- to a 7-digit IBGE code. This caches that resolution at ~1km grid to avoid
+-- repeat HTTP against the reverse-geocode service.
+CREATE TABLE municipio_lookup_cache (
+    lat_rounded DECIMAL(6, 2) NOT NULL,
+    lon_rounded DECIMAL(7, 2) NOT NULL,
+    municipio_ibge VARCHAR(7) NOT NULL,
+    municipio_nome VARCHAR(120),
+    uf VARCHAR(2) NOT NULL,
+    looked_up_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (lat_rounded, lon_rounded)
+);
+
+COMMENT ON TABLE municipio_lookup_cache IS 'Cache of (lat, lon) -> IBGE município. Avoids repeat reverse-geocode HTTP for the same coordinate cell; required because ZARC keys on município, not coordinates.';
+
+-- zarc_recomendacao
+-- Official ZARC (Zoneamento Agrícola de Risco Climático, MAPA/Embrapa) planting
+-- window. One row per (crop, município, soil class, cultivar cycle group, safra,
+-- risk level): `decendios` lists the 10-day periods (1..36) in which planting
+-- that crop keeps climate-frustration risk at or below `risco_pct`. Populated
+-- from MAPA portarias or refreshed from the ZARC API via ZarcService.refreshSafra.
+CREATE TABLE zarc_recomendacao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    zarc_crop_code VARCHAR(40) NOT NULL,
+    municipio_ibge VARCHAR(7) NOT NULL,
+    uf VARCHAR(2) NOT NULL,
+    solo_tipo SMALLINT NOT NULL,
+    ciclo_grupo VARCHAR(40) NOT NULL DEFAULT 'todos',
+    safra VARCHAR(9) NOT NULL,
+    risco_pct SMALLINT NOT NULL,
+    decendios JSONB NOT NULL,
+    fonte_portaria VARCHAR(255),
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT zarc_recomendacao_chave
+        UNIQUE (zarc_crop_code, municipio_ibge, solo_tipo, ciclo_grupo, safra, risco_pct)
+);
+
+COMMENT ON TABLE zarc_recomendacao IS 'Official ZARC planting windows (MAPA/Embrapa). Reference data; not user-editable. One row per crop/município/soil/cycle/safra/risk level.';
+COMMENT ON COLUMN zarc_recomendacao.solo_tipo IS 'ZARC textural soil class: 1=arenoso, 2=médio, 3=argiloso. Joins to solo.zarc_solo_tipo.';
+COMMENT ON COLUMN zarc_recomendacao.risco_pct IS 'Climate-frustration risk threshold this window holds to: 20, 30 or 40 (%).';
+COMMENT ON COLUMN zarc_recomendacao.decendios IS 'JSON array of safe 10-day periods, numbered 1..36 across the year (3 per month).';
 
 -- Seed: standard Köppen-Geiger codes (30 classes).
 INSERT INTO clima (koppen_code, koppen_label, descricao_pt) VALUES
@@ -385,8 +551,8 @@ INSERT INTO solo (sibcs_code, sibcs_label, descricao_pt, created_by) VALUES
 -- The application's ObservacaoLocalizacaoService creates a row here at
 -- observation insert time:
 --   1. derives clima_id from (lat, lon) via in-process Köppen lookup
---   2. derives solo_id from (lat, lon) via EMBRAPA AgroAPI (cached) or accepts
---      the user's manual override; solo_source records the origin.
+--   2. derives solo_id from (lat, lon) via a PronaSolos point query (cached) or
+--      accepts the user's manual override; solo_source records the origin.
 -- =============================================================================
 CREATE TABLE observacao_localizacao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -398,23 +564,66 @@ CREATE TABLE observacao_localizacao (
     clima_id UUID,
     solo_id UUID,
     solo_source VARCHAR(20),
+    solo_deteccao_id UUID,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 COMMENT ON TABLE observacao_localizacao IS 'Geographic context shared across all especie_* observation tables. One row per observation; clima/solo are derived from coords.';
-COMMENT ON COLUMN observacao_localizacao.solo_source IS 'Origin of solo_id: embrapa | user | expert | unknown';
+COMMENT ON COLUMN observacao_localizacao.solo_source IS 'Origin of solo_id: pronasolos | user | expert | unknown';
+COMMENT ON COLUMN observacao_localizacao.solo_deteccao_id IS 'The PronaSolos detection (solo_deteccao) that produced solo_id; NULL for manual/expert overrides.';
 
 -- especie
+-- unificada_para_id: when set, this row is a merged-away duplicate (a typo in
+-- nome_cientifico) and points at the especie that replaced it. Merges chain —
+-- that target may itself be a tombstone — so follow unificada_para_id to the
+-- active canonical. Such rows are tombstones; list/search queries filter them out.
 CREATE TABLE especie (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     nome_cientifico VARCHAR(255),
     genero VARCHAR(100),
     familia VARCHAR(100),
+    zarc_crop_code VARCHAR(40),
     variedade VARCHAR(255),
+    unificada_para_id UUID,
+    localizacao_id UUID,
     banned BOOLEAN NOT NULL DEFAULT FALSE,
     banned_by UUID,
-    banned_at TIMESTAMP(3)
+    banned_at TIMESTAMP(3),
+    created_by UUID,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- especie_unificacao
+-- Audit log of species-merge operations. When an admin merges a duplicate
+-- especie into the canonical one, every child row is re-pointed to the
+-- canonical especie, the duplicate gets unificada_para_id set, and one row is
+-- written here recording who did it and when.
+--   nome_cientifico/genero/familia_duplicado: snapshot of the duplicate especie
+--                   at merge time — lets undo recreate it even if its row was
+--                   altered or re-merged since.
+--   rows_movidas:   { "<table>": ["<row id>", ...] } — every re-pointed row, so
+--                   the merge can be undone exactly.
+--   rows_removidas: { "<table>": [ {full row}, ... ] } — rows deleted to avoid a
+--                   UNIQUE conflict (especie_mes_evento), snapshotted for undo.
+--   desfeita_em / desfeita_por: set when the merge is undone (kept for audit).
+CREATE TABLE especie_unificacao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_duplicada_id UUID NOT NULL,
+    especie_canonica_id UUID NOT NULL,
+    nome_cientifico_duplicado VARCHAR(255),
+    genero_duplicado VARCHAR(100),
+    familia_duplicado VARCHAR(100),
+    nome_cientifico_canonico VARCHAR(255),
+    motivo TEXT,
+    rows_movidas JSONB NOT NULL DEFAULT '{}',
+    rows_removidas JSONB NOT NULL DEFAULT '{}',
+    unified_by UUID NOT NULL,
+    unified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    desfeita_em TIMESTAMP(3),
+    desfeita_por UUID
+);
+
+COMMENT ON TABLE especie_unificacao IS 'Audit history of species-merge (deduplication) operations';
 
 -- variedade (variety/cultivar within a species)
 -- A variety is a named sub-population of a species selected by farmers or
@@ -426,6 +635,7 @@ CREATE TABLE variedade (
     especie_id UUID NOT NULL,
     nome VARCHAR(255),
     is_crioula BOOLEAN NOT NULL DEFAULT FALSE,
+    localizacao_id UUID,
     banned BOOLEAN NOT NULL DEFAULT FALSE,
     banned_by UUID,
     banned_at TIMESTAMP(3),
@@ -945,6 +1155,7 @@ CREATE TABLE plantio (
     variedade_id UUID,
     grupo_id UUID,
     planta_ou_semente_id UUID,
+    localizacao_id UUID,
     data_plantio DATE,
     descricao TEXT,
     visibility VARCHAR(20) NOT NULL DEFAULT 'private'
@@ -2211,6 +2422,41 @@ ADD CONSTRAINT fk_especie_banned_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+ALTER TABLE especie
+ADD CONSTRAINT fk_especie_unificada_para_id
+    FOREIGN KEY (unificada_para_id)
+    REFERENCES especie(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE especie
+ADD CONSTRAINT fk_especie_created_by
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE SET NULL;
+ALTER TABLE especie
+ADD CONSTRAINT fk_especie_localizacao_id
+    FOREIGN KEY (localizacao_id) REFERENCES observacao_localizacao(id) ON DELETE SET NULL;
+
+ALTER TABLE variedade
+ADD CONSTRAINT fk_variedade_localizacao_id
+    FOREIGN KEY (localizacao_id) REFERENCES observacao_localizacao(id) ON DELETE SET NULL;
+
+ALTER TABLE especie_unificacao
+ADD CONSTRAINT fk_especie_unificacao_duplicada_id
+    FOREIGN KEY (especie_duplicada_id) REFERENCES especie(id) ON DELETE RESTRICT;
+ALTER TABLE especie_unificacao
+ADD CONSTRAINT fk_especie_unificacao_canonica_id
+    FOREIGN KEY (especie_canonica_id) REFERENCES especie(id) ON DELETE RESTRICT;
+ALTER TABLE especie_unificacao
+ADD CONSTRAINT fk_especie_unificacao_unified_by
+    FOREIGN KEY (unified_by) REFERENCES usuario(id) ON DELETE RESTRICT;
+ALTER TABLE especie_unificacao
+ADD CONSTRAINT fk_especie_unificacao_desfeita_por
+    FOREIGN KEY (desfeita_por) REFERENCES usuario(id) ON DELETE SET NULL;
+
+CREATE INDEX idx_especie_unificada_para_id ON especie(unificada_para_id) WHERE unificada_para_id IS NOT NULL;
+CREATE INDEX idx_especie_unificacao_canonica ON especie_unificacao(especie_canonica_id);
+CREATE INDEX idx_especie_unificacao_duplicada ON especie_unificacao(especie_duplicada_id);
+CREATE INDEX idx_especie_unificacao_unified_at ON especie_unificacao(unified_at);
+
 ALTER TABLE variedade
 ADD CONSTRAINT fk_variedade_especie_id
     FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
@@ -2811,6 +3057,10 @@ ADD CONSTRAINT fk_plantio_especie_id
 ALTER TABLE plantio
 ADD CONSTRAINT fk_plantio_variedade_id
     FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
+
+ALTER TABLE plantio
+ADD CONSTRAINT fk_plantio_localizacao_id
+    FOREIGN KEY (localizacao_id) REFERENCES observacao_localizacao(id) ON DELETE SET NULL;
 
 ALTER TABLE plantio
 ADD CONSTRAINT fk_plantio_created_by
@@ -3973,6 +4223,14 @@ ADD CONSTRAINT fk_observacao_localizacao_clima_id
 ALTER TABLE observacao_localizacao
 ADD CONSTRAINT fk_observacao_localizacao_solo_id
     FOREIGN KEY (solo_id) REFERENCES solo(id) ON DELETE SET NULL;
+ALTER TABLE observacao_localizacao
+ADD CONSTRAINT fk_observacao_localizacao_solo_deteccao_id
+    FOREIGN KEY (solo_deteccao_id) REFERENCES solo_deteccao(id) ON DELETE SET NULL;
+
+-- solo_deteccao: resolved-classification FK (PronaSolos detection log)
+ALTER TABLE solo_deteccao
+ADD CONSTRAINT fk_solo_deteccao_solo_id
+    FOREIGN KEY (solo_id) REFERENCES solo(id) ON DELETE SET NULL;
 
 -- especie_preferencia_solo: species-attribute FK to solo
 -- (distinct from the observation's location.solo_id)
@@ -4029,6 +4287,26 @@ ADD CONSTRAINT fk_especie_dias_plantio_colheita_localizacao_id
 CREATE INDEX idx_observacao_localizacao_clima_id ON observacao_localizacao(clima_id);
 CREATE INDEX idx_observacao_localizacao_solo_id  ON observacao_localizacao(solo_id);
 CREATE INDEX idx_observacao_localizacao_lat_lon  ON observacao_localizacao(latitude, longitude);
+
+-- clima_previsao_cache: index on expires_at for stale-row eviction sweeps
+CREATE INDEX idx_clima_previsao_cache_expires_at ON clima_previsao_cache(expires_at);
+
+-- solo_deteccao: cell lookups, recency sweeps and classification rollups
+CREATE INDEX idx_solo_deteccao_lat_lon     ON solo_deteccao(lat_rounded, lon_rounded);
+CREATE INDEX idx_solo_deteccao_detected_at ON solo_deteccao(detected_at);
+CREATE INDEX idx_solo_deteccao_solo_id     ON solo_deteccao(solo_id);
+CREATE INDEX idx_observacao_localizacao_solo_deteccao_id ON observacao_localizacao(solo_deteccao_id);
+
+-- zarc_recomendacao: assessments filter by município, then by crop
+CREATE INDEX idx_zarc_recomendacao_municipio ON zarc_recomendacao(municipio_ibge);
+CREATE INDEX idx_zarc_recomendacao_crop      ON zarc_recomendacao(zarc_crop_code);
+
+-- plantio: ZARC assessment joins through the planting's location
+CREATE INDEX IF NOT EXISTS idx_plantio_localizacao_id ON plantio(localizacao_id) WHERE localizacao_id IS NOT NULL;
+
+-- clima_previsao_log: monthly quota rollups by requested_at; cell lookups
+CREATE INDEX idx_clima_previsao_log_requested_at ON clima_previsao_log(requested_at);
+CREATE INDEX idx_clima_previsao_log_lat_lon      ON clima_previsao_log(lat_rounded, lon_rounded);
 
 CREATE INDEX idx_especie_preferencia_solo_preferencia_solo_id  ON especie_preferencia_solo(preferencia_solo_id);
 

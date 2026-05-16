@@ -11,30 +11,29 @@ interface GrantInput {
 }
 
 /**
+ * Funcionalidades that may be granted at the grupo level. `seguranca` and
+ * `compliance` are platform-scoped and never group-grantable.
+ */
+export const GROUP_FUNCIONALIDADES = ['plantas', 'pessoas', 'produtos', 'financeiro', 'perfil'] as const;
+
+/**
  * Member access management for a single grupo.
  *
  * Authorization:
  *  - Read endpoints (listMembers, listGrants, searchUsers) require canView.
  *  - Write endpoints (grant, revoke) require canManage.
  *
- * The system-root permission (`admin / manage`) is reserved and cannot be
- * issued or revoked at the grupo level — it's a global root permission only
- * assignable through the seed/admin-creation tooling.
+ * Only the funcionalidades in GROUP_FUNCIONALIDADES can be granted at the grupo
+ * level — platform-scoped permissions (`seguranca`, `compliance`) are reserved
+ * and assignable only through the seed/admin-creation tooling.
  */
 export class GrupoMemberService {
-    private static async getRootPair(): Promise<{ funcionalidadeId: string; acessoId: string } | null> {
-        const [f, a] = await Promise.all([
-            prisma.funcionalidade.findFirst({ where: { funcionalidade: 'admin' }, select: { id: true } }),
-            prisma.acesso.findFirst({ where: { acesso: 'manage' }, select: { id: true } }),
-        ]);
-        if (!f || !a) return null;
-        return { funcionalidadeId: f.id, acessoId: a.id };
-    }
-
-    private static async assertNotRootPair(funcionalidadeId: string, acessoId: string) {
-        const root = await this.getRootPair();
-        if (root && root.funcionalidadeId === funcionalidadeId && root.acessoId === acessoId) {
-            throw new ForbiddenError('A permissão "admin / manage" é reservada e não pode ser concedida a um grupo.');
+    private static assertGroupGrantable(funcionalidadeName: string) {
+        if (!(GROUP_FUNCIONALIDADES as readonly string[]).includes(funcionalidadeName)) {
+            throw new ForbiddenError(
+                `A funcionalidade "${funcionalidadeName}" não pode ser concedida em um grupo. `
+                + `Permitidas: ${GROUP_FUNCIONALIDADES.join(', ')}.`,
+            );
         }
     }
 
@@ -180,7 +179,6 @@ export class GrupoMemberService {
     static async grantAccess(input: GrantInput) {
         const { granterId, grupoId, targetUserId, funcionalidadeId, acessoId } = input;
         await GrupoAuthService.assertCanManage(granterId, grupoId);
-        await this.assertNotRootPair(funcionalidadeId, acessoId);
 
         const [funcionalidade, acesso, target] = await Promise.all([
             prisma.funcionalidade.findUnique({ where: { id: funcionalidadeId }, select: { id: true, funcionalidade: true } }),
@@ -189,6 +187,7 @@ export class GrupoMemberService {
         ]);
         if (!funcionalidade) throw new NotFoundError('Funcionalidade');
         if (!acesso) throw new NotFoundError('Acesso');
+        this.assertGroupGrantable(funcionalidade.funcionalidade);
         if (!target || target.banned || target.deleted_at) throw new NotFoundError('Usuário');
 
         const existing = await prisma.grupoUsuarioFuncionalidadeAcesso.findFirst({

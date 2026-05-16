@@ -74,6 +74,23 @@ describe('GrupoService', () => {
       await expect(GrupoService.create(creatorId, { nome: 'Second', slug: 'taken-slug' })).rejects.toThrow('em uso');
     });
 
+    it('rejects a slug reserved by the system (collides with a route)', async () => {
+      await expect(GrupoService.create(creatorId, { nome: 'TestG', slug: 'admin' })).rejects.toThrow('reservado');
+      await expect(GrupoService.create(creatorId, { nome: 'TestG', slug: 'login' })).rejects.toThrow('reservado');
+    });
+
+    it('rejects a slug already in use by a user (cross-namespace uniqueness)', async () => {
+      const slug = `shared-create-${Date.now()}`;
+      const user = await prisma.usuario.create({
+        data: { email: `slug-owner-${Date.now()}@example.com`, username_slug: slug },
+      });
+      try {
+        await expect(GrupoService.create(creatorId, { nome: 'TestG', slug })).rejects.toThrow('em uso');
+      } finally {
+        await prisma.usuario.delete({ where: { id: user.id } }).catch(() => {});
+      }
+    });
+
     it('rejects an unknown pix_key_type', async () => {
       await expect(
         GrupoService.create(creatorId, { nome: 'TestG', pix_key: 'a', pix_key_type: 'cartao' }),
@@ -102,8 +119,8 @@ describe('GrupoService', () => {
 
       // Use any funcionalidade/acesso pair (we just need a row)
       const [func, acesso] = await Promise.all([
-        prisma.funcionalidade.findFirst({ where: { funcionalidade: 'enderecos' } }),
-        prisma.acesso.findFirst({ where: { acesso: 'read' } }),
+        prisma.funcionalidade.findFirst({ where: { funcionalidade: 'plantas' } }),
+        prisma.acesso.findFirst({ where: { acesso: 'visualizar' } }),
       ]);
       try {
         await prisma.grupoUsuarioFuncionalidadeAcesso.create({
@@ -177,6 +194,53 @@ describe('GrupoService', () => {
       }
     });
 
+    it('allows update from a member holding a perfil/gerenciar grant', async () => {
+      const member = await makeUser('perfil-editor');
+      try {
+        const created = await GrupoService.create(creatorId, { nome: 'TestG' });
+        const [func, acesso] = await Promise.all([
+          prisma.funcionalidade.findFirst({ where: { funcionalidade: 'perfil' } }),
+          prisma.acesso.findFirst({ where: { acesso: 'gerenciar' } }),
+        ]);
+        await prisma.grupoUsuarioFuncionalidadeAcesso.create({
+          data: {
+            grupo_id: created.id,
+            usuario_id: member,
+            funcionalidade_id: func!.id,
+            acesso_id: acesso!.id,
+            granted_by: creatorId,
+          },
+        });
+        const updated = await GrupoService.update(created.id, member, { cnpj: '11.222.333/0001-44' });
+        expect(updated.cnpj).toBe('11.222.333/0001-44');
+      } finally {
+        await cleanupUser(member);
+      }
+    });
+
+    it('refuses update from a member holding only a plantas grant', async () => {
+      const member = await makeUser('plantas-only');
+      try {
+        const created = await GrupoService.create(creatorId, { nome: 'TestG' });
+        const [func, acesso] = await Promise.all([
+          prisma.funcionalidade.findFirst({ where: { funcionalidade: 'plantas' } }),
+          prisma.acesso.findFirst({ where: { acesso: 'gerenciar' } }),
+        ]);
+        await prisma.grupoUsuarioFuncionalidadeAcesso.create({
+          data: {
+            grupo_id: created.id,
+            usuario_id: member,
+            funcionalidade_id: func!.id,
+            acesso_id: acesso!.id,
+            granted_by: creatorId,
+          },
+        });
+        await expect(GrupoService.update(created.id, member, { cnpj: '123' })).rejects.toThrow();
+      } finally {
+        await cleanupUser(member);
+      }
+    });
+
     it('rejects a slug already in use by another grupo', async () => {
       const otherCreator = await makeUser('slug-conflict');
       try {
@@ -186,6 +250,30 @@ describe('GrupoService', () => {
       } finally {
         await cleanupUser(otherCreator);
       }
+    });
+
+    it('rejects updating to a reserved slug', async () => {
+      const mine = await GrupoService.create(creatorId, { nome: 'TestG' });
+      await expect(GrupoService.update(mine.id, creatorId, { slug: 'admin' })).rejects.toThrow('reservado');
+    });
+
+    it('rejects updating to a slug already in use by a user', async () => {
+      const slug = `shared-update-${Date.now()}`;
+      const user = await prisma.usuario.create({
+        data: { email: `slug-owner-upd-${Date.now()}@example.com`, username_slug: slug },
+      });
+      try {
+        const mine = await GrupoService.create(creatorId, { nome: 'BBB' });
+        await expect(GrupoService.update(mine.id, creatorId, { slug })).rejects.toThrow('em uso');
+      } finally {
+        await prisma.usuario.delete({ where: { id: user.id } }).catch(() => {});
+      }
+    });
+
+    it('clears the slug when null is passed', async () => {
+      const created = await GrupoService.create(creatorId, { nome: 'TestG', slug: 'with-slug' });
+      const updated = await GrupoService.update(created.id, creatorId, { slug: null });
+      expect(updated.username_slug).toBeNull();
     });
   });
 });
@@ -253,13 +341,37 @@ describe('GrupoAuthService', () => {
     }
   });
 
-  it('canManage returns true for a user with grupos/manage grupo grant', async () => {
+  it('canManage returns true for a root admin (seguranca/gerenciar grant)', async () => {
+    const admin = await makeUser('auth-rootadmin');
+    try {
+      const grupo = await GrupoService.create(creatorId, { nome: 'TestG' });
+      const [func, acesso] = await Promise.all([
+        prisma.funcionalidade.findFirst({ where: { funcionalidade: 'seguranca' } }),
+        prisma.acesso.findFirst({ where: { acesso: 'gerenciar' } }),
+      ]);
+      // Root admin is a user-level grant, not a grupo-level grant.
+      await prisma.usuarioFuncionalidadeAcesso.create({
+        data: {
+          usuario_id: admin,
+          funcionalidade_id: func!.id,
+          acesso_id: acesso!.id,
+          granted_by: creatorId,
+        },
+      });
+
+      expect(await GrupoAuthService.canManage(admin, grupo.id)).toBe(true);
+    } finally {
+      await cleanupUser(admin);
+    }
+  });
+
+  it('canManage returns false for a member with only a grupo-level grant', async () => {
     const member = await makeUser('auth-member');
     try {
       const grupo = await GrupoService.create(creatorId, { nome: 'TestG' });
       const [func, acesso] = await Promise.all([
-        prisma.funcionalidade.findFirst({ where: { funcionalidade: 'grupos' } }),
-        prisma.acesso.findFirst({ where: { acesso: 'manage' } }),
+        prisma.funcionalidade.findFirst({ where: { funcionalidade: 'plantas' } }),
+        prisma.acesso.findFirst({ where: { acesso: 'gerenciar' } }),
       ]);
       await prisma.grupoUsuarioFuncionalidadeAcesso.create({
         data: {
@@ -271,7 +383,57 @@ describe('GrupoAuthService', () => {
         },
       });
 
+      // A plantas grant makes the user a member (canView), but managing the
+      // grupo profile needs perfil/gerenciar (or being creator / root admin).
+      expect(await GrupoAuthService.canManage(member, grupo.id)).toBe(false);
+      expect(await GrupoAuthService.canView(member, grupo.id)).toBe(true);
+    } finally {
+      await cleanupUser(member);
+    }
+  });
+
+  it('canManage returns true for a member with a perfil/gerenciar grupo grant', async () => {
+    const member = await makeUser('auth-perfil-manager');
+    try {
+      const grupo = await GrupoService.create(creatorId, { nome: 'TestG' });
+      const [func, acesso] = await Promise.all([
+        prisma.funcionalidade.findFirst({ where: { funcionalidade: 'perfil' } }),
+        prisma.acesso.findFirst({ where: { acesso: 'gerenciar' } }),
+      ]);
+      await prisma.grupoUsuarioFuncionalidadeAcesso.create({
+        data: {
+          grupo_id: grupo.id,
+          usuario_id: member,
+          funcionalidade_id: func!.id,
+          acesso_id: acesso!.id,
+          granted_by: creatorId,
+        },
+      });
       expect(await GrupoAuthService.canManage(member, grupo.id)).toBe(true);
+    } finally {
+      await cleanupUser(member);
+    }
+  });
+
+  it('canManage returns false for a member with only perfil/visualizar', async () => {
+    const member = await makeUser('auth-perfil-viewer');
+    try {
+      const grupo = await GrupoService.create(creatorId, { nome: 'TestG' });
+      const [func, acesso] = await Promise.all([
+        prisma.funcionalidade.findFirst({ where: { funcionalidade: 'perfil' } }),
+        prisma.acesso.findFirst({ where: { acesso: 'visualizar' } }),
+      ]);
+      await prisma.grupoUsuarioFuncionalidadeAcesso.create({
+        data: {
+          grupo_id: grupo.id,
+          usuario_id: member,
+          funcionalidade_id: func!.id,
+          acesso_id: acesso!.id,
+          granted_by: creatorId,
+        },
+      });
+      // perfil/visualizar is read-only — managing the profile needs gerenciar.
+      expect(await GrupoAuthService.canManage(member, grupo.id)).toBe(false);
     } finally {
       await cleanupUser(member);
     }
@@ -282,8 +444,8 @@ describe('GrupoAuthService', () => {
     try {
       const grupo = await GrupoService.create(creatorId, { nome: 'TestG' });
       const [func, acesso] = await Promise.all([
-        prisma.funcionalidade.findFirst({ where: { funcionalidade: 'enderecos' } }),
-        prisma.acesso.findFirst({ where: { acesso: 'read' } }),
+        prisma.funcionalidade.findFirst({ where: { funcionalidade: 'plantas' } }),
+        prisma.acesso.findFirst({ where: { acesso: 'visualizar' } }),
       ]);
       await prisma.grupoUsuarioFuncionalidadeAcesso.create({
         data: {

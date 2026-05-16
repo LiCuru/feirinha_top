@@ -25,12 +25,10 @@ class ProtectedPermissionError extends Error {
 }
 exports.ProtectedPermissionError = ProtectedPermissionError;
 // ─── Root permission ──────────────────────────────────────────────────────────
-// The "admin / manage" permission is the bootstrap root. It can only be
+// The "seguranca / gerenciar" permission is the bootstrap root. It can only be
 // assigned out-of-band (seed / create-admin script). Holders bypass the
 // ceiling check so they can delegate any other permission freely, but
 // "seguranca / gerenciar" itself is never grantable or revokable through this service.
-const ROOT_FUNCIONALIDADE = 'seguranca';
-const ROOT_ACESSO = 'seguranca_gerenciar'; // internal slug used for lookup
 async function getRootPermission() {
     const [f, a] = await Promise.all([
         prismaClient_1.prisma.funcionalidade.findFirst({ where: { funcionalidade: 'seguranca' }, select: { id: true } }),
@@ -47,11 +45,11 @@ async function isRootAdmin(userId) {
         return false;
     return (await findActiveUserGrant(userId, root.funcionalidadeId, root.acessoId)) !== null;
 }
-/** Throws ProtectedPermissionError when the requested pair is admin/manage. */
+/** Throws ProtectedPermissionError when the requested pair is seguranca/gerenciar. */
 async function assertNotRootPermission(funcionalidadeId, acessoId) {
     const root = await getRootPermission();
     if (root && root.funcionalidadeId === funcionalidadeId && root.acessoId === acessoId) {
-        throw new ProtectedPermissionError('A permissão "admin / manage" é reservada e não pode ser concedida ou revogada por este meio.');
+        throw new ProtectedPermissionError('A permissão "seguranca / gerenciar" é reservada e não pode ser concedida ou revogada por este meio.');
     }
 }
 // ─── Helpers ──────────────────────────────────────────────────────────────────

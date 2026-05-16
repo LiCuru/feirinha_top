@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { EspecieService } from '../services/especie/especieService';
 import { VariedadeService } from '../services/especie/variedadeService';
+import { EspecieUnificacaoService } from '../services/especie/especieUnificacaoService';
 import { handleServiceError } from '../middleware/errorHandler';
 import '../middleware/sessionAuth';
 
@@ -60,5 +61,39 @@ export const createVariedade = async (req: Request, res: Response): Promise<void
       is_crioula: !!is_crioula,
     });
     res.status(201).json(created);
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Planta admin: species deduplication ─────────────────────────────────────
+
+export const mergeEspecies = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res);
+    if (!userId) return;
+    const { especie_duplicada_id, especie_canonica_id, motivo } = req.body ?? {};
+    const result = await EspecieUnificacaoService.merge(
+      userId,
+      typeof especie_duplicada_id === 'string' ? especie_duplicada_id : '',
+      typeof especie_canonica_id === 'string' ? especie_canonica_id : '',
+      typeof motivo === 'string' ? motivo : null,
+    );
+    res.status(201).json({ message: 'Espécies unificadas com sucesso', unificacao: result });
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const listEspecieUnificacoes = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res);
+    if (!userId) return;
+    res.json(await EspecieUnificacaoService.listHistory());
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const desfazerUnificacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res);
+    if (!userId) return;
+    const result = await EspecieUnificacaoService.unmerge(userId, req.params.unificacaoId);
+    res.json({ message: 'Unificação desfeita com sucesso', unificacao: result });
   } catch (e) { handleServiceError(e, res); }
 };

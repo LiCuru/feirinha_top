@@ -221,9 +221,13 @@ Table endereco [headercolor: #011B4E] {
 // GEOGRAPHIC CONTEXT REFERENCE TABLES
 // =============================================================================
 // clima: Köppen-Geiger classification, derived from (latitude, longitude) at
-//        observation insert time via in-process raster lookup.
-// solo:  SiBCS classification, suggested from coordinates via EMBRAPA AgroAPI;
-//        user can override the suggestion with on-site observation.
+//        observation insert time via in-process raster lookup. Stable attribute.
+// solo:  SiBCS classification, derived from coordinates via a PronaSolos point
+//        query against the EMBRAPA GeoServer WFS (cached; every lookup logged in
+//        solo_deteccao); user can override the suggestion with on-site observation.
+// clima_previsao_cache: short-range weather forecast (EMBRAPA ClimAPI) — ephemeral
+//        GFS data, kept as a time-bounded cache, not a classification.
+// clima_previsao_log: per-request log of ClimAPI calls (free-tier quota control).
 // =============================================================================
 
 Table clima [headercolor: #e84393, note: 'Köppen-Geiger climate classifications. Seeded reference table.'] {
@@ -257,11 +261,11 @@ Table clima_lookup_cache [headercolor: #e84393, note: 'Cache of (lat, lon) -> cl
   }
 }
 
-Table solo_lookup_cache [headercolor: #e84393, note: 'Cache of (lat, lon) -> solo_id from EMBRAPA AgroAPI.'] {
+Table solo_lookup_cache [headercolor: #e84393, note: 'Cache of (lat, lon) -> solo_id from PronaSolos.'] {
   lat_rounded decimal(6,2) [not null]
   lon_rounded decimal(7,2) [not null]
   solo_id uuid [not null, ref: > solo.id]
-  source varchar(20) [not null, default: 'embrapa']
+  source varchar(20) [not null, default: 'pronasolos']
   looked_up_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 
   indexes {
@@ -269,7 +273,72 @@ Table solo_lookup_cache [headercolor: #e84393, note: 'Cache of (lat, lon) -> sol
   }
 }
 
-Table observacao_localizacao [headercolor: #16A085, note: 'Geographic context shared across all especie_* observation tables. One row per observation; clima/solo are derived from coords (Köppen + EMBRAPA AgroAPI).'] {
+Table solo_deteccao [headercolor: #16A085, note: 'Audit log of PronaSolos soil-detection lookups (EMBRAPA GeoServer WFS point queries).'] {
+  id uuid [pk]
+  latitude decimal(10,8) [not null]
+  longitude decimal(11,8) [not null]
+  lat_rounded decimal(6,2) [not null]
+  lon_rounded decimal(7,2) [not null]
+  pronasolos_simbolos varchar(50)
+  pronasolos_ordem varchar(100)
+  pronasolos_subordem varchar(100)
+  pronasolos_grande_grupo varchar(100)
+  pronasolos_classe_dom varchar(255)
+  pronasolos_leg_desc text
+  resposta_bruta jsonb [note: 'Full raw "properties" object of the matched PronaSolos feature']
+  solo_id uuid [ref: > solo.id, note: 'Resolved reference row; null unless status = sucesso']
+  status varchar(20) [not null, note: 'sucesso | sem_dados | sem_correspondencia | erro']
+  erro_mensagem text
+  http_status integer
+  wfs_layer varchar(120) [not null, default: 'geonode:brasil_solos_5m_20201104']
+  source varchar(20) [not null, default: 'pronasolos']
+  detected_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (lat_rounded, lon_rounded) [name: 'idx_solo_deteccao_lat_lon']
+    detected_at [name: 'idx_solo_deteccao_detected_at']
+    solo_id [name: 'idx_solo_deteccao_solo_id']
+  }
+}
+
+Table clima_previsao_cache [headercolor: #e84393, note: 'Cache of EMBRAPA ClimAPI weather forecast (short-range GFS, +/-10 days). Ephemeral — refreshed once expired, not attached to observations.'] {
+  lat_rounded decimal(4,1) [not null]
+  lon_rounded decimal(5,1) [not null]
+  data_execucao date [not null, note: 'GFS model run date the forecast came from']
+  previsao jsonb [not null, note: 'Assembled forecast payload: per-variable time series']
+  source varchar(20) [not null, default: 'climapi']
+  fetched_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  expires_at timestamp(3) [not null, note: 'ClimAPI refreshes every ~6h; row is stale after this']
+
+  indexes {
+    (lat_rounded, lon_rounded) [pk, name: 'pk_clima_previsao_cache']
+    expires_at [name: 'idx_clima_previsao_cache_expires_at']
+  }
+}
+
+Table clima_previsao_log [headercolor: #e84393, note: 'Request log for EMBRAPA ClimAPI; requisicoes_api tracks free-tier quota (1.000/month).'] {
+  id uuid [pk]
+  latitude decimal(10,8) [not null]
+  longitude decimal(11,8) [not null]
+  lat_rounded decimal(4,1) [not null]
+  lon_rounded decimal(5,1) [not null]
+  data_execucao date
+  variaveis jsonb [note: 'GFS variables requested, e.g. ["tmax2m","apcpsfc"]']
+  requisicoes_api integer [not null, default: 0, note: 'ClimAPI HTTP calls made (0 when from cache)']
+  from_cache boolean [not null, default: false]
+  status varchar(20) [not null, note: 'sucesso | parcial | erro | cache']
+  erro_mensagem text
+  http_status integer
+  source varchar(20) [not null, default: 'climapi']
+  requested_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    requested_at [name: 'idx_clima_previsao_log_requested_at']
+    (lat_rounded, lon_rounded) [name: 'idx_clima_previsao_log_lat_lon']
+  }
+}
+
+Table observacao_localizacao [headercolor: #16A085, note: 'Geographic context shared across all especie_* observation tables. One row per observation; clima/solo are derived from coords (Köppen + PronaSolos).'] {
   id uuid [pk]
   city varchar(100)
   state varchar(100)
@@ -278,7 +347,8 @@ Table observacao_localizacao [headercolor: #16A085, note: 'Geographic context sh
   longitude decimal(11,8)
   clima_id uuid [ref: > clima.id]
   solo_id uuid [ref: > solo.id]
-  solo_source varchar(20) [note: 'embrapa | user | expert | unknown']
+  solo_source varchar(20) [note: 'pronasolos | user | expert | unknown']
+  solo_deteccao_id uuid [ref: > solo_deteccao.id, note: 'The PronaSolos detection that produced solo_id; null for manual/expert overrides']
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 
   indexes {
@@ -293,9 +363,36 @@ Table especie [headercolor: #808080] {
   nome_cientifico varchar(255)
   genero varchar(100)
   familia varchar(100)
+  unificada_para_id uuid [ref: > especie.id, note: 'Set = merged-away duplicate; merges chain, follow to the active canonical especie']
+  localizacao_id uuid [ref: > observacao_localizacao.id, note: 'Where the species was first registered']
   banned boolean [not null, default: false]
   banned_by uuid [ref: > usuario.id]
   banned_at timestamp(3)
+  created_by uuid [ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table especie_unificacao [headercolor: #4A90E2, note: 'Audit history of species-merge (deduplication) operations'] {
+  id uuid [pk]
+  especie_duplicada_id uuid [not null, ref: > especie.id]
+  especie_canonica_id uuid [not null, ref: > especie.id]
+  nome_cientifico_duplicado varchar(255)
+  genero_duplicado varchar(100) [note: 'Snapshot of the duplicate especie — lets undo recreate it']
+  familia_duplicado varchar(100)
+  nome_cientifico_canonico varchar(255)
+  motivo text
+  rows_movidas jsonb [not null, default: '{}', note: 'Re-pointed row ids per table — enables exact undo']
+  rows_removidas jsonb [not null, default: '{}', note: 'Snapshots of rows deleted to avoid UNIQUE conflicts']
+  unified_by uuid [not null, ref: > usuario.id]
+  unified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  desfeita_em timestamp(3) [note: 'Set when the merge is undone']
+  desfeita_por uuid [ref: > usuario.id]
+
+  indexes {
+    especie_canonica_id [name: 'idx_especie_unificacao_canonica']
+    especie_duplicada_id [name: 'idx_especie_unificacao_duplicada']
+    unified_at [name: 'idx_especie_unificacao_unified_at']
+  }
 }
 
 Table variedade [headercolor: #808080, note: 'Variety/cultivar within a species. is_crioula marks traditional landrace varieties.'] {
@@ -303,6 +400,7 @@ Table variedade [headercolor: #808080, note: 'Variety/cultivar within a species.
   especie_id uuid [not null, ref: > especie.id]
   nome varchar(255) [note: 'Variety name; NULL = unnamed or informally known variety']
   is_crioula boolean [not null, default: false, note: 'TRUE = traditional landrace maintained by farming communities']
+  localizacao_id uuid [ref: > observacao_localizacao.id, note: 'Where the variety was first registered']
   banned boolean [not null, default: false]
   banned_by uuid [ref: > usuario.id]
   banned_at timestamp(3)

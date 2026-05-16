@@ -58,6 +58,8 @@ import {
     setColheitaQuantidadeBody, setColheitaUnidadeBody,
     addColheitaImagemBody, addColheitaComentarioBody, linkColheitaPlantioBody,
     createEspecieBody, especieIdParams, createVariedadeBody,
+    mergeEspeciesBody, unificacaoIdParams,
+    createLocalizacaoBody, localizacaoIdParams, koppenCodeParams,
 } from './middleware/validationPerfil';
 import {
     createPlanta, listMyPlantas, listPublicPlantas, getPlanta,
@@ -67,7 +69,13 @@ import {
 } from './controllers/planta.controllers';
 import {
     searchEspecies, createEspecie, listVariedadesForEspecie, createVariedade,
+    mergeEspecies, listEspecieUnificacoes, desfazerUnificacao,
 } from './controllers/especie.controllers';
+import {
+    listClimas, classifyClima, getClimaByCode,
+    createLocalizacao, getLocalizacao, getPrevisaoTempo,
+    assessZarc, listZarcRecomendacoes,
+} from './controllers/geo.controllers';
 import {
     getPlantaVisibilityProposal, proposePlantaVisibility,
     votePlantaVisibility, cancelPlantaVisibilityProposal,
@@ -647,6 +655,26 @@ taskRouter.get   ('/auth/especies/search',                                ...A, 
 taskRouter.post  ('/auth/especies',                                       ...A, validateBody(createEspecieBody),                                      createEspecie);
 taskRouter.get   ('/auth/especies/:especieId/variedades',                 ...A, validateParams(especieIdParams),                                      listVariedadesForEspecie);
 taskRouter.post  ('/auth/especies/:especieId/variedades',                 ...A, validateParams(especieIdParams), validateBody(createVariedadeBody),   createVariedade);
+
+// Planta-admin: species deduplication. Gated by the planta_admin/gerenciar grant.
+taskRouter.get   ('/admin/especies/unificacoes', authenticateSession, requireGrant('planta_admin', 'gerenciar'),                          listEspecieUnificacoes);
+taskRouter.post  ('/admin/especies/unificar',    authenticateSession, requireGrant('planta_admin', 'gerenciar'), validateBody(mergeEspeciesBody), mergeEspecies);
+taskRouter.post  ('/admin/especies/unificacoes/:unificacaoId/desfazer', authenticateSession, requireGrant('planta_admin', 'gerenciar'), validateParams(unificacaoIdParams), desfazerUnificacao);
+
+// ── Contexto geográfico (clima / solo / localização) ────────────────────────
+// Geographic context for especie_* observations: a Köppen climate reference,
+// coordinate classification, observation-location records, and short-range
+// weather forecasts. clima/lat,lon classification feeds the planta create flow.
+taskRouter.get   ('/auth/clima',                            ...A,                                          listClimas);
+taskRouter.get   ('/auth/clima/classificar',                ...A,                                          classifyClima);
+taskRouter.get   ('/auth/clima/codigo/:koppenCode',         ...A, validateParams(koppenCodeParams),        getClimaByCode);
+taskRouter.post  ('/auth/localizacoes',                     ...A, validateBody(createLocalizacaoBody),     createLocalizacao);
+taskRouter.get   ('/auth/localizacoes/:localizacaoId',      ...A, validateParams(localizacaoIdParams),     getLocalizacao);
+taskRouter.get   ('/auth/previsao-tempo',                   ...A,                                          getPrevisaoTempo);
+// ZARC planting-risk zoning: assess a planting date against the official
+// low-climate-risk window, or list every window for a coordinate's município.
+taskRouter.get   ('/auth/zarc/avaliar',                     ...A,                                          assessZarc);
+taskRouter.get   ('/auth/zarc/recomendacoes',               ...A,                                          listZarcRecomendacoes);
 
 // ── Plantios (Stage 2) ──────────────────────────────────────────────────────
 // Same LGPD private-by-default + moderation pattern as plantas.

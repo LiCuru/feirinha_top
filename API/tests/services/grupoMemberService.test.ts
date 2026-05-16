@@ -26,9 +26,9 @@ async function cleanupUser(userId: string) {
 describe('GrupoMemberService', () => {
   let creatorId: string;
   let grupoId: string;
-  let funcEnderecosId: string;
-  let acessoReadId: string;
-  let acessoManageId: string;
+  let funcPlantasId: string;
+  let acessoVisualizarId: string;
+  let acessoGerenciarId: string;
 
   beforeEach(async () => {
     creatorId = await makeUser('member-creator');
@@ -36,13 +36,13 @@ describe('GrupoMemberService', () => {
     grupoId = g.id;
 
     const [func, aRead, aManage] = await Promise.all([
-      prisma.funcionalidade.findFirst({ where: { funcionalidade: 'enderecos' } }),
-      prisma.acesso.findFirst({ where: { acesso: 'read' } }),
-      prisma.acesso.findFirst({ where: { acesso: 'manage' } }),
+      prisma.funcionalidade.findFirst({ where: { funcionalidade: 'plantas' } }),
+      prisma.acesso.findFirst({ where: { acesso: 'visualizar' } }),
+      prisma.acesso.findFirst({ where: { acesso: 'gerenciar' } }),
     ]);
-    funcEnderecosId = func!.id;
-    acessoReadId    = aRead!.id;
-    acessoManageId  = aManage!.id;
+    funcPlantasId = func!.id;
+    acessoVisualizarId = aRead!.id;
+    acessoGerenciarId = aManage!.id;
   });
 
   afterEach(async () => {
@@ -55,7 +55,7 @@ describe('GrupoMemberService', () => {
       try {
         await GrupoMemberService.grantAccess({
           granterId: creatorId, grupoId,
-          targetUserId: member, funcionalidadeId: funcEnderecosId, acessoId: acessoReadId,
+          targetUserId: member, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
         });
 
         const list = await GrupoMemberService.listMembers(creatorId, grupoId);
@@ -69,8 +69,8 @@ describe('GrupoMemberService', () => {
         expect(m?.is_creator).toBe(false);
         expect(m?.nome).toBe('Bob');
         expect(m?.grants).toHaveLength(1);
-        expect(m?.grants[0].funcionalidade.funcionalidade).toBe('enderecos');
-        expect(m?.grants[0].acesso.acesso).toBe('read');
+        expect(m?.grants[0].funcionalidade.funcionalidade).toBe('plantas');
+        expect(m?.grants[0].acesso.acesso).toBe('visualizar');
       } finally {
         await cleanupUser(member);
       }
@@ -113,7 +113,7 @@ describe('GrupoMemberService', () => {
       try {
         await GrupoMemberService.grantAccess({
           granterId: creatorId, grupoId,
-          targetUserId: member, funcionalidadeId: funcEnderecosId, acessoId: acessoReadId,
+          targetUserId: member, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
         });
         // Member's email contains 'search-member', so search for it
         const result = await GrupoMemberService.searchUsers(creatorId, grupoId, 'search-member');
@@ -140,11 +140,11 @@ describe('GrupoMemberService', () => {
       try {
         const grant = await GrupoMemberService.grantAccess({
           granterId: creatorId, grupoId,
-          targetUserId: target, funcionalidadeId: funcEnderecosId, acessoId: acessoReadId,
+          targetUserId: target, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
         });
         expect(grant.id).toBeDefined();
         expect(grant.usuario.id).toBe(target);
-        expect(grant.funcionalidade.funcionalidade).toBe('enderecos');
+        expect(grant.funcionalidade.funcionalidade).toBe('plantas');
       } finally {
         await cleanupUser(target);
       }
@@ -157,7 +157,7 @@ describe('GrupoMemberService', () => {
         await expect(
           GrupoMemberService.grantAccess({
             granterId: stranger, grupoId,
-            targetUserId: target, funcionalidadeId: funcEnderecosId, acessoId: acessoReadId,
+            targetUserId: target, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
           }),
         ).rejects.toThrow();
       } finally {
@@ -166,16 +166,46 @@ describe('GrupoMemberService', () => {
       }
     });
 
-    it('refuses granting the reserved admin/manage system root permission', async () => {
+    it('refuses granting the platform-scoped "seguranca" funcionalidade at group level', async () => {
       const target = await makeUser('grant-target3');
-      const adminFunc = await prisma.funcionalidade.findFirst({ where: { funcionalidade: 'admin' } });
+      const rootFunc = await prisma.funcionalidade.findFirst({ where: { funcionalidade: 'seguranca' } });
       try {
         await expect(
           GrupoMemberService.grantAccess({
             granterId: creatorId, grupoId,
-            targetUserId: target, funcionalidadeId: adminFunc!.id, acessoId: acessoManageId,
+            targetUserId: target, funcionalidadeId: rootFunc!.id, acessoId: acessoGerenciarId,
           }),
-        ).rejects.toThrow('reservada');
+        ).rejects.toThrow('não pode ser concedida');
+      } finally {
+        await cleanupUser(target);
+      }
+    });
+
+    it('refuses granting the platform-scoped "compliance" funcionalidade at group level', async () => {
+      const target = await makeUser('grant-target-compliance');
+      const complianceFunc = await prisma.funcionalidade.findFirst({ where: { funcionalidade: 'compliance' } });
+      try {
+        await expect(
+          GrupoMemberService.grantAccess({
+            granterId: creatorId, grupoId,
+            targetUserId: target, funcionalidadeId: complianceFunc!.id, acessoId: acessoGerenciarId,
+          }),
+        ).rejects.toThrow('não pode ser concedida');
+      } finally {
+        await cleanupUser(target);
+      }
+    });
+
+    it('allows granting the group-scoped "perfil" funcionalidade', async () => {
+      const target = await makeUser('grant-target-perfil');
+      const perfilFunc = await prisma.funcionalidade.findFirst({ where: { funcionalidade: 'perfil' } });
+      try {
+        const grant = await GrupoMemberService.grantAccess({
+          granterId: creatorId, grupoId,
+          targetUserId: target, funcionalidadeId: perfilFunc!.id, acessoId: acessoGerenciarId,
+        });
+        expect(grant.funcionalidade.funcionalidade).toBe('perfil');
+        expect(grant.acesso.acesso).toBe('gerenciar');
       } finally {
         await cleanupUser(target);
       }
@@ -186,12 +216,12 @@ describe('GrupoMemberService', () => {
       try {
         await GrupoMemberService.grantAccess({
           granterId: creatorId, grupoId,
-          targetUserId: target, funcionalidadeId: funcEnderecosId, acessoId: acessoReadId,
+          targetUserId: target, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
         });
         await expect(
           GrupoMemberService.grantAccess({
             granterId: creatorId, grupoId,
-            targetUserId: target, funcionalidadeId: funcEnderecosId, acessoId: acessoReadId,
+            targetUserId: target, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
           }),
         ).rejects.toThrow();
       } finally {
@@ -204,7 +234,7 @@ describe('GrupoMemberService', () => {
         GrupoMemberService.grantAccess({
           granterId: creatorId, grupoId,
           targetUserId: '00000000-0000-0000-0000-000000000000',
-          funcionalidadeId: funcEnderecosId, acessoId: acessoReadId,
+          funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
         }),
       ).rejects.toThrow();
     });
@@ -216,7 +246,7 @@ describe('GrupoMemberService', () => {
       try {
         const grant = await GrupoMemberService.grantAccess({
           granterId: creatorId, grupoId,
-          targetUserId: target, funcionalidadeId: funcEnderecosId, acessoId: acessoReadId,
+          targetUserId: target, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
         });
         await GrupoMemberService.revokeAccess(creatorId, grupoId, grant.id);
 
@@ -235,7 +265,7 @@ describe('GrupoMemberService', () => {
         const otherGrupo = await GrupoService.create(otherCreator, { nome: 'Other' });
         const grant = await GrupoMemberService.grantAccess({
           granterId: otherCreator, grupoId: otherGrupo.id,
-          targetUserId: target, funcionalidadeId: funcEnderecosId, acessoId: acessoReadId,
+          targetUserId: target, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
         });
         // creatorId can manage `grupoId` but not `otherGrupo.id`, so revoking via `grupoId` must fail
         await expect(
@@ -252,7 +282,7 @@ describe('GrupoMemberService', () => {
       try {
         const grant = await GrupoMemberService.grantAccess({
           granterId: creatorId, grupoId,
-          targetUserId: target, funcionalidadeId: funcEnderecosId, acessoId: acessoReadId,
+          targetUserId: target, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
         });
         await GrupoMemberService.revokeAccess(creatorId, grupoId, grant.id);
         await expect(GrupoMemberService.revokeAccess(creatorId, grupoId, grant.id)).rejects.toThrow();
@@ -267,7 +297,7 @@ describe('GrupoMemberService', () => {
       try {
         const grant = await GrupoMemberService.grantAccess({
           granterId: creatorId, grupoId,
-          targetUserId: target, funcionalidadeId: funcEnderecosId, acessoId: acessoReadId,
+          targetUserId: target, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
         });
         await expect(GrupoMemberService.revokeAccess(stranger, grupoId, grant.id)).rejects.toThrow();
       } finally {

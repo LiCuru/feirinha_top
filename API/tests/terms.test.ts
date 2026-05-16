@@ -672,15 +672,15 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
 
   // ── Legal access gate + history endpoints ────────────────────────────────
 
-  /** Grant funcionalidade/manage to a user. Resolves IDs by name (env-agnostic). */
+  /** Grant funcionalidade/gerenciar to a user. Resolves IDs by name (env-agnostic). */
   async function grantFuncionalidade(targetUserId: string, funcionalidadeName: string) {
     const [func, acesso] = await Promise.all([
       prisma.funcionalidade.findUnique({ where: { funcionalidade: funcionalidadeName } }),
-      prisma.acesso.findUnique({ where: { acesso: 'manage' } }),
+      prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
     ]);
     if (!func || !acesso) {
       throw new Error(
-        `Seed missing: funcionalidade='${funcionalidadeName}' or acesso='manage'. ` +
+        `Seed missing: funcionalidade='${funcionalidadeName}' or acesso='gerenciar'. ` +
         `Re-run pretest.sh to apply the seed section of criacao_das_tabelas.sql.`
       );
     }
@@ -721,7 +721,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
 
     it('admin without legal grant is still rejected on publish termos (admin alone is not enough)', async () => {
       // Grant ONLY admin (not legal) — confirms the route now requires legal:manage specifically.
-      await grantFuncionalidade(userId, 'admin');
+      await grantFuncionalidade(userId, 'seguranca');
 
       const res = await request(app)
         .post('/admin/terms/termos')
@@ -732,7 +732,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
     });
 
     it('admin without legal grant is still rejected on publish politica', async () => {
-      await grantFuncionalidade(userId, 'admin');
+      await grantFuncionalidade(userId, 'seguranca');
 
       const res = await request(app)
         .post('/admin/terms/politica')
@@ -743,7 +743,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
     });
 
     it('user with legal grant can publish termos (201) and fetch its history (200)', async () => {
-      await grantFuncionalidade(userId, 'legal');
+      await grantFuncionalidade(userId, 'compliance');
 
       const publishRes = await request(app)
         .post('/admin/terms/termos')
@@ -763,7 +763,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
     });
 
     it('user with legal grant can publish politica (201) and fetch its history (200)', async () => {
-      await grantFuncionalidade(userId, 'legal');
+      await grantFuncionalidade(userId, 'compliance');
 
       const publishRes = await request(app)
         .post('/admin/terms/politica')
@@ -784,7 +784,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
 
   describe('GET /admin/terms/termos/history response shape', () => {
     beforeEach(async () => {
-      await grantFuncionalidade(userId, 'legal');
+      await grantFuncionalidade(userId, 'compliance');
     });
 
     it('returns an empty array when no versions exist', async () => {
@@ -846,7 +846,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
 
   describe('GET /admin/terms/politica/history response shape', () => {
     beforeEach(async () => {
-      await grantFuncionalidade(userId, 'legal');
+      await grantFuncionalidade(userId, 'compliance');
     });
 
     it('returns versions newest-first with creator + revoker metadata', async () => {
@@ -888,7 +888,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
     });
 
     it('GET /auth/me returns hasLegalAccess: true after the grant is created', async () => {
-      await grantFuncionalidade(userId, 'legal');
+      await grantFuncionalidade(userId, 'compliance');
 
       const res = await request(app)
         .get('/auth/me')
@@ -900,7 +900,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
 
     it('isAdmin and hasLegalAccess are independent flags', async () => {
       // Only admin grant — legal flag must remain false.
-      await grantFuncionalidade(userId, 'admin');
+      await grantFuncionalidade(userId, 'seguranca');
 
       const res = await request(app)
         .get('/auth/me')

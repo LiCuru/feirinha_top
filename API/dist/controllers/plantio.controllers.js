@@ -18,12 +18,13 @@ const createPlantio = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        const { planta_ou_semente_id, especie_id, especie_nome_cientifico, grupo_id, data_plantio, descricao, imagem_id, imagem_ids, } = req.body ?? {};
+        const { planta_ou_semente_id, especie_id, especie_nome_cientifico, grupo_id, localizacao_id, data_plantio, descricao, imagem_id, imagem_ids, } = req.body ?? {};
         const plantio = await plantioService_1.PlantioService.create(userId, {
             planta_ou_semente_id: typeof planta_ou_semente_id === 'string' ? planta_ou_semente_id : undefined,
             especie_id: typeof especie_id === 'string' ? especie_id : undefined,
             especie_nome_cientifico: typeof especie_nome_cientifico === 'string' ? especie_nome_cientifico : undefined,
             grupo_id: grupo_id ?? null,
+            localizacao_id: typeof localizacao_id === 'string' ? localizacao_id : null,
             data_plantio: typeof data_plantio === 'string' ? data_plantio : null,
             descricao: typeof descricao === 'string' ? descricao : null,
             imagem_id: typeof imagem_id === 'string' ? imagem_id : undefined,

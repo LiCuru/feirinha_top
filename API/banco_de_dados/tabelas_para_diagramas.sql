@@ -243,6 +243,7 @@ Table solo [headercolor: #e84393, note: 'SiBCS (EMBRAPA) soil classifications. S
   sibcs_code varchar(20) [unique]
   sibcs_label varchar(255) [not null]
   descricao_pt text
+  zarc_solo_tipo smallint [note: 'ZARC textural class: 1=arenoso, 2=médio, 3=argiloso; null when unmapped']
   banned boolean [not null, default: false]
   banned_by uuid [ref: > usuario.id]
   banned_at timestamp(3)
@@ -358,11 +359,67 @@ Table observacao_localizacao [headercolor: #16A085, note: 'Geographic context sh
   }
 }
 
+// =============================================================================
+// ZARC — Zoneamento Agrícola de Risco Climático (planting-risk zoning)
+// =============================================================================
+// Official MAPA/Embrapa per-município planting windows. zarc_recomendacao is
+// reference data loaded by the open-data importer (which also seeds municipio);
+// municipio_lookup_cache memoizes coords -> IBGE município for the assessment.
+// =============================================================================
+
+Table municipio_lookup_cache [headercolor: #16A085, note: 'Cache of (lat, lon) -> IBGE município. Avoids repeat reverse-geocode HTTP; ZARC keys on município, not coordinates.'] {
+  lat_rounded decimal(6,2) [not null]
+  lon_rounded decimal(7,2) [not null]
+  municipio_ibge varchar(7) [not null, note: 'IBGE geocódigo (municipio.geocodigo)']
+  municipio_nome varchar(120)
+  uf varchar(2) [not null]
+  looked_up_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (lat_rounded, lon_rounded) [pk, name: 'pk_municipio_lookup_cache']
+  }
+}
+
+Table zarc_recomendacao [headercolor: #16A085, note: 'Official ZARC planting windows (MAPA/Embrapa). Reference data; populated by the open-data importer. One row per crop/município/soil/cycle/manejo/safra/risk level.'] {
+  id uuid [pk]
+  zarc_crop_code varchar(60) [not null]
+  cultura_nome varchar(120) [note: 'Human-readable crop name, e.g. "Milho 1ª Safra"']
+  municipio_ibge varchar(7) [not null, note: 'IBGE geocódigo (municipio.geocodigo)']
+  uf varchar(2) [not null]
+  solo_tipo smallint [not null, note: 'Raw ZARC Cod_Solo: 3-class (1/2/3) or finer 6-class (11..16)']
+  ciclo_grupo varchar(40) [not null, default: 'todos']
+  manejo varchar(40) [not null, default: 'sequeiro', note: 'sequeiro (rainfed) | irrigado']
+  safra varchar(9) [not null]
+  risco_pct smallint [not null, note: 'Climate-frustration risk threshold: 20, 30 or 40 (%)']
+  decendios jsonb [not null, note: 'Safe 10-day periods, numbered 1..36 across the year']
+  fonte_portaria varchar(255)
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (zarc_crop_code, municipio_ibge, solo_tipo, ciclo_grupo, manejo, safra, risco_pct) [unique, name: 'zarc_recomendacao_chave']
+    municipio_ibge [name: 'idx_zarc_recomendacao_municipio']
+    zarc_crop_code [name: 'idx_zarc_recomendacao_crop']
+  }
+}
+
+Table municipio [headercolor: #16A085, note: 'IBGE município reference (geocódigo, name, UF). Resolves a geocoded place name to a município code for ZARC lookups. Seeded by the ZARC importer.'] {
+  geocodigo varchar(7) [pk]
+  nome varchar(120) [not null]
+  nome_normalizado varchar(120) [not null, note: 'Lowercased, accent-stripped name for tolerant matching against geocoder output']
+  uf varchar(2) [not null]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (nome_normalizado, uf) [name: 'idx_municipio_nome_uf']
+  }
+}
+
 Table especie [headercolor: #808080] {
   id uuid [pk]
   nome_cientifico varchar(255)
   genero varchar(100)
   familia varchar(100)
+  zarc_crop_code varchar(60) [note: 'Maps the espécie onto the official ZARC crop catalogue']
   unificada_para_id uuid [ref: > especie.id, note: 'Set = merged-away duplicate; merges chain, follow to the active canonical especie']
   localizacao_id uuid [ref: > observacao_localizacao.id, note: 'Where the species was first registered']
   banned boolean [not null, default: false]
@@ -812,6 +869,7 @@ Table plantio [headercolor: #e67e22, note: 'Planting records. public=FALSE by de
   variedade_id uuid [ref: > variedade.id]
   grupo_id uuid [ref: > grupo.id]
   planta_ou_semente_id uuid [ref: > planta_ou_semente.id, note: 'Optional link to a specific plant instance']
+  localizacao_id uuid [ref: > observacao_localizacao.id, note: 'Where the planting happened — geographic context for the ZARC assessment']
   data_plantio date
   descricao text
   visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']

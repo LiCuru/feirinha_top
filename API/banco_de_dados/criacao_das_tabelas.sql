@@ -558,6 +558,16 @@ INSERT INTO solo (sibcs_code, sibcs_label, descricao_pt, created_by) VALUES
     ('M', 'Chernossolos',  'Solos férteis com horizonte A chernozêmico (escuro, rico).',         '00000000-0000-0000-0000-000000000001'),
     ('T', 'Luvissolos',    'Solos com horizonte B textural e alta saturação por bases.',         '00000000-0000-0000-0000-000000000001');
 
+-- Seed: solo.zarc_solo_tipo — approximate order-level mapping of the 13 seeded
+-- SiBCS orders onto ZARC's three textural classes (by typical/dominant texture
+-- of each order). SiBCS order does NOT strictly determine texture, so this is a
+-- starting default — refine per soil survey where finer data exists.
+-- Organossolos ('O') is left NULL: ZARC's mineral-texture scheme does not cover
+-- organic soils.
+UPDATE solo SET zarc_solo_tipo = 1 WHERE sibcs_code IN ('R', 'E');                      -- arenoso
+UPDATE solo SET zarc_solo_tipo = 2 WHERE sibcs_code IN ('P', 'C', 'F', 'G', 'S', 'T');  -- médio
+UPDATE solo SET zarc_solo_tipo = 3 WHERE sibcs_code IN ('L', 'N', 'V', 'M');            -- argiloso
+
 -- =============================================================================
 -- OBSERVATION LOCATION (shared geographic context)
 -- =============================================================================

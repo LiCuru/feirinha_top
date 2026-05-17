@@ -149,17 +149,23 @@ After each file the script prints a summary:
 
 ## 6. One-command bulk import
 
-This block discovers every annual safra automatically and imports it plus the
-perennial file. Run it from `API/`. It is safe to paste into an interactive
-shell — it aborts cleanly (without closing your terminal) if anything is wrong:
+**Recommended default.** This block imports the **3 most recent annual safras**
+plus the perennial file (perene / olerícola / sem-safra) — four files in total.
+Recent safras carry the current crop catalogue; older ones are superseded
+zoning, rarely worth the extra import time. To load *every* safra ever
+published instead, import them individually per Section 5.
+
+Run it from `API/`. It is safe to paste into an interactive shell — it aborts
+cleanly (without closing your terminal) if anything is wrong:
 
 ```bash
 if [ -z "${DATABASE_URL:-}" ]; then
   echo "ERRO: exporte DATABASE_URL primeiro — veja a Seção 2." >&2
 else
-  # Pull the annual safras straight from the catalog's resource list.
+  # The 3 most recent annual safras: list them, sort ascending, keep the last
+  # 3. Drop `| tail -3` to load every safra the catalog publishes.
   SAFRAS=$(npx ts-node scripts/import-zarc.ts --download list 2>&1 \
-    | grep -oE '[0-9]{4}/[0-9]{4}' | sort -u)
+    | grep -oE '[0-9]{4}/[0-9]{4}' | sort -u | tail -3)
 
   if [ -z "$SAFRAS" ]; then
     echo "ERRO: nenhuma safra listada — catálogo fora do ar, ou DATABASE_URL inválida." >&2

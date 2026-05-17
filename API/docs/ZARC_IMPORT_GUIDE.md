@@ -41,8 +41,10 @@ fraction of the catalogue. To get the maximum, you import **all of them**.
    cd "API"
    ```
 
-2. **`DATABASE_URL` must be set.** For the dockerised database, build it from
-   the DB password secret (same as `refresh-zarc.sh` does):
+2. **`DATABASE_URL` must be exported.** The script checks it *before anything
+   else*, so **every** command below — including the discovery command in
+   Section 4 — fails without it. For the dockerised database, build it from the
+   DB password secret (same as `refresh-zarc.sh` does):
 
    ```bash
    PW="$(docker exec database cat /run/secrets/db-password)"
@@ -51,6 +53,11 @@ fraction of the catalogue. To get the maximum, you import **all of them**.
    ```
 
    If you already have a plain connection string, just `export DATABASE_URL=...`.
+   Confirm it took before continuing:
+
+   ```bash
+   [ -n "$DATABASE_URL" ] && echo "DATABASE_URL ok" || echo "DATABASE_URL ainda vazia"
+   ```
 
 3. Internet access — `--download` calls the MAPA open-data portal
    (`dados.agricultura.gov.br`).
@@ -73,8 +80,9 @@ fraction of the catalogue. To get the maximum, you import **all of them**.
 
 ## 4. Step 1 — discover the available safra files
 
-Ask the catalog what exists by passing a spec that matches nothing — the script
-fails and prints every CSV resource it found:
+With `DATABASE_URL` exported (Section 2 — **required even here**), ask the
+catalog what exists by passing a spec that matches nothing. The script fails and
+prints every CSV resource it found:
 
 ```bash
 npx ts-node scripts/import-zarc.ts --download list
@@ -83,15 +91,18 @@ npx ts-node scripts/import-zarc.ts --download list
 Example output (the exact safras grow over time):
 
 ```
-Nenhum arquivo encontrado para "list". Recursos disponíveis:
-  Tábua de Risco - Safra 2023/2024
-  Tábua de Risco - Safra 2024/2025
-  Tábua de Risco - Safra 2025/2026
-  Tábua de Risco - Safra 2026/2027
-  Tábua de Risco - Perene, Olerícola e Sem Safra
+❌ Erro na importação: Error: Nenhum arquivo encontrado para "list". Recursos disponíveis:
+  Tábua de risco - Safra 2016/2017
+  Tábua de risco - Safra 2017/2018
+  ...
+  Tábua de risco - Safra 2025/2026
+  Tábua de risco - Perene, Olerícola e Sem Safra
+  Tábua de risco - Safra 2026/2027
 ```
 
-Note every annual `YYYY/YYYY` listed — those are your import targets.
+Note every annual `YYYY/YYYY` listed — those are your import targets. If instead
+you see `DATABASE_URL não definida no ambiente.`, go back to Section 2 — the
+script never reaches the catalog without it.
 
 ---
 
@@ -124,22 +135,35 @@ After each file the script prints a summary:
 
 ## 6. One-command bulk import
 
-This loop discovers every annual safra automatically and imports it plus the
-perennial file. Run it from `API/` with `DATABASE_URL` already exported:
+This block discovers every annual safra automatically and imports it plus the
+perennial file. Run it from `API/`. It is safe to paste into an interactive
+shell — it aborts cleanly (without closing your terminal) if anything is wrong:
 
 ```bash
-# Pull the list of annual safras straight from the catalog error output.
-SAFRAS=$(npx ts-node scripts/import-zarc.ts --download list 2>&1 \
-  | grep -oE '[0-9]{4}/[0-9]{4}' | sort -u)
+if [ -z "${DATABASE_URL:-}" ]; then
+  echo "ERRO: exporte DATABASE_URL primeiro — veja a Seção 2." >&2
+else
+  # Pull the annual safras straight from the catalog's resource list.
+  SAFRAS=$(npx ts-node scripts/import-zarc.ts --download list 2>&1 \
+    | grep -oE '[0-9]{4}/[0-9]{4}' | sort -u)
 
-for S in $SAFRAS perene; do
-  echo "=== importing $S ==="
-  npx ts-node scripts/import-zarc.ts --download "$S" \
-    || echo "WARN: $S failed (not published yet?) — continuing"
-done
+  if [ -z "$SAFRAS" ]; then
+    echo "ERRO: nenhuma safra listada — catálogo fora do ar, ou DATABASE_URL inválida." >&2
+  else
+    echo "Safras encontradas:" $SAFRAS perene
+    for S in $SAFRAS perene; do
+      echo "=== importando $S ==="
+      npx ts-node scripts/import-zarc.ts --download "$S" \
+        || echo "AVISO: '$S' falhou — veja o erro logo acima."
+    done
+  fi
+fi
 ```
 
-A safra that fails (e.g. not yet published) is skipped; the rest still load.
+Each step prints its own summary. A step that genuinely fails — e.g. a safra
+MAPA has not published yet — is reported and the loop continues with the rest.
+The `DATABASE_URL` and empty-`SAFRAS` guards stop the loop *before* it can do
+the wrong thing silently.
 
 ---
 
@@ -177,7 +201,8 @@ feature.
 
 | Symptom | Cause / fix |
 |---|---|
-| `DATABASE_URL não definida no ambiente.` | Export `DATABASE_URL` (Section 2). |
+| `DATABASE_URL não definida no ambiente.` | Export `DATABASE_URL` (Section 2). The script checks it before everything, including `--download list`. |
+| Loop imported only `perene`; `SAFRAS` came up empty | `DATABASE_URL` was not exported — discovery exited on that check before listing safras. Export it (Section 2) and re-run. |
 | `Catálogo CKAN indisponível: HTTP 5xx` | Open-data portal down — retry later. |
 | `Nenhum arquivo encontrado para "<safra>"` | Safra not published yet, or a typo — check the printed resource list. |
 | `Arquivo não encontrado: <path>` | The non-`--download` argument is not an existing file path. |

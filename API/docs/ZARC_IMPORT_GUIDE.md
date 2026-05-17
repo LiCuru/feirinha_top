@@ -43,8 +43,12 @@ fraction of the catalogue. To get the maximum, you import **all of them**.
 
 2. **`DATABASE_URL` must be exported.** The script checks it *before anything
    else*, so **every** command below — including the discovery command in
-   Section 4 — fails without it. For the dockerised database, build it from the
-   DB password secret (same as `refresh-zarc.sh` does):
+   Section 4 — fails without it. Pick the option matching the database your app
+   actually runs against, and `export` it as its **own** command:
+
+   **Option A — dockerised app database** (`ecde_db`, used by the Docker `api`
+   container). The password is a Docker secret, so build the URL the way
+   `refresh-zarc.sh` does — copy these three lines verbatim:
 
    ```bash
    PW="$(docker exec database cat /run/secrets/db-password)"
@@ -52,8 +56,18 @@ fraction of the catalogue. To get the maximum, you import **all of them**.
    export DATABASE_URL="postgresql://ecde_user:${ENC}@localhost:5432/ecde_db"
    ```
 
-   If you already have a plain connection string, just `export DATABASE_URL=...`.
-   Confirm it took before continuing:
+   **Option B — local dev database** (`ecde_database`, from `API/.env` — used
+   when you run the API directly with `npm run dev`, not in Docker). The link is
+   fixed, so just export it literally:
+
+   ```bash
+   export DATABASE_URL="postgresql://postgres:postgres@localhost:5432/ecde_database"
+   ```
+
+   > Do **not** import into the test database (`.env.test` → `ecde_db` on a test
+   > role): it is wiped before every test run, so the data would not survive.
+
+   Either way, confirm it took before continuing:
 
    ```bash
    [ -n "$DATABASE_URL" ] && echo "DATABASE_URL ok" || echo "DATABASE_URL ainda vazia"
@@ -165,6 +179,36 @@ MAPA has not published yet — is reported and the loop continues with the rest.
 The `DATABASE_URL` and empty-`SAFRAS` guards stop the loop *before* it can do
 the wrong thing silently.
 
+### How to actually run the block
+
+It is always **two separate steps** — set the variable, *then* run the block:
+
+```bash
+# Step 1 — export DATABASE_URL as its OWN command (see Section 2)
+export DATABASE_URL="postgresql://ecde_user:...@localhost:5432/ecde_db"
+
+# Step 2 — run the if…fi block (see below)
+```
+
+> ⚠️ Do **not** prefix the block with `DATABASE_URL=... \`. An environment-variable
+> prefix (`VAR=value command`) only works in front of a *simple* command — never
+> an `if` statement — so the shell fails with `parse error near 'if'`. `export`
+> it on its own line first.
+
+With `DATABASE_URL` set, run the block one of two ways:
+
+- **Paste it** — select the whole `if … fi` block above, paste it into the
+  terminal, press Enter. zsh/bash runs the multi-line block as one chunk.
+- **Save and run** — if pasting a multi-line block misbehaves in your terminal:
+
+  ```bash
+  cat > /tmp/import-zarc.sh    # paste the if…fi block, then press Ctrl-D
+  bash /tmp/import-zarc.sh
+  ```
+
+`DATABASE_URL` stays set for the rest of the terminal session — a new terminal
+needs Step 1 again.
+
 ---
 
 ## 7. Verify the coverage
@@ -203,6 +247,7 @@ feature.
 |---|---|
 | `DATABASE_URL não definida no ambiente.` | Export `DATABASE_URL` (Section 2). The script checks it before everything, including `--download list`. |
 | Loop imported only `perene`; `SAFRAS` came up empty | `DATABASE_URL` was not exported — discovery exited on that check before listing safras. Export it (Section 2) and re-run. |
+| `zsh: parse error near 'if'` | You prefixed the block with `DATABASE_URL=... \`. `export` the variable as its own command first — see *How to actually run the block* (Section 6). |
 | `Catálogo CKAN indisponível: HTTP 5xx` | Open-data portal down — retry later. |
 | `Nenhum arquivo encontrado para "<safra>"` | Safra not published yet, or a typo — check the printed resource list. |
 | `Arquivo não encontrado: <path>` | The non-`--download` argument is not an existing file path. |

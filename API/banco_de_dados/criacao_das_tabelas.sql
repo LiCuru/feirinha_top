@@ -478,7 +478,7 @@ CREATE TABLE zarc_recomendacao (
     uf VARCHAR(2) NOT NULL,
     solo_tipo SMALLINT NOT NULL,
     ciclo_grupo VARCHAR(40) NOT NULL DEFAULT 'todos',
-    manejo VARCHAR(20) NOT NULL DEFAULT 'sequeiro',
+    manejo VARCHAR(40) NOT NULL DEFAULT 'sequeiro',
     safra VARCHAR(9) NOT NULL,
     risco_pct SMALLINT NOT NULL,
     decendios JSONB NOT NULL,

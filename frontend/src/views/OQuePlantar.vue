@@ -79,8 +79,19 @@
 
           <n-empty
             v-else-if="resultado.reason === 'no_data' || resultado.culturas.length === 0"
-            :description="`Nenhuma cultura com janela de plantio aberta em ${resultado.municipio_nome ?? 'seu município'} para essa data.`"
-          />
+            description="Nenhuma cultura com janela ZARC aberta para essa data"
+          >
+            <template #extra>
+              <p class="empty-hint">
+                Não há cultura com janela de plantio aberta em
+                <strong>{{ resultado.municipio_nome ?? 'seu município' }}</strong>
+                para <strong>{{ dataConsultada }}</strong>.
+                As janelas ZARC são sazonais e o zoneamento é publicado por safra —
+                experimente uma data na época de plantio da sua região
+                (a primavera/verão concentra a maioria das culturas).
+              </p>
+            </template>
+          </n-empty>
 
           <template v-else>
             <div class="resultado-cabecalho">
@@ -88,7 +99,12 @@
                 📍 {{ resultado.municipio_nome }}<span v-if="resultado.uf">/{{ resultado.uf }}</span>
               </div>
               <div class="resultado-periodo">
-                {{ resultado.decendio_label }} · safra {{ resultado.safra }}
+                Plantio em {{ dataConsultada }} · {{ resultado.decendio_label }} · safra {{ resultado.safra }}
+              </div>
+              <div class="resultado-contagem">
+                {{ resultado.culturas.length }}
+                {{ resultado.culturas.length === 1 ? 'cultura' : 'culturas' }}
+                com janela de plantio aberta
               </div>
             </div>
 
@@ -113,6 +129,9 @@
             </div>
 
             <p class="rodape-nota">
+              Esta é a lista <strong>completa</strong> de culturas com janela ZARC
+              aberta para a data escolhida — a janela é sazonal, então mude a data
+              acima para ver as opções de outras épocas do ano.
               O risco (%) é a chance de perda da safra por clima — quanto menor,
               mais segura é a janela. Plantar dentro da janela ZARC é exigido para
               crédito e seguro rural (Proagro Mais).
@@ -125,7 +144,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage, useThemeVars } from 'naive-ui'
 import { api } from '../utils/api'
@@ -165,6 +184,8 @@ const manejo = ref<string | null>(null)
 const geoLoading = ref(false)
 const loading = ref(false)
 const resultado = ref<ZarcRecommendResult | null>(null)
+/** Date (DD/MM/YYYY) the currently displayed result was queried for. */
+const dataConsultada = ref('')
 
 const temLocal = computed(() => lat.value !== null && lon.value !== null)
 
@@ -245,6 +266,9 @@ async function buscar() {
   }
   loading.value = true
   resultado.value = null
+  dataConsultada.value = new Date(dataTs.value).toLocaleDateString('pt-BR', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+  })
   try {
     const params = new URLSearchParams({
       data: isoDate.value,
@@ -266,6 +290,12 @@ async function buscar() {
     loading.value = false
   }
 }
+
+// After the first search, changing the date (or the soil/manejo filters)
+// re-fetches automatically — so the list always reflects the chosen day.
+watch([dataTs, soloTipo, manejo], () => {
+  if (resultado.value && temLocal.value && !loading.value) buscar()
+})
 
 function goBack() {
   if (window.history.length > 1) router.back()
@@ -312,6 +342,13 @@ function goBack() {
   gap: 12px
   flex-wrap: wrap
 
+.empty-hint
+  font-size: 0.82rem
+  line-height: 1.5
+  color: rgba(255, 255, 255, 0.6)
+  max-width: 420px
+  margin: 0 auto
+
 .resultado-cabecalho
   margin-bottom: 10px
 
@@ -322,6 +359,12 @@ function goBack() {
 .resultado-periodo
   font-size: 0.85rem
   color: rgba(255, 255, 255, 0.6)
+
+.resultado-contagem
+  margin-top: 4px
+  font-size: 0.8rem
+  font-weight: 600
+  color: rgba(255, 255, 255, 0.85)
 
 .culturas-lista
   display: flex

@@ -8,6 +8,7 @@ import {
     normalizeName,
     soloCodesFor,
     toUf,
+    SAFRA_SENTINELS,
 } from './zarcUtils';
 
 /** municipio_lookup_cache grid resolution: 2 decimal places (~1.1 km at the equator). */
@@ -148,7 +149,9 @@ export class ZarcService {
                 zarc_crop_code: input.zarcCropCode,
                 municipio_ibge: municipio.municipio_ibge,
                 solo_tipo: { in: soloCodes },
-                safra,
+                // The annual safra for the date, plus the non-annual categories
+                // (perene/olerícola/sem-safra) so perennials & vegetables match.
+                safra: { in: [safra, ...SAFRA_SENTINELS] },
                 ...(input.cicloGrupo?.trim() ? { ciclo_grupo: input.cicloGrupo.trim() } : {}),
                 ...(input.manejo?.trim() ? { manejo: normalizeName(input.manejo) } : {}),
             },
@@ -317,7 +320,9 @@ export class ZarcService {
         const rows = await prisma.zarcRecomendacao.findMany({
             where: {
                 municipio_ibge: municipio.municipio_ibge,
-                safra,
+                // Annual safra for the date + non-annual categories, so the
+                // "what to plant" list includes perennials and vegetables.
+                safra: { in: [safra, ...SAFRA_SENTINELS] },
                 ...(soloCodes.length > 0 ? { solo_tipo: { in: soloCodes } } : {}),
                 ...(input.manejo?.trim() ? { manejo: normalizeName(input.manejo) } : {}),
             },

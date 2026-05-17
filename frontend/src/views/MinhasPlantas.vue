@@ -2241,7 +2241,15 @@ const detailModalHeaderStyle = computed(() =>
 // instead of leaving the page. We push one history entry per modal open and
 // consume it on UI close; popstate from the back button just hides the modal.
 let closingDetailModalViaBack = false
+// Set before a programmatic history.back() that must consume its history entry
+// WITHOUT cascade-closing the modal underneath — e.g. creating a species closes
+// the nova-espécie modal but keeps "Cadastrar planta" open.
+let suppressPopstateClose = false
 function handleDetailModalPopstate() {
+    if (suppressPopstateClose) {
+        suppressPopstateClose = false
+        return
+    }
     // Close the topmost open modal first — create modals sit on top of detail modals.
     if (showNovaEspecieModal.value) {
         closingDetailModalViaBack = true
@@ -2724,8 +2732,14 @@ async function handleCreateEspecie() {
       has_observations: false,
     }
     selectEspecie(created)
-    message.success('Espécie cadastrada e selecionada')
-    cancelNovaEspecie()
+    message.success('Espécie cadastrada — agora finalize o cadastro da planta')
+    // Keep the "Cadastrar planta" modal open with the new espécie already
+    // selected. Close only the nova-espécie modal and consume its history entry
+    // without letting the popstate handler cascade-close "Cadastrar planta".
+    showNovaEspecieModal.value = false
+    novaEspecieForm.value = { nome_cientifico: '', nome_popular: '', familia: '', genero: '' }
+    suppressPopstateClose = true
+    history.back()
   } catch {
     message.error('Erro de conexão')
   } finally {

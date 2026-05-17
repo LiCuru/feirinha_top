@@ -1020,7 +1020,7 @@ model ZarcRecomendacao {
   uf             String   @db.VarChar(2)
   solo_tipo      Int      @db.SmallInt
   ciclo_grupo    String   @default("todos") @db.VarChar(40)
-  manejo         String   @default("sequeiro") @db.VarChar(20)
+  manejo         String   @default("sequeiro") @db.VarChar(40)
   safra          String   @db.VarChar(9)
   risco_pct      Int      @db.SmallInt
   decendios      Json

@@ -27,6 +27,24 @@ const zarcUtils_1 = require("./zarcUtils");
 const REC_BATCH = 2000;
 const MUN_BATCH = 1000;
 /**
+ * Resolve the safra label from the SafraIni/SafraFin columns.
+ *
+ * Annual-crop files carry year/year ("2025" + "2026" -> "2025/2026"). The
+ * Perene/Olerícola/Sem Safra file leaves SafraIni empty and puts a category
+ * word in SafraFin ("PERENE" / "SEM SAFRA" / "OLERÍCOLA") -> a normalised
+ * sentinel ("perene" / "sem-safra" / "olericola"). Returns null when neither
+ * shape matches (the row is then skipped).
+ */
+function resolveSafra(iniRaw, fimRaw) {
+    const ini = (iniRaw ?? '').trim();
+    const fim = (fimRaw ?? '').trim();
+    if (/^\d{4}$/.test(ini) && /^\d{4}$/.test(fim))
+        return `${ini}/${fim}`;
+    if (!ini && fim)
+        return (0, zarcUtils_1.normalizeName)(fim).replace(/\s+/g, '-');
+    return null;
+}
+/**
  * Import a ZARC "Tábua de Risco" CSV. Idempotent per safra: the first row of a
  * safra triggers a delete of that safra's existing rows, so re-running with the
  * same (or an updated) file refreshes cleanly.
@@ -72,13 +90,11 @@ async function importZarcCsv(filePath, onProgress) {
         const geocodigo = (f[col.geocodigo] ?? '').trim();
         const cultura = (f[col.Nome_cultura] ?? '').trim();
         const soloTipo = parseInt(f[col.Cod_Solo] ?? '', 10);
-        const safraIni = (f[col.SafraIni] ?? '').trim();
-        const safraFin = (f[col.SafraFin] ?? '').trim();
-        if (!geocodigo || !cultura || !Number.isFinite(soloTipo) || !safraIni) {
+        const safra = resolveSafra(f[col.SafraIni], f[col.SafraFin]);
+        if (!geocodigo || !cultura || !Number.isFinite(soloTipo) || !safra) {
             skipped++;
             continue;
         }
-        const safra = safraFin ? `${safraIni}/${safraFin}` : safraIni;
         // First sighting of a safra clears its old rows, so the import is a
         // clean refresh rather than an append.
         if (!deletedSafras.has(safra)) {

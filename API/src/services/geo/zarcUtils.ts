@@ -36,6 +36,14 @@ export function deriveSafra(date: Date): string {
     return date.getUTCMonth() >= 6 ? `${y}/${y + 1}` : `${y - 1}/${y}`;
 }
 
+/**
+ * Safra labels for crops not bound to an annual crop-year — the categories the
+ * Perene/Olerícola/Sem Safra open-data file carries instead of a "YYYY/YYYY".
+ * Lookups always include these alongside the date-derived annual safra, so
+ * perennials and vegetables surface for any date.
+ */
+export const SAFRA_SENTINELS = ['perene', 'olericola', 'sem-safra'] as const;
+
 /** Strip diacritics and the ordinal indicators (ª º) from a string. */
 function stripAccents(s: string): string {
     return s

@@ -24,8 +24,10 @@ ALTER TABLE especie           ALTER COLUMN zarc_crop_code TYPE VARCHAR(60);
 ALTER TABLE zarc_recomendacao ADD COLUMN IF NOT EXISTS cultura_nome VARCHAR(120);
 
 -- Management system: the same crop/município/soil has separate windows for
--- rainfed vs. irrigated, so it is part of the natural key.
-ALTER TABLE zarc_recomendacao ADD COLUMN IF NOT EXISTS manejo VARCHAR(20) NOT NULL DEFAULT 'sequeiro';
+-- rainfed vs. irrigated, so it is part of the natural key. VARCHAR(40) — the
+-- Perene/Olerícola file carries values like "Irrigado com controle de geada".
+ALTER TABLE zarc_recomendacao ADD COLUMN IF NOT EXISTS manejo VARCHAR(40) NOT NULL DEFAULT 'sequeiro';
+ALTER TABLE zarc_recomendacao ALTER COLUMN manejo TYPE VARCHAR(40);
 
 -- Widen the natural key to include manejo.
 ALTER TABLE zarc_recomendacao DROP CONSTRAINT IF EXISTS zarc_recomendacao_chave;

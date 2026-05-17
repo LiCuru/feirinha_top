@@ -167,15 +167,29 @@ anything that passes a `municipio` code directly still works.
 
 ### Loading / refreshing the ZARC data
 
+`scripts/import-zarc.ts` loads one CSV. `--download <safra>` resolves the file
+from the open-data catalog (CKAN), so it works for future safras with no code
+change:
+
 ```bash
 # from API/ — uses the running database
-DATABASE_URL="postgresql://..." npx ts-node scripts/import-zarc.ts --download
+DATABASE_URL="postgresql://..." npx ts-node scripts/import-zarc.ts --download 2026/2027
+DATABASE_URL="postgresql://..." npx ts-node scripts/import-zarc.ts --download perene
 # or, with an already-downloaded CSV:
 DATABASE_URL="postgresql://..." npx ts-node scripts/import-zarc.ts ./tabua-risco.csv
 ```
 
-The importer is idempotent per safra — re-run it each year when MAPA publishes a
-new "Tábua de Risco" file.
+The importer is idempotent per safra (it replaces, never duplicates).
+
+**Full refresh + schedule.** `scripts/refresh-zarc.sh` imports the current safra,
+the next safra, and the Perene/Olerícola file in one run. It is wired to **cron**
+(`crontab -l`) to run **quarterly** — 04:00 on the 1st of Jan/Apr/Jul/Oct —
+logging to `~/zarc-refresh.log`. ZARC is published progressively through the
+year, so periodic re-imports pick up newly-released crops and each new safra.
+Run it by hand any time with `bash scripts/refresh-zarc.sh`.
+
+> The cron runs on the host, so the machine must be on at the scheduled time.
+> For a production (k8s) deployment, port `refresh-zarc.sh` to a `CronJob`.
 
 ---
 

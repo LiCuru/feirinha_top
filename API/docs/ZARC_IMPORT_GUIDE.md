@@ -164,8 +164,10 @@ else
   if [ -z "$SAFRAS" ]; then
     echo "ERRO: nenhuma safra listada — catálogo fora do ar, ou DATABASE_URL inválida." >&2
   else
-    echo "Safras encontradas:" $SAFRAS perene
-    for S in $SAFRAS perene; do
+    # `while read` (NOT `for S in $SAFRAS`): zsh does not word-split unquoted
+    # variables, so a for-loop would pass the whole multi-line list as a single
+    # argument. Reading line by line works the same in bash and zsh.
+    printf '%s\nperene\n' "$SAFRAS" | while read -r S; do
       echo "=== importando $S ==="
       npx ts-node scripts/import-zarc.ts --download "$S" \
         || echo "AVISO: '$S' falhou — veja o erro logo acima."
@@ -248,6 +250,7 @@ feature.
 | `DATABASE_URL não definida no ambiente.` | Export `DATABASE_URL` (Section 2). The script checks it before everything, including `--download list`. |
 | Loop imported only `perene`; `SAFRAS` came up empty | `DATABASE_URL` was not exported — discovery exited on that check before listing safras. Export it (Section 2) and re-run. |
 | `zsh: parse error near 'if'` | You prefixed the block with `DATABASE_URL=... \`. `export` the variable as its own command first — see *How to actually run the block* (Section 6). |
+| `importando` shows the *whole* safra list as one line; only `perene` imports | An old `for S in $SAFRAS` loop — zsh does not word-split unquoted variables. Use the current Section 6 block (`while read`). |
 | `Catálogo CKAN indisponível: HTTP 5xx` | Open-data portal down — retry later. |
 | `Nenhum arquivo encontrado para "<safra>"` | Safra not published yet, or a typo — check the printed resource list. |
 | `Arquivo não encontrado: <path>` | The non-`--download` argument is not an existing file path. |

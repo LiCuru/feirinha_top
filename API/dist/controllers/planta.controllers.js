@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.removePlantaImagem = exports.setPlantaImagemPrincipal = exports.addPlantaImagem = exports.listPlantaImagens = exports.updatePlantaEspecie = exports.updatePlantaDescricao = exports.updatePlantaNome = exports.removePlanta = exports.setPlantaVisibility = exports.setPlantaPublic = exports.getPlanta = exports.listPublicPlantas = exports.listMyPlantas = exports.createPlanta = void 0;
+exports.removePlantaImagem = exports.setPlantaImagemPrincipal = exports.addPlantaImagem = exports.listPlantaImagens = exports.updatePlantaEspecie = exports.updatePlantaDescricao = exports.updatePlantaNome = exports.restorePlanta = exports.listDeletedPlantas = exports.removePlanta = exports.setPlantaVisibility = exports.setPlantaPublic = exports.getPlanta = exports.listPublicPlantas = exports.listMyPlantas = exports.createPlanta = void 0;
 const plantaService_1 = require("../services/planta/plantaService");
 const plantaNomeService_1 = require("../services/planta/plantaNomeService");
 const plantaDescricaoService_1 = require("../services/planta/plantaDescricaoService");
@@ -112,6 +112,33 @@ const removePlanta = async (req, res) => {
     }
 };
 exports.removePlanta = removePlanta;
+// Soft-deleted plants owned by the user — the recovery list.
+const listDeletedPlantas = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await plantaService_1.PlantaService.listDeleted(userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listDeletedPlantas = listDeletedPlantas;
+// Restore a soft-deleted plant back into the owner's listing.
+const restorePlanta = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        await plantaService_1.PlantaService.restore(req.params.plantaId, userId);
+        res.status(204).end();
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.restorePlanta = restorePlanta;
 // ── Sub-resources ────────────────────────────────────────────────────────────
 const updatePlantaNome = async (req, res) => {
     try {

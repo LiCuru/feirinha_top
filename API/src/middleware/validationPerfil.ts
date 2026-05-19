@@ -418,8 +418,7 @@ export const createPlantioBody = Joi.object({
     especie_id:               Joi.string().guid({ version: ['uuidv4'] }).optional(),
     especie_nome_cientifico:  Joi.string().trim().min(2).max(255).optional().allow('', null),
     grupo_id:                 Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
-    // Optional geographic context (an observacao_localizacao) — feeds the ZARC
-    // planting-risk assessment.
+    // Optional geographic context — links to an observacao_localizacao.
     localizacao_id:           Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
     data_plantio:             Joi.string().isoDate().optional().allow('', null).messages({
         'string.isoDate': 'data_plantio deve estar no formato ISO (YYYY-MM-DD)',

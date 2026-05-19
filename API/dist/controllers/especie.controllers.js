@@ -1,9 +1,10 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.desfazerUnificacao = exports.listEspecieUnificacoes = exports.mergeEspecies = exports.createVariedade = exports.listVariedadesForEspecie = exports.createEspecie = exports.searchEspecies = void 0;
+exports.addEspecieProfileEntry = exports.listEspecieProfileOpcoes = exports.getEspecieProfile = exports.desfazerUnificacao = exports.listEspecieUnificacoes = exports.mergeEspecies = exports.createVariedade = exports.listVariedadesForEspecie = exports.createEspecie = exports.searchEspecies = void 0;
 const especieService_1 = require("../services/especie/especieService");
 const variedadeService_1 = require("../services/especie/variedadeService");
 const especieUnificacaoService_1 = require("../services/especie/especieUnificacaoService");
+const especieProfileService_1 = require("../services/especie/especieProfileService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
 const requireAuth = (req, res) => {
@@ -118,4 +119,40 @@ const desfazerUnificacao = async (req, res) => {
     }
 };
 exports.desfazerUnificacao = desfazerUnificacao;
+// ── Espécie profile: crowdsourced botanical data ────────────────────────────
+const getEspecieProfile = async (req, res) => {
+    try {
+        if (!requireAuth(req, res))
+            return;
+        res.json(await especieProfileService_1.EspecieProfileService.getProfile(req.params.especieId, typeof req.query.variedade_id === 'string' ? req.query.variedade_id : undefined));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getEspecieProfile = getEspecieProfile;
+const listEspecieProfileOpcoes = async (req, res) => {
+    try {
+        if (!requireAuth(req, res))
+            return;
+        res.json(await especieProfileService_1.EspecieProfileService.getOpcoes(req.params.categoria));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listEspecieProfileOpcoes = listEspecieProfileOpcoes;
+const addEspecieProfileEntry = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const created = await especieProfileService_1.EspecieProfileService.addEntry(req.params.categoria, req.params.especieId, userId, req.body ?? {});
+        res.status(201).json(created);
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.addEspecieProfileEntry = addEspecieProfileEntry;
 //# sourceMappingURL=especie.controllers.js.map

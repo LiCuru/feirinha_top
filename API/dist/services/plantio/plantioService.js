@@ -7,7 +7,6 @@ const plantaAuthService_1 = require("../planta/plantaAuthService");
 const plantioAuthService_1 = require("./plantioAuthService");
 const socialGraphService_1 = require("../social/socialGraphService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
-const zarcService_1 = require("../geo/zarcService");
 /**
  * Plantio CRUD. Privacy-first per LGPD: created with public=false; owner
  * explicitly opts in via setPublic, which records the change in plantio_public.
@@ -246,17 +245,10 @@ class PlantioService {
         });
         if (!plantio)
             throw new errorHandler_1.NotFoundError('Plantio');
-        // ZARC planting-risk assessment — advisory context for the detail view.
-        // A ZARC failure must never block a plantio read, so it degrades to null.
-        const zarc = await zarcService_1.ZarcService.assessPlantio(plantioId).catch((err) => {
-            console.error('PlantioService.getById: ZARC assessment failed', err);
-            return null;
-        });
         const isOwner = plantio.created_by === viewerId;
         const { plantio_imagens, planta_ou_semente, public_changes, ...rest } = plantio;
         return {
             ...rest,
-            zarc,
             creator: (0, userProfileSelect_1.toUserProfile)(rest.creator),
             visibility_creator: (0, userProfileSelect_1.toUserProfile)(public_changes[0]?.public_changer ?? null),
             // Back-compat: also expose `public` boolean for existing frontends.

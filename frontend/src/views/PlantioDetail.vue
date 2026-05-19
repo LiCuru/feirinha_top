@@ -36,31 +36,6 @@
           {{ plantio.descricao }}
         </div>
 
-        <!-- ZARC planting-risk verdict — only shown when there's a real verdict
-             (ok / out_of_window); other reasons mean ZARC couldn't evaluate. -->
-        <template v-if="plantio.zarc && (plantio.zarc.reason === 'ok' || plantio.zarc.reason === 'out_of_window')">
-          <n-divider style="margin: 4px 0;">ZARC — Risco Climático</n-divider>
-          <n-alert
-            :type="plantio.zarc.reason === 'ok' ? 'success' : 'warning'"
-            :title="plantio.zarc.reason === 'ok'
-              ? '✅ Dentro da janela de plantio ZARC'
-              : '⚠️ Fora da janela de plantio ZARC'"
-          >
-            <div>
-              Plantado no {{ plantio.zarc.decendio_label }} em
-              {{ plantio.zarc.municipio_nome }}<span v-if="plantio.zarc.uf">/{{ plantio.zarc.uf }}</span>.
-            </div>
-            <div v-if="plantio.zarc.reason === 'ok'" style="margin-top: 4px;">
-              Risco climático: <strong>{{ plantio.zarc.risco_pct }}%</strong>
-              (safra {{ plantio.zarc.safra }}).
-            </div>
-            <div v-else style="margin-top: 4px;">
-              Esta data não consta nas janelas recomendadas pelo ZARC para esta
-              cultura, município e solo (safra {{ plantio.zarc.safra }}).
-            </div>
-          </n-alert>
-        </template>
-
         <!-- Image carousel -->
         <n-divider style="margin: 4px 0;">Fotos</n-divider>
         <n-spin v-if="imagensLoading" />
@@ -160,20 +135,6 @@ type Visibility = 'private' | 'public' | 'super_public'
 
 interface UserChipShape { id: string; username_slug: string | null; nome: string | null }
 
-/** ZARC planting-risk assessment attached to the plantio by the backend. */
-interface ZarcAssessment {
-  in_window: boolean | null
-  risco_pct: number | null
-  decendio_plantio: number | null
-  decendio_label: string | null
-  safra: string | null
-  municipio_ibge: string | null
-  municipio_nome: string | null
-  uf: string | null
-  reason: 'ok' | 'out_of_window' | 'no_data' | 'no_municipio'
-    | 'no_crop_code' | 'no_solo' | 'no_date'
-}
-
 interface PlantioFull {
   id: string
   data_plantio: string | null
@@ -184,7 +145,6 @@ interface PlantioFull {
   created_at: string
   especie: { id: string; nome_cientifico: string | null } | null
   creator: UserChipShape | null
-  zarc: ZarcAssessment | null
 }
 
 interface PlantioImagemFull {

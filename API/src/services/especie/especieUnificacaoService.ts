@@ -11,7 +11,7 @@ const ESPECIE_CHILD_TABLES = [
     'colheita',
     'produto',
     'especie_nome_popular',
-    'especie_activity_log',
+    'especie_variedade_activity_log',
     'especie_habitat_natural',
     'especie_polinizacao',
     'especie_preferencia_solo',

@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { EspecieService } from '../services/especie/especieService';
 import { VariedadeService } from '../services/especie/variedadeService';
 import { EspecieUnificacaoService } from '../services/especie/especieUnificacaoService';
+import { EspecieProfileService } from '../services/especie/especieProfileService';
 import { handleServiceError } from '../middleware/errorHandler';
 import '../middleware/sessionAuth';
 
@@ -95,5 +96,35 @@ export const desfazerUnificacao = async (req: Request, res: Response): Promise<v
     if (!userId) return;
     const result = await EspecieUnificacaoService.unmerge(userId, req.params.unificacaoId);
     res.json({ message: 'Unificação desfeita com sucesso', unificacao: result });
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Espécie profile: crowdsourced botanical data ────────────────────────────
+
+export const getEspecieProfile = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!requireAuth(req, res)) return;
+    res.json(await EspecieProfileService.getProfile(
+      req.params.especieId,
+      typeof req.query.variedade_id === 'string' ? req.query.variedade_id : undefined,
+    ));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const listEspecieProfileOpcoes = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!requireAuth(req, res)) return;
+    res.json(await EspecieProfileService.getOpcoes(req.params.categoria));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const addEspecieProfileEntry = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res);
+    if (!userId) return;
+    const created = await EspecieProfileService.addEntry(
+      req.params.categoria, req.params.especieId, userId, req.body ?? {},
+    );
+    res.status(201).json(created);
   } catch (e) { handleServiceError(e, res); }
 };

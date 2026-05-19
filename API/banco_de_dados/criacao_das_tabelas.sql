@@ -322,7 +322,6 @@ CREATE TABLE solo (
     sibcs_code VARCHAR(20) UNIQUE,
     sibcs_label VARCHAR(255) NOT NULL,
     descricao_pt TEXT,
-    zarc_solo_tipo SMALLINT,
     banned BOOLEAN NOT NULL DEFAULT FALSE,
     banned_by UUID,
     banned_at TIMESTAMP(3),
@@ -332,7 +331,6 @@ CREATE TABLE solo (
 
 COMMENT ON TABLE solo IS 'SiBCS (EMBRAPA) soil classifications. Seeded with the 13 main orders; admins may extend with sub-orders.';
 COMMENT ON COLUMN solo.sibcs_code IS 'EMBRAPA SiBCS code (1-letter for orders, 2 letters for sub-orders).';
-COMMENT ON COLUMN solo.zarc_solo_tipo IS 'ZARC textural class this soil maps to: 1=arenoso, 2=médio, 3=argiloso. NULL when unmapped — ZARC groups by texture, not SiBCS order.';
 
 -- clima_lookup_cache
 -- Memoizes (lat, lon) -> clima_id at ~1km resolution. The Köppen-Geiger source
@@ -447,67 +445,6 @@ COMMENT ON COLUMN clima_previsao_log.variaveis IS 'GFS variables requested in th
 COMMENT ON COLUMN clima_previsao_log.requisicoes_api IS 'Number of ClimAPI HTTP calls this operation made (0 when served from clima_previsao_cache).';
 COMMENT ON COLUMN clima_previsao_log.status IS 'sucesso | parcial (some variables failed) | erro | cache';
 
--- municipio_lookup_cache
--- Memoizes (lat, lon) -> IBGE município. ZARC zoning is published per município
--- (not per coordinate), so a planting's coordinate must first be reverse-geocoded
--- to a 7-digit IBGE code. This caches that resolution at ~1km grid to avoid
--- repeat HTTP against the reverse-geocode service.
-CREATE TABLE municipio_lookup_cache (
-    lat_rounded DECIMAL(6, 2) NOT NULL,
-    lon_rounded DECIMAL(7, 2) NOT NULL,
-    municipio_ibge VARCHAR(7) NOT NULL,
-    municipio_nome VARCHAR(120),
-    uf VARCHAR(2) NOT NULL,
-    looked_up_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (lat_rounded, lon_rounded)
-);
-
-COMMENT ON TABLE municipio_lookup_cache IS 'Cache of (lat, lon) -> IBGE município. Avoids repeat reverse-geocode HTTP for the same coordinate cell; required because ZARC keys on município, not coordinates.';
-
--- zarc_recomendacao
--- Official ZARC (Zoneamento Agrícola de Risco Climático, MAPA/Embrapa) planting
--- window. One row per (crop, município, soil class, cultivar cycle group, safra,
--- risk level): `decendios` lists the 10-day periods (1..36) in which planting
--- that crop keeps climate-frustration risk at or below `risco_pct`. Populated
--- from MAPA portarias or refreshed from the ZARC API via ZarcService.refreshSafra.
-CREATE TABLE zarc_recomendacao (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    zarc_crop_code VARCHAR(60) NOT NULL,
-    cultura_nome VARCHAR(120),
-    municipio_ibge VARCHAR(7) NOT NULL,
-    uf VARCHAR(2) NOT NULL,
-    solo_tipo SMALLINT NOT NULL,
-    ciclo_grupo VARCHAR(40) NOT NULL DEFAULT 'todos',
-    manejo VARCHAR(40) NOT NULL DEFAULT 'sequeiro',
-    safra VARCHAR(9) NOT NULL,
-    risco_pct SMALLINT NOT NULL,
-    decendios JSONB NOT NULL,
-    fonte_portaria VARCHAR(255),
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT zarc_recomendacao_chave
-        UNIQUE (zarc_crop_code, municipio_ibge, solo_tipo, ciclo_grupo, manejo, safra, risco_pct)
-);
-
-COMMENT ON TABLE zarc_recomendacao IS 'Official ZARC planting windows (MAPA/Embrapa). Reference data; populated by the open-data importer. One row per crop/município/soil/cycle/manejo/safra/risk level.';
-COMMENT ON COLUMN zarc_recomendacao.solo_tipo IS 'Raw ZARC Cod_Solo. Crop-dependent: a 3-class scheme (1=arenoso,2=médio,3=argiloso) or a finer 6-class scheme (11..16). solo.zarc_solo_tipo (1/2/3) is expanded to the matching codes at query time.';
-COMMENT ON COLUMN zarc_recomendacao.manejo IS 'Management system: sequeiro (rainfed) or irrigado.';
-COMMENT ON COLUMN zarc_recomendacao.risco_pct IS 'Climate-frustration risk threshold this window holds to: 20, 30 or 40 (%).';
-COMMENT ON COLUMN zarc_recomendacao.decendios IS 'JSON array of safe 10-day periods, numbered 1..36 across the year (3 per month).';
-
--- municipio
--- IBGE município reference (geocódigo, name, UF). Resolves a geocoded place name
--- to a 7-digit município code for ZARC lookups. Seeded by the ZARC importer.
-CREATE TABLE municipio (
-    geocodigo VARCHAR(7) PRIMARY KEY,
-    nome VARCHAR(120) NOT NULL,
-    nome_normalizado VARCHAR(120) NOT NULL,
-    uf VARCHAR(2) NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-COMMENT ON TABLE municipio IS 'IBGE município reference (geocódigo, name, UF). Resolves a geocoded place name to a município code for ZARC lookups.';
-COMMENT ON COLUMN municipio.nome_normalizado IS 'Lowercased, accent-stripped name for tolerant matching against geocoder output.';
-
 -- Seed: standard Köppen-Geiger codes (30 classes).
 INSERT INTO clima (koppen_code, koppen_label, descricao_pt) VALUES
     ('Af',  'Tropical rainforest',          'Tropical úmido (chuvas o ano todo)'),
@@ -558,16 +495,6 @@ INSERT INTO solo (sibcs_code, sibcs_label, descricao_pt, created_by) VALUES
     ('M', 'Chernossolos',  'Solos férteis com horizonte A chernozêmico (escuro, rico).',         '00000000-0000-0000-0000-000000000001'),
     ('T', 'Luvissolos',    'Solos com horizonte B textural e alta saturação por bases.',         '00000000-0000-0000-0000-000000000001');
 
--- Seed: solo.zarc_solo_tipo — approximate order-level mapping of the 13 seeded
--- SiBCS orders onto ZARC's three textural classes (by typical/dominant texture
--- of each order). SiBCS order does NOT strictly determine texture, so this is a
--- starting default — refine per soil survey where finer data exists.
--- Organossolos ('O') is left NULL: ZARC's mineral-texture scheme does not cover
--- organic soils.
-UPDATE solo SET zarc_solo_tipo = 1 WHERE sibcs_code IN ('R', 'E');                      -- arenoso
-UPDATE solo SET zarc_solo_tipo = 2 WHERE sibcs_code IN ('P', 'C', 'F', 'G', 'S', 'T');  -- médio
-UPDATE solo SET zarc_solo_tipo = 3 WHERE sibcs_code IN ('L', 'N', 'V', 'M');            -- argiloso
-
 -- =============================================================================
 -- OBSERVATION LOCATION (shared geographic context)
 -- =============================================================================
@@ -609,7 +536,6 @@ CREATE TABLE especie (
     nome_cientifico VARCHAR(255),
     genero VARCHAR(100),
     familia VARCHAR(100),
-    zarc_crop_code VARCHAR(60),
     variedade VARCHAR(255),
     unificada_para_id UUID,
     localizacao_id UUID,
@@ -685,10 +611,11 @@ CREATE TABLE especie_nome_popular (
 
 COMMENT ON TABLE especie_nome_popular IS 'Popular/common names for species';
 
--- especie_activity_log
-CREATE TABLE especie_activity_log (
+-- especie_variedade_activity_log
+CREATE TABLE especie_variedade_activity_log (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
+    variedade_id UUID,
     dado_botanico_id UUID NOT NULL,
     id_no_dado_botanico UUID NOT NULL,
     activity_type VARCHAR(50) NOT NULL,
@@ -698,10 +625,11 @@ CREATE TABLE especie_activity_log (
     column_data JSONB
 );
 
-COMMENT ON TABLE especie_activity_log IS 'Tracks all user activities (create, update, delete) on botanical data entries';
-COMMENT ON COLUMN especie_activity_log.activity_type IS 'Type of activity: create, update, delete, merge, etc.';
-COMMENT ON COLUMN especie_activity_log.modified_columns IS 'Comma-separated list of modified column names';
-COMMENT ON COLUMN especie_activity_log.column_data IS 'JSON object with column names and values that were changed';
+COMMENT ON TABLE especie_variedade_activity_log IS 'Tracks all user activities (create, update, delete) on crowdsourced botanical data, at species or variety level';
+COMMENT ON COLUMN especie_variedade_activity_log.variedade_id IS 'Set when the activity targets a specific variety; NULL for species-level data';
+COMMENT ON COLUMN especie_variedade_activity_log.activity_type IS 'Type of activity: create, update, delete, merge, etc.';
+COMMENT ON COLUMN especie_variedade_activity_log.modified_columns IS 'Comma-separated list of modified column names';
+COMMENT ON COLUMN especie_variedade_activity_log.column_data IS 'JSON object with column names and values that were changed';
 
 -- parte_da_planta
 CREATE TABLE parte_da_planta (
@@ -890,15 +818,14 @@ CREATE TABLE especie_polinizacao (
 COMMENT ON TABLE especie_polinizacao IS 'Pollination types and methods';
 
 -- especie_preferencia_solo
--- preferencia_solo_id: which soil this species prefers (the species attribute).
--- solo_id below: which soil was observed at the report location (observation context).
--- Both reference the same `solo` reference table.
+-- preferencia_solo: free-text description of the soil this species prefers
+-- (a species attribute). The soil observed at a report location is separate —
+-- it lives on observacao_localizacao, referenced here via localizacao_id.
 CREATE TABLE especie_preferencia_solo (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     variedade_id UUID,
-    preferencia_solo_id UUID NOT NULL,
-    
+    preferencia_solo TEXT NOT NULL,
     localizacao_id UUID,
     expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
@@ -1237,10 +1164,13 @@ CREATE TABLE planta_ou_semente (
     allowed_by UUID,
     allowed_at TIMESTAMP(3),
     created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMP(3),
+    deleted_by UUID
 );
 
 COMMENT ON TABLE planta_ou_semente IS 'Individual plant or seed instances';
+COMMENT ON COLUMN planta_ou_semente.deleted_at IS 'Soft-delete marker — when set, the plant card is hidden but recoverable; NULL = active.';
 COMMENT ON COLUMN planta_ou_semente.visibility IS 'private | public | super_public — see usuario_follow + usuario_block for enforcement.';
 
 -- planta_ou_semente_public (visibility-change history)
@@ -2506,20 +2436,26 @@ ADD CONSTRAINT fk_especie_nome_popular_created_by
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE especie_activity_log
-ADD CONSTRAINT fk_especie_activity_log_especie_id
+ALTER TABLE especie_variedade_activity_log
+ADD CONSTRAINT fk_especie_variedade_activity_log_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
     ON DELETE CASCADE;
 
-ALTER TABLE especie_activity_log
-ADD CONSTRAINT fk_especie_activity_log_dado_botanico_id
+ALTER TABLE especie_variedade_activity_log
+ADD CONSTRAINT fk_especie_variedade_activity_log_variedade_id
+    FOREIGN KEY (variedade_id)
+    REFERENCES variedade(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE especie_variedade_activity_log
+ADD CONSTRAINT fk_especie_variedade_activity_log_dado_botanico_id
     FOREIGN KEY (dado_botanico_id)
     REFERENCES dado_botanico(id)
     ON DELETE RESTRICT;
 
-ALTER TABLE especie_activity_log
-ADD CONSTRAINT fk_especie_activity_log_activity_by
+ALTER TABLE especie_variedade_activity_log
+ADD CONSTRAINT fk_especie_variedade_activity_log_activity_by
     FOREIGN KEY (activity_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
@@ -3174,6 +3110,12 @@ ADD CONSTRAINT fk_planta_ou_semente_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
+
+ALTER TABLE planta_ou_semente
+ADD CONSTRAINT fk_planta_ou_semente_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE planta_ou_semente_public
 ADD CONSTRAINT fk_planta_ou_semente_public_planta_ou_semente_id
@@ -3986,12 +3928,13 @@ CREATE INDEX IF NOT EXISTS idx_plantio_variedade_id           ON plantio(varieda
 CREATE INDEX IF NOT EXISTS idx_colheita_variedade_id          ON colheita(variedade_id)          WHERE variedade_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_produto_variedade_id           ON produto(variedade_id)           WHERE variedade_id IS NOT NULL;
 
--- especie_activity_log indexes
-CREATE INDEX IF NOT EXISTS idx_especie_activity_log_especie_id ON especie_activity_log(especie_id);
-CREATE INDEX IF NOT EXISTS idx_especie_activity_log_tabela_item ON especie_activity_log(dado_botanico_id, id_no_dado_botanico);
-CREATE INDEX IF NOT EXISTS idx_especie_activity_log_activity_by ON especie_activity_log(activity_by);
-CREATE INDEX IF NOT EXISTS idx_especie_activity_log_activity_at ON especie_activity_log(activity_at DESC);
-CREATE INDEX IF NOT EXISTS idx_especie_activity_log_activity_type ON especie_activity_log(activity_type);
+-- especie_variedade_activity_log indexes
+CREATE INDEX IF NOT EXISTS idx_especie_variedade_activity_log_especie_id ON especie_variedade_activity_log(especie_id);
+CREATE INDEX IF NOT EXISTS idx_especie_variedade_activity_log_variedade_id ON especie_variedade_activity_log(variedade_id) WHERE variedade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_especie_variedade_activity_log_tabela_item ON especie_variedade_activity_log(dado_botanico_id, id_no_dado_botanico);
+CREATE INDEX IF NOT EXISTS idx_especie_variedade_activity_log_activity_by ON especie_variedade_activity_log(activity_by);
+CREATE INDEX IF NOT EXISTS idx_especie_variedade_activity_log_activity_at ON especie_variedade_activity_log(activity_at DESC);
+CREATE INDEX IF NOT EXISTS idx_especie_variedade_activity_log_activity_type ON especie_variedade_activity_log(activity_type);
 
 -- dado_botanico_voto indexes
 CREATE INDEX IF NOT EXISTS idx_dado_botanico_voto_usuario_id ON dado_botanico_voto(usuario_id);
@@ -4177,7 +4120,7 @@ INSERT INTO tabela (nome) VALUES
     ('dado_botanico'),
     ('dado_botanico_voto'),
     ('dado_botanico_referencia'),
-    ('especie_activity_log'),
+    ('especie_variedade_activity_log'),
     ('user_activity_log'),
     ('unidade'),
     ('produto'),
@@ -4222,9 +4165,6 @@ ON CONFLICT (nome) DO NOTHING;
 -- The per-observation 8-column geographic block was extracted into
 -- `observacao_localizacao`. clima_id / solo_id FKs now live there; each
 -- especie_* observation references a location via localizacao_id.
--- The only column that remains a direct solo FK on an observation table is
--- `especie_preferencia_solo.preferencia_solo_id` (the species-level attribute,
--- distinct from the observation's location-level solo_id).
 -- =============================================================================
 
 -- solo: moderation FKs
@@ -4258,12 +4198,6 @@ ADD CONSTRAINT fk_observacao_localizacao_solo_deteccao_id
 ALTER TABLE solo_deteccao
 ADD CONSTRAINT fk_solo_deteccao_solo_id
     FOREIGN KEY (solo_id) REFERENCES solo(id) ON DELETE SET NULL;
-
--- especie_preferencia_solo: species-attribute FK to solo
--- (distinct from the observation's location.solo_id)
-ALTER TABLE especie_preferencia_solo
-ADD CONSTRAINT fk_especie_preferencia_solo_preferencia_solo_id
-    FOREIGN KEY (preferencia_solo_id) REFERENCES solo(id) ON DELETE RESTRICT;
 
 -- localizacao_id FKs on every especie_* observation table
 ALTER TABLE especie_habitat_natural
@@ -4324,21 +4258,12 @@ CREATE INDEX idx_solo_deteccao_detected_at ON solo_deteccao(detected_at);
 CREATE INDEX idx_solo_deteccao_solo_id     ON solo_deteccao(solo_id);
 CREATE INDEX idx_observacao_localizacao_solo_deteccao_id ON observacao_localizacao(solo_deteccao_id);
 
--- zarc_recomendacao: assessments filter by município, then by crop
-CREATE INDEX idx_zarc_recomendacao_municipio ON zarc_recomendacao(municipio_ibge);
-CREATE INDEX idx_zarc_recomendacao_crop      ON zarc_recomendacao(zarc_crop_code);
-
--- municipio: tolerant name lookups from geocoder output
-CREATE INDEX idx_municipio_nome_uf ON municipio(nome_normalizado, uf);
-
--- plantio: ZARC assessment joins through the planting's location
+-- plantio: index for joins through the planting's location
 CREATE INDEX IF NOT EXISTS idx_plantio_localizacao_id ON plantio(localizacao_id) WHERE localizacao_id IS NOT NULL;
 
 -- clima_previsao_log: monthly quota rollups by requested_at; cell lookups
 CREATE INDEX idx_clima_previsao_log_requested_at ON clima_previsao_log(requested_at);
 CREATE INDEX idx_clima_previsao_log_lat_lon      ON clima_previsao_log(lat_rounded, lon_rounded);
-
-CREATE INDEX idx_especie_preferencia_solo_preferencia_solo_id  ON especie_preferencia_solo(preferencia_solo_id);
 
 CREATE INDEX idx_especie_habitat_natural_localizacao_id          ON especie_habitat_natural(localizacao_id);
 CREATE INDEX idx_especie_polinizacao_localizacao_id              ON especie_polinizacao(localizacao_id);

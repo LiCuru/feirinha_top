@@ -4,7 +4,6 @@ import { PlantaAuthService } from '../planta/plantaAuthService';
 import { PlantioAuthService } from './plantioAuthService';
 import { Visibility, isValidVisibility, visibilityFromBoolean } from '../social/socialGraphService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
-import { ZarcService } from '../geo/zarcService';
 
 interface CreatePlantioInput {
     /** Optional: link to a specific plant. If provided, especie is inherited. */
@@ -14,7 +13,7 @@ interface CreatePlantioInput {
     /** Optional: scientific name; espécie is search-or-created. */
     especie_nome_cientifico?: string;
     grupo_id?: string | null;
-    /** Optional: geographic context (observacao_localizacao) for ZARC assessment. */
+    /** Optional: geographic context — links to an observacao_localizacao. */
     localizacao_id?: string | null;
     data_plantio?: string | null;
     /** Optional: free-text description of the planting. */
@@ -277,18 +276,10 @@ export class PlantioService {
         });
         if (!plantio) throw new NotFoundError('Plantio');
 
-        // ZARC planting-risk assessment — advisory context for the detail view.
-        // A ZARC failure must never block a plantio read, so it degrades to null.
-        const zarc = await ZarcService.assessPlantio(plantioId).catch((err) => {
-            console.error('PlantioService.getById: ZARC assessment failed', err);
-            return null;
-        });
-
         const isOwner = plantio.created_by === viewerId;
         const { plantio_imagens, planta_ou_semente, public_changes, ...rest } = plantio;
         return {
             ...rest,
-            zarc,
             creator: toUserProfile(rest.creator),
             visibility_creator: toUserProfile(public_changes[0]?.public_changer ?? null),
             // Back-compat: also expose `public` boolean for existing frontends.

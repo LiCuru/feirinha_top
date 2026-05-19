@@ -85,6 +85,25 @@ export const removePlanta = async (req: Request, res: Response): Promise<void> =
     } catch (e) { handleServiceError(e, res); }
 };
 
+// Soft-deleted plants owned by the user — the recovery list.
+export const listDeletedPlantas = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await PlantaService.listDeleted(userId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+// Restore a soft-deleted plant back into the owner's listing.
+export const restorePlanta = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        await PlantaService.restore(req.params.plantaId, userId);
+        res.status(204).end();
+    } catch (e) { handleServiceError(e, res); }
+};
+
 // ── Sub-resources ────────────────────────────────────────────────────────────
 
 export const updatePlantaNome = async (req: Request, res: Response): Promise<void> => {

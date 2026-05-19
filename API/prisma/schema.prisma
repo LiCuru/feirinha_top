@@ -907,9 +907,6 @@ model Solo {
   sibcs_code   String?   @unique @db.VarChar(20)
   sibcs_label  String    @db.VarChar(255)
   descricao_pt String?
-  // ZARC textural class this SiBCS soil maps to: 1=arenoso, 2=médio, 3=argiloso.
-  // Nullable — ZARC groups by texture, not SiBCS order, so the mapping is curated.
-  zarc_solo_tipo Int?    @db.SmallInt
   banned       Boolean   @default(false)
   banned_by    String?   @db.Uuid
   banned_at    DateTime? @db.Timestamp(3)
@@ -918,6 +915,7 @@ model Solo {
 
   lookup_cache SoloLookupCache[]
   observacoes  ObservacaoLocalizacao[]
+  deteccoes    SoloDeteccao[]
 
   @@map("solo")
 }
@@ -969,81 +967,64 @@ model ClimaPrevisaoCache {
 
 // Geographic context shared across all especie_* observation tables. One row
 // per observation; clima/solo are derived from coords.
-model ObservacaoLocalizacao {
-  id          String   @id @default(uuid()) @db.Uuid
-  city        String?  @db.VarChar(100)
-  state       String?  @db.VarChar(100)
-  country     String?  @default("Brasil") @db.VarChar(100)
-  latitude    Decimal? @db.Decimal(10, 8)
-  longitude   Decimal? @db.Decimal(11, 8)
-  clima_id    String?  @db.Uuid
-  solo_id     String?  @db.Uuid
-  solo_source String?  @db.VarChar(20)
-  created_at  DateTime @default(now()) @db.Timestamp(3)
+// Append-only audit log of PronaSolos soil-detection lookups (EMBRAPA WFS).
+// One row per WFS query — success, no-coverage, no-match or HTTP error alike —
+// capturing the raw SiBCS attributes returned by the soil map.
+model SoloDeteccao {
+  id                      String   @id @default(uuid()) @db.Uuid
+  latitude                Decimal  @db.Decimal(10, 8)
+  longitude               Decimal  @db.Decimal(11, 8)
+  lat_rounded             Decimal  @db.Decimal(6, 2)
+  lon_rounded             Decimal  @db.Decimal(7, 2)
+  pronasolos_simbolos     String?  @db.VarChar(50)
+  pronasolos_ordem        String?  @db.VarChar(100)
+  pronasolos_subordem     String?  @db.VarChar(100)
+  pronasolos_grande_grupo String?  @db.VarChar(100)
+  pronasolos_classe_dom   String?  @db.VarChar(255)
+  pronasolos_leg_desc     String?
+  resposta_bruta          Json?
+  solo_id                 String?  @db.Uuid
+  status                  String   @db.VarChar(20)
+  erro_mensagem           String?
+  http_status             Int?
+  wfs_layer               String   @default("geonode:brasil_solos_5m_20201104") @db.VarChar(120)
+  source                  String   @default("pronasolos") @db.VarChar(20)
+  detected_at             DateTime @default(now()) @db.Timestamp(3)
 
-  clima      Clima?      @relation(fields: [clima_id], references: [id], onDelete: SetNull)
-  solo       Solo?       @relation(fields: [solo_id],  references: [id], onDelete: SetNull)
+  solo        Solo?                   @relation(fields: [solo_id], references: [id], onDelete: SetNull)
+  observacoes ObservacaoLocalizacao[]
+
+  @@index([lat_rounded, lon_rounded])
+  @@index([detected_at])
+  @@index([solo_id])
+  @@map("solo_deteccao")
+}
+
+model ObservacaoLocalizacao {
+  id               String   @id @default(uuid()) @db.Uuid
+  city             String?  @db.VarChar(100)
+  state            String?  @db.VarChar(100)
+  country          String?  @default("Brasil") @db.VarChar(100)
+  latitude         Decimal? @db.Decimal(10, 8)
+  longitude        Decimal? @db.Decimal(11, 8)
+  clima_id         String?  @db.Uuid
+  solo_id          String?  @db.Uuid
+  solo_source      String?  @db.VarChar(20)
+  solo_deteccao_id String?  @db.Uuid
+  created_at       DateTime @default(now()) @db.Timestamp(3)
+
+  clima         Clima?        @relation(fields: [clima_id], references: [id], onDelete: SetNull)
+  solo          Solo?         @relation(fields: [solo_id],  references: [id], onDelete: SetNull)
+  solo_deteccao SoloDeteccao? @relation(fields: [solo_deteccao_id], references: [id], onDelete: SetNull)
   especies   Especie[]
   variedades Variedade[]
   plantios   Plantio[]
 
   @@index([clima_id])
   @@index([solo_id])
+  @@index([solo_deteccao_id])
   @@index([latitude, longitude])
   @@map("observacao_localizacao")
-}
-
-// (lat, lon) -> IBGE município. Memoizes the reverse-geocode seam so ZARC
-// lookups — which key on município, not on a coordinate — avoid repeat HTTP.
-model MunicipioLookupCache {
-  lat_rounded    Decimal  @db.Decimal(6, 2)
-  lon_rounded    Decimal  @db.Decimal(7, 2)
-  municipio_ibge String   @db.VarChar(7)
-  municipio_nome String?  @db.VarChar(120)
-  uf             String   @db.VarChar(2)
-  looked_up_at   DateTime @default(now()) @db.Timestamp(3)
-
-  @@id([lat_rounded, lon_rounded])
-  @@map("municipio_lookup_cache")
-}
-
-// Official ZARC (Zoneamento Agrícola de Risco Climático) planting window.
-// One row per (crop, município, soil class, cultivar cycle group, safra, risk
-// level): `decendios` is the list of 10-day periods (1..36) in which planting
-// that crop keeps climate-frustration risk at or below `risco_pct`. Seeded from
-// MAPA portarias / refreshed from the ZARC API via ZarcService.refreshSafra.
-model ZarcRecomendacao {
-  id             String   @id @default(uuid()) @db.Uuid
-  zarc_crop_code String   @db.VarChar(60)
-  cultura_nome   String?  @db.VarChar(120)
-  municipio_ibge String   @db.VarChar(7)
-  uf             String   @db.VarChar(2)
-  solo_tipo      Int      @db.SmallInt
-  ciclo_grupo    String   @default("todos") @db.VarChar(40)
-  manejo         String   @default("sequeiro") @db.VarChar(40)
-  safra          String   @db.VarChar(9)
-  risco_pct      Int      @db.SmallInt
-  decendios      Json
-  fonte_portaria String?  @db.VarChar(255)
-  created_at     DateTime @default(now()) @db.Timestamp(3)
-
-  @@unique([zarc_crop_code, municipio_ibge, solo_tipo, ciclo_grupo, manejo, safra, risco_pct], name: "zarc_recomendacao_chave")
-  @@index([municipio_ibge])
-  @@index([zarc_crop_code])
-  @@map("zarc_recomendacao")
-}
-
-// IBGE município reference (geocódigo, name, UF). Resolves a geocoded place name
-// to a 7-digit município code for ZARC lookups. Seeded by the ZARC importer.
-model Municipio {
-  geocodigo        String   @id @db.VarChar(7)
-  nome             String   @db.VarChar(120)
-  nome_normalizado String   @db.VarChar(120)
-  uf               String   @db.VarChar(2)
-  created_at       DateTime @default(now()) @db.Timestamp(3)
-
-  @@index([nome_normalizado, uf])
-  @@map("municipio")
 }
 
 model Especie {
@@ -1051,9 +1032,6 @@ model Especie {
   nome_cientifico    String?  @db.VarChar(255)
   genero             String?  @db.VarChar(100)
   familia            String?  @db.VarChar(100)
-  // ZARC crop key — maps this espécie onto the official ZARC crop catalogue.
-  // Null when the espécie has no ZARC zoning (ZARC covers ~40 crops).
-  zarc_crop_code     String?  @db.VarChar(60)
   // When set, this row is a merged-away duplicate pointing at the canonical especie.
   unificada_para_id  String?  @db.Uuid
   localizacao_id     String?  @db.Uuid
@@ -1454,6 +1432,9 @@ model PlantaOuSemente {
   allowed_at    DateTime? @db.Timestamp(3)
   created_by    String    @db.Uuid
   created_at    DateTime  @default(now()) @db.Timestamp(3)
+  // Soft-delete: when set, the plant card is hidden from listings but recoverable.
+  deleted_at    DateTime? @db.Timestamp(3)
+  deleted_by    String?   @db.Uuid
 
   // Relations
   especie         Especie                 @relation(fields: [especie_id], references: [id], onDelete: Cascade)
@@ -1588,7 +1569,7 @@ model Plantio {
   variedade_id         String?   @db.Uuid
   grupo_id             String?   @db.Uuid
   planta_ou_semente_id String?   @db.Uuid
-  // Where this planting happened — geographic context for the ZARC assessment.
+  // Where this planting happened — optional geographic context.
   localizacao_id       String?   @db.Uuid
   data_plantio         DateTime? @db.Date
   descricao            String?   @db.Text

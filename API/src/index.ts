@@ -64,17 +64,18 @@ import {
 import {
     createPlanta, listMyPlantas, listPublicPlantas, getPlanta,
     setPlantaPublic, setPlantaVisibility, removePlanta,
+    listDeletedPlantas, restorePlanta,
     updatePlantaNome, updatePlantaDescricao, updatePlantaEspecie,
     listPlantaImagens, addPlantaImagem, setPlantaImagemPrincipal, removePlantaImagem,
 } from './controllers/planta.controllers';
 import {
     searchEspecies, createEspecie, listVariedadesForEspecie, createVariedade,
     mergeEspecies, listEspecieUnificacoes, desfazerUnificacao,
+    getEspecieProfile, listEspecieProfileOpcoes, addEspecieProfileEntry,
 } from './controllers/especie.controllers';
 import {
     listClimas, classifyClima, getClimaByCode,
     createLocalizacao, getLocalizacao, getPrevisaoTempo,
-    assessZarc, listZarcRecomendacoes, recommendZarcCrops,
 } from './controllers/geo.controllers';
 import {
     getPlantaVisibilityProposal, proposePlantaVisibility,
@@ -624,6 +625,7 @@ taskRouter.delete('/auth/grupos/:grupoId/grants/:grantId',                  ...A
 taskRouter.post  ('/auth/plantas',                              ...A, validateBody(createPlantaBody),                                     createPlanta);
 taskRouter.get   ('/auth/plantas',                              ...A,                                                                     listMyPlantas);
 taskRouter.get   ('/auth/plantas/public',                       ...A,                                                                     listPublicPlantas);
+taskRouter.get   ('/auth/plantas/deleted',                      ...A,                                                                     listDeletedPlantas);
 taskRouter.get   ('/auth/plantas/:plantaId',                    ...A, validateParams(plantaIdParams),                                     getPlanta);
 taskRouter.put   ('/auth/plantas/:plantaId/public',             ...A, validateParams(plantaIdParams),     validateBody(setPlantaPublicBody),    setPlantaPublic);
 taskRouter.put   ('/auth/plantas/:plantaId/visibility',         ...A, validateParams(plantaIdParams),     validateBody(setPlantaVisibilityBody), setPlantaVisibility);
@@ -632,6 +634,7 @@ taskRouter.post  ('/auth/plantas/:plantaId/visibility-proposal', ...A, validateP
 taskRouter.post  ('/auth/plantas/:plantaId/visibility-proposal/:proposalId/vote', ...A, validateParams(plantaVisibilityProposalParams), validateBody(plantaVisibilityVoteBody), votePlantaVisibility);
 taskRouter.delete('/auth/plantas/:plantaId/visibility-proposal/:proposalId',      ...A, validateParams(plantaVisibilityProposalParams),                                       cancelPlantaVisibilityProposal);
 taskRouter.delete('/auth/plantas/:plantaId',                    ...A, validateParams(plantaIdParams),                                     removePlanta);
+taskRouter.post  ('/auth/plantas/:plantaId/restaurar',          ...A, validateParams(plantaIdParams),                                     restorePlanta);
 
 taskRouter.put   ('/auth/plantas/:plantaId/nome',               ...A, validateParams(plantaIdParams),     validateBody(updatePlantaNomeBody),      updatePlantaNome);
 taskRouter.put   ('/auth/plantas/:plantaId/descricao',          ...A, validateParams(plantaIdParams),     validateBody(updatePlantaDescricaoBody), updatePlantaDescricao);
@@ -656,6 +659,11 @@ taskRouter.post  ('/auth/especies',                                       ...A, 
 taskRouter.get   ('/auth/especies/:especieId/variedades',                 ...A, validateParams(especieIdParams),                                      listVariedadesForEspecie);
 taskRouter.post  ('/auth/especies/:especieId/variedades',                 ...A, validateParams(especieIdParams), validateBody(createVariedadeBody),   createVariedade);
 
+// Espécie profile — crowdsourced botanical data (11 categories) + activity log.
+taskRouter.get   ('/auth/especies/profile/:categoria/opcoes',             ...A,                                                                       listEspecieProfileOpcoes);
+taskRouter.get   ('/auth/especies/:especieId/profile',                    ...A, validateParams(especieIdParams),                                      getEspecieProfile);
+taskRouter.post  ('/auth/especies/:especieId/profile/:categoria',         ...A, validateParams(especieIdParams),                                      addEspecieProfileEntry);
+
 // Planta-admin: species deduplication. Gated by the planta_admin/gerenciar grant.
 taskRouter.get   ('/admin/especies/unificacoes', authenticateSession, requireGrant('planta_admin', 'gerenciar'),                          listEspecieUnificacoes);
 taskRouter.post  ('/admin/especies/unificar',    authenticateSession, requireGrant('planta_admin', 'gerenciar'), validateBody(mergeEspeciesBody), mergeEspecies);
@@ -671,12 +679,6 @@ taskRouter.get   ('/auth/clima/codigo/:koppenCode',         ...A, validateParams
 taskRouter.post  ('/auth/localizacoes',                     ...A, validateBody(createLocalizacaoBody),     createLocalizacao);
 taskRouter.get   ('/auth/localizacoes/:localizacaoId',      ...A, validateParams(localizacaoIdParams),     getLocalizacao);
 taskRouter.get   ('/auth/previsao-tempo',                   ...A,                                          getPrevisaoTempo);
-// ZARC planting-risk zoning: assess a planting date against the official
-// low-climate-risk window, list every window for a coordinate's município, or
-// ask "what can I plant here now?" (o-que-plantar).
-taskRouter.get   ('/auth/zarc/avaliar',                     ...A,                                          assessZarc);
-taskRouter.get   ('/auth/zarc/recomendacoes',               ...A,                                          listZarcRecomendacoes);
-taskRouter.get   ('/auth/zarc/o-que-plantar',               ...A,                                          recommendZarcCrops);
 
 // ── Plantios (Stage 2) ──────────────────────────────────────────────────────
 // Same LGPD private-by-default + moderation pattern as plantas.

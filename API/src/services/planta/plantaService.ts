@@ -174,10 +174,11 @@ export class PlantaService {
         return this.getById(plantaId, creatorId);
     }
 
-    /** Plants the user owns. Owner sees all (regardless of public/denounced). */
+    /** Plants the user owns. Owner sees all (regardless of public/denounced).
+     *  Soft-deleted plants are excluded — they live in {@link listDeleted}. */
     static async listMine(usuarioId: string) {
         const plantas = await prisma.plantaOuSemente.findMany({
-            where: { created_by: usuarioId },
+            where: { created_by: usuarioId, deleted_at: null },
             orderBy: { created_at: 'desc' },
             select: this.summarySelect,
         });
@@ -226,7 +227,12 @@ export class PlantaService {
     /** Public feed of plants from other users (LGPD: only public AND not denounced). */
     static async listPublic(viewerId: string, limit = 50) {
         const plantas = await prisma.plantaOuSemente.findMany({
-            where: { visibility: 'super_public', denounced: false, created_by: { not: viewerId } },
+            where: {
+                visibility: 'super_public',
+                denounced: false,
+                created_by: { not: viewerId },
+                deleted_at: null,
+            },
             orderBy: { created_at: 'desc' },
             take: Math.min(Math.max(limit, 1), 100),
             select: this.summarySelect,
@@ -392,12 +398,36 @@ export class PlantaService {
         return this.setVisibility(plantaId, userId, visibilityFromBoolean(isPublic));
     }
 
-    /** Soft-delete via cascade not used here — plantings/harvests reference plantas
-     *  only loosely. We hard-delete because the schema gives us cascading cleanup
-     *  of nomes/descricoes/imagens. */
+    /**
+     * Soft-delete a plant card: it disappears from the owner's listing but the
+     * row and all its sub-resources (nomes/descricoes/imagens/plantios) are kept
+     * so it can be restored via {@link restore}.
+     */
     static async remove(plantaId: string, userId: string) {
         await PlantaAuthService.assertCanManage(userId, plantaId);
-        await prisma.plantaOuSemente.delete({ where: { id: plantaId } });
+        await prisma.plantaOuSemente.update({
+            where: { id: plantaId },
+            data: { deleted_at: new Date(), deleted_by: userId },
+        });
+    }
+
+    /** Restore a soft-deleted plant card back into the owner's listing. */
+    static async restore(plantaId: string, userId: string) {
+        await PlantaAuthService.assertCanManage(userId, plantaId);
+        await prisma.plantaOuSemente.update({
+            where: { id: plantaId },
+            data: { deleted_at: null, deleted_by: null },
+        });
+    }
+
+    /** Soft-deleted plants the user owns — the recovery list. */
+    static async listDeleted(usuarioId: string) {
+        const plantas = await prisma.plantaOuSemente.findMany({
+            where: { created_by: usuarioId, deleted_at: { not: null } },
+            orderBy: { deleted_at: 'desc' },
+            select: this.summarySelect,
+        });
+        return plantas.map((p) => this.toSummary(p, false));
     }
 
     // ── shared select shape for list views ─────────────────────────────────────
@@ -413,6 +443,7 @@ export class PlantaService {
         allowed: true,
         created_by: true,
         created_at: true,
+        deleted_at: true,
         especie: { select: { id: true, nome_cientifico: true, genero: true, familia: true } },
         creator: { select: userProfileSelect },
         // For the popular name we want the most-recent name's setter as the
@@ -479,6 +510,7 @@ export class PlantaService {
         allowed: p.allowed,
         created_by: p.created_by,
         created_at: p.created_at,
+        deleted_at: p.deleted_at ?? null,
         especie: p.especie,
         creator: toUserProfile(p.creator),
         can_share: canShare,

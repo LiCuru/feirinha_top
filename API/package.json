@@ -61,7 +61,6 @@
     "test:watch": "jest --watch",
     "test:watchAll": "jest --watchAll",
     "test:errors": "jest --silent --no-verbose --forceExit 2>&1 | tee test.txt"
-
   },
   "devDependencies": {
     "@types/bcrypt": "^5.0.2",

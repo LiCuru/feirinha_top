@@ -2,7 +2,6 @@ import { Request, Response } from 'express';
 import { ClimaService } from '../services/geo/climaService';
 import { ObservacaoLocalizacaoService } from '../services/geo/observacaoLocalizacaoService';
 import { ClimaPrevisaoService } from '../services/geo/climaPrevisaoService';
-import { ZarcService } from '../services/geo/zarcService';
 import { handleServiceError } from '../middleware/errorHandler';
 import '../middleware/sessionAuth';
 
@@ -73,83 +72,5 @@ export const getPrevisaoTempo = async (req: Request, res: Response): Promise<voi
       return;
     }
     res.json(forecast);
-  } catch (e) { handleServiceError(e, res); }
-};
-
-// ── ZARC (zoneamento agrícola de risco climático) ───────────────────────────
-
-// Parse an optional ISO date query param; throws nothing — returns null when
-// absent, and the caller rejects an unparseable value.
-const toDate = (v: unknown): Date | null => {
-  if (typeof v !== 'string' || v.trim() === '') return null;
-  const d = new Date(v.trim());
-  return Number.isNaN(d.getTime()) ? new Date(NaN) : d;
-};
-
-export const assessZarc = async (req: Request, res: Response): Promise<void> => {
-  try {
-    if (!requireAuth(req, res)) return;
-
-    const especieId = typeof req.query.especie_id === 'string' ? req.query.especie_id.trim() : '';
-    if (!especieId) {
-      res.status(400).json({ error: 'especie_id é obrigatório', code: 'VALIDATION_ERROR' });
-      return;
-    }
-    const dataPlantio = toDate(req.query.data);
-    if (dataPlantio && Number.isNaN(dataPlantio.getTime())) {
-      res.status(400).json({ error: 'data inválida (use YYYY-MM-DD)', code: 'VALIDATION_ERROR' });
-      return;
-    }
-    const soloTipo = toNum(req.query.solo_tipo);
-
-    res.json(await ZarcService.assessByEspecie({
-      especieId,
-      latitude: toNum(req.query.lat),
-      longitude: toNum(req.query.lon),
-      soloTextural: Number.isFinite(soloTipo) ? soloTipo : null,
-      dataPlantio,
-      cicloGrupo: typeof req.query.ciclo_grupo === 'string' ? req.query.ciclo_grupo : null,
-      manejo: typeof req.query.manejo === 'string' ? req.query.manejo : null,
-      safra: typeof req.query.safra === 'string' ? req.query.safra : null,
-    }));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-// "What to plant" — given a place (coords or município code) and a date, the
-// crops whose ZARC window is open now. The inverse of assessZarc.
-export const recommendZarcCrops = async (req: Request, res: Response): Promise<void> => {
-  try {
-    if (!requireAuth(req, res)) return;
-
-    const dataPlantio = toDate(req.query.data);
-    if (!dataPlantio || Number.isNaN(dataPlantio.getTime())) {
-      res.status(400).json({ error: 'data é obrigatória (use YYYY-MM-DD)', code: 'VALIDATION_ERROR' });
-      return;
-    }
-    const lat = toNum(req.query.lat);
-    const lon = toNum(req.query.lon);
-    const soloTipo = toNum(req.query.solo_tipo);
-
-    res.json(await ZarcService.recommendCrops({
-      latitude: Number.isFinite(lat) ? lat : undefined,
-      longitude: Number.isFinite(lon) ? lon : undefined,
-      municipioIbge: typeof req.query.municipio === 'string' ? req.query.municipio : null,
-      dataPlantio,
-      soloTextural: Number.isFinite(soloTipo) ? soloTipo : null,
-      manejo: typeof req.query.manejo === 'string' ? req.query.manejo : null,
-      safra: typeof req.query.safra === 'string' ? req.query.safra : null,
-    }));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-export const listZarcRecomendacoes = async (req: Request, res: Response): Promise<void> => {
-  try {
-    if (!requireAuth(req, res)) return;
-    res.json(await ZarcService.listRecomendacoes({
-      latitude: toNum(req.query.lat),
-      longitude: toNum(req.query.lon),
-      zarcCropCode: typeof req.query.crop === 'string' ? req.query.crop : null,
-      safra: typeof req.query.safra === 'string' ? req.query.safra : null,
-    }));
   } catch (e) { handleServiceError(e, res); }
 };

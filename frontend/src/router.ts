@@ -16,7 +16,7 @@ import VerifyEmail from './views/VerifyEmail.vue'
 import TermosEPolitica from './views/TermosEPolitica.vue'
 import AdminTermos from './views/AdminTermos.vue'
 import PlantaAdmin from './views/PlantaAdmin.vue'
-import OQuePlantar from './views/OQuePlantar.vue'
+import EspecieProfile from './views/EspecieProfile.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -36,7 +36,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/grupos/:grupoId', name: 'atualizar-grupo', component: AtualizarGrupo,    meta: { requiresAuth: true } },
   { path: '/plantas',           name: 'plantas',           component: MinhasPlantas,    meta: { requiresAuth: true } },
   { path: '/plantas/:plantaId', name: 'atualizar-planta',  component: AtualizarPlanta,  meta: { requiresAuth: true } },
-  { path: '/o-que-plantar',     name: 'o-que-plantar',     component: OQuePlantar,      meta: { requiresAuth: true } },
+  { path: '/perfil-especie/:especieId?', name: 'perfil-especie', component: EspecieProfile, meta: { requiresAuth: true } },
   { path: '/plantios/:plantioId',  name: 'plantio-detail',  component: PlantioDetail,  meta: { requiresAuth: true } },
   { path: '/colheitas/:colheitaId', name: 'colheita-detail', component: ColheitaDetail, meta: { requiresAuth: true } },
   { path: '/u/:slug',                name: 'user-profile',    component: UserProfile,    meta: { requiresAuth: true } },

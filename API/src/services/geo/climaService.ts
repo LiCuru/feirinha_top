@@ -1,9 +1,42 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import * as zlib from 'zlib';
 import { prisma } from '../../prismaClient';
 import { NotFoundError } from '../../middleware/errorHandler';
 import { parseCoords, roundCoord } from './coordUtils';
 
 /** clima_lookup_cache grid resolution: 2 decimal places (~1.1 km at the equator). */
 const CACHE_DECIMALS = 2;
+
+// ── Köppen-Geiger raster ─────────────────────────────────────────────────────
+// Beck, H.E. et al. (2018), "Present and future Köppen-Geiger climate
+// classification maps at 1-km resolution", Nature Scientific Data (CC BY 4.0).
+// The bundled file is the present-day 0.083° (~10 km) map, converted to a
+// gzipped row-major 8-bit byte array — one cell per pixel, global extent,
+// origin top-left. Pixel values 1..30 map to KOPPEN_LEGEND; 0 = ocean/no-data.
+const KOPPEN_LEGEND: readonly string[] = [
+    'Af', 'Am', 'Aw', 'BWh', 'BWk', 'BSh', 'BSk', 'Csa', 'Csb', 'Csc',
+    'Cwa', 'Cwb', 'Cwc', 'Cfa', 'Cfb', 'Cfc', 'Dsa', 'Dsb', 'Dsc', 'Dsd',
+    'Dwa', 'Dwb', 'Dwc', 'Dwd', 'Dfa', 'Dfb', 'Dfc', 'Dfd', 'ET', 'EF',
+];
+const KOPPEN_RASTER_WIDTH = 4320;
+const KOPPEN_RASTER_HEIGHT = 2160;
+const KOPPEN_RASTER_PATH = process.env.KOPPEN_RASTER_PATH
+    ?? path.resolve(__dirname, '../../../data/koppen-geiger.bin.gz');
+
+/** The decompressed raster, loaded once on first use (`null` if unreadable). */
+let koppenRaster: Uint8Array | null | undefined;
+function loadKoppenRaster(): Uint8Array | null {
+    if (koppenRaster === undefined) {
+        try {
+            koppenRaster = zlib.gunzipSync(fs.readFileSync(KOPPEN_RASTER_PATH));
+        } catch (err) {
+            console.error('ClimaService: could not load the Köppen raster', err);
+            koppenRaster = null;
+        }
+    }
+    return koppenRaster;
+}
 
 export interface ClimaClassification {
     clima_id: string | null;
@@ -45,7 +78,7 @@ export class ClimaService {
             return { clima_id: cached.clima_id, koppen_code: cached.clima.koppen_code, from_cache: true };
         }
 
-        const code = (koppenCodeHint ?? (await this.deriveKoppenCode(lat, lon)))?.trim() || null;
+        const code = (koppenCodeHint ?? this.deriveKoppenCode(lat, lon))?.trim() || null;
         if (!code) return { clima_id: null, koppen_code: null, from_cache: false };
 
         const clima = await prisma.clima.findUnique({
@@ -81,28 +114,19 @@ export class ClimaService {
     }
 
     /**
-     * Derive a Köppen-Geiger code from a coordinate.
-     *
-     * Integration seam for the in-process Köppen-Geiger raster. When
-     * KOPPEN_RASTER_URL is configured the lookup is delegated to that service;
-     * otherwise classification is skipped (clima_id stays null) so observations
-     * can still be recorded without a climate tag.
+     * Derive a Köppen-Geiger code from a coordinate via an in-process lookup in
+     * the bundled Beck et al. raster. Returns null over ocean / no-data, or when
+     * the raster cannot be read — so observations are still recorded, just
+     * without a climate tag.
      */
-    private static async deriveKoppenCode(lat: number, lon: number): Promise<string | null> {
-        const endpoint = process.env.KOPPEN_RASTER_URL;
-        if (!endpoint) return null;
-        try {
-            const url = `${endpoint}${endpoint.includes('?') ? '&' : '?'}lat=${lat}&lon=${lon}`;
-            const res = await fetch(url);
-            if (!res.ok) {
-                console.error(`ClimaService: Köppen raster lookup failed (${res.status})`);
-                return null;
-            }
-            const data = (await res.json()) as { koppen_code?: string };
-            return typeof data.koppen_code === 'string' ? data.koppen_code : null;
-        } catch (err) {
-            console.error('ClimaService: Köppen raster lookup error', err);
-            return null;
-        }
+    private static deriveKoppenCode(lat: number, lon: number): string | null {
+        const raster = loadKoppenRaster();
+        if (!raster) return null;
+        const w = KOPPEN_RASTER_WIDTH;
+        const h = KOPPEN_RASTER_HEIGHT;
+        // Map the coordinate to a pixel (origin top-left), clamped to bounds.
+        const px = Math.min(Math.max(Math.floor(((lon + 180) / 360) * w), 0), w - 1);
+        const py = Math.min(Math.max(Math.floor(((90 - lat) / 180) * h), 0), h - 1);
+        return KOPPEN_LEGEND[raster[py * w + px] - 1] ?? null;
     }
 }

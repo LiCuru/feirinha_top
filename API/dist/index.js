@@ -430,6 +430,7 @@ taskRouter.delete('/auth/grupos/:grupoId/grants/:grantId', ...A, (0, validation_
 taskRouter.post('/auth/plantas', ...A, (0, validation_1.validateBody)(validationPerfil_1.createPlantaBody), planta_controllers_1.createPlanta);
 taskRouter.get('/auth/plantas', ...A, planta_controllers_1.listMyPlantas);
 taskRouter.get('/auth/plantas/public', ...A, planta_controllers_1.listPublicPlantas);
+taskRouter.get('/auth/plantas/deleted', ...A, planta_controllers_1.listDeletedPlantas);
 taskRouter.get('/auth/plantas/:plantaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), planta_controllers_1.getPlanta);
 taskRouter.put('/auth/plantas/:plantaId/public', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setPlantaPublicBody), planta_controllers_1.setPlantaPublic);
 taskRouter.put('/auth/plantas/:plantaId/visibility', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setPlantaVisibilityBody), planta_controllers_1.setPlantaVisibility);
@@ -438,6 +439,7 @@ taskRouter.post('/auth/plantas/:plantaId/visibility-proposal', ...A, (0, validat
 taskRouter.post('/auth/plantas/:plantaId/visibility-proposal/:proposalId/vote', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaVisibilityProposalParams), (0, validation_1.validateBody)(validationPerfil_1.plantaVisibilityVoteBody), plantaVisibilityProposal_controllers_1.votePlantaVisibility);
 taskRouter.delete('/auth/plantas/:plantaId/visibility-proposal/:proposalId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaVisibilityProposalParams), plantaVisibilityProposal_controllers_1.cancelPlantaVisibilityProposal);
 taskRouter.delete('/auth/plantas/:plantaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), planta_controllers_1.removePlanta);
+taskRouter.post('/auth/plantas/:plantaId/restaurar', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), planta_controllers_1.restorePlanta);
 taskRouter.put('/auth/plantas/:plantaId/nome', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaNomeBody), planta_controllers_1.updatePlantaNome);
 taskRouter.put('/auth/plantas/:plantaId/descricao', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaDescricaoBody), planta_controllers_1.updatePlantaDescricao);
 taskRouter.put('/auth/plantas/:plantaId/especie', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaEspecieBody), planta_controllers_1.updatePlantaEspecie);
@@ -457,6 +459,10 @@ taskRouter.get('/auth/especies/search', ...A, especie_controllers_1.searchEspeci
 taskRouter.post('/auth/especies', ...A, (0, validation_1.validateBody)(validationPerfil_1.createEspecieBody), especie_controllers_1.createEspecie);
 taskRouter.get('/auth/especies/:especieId/variedades', ...A, (0, validation_1.validateParams)(validationPerfil_1.especieIdParams), especie_controllers_1.listVariedadesForEspecie);
 taskRouter.post('/auth/especies/:especieId/variedades', ...A, (0, validation_1.validateParams)(validationPerfil_1.especieIdParams), (0, validation_1.validateBody)(validationPerfil_1.createVariedadeBody), especie_controllers_1.createVariedade);
+// Espécie profile — crowdsourced botanical data (11 categories) + activity log.
+taskRouter.get('/auth/especies/profile/:categoria/opcoes', ...A, especie_controllers_1.listEspecieProfileOpcoes);
+taskRouter.get('/auth/especies/:especieId/profile', ...A, (0, validation_1.validateParams)(validationPerfil_1.especieIdParams), especie_controllers_1.getEspecieProfile);
+taskRouter.post('/auth/especies/:especieId/profile/:categoria', ...A, (0, validation_1.validateParams)(validationPerfil_1.especieIdParams), especie_controllers_1.addEspecieProfileEntry);
 // Planta-admin: species deduplication. Gated by the planta_admin/gerenciar grant.
 taskRouter.get('/admin/especies/unificacoes', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('planta_admin', 'gerenciar'), especie_controllers_1.listEspecieUnificacoes);
 taskRouter.post('/admin/especies/unificar', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('planta_admin', 'gerenciar'), (0, validation_1.validateBody)(validationPerfil_1.mergeEspeciesBody), especie_controllers_1.mergeEspecies);
@@ -471,12 +477,6 @@ taskRouter.get('/auth/clima/codigo/:koppenCode', ...A, (0, validation_1.validate
 taskRouter.post('/auth/localizacoes', ...A, (0, validation_1.validateBody)(validationPerfil_1.createLocalizacaoBody), geo_controllers_1.createLocalizacao);
 taskRouter.get('/auth/localizacoes/:localizacaoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.localizacaoIdParams), geo_controllers_1.getLocalizacao);
 taskRouter.get('/auth/previsao-tempo', ...A, geo_controllers_1.getPrevisaoTempo);
-// ZARC planting-risk zoning: assess a planting date against the official
-// low-climate-risk window, list every window for a coordinate's município, or
-// ask "what can I plant here now?" (o-que-plantar).
-taskRouter.get('/auth/zarc/avaliar', ...A, geo_controllers_1.assessZarc);
-taskRouter.get('/auth/zarc/recomendacoes', ...A, geo_controllers_1.listZarcRecomendacoes);
-taskRouter.get('/auth/zarc/o-que-plantar', ...A, geo_controllers_1.recommendZarcCrops);
 // ── Plantios (Stage 2) ──────────────────────────────────────────────────────
 // Same LGPD private-by-default + moderation pattern as plantas.
 taskRouter.post('/auth/plantios', ...A, (0, validation_1.validateBody)(validationPerfil_1.createPlantioBody), plantio_controllers_1.createPlantio);

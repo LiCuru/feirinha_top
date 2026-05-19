@@ -17,6 +17,7 @@ COPY jest.config.js ./jest.config.js
 COPY tsconfig.test.json ./tsconfig.test.json
 COPY public ./public
 COPY tests ./tests
+COPY data ./data
 # Generate Prisma client with explicit OpenSSL engine
 ENV PRISMA_CLI_BINARY_TARGETS=linux-musl-openssl-3.0.x
 RUN npx prisma generate
@@ -42,6 +43,7 @@ COPY prisma ./prisma
 COPY src ./src
 COPY tsconfig.json ./tsconfig.json
 COPY public ./public
+COPY data ./data
 # Generate Prisma client with explicit OpenSSL engine
 ENV PRISMA_CLI_BINARY_TARGETS=linux-musl-openssl-3.0.x
 RUN npx prisma generate

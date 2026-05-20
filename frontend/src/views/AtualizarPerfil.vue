@@ -10,6 +10,7 @@
                     :size="120"
                     :src="avatarPreview || avatarUrl || undefined"
                     fallback-src="/logo.png"
+                    object-fit="cover"
                 />
             </div>
         </div>

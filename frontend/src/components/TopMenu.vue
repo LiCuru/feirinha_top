@@ -144,10 +144,25 @@ function hasHorizontalScroll(el: Element | null): boolean {
   return false
 }
 
+// Naive UI's n-carousel handles its own horizontal swipe via transforms, not
+// scroll — so `hasHorizontalScroll` can't see it. Walk up the ancestor chain
+// looking for an n-carousel and block the tab-swipe there so the user's
+// finger gesture goes to the carousel instead of the route navigation.
+function startedInsideCarousel(el: Element | null): boolean {
+  while (el && el !== document.body) {
+    if (el.classList && el.classList.contains('n-carousel')) return true
+    el = el.parentElement
+  }
+  return false
+}
+
 function onSwipeStart(e: TouchEvent) {
   swipeStartX = e.touches[0].clientX
   swipeStartY = e.touches[0].clientY
-  swipeBlocked = hasHorizontalScroll(e.target as Element) || !!document.querySelector('.n-modal-mask')
+  const target = e.target as Element
+  swipeBlocked = hasHorizontalScroll(target)
+    || startedInsideCarousel(target)
+    || !!document.querySelector('.n-modal-mask')
 }
 
 function onSwipeEnd(e: TouchEvent) {

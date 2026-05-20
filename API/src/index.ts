@@ -45,7 +45,7 @@ import {
     grupoGrantParams, grantAccessBody,
     plantaIdParams, plantaImagemParams,
     createPlantaBody, updatePlantaNomeBody, updatePlantaDescricaoBody,
-    updatePlantaEspecieBody,
+    updatePlantaEspecieBody, updatePlantaVariedadeBody,
     setPlantaPublicBody, addPlantaImagemBody,
     plantioIdParams, plantioImagemParams,
     createPlantioBody, setPlantioPublicBody, addPlantioImagemBody,
@@ -65,13 +65,14 @@ import {
     createPlanta, listMyPlantas, listPublicPlantas, getPlanta,
     setPlantaPublic, setPlantaVisibility, removePlanta,
     listDeletedPlantas, restorePlanta,
-    updatePlantaNome, updatePlantaDescricao, updatePlantaEspecie,
+    updatePlantaNome, updatePlantaDescricao, updatePlantaEspecie, updatePlantaVariedade,
     listPlantaImagens, addPlantaImagem, setPlantaImagemPrincipal, removePlantaImagem,
 } from './controllers/planta.controllers';
 import {
     searchEspecies, createEspecie, listVariedadesForEspecie, createVariedade,
     mergeEspecies, listEspecieUnificacoes, desfazerUnificacao,
-    getEspecieProfile, listEspecieProfileOpcoes, addEspecieProfileEntry,
+    getEspecieProfile, getEspecieProfileFotos,
+    listEspecieProfileOpcoes, addEspecieProfileEntry, deleteEspecieProfileEntry,
 } from './controllers/especie.controllers';
 import {
     listClimas, classifyClima, getClimaByCode,
@@ -639,6 +640,7 @@ taskRouter.post  ('/auth/plantas/:plantaId/restaurar',          ...A, validatePa
 taskRouter.put   ('/auth/plantas/:plantaId/nome',               ...A, validateParams(plantaIdParams),     validateBody(updatePlantaNomeBody),      updatePlantaNome);
 taskRouter.put   ('/auth/plantas/:plantaId/descricao',          ...A, validateParams(plantaIdParams),     validateBody(updatePlantaDescricaoBody), updatePlantaDescricao);
 taskRouter.put   ('/auth/plantas/:plantaId/especie',            ...A, validateParams(plantaIdParams),     validateBody(updatePlantaEspecieBody),   updatePlantaEspecie);
+taskRouter.put   ('/auth/plantas/:plantaId/variedade',          ...A, validateParams(plantaIdParams),     validateBody(updatePlantaVariedadeBody), updatePlantaVariedade);
 
 taskRouter.get   ('/auth/plantas/:plantaId/imagens',                       ...A, validateParams(plantaIdParams),                                            listPlantaImagens);
 taskRouter.post  ('/auth/plantas/:plantaId/imagens',                       ...A, validateParams(plantaIdParams),     validateBody(addPlantaImagemBody),     addPlantaImagem);
@@ -662,7 +664,9 @@ taskRouter.post  ('/auth/especies/:especieId/variedades',                 ...A, 
 // Espécie profile — crowdsourced botanical data (11 categories) + activity log.
 taskRouter.get   ('/auth/especies/profile/:categoria/opcoes',             ...A,                                                                       listEspecieProfileOpcoes);
 taskRouter.get   ('/auth/especies/:especieId/profile',                    ...A, validateParams(especieIdParams),                                      getEspecieProfile);
+taskRouter.get   ('/auth/especies/:especieId/profile/fotos',              ...A, validateParams(especieIdParams),                                      getEspecieProfileFotos);
 taskRouter.post  ('/auth/especies/:especieId/profile/:categoria',         ...A, validateParams(especieIdParams),                                      addEspecieProfileEntry);
+taskRouter.delete('/auth/especies/:especieId/profile/:categoria/:entryId',...A, validateParams(especieIdParams),                                      deleteEspecieProfileEntry);
 
 // Planta-admin: species deduplication. Gated by the planta_admin/gerenciar grant.
 taskRouter.get   ('/admin/especies/unificacoes', authenticateSession, requireGrant('planta_admin', 'gerenciar'),                          listEspecieUnificacoes);

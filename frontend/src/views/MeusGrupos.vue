@@ -176,7 +176,10 @@ h1
     text-align: center
     font-weight: bold
     font-size: 1.3rem
-    margin-top: 2.5rem
+    // Matches MinhasPlantas: 1/5 of the original 2.5rem.
+    margin-top: 0.5rem
+    // Tighten the gap below the heading (browser default ≈ 0.67em → 1/3).
+    margin-bottom: 0.22rem
 
 .container
     display: flex

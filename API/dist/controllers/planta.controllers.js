@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.removePlantaImagem = exports.setPlantaImagemPrincipal = exports.addPlantaImagem = exports.listPlantaImagens = exports.updatePlantaEspecie = exports.updatePlantaDescricao = exports.updatePlantaNome = exports.restorePlanta = exports.listDeletedPlantas = exports.removePlanta = exports.setPlantaVisibility = exports.setPlantaPublic = exports.getPlanta = exports.listPublicPlantas = exports.listMyPlantas = exports.createPlanta = void 0;
+exports.removePlantaImagem = exports.setPlantaImagemPrincipal = exports.addPlantaImagem = exports.listPlantaImagens = exports.updatePlantaVariedade = exports.updatePlantaEspecie = exports.updatePlantaDescricao = exports.updatePlantaNome = exports.restorePlanta = exports.listDeletedPlantas = exports.removePlanta = exports.setPlantaVisibility = exports.setPlantaPublic = exports.getPlanta = exports.listPublicPlantas = exports.listMyPlantas = exports.createPlanta = void 0;
 const plantaService_1 = require("../services/planta/plantaService");
 const plantaNomeService_1 = require("../services/planta/plantaNomeService");
 const plantaDescricaoService_1 = require("../services/planta/plantaDescricaoService");
@@ -179,6 +179,20 @@ const updatePlantaEspecie = async (req, res) => {
     }
 };
 exports.updatePlantaEspecie = updatePlantaEspecie;
+const updatePlantaVariedade = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const raw = req.body?.variedade_id;
+        const variedadeId = typeof raw === 'string' ? raw : null;
+        res.json(await plantaService_1.PlantaService.setVariedade(req.params.plantaId, userId, variedadeId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.updatePlantaVariedade = updatePlantaVariedade;
 const listPlantaImagens = async (req, res) => {
     try {
         const userId = requireAuth(req, res);

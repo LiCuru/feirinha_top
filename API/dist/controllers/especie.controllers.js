@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.addEspecieProfileEntry = exports.listEspecieProfileOpcoes = exports.getEspecieProfile = exports.desfazerUnificacao = exports.listEspecieUnificacoes = exports.mergeEspecies = exports.createVariedade = exports.listVariedadesForEspecie = exports.createEspecie = exports.searchEspecies = void 0;
+exports.deleteEspecieProfileEntry = exports.addEspecieProfileEntry = exports.getEspecieProfileFotos = exports.listEspecieProfileOpcoes = exports.getEspecieProfile = exports.desfazerUnificacao = exports.listEspecieUnificacoes = exports.mergeEspecies = exports.createVariedade = exports.listVariedadesForEspecie = exports.createEspecie = exports.searchEspecies = void 0;
 const especieService_1 = require("../services/especie/especieService");
 const variedadeService_1 = require("../services/especie/variedadeService");
 const especieUnificacaoService_1 = require("../services/especie/especieUnificacaoService");
@@ -142,6 +142,17 @@ const listEspecieProfileOpcoes = async (req, res) => {
     }
 };
 exports.listEspecieProfileOpcoes = listEspecieProfileOpcoes;
+const getEspecieProfileFotos = async (req, res) => {
+    try {
+        if (!requireAuth(req, res))
+            return;
+        res.json(await especieProfileService_1.EspecieProfileService.getFotos(req.params.especieId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getEspecieProfileFotos = getEspecieProfileFotos;
 const addEspecieProfileEntry = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
@@ -155,4 +166,17 @@ const addEspecieProfileEntry = async (req, res) => {
     }
 };
 exports.addEspecieProfileEntry = addEspecieProfileEntry;
+const deleteEspecieProfileEntry = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const result = await especieProfileService_1.EspecieProfileService.deleteEntry(req.params.categoria, req.params.especieId, req.params.entryId, userId);
+        res.json(result);
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.deleteEspecieProfileEntry = deleteEspecieProfileEntry;
 //# sourceMappingURL=especie.controllers.js.map

@@ -278,6 +278,14 @@ export const updatePlantaEspecieBody = Joi.object({
     }),
 });
 
+export const updatePlantaVariedadeBody = Joi.object({
+    // Pass a uuid to link the plant to that variedade, or null to clear it.
+    variedade_id: Joi.string().uuid().allow(null).required().messages({
+        'string.guid': 'variedade_id deve ser um uuid válido',
+        'any.required': 'variedade_id é obrigatório (use null para remover)',
+    }),
+});
+
 export const setPlantaPublicBody = Joi.object({
     public: Joi.boolean().required().messages({
         'any.required': 'public (boolean) é obrigatório',

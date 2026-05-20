@@ -443,6 +443,7 @@ taskRouter.post('/auth/plantas/:plantaId/restaurar', ...A, (0, validation_1.vali
 taskRouter.put('/auth/plantas/:plantaId/nome', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaNomeBody), planta_controllers_1.updatePlantaNome);
 taskRouter.put('/auth/plantas/:plantaId/descricao', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaDescricaoBody), planta_controllers_1.updatePlantaDescricao);
 taskRouter.put('/auth/plantas/:plantaId/especie', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaEspecieBody), planta_controllers_1.updatePlantaEspecie);
+taskRouter.put('/auth/plantas/:plantaId/variedade', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaVariedadeBody), planta_controllers_1.updatePlantaVariedade);
 taskRouter.get('/auth/plantas/:plantaId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), planta_controllers_1.listPlantaImagens);
 taskRouter.post('/auth/plantas/:plantaId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addPlantaImagemBody), planta_controllers_1.addPlantaImagem);
 taskRouter.put('/auth/plantas/:plantaId/imagens/:plantaImagemId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaImagemParams), planta_controllers_1.setPlantaImagemPrincipal);
@@ -462,7 +463,9 @@ taskRouter.post('/auth/especies/:especieId/variedades', ...A, (0, validation_1.v
 // Espécie profile — crowdsourced botanical data (11 categories) + activity log.
 taskRouter.get('/auth/especies/profile/:categoria/opcoes', ...A, especie_controllers_1.listEspecieProfileOpcoes);
 taskRouter.get('/auth/especies/:especieId/profile', ...A, (0, validation_1.validateParams)(validationPerfil_1.especieIdParams), especie_controllers_1.getEspecieProfile);
+taskRouter.get('/auth/especies/:especieId/profile/fotos', ...A, (0, validation_1.validateParams)(validationPerfil_1.especieIdParams), especie_controllers_1.getEspecieProfileFotos);
 taskRouter.post('/auth/especies/:especieId/profile/:categoria', ...A, (0, validation_1.validateParams)(validationPerfil_1.especieIdParams), especie_controllers_1.addEspecieProfileEntry);
+taskRouter.delete('/auth/especies/:especieId/profile/:categoria/:entryId', ...A, (0, validation_1.validateParams)(validationPerfil_1.especieIdParams), especie_controllers_1.deleteEspecieProfileEntry);
 // Planta-admin: species deduplication. Gated by the planta_admin/gerenciar grant.
 taskRouter.get('/admin/especies/unificacoes', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('planta_admin', 'gerenciar'), especie_controllers_1.listEspecieUnificacoes);
 taskRouter.post('/admin/especies/unificar', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('planta_admin', 'gerenciar'), (0, validation_1.validateBody)(validationPerfil_1.mergeEspeciesBody), especie_controllers_1.mergeEspecies);

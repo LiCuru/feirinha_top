@@ -323,6 +323,48 @@ export class PlantaService {
     }
 
     /**
+     * Set (or clear) the plant's variedade. Validates that the variedade
+     * belongs to the plant's species so users can't link to an unrelated
+     * variedade row by crafting a request.
+     */
+    static async setVariedade(plantaId: string, userId: string, variedadeId: string | null) {
+        await PlantaAuthService.assertCanManage(userId, plantaId);
+
+        const planta = await prisma.plantaOuSemente.findUnique({
+            where: { id: plantaId },
+            select: { id: true, especie_id: true },
+        });
+        if (!planta) throw new NotFoundError('Planta');
+
+        if (variedadeId !== null) {
+            const v = await prisma.variedade.findUnique({
+                where: { id: variedadeId },
+                select: { id: true, especie_id: true, nome: true, is_crioula: true },
+            });
+            if (!v) throw new NotFoundError('Variedade');
+            if (v.especie_id !== planta.especie_id) {
+                throw new ValidationError('A variedade não pertence à espécie desta planta');
+            }
+        }
+
+        const updated = await prisma.plantaOuSemente.update({
+            where: { id: plantaId },
+            data: { variedade_id: variedadeId },
+            select: {
+                especie_id: true,
+                variedade_id: true,
+                variedade: { select: { id: true, nome: true, is_crioula: true } },
+            },
+        });
+        return {
+            especie_id: updated.especie_id,
+            variedade_id: updated.variedade_id,
+            variedade: updated.variedade?.nome ?? null,
+            is_crioula: updated.variedade?.is_crioula ?? false,
+        };
+    }
+
+    /**
      * True when *anyone other than the plant's owner* has touched the plant's
      * data (name, description, or photo). When this is the case the plant is
      * locked to `private` visibility — sharing it publicly would expose
@@ -445,6 +487,9 @@ export class PlantaService {
         created_at: true,
         deleted_at: true,
         especie: { select: { id: true, nome_cientifico: true, genero: true, familia: true } },
+        // The plant's chosen variedade (if any) — flattened into especie.variedade
+        // by toSummary so it shows alongside the scientific name on the card.
+        variedade: { select: { id: true, nome: true, is_crioula: true } },
         creator: { select: userProfileSelect },
         // For the popular name we want the most-recent name's setter as the
         // attribution, so keep the join alongside the value itself.
@@ -511,7 +556,10 @@ export class PlantaService {
         created_by: p.created_by,
         created_at: p.created_at,
         deleted_at: p.deleted_at ?? null,
-        especie: p.especie,
+        // Flatten the joined variedade's name onto especie.variedade — the
+        // frontend's PlantaListItem expects a flat string here.
+        especie: p.especie ? { ...p.especie, variedade: p.variedade?.nome ?? null } : null,
+        variedade_id: p.variedade?.id ?? null,
         creator: toUserProfile(p.creator),
         can_share: canShare,
         nome: p.planta_nomes[0]?.nome ?? null,

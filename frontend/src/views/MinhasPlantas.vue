@@ -68,22 +68,23 @@
                     />
                     <n-space v-else-if="filteredPlantas.length > 0" vertical size="medium" style="margin-bottom: 16px;">
                         <n-card v-for="p in filteredPlantas" :key="p.id" class="planta-card" size="small" :bordered="true">
-                            <!-- Top row: visibility toggle (right). -->
+                            <!-- Top row: espécie-profile link (left) + visibility / delete (right). -->
                             <div class="planta-card-top-actions">
-                                <div style="display: flex; align-items: center; gap: 8px; margin-left: auto;">
-                                <n-tag v-if="p.denounced" type="error" size="small">Denunciada</n-tag>
                                 <n-button
                                     text
                                     size="small"
+                                    class="ver-especie-btn"
                                     title="Perfil da espécie (dados botânicos colaborativos)"
                                     @click="goToEspecieProfile(p.especie_id)"
                                 >
                                     <template #icon>
                                         <n-icon :size="16">
-                                            <svg viewBox="0 0 24 24"><path style="fill: #4CAF50;" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg>
+                                            <svg viewBox="0 0 512 512" fill="currentColor"><path fill-rule="evenodd" d="M1 0L31 2L32 3L39 3L40 4L47 4L48 5L65 7L66 8L70 8L71 9L75 9L80 11L97 14L101 16L104 16L130 24L133 26L148 31L155 35L157 35L181 48L203 64L220 81L229 93L237 107L245 129L247 144L248 145L248 158L249 159L248 179L247 180L245 197L240 214L250 230L260 250L268 270L270 278L272 281L276 297L278 301L280 300L284 292L295 276L312 257L312 252L310 247L309 234L308 233L308 211L309 210L309 204L311 199L311 195L315 184L325 166L345 145L354 138L372 127L391 118L416 109L462 98L481 96L482 95L489 95L490 94L510 93L510 104L509 105L509 114L508 115L508 123L507 124L505 143L504 144L502 158L497 178L492 191L492 194L486 207L485 212L475 232L459 255L445 269L434 277L421 284L410 288L397 290L396 291L375 292L378 271L388 244L402 219L410 207L423 191L421 190L412 197L388 220L367 245L339 286L324 314L318 323L307 346L305 354L303 357L303 360L299 370L294 391L295 393L295 403L296 404L296 414L297 415L297 429L298 430L299 494L296 501L290 507L281 511L269 510L261 505L256 498L254 490L254 448L253 447L253 432L252 431L252 416L251 415L250 396L249 395L248 379L247 378L247 372L246 371L243 348L241 343L238 325L233 310L232 303L220 271L217 266L211 250L200 229L200 227L182 194L155 151L133 121L132 123L137 132L137 134L144 149L156 185L163 215L164 226L165 227L166 250L167 252L140 251L135 249L127 248L121 245L116 244L100 236L91 230L71 212L58 196L46 177L34 153L24 127L24 124L15 96L15 92L11 79L9 64L7 58L6 46L4 39L3 23L2 22L1 0Z"/></svg>
                                         </n-icon>
                                     </template>
                                 </n-button>
+                                <div style="display: flex; align-items: center; gap: 8px;">
+                                <n-tag v-if="p.denounced" type="error" size="small">Denunciada</n-tag>
                                 <n-dropdown
                                     trigger="click"
                                     :options="visibilityMenuOptions(p.visibility, p.can_share)"
@@ -231,54 +232,16 @@
 
                             </div>
 
-                            <!-- Editable scientific name -->
+                            <!-- Scientific name — read-only (shared botanical data) -->
                             <div style="margin-top: 4px;">
-                                <template v-if="editingCientificoForId !== p.id">
-                                    <n-text depth="3" style="font-size: 0.85rem;">
-                                        <em>{{ p.especie?.nome_cientifico ?? 'Sem nome científico' }}</em>
-                                    </n-text>
-                                    <n-button
-                                        text
-                                        size="tiny"
-                                        class="inline-edit-pencil"
-                                        title="Editar nome científico"
-                                        @click="startEditCientifico(p)"
-                                    >
-                                        <template #icon>
-                                            <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
-                                        </template>
-                                    </n-button>
-                                </template>
-                                <template v-else>
-                                    <n-input
-                                        v-model:value="cientificoEditInput"
-                                        size="small"
-                                        :disabled="savingCientificoId === p.id"
-                                        maxlength="255"
-                                        placeholder="Nome científico (deixe em branco se desconhecido)"
-                                        @keyup.enter="saveCientifico(p)"
-                                        @keyup.escape="cancelEditCientifico"
-                                        style="max-width: 320px;"
-                                    />
-                                    <n-space style="margin-top: 4px; gap: 4px;">
-                                        <n-button
-                                            size="tiny"
-                                            type="primary"
-                                            :loading="savingCientificoId === p.id"
-                                            @click="saveCientifico(p)"
-                                        >
-                                            Salvar
-                                        </n-button>
-                                        <n-button size="tiny" :disabled="savingCientificoId === p.id" @click="cancelEditCientifico">
-                                            Cancelar
-                                        </n-button>
-                                    </n-space>
-                                </template>
+                                <n-text depth="3" style="font-size: 0.85rem;">
+                                    <em>{{ p.especie?.nome_cientifico ?? 'Sem nome científico' }}</em>
+                                </n-text>
                             </div>
 
-                            <!-- Editable variety -->
+                            <!-- Variedade picker (dropdown + "+ cadastrar nova" at the bottom) -->
                             <div style="margin-top: 4px;">
-                                <template v-if="editingVariedadeForId !== p.id">
+                                <template v-if="editVariedadePlantaId !== p.id">
                                     <n-text depth="3" style="font-size: 0.85rem;">
                                         <em>{{ p.especie?.variedade ?? 'Sem variedade registrada' }}</em>
                                     </n-text>
@@ -287,7 +250,7 @@
                                         size="tiny"
                                         class="inline-edit-pencil"
                                         title="Editar variedade"
-                                        @click="startEditVariedade(p)"
+                                        @click="startEditPlantaVariedade(p)"
                                     >
                                         <template #icon>
                                             <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
@@ -295,26 +258,48 @@
                                     </n-button>
                                 </template>
                                 <template v-else>
-                                    <n-input
-                                        v-model:value="variedadeEditInput"
-                                        size="small"
-                                        :disabled="savingVariedadeId === p.id"
-                                        maxlength="255"
-                                        placeholder="Variedade (deixe em branco se desconhecida)"
-                                        @keyup.enter="saveVariedade(p)"
-                                        @keyup.escape="cancelEditVariedade"
-                                        style="max-width: 320px;"
-                                    />
+                                    <div :ref="(el) => plantaVariedadeWrapRefs[p.id] = el as HTMLElement | null" class="picker-input-wrap" style="max-width: 320px;">
+                                        <n-input
+                                            :value="plantaVariedadeSearch"
+                                            size="small"
+                                            placeholder="Buscar variedade existente"
+                                            :disabled="plantaVariedadeSaving"
+                                            @update:value="onPlantaVariedadeSearchInput"
+                                            @focus="plantaVariedadeDropdownOpen = true"
+                                        />
+                                        <div v-if="plantaVariedadeDropdownOpen" class="picker-dropdown">
+                                            <div v-if="plantaVariedadeLoading" class="picker-empty">Buscando…</div>
+                                            <template v-else>
+                                                <div
+                                                    v-for="v in plantaVariedadeResults"
+                                                    :key="v.id"
+                                                    class="plantio-row plantio-row-clickable"
+                                                    style="padding: 8px 10px;"
+                                                    @click="selectPlantaVariedade(p, v)"
+                                                >
+                                                    <div class="plantio-row-body">
+                                                        <div style="font-weight: 600;">
+                                                            {{ v.nome ?? 'Variedade sem nome' }}
+                                                            <span v-if="v.is_crioula" style="color: #7fe7c4; font-size: 0.72rem; margin-left: 6px;">crioula</span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div v-if="plantaVariedadeResults.length === 0" class="picker-empty">
+                                                    Nenhuma variedade cadastrada para esta espécie.
+                                                </div>
+                                                <div
+                                                    class="plantio-row plantio-row-clickable picker-create-row"
+                                                    style="flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #7fe7c4; border-top: 1px dashed rgba(255,255,255,0.1); padding: 8px 0; margin-top: 4px;"
+                                                    @click="openCreateVariedadeForPlanta(p)"
+                                                >
+                                                    <n-icon :size="18" style="color: #7fe7c4;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z"/></svg></n-icon>
+                                                    <span style="font-size: 0.72rem;">cadastrar nova variedade</span>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </div>
                                     <n-space style="margin-top: 4px; gap: 4px;">
-                                        <n-button
-                                            size="tiny"
-                                            type="primary"
-                                            :loading="savingVariedadeId === p.id"
-                                            @click="saveVariedade(p)"
-                                        >
-                                            Salvar
-                                        </n-button>
-                                        <n-button size="tiny" :disabled="savingVariedadeId === p.id" @click="cancelEditVariedade">
+                                        <n-button size="tiny" :disabled="plantaVariedadeSaving" @click="cancelEditPlantaVariedade">
                                             Cancelar
                                         </n-button>
                                     </n-space>
@@ -685,7 +670,7 @@
                     </n-space>
 
                     <n-button type="primary" block @click="openCreateModal">
-                        <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 15 15" fill="none"><path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor"/></svg></n-icon><span style="font-weight: bold;">+ planta</span>
+                        <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><span class="planta-solo-icon" /></n-icon><span style="font-weight: bold;">+ planta</span>
                     </n-button>
 
                     <div style="display: flex; justify-content: center; margin-top: 50px;">
@@ -2133,6 +2118,50 @@
             </n-card>
         </n-modal>
 
+        <!-- ── Cadastrar nova variedade (planta-card context) ────────────── -->
+        <n-modal v-model:show="showPlantaNovaVariedadeModal" :mask-closable="!plantaNovaVariedadeCreating">
+            <n-card style="width: 420px" title="Cadastrar nova variedade" :bordered="false" size="huge" role="dialog" aria-modal="true">
+                <n-space vertical size="medium">
+                    <div style="font-size: 0.78rem; color: rgba(255,255,255,0.65); line-height: 1.4;">
+                        A variedade será vinculada à espécie desta planta e selecionada automaticamente.
+                    </div>
+
+                    <div>
+                        <label class="picker-label">Nome da variedade *</label>
+                        <n-input
+                            v-model:value="plantaNovaVariedadeForm.nome"
+                            placeholder="ex: Cereja, Italiano, Roxa"
+                            :disabled="plantaNovaVariedadeCreating"
+                            maxlength="255"
+                        />
+                    </div>
+                    <div>
+                        <n-checkbox
+                            v-model:checked="plantaNovaVariedadeForm.is_crioula"
+                            :disabled="plantaNovaVariedadeCreating"
+                        >
+                            Variedade crioula
+                            <span style="color: rgba(255,255,255,0.5); font-size: 0.78rem; margin-left: 6px;">
+                                (selecionada e mantida por comunidades, adaptada localmente)
+                            </span>
+                        </n-checkbox>
+                    </div>
+
+                    <n-space justify="end">
+                        <n-button :disabled="plantaNovaVariedadeCreating" @click="cancelPlantaNovaVariedade">Cancelar</n-button>
+                        <n-button
+                            type="primary"
+                            :loading="plantaNovaVariedadeCreating"
+                            :disabled="plantaNovaVariedadeForm.nome.trim().length < 1"
+                            @click="handleCreatePlantaVariedade"
+                        >
+                            Cadastrar e usar
+                        </n-button>
+                    </n-space>
+                </n-space>
+            </n-card>
+        </n-modal>
+
 
         <!-- Global bottom action bar -->
         <div class="bottom-action-bar">
@@ -2150,7 +2179,7 @@
             </button>
             <button class="bottom-action-btn" @click="openCreateModal">
                 <n-icon :size="20">
-                    <svg viewBox="0 0 15 15" fill="none"><path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor"/></svg>
+                    <span class="planta-solo-icon" />
                 </n-icon>
                 <span>+ planta</span>
             </button>
@@ -2273,6 +2302,20 @@ function handleMobileViewportResize() {
 }
 onMounted(() => window.addEventListener('resize', handleMobileViewportResize))
 onBeforeUnmount(() => window.removeEventListener('resize', handleMobileViewportResize))
+
+// Close the planta-card variedade dropdown when the user clicks outside of
+// the input wrapper that opened it. Other elements (Cadastrar Planta picker)
+// manage their own state inside the modal.
+function onPlantaVariedadePickerOutside(e: MouseEvent) {
+  const id = editVariedadePlantaId.value
+  if (!id || !plantaVariedadeDropdownOpen.value) return
+  const wrap = plantaVariedadeWrapRefs.value[id]
+  if (wrap && !wrap.contains(e.target as Node)) {
+    plantaVariedadeDropdownOpen.value = false
+  }
+}
+onMounted(() => document.addEventListener('mousedown', onPlantaVariedadePickerOutside))
+onBeforeUnmount(() => document.removeEventListener('mousedown', onPlantaVariedadePickerOutside))
 const detailModalContentStyle = computed(() =>
     isMobileViewport.value ? { padding: '10px' } : undefined,
 )
@@ -2342,6 +2385,29 @@ const savingCientificoId      = ref<string | null>(null)
 const editingVariedadeForId   = ref<string | null>(null)
 const variedadeEditInput      = ref('')
 const savingVariedadeId       = ref<string | null>(null)
+
+// ── Planta-card variedade picker (dropdown + "+ cadastrar nova") ──────────
+// One picker state for the whole list — only one plant's variedade picker is
+// open at a time. Mirrors the Cadastrar-Planta flow but operates directly on
+// an existing plant row.
+const editVariedadePlantaId       = ref<string | null>(null)
+const editVariedadeEspecieId      = ref<string | null>(null)
+const plantaVariedadeSearch       = ref('')
+const plantaVariedadeResults      = ref<VariedadeOption[]>([])
+const plantaVariedadeLoading      = ref(false)
+const plantaVariedadeDropdownOpen = ref(false)
+const plantaVariedadeSaving       = ref(false)
+let plantaVariedadeSearchTimer: ReturnType<typeof setTimeout> | null = null
+// Per-card wrap refs so the global mousedown listener can decide whether the
+// click landed inside the active picker (and therefore shouldn't close it).
+const plantaVariedadeWrapRefs = ref<Record<string, HTMLElement | null>>({})
+
+// "+ cadastrar nova variedade" from the planta-card dropdown opens a small
+// dedicated modal that, after creating the variedade, also writes it onto
+// the originating plant's especie.
+const showPlantaNovaVariedadeModal = ref(false)
+const plantaNovaVariedadeCreating  = ref(false)
+const plantaNovaVariedadeForm      = ref({ nome: '', is_crioula: false })
 
 const editingDescricaoForId   = ref<string | null>(null)
 const descricaoEditInput      = ref('')
@@ -3799,6 +3865,138 @@ async function saveVariedade(p: PlantaListItem) {
   }
 }
 
+// ── Planta-card variedade picker handlers ─────────────────────────────────
+function startEditPlantaVariedade(p: PlantaListItem) {
+  cancelEditNome()
+  cancelEditCientifico()
+  cancelEditVariedade()
+  cancelEditDescricao()
+  const especieId = p.especie?.id ?? p.especie_id ?? null
+  if (!especieId) {
+    message.warning('Esta planta ainda não está vinculada a uma espécie')
+    return
+  }
+  editVariedadePlantaId.value  = p.id
+  editVariedadeEspecieId.value = especieId
+  plantaVariedadeSearch.value      = ''
+  plantaVariedadeResults.value     = []
+  plantaVariedadeDropdownOpen.value = true
+  runPlantaVariedadeSearch('')
+}
+
+function cancelEditPlantaVariedade() {
+  editVariedadePlantaId.value  = null
+  editVariedadeEspecieId.value = null
+  plantaVariedadeSearch.value       = ''
+  plantaVariedadeResults.value      = []
+  plantaVariedadeDropdownOpen.value = false
+  if (plantaVariedadeSearchTimer) clearTimeout(plantaVariedadeSearchTimer)
+}
+
+function onPlantaVariedadeSearchInput(v: string) {
+  plantaVariedadeSearch.value      = v
+  plantaVariedadeDropdownOpen.value = true
+  if (plantaVariedadeSearchTimer) clearTimeout(plantaVariedadeSearchTimer)
+  plantaVariedadeSearchTimer = setTimeout(() => runPlantaVariedadeSearch(v), 250)
+}
+
+async function runPlantaVariedadeSearch(q: string) {
+  const eid = editVariedadeEspecieId.value
+  if (!eid) { plantaVariedadeResults.value = []; return }
+  plantaVariedadeLoading.value = true
+  try {
+    const url = `/auth/especies/${eid}/variedades${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`
+    const res = await api.get(url)
+    if (res.ok) {
+      const data = await res.json()
+      plantaVariedadeResults.value = (data ?? []).map((v: any) => ({
+        id: v.id, nome: v.nome ?? null, is_crioula: !!v.is_crioula,
+      }))
+    } else {
+      plantaVariedadeResults.value = []
+    }
+  } catch {
+    plantaVariedadeResults.value = []
+  } finally {
+    plantaVariedadeLoading.value = false
+  }
+}
+
+async function selectPlantaVariedade(p: PlantaListItem, v: VariedadeOption) {
+  if (editVariedadePlantaId.value !== p.id) return
+  plantaVariedadeSaving.value = true
+  try {
+    const res = await api.put(`/auth/plantas/${p.id}/variedade`, {
+      variedade_id: v.id,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      const detail = Array.isArray(data?.details) ? data.details.join(', ') : null
+      message.error(detail ?? data?.error ?? 'Erro ao salvar variedade')
+      return
+    }
+    if (p.especie) {
+      p.especie.id = data.especie_id ?? p.especie.id
+      p.especie.variedade = data.variedade
+    } else {
+      p.especie = { id: data.especie_id, variedade: data.variedade, nome_cientifico: null, genero: null, familia: null }
+    }
+    message.success('Variedade atualizada')
+    cancelEditPlantaVariedade()
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    plantaVariedadeSaving.value = false
+  }
+}
+
+function openCreateVariedadeForPlanta(_p: PlantaListItem) {
+  plantaNovaVariedadeForm.value = { nome: '', is_crioula: false }
+  showPlantaNovaVariedadeModal.value = true
+}
+
+function cancelPlantaNovaVariedade() {
+  if (plantaNovaVariedadeCreating.value) return
+  showPlantaNovaVariedadeModal.value = false
+  plantaNovaVariedadeForm.value = { nome: '', is_crioula: false }
+}
+
+async function handleCreatePlantaVariedade() {
+  const eid = editVariedadeEspecieId.value
+  const plantaId = editVariedadePlantaId.value
+  if (!eid || !plantaId) return
+  const nm = plantaNovaVariedadeForm.value.nome.trim()
+  if (nm.length < 1) {
+    message.warning('Informe o nome da variedade')
+    return
+  }
+  plantaNovaVariedadeCreating.value = true
+  try {
+    // 1. Create the new variedade scoped to this plant's especie.
+    const res = await api.post(`/auth/especies/${eid}/variedades`, {
+      nome: nm,
+      is_crioula: plantaNovaVariedadeForm.value.is_crioula,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao cadastrar variedade')
+      return
+    }
+    // 2. Assign it to the plant by writing the variedade name through the
+    //    existing /auth/plantas/:id/especie endpoint (which dedupes on name).
+    const plantaItem = plantas.value.find((pl) => pl.id === plantaId)
+    if (plantaItem) {
+      await selectPlantaVariedade(plantaItem, { id: data.id, nome: nm, is_crioula: plantaNovaVariedadeForm.value.is_crioula })
+    }
+    showPlantaNovaVariedadeModal.value = false
+    plantaNovaVariedadeForm.value = { nome: '', is_crioula: false }
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    plantaNovaVariedadeCreating.value = false
+  }
+}
+
 function startEditDescricao(p: PlantaListItem) {
   cancelEditNome()
   cancelEditCientifico()
@@ -3820,10 +4018,13 @@ async function saveDescricao(p: PlantaListItem) {
   }
   savingDescricaoId.value = p.id
   try {
-    const res = await api.put(`/auth/plantas/${p.id}`, { descricao: trimmed || null })
+    // The backend exposes a dedicated /descricao sub-route — the validator
+    // requires `descricao` as a string (empty allowed, but not `null`).
+    const res = await api.put(`/auth/plantas/${p.id}/descricao`, { descricao: trimmed })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
-      message.error(data?.error ?? 'Erro ao salvar descrição')
+      const detail = Array.isArray(data?.details) ? data.details.join(', ') : null
+      message.error(detail ?? data?.error ?? 'Erro ao salvar descrição')
       return
     }
     p.descricao = data.descricao ?? (trimmed || null)
@@ -4981,11 +5182,18 @@ h1
     text-align: center
     font-weight: bold
     font-size: 1.3rem
-    margin-top: 2.5rem
+    // Was 2.5rem → reduced by 4/5 (keep 1/5).
+    margin-top: 0.5rem
+    // Browser default h1 margin-block-end ≈ 0.67em; reduced by 2/3 (keep 1/3).
+    margin-bottom: 0.22rem
 
 .container
     display: flex
     justify-content: center
+
+// Title-only container — adds breathing room below "Minhas plantas".
+.container:has(> .titulo)
+    padding-bottom: 20px
 
 :deep(.planta-carousel)
     width: 100%
@@ -5033,6 +5241,17 @@ h1
     gap: 8px
     flex-wrap: wrap
     margin-bottom: 8px
+
+// Espécie-profile link in the plant card — uses the same leafy green as the
+// path stroke / app accent, including on hover/focus. Naive's `n-button text`
+// reads `--n-text-color` and friends, so we recolour those.
+.ver-especie-btn
+    --n-text-color: #4CAF50
+    --n-text-color-hover: #66BB6A
+    --n-text-color-pressed: #388E3C
+    --n-text-color-focus: #66BB6A
+    color: #4CAF50
+    font-weight: 500
 
 // On phones the plant card's default inner padding (and rounded border) eats
 // a chunk of the already-narrow viewport. Drop borders and padding so content
@@ -5404,8 +5623,15 @@ h1
     white-space: pre-wrap
     word-wrap: break-word
 
-.search-container
-    margin-bottom: 16px
+// Doubled class on the same element so the rule outranks the
+// `.container { padding-bottom: 90px }` declarations in the media queries
+// below — they have the same number of classes but appear later in source,
+// so without this extra specificity they'd win the cascade.
+.container.search-container
+    // Fallbacks match Naive UI's default n-card content padding so this still
+    // works when the element is outside an n-card (the `--n-padding-*` vars
+    // are only injected on `.n-card__content`).
+    padding: 0 var(--n-padding-left, 20px) var(--n-padding-bottom, 16px) var(--n-padding-left, 20px)
 
 .search-input
     max-width: 600px
@@ -5533,8 +5759,12 @@ h1
 .bottom-action-bar
     position: fixed
     bottom: 0
-    left: 0
-    right: 0
+    // Match the TopMenu width: full-bleed on phones, 45rem centered on
+    // tablet/desktop. `left: 50%; transform: translateX(-50%)` is the trick
+    // for centering a fixed-position element without depending on its parent.
+    left: 50%
+    transform: translateX(-50%)
+    width: 100vw
     z-index: 1000
     background-color: rgb(24, 24, 28)
     border-top: 1px solid rgba(255, 255, 255, 0.1)
@@ -5542,6 +5772,23 @@ h1
     justify-content: space-evenly
     align-items: stretch
     height: 64px
+
+    @media (min-width: $tablet)
+        width: 45rem
+
+    @media (min-width: $desktop)
+        width: 45rem
+
+// /planta_solo.svg rendered via CSS mask so the icon inherits the surrounding
+// `currentColor` — same treatment as TopMenu's `.planta-solo-icon`. Reused
+// by both the "+ planta" buttons (under the plant list and in the bottom bar).
+.planta-solo-icon
+    display: inline-block
+    width: 100%
+    height: 100%
+    background-color: currentColor
+    -webkit-mask: url('/planta_solo.svg') no-repeat center / contain
+    mask: url('/planta_solo.svg') no-repeat center / contain
 
 .bottom-action-btn
     flex: 1

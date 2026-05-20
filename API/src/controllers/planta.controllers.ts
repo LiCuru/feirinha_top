@@ -133,6 +133,16 @@ export const updatePlantaEspecie = async (req: Request, res: Response): Promise<
     } catch (e) { handleServiceError(e, res); }
 };
 
+export const updatePlantaVariedade = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const raw = req.body?.variedade_id;
+        const variedadeId = typeof raw === 'string' ? raw : null;
+        res.json(await PlantaService.setVariedade(req.params.plantaId, userId, variedadeId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
 export const listPlantaImagens = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = requireAuth(req, res);

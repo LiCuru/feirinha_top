@@ -118,6 +118,13 @@ export const listEspecieProfileOpcoes = async (req: Request, res: Response): Pro
   } catch (e) { handleServiceError(e, res); }
 };
 
+export const getEspecieProfileFotos = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!requireAuth(req, res)) return;
+    res.json(await EspecieProfileService.getFotos(req.params.especieId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 export const addEspecieProfileEntry = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res);
@@ -126,5 +133,16 @@ export const addEspecieProfileEntry = async (req: Request, res: Response): Promi
       req.params.categoria, req.params.especieId, userId, req.body ?? {},
     );
     res.status(201).json(created);
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const deleteEspecieProfileEntry = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res);
+    if (!userId) return;
+    const result = await EspecieProfileService.deleteEntry(
+      req.params.categoria, req.params.especieId, req.params.entryId, userId,
+    );
+    res.json(result);
   } catch (e) { handleServiceError(e, res); }
 };

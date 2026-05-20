@@ -308,7 +308,7 @@
             <h1 class='titulo'>Alterar Senha</h1>
         </div>
         <div class='container'>
-            <n-card size="small">
+            <n-card class="senha-card" size="small">
                 <n-form
                     ref="passwordFormRef"
                     :model="passwordData"
@@ -1742,7 +1742,10 @@ h1
     text-align: center
     font-weight: bold
     font-size: 1.3rem
-    margin-top: 2.5rem
+    // Matches MinhasPlantas: 1/5 of the original 2.5rem.
+    margin-top: 0.5rem
+    // Tighten the gap below the heading (browser default ≈ 0.67em → 1/3).
+    margin-bottom: 0.22rem
 
 $tablet: 640px
 $desktop: 900px
@@ -1755,11 +1758,29 @@ $desktop: 900px
     width: 100%
     max-width: 600px
 
+// Side padding on the container that wraps a .profile-input so the input
+// doesn't run flush to the screen edges on mobile (where the container is
+// 100vw). Same `var(--n-padding-*)` pattern used in MinhasPlantas's search
+// container, with fallbacks because these elements are outside an n-card.
+.container:has(> .profile-input)
+    padding: 0 var(--n-padding-left, 20px) var(--n-padding-bottom, 16px) var(--n-padding-left, 20px)
+
 .avatar-wrap
     display: flex
     justify-content: center
     align-items: center
     padding: 0.5rem
+
+// Match MinhasPlantas's .plantas-card width (max-width: 600px) so every card
+// on this page lines up at the same width, even though the wrapping
+// .container goes wider on tablet/desktop (90vw / 50vw).
+.endereco-card
+    width: 100%
+    max-width: 600px
+
+.senha-card
+    width: 100%
+    max-width: 600px
 
 .twofa-card
     width: 100%

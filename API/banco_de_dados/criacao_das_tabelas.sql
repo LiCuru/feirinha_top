@@ -942,6 +942,20 @@ CREATE TABLE propriedade_agroecologica (
     banned_at TIMESTAMP(3)
 );
 
+INSERT INTO propriedade_agroecologica (nome, descricao, created_by) VALUES
+    ('Fixadora de nitrogênio',      'Fixa nitrogênio atmosférico no solo (leguminosas e simbiontes).',  '00000000-0000-0000-0000-000000000001'),
+    ('Atrai polinizadores',         'Flores que atraem abelhas e outros polinizadores.',                '00000000-0000-0000-0000-000000000001'),
+    ('Repelente de pragas',         'Afasta insetos-praga de cultivos vizinhos.',                       '00000000-0000-0000-0000-000000000001'),
+    ('Planta companheira',          'Beneficia o crescimento de espécies cultivadas próximas.',         '00000000-0000-0000-0000-000000000001'),
+    ('Cobertura de solo',           'Protege o solo da erosão e da perda de umidade.',                  '00000000-0000-0000-0000-000000000001'),
+    ('Adubo verde',                 'Incorporada ao solo para enriquecê-lo com matéria orgânica.',      '00000000-0000-0000-0000-000000000001'),
+    ('Quebra-vento',                'Reduz a velocidade do vento e protege outros cultivos.',           '00000000-0000-0000-0000-000000000001'),
+    ('Atrai inimigos naturais',     'Abriga predadores e parasitoides que controlam pragas.',           '00000000-0000-0000-0000-000000000001'),
+    ('Descompactadora de solo',     'Raízes profundas que rompem camadas compactadas.',                 '00000000-0000-0000-0000-000000000001'),
+    ('Acumuladora de nutrientes',   'Concentra nutrientes do subsolo nas folhas (planta dinâmica).',    '00000000-0000-0000-0000-000000000001'),
+    ('Controle de plantas espontâneas', 'Suprime o crescimento de plantas indesejadas.',                '00000000-0000-0000-0000-000000000001'),
+    ('Atrai fauna',                 'Fornece alimento ou abrigo para aves e outros animais.',           '00000000-0000-0000-0000-000000000001');
+
 -- especie_propriedade_agroecologica (crowdsourced data with voting)
 CREATE TABLE especie_propriedade_agroecologica (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

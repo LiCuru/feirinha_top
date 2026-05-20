@@ -25,7 +25,7 @@ const route = useRoute()
 
 <style scoped lang="sass">
 .filler
-  height: 8rem
+  height: 3rem
 
 .bottom-filler
   height: 4rem

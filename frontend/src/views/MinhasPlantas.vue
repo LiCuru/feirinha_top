@@ -1892,7 +1892,7 @@
 
                     <n-input
                         v-model:value="form.nome"
-                        placeholder="Apelido da sua planta (ex: Tomatinha do canto)"
+                        placeholder="Apelido da sua planta (opcional, ex: Tomatinha do canto)"
                         :disabled="creating"
                         maxlength="255"
                         show-count
@@ -2491,9 +2491,14 @@ const novaEspecieForm      = ref({ nome_cientifico: '', nome_popular: '', famili
 const novaVariedadeCreating  = ref(false)
 const novaVariedadeForm      = ref({ nome: '', is_crioula: false })
 
-const canSubmit = computed(() =>
-  form.value.nome.trim().length >= 2 && selectedEspecie.value !== null,
-)
+// A selected species is enough to proceed — the nickname is optional and
+// defaults to the species name on submit (see handleCreate). When the user
+// does type a nickname, keep the ≥2-char rule the backend enforces.
+const canSubmit = computed(() => {
+  if (!selectedEspecie.value) return false
+  const nome = form.value.nome.trim()
+  return nome.length === 0 || nome.length >= 2
+})
 
 async function loadPlantas() {
   loading.value = true
@@ -2668,8 +2673,15 @@ async function handleCreate() {
       return
     }
 
+    // The backend requires a nome (≥2 chars). When the user left the nickname
+    // blank, fall back to the species' popular name (then scientific name) so a
+    // plant can be added with just a species selected.
+    const nome = form.value.nome.trim()
+      || selectedEspecie.value.nomes_populares?.[0]
+      || selectedEspecie.value.nome_cientifico
+      || 'Minha planta'
     const body: Record<string, unknown> = {
-      nome: form.value.nome.trim(),
+      nome,
       especie_id: selectedEspecie.value.id,
     }
     if (selectedVariedade.value) body.variedade_id = selectedVariedade.value.id

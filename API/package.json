@@ -60,7 +60,8 @@
     "test:all": "npm run test:unit && npm run test:integration",
     "test:watch": "jest --watch",
     "test:watchAll": "jest --watchAll",
-    "test:errors": "jest --silent --no-verbose --forceExit 2>&1 | tee test.txt"
+    "test:errors": "jest --silent --no-verbose --forceExit 2>&1 | tee test.txt",
+    "seed:especies": "ts-node scripts/seed-especies.ts"
   },
   "devDependencies": {
     "@types/bcrypt": "^5.0.2",

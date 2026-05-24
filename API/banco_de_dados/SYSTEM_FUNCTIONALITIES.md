@@ -154,10 +154,12 @@ All crowdsourced botanical data includes:
 - Who logged the harvest (`created_by`) and who physically harvested (`colhido_por`)
 - Harvest date
 
-#### 4.4 Expense Tracking (`gasto`, `gasto_aplicado`)
-- Expense records with name, amount, and description
-- Expenses linked to a planting, harvest, and/or plant/seed instance via `gasto_aplicado`
-- Full audit trail (`created_by`, `created_at`)
+#### 4.4 Expense Tracking (`gasto`)
+- Expense records with name, amount (`valor`), description, and optional `data_gasto`
+- Each expense is attributed directly to a planting, harvest, and/or plant/seed
+  instance via nullable FKs (`plantio_id`, `colheita_id`, `planta_ou_semente_id`);
+  a CHECK requires at least one. (Replaces the former `gasto_aplicado` junction.)
+- Full audit trail (`created_by`, `created_at`) with soft-delete (`deleted`, `deleted_by`, `deleted_at`)
 
 ### 5. Marketplace System
 

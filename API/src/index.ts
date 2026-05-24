@@ -77,6 +77,7 @@ import {
 import {
     listClimas, classifyClima, getClimaByCode,
     createLocalizacao, getLocalizacao, getPrevisaoTempo,
+    assessZarc, listZarcRecomendacoes, recommendZarcCrops,
 } from './controllers/geo.controllers';
 import {
     getPlantaVisibilityProposal, proposePlantaVisibility,
@@ -683,6 +684,12 @@ taskRouter.get   ('/auth/clima/codigo/:koppenCode',         ...A, validateParams
 taskRouter.post  ('/auth/localizacoes',                     ...A, validateBody(createLocalizacaoBody),     createLocalizacao);
 taskRouter.get   ('/auth/localizacoes/:localizacaoId',      ...A, validateParams(localizacaoIdParams),     getLocalizacao);
 taskRouter.get   ('/auth/previsao-tempo',                   ...A,                                          getPrevisaoTempo);
+// ZARC planting-risk zoning: assess a planting date against the official
+// low-climate-risk window, list every window for a coordinate's município, or
+// ask "what can I plant here now?" (o-que-plantar).
+taskRouter.get   ('/auth/zarc/avaliar',                     ...A,                                          assessZarc);
+taskRouter.get   ('/auth/zarc/recomendacoes',               ...A,                                          listZarcRecomendacoes);
+taskRouter.get   ('/auth/zarc/o-que-plantar',               ...A,                                          recommendZarcCrops);
 
 // ── Plantios (Stage 2) ──────────────────────────────────────────────────────
 // Same LGPD private-by-default + moderation pattern as plantas.

@@ -322,6 +322,7 @@ CREATE TABLE solo (
     sibcs_code VARCHAR(20) UNIQUE,
     sibcs_label VARCHAR(255) NOT NULL,
     descricao_pt TEXT,
+    zarc_solo_tipo SMALLINT,
     banned BOOLEAN NOT NULL DEFAULT FALSE,
     banned_by UUID,
     banned_at TIMESTAMP(3),
@@ -331,6 +332,7 @@ CREATE TABLE solo (
 
 COMMENT ON TABLE solo IS 'SiBCS (EMBRAPA) soil classifications. Seeded with the 13 main orders; admins may extend with sub-orders.';
 COMMENT ON COLUMN solo.sibcs_code IS 'EMBRAPA SiBCS code (1-letter for orders, 2 letters for sub-orders).';
+COMMENT ON COLUMN solo.zarc_solo_tipo IS 'ZARC textural class this soil maps to: 1=arenoso, 2=médio, 3=argiloso. NULL when unmapped — ZARC groups by texture, not SiBCS order.';
 
 -- clima_lookup_cache
 -- Memoizes (lat, lon) -> clima_id at ~1km resolution. The Köppen-Geiger source
@@ -445,6 +447,67 @@ COMMENT ON COLUMN clima_previsao_log.variaveis IS 'GFS variables requested in th
 COMMENT ON COLUMN clima_previsao_log.requisicoes_api IS 'Number of ClimAPI HTTP calls this operation made (0 when served from clima_previsao_cache).';
 COMMENT ON COLUMN clima_previsao_log.status IS 'sucesso | parcial (some variables failed) | erro | cache';
 
+-- municipio_lookup_cache
+-- Memoizes (lat, lon) -> IBGE município. ZARC zoning is published per município
+-- (not per coordinate), so a planting's coordinate must first be reverse-geocoded
+-- to a 7-digit IBGE code. This caches that resolution at ~1km grid to avoid
+-- repeat HTTP against the reverse-geocode service.
+CREATE TABLE municipio_lookup_cache (
+    lat_rounded DECIMAL(6, 2) NOT NULL,
+    lon_rounded DECIMAL(7, 2) NOT NULL,
+    municipio_ibge VARCHAR(7) NOT NULL,
+    municipio_nome VARCHAR(120),
+    uf VARCHAR(2) NOT NULL,
+    looked_up_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (lat_rounded, lon_rounded)
+);
+
+COMMENT ON TABLE municipio_lookup_cache IS 'Cache of (lat, lon) -> IBGE município. Avoids repeat reverse-geocode HTTP for the same coordinate cell; required because ZARC keys on município, not coordinates.';
+
+-- zarc_recomendacao
+-- Official ZARC (Zoneamento Agrícola de Risco Climático, MAPA/Embrapa) planting
+-- window. One row per (crop, município, soil class, cultivar cycle group, safra,
+-- risk level): `decendios` lists the 10-day periods (1..36) in which planting
+-- that crop keeps climate-frustration risk at or below `risco_pct`. Populated
+-- from MAPA portarias or refreshed from the ZARC API via ZarcService.refreshSafra.
+CREATE TABLE zarc_recomendacao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    zarc_crop_code VARCHAR(60) NOT NULL,
+    cultura_nome VARCHAR(120),
+    municipio_ibge VARCHAR(7) NOT NULL,
+    uf VARCHAR(2) NOT NULL,
+    solo_tipo SMALLINT NOT NULL,
+    ciclo_grupo VARCHAR(40) NOT NULL DEFAULT 'todos',
+    manejo VARCHAR(40) NOT NULL DEFAULT 'sequeiro',
+    safra VARCHAR(9) NOT NULL,
+    risco_pct SMALLINT NOT NULL,
+    decendios JSONB NOT NULL,
+    fonte_portaria VARCHAR(255),
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT zarc_recomendacao_chave
+        UNIQUE (zarc_crop_code, municipio_ibge, solo_tipo, ciclo_grupo, manejo, safra, risco_pct)
+);
+
+COMMENT ON TABLE zarc_recomendacao IS 'Official ZARC planting windows (MAPA/Embrapa). Reference data; populated by the open-data importer. One row per crop/município/soil/cycle/manejo/safra/risk level.';
+COMMENT ON COLUMN zarc_recomendacao.solo_tipo IS 'Raw ZARC Cod_Solo. Crop-dependent: a 3-class scheme (1=arenoso,2=médio,3=argiloso) or a finer 6-class scheme (11..16). solo.zarc_solo_tipo (1/2/3) is expanded to the matching codes at query time.';
+COMMENT ON COLUMN zarc_recomendacao.manejo IS 'Management system: sequeiro (rainfed) or irrigado.';
+COMMENT ON COLUMN zarc_recomendacao.risco_pct IS 'Climate-frustration risk threshold this window holds to: 20, 30 or 40 (%).';
+COMMENT ON COLUMN zarc_recomendacao.decendios IS 'JSON array of safe 10-day periods, numbered 1..36 across the year (3 per month).';
+
+-- municipio
+-- IBGE município reference (geocódigo, name, UF). Resolves a geocoded place name
+-- to a 7-digit município code for ZARC lookups. Seeded by the ZARC importer.
+CREATE TABLE municipio (
+    geocodigo VARCHAR(7) PRIMARY KEY,
+    nome VARCHAR(120) NOT NULL,
+    nome_normalizado VARCHAR(120) NOT NULL,
+    uf VARCHAR(2) NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE municipio IS 'IBGE município reference (geocódigo, name, UF). Resolves a geocoded place name to a município code for ZARC lookups.';
+COMMENT ON COLUMN municipio.nome_normalizado IS 'Lowercased, accent-stripped name for tolerant matching against geocoder output.';
+
 -- Seed: standard Köppen-Geiger codes (30 classes).
 INSERT INTO clima (koppen_code, koppen_label, descricao_pt) VALUES
     ('Af',  'Tropical rainforest',          'Tropical úmido (chuvas o ano todo)'),
@@ -495,6 +558,16 @@ INSERT INTO solo (sibcs_code, sibcs_label, descricao_pt, created_by) VALUES
     ('M', 'Chernossolos',  'Solos férteis com horizonte A chernozêmico (escuro, rico).',         '00000000-0000-0000-0000-000000000001'),
     ('T', 'Luvissolos',    'Solos com horizonte B textural e alta saturação por bases.',         '00000000-0000-0000-0000-000000000001');
 
+-- Seed: solo.zarc_solo_tipo — approximate order-level mapping of the 13 seeded
+-- SiBCS orders onto ZARC's three textural classes (by typical/dominant texture
+-- of each order). SiBCS order does NOT strictly determine texture, so this is a
+-- starting default — refine per soil survey where finer data exists.
+-- Organossolos ('O') is left NULL: ZARC's mineral-texture scheme does not cover
+-- organic soils.
+UPDATE solo SET zarc_solo_tipo = 1 WHERE sibcs_code IN ('R', 'E');                      -- arenoso
+UPDATE solo SET zarc_solo_tipo = 2 WHERE sibcs_code IN ('P', 'C', 'F', 'G', 'S', 'T');  -- médio
+UPDATE solo SET zarc_solo_tipo = 3 WHERE sibcs_code IN ('L', 'N', 'V', 'M');            -- argiloso
+
 -- =============================================================================
 -- OBSERVATION LOCATION (shared geographic context)
 -- =============================================================================
@@ -536,6 +609,7 @@ CREATE TABLE especie (
     nome_cientifico VARCHAR(255),
     genero VARCHAR(100),
     familia VARCHAR(100),
+    zarc_crop_code VARCHAR(60),
     variedade VARCHAR(255),
     unificada_para_id UUID,
     localizacao_id UUID,
@@ -1261,27 +1335,40 @@ CREATE INDEX idx_planta_visibility_vote_voter    ON planta_visibility_vote (vote
 COMMENT ON TABLE planta_visibility_vote IS 'A contributor''s yes/no vote on a planta_visibility_proposal. Unanimous yes is required for the proposal to be approved.';
 
 -- gasto (expenses)
+-- Each expense is attributed directly to a planting, a harvest, and/or a plant
+-- (at least one is required). The previous gasto_aplicado junction was dropped:
+-- a single expense is not split across multiple plantings, so direct nullable
+-- FKs are simpler and let totals be aggregated without a join.
 CREATE TABLE gasto (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     nome VARCHAR(255) NOT NULL,
-    gasto DECIMAL(14,4) NOT NULL,
+    valor DECIMAL(14,4) NOT NULL,
     descricao TEXT,
-    created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-COMMENT ON TABLE gasto IS 'Expense records';
-
--- gasto_aplicado (junction table for expenses applied to plantings/harvests/plants)
-CREATE TABLE gasto_aplicado (
-    plantio_id UUID NOT NULL,
-    gasto_id UUID NOT NULL,
+    data_gasto DATE,
+    plantio_id UUID,
     colheita_id UUID,
     planta_ou_semente_id UUID,
-    PRIMARY KEY (plantio_id, gasto_id)
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3),
+    -- An expense must point at least at one of: a planting, a harvest or a plant.
+    CONSTRAINT chk_gasto_alvo CHECK (
+        plantio_id IS NOT NULL OR colheita_id IS NOT NULL OR planta_ou_semente_id IS NOT NULL
+    )
 );
 
-COMMENT ON TABLE gasto_aplicado IS 'Links expenses to plantings, harvests, and plants';
+COMMENT ON TABLE gasto IS 'Expense records, each attributed to a planting, harvest and/or plant.';
+COMMENT ON COLUMN gasto.valor IS 'Amount spent (renamed from the old `gasto` column to avoid table==column name).';
+COMMENT ON COLUMN gasto.data_gasto IS 'Optional date the expense refers to (separate from when it was recorded).';
+
+-- Postgres does not auto-index FK columns; index the attribution targets so
+-- "total gasto deste plantio/colheita/planta" stays cheap.
+CREATE INDEX idx_gasto_plantio_id ON gasto (plantio_id) WHERE plantio_id IS NOT NULL;
+CREATE INDEX idx_gasto_colheita_id ON gasto (colheita_id) WHERE colheita_id IS NOT NULL;
+CREATE INDEX idx_gasto_planta_ou_semente_id ON gasto (planta_ou_semente_id) WHERE planta_ou_semente_id IS NOT NULL;
+CREATE INDEX idx_gasto_created_by ON gasto (created_by);
 
 -- colheita (harvest records)
 -- visibility defaults to 'private': harvest records are personal by default.
@@ -3180,26 +3267,26 @@ ADD CONSTRAINT fk_gasto_created_by
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE gasto_aplicado
-ADD CONSTRAINT fk_gasto_aplicado_plantio_id
+ALTER TABLE gasto
+ADD CONSTRAINT fk_gasto_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE gasto
+ADD CONSTRAINT fk_gasto_plantio_id
     FOREIGN KEY (plantio_id)
     REFERENCES plantio(id)
     ON DELETE CASCADE;
 
-ALTER TABLE gasto_aplicado
-ADD CONSTRAINT fk_gasto_aplicado_gasto_id
-    FOREIGN KEY (gasto_id)
-    REFERENCES gasto(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE gasto_aplicado
-ADD CONSTRAINT fk_gasto_aplicado_colheita_id
+ALTER TABLE gasto
+ADD CONSTRAINT fk_gasto_colheita_id
     FOREIGN KEY (colheita_id)
     REFERENCES colheita(id)
     ON DELETE CASCADE;
 
-ALTER TABLE gasto_aplicado
-ADD CONSTRAINT fk_gasto_aplicado_planta_ou_semente_id
+ALTER TABLE gasto
+ADD CONSTRAINT fk_gasto_planta_ou_semente_id
     FOREIGN KEY (planta_ou_semente_id)
     REFERENCES planta_ou_semente(id)
     ON DELETE CASCADE;
@@ -4271,6 +4358,13 @@ CREATE INDEX idx_solo_deteccao_lat_lon     ON solo_deteccao(lat_rounded, lon_rou
 CREATE INDEX idx_solo_deteccao_detected_at ON solo_deteccao(detected_at);
 CREATE INDEX idx_solo_deteccao_solo_id     ON solo_deteccao(solo_id);
 CREATE INDEX idx_observacao_localizacao_solo_deteccao_id ON observacao_localizacao(solo_deteccao_id);
+
+-- zarc_recomendacao: assessments filter by município, then by crop
+CREATE INDEX idx_zarc_recomendacao_municipio ON zarc_recomendacao(municipio_ibge);
+CREATE INDEX idx_zarc_recomendacao_crop      ON zarc_recomendacao(zarc_crop_code);
+
+-- municipio: tolerant name lookups from geocoder output
+CREATE INDEX idx_municipio_nome_uf ON municipio(nome_normalizado, uf);
 
 -- plantio: index for joins through the planting's location
 CREATE INDEX IF NOT EXISTS idx_plantio_localizacao_id ON plantio(localizacao_id) WHERE localizacao_id IS NOT NULL;

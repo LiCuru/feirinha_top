@@ -1,0 +1,232 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.ProdutoVendaService = void 0;
+const prismaClient_1 = require("../../prismaClient");
+const errorHandler_1 = require("../../middleware/errorHandler");
+const marketplaceUtils_1 = require("./marketplaceUtils");
+const avaliacaoVendedorService_1 = require("./avaliacaoVendedorService");
+// Select the listing + the latest title/description/price (history tables) and
+// its (non-deleted) images. The "current" value is the most recent history row.
+const listingSelect = {
+    id: true,
+    usuario_vendedor_id: true,
+    grupo_vendedor_id: true,
+    especie_id: true,
+    variedade_id: true,
+    quantidade_disponivel: true,
+    ativo: true,
+    destaque: true,
+    created_at: true,
+    unidade: { select: { unidade: true } },
+    titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } },
+    descricoes: { orderBy: { created_at: 'desc' }, take: 1, select: { descricao: true } },
+    precos: { orderBy: { created_at: 'desc' }, take: 1, select: { preco_unitario: true } },
+    imagens: {
+        where: { deleted: false },
+        orderBy: [{ principal: 'desc' }, { ordem: 'asc' }],
+        select: { id: true, principal: true, ordem: true, imagem: { select: { id: true, imagem_url: true } } },
+    },
+    avaliacoes: { select: { nota: true } },
+};
+async function toSummary(p) {
+    const map = await (0, marketplaceUtils_1.fetchUserProfiles)([p.usuario_vendedor_id]);
+    const [item] = await attachVendedorRatings([summarize(p, map)]);
+    return item;
+}
+function summarize(p, vendedores) {
+    const notas = (p.avaliacoes ?? []).map((a) => a.nota);
+    return {
+        id: p.id,
+        titulo: p.titulos?.[0]?.titulo ?? null,
+        descricao: p.descricoes?.[0]?.descricao ?? null,
+        preco: (0, marketplaceUtils_1.decToNum)(p.precos?.[0]?.preco_unitario),
+        unidade: p.unidade?.unidade ?? null,
+        quantidade_disponivel: p.quantidade_disponivel,
+        ativo: p.ativo,
+        destaque: p.destaque,
+        especie_id: p.especie_id,
+        variedade_id: p.variedade_id,
+        created_at: p.created_at,
+        usuario_vendedor_id: p.usuario_vendedor_id,
+        vendedor: p.usuario_vendedor_id ? vendedores.get(p.usuario_vendedor_id) ?? null : null,
+        vendedor_avaliacao_media: null,
+        vendedor_avaliacao_count: 0,
+        imagens: (p.imagens ?? []).map((i) => ({
+            id: i.id,
+            imagem_url: i.imagem?.imagem_url ?? null,
+            principal: i.principal,
+        })),
+        avaliacao_media: notas.length ? notas.reduce((a, b) => a + b, 0) / notas.length : null,
+        avaliacao_count: notas.length,
+    };
+}
+/** Fill in each item's seller-rating aggregate (Phase 2). Mutates + returns. */
+async function attachVendedorRatings(items) {
+    const map = await avaliacaoVendedorService_1.AvaliacaoVendedorService.getAggregatesMap(items.map((i) => i.usuario_vendedor_id));
+    for (const it of items) {
+        const agg = it.usuario_vendedor_id ? map.get(it.usuario_vendedor_id) : null;
+        if (agg) {
+            it.vendedor_avaliacao_media = agg.media;
+            it.vendedor_avaliacao_count = agg.total;
+        }
+    }
+    return items;
+}
+class ProdutoVendaService {
+    /** Create a listing owned by `userId` (vendedor) + its first title/desc/price rows. */
+    static async create(userId, input) {
+        const titulo = (input.titulo ?? '').trim();
+        if (titulo.length < 2)
+            throw new errorHandler_1.ValidationError('Título do produto é obrigatório');
+        if (typeof input.preco !== 'number' || !(input.preco > 0))
+            throw new errorHandler_1.ValidationError('Preço inválido');
+        const quantidade = input.quantidade_disponivel ?? 1;
+        if (!Number.isInteger(quantidade) || quantidade < 0)
+            throw new errorHandler_1.ValidationError('Quantidade inválida');
+        const unidade_id = await (0, marketplaceUtils_1.resolveUnidadeId)(input.unidade);
+        const created = await prismaClient_1.prisma.$transaction(async (tx) => {
+            const produto = await tx.produtoVenda.create({
+                data: {
+                    usuario_vendedor_id: userId,
+                    especie_id: input.especie_id || null,
+                    variedade_id: input.variedade_id || null,
+                    quantidade_disponivel: quantidade,
+                    unidade_id,
+                    ativo: true,
+                    destaque: false,
+                },
+                select: { id: true },
+            });
+            await tx.produtoTitulo.create({ data: { produto_id: produto.id, titulo, created_by: userId } });
+            if (input.descricao?.trim()) {
+                await tx.produtoDescricao.create({
+                    data: { produto_id: produto.id, descricao: input.descricao.trim(), created_by: userId },
+                });
+            }
+            await tx.produtoPrecoUnitario.create({
+                data: { produto_id: produto.id, preco_unitario: input.preco, created_by: userId },
+            });
+            const ids = (input.imagem_ids ?? []).filter(Boolean);
+            if (ids.length) {
+                await tx.produtoImagem.createMany({
+                    data: ids.map((imagem_id, i) => ({
+                        produto_id: produto.id,
+                        imagem_id,
+                        ordem: i,
+                        principal: i === 0,
+                        created_by: userId,
+                    })),
+                });
+            }
+            return produto;
+        });
+        return this.getById(created.id);
+    }
+    /** Listings owned by the current user (their "Anúncios"), active or not. */
+    static async listMine(userId) {
+        const rows = await prismaClient_1.prisma.produtoVenda.findMany({
+            where: { usuario_vendedor_id: userId },
+            orderBy: { created_at: 'desc' },
+            select: listingSelect,
+        });
+        const map = await (0, marketplaceUtils_1.fetchUserProfiles)(rows.map((r) => r.usuario_vendedor_id));
+        return attachVendedorRatings(rows.map((r) => summarize(r, map)));
+    }
+    /**
+     * Public catalog with filters, sorting and pagination. Price lives in a
+     * history table, so price filters/sort are applied after hydration; results
+     * are capped at 500 candidate rows before in-memory filtering (MVP scale).
+     */
+    static async search(args) {
+        const rows = await prismaClient_1.prisma.produtoVenda.findMany({
+            where: {
+                ativo: true,
+                quantidade_disponivel: { gt: 0 },
+                ...(args.especieId ? { especie_id: args.especieId } : {}),
+                ...(args.unidade ? { unidade: { unidade: args.unidade } } : {}),
+            },
+            orderBy: [{ destaque: 'desc' }, { created_at: 'desc' }],
+            take: 500,
+            select: listingSelect,
+        });
+        const map = await (0, marketplaceUtils_1.fetchUserProfiles)(rows.map((r) => r.usuario_vendedor_id));
+        let items = rows.map((r) => summarize(r, map));
+        const q = (args.q ?? '').trim().toLowerCase();
+        if (q.length >= 2) {
+            items = items.filter((p) => (p.titulo ?? '').toLowerCase().includes(q) || (p.descricao ?? '').toLowerCase().includes(q));
+        }
+        if (args.precoMin != null)
+            items = items.filter((p) => (p.preco ?? 0) >= args.precoMin);
+        if (args.precoMax != null)
+            items = items.filter((p) => (p.preco ?? Infinity) <= args.precoMax);
+        if (args.ordenar === 'preco_asc')
+            items.sort((a, b) => (a.preco ?? Infinity) - (b.preco ?? Infinity));
+        else if (args.ordenar === 'preco_desc')
+            items.sort((a, b) => (b.preco ?? -1) - (a.preco ?? -1));
+        // default: keep the DB order (destaque, then most recent)
+        const total = items.length;
+        const page = Math.max(1, args.page ?? 1);
+        const pageSize = Math.min(Math.max(args.pageSize ?? 24, 1), 60);
+        const start = (page - 1) * pageSize;
+        const pageItems = await attachVendedorRatings(items.slice(start, start + pageSize));
+        return { items: pageItems, total, page, pageSize };
+    }
+    static async getById(id) {
+        const row = await prismaClient_1.prisma.produtoVenda.findUnique({ where: { id }, select: listingSelect });
+        if (!row)
+            throw new errorHandler_1.NotFoundError('Produto');
+        return toSummary(row);
+    }
+    static async assertOwner(id, userId) {
+        const row = await prismaClient_1.prisma.produtoVenda.findUnique({
+            where: { id },
+            select: { usuario_vendedor_id: true },
+        });
+        if (!row)
+            throw new errorHandler_1.NotFoundError('Produto');
+        if (row.usuario_vendedor_id !== userId)
+            throw new errorHandler_1.ForbiddenError('Você não é o vendedor deste produto');
+    }
+    /** Update a listing — title/desc/price append history rows; the rest patch in place. */
+    static async update(id, userId, input) {
+        await this.assertOwner(id, userId);
+        if (input.preco != null && !(input.preco > 0))
+            throw new errorHandler_1.ValidationError('Preço inválido');
+        await prismaClient_1.prisma.$transaction(async (tx) => {
+            if (input.titulo != null && input.titulo.trim()) {
+                await tx.produtoTitulo.create({
+                    data: { produto_id: id, titulo: input.titulo.trim(), created_by: userId },
+                });
+            }
+            if (input.descricao != null) {
+                await tx.produtoDescricao.create({
+                    data: { produto_id: id, descricao: input.descricao.trim(), created_by: userId },
+                });
+            }
+            if (input.preco != null) {
+                await tx.produtoPrecoUnitario.create({
+                    data: { produto_id: id, preco_unitario: input.preco, created_by: userId },
+                });
+            }
+            const patch = { updated_at: new Date() };
+            if (input.quantidade_disponivel != null)
+                patch.quantidade_disponivel = input.quantidade_disponivel;
+            if (input.ativo != null)
+                patch.ativo = input.ativo;
+            if (input.destaque != null)
+                patch.destaque = input.destaque;
+            if (input.unidade != null)
+                patch.unidade_id = await (0, marketplaceUtils_1.resolveUnidadeId)(input.unidade);
+            await tx.produtoVenda.update({ where: { id }, data: patch });
+        });
+        return this.getById(id);
+    }
+    /** "Remove" a listing = mark inactive (produto_venda has no soft-delete column). */
+    static async remove(id, userId) {
+        await this.assertOwner(id, userId);
+        await prismaClient_1.prisma.produtoVenda.update({ where: { id }, data: { ativo: false, updated_at: new Date() } });
+        return { ok: true };
+    }
+}
+exports.ProdutoVendaService = ProdutoVendaService;
+//# sourceMappingURL=produtoVendaService.js.map

@@ -59,8 +59,6 @@ model Usuario {
   usuario_funcionalidades_deleted UsuarioFuncionalidadeAcesso[] @relation("UsuarioFuncionalidadeAcessoDeleter")
   grupo_funcionalidades_granted   GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoGranter")
   grupo_funcionalidades_deleted   GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoDeleter")
-  tags_criadas             Tag[]                              @relation("TagCriador")
-  tags_banidas             Tag[]                              @relation("TagBanidor")
   especie_unificacoes      EspecieUnificacao[]                @relation("EspecieUnificacaoUnifier")
   especie_unificacoes_desfeitas EspecieUnificacao[]           @relation("EspecieUnificacaoDesfazedor")
   grupos_criados           Grupo[]
@@ -88,23 +86,6 @@ model Usuario {
   revoked_password_tokens  PasswordResetToken[]               @relation("RevokedPasswordResetTokens")
   password_reset_attempts  PasswordResetAttempt[]
   user_activity_logs       UserActivityLog[]
-  posts_vendedor           Post[]                             @relation("PostVendedor")
-  posts_fornecedor         Post[]                             @relation("PostFornecedor")
-  post_nomes               PostNome[]
-  post_descricoes          PostDescricao[]
-  post_precos              PostPreco[]
-  post_tags                PostTag[]
-  compras                  Compra[]                           @relation("CompraUsuario")
-  compras_canceladas       Compra[]                           @relation("CompraCancelador")
-  compras_separadas        Compra[]                           @relation("CompraSeparador")
-  compras_conferidas       Compra[]                           @relation("CompraConferidor")
-  compras_entregues        Compra[]                           @relation("CompraEntregador")
-  produtos_produtor        Produto[]                          @relation("ProdutoProdutor")
-  produto_nomes            ProdutoNome[]                      @relation("ProdutoNomeNamedBy")
-  produto_descricoes       ProdutoDescricao[]                 @relation("ProdutoDescricaoDescribedBy")
-  produto_imagens          ProdutoImagem[]                    @relation("ProdutoImagemLinkedBy")
-  produto_tipos            ProdutoTipo[]
-  produto_categorias       ProdutoCategoria[]
   grupo_descricoes         GrupoDescricao[]
   grupo_funcionalidades    GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoUsuario")
   imagens_uploaded         Imagem[]
@@ -769,10 +750,7 @@ model Grupo {
   grupo_whatsapps       GrupoWhatsapp[]
   grupo_commissions     GrupoCommission[]
   grupo_funcionalidades GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoGrupo")
-  posts_vendedor        Post[]                             @relation("PostGrupoVendedor")
-  posts_fornecedor      Post[]                             @relation("PostGrupoFornecedor")
   fornece               GrupoOuUsuarioFornece[]            @relation("ForneceGrupo")
-  produtos_produtor     Produto[]                          @relation("ProdutoGrupoProdutor")
   plantas_ou_sementes   PlantaOuSemente[]
   plantios              Plantio[]
   colheitas             Colheita[]
@@ -825,64 +803,6 @@ model GrupoCommission {
 // =============================================================================
 // PRODUCT TABLES
 // =============================================================================
-
-model Produto {
-  id                  String    @id @default(uuid()) @db.Uuid
-  usuario_produtor_id String?   @db.Uuid
-  grupo_produtor_id   String?   @db.Uuid
-  tipo_id             String    @db.Uuid
-  especie_id          String?   @db.Uuid
-  variedade_id        String?   @db.Uuid
-  certificado         Boolean?
-  ingrediente_nao_organico Boolean?
-  validade_estimada_dias Int?
-  modified_by         String    @db.Uuid
-  modified_at         DateTime  @default(now()) @db.Timestamp(3)
-  deleted             Boolean   @default(false)
-
-  // Relations
-  usuario_produtor   Usuario?                @relation("ProdutoProdutor", fields: [usuario_produtor_id], references: [id], onDelete: SetNull)
-  grupo_produtor     Grupo?                  @relation("ProdutoGrupoProdutor", fields: [grupo_produtor_id], references: [id], onDelete: SetNull)
-  produto_tipo       ProdutoTipo             @relation(fields: [tipo_id], references: [id], onDelete: Cascade)
-  especie            Especie?                @relation(fields: [especie_id], references: [id], onDelete: Cascade)
-  variedade          Variedade?              @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
-  produto_nomes      ProdutoNome[]
-  produto_descricoes ProdutoDescricao[]
-  produto_imagens    ProdutoImagem[]
-  posts              Post[]
-  fornece            GrupoOuUsuarioFornece[]
-
-  @@index([variedade_id])
-  @@map("produto")
-}
-
-model ProdutoTipo {
-  id                String    @id @default(uuid()) @db.Uuid
-  tipo              String    @unique @db.VarChar(100)
-  modification_type String    @db.VarChar(20)
-  modified_by       String?   @db.Uuid
-  modified_at       DateTime? @db.Timestamp(3)
-
-  // Relations
-  produtos Produto[]
-  usuario  Usuario?  @relation(fields: [modified_by], references: [id], onDelete: SetNull)
-
-  @@map("produto_tipo")
-}
-
-model ProdutoCategoria {
-  id                String    @id @default(uuid()) @db.Uuid
-  categoria         String    @unique @db.VarChar(100)
-  produto_id        String?   @db.Uuid
-  modification_type String    @db.VarChar(20)
-  modified_by       String    @db.Uuid
-  modified_at       DateTime  @default(now()) @db.Timestamp(3)
-
-  // Relations
-  usuario Usuario @relation(fields: [modified_by], references: [id], onDelete: SetNull)
-
-  @@map("produto_categoria")
-}
 
 // ── Geographic context ──────────────────────────────────────────────────────
 // Normalizes the per-observation clima/solo data. clima is a stable Köppen
@@ -1098,7 +1018,6 @@ model Especie {
   created_at         DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
-  produtos            Produto[]
   plantas_ou_sementes PlantaOuSemente[]
   plantios            Plantio[]
   colheitas           Colheita[]
@@ -1162,7 +1081,6 @@ model Variedade {
   plantas_ou_sementes PlantaOuSemente[]
   plantios            Plantio[]
   colheitas           Colheita[]
-  produtos            Produto[]
 
   @@index([especie_id])
   @@map("variedade")
@@ -1182,262 +1100,22 @@ model EspecieNomePopular {
   @@map("especie_nome_popular")
 }
 
-model ProdutoNome {
-  id         String   @id @default(uuid()) @db.Uuid
-  produto_id String   @db.Uuid
-  nome       String   @db.VarChar(255)
-  named_by   String   @db.Uuid
-  named_at   DateTime @default(now()) @db.Timestamp(3)
-
-  // Relations
-  produto Produto @relation(fields: [produto_id], references: [id], onDelete: Cascade)
-  usuario Usuario @relation("ProdutoNomeNamedBy", fields: [named_by], references: [id], onDelete: Cascade)
-
-  @@map("produto_nome")
-}
-
-model ProdutoDescricao {
-  id           String   @id @default(uuid()) @db.Uuid
-  produto_id   String   @db.Uuid
-  descricao    String   @db.Text
-  described_by String   @db.Uuid
-  described_at DateTime @default(now()) @db.Timestamp(3)
-
-  // Relations
-  produto Produto @relation(fields: [produto_id], references: [id], onDelete: Cascade)
-  usuario Usuario @relation("ProdutoDescricaoDescribedBy", fields: [described_by], references: [id], onDelete: Cascade)
-
-  @@map("produto_descricao")
-}
-
-model ProdutoImagem {
-  id         String   @id @default(uuid()) @db.Uuid
-  produto_id String   @db.Uuid
-  imagem_id  String   @db.Uuid
-  linked_by  String   @db.Uuid
-  linked_at  DateTime @default(now()) @db.Timestamp(3)
-  on_display Boolean  @default(true)
-
-  // Relations
-  produto Produto @relation(fields: [produto_id], references: [id], onDelete: Cascade)
-  imagem  Imagem  @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
-  usuario Usuario @relation("ProdutoImagemLinkedBy", fields: [linked_by], references: [id], onDelete: Cascade)
-
-  @@map("produto_imagem")
-}
-
-// =============================================================================
-// POST TABLES
-// =============================================================================
-
-model Post {
-  id                    String    @id @default(uuid()) @db.Uuid
-  produto_id            String    @db.Uuid
-  usuario_vendedor_id   String?   @db.Uuid
-  grupo_vendedor_id     String?   @db.Uuid
-  usuario_fornecedor_id String?   @db.Uuid
-  grupo_fornecedor_id   String?   @db.Uuid
-  quantidade            Int       @default(0)
-  unidade_id            String?   @db.Uuid
-  a_venda               Boolean   @default(true)
-  reprovado             Boolean   @default(false)
-  flagged               Boolean   @default(false)
-  flag_reason_id        String?   @db.Uuid
-  modification_type     String    @db.VarChar(20)
-  modified_by           String    @db.Uuid
-  modified_at           DateTime  @default(now()) @db.Timestamp(3)
-
-  // Relations
-  produto            Produto         @relation(fields: [produto_id], references: [id], onDelete: Cascade)
-  usuario_vendedor   Usuario?        @relation("PostVendedor", fields: [usuario_vendedor_id], references: [id], onDelete: SetNull)
-  grupo_vendedor     Grupo?          @relation("PostGrupoVendedor", fields: [grupo_vendedor_id], references: [id], onDelete: SetNull)
-  usuario_fornecedor Usuario?        @relation("PostFornecedor", fields: [usuario_fornecedor_id], references: [id], onDelete: SetNull)
-  grupo_fornecedor   Grupo?          @relation("PostGrupoFornecedor", fields: [grupo_fornecedor_id], references: [id], onDelete: SetNull)
-  unidade            PostUnidade?    @relation(fields: [unidade_id], references: [id], onDelete: Cascade)
-  flag_reason        FlagReason?     @relation(fields: [flag_reason_id], references: [id], onDelete: SetNull)
-  post_nomes         PostNome[]
-  post_descricoes    PostDescricao[]
-  post_precos        PostPreco[]
-  post_imagens       PostImagem[]
-  post_tags          PostTag[]
-  compra_produtos    CompraProduto[]
-
-  @@map("post")
-}
-
 model PostUnidade {
   id      String @id @default(uuid()) @db.Uuid
   unidade String @unique @db.VarChar(50)
 
   // Relations
-  posts     Post[]
-  colheitas Colheita[]
+  colheitas      Colheita[]
+  produtos_venda ProdutoVenda[]
 
   @@map("unidade")
-}
-
-model PostNome {
-  id       String   @id @default(uuid()) @db.Uuid
-  post_id  String   @db.Uuid
-  nome     String   @db.VarChar(255)
-  named_by String   @db.Uuid
-  named_at DateTime @default(now()) @db.Timestamp(3)
-
-  // Relations
-  post    Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
-  usuario Usuario @relation(fields: [named_by], references: [id], onDelete: Cascade)
-
-  @@map("post_nome")
-}
-
-model PostDescricao {
-  id           String   @id @default(uuid()) @db.Uuid
-  post_id      String   @db.Uuid
-  descricao    String   @db.Text
-  described_by String   @db.Uuid
-  described_at DateTime @default(now()) @db.Timestamp(3)
-
-  // Relations
-  post    Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
-  usuario Usuario @relation(fields: [described_by], references: [id], onDelete: Cascade)
-
-  @@map("post_descricao")
-}
-
-model PostPreco {
-  id             String   @id @default(uuid()) @db.Uuid
-  post_id        String   @db.Uuid
-  preco_unitario Decimal  @db.Decimal(14, 4)
-  priced_by      String   @db.Uuid
-  priced_at      DateTime @default(now()) @db.Timestamp(3)
-
-  // Relations
-  post    Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
-  usuario Usuario @relation(fields: [priced_by], references: [id], onDelete: Cascade)
-
-  @@map("post_preco")
-}
-
-model PostImagem {
-  id          String   @id @default(uuid()) @db.Uuid
-  post_id     String   @db.Uuid
-  imagem_id   String   @db.Uuid
-  modified_by String   @db.Uuid
-  timestamp   DateTime @default(now()) @db.Timestamp(3)
-  on_display  Boolean  @default(false)
-
-  // Relations
-  post   Post   @relation(fields: [post_id], references: [id], onDelete: Cascade)
-  imagem Imagem @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
-
-  @@map("post_imagem")
-}
-
-model PostTag {
-  id        String   @id @default(uuid()) @db.Uuid
-  post_id   String   @db.Uuid
-  tag_id    String   @db.Uuid
-  tagged_by String   @db.Uuid
-  tagged_at DateTime @default(now()) @db.Timestamp(3)
-
-  // Relations
-  post    Post    @relation(fields: [post_id], references: [id], onDelete: Cascade)
-  tag     Tag     @relation(fields: [tag_id], references: [id], onDelete: Cascade)
-  usuario Usuario @relation(fields: [tagged_by], references: [id], onDelete: Cascade)
-
-  @@map("post_tag")
-}
-
-model Tag {
-  id         String    @id @default(uuid()) @db.Uuid
-  nome       String    @db.VarChar(255)
-  banned     Boolean   @default(false)
-  created_at DateTime  @default(now()) @db.Timestamp(3)
-  created_by String    @db.Uuid
-  banned_by  String?   @db.Uuid
-  banned_at  DateTime? @db.Timestamp(3)
-
-  // Relations
-  criador   Usuario   @relation("TagCriador", fields: [created_by], references: [id], onDelete: Cascade)
-  banidor   Usuario?  @relation("TagBanidor", fields: [banned_by], references: [id], onDelete: SetNull)
-  post_tags PostTag[]
-
-  @@map("tag")
 }
 
 model FlagReason {
   id     String @id @default(uuid()) @db.Uuid
   reason String @unique @db.VarChar(255)
 
-  // Relations
-  posts Post[]
-
   @@map("flag_reason")
-}
-
-// =============================================================================
-// COMMERCE & TRANSACTION TABLES
-// =============================================================================
-
-model Compra {
-  id             String    @id @default(uuid()) @db.Uuid
-  usuario_id     String    @db.Uuid
-  total          Decimal   @db.Decimal(10, 2)
-  status         String    @db.VarChar(50)
-  payment_method String?   @db.VarChar(50)
-  created_at     DateTime  @default(now()) @db.Timestamp(3)
-  cancelled_at   DateTime? @db.Timestamp(3)
-  cancelled_by   String?   @db.Uuid
-  separado_at    DateTime? @db.Timestamp(3)
-  separado_por   String?   @db.Uuid
-  conferido_at   DateTime? @db.Timestamp(3)
-  conferido_por  String?   @db.Uuid
-  entregue_at    DateTime? @db.Timestamp(3)
-  entregue_por   String?   @db.Uuid
-
-  // Relations
-  usuario         Usuario         @relation("CompraUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
-  cancelador      Usuario?        @relation("CompraCancelador", fields: [cancelled_by], references: [id], onDelete: SetNull)
-  separador       Usuario?        @relation("CompraSeparador", fields: [separado_por], references: [id], onDelete: SetNull)
-  conferidor      Usuario?        @relation("CompraConferidor", fields: [conferido_por], references: [id], onDelete: SetNull)
-  entregador      Usuario?        @relation("CompraEntregador", fields: [entregue_por], references: [id], onDelete: SetNull)
-  compra_produtos CompraProduto[]
-  pagamentos_pix  PagamentoPix[]
-
-  @@map("compra")
-}
-
-model CompraProduto {
-  id         String  @id @default(uuid()) @db.Uuid
-  compra_id  String  @db.Uuid
-  post_id    String  @db.Uuid
-  quantidade Decimal @db.Decimal(10, 2)
-  preco      Decimal @db.Decimal(10, 2)
-
-  // Relations
-  compra Compra @relation(fields: [compra_id], references: [id], onDelete: Cascade)
-  post   Post   @relation(fields: [post_id], references: [id], onDelete: Cascade)
-
-  @@map("compra_produto")
-}
-
-model PagamentoPix {
-  id          String    @id @default(uuid()) @db.Uuid
-  compra_id   String    @db.Uuid
-  pix_key     String    @db.VarChar(255)
-  amount      Decimal   @db.Decimal(10, 2)
-  status      String    @db.VarChar(50)
-  txid        String?   @unique @db.VarChar(255)
-  qr_code     String?   @db.Text
-  qr_code_url String?   @db.Text
-  created_at  DateTime  @default(now()) @db.Timestamp(3)
-  paid_at     DateTime? @db.Timestamp(3)
-  expires_at  DateTime? @db.Timestamp(3)
-
-  // Relations
-  compra Compra @relation(fields: [compra_id], references: [id], onDelete: Cascade)
-
-  @@map("pagamento_pix")
 }
 
 // =============================================================================
@@ -1459,7 +1137,6 @@ model Imagem {
   // Relations
   uploader        Usuario         @relation(fields: [uploaded_by], references: [id], onDelete: Cascade)
   produto_imagens ProdutoImagem[]
-  post_imagens    PostImagem[]
   usuario_imagens UsuarioImagem[]
   grupo_imagens   GrupoImagem[]
   planta_imagens  PlantaImagem[]
@@ -1467,6 +1144,241 @@ model Imagem {
   colheita_imagens ColheitaImagem[]
 
   @@map("imagem")
+}
+
+// =============================================================================
+// MARKETPLACE — models matching the hand-maintained SQL (criacao_das_tabelas.sql)
+// Listings (produto_venda) carry title/description/price as history tables; the
+// current value is the most-recent row. Orders use compra + compra_produto +
+// pagamento_pix (EFI PIX). User/espécie/variedade FKs are kept as scalars and
+// hydrated separately (userProfileSelect), to avoid bloating core models.
+// =============================================================================
+
+model ProdutoVenda {
+  id                    String    @id @default(uuid()) @db.Uuid
+  grupo_vendedor_id     String?   @db.Uuid
+  usuario_vendedor_id   String?   @db.Uuid
+  grupo_origem_id       String?   @db.Uuid
+  usuario_origem_id     String?   @db.Uuid
+  especie_id            String?   @db.Uuid
+  variedade_id          String?   @db.Uuid
+  quantidade_disponivel Int       @default(0)
+  unidade_id            String    @db.Uuid
+  ativo                 Boolean   @default(true)
+  destaque              Boolean   @default(false)
+  denunciado            Boolean   @default(false)
+  denunciado_by         String?   @db.Uuid
+  denunciado_at         DateTime? @db.Timestamp(3)
+  allowed               Boolean   @default(false)
+  allowed_by            String?   @db.Uuid
+  allowed_at            DateTime? @db.Timestamp(3)
+  created_at            DateTime  @default(now()) @db.Timestamp(3)
+  updated_at            DateTime  @default(now()) @db.Timestamp(3)
+
+  unidade    PostUnidade            @relation(fields: [unidade_id], references: [id], onDelete: Cascade)
+  titulos    ProdutoTitulo[]
+  descricoes ProdutoDescricao[]
+  precos     ProdutoPrecoUnitario[]
+  imagens    ProdutoImagem[]
+  avaliacoes AvaliacaoProduto[]
+  itens      CompraProduto[]
+  fornece    GrupoOuUsuarioFornece[]
+
+  @@index([usuario_vendedor_id])
+  @@index([especie_id])
+  @@index([ativo])
+  @@map("produto_venda")
+}
+
+model ProdutoTitulo {
+  id         String   @id @default(uuid()) @db.Uuid
+  produto_id String   @db.Uuid
+  titulo     String   @db.VarChar(255)
+  created_by String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamp(3)
+
+  produto ProdutoVenda @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+
+  @@index([produto_id])
+  @@map("produto_titulo")
+}
+
+model ProdutoDescricao {
+  id         String   @id @default(uuid()) @db.Uuid
+  produto_id String   @db.Uuid
+  descricao  String   @db.Text
+  created_by String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamp(3)
+
+  produto ProdutoVenda @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+
+  @@index([produto_id])
+  @@map("produto_descricao")
+}
+
+model ProdutoPrecoUnitario {
+  id             String   @id @default(uuid()) @db.Uuid
+  produto_id     String   @db.Uuid
+  preco_unitario Decimal  @db.Decimal(10, 2)
+  created_by     String   @db.Uuid
+  created_at     DateTime @default(now()) @db.Timestamp(3)
+
+  produto ProdutoVenda @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+
+  @@index([produto_id])
+  @@map("produto_preco_unitario")
+}
+
+model ProdutoImagem {
+  id         String    @id @default(uuid()) @db.Uuid
+  produto_id String    @db.Uuid
+  imagem_id  String    @db.Uuid
+  ordem      Int       @default(0)
+  principal  Boolean   @default(false)
+  created_by String    @db.Uuid
+  created_at DateTime  @default(now()) @db.Timestamp(3)
+  deleted    Boolean   @default(false)
+  deleted_by String?   @db.Uuid
+  deleted_at DateTime? @db.Timestamp(3)
+
+  produto ProdutoVenda @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+  imagem  Imagem       @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+
+  @@index([produto_id])
+  @@map("produto_imagem")
+}
+
+model Compra {
+  id                   String    @id @default(uuid()) @db.Uuid
+  usuario_comprador_id String    @db.Uuid
+  grupo_comprador_id   String?   @db.Uuid
+  usuario_vendedor_id  String?   @db.Uuid
+  grupo_vendedor_id    String?   @db.Uuid
+  timestamp            DateTime  @default(now()) @db.Timestamp(3)
+  endereco_id          String?   @db.Uuid
+  status               String    @default("pending") @db.VarChar(50)
+  payment_method       String?   @db.VarChar(50)
+  total_amount         Decimal?  @db.Decimal(14, 4)
+  paid_at              DateTime? @db.Timestamp(3)
+  cancelled_at         DateTime? @db.Timestamp(3)
+  cancelled_by         String?   @db.Uuid
+  separado_por         String?   @db.Uuid
+  separado_at          DateTime? @db.Timestamp(3)
+  conferido_por        String?   @db.Uuid
+  conferido_at         DateTime? @db.Timestamp(3)
+  entregue_por         String?   @db.Uuid
+
+  itens     CompraProduto[]
+  pagamento PagamentoPix?
+
+  @@index([usuario_comprador_id])
+  @@index([usuario_vendedor_id])
+  @@index([status])
+  @@map("compra")
+}
+
+model CompraProduto {
+  id                          String    @id @default(uuid()) @db.Uuid
+  compra_id                   String    @db.Uuid
+  post_id                     String    @db.Uuid
+  produto_id                  String    @db.Uuid
+  quantidade                  Int
+  preco_unitario_snapshot     Decimal   @db.Decimal(14, 4)
+  titulo_snapshot             String?   @db.VarChar(255)
+  descricao_snapshot          String?   @db.Text
+  unidade_snapshot            String?   @db.VarChar(50)
+  nao_entregue                Boolean   @default(false)
+  nao_entregue_informado_por  String?   @db.Uuid
+  nao_entregue_informado_at   DateTime? @db.Timestamp(3)
+  nao_entregue_note           String?   @db.Text
+  created_at                  DateTime  @default(now()) @db.Timestamp(3)
+
+  compra    Compra                        @relation(fields: [compra_id], references: [id], onDelete: Cascade)
+  produto   ProdutoVenda                  @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+  snapshots CompraProdutoImagemSnapshot[]
+
+  @@index([compra_id])
+  @@index([produto_id])
+  @@map("compra_produto")
+}
+
+model CompraProdutoImagemSnapshot {
+  compra_produto_id String @db.Uuid
+  produto_imagem_id String @db.Uuid
+
+  compra_produto CompraProduto @relation(fields: [compra_produto_id], references: [id], onDelete: Cascade)
+
+  @@id([compra_produto_id, produto_imagem_id])
+  @@map("compra_produto_imagem_snapshot")
+}
+
+model PagamentoPix {
+  id                   String    @id @default(uuid()) @db.Uuid
+  compra_id            String    @unique @db.Uuid
+  pix_key              String?   @db.VarChar(255)
+  pix_key_type         String?   @db.VarChar(20)
+  qr_code_text         String?   @db.Text
+  qr_code_image_url    String?   @db.VarChar(500)
+  txid                 String?   @unique @db.VarChar(100)
+  end_to_end_id        String?   @db.VarChar(100)
+  pix_amount           Decimal   @db.Decimal(14, 4)
+  pix_status           String?   @default("pending") @db.VarChar(50)
+  expires_at           DateTime? @db.Timestamp(3)
+  paid_at              DateTime? @db.Timestamp(3)
+  seller_amount        Decimal?  @db.Decimal(14, 4)
+  platform_amount      Decimal?  @db.Decimal(14, 4)
+  splits               Json?
+  last_webhook_type    String?   @db.VarChar(50)
+  last_webhook_payload Json?
+  last_webhook_at      DateTime? @db.Timestamp(3)
+  webhook_count        Int?      @default(0)
+  created_at           DateTime? @default(now()) @db.Timestamp(3)
+
+  compra Compra @relation(fields: [compra_id], references: [id], onDelete: Cascade)
+
+  @@map("pagamento_pix")
+}
+
+model AvaliacaoProduto {
+  id         String   @id @default(uuid()) @db.Uuid
+  produto_id String   @db.Uuid
+  usuario_id String   @db.Uuid
+  nota       Int
+  created_at DateTime @default(now()) @db.Timestamp(3)
+  updated_at DateTime @default(now()) @db.Timestamp(3)
+
+  produto     ProdutoVenda                 @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+  comentarios AvaliacaoProdutoComentario[]
+
+  @@unique([produto_id, usuario_id])
+  @@map("avaliacao_produto")
+}
+
+model AvaliacaoProdutoComentario {
+  id                   String   @id @default(uuid()) @db.Uuid
+  avaliacao_produto_id String   @db.Uuid
+  comentario           String   @db.Text
+  created_by           String   @db.Uuid
+  created_at           DateTime @default(now()) @db.Timestamp(3)
+
+  avaliacao AvaliacaoProduto @relation(fields: [avaliacao_produto_id], references: [id], onDelete: Cascade)
+
+  @@index([avaliacao_produto_id])
+  @@map("avaliacao_produto_comentario")
+}
+
+model AvaliacaoVendedor {
+  id                  String   @id @default(uuid()) @db.Uuid
+  usuario_vendedor_id String?  @db.Uuid
+  grupo_vendedor_id   String?  @db.Uuid
+  comprador_id        String   @db.Uuid
+  nota                Int
+  created_at          DateTime @default(now()) @db.Timestamp(3)
+  updated_at          DateTime @default(now()) @db.Timestamp(3)
+
+  @@unique([usuario_vendedor_id, grupo_vendedor_id, comprador_id])
+  @@index([usuario_vendedor_id])
+  @@map("avaliacao_vendedor")
 }
 
 // =============================================================================
@@ -2097,7 +2009,7 @@ model GrupoOuUsuarioFornece {
   // Relations
   grupo_fornecedor   Grupo?   @relation("ForneceGrupo", fields: [grupo_fornecedor_id], references: [id], onDelete: SetNull)
   usuario_fornecedor Usuario? @relation("ForneceUsuario", fields: [usuario_fornecedor_id], references: [id], onDelete: SetNull)
-  produto            Produto  @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+  produto            ProdutoVenda @relation(fields: [produto_id], references: [id], onDelete: Cascade)
   modificador        Usuario? @relation("ForneceModificador", fields: [modified_by], references: [id], onDelete: SetNull)
 
   @@map("grupo_ou_usuario_fornece")

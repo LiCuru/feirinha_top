@@ -61,6 +61,7 @@ const validationPerfil_1 = require("./middleware/validationPerfil");
 const planta_controllers_1 = require("./controllers/planta.controllers");
 const especie_controllers_1 = require("./controllers/especie.controllers");
 const geo_controllers_1 = require("./controllers/geo.controllers");
+const marketplace_controllers_1 = require("./controllers/marketplace.controllers");
 const plantaVisibilityProposal_controllers_1 = require("./controllers/plantaVisibilityProposal.controllers");
 const plantio_controllers_1 = require("./controllers/plantio.controllers");
 const social_controllers_1 = require("./controllers/social.controllers");
@@ -488,6 +489,30 @@ taskRouter.get('/auth/zarc/recomendacoes', ...A, geo_controllers_1.listZarcRecom
 taskRouter.get('/auth/zarc/o-que-plantar', ...A, geo_controllers_1.recommendZarcCrops);
 taskRouter.get('/auth/zarc/municipios', ...A, geo_controllers_1.searchZarcMunicipios);
 taskRouter.get('/auth/zarc/risco-anual', ...A, geo_controllers_1.getZarcRiscoAnual);
+// ── Marketplace (produto_venda + compra + pagamento PIX via Efí + avaliações) ─
+taskRouter.get('/auth/produtos', ...A, marketplace_controllers_1.searchProdutos);
+taskRouter.get('/auth/produtos/meus', ...A, marketplace_controllers_1.listMeusProdutos);
+taskRouter.post('/auth/produtos', ...A, (0, validation_1.validateBody)(validationPerfil_1.createProdutoBody), marketplace_controllers_1.createProduto);
+taskRouter.get('/auth/produtos/:produtoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.getProduto);
+taskRouter.put('/auth/produtos/:produtoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateProdutoBody), marketplace_controllers_1.updateProduto);
+taskRouter.delete('/auth/produtos/:produtoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.deleteProduto);
+taskRouter.get('/auth/produtos/:produtoId/avaliacoes', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.listAvaliacoes);
+taskRouter.post('/auth/produtos/:produtoId/avaliacoes', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), (0, validation_1.validateBody)(validationPerfil_1.avaliarProdutoBody), marketplace_controllers_1.avaliarProduto);
+taskRouter.post('/auth/avaliacoes/:avaliacaoId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.avaliacaoIdParams), (0, validation_1.validateBody)(validationPerfil_1.comentarAvaliacaoBody), marketplace_controllers_1.comentarAvaliacao);
+taskRouter.get('/auth/compras/minhas', ...A, marketplace_controllers_1.listMinhasCompras);
+taskRouter.get('/auth/compras/vendas', ...A, marketplace_controllers_1.listMinhasVendas);
+taskRouter.post('/auth/compras', ...A, (0, validation_1.validateBody)(validationPerfil_1.createCompraBody), marketplace_controllers_1.createCompra);
+taskRouter.get('/auth/compras/:compraId', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.getCompra);
+taskRouter.post('/auth/compras/:compraId/separar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.separarCompra);
+taskRouter.post('/auth/compras/:compraId/conferir', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.conferirCompra);
+taskRouter.post('/auth/compras/:compraId/entregar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.entregarCompra);
+taskRouter.post('/auth/compras/:compraId/cancelar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.cancelarCompra);
+taskRouter.post('/auth/compras/:compraId/itens/:itemId/nao-entregue', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraItemParams), (0, validation_1.validateBody)(validationPerfil_1.naoEntregueBody), marketplace_controllers_1.reportarNaoEntregue);
+taskRouter.get('/auth/vendedores/:vendedorId/avaliacoes', ...A, (0, validation_1.validateParams)(validationPerfil_1.vendedorIdParams), marketplace_controllers_1.getVendedorAvaliacao);
+taskRouter.post('/auth/vendedores/:vendedorId/avaliacoes', ...A, (0, validation_1.validateParams)(validationPerfil_1.vendedorIdParams), (0, validation_1.validateBody)(validationPerfil_1.avaliarProdutoBody), marketplace_controllers_1.avaliarVendedor);
+taskRouter.get('/auth/pagamento/status', ...A, marketplace_controllers_1.getPagamentoStatus);
+// Efí PIX webhook — no session auth (Efí calls it).
+taskRouter.post('/webhooks/efi/pix', marketplace_controllers_1.efiPixWebhook);
 // ── Plantios (Stage 2) ──────────────────────────────────────────────────────
 // Same LGPD private-by-default + moderation pattern as plantas.
 taskRouter.post('/auth/plantios', ...A, (0, validation_1.validateBody)(validationPerfil_1.createPlantioBody), plantio_controllers_1.createPlantio);

@@ -475,3 +475,63 @@ export const plantioComentarioParams = Joi.object({
     plantioId:           Joi.string().guid({ version: ['uuidv4'] }).required(),
     plantioComentarioId: Joi.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
+
+// ── Marketplace (produto_venda + compra + avaliação) ─────────────────────────
+export const produtoIdParams = Joi.object({
+    produtoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const compraIdParams = Joi.object({
+    compraId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const avaliacaoIdParams = Joi.object({
+    avaliacaoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const vendedorIdParams = Joi.object({
+    vendedorId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const compraItemParams = Joi.object({
+    compraId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    itemId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const naoEntregueBody = Joi.object({
+    note: Joi.string().trim().max(2000).allow('', null),
+});
+
+export const createProdutoBody = Joi.object({
+    titulo:                Joi.string().trim().min(2).max(255).required(),
+    descricao:             Joi.string().trim().allow('', null).max(5000),
+    especie_id:            Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    variedade_id:          Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    preco:                 Joi.number().positive().precision(2).required(),
+    unidade:               Joi.string().trim().max(50),
+    quantidade_disponivel: Joi.number().integer().min(0),
+    imagem_ids:            Joi.array().items(Joi.string().guid({ version: ['uuidv4'] })).max(10),
+});
+
+export const updateProdutoBody = Joi.object({
+    titulo:                Joi.string().trim().min(2).max(255),
+    descricao:             Joi.string().trim().allow('', null).max(5000),
+    preco:                 Joi.number().positive().precision(2),
+    unidade:               Joi.string().trim().max(50),
+    quantidade_disponivel: Joi.number().integer().min(0),
+    ativo:                 Joi.boolean(),
+    destaque:              Joi.boolean(),
+}).min(1);
+
+export const createCompraBody = Joi.object({
+    produto_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    quantidade: Joi.number().integer().min(1),
+});
+
+export const avaliarProdutoBody = Joi.object({
+    nota: Joi.number().integer().min(1).max(5).required(),
+});
+
+export const comentarAvaliacaoBody = Joi.object({
+    comentario: Joi.string().trim().min(1).max(2000).required(),
+});

@@ -1140,8 +1140,8 @@ CREATE TABLE produto_preco_unitario (
 
 COMMENT ON TABLE produto_preco_unitario IS 'Product unit price history';
 
--- produto (product listings for sale)
-CREATE TABLE produto (
+-- produto_venda (product listings for sale)
+CREATE TABLE produto_venda (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     grupo_vendedor_id UUID,
     usuario_vendedor_id UUID,
@@ -1163,8 +1163,8 @@ CREATE TABLE produto (
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE produto IS 'Product listings from sellers';
-COMMENT ON COLUMN produto.destaque IS 'Featured/highlighted product';
+COMMENT ON TABLE produto_venda IS 'Product listings from sellers';
+COMMENT ON COLUMN produto_venda.destaque IS 'Featured/highlighted product';
 
 -- produto_imagem (product images)
 CREATE TABLE produto_imagem (
@@ -1189,7 +1189,7 @@ COMMENT ON COLUMN produto_imagem.principal IS 'Main/primary product image';
 --   'private'      → only the creator can view
 --   'public'       → friends (mutual followers) can view; non-friends cannot
 --   'super_public' → anyone can view (subject to blocks)
--- denounced/allowed are the moderation pair (matches planta_ou_semente / produto).
+-- denounced/allowed are the moderation pair (matches planta_ou_semente / produto_venda).
 -- Visibility changes are tracked in plantio_public for audit.
 CREATE TABLE plantio (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -2931,7 +2931,7 @@ ADD CONSTRAINT fk_dado_botanico_referencia_referencia_id
 ALTER TABLE produto_titulo
 ADD CONSTRAINT fk_produto_titulo_produto_id
     FOREIGN KEY (produto_id)
-    REFERENCES produto(id)
+    REFERENCES produto_venda(id)
     ON DELETE CASCADE;
 
 ALTER TABLE produto_titulo
@@ -2943,7 +2943,7 @@ ADD CONSTRAINT fk_produto_titulo_created_by
 ALTER TABLE produto_descricao
 ADD CONSTRAINT fk_produto_descricao_produto_id
     FOREIGN KEY (produto_id)
-    REFERENCES produto(id)
+    REFERENCES produto_venda(id)
     ON DELETE CASCADE;
 
 ALTER TABLE produto_descricao
@@ -2955,7 +2955,7 @@ ADD CONSTRAINT fk_produto_descricao_created_by
 ALTER TABLE produto_preco_unitario
 ADD CONSTRAINT fk_produto_preco_unitario_produto_id
     FOREIGN KEY (produto_id)
-    REFERENCES produto(id)
+    REFERENCES produto_venda(id)
     ON DELETE CASCADE;
 
 ALTER TABLE produto_preco_unitario
@@ -2964,53 +2964,53 @@ ADD CONSTRAINT fk_produto_preco_unitario_created_by
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto
+ALTER TABLE produto_venda
 ADD CONSTRAINT fk_produto_grupo_vendedor_id
     FOREIGN KEY (grupo_vendedor_id)
     REFERENCES grupo(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto
+ALTER TABLE produto_venda
 ADD CONSTRAINT fk_produto_usuario_vendedor_id
     FOREIGN KEY (usuario_vendedor_id)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE produto
+ALTER TABLE produto_venda
 ADD CONSTRAINT fk_produto_grupo_origem_id
     FOREIGN KEY (grupo_origem_id)
     REFERENCES grupo(id)
     ON DELETE SET NULL;
 
-ALTER TABLE produto
+ALTER TABLE produto_venda
 ADD CONSTRAINT fk_produto_usuario_origem_id
     FOREIGN KEY (usuario_origem_id)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
-ALTER TABLE produto
+ALTER TABLE produto_venda
 ADD CONSTRAINT fk_produto_especie_id
     FOREIGN KEY (especie_id)
     REFERENCES especie(id)
     ON DELETE SET NULL;
 
-ALTER TABLE produto
+ALTER TABLE produto_venda
 ADD CONSTRAINT fk_produto_variedade_id
     FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 
-ALTER TABLE produto
+ALTER TABLE produto_venda
 ADD CONSTRAINT fk_produto_unidade_id
     FOREIGN KEY (unidade_id)
     REFERENCES unidade(id)
     ON DELETE RESTRICT;
 
-ALTER TABLE produto
+ALTER TABLE produto_venda
 ADD CONSTRAINT fk_produto_denunciado_by
     FOREIGN KEY (denunciado_by)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
-ALTER TABLE produto
+ALTER TABLE produto_venda
 ADD CONSTRAINT fk_produto_allowed_by
     FOREIGN KEY (allowed_by)
     REFERENCES usuario(id)
@@ -3019,7 +3019,7 @@ ADD CONSTRAINT fk_produto_allowed_by
 ALTER TABLE produto_imagem
 ADD CONSTRAINT fk_produto_imagem_produto_id
     FOREIGN KEY (produto_id)
-    REFERENCES produto(id)
+    REFERENCES produto_venda(id)
     ON DELETE CASCADE;
 
 ALTER TABLE produto_imagem
@@ -3474,13 +3474,13 @@ ADD CONSTRAINT fk_compra_produto_compra_id
 ALTER TABLE compra_produto
 ADD CONSTRAINT fk_compra_produto_post_id
     FOREIGN KEY (post_id)
-    REFERENCES produto(id)
+    REFERENCES produto_venda(id)
     ON DELETE CASCADE;
 
 ALTER TABLE compra_produto
 ADD CONSTRAINT fk_compra_produto_produto_id
     FOREIGN KEY (produto_id)
-    REFERENCES produto(id)
+    REFERENCES produto_venda(id)
     ON DELETE CASCADE;
 
 ALTER TABLE compra_produto
@@ -3510,7 +3510,7 @@ ADD CONSTRAINT fk_pagamento_pix_compra_id
 ALTER TABLE avaliacao_produto
 ADD CONSTRAINT fk_avaliacao_produto_produto_id
     FOREIGN KEY (produto_id)
-    REFERENCES produto(id)
+    REFERENCES produto_venda(id)
     ON DELETE CASCADE;
 
 ALTER TABLE avaliacao_produto
@@ -4027,7 +4027,7 @@ CREATE INDEX IF NOT EXISTS idx_especie_dias_plantio_colheita_variedade_id    ON 
 CREATE INDEX IF NOT EXISTS idx_planta_ou_semente_variedade_id ON planta_ou_semente(variedade_id) WHERE variedade_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_plantio_variedade_id           ON plantio(variedade_id)           WHERE variedade_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_colheita_variedade_id          ON colheita(variedade_id)          WHERE variedade_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_produto_variedade_id           ON produto(variedade_id)           WHERE variedade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_produto_variedade_id           ON produto_venda(variedade_id)           WHERE variedade_id IS NOT NULL;
 
 -- especie_variedade_activity_log indexes
 CREATE INDEX IF NOT EXISTS idx_especie_variedade_activity_log_especie_id ON especie_variedade_activity_log(especie_id);
@@ -4048,12 +4048,12 @@ CREATE INDEX IF NOT EXISTS idx_dado_botanico_referencia_tabela_item ON dado_bota
 CREATE INDEX IF NOT EXISTS idx_dado_botanico_referencia_referencia_id ON dado_botanico_referencia(referencia_id);
 
 -- Marketplace indexes
-CREATE INDEX IF NOT EXISTS idx_produto_grupo_vendedor_id ON produto(grupo_vendedor_id) WHERE grupo_vendedor_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_produto_usuario_vendedor_id ON produto(usuario_vendedor_id) WHERE usuario_vendedor_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_produto_especie_id ON produto(especie_id) WHERE especie_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_produto_ativo ON produto(ativo) WHERE ativo = TRUE;
-CREATE INDEX IF NOT EXISTS idx_produto_destaque ON produto(destaque, created_at DESC) WHERE destaque = TRUE;
-CREATE INDEX IF NOT EXISTS idx_produto_created_at ON produto(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_produto_grupo_vendedor_id ON produto_venda(grupo_vendedor_id) WHERE grupo_vendedor_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_produto_usuario_vendedor_id ON produto_venda(usuario_vendedor_id) WHERE usuario_vendedor_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_produto_especie_id ON produto_venda(especie_id) WHERE especie_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_produto_ativo ON produto_venda(ativo) WHERE ativo = TRUE;
+CREATE INDEX IF NOT EXISTS idx_produto_destaque ON produto_venda(destaque, created_at DESC) WHERE destaque = TRUE;
+CREATE INDEX IF NOT EXISTS idx_produto_created_at ON produto_venda(created_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_produto_imagem_produto_id ON produto_imagem(produto_id);
 CREATE INDEX IF NOT EXISTS idx_produto_imagem_ordem ON produto_imagem(produto_id, ordem);
@@ -4224,7 +4224,7 @@ INSERT INTO tabela (nome) VALUES
     ('especie_variedade_activity_log'),
     ('user_activity_log'),
     ('unidade'),
-    ('produto'),
+    ('produto_venda'),
     ('produto_titulo'),
     ('produto_descricao'),
     ('produto_preco_unitario'),

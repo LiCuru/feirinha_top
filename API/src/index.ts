@@ -60,6 +60,8 @@ import {
     createEspecieBody, especieIdParams, createVariedadeBody,
     mergeEspeciesBody, unificacaoIdParams,
     createLocalizacaoBody, localizacaoIdParams, koppenCodeParams,
+    produtoIdParams, compraIdParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
+    createProdutoBody, updateProdutoBody, createCompraBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody,
 } from './middleware/validationPerfil';
 import {
     createPlanta, listMyPlantas, listPublicPlantas, getPlanta,
@@ -80,6 +82,13 @@ import {
     assessZarc, listZarcRecomendacoes, recommendZarcCrops,
     searchZarcMunicipios, getZarcRiscoAnual,
 } from './controllers/geo.controllers';
+import {
+    createProduto, listMeusProdutos, searchProdutos, getProduto, updateProduto, deleteProduto,
+    createCompra, getCompra, listMinhasCompras, listMinhasVendas,
+    separarCompra, conferirCompra, entregarCompra, cancelarCompra,
+    listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus, efiPixWebhook,
+    getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue,
+} from './controllers/marketplace.controllers';
 import {
     getPlantaVisibilityProposal, proposePlantaVisibility,
     votePlantaVisibility, cancelPlantaVisibilityProposal,
@@ -693,6 +702,34 @@ taskRouter.get   ('/auth/zarc/recomendacoes',               ...A,               
 taskRouter.get   ('/auth/zarc/o-que-plantar',               ...A,                                          recommendZarcCrops);
 taskRouter.get   ('/auth/zarc/municipios',                  ...A,                                          searchZarcMunicipios);
 taskRouter.get   ('/auth/zarc/risco-anual',                 ...A,                                          getZarcRiscoAnual);
+
+// ── Marketplace (produto_venda + compra + pagamento PIX via Efí + avaliações) ─
+taskRouter.get   ('/auth/produtos',                  ...A,                                                        searchProdutos);
+taskRouter.get   ('/auth/produtos/meus',             ...A,                                                        listMeusProdutos);
+taskRouter.post  ('/auth/produtos',                  ...A, validateBody(createProdutoBody),                       createProduto);
+taskRouter.get   ('/auth/produtos/:produtoId',       ...A, validateParams(produtoIdParams),                       getProduto);
+taskRouter.put   ('/auth/produtos/:produtoId',       ...A, validateParams(produtoIdParams), validateBody(updateProdutoBody), updateProduto);
+taskRouter.delete('/auth/produtos/:produtoId',       ...A, validateParams(produtoIdParams),                       deleteProduto);
+taskRouter.get   ('/auth/produtos/:produtoId/avaliacoes', ...A, validateParams(produtoIdParams),                  listAvaliacoes);
+taskRouter.post  ('/auth/produtos/:produtoId/avaliacoes', ...A, validateParams(produtoIdParams), validateBody(avaliarProdutoBody), avaliarProduto);
+taskRouter.post  ('/auth/avaliacoes/:avaliacaoId/comentarios', ...A, validateParams(avaliacaoIdParams), validateBody(comentarAvaliacaoBody), comentarAvaliacao);
+
+taskRouter.get   ('/auth/compras/minhas',            ...A,                                                        listMinhasCompras);
+taskRouter.get   ('/auth/compras/vendas',            ...A,                                                        listMinhasVendas);
+taskRouter.post  ('/auth/compras',                   ...A, validateBody(createCompraBody),                        createCompra);
+taskRouter.get   ('/auth/compras/:compraId',         ...A, validateParams(compraIdParams),                        getCompra);
+taskRouter.post  ('/auth/compras/:compraId/separar', ...A, validateParams(compraIdParams),                        separarCompra);
+taskRouter.post  ('/auth/compras/:compraId/conferir',...A, validateParams(compraIdParams),                        conferirCompra);
+taskRouter.post  ('/auth/compras/:compraId/entregar',...A, validateParams(compraIdParams),                        entregarCompra);
+taskRouter.post  ('/auth/compras/:compraId/cancelar',...A, validateParams(compraIdParams),                        cancelarCompra);
+taskRouter.post  ('/auth/compras/:compraId/itens/:itemId/nao-entregue', ...A, validateParams(compraItemParams), validateBody(naoEntregueBody), reportarNaoEntregue);
+
+taskRouter.get   ('/auth/vendedores/:vendedorId/avaliacoes', ...A, validateParams(vendedorIdParams),               getVendedorAvaliacao);
+taskRouter.post  ('/auth/vendedores/:vendedorId/avaliacoes', ...A, validateParams(vendedorIdParams), validateBody(avaliarProdutoBody), avaliarVendedor);
+
+taskRouter.get   ('/auth/pagamento/status',          ...A,                                                        getPagamentoStatus);
+// Efí PIX webhook — no session auth (Efí calls it).
+taskRouter.post  ('/webhooks/efi/pix',               efiPixWebhook);
 
 // ── Plantios (Stage 2) ──────────────────────────────────────────────────────
 // Same LGPD private-by-default + moderation pattern as plantas.

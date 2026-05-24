@@ -793,7 +793,7 @@ Table unidade [headercolor: #011B4E, note: 'Units of measurement for products'] 
 
 Table produto_titulo [headercolor: #2ECC71, note: 'Product title history'] {
   id uuid [pk]
-  produto_id uuid [not null, ref: > produto.id]
+  produto_id uuid [not null, ref: > produto_venda.id]
   titulo varchar(255) [not null]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -801,7 +801,7 @@ Table produto_titulo [headercolor: #2ECC71, note: 'Product title history'] {
 
 Table produto_descricao [headercolor: #2ECC71, note: 'Product description history'] {
   id uuid [pk]
-  produto_id uuid [not null, ref: > produto.id]
+  produto_id uuid [not null, ref: > produto_venda.id]
   descricao text [not null]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -809,13 +809,13 @@ Table produto_descricao [headercolor: #2ECC71, note: 'Product description histor
 
 Table produto_preco_unitario [headercolor: #2ECC71, note: 'Product unit price history'] {
   id uuid [pk]
-  produto_id uuid [not null, ref: > produto.id]
+  produto_id uuid [not null, ref: > produto_venda.id]
   preco_unitario decimal(10,2) [not null]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Table produto [headercolor: #2ECC71, note: 'Product listings from sellers'] {
+Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers'] {
   id uuid [pk]
   grupo_vendedor_id uuid [ref: > grupo.id]
   usuario_vendedor_id uuid [ref: > usuario.id]
@@ -848,7 +848,7 @@ Table produto [headercolor: #2ECC71, note: 'Product listings from sellers'] {
 
 Table produto_imagem [headercolor: #000000, note: 'Images associated with products'] {
   id uuid [pk]
-  produto_id uuid [not null, ref: > produto.id]
+  produto_id uuid [not null, ref: > produto_venda.id]
   imagem_id uuid [not null, ref: > imagem.id]
   ordem int [not null, default: 0]
   principal boolean [not null, default: false, note: 'Main product image']
@@ -1147,8 +1147,8 @@ Table compra [headercolor: #c0392b, note: 'Customer orders with workflow trackin
 Table compra_produto [headercolor: #3498DB, note: 'Individual items within an order'] {
   id uuid [pk]
   compra_id uuid [not null, ref: > compra.id]
-  post_id uuid [not null, ref: > produto.id]
-  produto_id uuid [not null, ref: > produto.id]
+  post_id uuid [not null, ref: > produto_venda.id]
+  produto_id uuid [not null, ref: > produto_venda.id]
   quantidade int [not null]
   preco_unitario_snapshot decimal(14,4) [not null, note: 'Unit price at time of purchase']
   titulo_snapshot varchar(255) [note: 'Product title at time of purchase']
@@ -1203,7 +1203,7 @@ Table pagamento_pix [headercolor: #E74C3C, note: 'PIX payment details with webho
 
 Table avaliacao_produto [headercolor: #2c3e50, note: 'Product reviews and ratings'] {
   id uuid [pk]
-  produto_id uuid [not null, ref: > produto.id]
+  produto_id uuid [not null, ref: > produto_venda.id]
   usuario_id uuid [not null, ref: > usuario.id]
   nota int [not null, note: 'Rating from 1 to 5 stars']
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]

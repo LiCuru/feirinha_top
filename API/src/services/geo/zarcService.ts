@@ -84,6 +84,50 @@ export interface ZarcRecommendResult {
     reason: 'ok' | 'no_data' | 'no_municipio' | 'no_date';
 }
 
+/** One point of the year-long risk curve: the best (lowest) recommended risk
+ *  at which the crop may be planted in a given decêndio (null = no safe window). */
+export interface ZarcRiskYearPoint {
+    decendio: number;
+    decendio_label: string;
+    risco_pct: number | null;
+}
+
+/** One risk curve for a single soil-texture × management combination. */
+export interface ZarcComboSerie {
+    /** ZARC textural class: 1=arenoso, 2=médio, 3=argiloso. */
+    solo_tipo: number;
+    solo_label: string;
+    /** 'sequeiro' | 'irrigado'. */
+    manejo: string;
+    manejo_label: string;
+    /** Stable key for the combo, e.g. "2-irrigado". */
+    combo_key: string;
+    /** Always 36 points, decêndios 1..36 (Jan→Dec). */
+    serie: ZarcRiskYearPoint[];
+}
+
+export interface ZarcRiskYearResult {
+    especie_id: string | null;
+    zarc_crop_code: string | null;
+    cultura_nome: string | null;
+    municipio_ibge: string | null;
+    municipio_nome: string | null;
+    uf: string | null;
+    safra: string | null;
+    /** Every safra the data carries for this crop+município (for a selector). */
+    safras_disponiveis: string[];
+    /** One curve per soil×management combo that has at least one window. */
+    combos: ZarcComboSerie[];
+    reason: 'ok' | 'no_crop_code' | 'no_municipio' | 'no_data';
+}
+
+/** A município row for the picker. */
+export interface MunicipioOption {
+    geocodigo: string;
+    nome: string;
+    uf: string;
+}
+
 interface MunicipioRef {
     municipio_ibge: string;
     municipio_nome: string | null;
@@ -399,6 +443,151 @@ export class ZarcService {
             municipio_nome: municipio.municipio_nome,
             recomendacoes,
         };
+    }
+
+    /**
+     * Risk-over-the-year curve for one crop in one município: for each of the 36
+     * decêndios, the lowest ZARC risk level at which planting is recommended
+     * (null where no window covers that decêndio). This is the data behind the
+     * "risco ZARC ao longo do ano por espécie" graph.
+     *
+     * Resolves the crop code from `especieId` when not given directly, and the
+     * município from its explicit IBGE code. Never throws for missing data —
+     * `reason` explains an empty curve.
+     */
+    static async riskOverYear(input: {
+        especieId?: string | null;
+        zarcCropCode?: string | null;
+        municipioIbge?: string | null;
+        latitude?: number | null;
+        longitude?: number | null;
+        safra?: string | null;
+    }): Promise<ZarcRiskYearResult> {
+        const base = {
+            especie_id: input.especieId ?? null,
+            zarc_crop_code: input.zarcCropCode?.trim() || null,
+            cultura_nome: null as string | null,
+            municipio_ibge: null as string | null,
+            municipio_nome: null as string | null,
+            uf: null as string | null,
+            safra: null as string | null,
+            safras_disponiveis: [] as string[],
+        };
+        const empty = (reason: ZarcRiskYearResult['reason']): ZarcRiskYearResult => ({
+            ...base,
+            combos: [],
+            reason,
+        });
+
+        // Resolve the crop code — explicit wins, else via the espécie.
+        let cropCode = base.zarc_crop_code;
+        if (!cropCode && input.especieId) {
+            const especie = await prisma.especie.findUnique({
+                where: { id: input.especieId },
+                select: { zarc_crop_code: true },
+            });
+            if (!especie) throw new NotFoundError('Espécie');
+            cropCode = especie.zarc_crop_code;
+        }
+        base.zarc_crop_code = cropCode;
+        if (!cropCode) return empty('no_crop_code');
+
+        // Resolve the município — explicit IBGE code wins, else reverse-geocode
+        // the supplied coordinate (the "use my location" path).
+        let municipio: MunicipioRef | null = null;
+        if (input.municipioIbge?.trim()) {
+            const row = await prisma.municipio.findUnique({
+                where: { geocodigo: input.municipioIbge.trim() },
+            });
+            if (row) municipio = { municipio_ibge: row.geocodigo, municipio_nome: row.nome, uf: row.uf };
+        } else if (input.latitude != null && input.longitude != null) {
+            const { latitude, longitude } = parseCoords(input.latitude, input.longitude);
+            municipio = await this.resolveMunicipio(latitude, longitude);
+        }
+        if (!municipio) return empty('no_municipio');
+        base.municipio_ibge = municipio.municipio_ibge;
+        base.municipio_nome = municipio.municipio_nome;
+        base.uf = municipio.uf;
+
+        const rows = await prisma.zarcRecomendacao.findMany({
+            where: { zarc_crop_code: cropCode, municipio_ibge: municipio.municipio_ibge },
+        });
+        if (rows.length === 0) return empty('no_data');
+
+        const safrasDisponiveis = [...new Set(rows.map((r) => r.safra))].sort();
+        base.safras_disponiveis = safrasDisponiveis;
+
+        // Target safra: explicit (if present in the data), else the latest annual
+        // crop-year (YYYY/YYYY), else whatever the data carries first.
+        const annual = safrasDisponiveis.filter((s) => /^\d{4}\/\d{4}$/.test(s)).sort();
+        const wanted = input.safra?.trim();
+        const targetSafra =
+            (wanted && safrasDisponiveis.includes(wanted) ? wanted : null) ||
+            annual[annual.length - 1] ||
+            safrasDisponiveis[0];
+        base.safra = targetSafra;
+
+        // Include the non-annual categories alongside the chosen annual safra so
+        // perennials and vegetables still contribute to the curve.
+        const sentinels = SAFRA_SENTINELS as readonly string[];
+        const relevant = rows.filter((r) => r.safra === targetSafra || sentinels.includes(r.safra));
+        base.cultura_nome = relevant[0]?.cultura_nome ?? rows[0]?.cultura_nome ?? null;
+
+        // One curve per soil-texture × management combination (arenoso/médio/
+        // argiloso × sequeiro/irrigado). Each combo's curve is the lowest
+        // recommended risk per decêndio. Combos with no window are omitted.
+        const SOLO_LABELS: Record<number, string> = { 1: 'Arenoso', 2: 'Médio', 3: 'Argiloso' };
+        const combos: ZarcComboSerie[] = [];
+        for (const solo of [1, 2, 3]) {
+            const soloCodes = soloCodesFor(solo);
+            for (const manejo of ['sequeiro', 'irrigado']) {
+                const subset = relevant.filter(
+                    (r) => soloCodes.includes(r.solo_tipo) && r.manejo === manejo,
+                );
+                if (subset.length === 0) continue;
+
+                const serie: ZarcRiskYearPoint[] = Array.from({ length: 36 }, (_, i) => ({
+                    decendio: i + 1,
+                    decendio_label: decendioLabel(i + 1),
+                    risco_pct: null,
+                }));
+                let hasWindow = false;
+                for (const r of subset) {
+                    for (const d of this.asDecendioList(r.decendios)) {
+                        const point = serie[d - 1];
+                        if (!point) continue;
+                        point.risco_pct =
+                            point.risco_pct == null ? r.risco_pct : Math.min(point.risco_pct, r.risco_pct);
+                        hasWindow = true;
+                    }
+                }
+                if (!hasWindow) continue;
+
+                combos.push({
+                    solo_tipo: solo,
+                    solo_label: SOLO_LABELS[solo],
+                    manejo,
+                    manejo_label: manejo === 'irrigado' ? 'Irrigado' : 'Sequeiro',
+                    combo_key: `${solo}-${manejo}`,
+                    serie,
+                });
+            }
+        }
+        if (combos.length === 0) return empty('no_data');
+
+        return { ...base, combos, reason: 'ok' };
+    }
+
+    /** Search the município reference table by (accent-tolerant) name. */
+    static async searchMunicipios(query: string, limit = 20): Promise<MunicipioOption[]> {
+        const q = normalizeName(query ?? '');
+        if (q.length < 2) return [];
+        return prisma.municipio.findMany({
+            where: { nome_normalizado: { contains: q } },
+            orderBy: [{ nome: 'asc' }, { uf: 'asc' }],
+            take: limit,
+            select: { geocodigo: true, nome: true, uf: true },
+        });
     }
 
     /** Coerce a stored `decendios` JSON value into a clean number[] (1..36). */

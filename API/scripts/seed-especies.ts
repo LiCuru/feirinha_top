@@ -53,6 +53,45 @@ import { VariedadeService } from '../src/services/especie/variedadeService';
 // row is attributed to it, matching the vocabulary-table seeds.
 const SYSTEM_USER_ID = '00000000-0000-0000-0000-000000000001';
 
+// ZARC crop code per species (keyed by scientific name) = slugifyCrop of the
+// official MAPA "Nome_cultura". Only the crops the Tábua de Risco covers. Used to
+// set especie.zarc_crop_code so the "Risco ZARC ao longo do ano" graph works
+// straight after seeding — no separate `npm run map:zarc` needed. When the ZARC
+// data is already imported, a code is only applied if it really exists in
+// zarc_recomendacao (so a wrong guess can never create a dangling link); when the
+// data isn't imported yet, the canonical code is trusted and applied as-is.
+const ZARC_CROP_BY_SCIENTIFIC: Record<string, string> = {
+  // Annual field crops (safra Tábua de Risco)
+  'Zea mays': 'milho',
+  'Glycine max': 'soja',
+  'Phaseolus vulgaris': 'feijao',
+  'Vigna unguiculata': 'feijao-caupi',
+  'Oryza sativa': 'arroz',
+  'Triticum aestivum': 'trigo',
+  'Sorghum bicolor': 'sorgo',
+  'Avena sativa': 'aveia',
+  'Hordeum vulgare': 'cevada',
+  'Arachis hypogaea': 'amendoim',
+  'Helianthus annuus': 'girassol',
+  'Sesamum indicum': 'gergelim',
+  // Perennials / industrial (Perene file)
+  'Coffea arabica': 'cafe',
+  'Saccharum officinarum': 'cana-de-acucar',
+  'Manihot esculenta': 'mandioca',
+  'Musa paradisiaca': 'banana',
+  'Theobroma cacao': 'cacau',
+  'Cocos nucifera': 'coco',
+  'Mangifera indica': 'manga',
+  'Anacardium occidentale': 'caju',
+  'Vitis vinifera': 'uva',
+  'Citrus sinensis': 'laranja',
+  // Olerícolas (Olerícola file)
+  'Solanum tuberosum': 'batata',
+  'Solanum lycopersicum': 'tomate',
+  'Allium cepa': 'cebola',
+  'Daucus carota': 'cenoura',
+};
+
 interface SeedEspecie {
   nome_cientifico: string;
   familia: string;
@@ -208,6 +247,15 @@ async function main() {
   let nomesAdicionados = 0;
   let variedadesCriadas = 0;
   let totalVariedades = 0;
+  let zarcVinculadas = 0;
+  let zarcIgnoradas = 0;
+
+  // Which ZARC crop codes actually exist (empty if the data hasn't been imported).
+  const zarcCodeRows = await prisma.zarcRecomendacao
+    .findMany({ distinct: ['zarc_crop_code'], select: { zarc_crop_code: true } })
+    .catch(() => [] as { zarc_crop_code: string }[]);
+  const zarcCodesPresentes = new Set(zarcCodeRows.map((r) => r.zarc_crop_code));
+  const zarcImportado = zarcCodesPresentes.size > 0;
 
   for (const esp of ESPECIES) {
     // Was this species already in the catalog before we touched it?
@@ -261,14 +309,47 @@ async function main() {
         }
       }
     }
+
+    // Link the espécie to its ZARC crop code (for the risk-over-the-year graph).
+    const zarcCode = ZARC_CROP_BY_SCIENTIFIC[esp.nome_cientifico];
+    if (especieId && zarcCode) {
+      if (!zarcImportado || zarcCodesPresentes.has(zarcCode)) {
+        try {
+          await prisma.especie.update({
+            where: { id: especieId },
+            data: { zarc_crop_code: zarcCode },
+          });
+          zarcVinculadas++;
+        } catch (e) {
+          console.warn(`[seed-especies] Falha ao vincular ZARC "${esp.nome_cientifico}" → "${zarcCode}":`,
+            e instanceof Error ? e.message : e);
+        }
+      } else {
+        zarcIgnoradas++;
+      }
+    }
   }
 
   console.log('\n✅  Catálogo de espécies populado:');
   console.log(`    espécies criadas          : ${especiesCriadas}`);
   console.log(`    nomes populares somados   : ${nomesAdicionados}`);
   console.log(`    variedades criadas        : ${variedadesCriadas}`);
+  console.log(`    espécies vinculadas ao ZARC: ${zarcVinculadas}`);
   console.log(`    total de espécies na lista: ${ESPECIES.length}`);
-  console.log(`    total de variedades na lista: ${totalVariedades}\n`);
+  console.log(`    total de variedades na lista: ${totalVariedades}`);
+  if (!zarcImportado) {
+    console.log(
+      '\n⚠️  Dados ZARC não importados — os códigos de cultura foram aplicados sem\n' +
+      '    verificação. Importe a Tábua de Risco (import-zarc.ts) e, se necessário,\n' +
+      '    rode `npm run map:zarc` para reconciliar.',
+    );
+  } else if (zarcIgnoradas > 0) {
+    console.log(
+      `\nℹ️  ${zarcIgnoradas} espécie(s) com código ZARC candidato ausente da Tábua de\n` +
+      '    Risco importada não foram vinculadas (evita link pendente).',
+    );
+  }
+  console.log('');
 }
 
 main()

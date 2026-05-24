@@ -78,6 +78,7 @@ import {
     listClimas, classifyClima, getClimaByCode,
     createLocalizacao, getLocalizacao, getPrevisaoTempo,
     assessZarc, listZarcRecomendacoes, recommendZarcCrops,
+    searchZarcMunicipios, getZarcRiscoAnual,
 } from './controllers/geo.controllers';
 import {
     getPlantaVisibilityProposal, proposePlantaVisibility,
@@ -690,6 +691,8 @@ taskRouter.get   ('/auth/previsao-tempo',                   ...A,               
 taskRouter.get   ('/auth/zarc/avaliar',                     ...A,                                          assessZarc);
 taskRouter.get   ('/auth/zarc/recomendacoes',               ...A,                                          listZarcRecomendacoes);
 taskRouter.get   ('/auth/zarc/o-que-plantar',               ...A,                                          recommendZarcCrops);
+taskRouter.get   ('/auth/zarc/municipios',                  ...A,                                          searchZarcMunicipios);
+taskRouter.get   ('/auth/zarc/risco-anual',                 ...A,                                          getZarcRiscoAnual);
 
 // ── Plantios (Stage 2) ──────────────────────────────────────────────────────
 // Same LGPD private-by-default + moderation pattern as plantas.

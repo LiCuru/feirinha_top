@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.listZarcRecomendacoes = exports.recommendZarcCrops = exports.assessZarc = exports.getPrevisaoTempo = exports.getLocalizacao = exports.createLocalizacao = exports.classifyClima = exports.getClimaByCode = exports.listClimas = void 0;
+exports.getZarcRiscoAnual = exports.searchZarcMunicipios = exports.listZarcRecomendacoes = exports.recommendZarcCrops = exports.assessZarc = exports.getPrevisaoTempo = exports.getLocalizacao = exports.createLocalizacao = exports.classifyClima = exports.getClimaByCode = exports.listClimas = void 0;
 const climaService_1 = require("../services/geo/climaService");
 const observacaoLocalizacaoService_1 = require("../services/geo/observacaoLocalizacaoService");
 const climaPrevisaoService_1 = require("../services/geo/climaPrevisaoService");
@@ -180,4 +180,48 @@ const listZarcRecomendacoes = async (req, res) => {
     }
 };
 exports.listZarcRecomendacoes = listZarcRecomendacoes;
+// Município reference search — powers the município picker in the
+// "risco ZARC ao longo do ano" graph.
+const searchZarcMunicipios = async (req, res) => {
+    try {
+        if (!requireAuth(req, res))
+            return;
+        const q = typeof req.query.q === 'string' ? req.query.q : '';
+        res.json(await zarcService_1.ZarcService.searchMunicipios(q));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.searchZarcMunicipios = searchZarcMunicipios;
+// Risk-over-the-year curve(s) for one espécie (or crop code) — one line per
+// soil×management combo. Location is either an explicit município IBGE code or a
+// coordinate (the "use my location" path, reverse-geocoded to a município).
+const getZarcRiscoAnual = async (req, res) => {
+    try {
+        if (!requireAuth(req, res))
+            return;
+        const municipio = typeof req.query.municipio === 'string' ? req.query.municipio.trim() : '';
+        const lat = toNum(req.query.lat);
+        const lon = toNum(req.query.lon);
+        const hasCoords = Number.isFinite(lat) && Number.isFinite(lon);
+        if (!municipio && !hasCoords) {
+            res.status(400).json({ error: 'informe municipio ou lat/lon', code: 'VALIDATION_ERROR' });
+            return;
+        }
+        const especieId = typeof req.query.especie_id === 'string' ? req.query.especie_id.trim() : '';
+        res.json(await zarcService_1.ZarcService.riskOverYear({
+            especieId: especieId || null,
+            zarcCropCode: typeof req.query.crop === 'string' ? req.query.crop : null,
+            municipioIbge: municipio || null,
+            latitude: hasCoords ? lat : null,
+            longitude: hasCoords ? lon : null,
+            safra: typeof req.query.safra === 'string' ? req.query.safra : null,
+        }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getZarcRiscoAnual = getZarcRiscoAnual;
 //# sourceMappingURL=geo.controllers.js.map

@@ -153,3 +153,41 @@ export const listZarcRecomendacoes = async (req: Request, res: Response): Promis
     }));
   } catch (e) { handleServiceError(e, res); }
 };
+
+// Município reference search — powers the município picker in the
+// "risco ZARC ao longo do ano" graph.
+export const searchZarcMunicipios = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!requireAuth(req, res)) return;
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    res.json(await ZarcService.searchMunicipios(q));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// Risk-over-the-year curve(s) for one espécie (or crop code) — one line per
+// soil×management combo. Location is either an explicit município IBGE code or a
+// coordinate (the "use my location" path, reverse-geocoded to a município).
+export const getZarcRiscoAnual = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!requireAuth(req, res)) return;
+
+    const municipio = typeof req.query.municipio === 'string' ? req.query.municipio.trim() : '';
+    const lat = toNum(req.query.lat);
+    const lon = toNum(req.query.lon);
+    const hasCoords = Number.isFinite(lat) && Number.isFinite(lon);
+    if (!municipio && !hasCoords) {
+      res.status(400).json({ error: 'informe municipio ou lat/lon', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    const especieId = typeof req.query.especie_id === 'string' ? req.query.especie_id.trim() : '';
+
+    res.json(await ZarcService.riskOverYear({
+      especieId: especieId || null,
+      zarcCropCode: typeof req.query.crop === 'string' ? req.query.crop : null,
+      municipioIbge: municipio || null,
+      latitude: hasCoords ? lat : null,
+      longitude: hasCoords ? lon : null,
+      safra: typeof req.query.safra === 'string' ? req.query.safra : null,
+    }));
+  } catch (e) { handleServiceError(e, res); }
+};

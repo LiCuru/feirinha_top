@@ -486,6 +486,8 @@ taskRouter.get('/auth/previsao-tempo', ...A, geo_controllers_1.getPrevisaoTempo)
 taskRouter.get('/auth/zarc/avaliar', ...A, geo_controllers_1.assessZarc);
 taskRouter.get('/auth/zarc/recomendacoes', ...A, geo_controllers_1.listZarcRecomendacoes);
 taskRouter.get('/auth/zarc/o-que-plantar', ...A, geo_controllers_1.recommendZarcCrops);
+taskRouter.get('/auth/zarc/municipios', ...A, geo_controllers_1.searchZarcMunicipios);
+taskRouter.get('/auth/zarc/risco-anual', ...A, geo_controllers_1.getZarcRiscoAnual);
 // ── Plantios (Stage 2) ──────────────────────────────────────────────────────
 // Same LGPD private-by-default + moderation pattern as plantas.
 taskRouter.post('/auth/plantios', ...A, (0, validation_1.validateBody)(validationPerfil_1.createPlantioBody), plantio_controllers_1.createPlantio);

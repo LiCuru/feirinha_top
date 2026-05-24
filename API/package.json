@@ -61,7 +61,8 @@
     "test:watch": "jest --watch",
     "test:watchAll": "jest --watchAll",
     "test:errors": "jest --silent --no-verbose --forceExit 2>&1 | tee test.txt",
-    "seed:especies": "ts-node scripts/seed-especies.ts"
+    "seed:especies": "ts-node scripts/seed-especies.ts",
+    "map:zarc": "ts-node scripts/map-especie-zarc.ts"
   },
   "devDependencies": {
     "@types/bcrypt": "^5.0.2",

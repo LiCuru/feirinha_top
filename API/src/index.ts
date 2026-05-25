@@ -61,7 +61,8 @@ import {
     mergeEspeciesBody, unificacaoIdParams,
     createLocalizacaoBody, localizacaoIdParams, koppenCodeParams,
     produtoIdParams, compraIdParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
-    createProdutoBody, updateProdutoBody, createCompraBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody,
+    produtoImagemParams, addProdutoImagemBody, notificacaoIdParams,
+    createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody,
 } from './middleware/validationPerfil';
 import {
     createPlanta, listMyPlantas, listPublicPlantas, getPlanta,
@@ -88,6 +89,8 @@ import {
     separarCompra, conferirCompra, entregarCompra, cancelarCompra,
     listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus, efiPixWebhook,
     getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue,
+    addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, reembolsarCompra,
+    listNotificacoes, countNotificacoes, marcarNotificacaoLida, marcarTodasNotificacoesLidas,
 } from './controllers/marketplace.controllers';
 import {
     getPlantaVisibilityProposal, proposePlantaVisibility,
@@ -713,19 +716,30 @@ taskRouter.delete('/auth/produtos/:produtoId',       ...A, validateParams(produt
 taskRouter.get   ('/auth/produtos/:produtoId/avaliacoes', ...A, validateParams(produtoIdParams),                  listAvaliacoes);
 taskRouter.post  ('/auth/produtos/:produtoId/avaliacoes', ...A, validateParams(produtoIdParams), validateBody(avaliarProdutoBody), avaliarProduto);
 taskRouter.post  ('/auth/avaliacoes/:avaliacaoId/comentarios', ...A, validateParams(avaliacaoIdParams), validateBody(comentarAvaliacaoBody), comentarAvaliacao);
+taskRouter.post  ('/auth/produtos/:produtoId/imagens',              ...A, validateParams(produtoIdParams), validateBody(addProdutoImagemBody), addProdutoImagem);
+taskRouter.delete('/auth/produtos/:produtoId/imagens/:imagemId',    ...A, validateParams(produtoImagemParams),                       removeProdutoImagem);
+taskRouter.put   ('/auth/produtos/:produtoId/imagens/:imagemId/principal', ...A, validateParams(produtoImagemParams),               setProdutoImagemPrincipal);
 
 taskRouter.get   ('/auth/compras/minhas',            ...A,                                                        listMinhasCompras);
 taskRouter.get   ('/auth/compras/vendas',            ...A,                                                        listMinhasVendas);
 taskRouter.post  ('/auth/compras',                   ...A, validateBody(createCompraBody),                        createCompra);
+taskRouter.post  ('/auth/compras/carrinho',          ...A, validateBody(createCarrinhoBody),                      createCarrinho);
 taskRouter.get   ('/auth/compras/:compraId',         ...A, validateParams(compraIdParams),                        getCompra);
 taskRouter.post  ('/auth/compras/:compraId/separar', ...A, validateParams(compraIdParams),                        separarCompra);
 taskRouter.post  ('/auth/compras/:compraId/conferir',...A, validateParams(compraIdParams),                        conferirCompra);
 taskRouter.post  ('/auth/compras/:compraId/entregar',...A, validateParams(compraIdParams),                        entregarCompra);
 taskRouter.post  ('/auth/compras/:compraId/cancelar',...A, validateParams(compraIdParams),                        cancelarCompra);
+taskRouter.post  ('/auth/compras/:compraId/reembolsar',...A, validateParams(compraIdParams),                      reembolsarCompra);
 taskRouter.post  ('/auth/compras/:compraId/itens/:itemId/nao-entregue', ...A, validateParams(compraItemParams), validateBody(naoEntregueBody), reportarNaoEntregue);
 
 taskRouter.get   ('/auth/vendedores/:vendedorId/avaliacoes', ...A, validateParams(vendedorIdParams),               getVendedorAvaliacao);
 taskRouter.post  ('/auth/vendedores/:vendedorId/avaliacoes', ...A, validateParams(vendedorIdParams), validateBody(avaliarProdutoBody), avaliarVendedor);
+
+// Notificações (Phase 11a)
+taskRouter.get   ('/auth/notificacoes',              ...A,                                                        listNotificacoes);
+taskRouter.get   ('/auth/notificacoes/count',        ...A,                                                        countNotificacoes);
+taskRouter.post  ('/auth/notificacoes/ler-todas',    ...A,                                                        marcarTodasNotificacoesLidas);
+taskRouter.post  ('/auth/notificacoes/:notificacaoId/lida', ...A, validateParams(notificacaoIdParams),            marcarNotificacaoLida);
 
 taskRouter.get   ('/auth/pagamento/status',          ...A,                                                        getPagamentoStatus);
 // Efí PIX webhook — no session auth (Efí calls it).

@@ -154,6 +154,8 @@ model Usuario {
   variedades_criadas                 Variedade[]               @relation("VariedadeCreator")
   variedades_banidas                 Variedade[]               @relation("VariedadeBanner")
   nomes_populares_criados            EspecieNomePopular[]      @relation("EspecieNomePopularCreator")
+  // Notifications (Phase 11a)
+  notificacoes                       Notificacao[]             @relation("NotificacaoUsuario")
 
   @@map("usuario")
 }
@@ -1270,6 +1272,7 @@ model Compra {
 
   itens     CompraProduto[]
   pagamento PagamentoPix?
+  endereco  Endereco?       @relation(fields: [endereco_id], references: [id], onDelete: SetNull)
 
   @@index([usuario_comprador_id])
   @@index([usuario_vendedor_id])
@@ -1379,6 +1382,28 @@ model AvaliacaoVendedor {
   @@unique([usuario_vendedor_id, grupo_vendedor_id, comprador_id])
   @@index([usuario_vendedor_id])
   @@map("avaliacao_vendedor")
+}
+
+// Notifications (Phase 11a). usuario_id = recipient; created_by = actor (scalar,
+// hydrated via userProfileSelect); ref_tipo/ref_id soft-link the source entity.
+model Notificacao {
+  id         String    @id @default(uuid()) @db.Uuid
+  usuario_id String    @db.Uuid
+  tipo       String    @db.VarChar(40)
+  titulo     String    @db.VarChar(160)
+  corpo      String?   @db.Text
+  ref_tipo   String?   @db.VarChar(40)
+  ref_id     String?   @db.Uuid
+  dados      Json?
+  lida       Boolean   @default(false)
+  lida_at    DateTime? @db.Timestamp(3)
+  created_by String?   @db.Uuid
+  created_at DateTime  @default(now()) @db.Timestamp(3)
+
+  usuario Usuario @relation("NotificacaoUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+
+  @@index([usuario_id, lida, created_at])
+  @@map("notificacao")
 }
 
 // =============================================================================
@@ -1862,6 +1887,7 @@ model Endereco {
   usuario           Usuario           @relation(fields: [created_by], references: [id], onDelete: Cascade)
   usuarioEndereco   UsuarioEndereco[]
   grupoEndereco     GrupoEndereco[]
+  compras           Compra[]
 
   @@map("endereco")
 }

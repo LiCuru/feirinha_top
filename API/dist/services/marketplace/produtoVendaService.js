@@ -227,6 +227,60 @@ class ProdutoVendaService {
         await prismaClient_1.prisma.produtoVenda.update({ where: { id }, data: { ativo: false, updated_at: new Date() } });
         return { ok: true };
     }
+    // ── Images (Phase 4) — link/unlink already-uploaded `imagem` rows ──────────
+    /** Link an uploaded image to the listing. First image (or principal=true) is principal. */
+    static async addImagem(produtoId, userId, imagemId, principal = false) {
+        await this.assertOwner(produtoId, userId);
+        const img = await prismaClient_1.prisma.imagem.findUnique({ where: { id: imagemId }, select: { id: true } });
+        if (!img)
+            throw new errorHandler_1.NotFoundError('Imagem');
+        const count = await prismaClient_1.prisma.produtoImagem.count({ where: { produto_id: produtoId, deleted: false } });
+        await prismaClient_1.prisma.$transaction(async (tx) => {
+            if (principal) {
+                await tx.produtoImagem.updateMany({ where: { produto_id: produtoId, deleted: false }, data: { principal: false } });
+            }
+            await tx.produtoImagem.create({
+                data: {
+                    produto_id: produtoId,
+                    imagem_id: imagemId,
+                    ordem: count,
+                    principal: principal || count === 0,
+                    created_by: userId,
+                },
+            });
+        });
+        return this.getById(produtoId);
+    }
+    /** Soft-delete a listing image link. */
+    static async removeImagem(produtoId, userId, produtoImagemId) {
+        await this.assertOwner(produtoId, userId);
+        const pi = await prismaClient_1.prisma.produtoImagem.findFirst({
+            where: { id: produtoImagemId, produto_id: produtoId, deleted: false },
+            select: { id: true },
+        });
+        if (!pi)
+            throw new errorHandler_1.NotFoundError('Imagem do produto');
+        await prismaClient_1.prisma.produtoImagem.update({
+            where: { id: pi.id },
+            data: { deleted: true, deleted_by: userId, deleted_at: new Date() },
+        });
+        return this.getById(produtoId);
+    }
+    /** Make one image the principal (cover) — unsets the others. */
+    static async setImagemPrincipal(produtoId, userId, produtoImagemId) {
+        await this.assertOwner(produtoId, userId);
+        const pi = await prismaClient_1.prisma.produtoImagem.findFirst({
+            where: { id: produtoImagemId, produto_id: produtoId, deleted: false },
+            select: { id: true },
+        });
+        if (!pi)
+            throw new errorHandler_1.NotFoundError('Imagem do produto');
+        await prismaClient_1.prisma.$transaction(async (tx) => {
+            await tx.produtoImagem.updateMany({ where: { produto_id: produtoId, deleted: false }, data: { principal: false } });
+            await tx.produtoImagem.update({ where: { id: pi.id }, data: { principal: true } });
+        });
+        return this.getById(produtoId);
+    }
 }
 exports.ProdutoVendaService = ProdutoVendaService;
 //# sourceMappingURL=produtoVendaService.js.map

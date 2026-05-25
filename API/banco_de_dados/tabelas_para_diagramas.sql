@@ -1253,6 +1253,25 @@ Table avaliacao_vendedor_comentario [headercolor: #2c3e50, note: 'Comments on se
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
+Table notificacao [headercolor: #9b59b6, note: 'Per-user notifications (Phase 11a). ref_tipo/ref_id soft-link the source entity (compra | produto_venda | avaliacao | conversa).'] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id, note: 'Recipient']
+  tipo varchar(40) [not null, note: 'pedido_pago | pedido_entregue | nova_avaliacao | nova_mensagem ...']
+  titulo varchar(160) [not null]
+  corpo text
+  ref_tipo varchar(40) [note: 'compra | produto_venda | avaliacao | conversa']
+  ref_id uuid [note: 'Soft link (no FK)']
+  dados jsonb [note: 'Small render/deeplink payload']
+  lida boolean [not null, default: false]
+  lida_at timestamp(3)
+  created_by uuid [ref: > usuario.id, note: 'Actor that triggered it; null for system events']
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (usuario_id, lida, created_at) [name: 'idx_notificacao_usuario_unread']
+  }
+}
+
 Table contributor_badge [headercolor: #4A90E2] {
   id uuid [pk]
   badge_name varchar(100) [not null, unique, note: 'First Contribution, 10 Confirmations, Expert Reviewer, etc.']

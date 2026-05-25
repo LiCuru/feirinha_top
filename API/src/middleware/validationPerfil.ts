@@ -493,10 +493,24 @@ export const vendedorIdParams = Joi.object({
     vendedorId: Joi.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
 
+export const notificacaoIdParams = Joi.object({
+    notificacaoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
 export const compraItemParams = Joi.object({
     compraId: Joi.string().guid({ version: ['uuidv4'] }).required(),
     itemId: Joi.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
+
+export const produtoImagemParams = Joi.object({
+    produtoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    imagemId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const addProdutoImagemBody = Joi.object({
+    imagem_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    principal: Joi.boolean(),
+});
 
 export const naoEntregueBody = Joi.object({
     note: Joi.string().trim().max(2000).allow('', null),
@@ -526,6 +540,15 @@ export const updateProdutoBody = Joi.object({
 export const createCompraBody = Joi.object({
     produto_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
     quantidade: Joi.number().integer().min(1),
+    endereco_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+});
+
+export const createCarrinhoBody = Joi.object({
+    itens: Joi.array().items(Joi.object({
+        produto_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+        quantidade: Joi.number().integer().min(1),
+    })).min(1).max(50).required(),
+    endereco_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
 });
 
 export const avaliarProdutoBody = Joi.object({

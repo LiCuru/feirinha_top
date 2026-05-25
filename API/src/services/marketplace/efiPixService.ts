@@ -176,4 +176,83 @@ export class EfiPixService {
         });
         return data?.status === 'CONCLUIDA';
     }
+
+    /** A fresh devolução (refund) id: 32 hex chars (Efí's [A-Za-z0-9]{1,35}). */
+    static newRefundId(): string {
+        return randomUUID().replace(/-/g, '');
+    }
+
+    // ── Webhook (Phase 10) ─────────────────────────────────────────────────────
+
+    /**
+     * Authorize an inbound webhook request. The real safety is the per-txid
+     * read-back in CompraService.handleWebhook; this is defense-in-depth:
+     *   - EFI_WEBHOOK_SECRET unset → accept (dev / rely on read-back).
+     *   - set → the request must carry the matching secret (header/query),
+     *     which we put in the registered webhook URL so only Efí knows it.
+     */
+    static isWebhookAuthorized(provided: string | null | undefined): boolean {
+        const secret = process.env.EFI_WEBHOOK_SECRET;
+        if (!secret) return true;
+        return provided === secret;
+    }
+
+    /**
+     * Register the PIX webhook URL on the receiving key (Efí
+     * `PUT /v2/webhook/:chave`). `x-skip-mtls-checking` lets Efí POST to a URL
+     * behind a TLS-terminating proxy (then secure via the URL secret instead).
+     * Env-gated — needs EFI_* + a public HTTPS `webhookUrl`.
+     */
+    static async registerWebhook(webhookUrl: string): Promise<{ webhookUrl: string }> {
+        if (!this.isConfigured()) {
+            throw new AppError(503, 'Pagamento PIX (Efí) não configurado no servidor', 'EFI_NOT_CONFIGURED');
+        }
+        const chave = process.env.EFI_PIX_KEY!;
+        const token = await this.getToken();
+        const headers: Record<string, string> = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+        if (process.env.EFI_WEBHOOK_SKIP_MTLS === 'true') headers['x-skip-mtls-checking'] = 'true';
+        const { data } = await axios.put(
+            `${this.baseUrl()}/v2/webhook/${encodeURIComponent(chave)}`,
+            { webhookUrl },
+            { httpsAgent: this.agent(), headers, timeout: 15000 },
+        );
+        return { webhookUrl: data?.webhookUrl ?? webhookUrl };
+    }
+
+    /** Read the currently registered webhook for the receiving key. */
+    static async getWebhook(): Promise<unknown> {
+        if (!this.isConfigured()) {
+            throw new AppError(503, 'Pagamento PIX (Efí) não configurado no servidor', 'EFI_NOT_CONFIGURED');
+        }
+        const chave = process.env.EFI_PIX_KEY!;
+        const token = await this.getToken();
+        const { data } = await axios.get(`${this.baseUrl()}/v2/webhook/${encodeURIComponent(chave)}`, {
+            httpsAgent: this.agent(),
+            headers: { Authorization: `Bearer ${token}` },
+            timeout: 15000,
+        });
+        return data;
+    }
+
+    /**
+     * Refund a settled PIX (devolução) by its end-to-end id. Efí:
+     * PUT /v2/pix/:e2eId/devolucao/:refundId { valor }. Throws 503 when
+     * unconfigured. Returns the refund id + status.
+     */
+    static async refund(e2eId: string, refundId: string, valorReais: number): Promise<{ id: string; status: string }> {
+        if (!this.isConfigured()) {
+            throw new AppError(503, 'Pagamento PIX (Efí) não configurado no servidor', 'EFI_NOT_CONFIGURED');
+        }
+        const token = await this.getToken();
+        const { data } = await axios.put(
+            `${this.baseUrl()}/v2/pix/${e2eId}/devolucao/${refundId}`,
+            { valor: valorReais.toFixed(2) },
+            {
+                httpsAgent: this.agent(),
+                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                timeout: 15000,
+            },
+        );
+        return { id: data?.id ?? refundId, status: data?.status ?? 'EM_PROCESSAMENTO' };
+    }
 }

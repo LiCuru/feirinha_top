@@ -3,6 +3,7 @@ import { ProdutoVendaService } from '../services/marketplace/produtoVendaService
 import { CompraService } from '../services/marketplace/compraService';
 import { AvaliacaoService } from '../services/marketplace/avaliacaoService';
 import { AvaliacaoVendedorService } from '../services/marketplace/avaliacaoVendedorService';
+import { NotificacaoService } from '../services/marketplace/notificacaoService';
 import { EfiPixService } from '../services/marketplace/efiPixService';
 import { handleServiceError } from '../middleware/errorHandler';
 import '../middleware/sessionAuth';
@@ -79,13 +80,43 @@ export const deleteProduto = async (req: Request, res: Response): Promise<void> 
   } catch (e) { handleServiceError(e, res); }
 };
 
+// ── Imagens do produto (Phase 4) ────────────────────────────────────────────
+
+export const addProdutoImagem = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.status(201).json(await ProdutoVendaService.addImagem(req.params.produtoId, userId, req.body?.imagem_id, req.body?.principal ?? false));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const removeProdutoImagem = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await ProdutoVendaService.removeImagem(req.params.produtoId, userId, req.params.imagemId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const setProdutoImagemPrincipal = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await ProdutoVendaService.setImagemPrincipal(req.params.produtoId, userId, req.params.imagemId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 // ── Compras (orders + PIX + workflow) ───────────────────────────────────────
 
 export const createCompra = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     const b = req.body ?? {};
-    res.status(201).json(await CompraService.create(userId, { produto_id: b.produto_id, quantidade: b.quantidade ?? null }));
+    res.status(201).json(await CompraService.create(userId, { produto_id: b.produto_id, quantidade: b.quantidade ?? null, endereco_id: b.endereco_id ?? null }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const createCarrinho = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.status(201).json(await CompraService.createFromCart(userId, req.body?.itens ?? [], req.body?.endereco_id ?? null));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -138,6 +169,13 @@ export const cancelarCompra = async (req: Request, res: Response): Promise<void>
   } catch (e) { handleServiceError(e, res); }
 };
 
+export const reembolsarCompra = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.refund(req.params.compraId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 // ── Avaliações (reviews) ────────────────────────────────────────────────────
 
 export const listAvaliacoes = async (req: Request, res: Response): Promise<void> => {
@@ -186,15 +224,61 @@ export const reportarNaoEntregue = async (req: Request, res: Response): Promise<
   } catch (e) { handleServiceError(e, res); }
 };
 
+// ── Notificações (Phase 11a) ────────────────────────────────────────────────
+
+export const listNotificacoes = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const limit = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
+    const beforeRaw = typeof req.query.before === 'string' ? new Date(req.query.before) : null;
+    const before = beforeRaw && !Number.isNaN(beforeRaw.getTime()) ? beforeRaw : null;
+    res.json(await NotificacaoService.list(userId, {
+      onlyUnread: req.query.only_unread === 'true',
+      limit: Number.isFinite(limit) ? limit : undefined,
+      before,
+    }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const countNotificacoes = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json({ unread: await NotificacaoService.unreadCount(userId) });
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const marcarNotificacaoLida = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await NotificacaoService.markRead(req.params.notificacaoId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const marcarTodasNotificacoesLidas = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await NotificacaoService.markAllRead(userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 // ── Pagamento (status + webhook) ────────────────────────────────────────────
 
 export const getPagamentoStatus = async (_req: Request, res: Response): Promise<void> => {
   res.json({ pix_efi_configurado: EfiPixService.isConfigured() });
 };
 
-// Efí PIX webhook — no session auth (Efí calls it); always 200; payments are
-// confirmed by reading each txid back from Efí inside the handler.
+// Efí PIX webhook — no session auth (Efí calls it). Inbound is authorized by an
+// optional shared secret (Phase 10) carried in the registered URL; the real
+// guarantee is the per-txid read-back inside handleWebhook. Returns 200 so Efí
+// stops retrying once accepted; 401 only when a configured secret mismatches.
 export const efiPixWebhook = async (req: Request, res: Response): Promise<void> => {
+  const provided =
+    (req.headers['x-webhook-secret'] as string | undefined) ??
+    (typeof req.query.secret === 'string' ? req.query.secret : undefined);
+  if (!EfiPixService.isWebhookAuthorized(provided ?? null)) {
+    res.status(401).json({ error: 'webhook não autorizado' });
+    return;
+  }
   try {
     const result = await CompraService.handleWebhook(req.body);
     res.status(200).json({ ok: true, ...result });

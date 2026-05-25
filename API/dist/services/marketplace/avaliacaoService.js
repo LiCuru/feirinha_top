@@ -4,13 +4,17 @@ exports.AvaliacaoService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const marketplaceUtils_1 = require("./marketplaceUtils");
+const notificacaoService_1 = require("./notificacaoService");
 class AvaliacaoService {
     /** Create or update the current user's 1–5 rating for a product (one per user). */
     static async rate(userId, input) {
         const nota = Number(input.nota);
         if (!Number.isInteger(nota) || nota < 1 || nota > 5)
             throw new errorHandler_1.ValidationError('Nota deve ser de 1 a 5');
-        const produto = await prismaClient_1.prisma.produtoVenda.findUnique({ where: { id: input.produto_id }, select: { id: true } });
+        const produto = await prismaClient_1.prisma.produtoVenda.findUnique({
+            where: { id: input.produto_id },
+            select: { id: true, usuario_vendedor_id: true },
+        });
         if (!produto)
             throw new errorHandler_1.NotFoundError('Produto');
         await prismaClient_1.prisma.avaliacaoProduto.upsert({
@@ -18,6 +22,13 @@ class AvaliacaoService {
             create: { produto_id: input.produto_id, usuario_id: userId, nota },
             update: { nota, updated_at: new Date() },
         });
+        if (produto.usuario_vendedor_id && produto.usuario_vendedor_id !== userId) {
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: produto.usuario_vendedor_id, tipo: 'nova_avaliacao',
+                titulo: 'Nova avaliação', corpo: `Seu produto recebeu uma avaliação de ${nota}★.`,
+                refTipo: 'produto_venda', refId: input.produto_id, createdBy: userId,
+            });
+        }
         return this.listForProduto(input.produto_id);
     }
     /** Add a comment to an existing review. */

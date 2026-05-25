@@ -1,5 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError } from '../../middleware/errorHandler';
+import { NotificacaoService } from './notificacaoService';
 
 export interface VendedorAggregate {
     media: number | null;
@@ -26,6 +27,11 @@ export class AvaliacaoVendedorService {
                 data: { usuario_vendedor_id: input.vendedorId, comprador_id: compradorId, nota },
             });
         }
+        await NotificacaoService.emit({
+            usuarioId: input.vendedorId, tipo: 'nova_avaliacao',
+            titulo: 'Nova avaliação de vendedor', corpo: `Você recebeu uma avaliação de ${nota}★.`,
+            refTipo: 'avaliacao', refId: input.vendedorId, createdBy: compradorId,
+        });
         return this.getAggregate(input.vendedorId);
     }
 

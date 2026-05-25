@@ -1,0 +1,105 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.NotificacaoService = void 0;
+const prismaClient_1 = require("../../prismaClient");
+const errorHandler_1 = require("../../middleware/errorHandler");
+const marketplaceUtils_1 = require("./marketplaceUtils");
+const select = {
+    id: true,
+    tipo: true,
+    titulo: true,
+    corpo: true,
+    ref_tipo: true,
+    ref_id: true,
+    dados: true,
+    lida: true,
+    lida_at: true,
+    created_at: true,
+    created_by: true,
+};
+async function toView(rows) {
+    const map = await (0, marketplaceUtils_1.fetchUserProfiles)(rows.map((r) => r.created_by));
+    return rows.map((r) => ({
+        id: r.id,
+        tipo: r.tipo,
+        titulo: r.titulo,
+        corpo: r.corpo,
+        ref_tipo: r.ref_tipo,
+        ref_id: r.ref_id,
+        dados: r.dados ?? null,
+        lida: r.lida,
+        lida_at: r.lida_at,
+        created_at: r.created_at,
+        autor: r.created_by ? map.get(r.created_by) ?? null : null,
+    }));
+}
+class NotificacaoService {
+    /**
+     * Create a notification for `usuarioId`. Best-effort: callers wrap this so a
+     * notification failure never breaks the main flow. A user is never notified
+     * about their own action (createdBy === usuarioId → skipped).
+     */
+    static async create(input) {
+        if (!input.usuarioId)
+            return null;
+        if (input.createdBy && input.createdBy === input.usuarioId)
+            return null;
+        return prismaClient_1.prisma.notificacao.create({
+            data: {
+                usuario_id: input.usuarioId,
+                tipo: input.tipo,
+                titulo: input.titulo,
+                corpo: input.corpo ?? null,
+                ref_tipo: input.refTipo ?? null,
+                ref_id: input.refId ?? null,
+                dados: (input.dados ?? undefined),
+                created_by: input.createdBy ?? null,
+            },
+            select: { id: true },
+        });
+        // 11c: RealtimeBus.emit(usuarioId, 'notificacao', …) goes here.
+    }
+    /** Best-effort wrapper — logs and swallows errors so emission never throws into a flow. */
+    static async emit(input) {
+        try {
+            await this.create(input);
+        }
+        catch (e) {
+            console.error('NotificacaoService.emit falhou:', e);
+        }
+    }
+    static async list(usuarioId, args) {
+        const rows = await prismaClient_1.prisma.notificacao.findMany({
+            where: {
+                usuario_id: usuarioId,
+                ...(args.onlyUnread ? { lida: false } : {}),
+                ...(args.before ? { created_at: { lt: args.before } } : {}),
+            },
+            orderBy: { created_at: 'desc' },
+            take: Math.min(Math.max(args.limit ?? 30, 1), 100),
+            select,
+        });
+        return toView(rows);
+    }
+    static async unreadCount(usuarioId) {
+        return prismaClient_1.prisma.notificacao.count({ where: { usuario_id: usuarioId, lida: false } });
+    }
+    static async markRead(id, usuarioId) {
+        const n = await prismaClient_1.prisma.notificacao.findUnique({ where: { id }, select: { usuario_id: true } });
+        if (!n)
+            throw new errorHandler_1.NotFoundError('Notificação');
+        if (n.usuario_id !== usuarioId)
+            throw new errorHandler_1.ForbiddenError('Notificação de outro usuário');
+        await prismaClient_1.prisma.notificacao.update({ where: { id }, data: { lida: true, lida_at: new Date() } });
+        return { ok: true };
+    }
+    static async markAllRead(usuarioId) {
+        const r = await prismaClient_1.prisma.notificacao.updateMany({
+            where: { usuario_id: usuarioId, lida: false },
+            data: { lida: true, lida_at: new Date() },
+        });
+        return { ok: true, atualizadas: r.count };
+    }
+}
+exports.NotificacaoService = NotificacaoService;
+//# sourceMappingURL=notificacaoService.js.map

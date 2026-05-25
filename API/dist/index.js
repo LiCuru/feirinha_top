@@ -499,17 +499,27 @@ taskRouter.delete('/auth/produtos/:produtoId', ...A, (0, validation_1.validatePa
 taskRouter.get('/auth/produtos/:produtoId/avaliacoes', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.listAvaliacoes);
 taskRouter.post('/auth/produtos/:produtoId/avaliacoes', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), (0, validation_1.validateBody)(validationPerfil_1.avaliarProdutoBody), marketplace_controllers_1.avaliarProduto);
 taskRouter.post('/auth/avaliacoes/:avaliacaoId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.avaliacaoIdParams), (0, validation_1.validateBody)(validationPerfil_1.comentarAvaliacaoBody), marketplace_controllers_1.comentarAvaliacao);
+taskRouter.post('/auth/produtos/:produtoId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), (0, validation_1.validateBody)(validationPerfil_1.addProdutoImagemBody), marketplace_controllers_1.addProdutoImagem);
+taskRouter.delete('/auth/produtos/:produtoId/imagens/:imagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoImagemParams), marketplace_controllers_1.removeProdutoImagem);
+taskRouter.put('/auth/produtos/:produtoId/imagens/:imagemId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoImagemParams), marketplace_controllers_1.setProdutoImagemPrincipal);
 taskRouter.get('/auth/compras/minhas', ...A, marketplace_controllers_1.listMinhasCompras);
 taskRouter.get('/auth/compras/vendas', ...A, marketplace_controllers_1.listMinhasVendas);
 taskRouter.post('/auth/compras', ...A, (0, validation_1.validateBody)(validationPerfil_1.createCompraBody), marketplace_controllers_1.createCompra);
+taskRouter.post('/auth/compras/carrinho', ...A, (0, validation_1.validateBody)(validationPerfil_1.createCarrinhoBody), marketplace_controllers_1.createCarrinho);
 taskRouter.get('/auth/compras/:compraId', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.getCompra);
 taskRouter.post('/auth/compras/:compraId/separar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.separarCompra);
 taskRouter.post('/auth/compras/:compraId/conferir', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.conferirCompra);
 taskRouter.post('/auth/compras/:compraId/entregar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.entregarCompra);
 taskRouter.post('/auth/compras/:compraId/cancelar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.cancelarCompra);
+taskRouter.post('/auth/compras/:compraId/reembolsar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.reembolsarCompra);
 taskRouter.post('/auth/compras/:compraId/itens/:itemId/nao-entregue', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraItemParams), (0, validation_1.validateBody)(validationPerfil_1.naoEntregueBody), marketplace_controllers_1.reportarNaoEntregue);
 taskRouter.get('/auth/vendedores/:vendedorId/avaliacoes', ...A, (0, validation_1.validateParams)(validationPerfil_1.vendedorIdParams), marketplace_controllers_1.getVendedorAvaliacao);
 taskRouter.post('/auth/vendedores/:vendedorId/avaliacoes', ...A, (0, validation_1.validateParams)(validationPerfil_1.vendedorIdParams), (0, validation_1.validateBody)(validationPerfil_1.avaliarProdutoBody), marketplace_controllers_1.avaliarVendedor);
+// Notificações (Phase 11a)
+taskRouter.get('/auth/notificacoes', ...A, marketplace_controllers_1.listNotificacoes);
+taskRouter.get('/auth/notificacoes/count', ...A, marketplace_controllers_1.countNotificacoes);
+taskRouter.post('/auth/notificacoes/ler-todas', ...A, marketplace_controllers_1.marcarTodasNotificacoesLidas);
+taskRouter.post('/auth/notificacoes/:notificacaoId/lida', ...A, (0, validation_1.validateParams)(validationPerfil_1.notificacaoIdParams), marketplace_controllers_1.marcarNotificacaoLida);
 taskRouter.get('/auth/pagamento/status', ...A, marketplace_controllers_1.getPagamentoStatus);
 // Efí PIX webhook — no session auth (Efí calls it).
 taskRouter.post('/webhooks/efi/pix', marketplace_controllers_1.efiPixWebhook);

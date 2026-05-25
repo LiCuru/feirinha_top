@@ -16,6 +16,16 @@
           aberta no seu município para a data escolhida.
         </p>
 
+        <n-button
+          tertiary
+          type="primary"
+          class="btn-mobile-wrap"
+          style="width: max-content; max-width: 100%;"
+          @click="router.push({ name: 'risco-zarc-especie' })"
+        >
+          📈 Risco ZARC ao longo do ano (por espécie)
+        </n-button>
+
         <!-- ── Formulário ─────────────────────────────────────────────── -->
         <div class="campo">
           <label class="campo-label">Quando você quer plantar?</label>
@@ -33,6 +43,7 @@
             :type="temLocal ? 'success' : 'primary'"
             :loading="geoLoading"
             block
+            class="btn-mobile-wrap"
             @click="detectarLocalizacao"
           >
             📍 {{ temLocal ? 'Localização capturada — tocar para atualizar' : 'Usar minha localização' }}
@@ -280,7 +291,9 @@ async function buscar() {
 
     const res = await api.get(`/auth/zarc/o-que-plantar?${params.toString()}`)
     if (!res.ok) {
-      message.error('Erro ao consultar o ZARC')
+      const detalhe = await res.text().catch(() => '')
+      console.error('ZARC consulta falhou:', res.status, detalhe)
+      message.error(`Erro ao consultar o ZARC (HTTP ${res.status})`)
       return
     }
     resultado.value = await res.json()
@@ -337,10 +350,25 @@ function goBack() {
   font-size: 0.78rem
   color: rgba(255, 255, 255, 0.5)
 
+// Let the button label wrap to multiple lines on small/mobile screens instead
+// of overflowing — n-button is single-line / fixed-height by default.
+.btn-mobile-wrap
+  height: auto
+  min-height: var(--n-height)
+  :deep(.n-button__content)
+    white-space: normal
+    text-align: center
+    padding: 5px 0
+
 .campo-linha
   display: flex
   gap: 12px
   flex-wrap: wrap
+
+// On phones, stack 'Tipo de solo' and 'Manejo' so each spans the full width.
+@media (max-width: 640px)
+  .campo-linha
+    flex-direction: column
 
 .empty-hint
   font-size: 0.82rem

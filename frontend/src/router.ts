@@ -18,6 +18,8 @@ import AdminTermos from './views/AdminTermos.vue'
 import PlantaAdmin from './views/PlantaAdmin.vue'
 import EspecieProfile from './views/EspecieProfile.vue'
 import OQuePlantar from './views/OQuePlantar.vue'
+import RiscoZarcEspecie from './views/RiscoZarcEspecie.vue'
+import Mercado from './views/Mercado.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -38,7 +40,9 @@ const routes: RouteRecordRaw[] = [
   { path: '/plantas',           name: 'plantas',           component: MinhasPlantas,    meta: { requiresAuth: true } },
   { path: '/plantas/:plantaId', name: 'atualizar-planta',  component: AtualizarPlanta,  meta: { requiresAuth: true } },
   { path: '/perfil-especie/:especieId?', name: 'perfil-especie', component: EspecieProfile, meta: { requiresAuth: true } },
+  { path: '/mercado',           name: 'mercado',           component: Mercado,          meta: { requiresAuth: true } },
   { path: '/o-que-plantar',     name: 'o-que-plantar',     component: OQuePlantar,      meta: { requiresAuth: true } },
+  { path: '/risco-zarc-especie', name: 'risco-zarc-especie', component: RiscoZarcEspecie, meta: { requiresAuth: true } },
   { path: '/plantios/:plantioId',  name: 'plantio-detail',  component: PlantioDetail,  meta: { requiresAuth: true } },
   { path: '/colheitas/:colheitaId', name: 'colheita-detail', component: ColheitaDetail, meta: { requiresAuth: true } },
   { path: '/u/:slug',                name: 'user-profile',    component: UserProfile,    meta: { requiresAuth: true } },

@@ -1676,6 +1676,28 @@ CREATE TABLE avaliacao_vendedor_comentario (
 
 COMMENT ON TABLE avaliacao_vendedor_comentario IS 'Comments on seller reviews';
 
+-- notificacao (Phase 11a) — one row per notification delivered to one user.
+-- ref_tipo/ref_id are a soft link (no FK) to the originating entity, which
+-- varies by tipo: compra | produto_venda | avaliacao | conversa.
+CREATE TABLE notificacao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    tipo VARCHAR(40) NOT NULL,
+    titulo VARCHAR(160) NOT NULL,
+    corpo TEXT,
+    ref_tipo VARCHAR(40),
+    ref_id UUID,
+    dados JSONB,
+    lida BOOLEAN NOT NULL DEFAULT FALSE,
+    lida_at TIMESTAMP(3),
+    created_by UUID,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE notificacao IS 'Per-user notifications (order events, reviews, chat). ref_tipo/ref_id soft-link the source entity.';
+
+CREATE INDEX idx_notificacao_usuario_unread ON notificacao (usuario_id, lida, created_at DESC);
+
 -- Badges and achievements for gamification
 CREATE TABLE contributor_badge (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -3560,6 +3582,15 @@ ADD CONSTRAINT fk_avaliacao_vendedor_comentario_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
+
+-- notificacao FKs (Phase 11a)
+ALTER TABLE notificacao
+ADD CONSTRAINT fk_notificacao_usuario_id
+    FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
+
+ALTER TABLE notificacao
+ADD CONSTRAINT fk_notificacao_created_by
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE SET NULL;
 
 ALTER TABLE user_activity_log
 ADD CONSTRAINT fk_user_activity_log_sessao_detail_id

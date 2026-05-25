@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.AvaliacaoVendedorService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
+const notificacaoService_1 = require("./notificacaoService");
 class AvaliacaoVendedorService {
     /** Create or update the buyer's 1–5 rating of a (usuario) seller. One per pair. */
     static async rate(compradorId, input) {
@@ -25,6 +26,11 @@ class AvaliacaoVendedorService {
                 data: { usuario_vendedor_id: input.vendedorId, comprador_id: compradorId, nota },
             });
         }
+        await notificacaoService_1.NotificacaoService.emit({
+            usuarioId: input.vendedorId, tipo: 'nova_avaliacao',
+            titulo: 'Nova avaliação de vendedor', corpo: `Você recebeu uma avaliação de ${nota}★.`,
+            refTipo: 'avaliacao', refId: input.vendedorId, createdBy: compradorId,
+        });
         return this.getAggregate(input.vendedorId);
     }
     static async getAggregate(vendedorId) {

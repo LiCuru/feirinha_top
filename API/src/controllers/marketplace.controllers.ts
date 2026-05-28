@@ -4,6 +4,8 @@ import { CompraService } from '../services/marketplace/compraService';
 import { AvaliacaoService } from '../services/marketplace/avaliacaoService';
 import { AvaliacaoVendedorService } from '../services/marketplace/avaliacaoVendedorService';
 import { NotificacaoService } from '../services/marketplace/notificacaoService';
+import { ChatService } from '../services/marketplace/chatService';
+import { RealtimeBus, RealtimePayload } from '../services/marketplace/realtimeBus';
 import { EfiPixService } from '../services/marketplace/efiPixService';
 import { handleServiceError } from '../middleware/errorHandler';
 import '../middleware/sessionAuth';
@@ -259,6 +261,100 @@ export const marcarTodasNotificacoesLidas = async (req: Request, res: Response):
     const userId = requireAuth(req, res); if (!userId) return;
     res.json(await NotificacaoService.markAllRead(userId));
   } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Chat (Phase 11b) ────────────────────────────────────────────────────────
+
+export const getOrCreateConversa = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await ChatService.getOrCreateConversa(req.params.compraId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const listConversas = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await ChatService.listConversas(userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const listMensagens = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const limit = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
+    const beforeRaw = typeof req.query.before === 'string' ? new Date(req.query.before) : null;
+    const before = beforeRaw && !Number.isNaN(beforeRaw.getTime()) ? beforeRaw : null;
+    res.json(await ChatService.listMensagens(req.params.conversaId, userId, {
+      limit: Number.isFinite(limit) ? limit : undefined,
+      before,
+    }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const enviarMensagem = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.status(201).json(await ChatService.send(req.params.conversaId, userId, req.body?.corpo));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const marcarConversaLida = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await ChatService.markThreadRead(req.params.conversaId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const countMensagens = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json({ unread: await ChatService.unreadTotal(userId) });
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Realtime SSE stream (Phase 11c) ─────────────────────────────────────────
+
+/**
+ * Authenticated SSE stream: subscribes the response to the user's slot on
+ * RealtimeBus and pushes every event (notificacao / mensagem) as a labelled
+ * server-sent event. A ~25s heartbeat comment keeps proxies from closing the
+ * idle connection. Cleanup runs on the request `close` so each instance never
+ * leaks a listener after a client disconnects.
+ */
+export const streamEvents = async (req: Request, res: Response): Promise<void> => {
+  const userId = requireAuth(req, res); if (!userId) return;
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    // Tell Nginx (and similar reverse proxies) not to buffer the response.
+    'X-Accel-Buffering': 'no',
+  });
+  res.write(': connected\n\n');
+  if (typeof (res as any).flushHeaders === 'function') (res as any).flushHeaders();
+
+  const send = (payload: RealtimePayload) => {
+    try {
+      res.write(`event: ${payload.event}\n`);
+      res.write(`data: ${JSON.stringify(payload.data)}\n\n`);
+    } catch (e) {
+      console.error('SSE write falhou:', e);
+    }
+  };
+  const unsubscribe = RealtimeBus.subscribe(userId, send);
+  const heartbeat = setInterval(() => {
+    try { res.write(': ping\n\n'); } catch { /* connection already closed */ }
+  }, 25_000);
+
+  const cleanup = () => {
+    clearInterval(heartbeat);
+    unsubscribe();
+    try { res.end(); } catch { /* already ended */ }
+  };
+  req.on('close', cleanup);
+  req.on('aborted', cleanup);
 };
 
 // ── Pagamento (status + webhook) ────────────────────────────────────────────

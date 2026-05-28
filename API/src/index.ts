@@ -63,6 +63,7 @@ import {
     produtoIdParams, compraIdParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
     produtoImagemParams, addProdutoImagemBody, notificacaoIdParams,
     createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody,
+    conversaIdParams, enviarMensagemBody,
 } from './middleware/validationPerfil';
 import {
     createPlanta, listMyPlantas, listPublicPlantas, getPlanta,
@@ -91,6 +92,7 @@ import {
     getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue,
     addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, reembolsarCompra,
     listNotificacoes, countNotificacoes, marcarNotificacaoLida, marcarTodasNotificacoesLidas,
+    getOrCreateConversa, listConversas, listMensagens, enviarMensagem, marcarConversaLida, countMensagens, streamEvents,
 } from './controllers/marketplace.controllers';
 import {
     getPlantaVisibilityProposal, proposePlantaVisibility,
@@ -191,7 +193,7 @@ import {
     globalRateLimiter
 } from './middleware/validation';
 // Import session authentication middleware
-import { authenticateSession, optionalAuth } from './middleware/sessionAuth';
+import { authenticateSession, optionalAuth, authenticateStream } from './middleware/sessionAuth';
 
 // Import device verification middleware
 import { verifyDevice } from './middleware/deviceVerification';
@@ -497,6 +499,9 @@ const passwordChangeLimiter = createUserRateLimiter(60 * 60 * 1000, 3, 'Máximo 
 // Content management limiters
 const deleteImageLimiter = createUserRateLimiter(60 * 1000, 20, 'Máximo 20 exclusões de imagens por minuto');
 
+// Marketplace chat (Phase 11b): 30 messages/min/user.
+const enviarMensagemLimiter = createUserRateLimiter(60 * 1000, 30, 'Máximo 30 mensagens por minuto');
+
 // Account management limiters
 const logoutLimiter = createUserRateLimiter(60 * 1000, 10, 'Máximo 10 logouts por minuto');
 const logoutAllLimiter = createUserRateLimiter(5 * 60 * 1000, 3, 'Máximo 3 logouts de todas as sessões a cada 5 minutos');
@@ -740,6 +745,18 @@ taskRouter.get   ('/auth/notificacoes',              ...A,                      
 taskRouter.get   ('/auth/notificacoes/count',        ...A,                                                        countNotificacoes);
 taskRouter.post  ('/auth/notificacoes/ler-todas',    ...A,                                                        marcarTodasNotificacoesLidas);
 taskRouter.post  ('/auth/notificacoes/:notificacaoId/lida', ...A, validateParams(notificacaoIdParams),            marcarNotificacaoLida);
+
+// Chat (Phase 11b)
+taskRouter.get   ('/auth/conversas',                                  ...A,                                                                   listConversas);
+taskRouter.get   ('/auth/conversas/mensagens/count',                  ...A,                                                                   countMensagens);
+taskRouter.get   ('/auth/compras/:compraId/conversa',                 ...A, validateParams(compraIdParams),                                   getOrCreateConversa);
+taskRouter.get   ('/auth/conversas/:conversaId/mensagens',            ...A, validateParams(conversaIdParams),                                 listMensagens);
+taskRouter.post  ('/auth/conversas/:conversaId/mensagens',            ...A, validateParams(conversaIdParams), validateBody(enviarMensagemBody), enviarMensagemLimiter, enviarMensagem);
+taskRouter.post  ('/auth/conversas/:conversaId/ler',                  ...A, validateParams(conversaIdParams),                                 marcarConversaLida);
+
+// Realtime SSE (Phase 11c) — uses authenticateStream (token via ?token=) because
+// EventSource can't set custom auth headers.
+taskRouter.get   ('/auth/stream',                                     authenticateStream,                                                     streamEvents);
 
 taskRouter.get   ('/auth/pagamento/status',          ...A,                                                        getPagamentoStatus);
 // Efí PIX webhook — no session auth (Efí calls it).

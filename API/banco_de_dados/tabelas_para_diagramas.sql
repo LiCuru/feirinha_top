@@ -1272,6 +1272,34 @@ Table notificacao [headercolor: #9b59b6, note: 'Per-user notifications (Phase 11
   }
 }
 
+Table conversa [headercolor: #9b59b6, note: 'Buyer<->seller chat thread (Phase 11b). One thread per compra; compra_id nullable to allow future product-question threads.'] {
+  id uuid [pk]
+  compra_id uuid [unique, ref: > compra.id, note: 'One thread per order (UNIQUE).']
+  usuario_comprador_id uuid [not null, ref: > usuario.id]
+  usuario_vendedor_id uuid [not null, ref: > usuario.id]
+  last_message_at timestamp(3) [note: 'Bumped by every send for thread ordering']
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (usuario_comprador_id, last_message_at) [name: 'idx_conversa_comprador']
+    (usuario_vendedor_id, last_message_at) [name: 'idx_conversa_vendedor']
+  }
+}
+
+Table mensagem [headercolor: #9b59b6, note: 'Single chat message inside a conversa (Phase 11b).'] {
+  id uuid [pk]
+  conversa_id uuid [not null, ref: > conversa.id]
+  remetente_id uuid [not null, ref: > usuario.id, note: 'Must be one of the thread participants']
+  corpo text [not null]
+  lida boolean [not null, default: false, note: 'Read by the recipient']
+  lida_at timestamp(3)
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (conversa_id, created_at) [name: 'idx_mensagem_conversa']
+  }
+}
+
 Table contributor_badge [headercolor: #4A90E2] {
   id uuid [pk]
   badge_name varchar(100) [not null, unique, note: 'First Contribution, 10 Confirmations, Expert Reviewer, etc.']

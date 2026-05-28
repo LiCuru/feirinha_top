@@ -4,6 +4,7 @@ exports.NotificacaoService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const marketplaceUtils_1 = require("./marketplaceUtils");
+const realtimeBus_1 = require("./realtimeBus");
 const select = {
     id: true,
     tipo: true,
@@ -44,7 +45,7 @@ class NotificacaoService {
             return null;
         if (input.createdBy && input.createdBy === input.usuarioId)
             return null;
-        return prismaClient_1.prisma.notificacao.create({
+        const row = await prismaClient_1.prisma.notificacao.create({
             data: {
                 usuario_id: input.usuarioId,
                 tipo: input.tipo,
@@ -55,9 +56,27 @@ class NotificacaoService {
                 dados: (input.dados ?? undefined),
                 created_by: input.createdBy ?? null,
             },
-            select: { id: true },
+            select,
         });
-        // 11c: RealtimeBus.emit(usuarioId, 'notificacao', …) goes here.
+        // 11c: push to whichever SSE streams of this user happen to be connected
+        // to this Node instance. Best-effort — bus errors must not break the flow.
+        try {
+            realtimeBus_1.RealtimeBus.emit(input.usuarioId, 'notificacao', {
+                id: row.id,
+                tipo: row.tipo,
+                titulo: row.titulo,
+                corpo: row.corpo,
+                ref_tipo: row.ref_tipo,
+                ref_id: row.ref_id,
+                dados: row.dados ?? null,
+                lida: row.lida,
+                created_at: row.created_at,
+            });
+        }
+        catch (e) {
+            console.error('RealtimeBus emit (notificacao) falhou:', e);
+        }
+        return { id: row.id };
     }
     /** Best-effort wrapper — logs and swallows errors so emission never throws into a flow. */
     static async emit(input) {

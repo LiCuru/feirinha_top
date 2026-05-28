@@ -1698,6 +1698,40 @@ COMMENT ON TABLE notificacao IS 'Per-user notifications (order events, reviews, 
 
 CREATE INDEX idx_notificacao_usuario_unread ON notificacao (usuario_id, lida, created_at DESC);
 
+-- conversa (Phase 11b) — one chat thread per order (compra). Participants are the
+-- order's buyer and seller; compra_id is nullable to allow future product-question
+-- threads (produto_venda-scoped) reusing the same table.
+CREATE TABLE conversa (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    compra_id UUID,
+    usuario_comprador_id UUID NOT NULL,
+    usuario_vendedor_id UUID NOT NULL,
+    last_message_at TIMESTAMP(3),
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT conversa_compra_unica UNIQUE (compra_id)
+);
+
+COMMENT ON TABLE conversa IS 'Buyer<->seller chat thread scoped to an order (one per compra).';
+
+CREATE INDEX idx_conversa_comprador ON conversa (usuario_comprador_id, last_message_at DESC);
+CREATE INDEX idx_conversa_vendedor  ON conversa (usuario_vendedor_id, last_message_at DESC);
+
+-- mensagem (Phase 11b) — one chat message; remetente_id is one of the thread's two
+-- participants; `lida` is set when the recipient reads it.
+CREATE TABLE mensagem (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    conversa_id UUID NOT NULL,
+    remetente_id UUID NOT NULL,
+    corpo TEXT NOT NULL,
+    lida BOOLEAN NOT NULL DEFAULT FALSE,
+    lida_at TIMESTAMP(3),
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE mensagem IS 'A single chat message within a conversa.';
+
+CREATE INDEX idx_mensagem_conversa ON mensagem (conversa_id, created_at);
+
 -- Badges and achievements for gamification
 CREATE TABLE contributor_badge (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -3591,6 +3625,27 @@ ADD CONSTRAINT fk_notificacao_usuario_id
 ALTER TABLE notificacao
 ADD CONSTRAINT fk_notificacao_created_by
     FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
+-- conversa / mensagem FKs (Phase 11b)
+ALTER TABLE conversa
+ADD CONSTRAINT fk_conversa_compra_id
+    FOREIGN KEY (compra_id) REFERENCES compra(id) ON DELETE SET NULL;
+
+ALTER TABLE conversa
+ADD CONSTRAINT fk_conversa_usuario_comprador_id
+    FOREIGN KEY (usuario_comprador_id) REFERENCES usuario(id) ON DELETE CASCADE;
+
+ALTER TABLE conversa
+ADD CONSTRAINT fk_conversa_usuario_vendedor_id
+    FOREIGN KEY (usuario_vendedor_id) REFERENCES usuario(id) ON DELETE CASCADE;
+
+ALTER TABLE mensagem
+ADD CONSTRAINT fk_mensagem_conversa_id
+    FOREIGN KEY (conversa_id) REFERENCES conversa(id) ON DELETE CASCADE;
+
+ALTER TABLE mensagem
+ADD CONSTRAINT fk_mensagem_remetente_id
+    FOREIGN KEY (remetente_id) REFERENCES usuario(id) ON DELETE CASCADE;
 
 ALTER TABLE user_activity_log
 ADD CONSTRAINT fk_user_activity_log_sessao_detail_id

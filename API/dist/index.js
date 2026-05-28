@@ -350,6 +350,8 @@ const uploadImageLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 20
 const passwordChangeLimiter = (0, validation_1.createUserRateLimiter)(60 * 60 * 1000, 3, 'Máximo 3 mudanças de senha por hora');
 // Content management limiters
 const deleteImageLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 20, 'Máximo 20 exclusões de imagens por minuto');
+// Marketplace chat (Phase 11b): 30 messages/min/user.
+const enviarMensagemLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 30, 'Máximo 30 mensagens por minuto');
 // Account management limiters
 const logoutLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 10, 'Máximo 10 logouts por minuto');
 const logoutAllLimiter = (0, validation_1.createUserRateLimiter)(5 * 60 * 1000, 3, 'Máximo 3 logouts de todas as sessões a cada 5 minutos');
@@ -520,6 +522,16 @@ taskRouter.get('/auth/notificacoes', ...A, marketplace_controllers_1.listNotific
 taskRouter.get('/auth/notificacoes/count', ...A, marketplace_controllers_1.countNotificacoes);
 taskRouter.post('/auth/notificacoes/ler-todas', ...A, marketplace_controllers_1.marcarTodasNotificacoesLidas);
 taskRouter.post('/auth/notificacoes/:notificacaoId/lida', ...A, (0, validation_1.validateParams)(validationPerfil_1.notificacaoIdParams), marketplace_controllers_1.marcarNotificacaoLida);
+// Chat (Phase 11b)
+taskRouter.get('/auth/conversas', ...A, marketplace_controllers_1.listConversas);
+taskRouter.get('/auth/conversas/mensagens/count', ...A, marketplace_controllers_1.countMensagens);
+taskRouter.get('/auth/compras/:compraId/conversa', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.getOrCreateConversa);
+taskRouter.get('/auth/conversas/:conversaId/mensagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.conversaIdParams), marketplace_controllers_1.listMensagens);
+taskRouter.post('/auth/conversas/:conversaId/mensagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.conversaIdParams), (0, validation_1.validateBody)(validationPerfil_1.enviarMensagemBody), enviarMensagemLimiter, marketplace_controllers_1.enviarMensagem);
+taskRouter.post('/auth/conversas/:conversaId/ler', ...A, (0, validation_1.validateParams)(validationPerfil_1.conversaIdParams), marketplace_controllers_1.marcarConversaLida);
+// Realtime SSE (Phase 11c) — uses authenticateStream (token via ?token=) because
+// EventSource can't set custom auth headers.
+taskRouter.get('/auth/stream', sessionAuth_1.authenticateStream, marketplace_controllers_1.streamEvents);
 taskRouter.get('/auth/pagamento/status', ...A, marketplace_controllers_1.getPagamentoStatus);
 // Efí PIX webhook — no session auth (Efí calls it).
 taskRouter.post('/webhooks/efi/pix', marketplace_controllers_1.efiPixWebhook);

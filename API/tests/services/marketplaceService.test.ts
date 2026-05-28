@@ -7,6 +7,8 @@ import { CompraService } from '../../src/services/marketplace/compraService';
 import { AvaliacaoService } from '../../src/services/marketplace/avaliacaoService';
 import { AvaliacaoVendedorService } from '../../src/services/marketplace/avaliacaoVendedorService';
 import { NotificacaoService } from '../../src/services/marketplace/notificacaoService';
+import { ChatService } from '../../src/services/marketplace/chatService';
+import { RealtimeBus } from '../../src/services/marketplace/realtimeBus';
 import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 
 // ── About this suite ─────────────────────────────────────────────────────────
@@ -33,6 +35,10 @@ async function cleanMarketplace(ids: string[]): Promise<void> {
     await prisma.usuarioEndereco.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.endereco.deleteMany({ where: { created_by: { in: ids } } });
     await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } });
+    // conversa cascades mensagem; participants drop when the user does.
+    await prisma.conversa.deleteMany({
+        where: { OR: [{ usuario_comprador_id: { in: ids } }, { usuario_vendedor_id: { in: ids } }] },
+    });
 }
 
 async function novoProduto(extra: Record<string, unknown> = {}) {
@@ -457,5 +463,107 @@ describe('Non-delivery dispute (Phase 8)', () => {
 
         // Only the buyer may report.
         await expect(CompraService.reportarNaoEntregue(compra.id, itemId, vendedor.id, 'x')).rejects.toThrow();
+    });
+});
+
+describe('Chat (Phase 11b)', () => {
+    it('getOrCreate is participant-only and idempotent per order', async () => {
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+
+        // Buyer creates it; seller's subsequent call returns the same thread.
+        const c1 = await ChatService.getOrCreateConversa(compra.id, comprador.id);
+        const c2 = await ChatService.getOrCreateConversa(compra.id, vendedor.id);
+        expect(c1.id).toBe(c2.id);
+        // Each side sees the *other* participant in `outro_participante`.
+        expect(c1.outro_participante?.id).toBe(vendedor.id);
+        expect(c2.outro_participante?.id).toBe(comprador.id);
+
+        // Non-participant is rejected even with a valid compraId.
+        const estranho = await createUserWithPassword({ email: `est-${randomUUID()}@example.com`, senha: 'Senha123!' });
+        try {
+            await expect(ChatService.getOrCreateConversa(compra.id, estranho.id)).rejects.toThrow();
+        } finally {
+            await prisma.usuario.deleteMany({ where: { id: estranho.id } });
+        }
+    });
+
+    it('send + listMensagens marks the counterpart read and emits nova_mensagem', async () => {
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+        const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
+
+        await ChatService.send(conv.id, comprador.id, 'Oi, posso retirar amanhã?');
+        await ChatService.send(conv.id, vendedor.id, 'Claro, te aguardo!');
+
+        // From the seller's perspective: the buyer's message is unread until they
+        // open the thread; listing it both returns the page and marks it read.
+        expect(await ChatService.unreadTotal(vendedor.id)).toBe(1);
+        const msgsForSeller = await ChatService.listMensagens(conv.id, vendedor.id, {});
+        expect(msgsForSeller.length).toBe(2);
+        expect(await ChatService.unreadTotal(vendedor.id)).toBe(0);
+
+        // The buyer still has the seller's reply as unread (until they list it).
+        expect(await ChatService.unreadTotal(comprador.id)).toBe(1);
+        await ChatService.listMensagens(conv.id, comprador.id, {});
+        expect(await ChatService.unreadTotal(comprador.id)).toBe(0);
+
+        // listConversas surfaces the thread + last-message preview + unread count.
+        const threadsForSeller = await ChatService.listConversas(vendedor.id);
+        const t = threadsForSeller.find((x) => x.id === conv.id);
+        expect(t).toBeTruthy();
+        expect(t?.ultima_mensagem?.corpo).toBe('Claro, te aguardo!');
+        expect(t?.nao_lidas).toBe(0);
+
+        // Each send emits a `nova_mensagem` notification to the recipient.
+        const sellerNotifs = await NotificacaoService.list(vendedor.id, {});
+        expect(sellerNotifs.some((n: any) => n.tipo === 'nova_mensagem')).toBe(true);
+    });
+
+    it('rejects empty and oversized messages, and non-participants on send', async () => {
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+        const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
+
+        await expect(ChatService.send(conv.id, comprador.id, '   ')).rejects.toThrow();
+        await expect(ChatService.send(conv.id, comprador.id, 'x'.repeat(4001))).rejects.toThrow();
+
+        const estranho = await createUserWithPassword({ email: `est-${randomUUID()}@example.com`, senha: 'Senha123!' });
+        try {
+            await expect(ChatService.send(conv.id, estranho.id, 'oi')).rejects.toThrow();
+        } finally {
+            await prisma.usuario.deleteMany({ where: { id: estranho.id } });
+        }
+    });
+});
+
+describe('RealtimeBus (Phase 11c)', () => {
+    it('emits to a registered listener and stops after unsubscribe', () => {
+        const got: any[] = [];
+        const unsubscribe = RealtimeBus.subscribe('user-1', (p) => got.push(p));
+
+        RealtimeBus.emit('user-1', 'notificacao', { hello: 'world' });
+        RealtimeBus.emit('user-2', 'notificacao', { other: 'ignored' });  // wrong user
+        expect(got).toEqual([{ event: 'notificacao', data: { hello: 'world' } }]);
+
+        unsubscribe();
+        RealtimeBus.emit('user-1', 'mensagem', { not: 'received' });
+        expect(got.length).toBe(1);
+    });
+
+    it('a real send fans out to both notificacao and mensagem on the bus', async () => {
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+        const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
+
+        const seen: { event: string; data: any }[] = [];
+        const unsub = RealtimeBus.subscribe(vendedor.id, (e) => seen.push(e as any));
+        try {
+            await ChatService.send(conv.id, comprador.id, 'realtime check');
+        } finally {
+            unsub();
+        }
+        expect(seen.find((e) => e.event === 'mensagem')).toBeTruthy();
+        expect(seen.find((e) => e.event === 'notificacao')).toBeTruthy();
     });
 });

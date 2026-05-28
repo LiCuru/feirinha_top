@@ -3,7 +3,9 @@
     <div class="containerDoContainer">
       <div class="container">
         <n-card title="" style="border-style: none; position: relative;" :content-style="{ padding: '0' }">
-          <div style="position: absolute; top: 6px; right: 8px; z-index: 1;">
+          <div style="position: absolute; top: 6px; right: 8px; z-index: 1; display: flex; align-items: center; gap: 4px;">
+            <!-- Phase 11: notification bell + chat icon, with live SSE-driven badges. -->
+            <NotificacoesBell v-if="authStore.isAuthenticated" />
             <n-button
               text
               style="color: #fff;"
@@ -101,6 +103,7 @@ import { computed, onMounted, onBeforeUnmount } from 'vue'
 import { darkTheme, useMessage } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/AuthStore'
+import NotificacoesBell from './NotificacoesBell.vue'
 
 const router = useRouter()
 const route = useRoute()

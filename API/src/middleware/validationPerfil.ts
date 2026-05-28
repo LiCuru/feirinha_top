@@ -558,3 +558,12 @@ export const avaliarProdutoBody = Joi.object({
 export const comentarAvaliacaoBody = Joi.object({
     comentario: Joi.string().trim().min(1).max(2000).required(),
 });
+
+// ── Chat (Phase 11b) ────────────────────────────────────────────────────────
+export const conversaIdParams = Joi.object({
+    conversaId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const enviarMensagemBody = Joi.object({
+    corpo: Joi.string().trim().min(1).max(4000).required(),
+});

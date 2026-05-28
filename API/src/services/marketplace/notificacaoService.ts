@@ -1,6 +1,7 @@
 import { prisma } from '../../prismaClient';
 import { NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { fetchUserProfiles } from './marketplaceUtils';
+import { RealtimeBus } from './realtimeBus';
 
 export interface CreateNotificacaoInput {
     usuarioId: string;
@@ -53,7 +54,7 @@ export class NotificacaoService {
     static async create(input: CreateNotificacaoInput) {
         if (!input.usuarioId) return null;
         if (input.createdBy && input.createdBy === input.usuarioId) return null;
-        return prisma.notificacao.create({
+        const row = await prisma.notificacao.create({
             data: {
                 usuario_id: input.usuarioId,
                 tipo: input.tipo,
@@ -64,9 +65,26 @@ export class NotificacaoService {
                 dados: (input.dados ?? undefined) as any,
                 created_by: input.createdBy ?? null,
             },
-            select: { id: true },
+            select,
         });
-        // 11c: RealtimeBus.emit(usuarioId, 'notificacao', …) goes here.
+        // 11c: push to whichever SSE streams of this user happen to be connected
+        // to this Node instance. Best-effort — bus errors must not break the flow.
+        try {
+            RealtimeBus.emit(input.usuarioId, 'notificacao', {
+                id: row.id,
+                tipo: row.tipo,
+                titulo: row.titulo,
+                corpo: row.corpo,
+                ref_tipo: row.ref_tipo,
+                ref_id: row.ref_id,
+                dados: row.dados ?? null,
+                lida: row.lida,
+                created_at: row.created_at,
+            });
+        } catch (e) {
+            console.error('RealtimeBus emit (notificacao) falhou:', e);
+        }
+        return { id: row.id };
     }
 
     /** Best-effort wrapper — logs and swallows errors so emission never throws into a flow. */

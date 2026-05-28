@@ -71,6 +71,7 @@
                 <n-button v-if="c.pix && c.status === 'pending'" size="tiny" type="primary" @click="reabrirPix(c)">Ver PIX</n-button>
                 <n-button v-if="['pending'].includes(c.status)" size="tiny" tertiary @click="cancelar(c)">Cancelar</n-button>
                 <n-button v-if="c.status === 'entregue'" size="tiny" tertiary type="error" @click="naoRecebi(c)">Não recebi</n-button>
+                <n-button size="tiny" tertiary @click="conversarPedido(c)">💬 Conversar</n-button>
               </div>
             </div>
           </div>
@@ -119,6 +120,7 @@
                 <n-button v-if="c.status === 'separado'" size="tiny" @click="acaoVenda(c, 'conferir')">Conferir</n-button>
                 <n-button v-if="c.status === 'conferido'" size="tiny" type="primary" @click="acaoVenda(c, 'entregar')">Entregar</n-button>
                 <n-button v-if="['pago', 'separado', 'conferido'].includes(c.status)" size="tiny" type="error" tertiary @click="reembolsar(c)">Reembolsar</n-button>
+                <n-button size="tiny" tertiary @click="conversarPedido(c)">💬 Conversar</n-button>
               </div>
             </div>
           </div>
@@ -282,15 +284,21 @@
           <n-button size="small" tertiary style="margin-top: 6px;" @click="copiar(c.pix?.copia_cola ?? null)">Copiar código</n-button>
         </div>
       </n-modal>
+
+      <!-- Phase 11b — chat for the selected order. -->
+      <ChatModal v-model:show="showChat" />
     </div>
   </n-dialog-provider>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useMessage } from 'naive-ui'
+import { useRoute, useRouter } from 'vue-router'
 import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
+import { useChatStore } from '../stores/ChatStore'
+import ChatModal from '../components/ChatModal.vue'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null }
@@ -315,6 +323,22 @@ interface Avaliacoes { media: number | null; total: number; avaliacoes: AvalItem
 
 const message = useMessage()
 const authStore = useAuthStore()
+const chatStore = useChatStore()
+const route = useRoute()
+const router = useRouter()
+
+// Phase 11b — chat modal state. `conversarPedido` opens the thread for an
+// order; the deep-link from the bell uses `?conversa=<compraId>` to do the
+// same thing from outside this view.
+const showChat = ref(false)
+async function conversarPedido(c: Compra) {
+  const conv = await chatStore.openCompra(c.id)
+  if (!conv) {
+    message.error('Não foi possível abrir a conversa')
+    return
+  }
+  showChat.value = true
+}
 
 const modo = ref<'comprar' | 'vender'>('comprar')
 const comprarView = ref<'produtos' | 'compras'>('produtos')
@@ -671,7 +695,28 @@ onMounted(async () => {
   } catch { /* ignore */ }
   loadProdutos()
   loadEnderecos()
+  await handleDeepLink()
 })
+
+/**
+ * Bell → mercado deep-links land here. `?conversa=<compraId>` opens the chat
+ * for that order; `?compra=<id>` is a placeholder for a future "open this
+ * order" landing — for now we just switch into the "compras" view.
+ */
+async function handleDeepLink() {
+  const conversaCompraId = typeof route.query.conversa === 'string' ? route.query.conversa : null
+  const compraId = typeof route.query.compra === 'string' ? route.query.compra : null
+  if (conversaCompraId) {
+    const conv = await chatStore.openCompra(conversaCompraId)
+    if (conv) showChat.value = true
+    router.replace({ query: { ...route.query, conversa: undefined } })
+  } else if (compraId) {
+    modo.value = 'comprar'
+    comprarView.value = 'compras'
+    router.replace({ query: { ...route.query, compra: undefined } })
+  }
+}
+watch(() => route.query, () => { handleDeepLink() })
 </script>
 
 <style scoped lang="sass">

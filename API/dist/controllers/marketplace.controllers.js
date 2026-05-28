@@ -1,11 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.efiPixWebhook = exports.getPagamentoStatus = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.entregarCompra = exports.conferirCompra = exports.separarCompra = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
+exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.entregarCompra = exports.conferirCompra = exports.separarCompra = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
 const produtoVendaService_1 = require("../services/marketplace/produtoVendaService");
 const compraService_1 = require("../services/marketplace/compraService");
 const avaliacaoService_1 = require("../services/marketplace/avaliacaoService");
 const avaliacaoVendedorService_1 = require("../services/marketplace/avaliacaoVendedorService");
 const notificacaoService_1 = require("../services/marketplace/notificacaoService");
+const chatService_1 = require("../services/marketplace/chatService");
+const realtimeBus_1 = require("../services/marketplace/realtimeBus");
 const efiPixService_1 = require("../services/marketplace/efiPixService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
@@ -395,6 +397,135 @@ const marcarTodasNotificacoesLidas = async (req, res) => {
     }
 };
 exports.marcarTodasNotificacoesLidas = marcarTodasNotificacoesLidas;
+// ── Chat (Phase 11b) ────────────────────────────────────────────────────────
+const getOrCreateConversa = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await chatService_1.ChatService.getOrCreateConversa(req.params.compraId, userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getOrCreateConversa = getOrCreateConversa;
+const listConversas = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await chatService_1.ChatService.listConversas(userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listConversas = listConversas;
+const listMensagens = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const limit = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
+        const beforeRaw = typeof req.query.before === 'string' ? new Date(req.query.before) : null;
+        const before = beforeRaw && !Number.isNaN(beforeRaw.getTime()) ? beforeRaw : null;
+        res.json(await chatService_1.ChatService.listMensagens(req.params.conversaId, userId, {
+            limit: Number.isFinite(limit) ? limit : undefined,
+            before,
+        }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listMensagens = listMensagens;
+const enviarMensagem = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.status(201).json(await chatService_1.ChatService.send(req.params.conversaId, userId, req.body?.corpo));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.enviarMensagem = enviarMensagem;
+const marcarConversaLida = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await chatService_1.ChatService.markThreadRead(req.params.conversaId, userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.marcarConversaLida = marcarConversaLida;
+const countMensagens = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json({ unread: await chatService_1.ChatService.unreadTotal(userId) });
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.countMensagens = countMensagens;
+// ── Realtime SSE stream (Phase 11c) ─────────────────────────────────────────
+/**
+ * Authenticated SSE stream: subscribes the response to the user's slot on
+ * RealtimeBus and pushes every event (notificacao / mensagem) as a labelled
+ * server-sent event. A ~25s heartbeat comment keeps proxies from closing the
+ * idle connection. Cleanup runs on the request `close` so each instance never
+ * leaks a listener after a client disconnects.
+ */
+const streamEvents = async (req, res) => {
+    const userId = requireAuth(req, res);
+    if (!userId)
+        return;
+    res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        // Tell Nginx (and similar reverse proxies) not to buffer the response.
+        'X-Accel-Buffering': 'no',
+    });
+    res.write(': connected\n\n');
+    if (typeof res.flushHeaders === 'function')
+        res.flushHeaders();
+    const send = (payload) => {
+        try {
+            res.write(`event: ${payload.event}\n`);
+            res.write(`data: ${JSON.stringify(payload.data)}\n\n`);
+        }
+        catch (e) {
+            console.error('SSE write falhou:', e);
+        }
+    };
+    const unsubscribe = realtimeBus_1.RealtimeBus.subscribe(userId, send);
+    const heartbeat = setInterval(() => {
+        try {
+            res.write(': ping\n\n');
+        }
+        catch { /* connection already closed */ }
+    }, 25000);
+    const cleanup = () => {
+        clearInterval(heartbeat);
+        unsubscribe();
+        try {
+            res.end();
+        }
+        catch { /* already ended */ }
+    };
+    req.on('close', cleanup);
+    req.on('aborted', cleanup);
+};
+exports.streamEvents = streamEvents;
 // ── Pagamento (status + webhook) ────────────────────────────────────────────
 const getPagamentoStatus = async (_req, res) => {
     res.json({ pix_efi_configurado: efiPixService_1.EfiPixService.isConfigured() });

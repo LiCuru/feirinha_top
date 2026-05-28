@@ -179,5 +179,52 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
     }
 };
 
+/**
+ * Auth for the SSE stream (Phase 11c). `EventSource` can't set custom headers,
+ * so the token is accepted from `?token=` in addition to the usual Authorization
+ * header / session cookie. Device verification and threat monitoring are skipped
+ * here because EventSource also can't send `x-device-info`; the durable record
+ * remains the underlying session token's expiry/revocation, which is still
+ * validated through `SecureSessionService.validateSession`.
+ *
+ * The token in a query string can land in access logs — keep this endpoint
+ * limited to the realtime fan-out, and treat the token as having the same
+ * sensitivity it already has in localStorage.
+ */
+export const authenticateStream = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        let sessionToken: string | null = null;
+
+        const authHeader = req.headers.authorization;
+        if (authHeader && authHeader.startsWith('Bearer ')) {
+            sessionToken = authHeader.substring(7);
+        }
+        if (!sessionToken && typeof req.query.token === 'string' && req.query.token) {
+            sessionToken = req.query.token;
+        }
+        if (!sessionToken && req.cookies && req.cookies.session) {
+            sessionToken = req.cookies.session;
+        }
+        if (!sessionToken) {
+            res.status(401).json({ error: 'Token de sessão não fornecido' });
+            return;
+        }
+
+        const sessionData = await SecureSessionService.validateSession(sessionToken, parseDeviceInfo(req));
+        if (!sessionData.valid || !sessionData.user) {
+            res.status(401).json({ error: sessionData.reason || 'Sessão inválida ou expirada' });
+            return;
+        }
+
+        req.user = sessionData.user;
+        req.sessionId = sessionData.session?.id;
+        req.sessionToken = sessionToken;
+        next();
+    } catch (error) {
+        console.error('Erro na autenticação do stream:', error);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+
 // Export AuthenticatedRequest type for use in other middleware
 export type AuthenticatedRequest = Request;

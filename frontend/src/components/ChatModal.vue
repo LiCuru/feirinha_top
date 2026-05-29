@@ -31,7 +31,7 @@
           :class="{ mine: isMine(m) }"
         >
           <div class="msg-corpo">{{ m.corpo }}</div>
-          <div class="msg-meta">{{ formatTime(m.created_at) }}</div>
+          <div class="msg-meta">{{ formatRelativeTime(m.created_at) }}</div>
         </div>
       </div>
     </div>
@@ -58,6 +58,7 @@
 import { ref, computed, watch } from 'vue'
 import { useChatStore, type Mensagem } from '../stores/ChatStore'
 import { useAuthStore } from '../stores/AuthStore'
+import { formatRelativeTime } from '../utils/formatTime'
 
 defineProps<{ show: boolean }>()
 defineEmits<{ (e: 'update:show', v: boolean): void }>()

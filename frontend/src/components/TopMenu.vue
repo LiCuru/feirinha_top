@@ -3,13 +3,19 @@
     <div class="containerDoContainer">
       <div class="container">
         <n-card title="" style="border-style: none; position: relative;" :content-style="{ padding: '0' }">
-          <div style="position: absolute; top: 6px; right: 8px; z-index: 1; display: flex; align-items: center; gap: 4px;">
-            <!-- Phase 11: notification bell + chat icon, with live SSE-driven badges. -->
-            <NotificacoesBell v-if="authStore.isAuthenticated" />
+          <!--
+            Logout stays absolutely positioned in the top-right corner. The chat
+            and notification icons moved into the tab strip's `#prefix` slot so
+            they live as part of the menu itself rather than floating next to
+            logout. Clicking logout opens a confirmation modal instead of
+            triggering the logout immediately.
+          -->
+          <div style="position: absolute; top: 6px; right: 8px; z-index: 1;">
             <n-button
               text
               style="color: #fff;"
-              @click="handleLogout"
+              title="Sair"
+              @click="showLogoutConfirm = true"
               :loading="authStore.isLoading"
             >
               <template #icon>
@@ -93,17 +99,66 @@
             </n-tab-pane>
           </n-tabs>
         </n-card>
+        <!--
+          Chat + notification icons live in their own fixed bar directly under
+          the tab strip, right-aligned. They sit inside `.containerDoContainer`
+          (which is already `position: fixed`), so the bar pins to the top of
+          the viewport beneath the tabs and never scrolls away. They are *not*
+          tab-panes — clicking just opens their popover.
+        -->
+        <div v-if="authStore.isAuthenticated" class="iconsRow">
+          <CartIcon />
+          <ChatIcon />
+          <NotificacoesIcon />
+        </div>
       </div>
     </div>
+
+    <!--
+      Logout confirmation. The dialog preset handles the confirm/cancel buttons
+      and closes automatically on either click; we wire the positive click to
+      the actual logout so a stray tap on the icon can't sign the user out by
+      accident. The button is painted in the error palette so the destructive
+      action reads as destructive.
+    -->
+    <n-modal
+      v-model:show="showLogoutConfirm"
+      preset="dialog"
+      type="warning"
+      title="Sair da conta"
+      content="Tem certeza que deseja sair? Você precisará entrar novamente para acessar sua conta."
+      positive-text="Sair"
+      negative-text="Cancelar"
+      :positive-button-props="{ type: 'error', loading: authStore.isLoading }"
+      :mask-closable="!authStore.isLoading"
+      :close-on-esc="!authStore.isLoading"
+      @positive-click="performLogout"
+    />
   </n-config-provider>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { darkTheme, useMessage } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/AuthStore'
-import NotificacoesBell from './NotificacoesBell.vue'
+import { useNotificacoesStore } from '../stores/NotificacoesStore'
+import { useChatStore } from '../stores/ChatStore'
+import { ensureConnection, disconnect } from '../utils/realtime'
+import ChatIcon from './ChatIcon.vue'
+import NotificacoesIcon from './NotificacoesIcon.vue'
+import CartIcon from './CartIcon.vue'
+
+// Phase 11 UX — confirm-before-logout. The dialog is gated by this ref; the
+// icon now opens the dialog, and the dialog's positive button calls performLogout.
+const showLogoutConfirm = ref(false)
+
+// Realtime lifecycle (Phase 11c) — owned by TopMenu now that the bell + chat
+// are split into two tab-pane icons. TopMenu is the natural owner because it
+// is mounted whenever the user is authenticated; the original NotificacoesBell
+// held this for the same reason.
+const notifStore = useNotificacoesStore()
+const chatStore = useChatStore()
 
 const router = useRouter()
 const route = useRoute()
@@ -133,12 +188,14 @@ function handleTabChange(name: string) {
   router.push({ name })
 }
 
-async function handleLogout() {
+async function performLogout() {
   try {
     await authStore.logout()
+    showLogoutConfirm.value = false
     router.push({ name: 'login' })
     message.success('Logout realizado com sucesso!')
   } catch {
+    // Leave the modal open on failure so the user can retry without re-confirming.
     message.error('Erro ao fazer logout')
   }
 }
@@ -190,9 +247,35 @@ function onSwipeEnd(e: TouchEvent) {
   else if (dx > 0 && idx > 0) router.push({ name: tabs[idx - 1] })
 }
 
-onMounted(() => {
+// Realtime: open the SSE connection while we have a token, tear it down when
+// the user logs out. Same contract the old NotificacoesBell had — moved here
+// because the icons are now two separate components and one of them shouldn't
+// be the lifecycle owner over the other.
+watch(
+  () => authStore.sessionToken,
+  (token) => {
+    if (token) {
+      ensureConnection(token)
+    } else {
+      disconnect()
+      notifStore.reset()
+      chatStore.reset()
+    }
+  },
+  { immediate: false },
+)
+
+onMounted(async () => {
   document.addEventListener('touchstart', onSwipeStart, { passive: true })
   document.addEventListener('touchend', onSwipeEnd, { passive: true })
+
+  // Idempotent — `init()` wires the realtime handlers exactly once per store.
+  notifStore.init()
+  chatStore.init()
+  if (authStore.sessionToken) {
+    ensureConnection(authStore.sessionToken)
+    await Promise.all([notifStore.refreshCount(), chatStore.refreshUnread()])
+  }
 })
 
 onBeforeUnmount(() => {
@@ -244,6 +327,21 @@ $desktop: 900px
 .container
   width: 50%
   margin: auto
+
+// Phase 11 — chat + bell live in a fixed bar directly under the tab strip.
+// Hosted by `.containerDoContainer` (already fixed, full-width, dark), so the
+// row inherits the menu's geometry and pins to the top of the viewport. No
+// separator — visually flows straight from the tab strip into this row. The
+// SVG icons fill with `currentColor`, so setting a color here propagates to
+// them; rgba(255, 255, 255, 0.82) is the Naive UI dark-theme inactive-tab
+// text color, matching the look of the icons in `<n-tabs>` above.
+.iconsRow
+  display: flex
+  justify-content: flex-end
+  align-items: center
+  gap: 18px
+  padding: 6px 12px
+  color: rgba(255, 255, 255, 0.82)
 
 @media (max-width: $tablet)
   .container

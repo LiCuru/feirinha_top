@@ -138,10 +138,26 @@ class ProdutoVendaService {
      * are capped at 500 candidate rows before in-memory filtering (MVP scale).
      */
     static async search(args) {
+        // Seller-filter via slug — used by the seller profile page to show "all
+        // listings by Maria". Slug → id is resolved here (single query) instead
+        // of adding a separate route; a missing slug returns an empty page so
+        // the UI degrades to "no listings" rather than 404.
+        let vendedorId = null;
+        if (args.vendedorSlug) {
+            const v = await prismaClient_1.prisma.usuario.findUnique({
+                where: { username_slug: args.vendedorSlug },
+                select: { id: true },
+            });
+            if (!v) {
+                return { items: [], total: 0, page: args.page ?? 1, pageSize: args.pageSize ?? 24 };
+            }
+            vendedorId = v.id;
+        }
         const rows = await prismaClient_1.prisma.produtoVenda.findMany({
             where: {
                 ativo: true,
                 quantidade_disponivel: { gt: 0 },
+                ...(vendedorId ? { usuario_vendedor_id: vendedorId } : {}),
                 ...(args.especieId ? { especie_id: args.especieId } : {}),
                 ...(args.unidade ? { unidade: { unidade: args.unidade } } : {}),
             },

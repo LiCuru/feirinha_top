@@ -589,6 +589,69 @@ export class SecureSessionService {
     }
 
     /**
+     * Lightweight session lookup for the SSE realtime stream (Phase 11c).
+     *
+     * The regular `validateSession()` revokes the session whenever it can't
+     * compute a fingerprint from the request — and an `EventSource` connection
+     * never sends the `x-device-info` header that the fingerprint is built from.
+     * Using `validateSession()` for `/auth/stream` would therefore revoke the
+     * user's session on every page load, taking the rest of `/auth/*` down with
+     * it.
+     *
+     * This variant verifies the strict-but-safe subset: token matches a session
+     * row, session is not expired, not revoked, user not banned/deleted/locked.
+     * It does *not* compare device fingerprints — appropriate because the SSE
+     * channel is read-only fan-out (notification/chat push). Every mutating
+     * `/auth/*` request still goes through full `validateSession()` plus
+     * `verifyDevice`/`monitorThreats`, so a stolen token can't be used to
+     * actually do anything via this relaxation; it can only receive events
+     * already destined for its owner.
+     */
+    static async validateStreamSession(token: string): Promise<{
+        valid: boolean;
+        session?: any;
+        user?: any;
+        reason?: string;
+    }> {
+        try {
+            const candidates = await prisma.sessao.findMany({
+                where: { expires_at: { gt: new Date() }, revoked: false },
+                include: {
+                    usuario: {
+                        select: {
+                            id: true,
+                            email: true,
+                            email_validado: true,
+                            username_slug: true,
+                            banned: true,
+                            deleted_at: true,
+                        },
+                    },
+                },
+            });
+            for (const candidate of candidates) {
+                if (!(await verifySessionToken(candidate.token, token))) continue;
+
+                if (candidate.usuario.banned || candidate.usuario.deleted_at) {
+                    return { valid: false, reason: 'Usuário banido ou deletado' };
+                }
+                const lockout = await prisma.usuarioLockout.findFirst({
+                    where: { usuario_id: candidate.usuario_id, locked_until: { gt: new Date() } },
+                    select: { locked_until: true },
+                });
+                if (lockout) {
+                    return { valid: false, reason: 'Conta bloqueada' };
+                }
+                return { valid: true, session: candidate, user: candidate.usuario };
+            }
+            return { valid: false, reason: 'Sessão inválida ou expirada' };
+        } catch (e) {
+            console.error('[Session] Erro em validateStreamSession:', e);
+            return { valid: false, reason: 'Erro interno' };
+        }
+    }
+
+    /**
      * Delete a specific session and record logout time in sessao_detail.
      * Now marks session as revoked instead of deleting to prevent "zombie" sessions.
      * Revoked sessions are not deleted — their audit records must be preserved.

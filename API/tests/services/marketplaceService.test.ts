@@ -567,3 +567,429 @@ describe('RealtimeBus (Phase 11c)', () => {
         expect(seen.find((e) => e.event === 'notificacao')).toBeTruthy();
     });
 });
+
+// ────────────────────────────────────────────────────────────────────────────
+// COVERAGE GAPS — one block per phase, exercising the paths the original
+// suite didn't reach. Reviewed against `docs/MARKETPLACE_FULL_VERSION.md`.
+// ────────────────────────────────────────────────────────────────────────────
+
+describe('Search — extra filters (Phase 1)', () => {
+    it('filters by unit and is case-insensitive on the text query', async () => {
+        const kg = await novoProduto({ titulo: 'Tomate Caqui', preco: 9, unidade: 'kg' });
+        const un = await novoProduto({ titulo: 'Tomate Cereja', preco: 18, unidade: 'unidade' });
+
+        const porUnidade = await ProdutoVendaService.search({ unidade: 'kg' });
+        expect(porUnidade.items.some((x) => x.id === kg.id)).toBe(true);
+        expect(porUnidade.items.some((x) => x.id === un.id)).toBe(false);
+
+        // Search lowercases the query, listing titles are mixed-case.
+        const caseHit = await ProdutoVendaService.search({ q: 'TOMATE' });
+        expect(caseHit.items.some((x) => x.id === kg.id)).toBe(true);
+    });
+
+    it('page past the end returns an empty slice but reports the real total', async () => {
+        await novoProduto();
+        const out = await ProdutoVendaService.search({ page: 99, pageSize: 5 });
+        expect(out.items.length).toBe(0);
+        expect(out.total).toBeGreaterThanOrEqual(1);
+        expect(out.page).toBe(99);
+        expect(out.pageSize).toBe(5);
+    });
+
+    it('vendedorSlug filters to a single seller and degrades to empty on unknown slug', async () => {
+        // Maria (the global `vendedor`) gets a slug; second seller gets none of
+        // her listings.
+        const slug = `vend-${randomUUID().slice(0, 8)}`;
+        await prisma.usuario.update({ where: { id: vendedor.id }, data: { username_slug: slug } });
+        try {
+            const mine = await novoProduto({ titulo: 'Pera Williams', preco: 9 });
+            const v2 = await createUserWithPassword({ email: `vend2-${randomUUID()}@example.com`, senha: 'Senha123!' });
+            try {
+                await ProdutoVendaService.create(v2.id, { titulo: 'Pera Packham', preco: 9, unidade: 'kg', quantidade_disponivel: 5 });
+
+                const onlyMine = await ProdutoVendaService.search({ vendedorSlug: slug });
+                expect(onlyMine.items.some((x) => x.id === mine.id)).toBe(true);
+                expect(onlyMine.items.every((x) => x.vendedor?.id === vendedor.id)).toBe(true);
+
+                // Unknown slug → empty page, not a 500 or full listing.
+                const noBody = await ProdutoVendaService.search({ vendedorSlug: 'definitely-not-a-seller' });
+                expect(noBody.items.length).toBe(0);
+                expect(noBody.total).toBe(0);
+            } finally {
+                await prisma.produtoVenda.deleteMany({ where: { usuario_vendedor_id: v2.id } });
+                await prisma.usuario.deleteMany({ where: { id: v2.id } });
+            }
+        } finally {
+            await prisma.usuario.update({ where: { id: vendedor.id }, data: { username_slug: null } });
+        }
+    });
+});
+
+describe('Seller aggregates (Phase 2)', () => {
+    it('returns null/0 for a seller with no ratings, and emits nova_avaliacao on rate', async () => {
+        const empty = await AvaliacaoVendedorService.getAggregate(vendedor.id);
+        expect(empty.media).toBeNull();
+        expect(empty.total).toBe(0);
+
+        await AvaliacaoVendedorService.rate(comprador.id, { vendedorId: vendedor.id, nota: 4 });
+        const notifs = await NotificacaoService.list(vendedor.id, {});
+        expect(notifs.some((n: any) => n.tipo === 'nova_avaliacao')).toBe(true);
+    });
+
+    it('getAggregatesMap mixes rated and unrated sellers (used by listing decoration)', async () => {
+        const other = await createUserWithPassword({ email: `other-${randomUUID()}@example.com`, senha: 'Senha123!' });
+        try {
+            await AvaliacaoVendedorService.rate(comprador.id, { vendedorId: vendedor.id, nota: 5 });
+            const map = await AvaliacaoVendedorService.getAggregatesMap([vendedor.id, other.id, null, undefined]);
+            expect(map.get(vendedor.id)).toEqual({ media: 5, total: 1 });
+            // Unrated sellers must still be present with a zero stub so the UI can
+            // render "0 avaliações" instead of crashing on undefined.
+            expect(map.get(other.id)).toEqual({ media: null, total: 0 });
+        } finally {
+            await prisma.usuario.deleteMany({ where: { id: other.id } });
+        }
+    });
+});
+
+describe('Images — principal swap + access (Phase 4)', () => {
+    async function novaImagem() {
+        return prisma.imagem.create({ data: { imagem_url: `http://x/${randomUUID()}.jpg`, uploaded_by: vendedor.id } });
+    }
+
+    it('promoting one image to principal demotes the previous principal', async () => {
+        const a = await novaImagem();
+        const b = await novaImagem();
+        const p = await novoProduto({ imagem_ids: [a.id, b.id] });
+
+        // The first image attached at create time is the principal.
+        const before = p.imagens.find((i: any) => i.principal);
+        const other = p.imagens.find((i: any) => !i.principal)!;
+        expect(before?.id).not.toBe(other.id);
+
+        const after = await ProdutoVendaService.setImagemPrincipal(p.id, vendedor.id, other.id);
+        expect(after.imagens.find((i: any) => i.id === other.id)?.principal).toBe(true);
+        expect(after.imagens.filter((i: any) => i.principal).length).toBe(1);
+    });
+
+    it('non-owner cannot setImagemPrincipal or removeImagem', async () => {
+        const img = await novaImagem();
+        const p = await novoProduto({ imagem_ids: [img.id] });
+        const linked = p.imagens[0];
+
+        await expect(ProdutoVendaService.setImagemPrincipal(p.id, comprador.id, linked.id)).rejects.toThrow();
+        await expect(ProdutoVendaService.removeImagem(p.id, comprador.id, linked.id)).rejects.toThrow();
+    });
+});
+
+describe('Commission split — 0% default (Phase 5)', () => {
+    it('with no MARKETPLACE_COMMISSION_PCT, the platform takes nothing', async () => {
+        delete process.env.MARKETPLACE_COMMISSION_PCT;
+        const p = await novoProduto({ preco: 50, quantidade_disponivel: 5 });
+        const compra = await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+        const pag = await prisma.pagamentoPix.findUnique({
+            where: { compra_id: compra.id },
+            select: { seller_amount: true, platform_amount: true, splits: true },
+        });
+        expect(Number(pag?.platform_amount)).toBe(0);
+        expect(Number(pag?.seller_amount)).toBe(50);
+        expect((pag?.splits as any)?.commission_pct).toBe(0);
+    });
+});
+
+describe('Cart — edge cases (Phase 6)', () => {
+    it('rejects an empty cart', async () => {
+        await expect(CompraService.createFromCart(comprador.id, [])).rejects.toThrow();
+    });
+
+    it("rejects a delivery address that belongs to another user", async () => {
+        const p = await novoProduto();
+        const enderecoAlheio = await prisma.endereco.create({ data: { cep: '11111-111', logradouro: 'Outra rua', created_by: vendedor.id } });
+        await prisma.usuarioEndereco.create({
+            data: { usuario_id: vendedor.id, endereco_id: enderecoAlheio.id, modified_by: vendedor.id, modification_type: 'CREATE' },
+        });
+        await expect(
+            CompraService.createFromCart(
+                comprador.id,
+                [{ produto_id: p.id, quantidade: 1 }],
+                enderecoAlheio.id,
+            ),
+        ).rejects.toThrow();
+    });
+
+    it('two listings from the same seller stay in a single compra', async () => {
+        const a = await novoProduto({ titulo: 'Item AA', preco: 10 });
+        const b = await novoProduto({ titulo: 'Item BB', preco: 7  });
+        const compras = await CompraService.createFromCart(comprador.id, [
+            { produto_id: a.id, quantidade: 1 },
+            { produto_id: b.id, quantidade: 2 },
+        ]);
+        expect(compras.length).toBe(1);
+        expect(compras[0].itens.length).toBe(2);
+        expect(compras[0].total).toBe(10 + 14);
+    });
+});
+
+describe('Non-delivery dispute — guards (Phase 8)', () => {
+    it('rejects reporting before delivery and rejects unknown item ids', async () => {
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+        const full = await CompraService.getById(compra.id, comprador.id);
+        const itemId = full.itens[0].id;
+
+        // Not yet delivered.
+        await expect(CompraService.reportarNaoEntregue(compra.id, itemId, comprador.id, 'cedo demais')).rejects.toThrow();
+
+        // Now deliver, then try with a bogus item id.
+        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid }] });
+        await CompraService.marcarSeparado(compra.id, vendedor.id);
+        await CompraService.marcarConferido(compra.id, vendedor.id);
+        await CompraService.marcarEntregue(compra.id, vendedor.id);
+        await expect(CompraService.reportarNaoEntregue(compra.id, randomUUID(), comprador.id, 'x')).rejects.toThrow();
+    });
+});
+
+describe('Refund — state guards (Phase 9)', () => {
+    it('cannot refund an order that has already been cancelled', async () => {
+        jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf', status: 'DEVOLVIDO' } as any);
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+        await CompraService.cancelar(compra.id, comprador.id);
+        await expect(CompraService.refund(compra.id, vendedor.id)).rejects.toThrow();
+    });
+
+    it('cannot refund an order that was already marked entregue', async () => {
+        jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf', status: 'DEVOLVIDO' } as any);
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E1' }] });
+        await CompraService.marcarSeparado(compra.id, vendedor.id);
+        await CompraService.marcarConferido(compra.id, vendedor.id);
+        await CompraService.marcarEntregue(compra.id, vendedor.id);
+        await expect(CompraService.refund(compra.id, vendedor.id)).rejects.toThrow();
+    });
+
+    it('requires the original endToEndId from the webhook to refund', async () => {
+        jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf', status: 'DEVOLVIDO' } as any);
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+        // Webhook arrives without an e2e id — that field is what /devolucao expects to anchor to.
+        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid }] });
+        await expect(CompraService.refund(compra.id, vendedor.id)).rejects.toThrow();
+    });
+});
+
+describe('Notification fan-out — every emission point (Phase 11a)', () => {
+    it('walks an order through the workflow and asserts each side gets the right tipo', async () => {
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E1' }] });
+
+        await CompraService.marcarSeparado(compra.id, vendedor.id);
+        await CompraService.marcarConferido(compra.id, vendedor.id);
+        await CompraService.marcarEntregue(compra.id, vendedor.id);
+
+        const buyerNotifs = await NotificacaoService.list(comprador.id, {});
+        const sellerNotifs = await NotificacaoService.list(vendedor.id, {});
+        const tiposBuyer = buyerNotifs.map((n: any) => n.tipo);
+        const tiposSeller = sellerNotifs.map((n: any) => n.tipo);
+
+        // Seller-side: pagamento.
+        expect(tiposSeller).toEqual(expect.arrayContaining(['pedido_pago']));
+        // Buyer-side: each workflow step.
+        expect(tiposBuyer).toEqual(expect.arrayContaining(['pedido_separado', 'pedido_conferido', 'pedido_entregue']));
+    });
+
+    it('cancel by buyer notifies the seller, and cancel by seller notifies the buyer', async () => {
+        const p1 = await novoProduto();
+        const p2 = await novoProduto();
+        const buyerSide = await CompraService.create(comprador.id, { produto_id: p1.id, quantidade: 1 });
+        const sellerSide = await CompraService.create(comprador.id, { produto_id: p2.id, quantidade: 1 });
+
+        await CompraService.cancelar(buyerSide.id, comprador.id);   // buyer cancels → seller notified
+        await CompraService.cancelar(sellerSide.id, vendedor.id);   // seller cancels → buyer notified
+
+        const sellerNotifs = await NotificacaoService.list(vendedor.id, {});
+        const buyerNotifs = await NotificacaoService.list(comprador.id, {});
+        expect(sellerNotifs.some((n: any) => n.tipo === 'pedido_cancelado' && n.ref_id === buyerSide.id)).toBe(true);
+        expect(buyerNotifs.some((n: any) => n.tipo === 'pedido_cancelado' && n.ref_id === sellerSide.id)).toBe(true);
+    });
+
+    it('refund emits pedido_reembolsado to the buyer', async () => {
+        jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf' + randomUUID().slice(0,8), status: 'DEVOLVIDO' } as any);
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E1' }] });
+        await CompraService.refund(compra.id, vendedor.id);
+
+        const buyerNotifs = await NotificacaoService.list(comprador.id, {});
+        expect(buyerNotifs.some((n: any) => n.tipo === 'pedido_reembolsado' && n.ref_id === compra.id)).toBe(true);
+    });
+
+    it('reportarNaoEntregue emits pedido_nao_entregue to the seller', async () => {
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid }] });
+        await CompraService.marcarSeparado(compra.id, vendedor.id);
+        await CompraService.marcarConferido(compra.id, vendedor.id);
+        await CompraService.marcarEntregue(compra.id, vendedor.id);
+        const full = await CompraService.getById(compra.id, comprador.id);
+        await CompraService.reportarNaoEntregue(compra.id, full.itens[0].id, comprador.id, 'oops');
+
+        const sellerNotifs = await NotificacaoService.list(vendedor.id, {});
+        expect(sellerNotifs.some((n: any) => n.tipo === 'pedido_nao_entregue' && n.ref_id === compra.id)).toBe(true);
+    });
+
+    it('product review emits nova_avaliacao to the seller', async () => {
+        const p = await novoProduto();
+        await AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 5 });
+        const sellerNotifs = await NotificacaoService.list(vendedor.id, {});
+        expect(sellerNotifs.some((n: any) => n.tipo === 'nova_avaliacao')).toBe(true);
+    });
+});
+
+describe('Notifications — listing & marking semantics (Phase 11a)', () => {
+    async function fabricar(count: number): Promise<void> {
+        for (let i = 0; i < count; i++) {
+            await NotificacaoService.create({
+                usuarioId: comprador.id,
+                tipo: 'teste',
+                titulo: `n${i}`,
+                createdBy: vendedor.id,
+            });
+        }
+    }
+
+    it('list honours `limit` and `before` paging', async () => {
+        await fabricar(5);
+        const first = await NotificacaoService.list(comprador.id, { limit: 2 });
+        expect(first.length).toBe(2);
+
+        const pivot = first[1].created_at;
+        const next = await NotificacaoService.list(comprador.id, { limit: 10, before: pivot });
+        // Everything in the "before" page is strictly older than the pivot.
+        for (const n of next) expect(new Date(n.created_at).getTime()).toBeLessThan(new Date(pivot).getTime());
+    });
+
+    it('markRead the same notification twice is idempotent; markAllRead reports the count', async () => {
+        await fabricar(3);
+        const list = await NotificacaoService.list(comprador.id, {});
+
+        await NotificacaoService.markRead(list[0].id, comprador.id);
+        // Second pass mustn't blow up or double-count.
+        await NotificacaoService.markRead(list[0].id, comprador.id);
+        expect(await NotificacaoService.unreadCount(comprador.id)).toBe(2);
+
+        const res = await NotificacaoService.markAllRead(comprador.id);
+        expect(res.atualizadas).toBe(2);
+        expect(await NotificacaoService.unreadCount(comprador.id)).toBe(0);
+
+        // Re-running markAllRead when nothing is unread reports 0.
+        const noop = await NotificacaoService.markAllRead(comprador.id);
+        expect(noop.atualizadas).toBe(0);
+    });
+});
+
+describe('Chat — threads listing & mark-read (Phase 11b)', () => {
+    it('listConversas surfaces both sides of a thread with previews + per-side unread', async () => {
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+        const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
+        await ChatService.send(conv.id, comprador.id, 'oi');
+        await ChatService.send(conv.id, vendedor.id, 'oi de volta');
+
+        const buyerThreads = await ChatService.listConversas(comprador.id);
+        const sellerThreads = await ChatService.listConversas(vendedor.id);
+        const buyerThread  = buyerThreads.find((x) => x.id === conv.id)!;
+        const sellerThread = sellerThreads.find((x) => x.id === conv.id)!;
+
+        // Each side sees the *other* party in `outro_participante`.
+        expect(buyerThread.outro_participante?.id).toBe(vendedor.id);
+        expect(sellerThread.outro_participante?.id).toBe(comprador.id);
+
+        // The last message is the most recent ('oi de volta'); buyer hasn't opened
+        // the thread since the seller's reply, so it counts as unread for them.
+        expect(buyerThread.ultima_mensagem?.corpo).toBe('oi de volta');
+        expect(buyerThread.nao_lidas).toBe(1);
+        // Seller already saw the buyer's message before replying? No — they
+        // also haven't called listMensagens, so 'oi' is still unread for them too.
+        expect(sellerThread.nao_lidas).toBe(1);
+    });
+
+    it('markThreadRead flips only the *other* side\'s messages to lida', async () => {
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+        const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
+        await ChatService.send(conv.id, comprador.id, 'mine 1');
+        await ChatService.send(conv.id, vendedor.id, 'theirs 1');
+        await ChatService.send(conv.id, vendedor.id, 'theirs 2');
+
+        const res = await ChatService.markThreadRead(conv.id, comprador.id);
+        expect(res.atualizadas).toBe(2);
+
+        const rows = await prisma.mensagem.findMany({ where: { conversa_id: conv.id } });
+        for (const r of rows) {
+            if (r.remetente_id === comprador.id) expect(r.lida).toBe(false);
+            else expect(r.lida).toBe(true);
+        }
+    });
+
+    it('listMensagens with `before` walks back through history', async () => {
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+        const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
+        for (let i = 0; i < 4; i++) await ChatService.send(conv.id, comprador.id, `m${i}`);
+
+        const first = await ChatService.listMensagens(conv.id, comprador.id, { limit: 2 });
+        const before = first[1].created_at;
+        const next = await ChatService.listMensagens(conv.id, comprador.id, { limit: 10, before: new Date(before) });
+        for (const m of next) expect(new Date(m.created_at).getTime()).toBeLessThan(new Date(before).getTime());
+    });
+
+    it('rejects starting a chat on an order that has no individual vendedor (group seller)', async () => {
+        // Synthesize the un-reachable-by-UI case directly: a compra row whose
+        // usuario_vendedor_id is null (would correspond to a grupo seller). The
+        // ChatService must refuse rather than create a half-shaped thread.
+        const orphan = await prisma.compra.create({
+            data: {
+                usuario_comprador_id: comprador.id,
+                usuario_vendedor_id: null,
+                status: 'pending',
+                payment_method: 'pix',
+                total_amount: 1,
+            },
+            select: { id: true },
+        });
+        try {
+            await expect(ChatService.getOrCreateConversa(orphan.id, comprador.id)).rejects.toThrow();
+        } finally {
+            await prisma.compra.delete({ where: { id: orphan.id } });
+        }
+    });
+});
+
+describe('RealtimeBus — fan-in/fan-out (Phase 11c)', () => {
+    it('multiple subscribers for the same user all receive the event', async () => {
+        const a: any[] = [];
+        const b: any[] = [];
+        const unsubA = RealtimeBus.subscribe('user-x', (p) => a.push(p));
+        const unsubB = RealtimeBus.subscribe('user-x', (p) => b.push(p));
+
+        RealtimeBus.emit('user-x', 'notificacao', { i: 1 });
+        expect(a.length).toBe(1);
+        expect(b.length).toBe(1);
+
+        unsubA();
+        RealtimeBus.emit('user-x', 'notificacao', { i: 2 });
+        // Only B still listens; A unsubscribed cleanly.
+        expect(a.length).toBe(1);
+        expect(b.length).toBe(2);
+
+        unsubB();
+        expect(RealtimeBus.listenerCount('user-x')).toBe(0);
+    });
+
+    it('emit on a user-id with no subscribers is a silent no-op (never throws)', () => {
+        expect(() => RealtimeBus.emit('nobody-home', 'mensagem', { x: 1 })).not.toThrow();
+        expect(RealtimeBus.listenerCount('nobody-home')).toBe(0);
+    });
+});

@@ -1,0 +1,446 @@
+#!/usr/bin/env ts-node
+/**
+ * seed-marketplace.ts
+ *
+ * Populates the marketplace with a realistic test dataset covering every Phase
+ * 1 – 11 feature so a developer can sign in and exercise the whole flow without
+ * clicking through PIX, checkouts and seller workflows by hand.
+ *
+ * What lands in the database (per re-runnable bucket):
+ *   • Phase 0 — 3 sellers + 2 buyers (`*@example.com`, password `Senha123!`),
+ *     each with a `usuario_nome` + `username_slug` so the API surfaces them.
+ *   • Phase 1 — a dozen listings (varied price/unit/title) so search filters,
+ *     sort and pagination have material to work on.
+ *   • Phase 4 — one `imagem` row attached to most listings (placeholder URL).
+ *   • Phase 5 — every order's `pagamento_pix` records its seller/platform split
+ *     (uses MARKETPLACE_COMMISSION_PCT — set 10 in `.env.test` to see it move).
+ *   • Phase 7 — both buyers have a delivery `endereco` linked to their account;
+ *     some orders attach it.
+ *   • Phase 6 — one multi-seller cart checkout (two compras, one PIX each).
+ *   • Phase 9 + 8 + workflow — orders are placed across every reachable status:
+ *     pending, pago, separado, conferido, entregue, entregue+não-recebi,
+ *     reembolsado, cancelado.
+ *   • Phase 2 / 3 — product reviews + a comment from the seller; seller
+ *     ratings from buyers.
+ *   • Phase 11a — notifications are emitted as a *side-effect* of all of the
+ *     above (paid → seller, delivery → buyer, refund → buyer, etc.).
+ *   • Phase 11b — chat threads with a few back-and-forth messages on three
+ *     orders (one pending, one paid, one delivered).
+ *
+ * EFI PIX is *stubbed in-process* (the same shape the Jest suite uses) so this
+ * runs without real credentials and never hits Efí. Pass `--with-efi` to leave
+ * the real `EfiPixService` calls in place — only useful if `EFI_*` env vars are
+ * actually set.
+ *
+ * Usage (from API/):
+ *   npx ts-node scripts/seed-marketplace.ts             # uses .env.test (default)
+ *   npx ts-node scripts/seed-marketplace.ts --env prod  # uses .env
+ *   npx ts-node scripts/seed-marketplace.ts --reset     # wipe seeded users + reseed
+ *   npm run seed:marketplace
+ *
+ * Idempotent: re-running creates only what's missing. `--reset` drops every row
+ * the seed previously created (cascade-wise) and starts fresh.
+ */
+
+import * as dotenv from 'dotenv';
+import * as path from 'path';
+import { randomUUID } from 'crypto';
+import bcrypt from 'bcrypt';
+
+// DATABASE_URL already in environment takes priority over any file.
+if (!process.env.DATABASE_URL) {
+    const envFlag = process.argv.includes('--env')
+        ? process.argv[process.argv.indexOf('--env') + 1]
+        : null;
+    const envFile = envFlag === 'prod' ? '.env' : '.env.test';
+    dotenv.config({ path: path.resolve(__dirname, '..', envFile) });
+    console.log(`[seed-marketplace] Loaded ${envFile}`);
+} else {
+    console.log('[seed-marketplace] Using DATABASE_URL from environment');
+}
+
+import { prisma } from '../src/prismaClient';
+import { ProdutoVendaService } from '../src/services/marketplace/produtoVendaService';
+import { CompraService } from '../src/services/marketplace/compraService';
+import { AvaliacaoService } from '../src/services/marketplace/avaliacaoService';
+import { AvaliacaoVendedorService } from '../src/services/marketplace/avaliacaoVendedorService';
+import { ChatService } from '../src/services/marketplace/chatService';
+import { EfiPixService } from '../src/services/marketplace/efiPixService';
+
+const RESET = process.argv.includes('--reset');
+const WITH_EFI = process.argv.includes('--with-efi');
+const PASS = 'Senha123!';
+
+// ─── Cast — well-known accounts kept stable across re-runs ────────────────────
+interface SeedUser {
+    email: string;
+    nome: string;
+    slug: string;
+    role: 'seller' | 'buyer';
+}
+const USERS: SeedUser[] = [
+    { email: 'maria.seller@example.com', nome: 'Maria Vendedora', slug: 'maria-vendedora', role: 'seller' },
+    { email: 'jose.seller@example.com',  nome: 'José Vendedor',   slug: 'jose-vendedor',   role: 'seller' },
+    { email: 'ana.seller@example.com',   nome: 'Ana Vendedora',   slug: 'ana-vendedora',   role: 'seller' },
+    { email: 'pedro.buyer@example.com',  nome: 'Pedro Comprador', slug: 'pedro-comprador', role: 'buyer' },
+    { email: 'lia.buyer@example.com',    nome: 'Lia Compradora',  slug: 'lia-compradora',  role: 'buyer' },
+];
+
+interface SeedListing {
+    sellerEmail: string;
+    titulo: string;
+    descricao: string;
+    preco: number;
+    unidade: string;
+    quantidade_disponivel: number;
+}
+const LISTINGS: SeedListing[] = [
+    // Maria — variety so search/sort/filter has material.
+    { sellerEmail: 'maria.seller@example.com', titulo: 'Tomate Orgânico',  descricao: 'Colhido hoje, sem agrotóxico.',       preco: 12.5,  unidade: 'kg',      quantidade_disponivel: 10 },
+    { sellerEmail: 'maria.seller@example.com', titulo: 'Alface Crespa',    descricao: 'Hidropônica, sem terra.',             preco: 4.0,   unidade: 'unidade', quantidade_disponivel: 25 },
+    { sellerEmail: 'maria.seller@example.com', titulo: 'Cenoura Brasília', descricao: 'Doce, ideal para sucos.',             preco: 6.5,   unidade: 'kg',      quantidade_disponivel: 15 },
+    { sellerEmail: 'maria.seller@example.com', titulo: 'Manjericão Fresco',descricao: 'Vasinho com raiz, dura semanas.',     preco: 8.0,   unidade: 'maço',    quantidade_disponivel: 12 },
+    // José — different price band.
+    { sellerEmail: 'jose.seller@example.com',  titulo: 'Mel Silvestre',    descricao: '500g, apicultor da região.',          preco: 45.0,  unidade: 'pote',    quantidade_disponivel: 8 },
+    { sellerEmail: 'jose.seller@example.com',  titulo: 'Café Especial',    descricao: 'Torra média, 250g, arábica.',         preco: 38.0,  unidade: 'pacote',  quantidade_disponivel: 20 },
+    { sellerEmail: 'jose.seller@example.com',  titulo: 'Ovos Caipira',     descricao: 'Dúzia, galinhas livres.',             preco: 22.0,  unidade: 'dúzia',   quantidade_disponivel: 30 },
+    { sellerEmail: 'jose.seller@example.com',  titulo: 'Queijo Minas',     descricao: 'Frescal artesanal, 500g.',            preco: 32.0,  unidade: 'peça',    quantidade_disponivel: 6 },
+    // Ana — niche items.
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Banana Prata',     descricao: 'Cacho do dia, ponto de doce.',        preco: 5.5,   unidade: 'kg',      quantidade_disponivel: 40 },
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Mandioca Amarela', descricao: 'Da roça, raspada na hora.',           preco: 7.0,   unidade: 'kg',      quantidade_disponivel: 18 },
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Goiaba Vermelha',  descricao: 'Madura, pronta para compota.',        preco: 9.5,   unidade: 'kg',      quantidade_disponivel: 12 },
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Pimenta Biquinho', descricao: 'Vidro 200g em conserva caseira.',     preco: 18.0,  unidade: 'pote',    quantidade_disponivel: 10 },
+];
+
+// Tracks every entity the seed created so the final summary can be honest about
+// "created" vs "skipped (already existed)".
+const counters = {
+    usuarios: 0, listings: 0, imagens: 0, enderecos: 0,
+    compras_pending: 0, compras_paid: 0, compras_separado: 0, compras_conferido: 0,
+    compras_entregue: 0, compras_nao_entregue: 0, compras_reembolsado: 0,
+    compras_cancelado: 0, compras_cart: 0,
+    reviews_produto: 0, reviews_vendedor: 0, comentarios: 0,
+    chats: 0, mensagens: 0,
+};
+
+// ─── EFI stubs ─────────────────────────────────────────────────────────────────
+// Same shape as `jest.spyOn` in marketplaceService.test.ts. Direct assignment is
+// fine here because the script is the only consumer for its lifetime.
+function stubEfi(): void {
+    if (WITH_EFI) {
+        console.log('[seed-marketplace] --with-efi: leaving EfiPixService alone');
+        return;
+    }
+    (EfiPixService as any).createCharge = async (args: { valorCentavos: number }) => ({
+        txid: 'seedtx' + randomUUID().replace(/-/g, ''),
+        locId: null,
+        pixCopiaCola: `00020126BRPIX${args.valorCentavos}`,
+        qrcodeImagem: null,
+        expiracaoSegundos: 3600,
+    });
+    (EfiPixService as any).isCharguePaid = async () => true;
+    (EfiPixService as any).refund = async () => ({ id: 'seedrf' + randomUUID().replace(/-/g, ''), status: 'DEVOLVIDO' });
+    console.log('[seed-marketplace] EfiPixService stubbed (no real PIX calls)');
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+async function findOrCreateUser(u: SeedUser): Promise<string> {
+    const existing = await prisma.usuario.findUnique({ where: { email: u.email }, select: { id: true } });
+    if (existing) return existing.id;
+
+    // Slug is UNIQUE — `findOrCreateUser` only runs after `findUnique(email)`
+    // misses, so a colliding slug here means a previous half-finished seed; the
+    // SQL UNIQUE on `username_slug` will surface it as a clear error.
+    const created = await prisma.usuario.create({
+        data: { email: u.email, email_validado: true, username_slug: u.slug },
+        select: { id: true },
+    });
+    await prisma.usuarioPassword.create({
+        data: { usuario_id: created.id, senha_hash: await bcrypt.hash(PASS, 10), created_by: created.id },
+    });
+    await prisma.usuarioNome.create({ data: { usuario_id: created.id, nome: u.nome } });
+    counters.usuarios++;
+    return created.id;
+}
+
+async function ensureEndereco(userId: string, cep: string, logradouro: string, bairro: string): Promise<string> {
+    const existing = await prisma.usuarioEndereco.findFirst({
+        where: { usuario_id: userId, endereco: { logradouro } },
+        select: { endereco_id: true },
+    });
+    if (existing) return existing.endereco_id;
+    const e = await prisma.endereco.create({
+        data: { cep, logradouro, bairro, localidade: 'São Paulo', uf: 'SP', created_by: userId },
+    });
+    await prisma.usuarioEndereco.create({
+        data: { usuario_id: userId, endereco_id: e.id, modified_by: userId, modification_type: 'CREATE' },
+    });
+    counters.enderecos++;
+    return e.id;
+}
+
+async function ensureListings(byEmail: Record<string, string>): Promise<Record<string, string>> {
+    const idByTitulo: Record<string, string> = {};
+    for (const l of LISTINGS) {
+        const sellerId = byEmail[l.sellerEmail];
+        // The latest produto_titulo carries the displayed title; that's the
+        // cheapest way to check "has this seller already got this listing?".
+        const existing = await prisma.produtoTitulo.findFirst({
+            where: { titulo: l.titulo, produto: { usuario_vendedor_id: sellerId } },
+            select: { produto_id: true },
+        });
+        if (existing) {
+            idByTitulo[l.titulo] = existing.produto_id;
+            continue;
+        }
+        // One placeholder image per listing so the gallery + thumbnail flow has
+        // something to render (real image upload still goes through imageService).
+        const img = await prisma.imagem.create({
+            data: { imagem_url: `https://picsum.photos/seed/${encodeURIComponent(l.titulo)}/600/400`, uploaded_by: sellerId },
+        });
+        counters.imagens++;
+
+        const p = await ProdutoVendaService.create(sellerId, {
+            titulo: l.titulo,
+            descricao: l.descricao,
+            preco: l.preco,
+            unidade: l.unidade,
+            quantidade_disponivel: l.quantidade_disponivel,
+            imagem_ids: [img.id],
+        });
+        idByTitulo[l.titulo] = p.id;
+        counters.listings++;
+    }
+    return idByTitulo;
+}
+
+/** Wraps create + webhook + workflow so each order can be seeded in one call. */
+async function seedOrder(opts: {
+    buyerId: string;
+    produtoId: string;
+    quantidade: number;
+    enderecoId?: string | null;
+    target: 'pending' | 'pago' | 'separado' | 'conferido' | 'entregue' | 'entregue_nao_recebi' | 'reembolsado' | 'cancelado';
+    sellerId: string;  // needed for workflow calls
+}): Promise<string> {
+    const compra = await CompraService.create(opts.buyerId, {
+        produto_id: opts.produtoId, quantidade: opts.quantidade, endereco_id: opts.enderecoId ?? null,
+    });
+    const compraId = compra.id;
+
+    if (opts.target === 'pending') { counters.compras_pending++; return compraId; }
+    if (opts.target === 'cancelado') {
+        await CompraService.cancelar(compraId, opts.buyerId);
+        counters.compras_cancelado++; return compraId;
+    }
+
+    // Everything else needs to walk forward from 'pago'.
+    await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E' + randomUUID().replace(/-/g, '').slice(0, 16) }] });
+    if (opts.target === 'pago') { counters.compras_paid++; return compraId; }
+    if (opts.target === 'reembolsado') {
+        await CompraService.refund(compraId, opts.sellerId);
+        counters.compras_reembolsado++; return compraId;
+    }
+
+    await CompraService.marcarSeparado(compraId, opts.sellerId);
+    if (opts.target === 'separado') { counters.compras_separado++; return compraId; }
+
+    await CompraService.marcarConferido(compraId, opts.sellerId);
+    if (opts.target === 'conferido') { counters.compras_conferido++; return compraId; }
+
+    await CompraService.marcarEntregue(compraId, opts.sellerId);
+    if (opts.target === 'entregue') { counters.compras_entregue++; return compraId; }
+
+    if (opts.target === 'entregue_nao_recebi') {
+        const full = await CompraService.getById(compraId, opts.buyerId);
+        await CompraService.reportarNaoEntregue(compraId, full.itens[0].id, opts.buyerId, 'Não chegou no horário combinado.');
+        counters.compras_nao_entregue++; return compraId;
+    }
+    return compraId;
+}
+
+async function seedChat(compraId: string, buyerId: string, sellerId: string, script: Array<{ from: 'buyer' | 'seller'; msg: string }>): Promise<void> {
+    const conv = await ChatService.getOrCreateConversa(compraId, buyerId);
+    counters.chats++;
+    for (const turn of script) {
+        await ChatService.send(conv.id, turn.from === 'buyer' ? buyerId : sellerId, turn.msg);
+        counters.mensagens++;
+    }
+}
+
+// ─── Reset ────────────────────────────────────────────────────────────────────
+async function resetSeed(): Promise<void> {
+    const emails = USERS.map((u) => u.email);
+    const rows = await prisma.usuario.findMany({ where: { email: { in: emails } }, select: { id: true } });
+    const ids = rows.map((r) => r.id);
+    if (ids.length === 0) { console.log('[seed-marketplace] --reset: nothing to drop'); return; }
+    console.log(`[seed-marketplace] --reset: dropping data for ${ids.length} user(s)…`);
+    // Mirrors the cleanMarketplace helper in marketplaceService.test.ts: order
+    // matters because some FKs are SET NULL, not CASCADE.
+    await prisma.compra.deleteMany({
+        where: { OR: [{ usuario_comprador_id: { in: ids } }, { usuario_vendedor_id: { in: ids } }] },
+    });
+    await prisma.produtoVenda.deleteMany({ where: { usuario_vendedor_id: { in: ids } } });
+    await prisma.avaliacaoVendedor.deleteMany({
+        where: { OR: [{ usuario_vendedor_id: { in: ids } }, { comprador_id: { in: ids } }] },
+    });
+    await prisma.imagem.deleteMany({ where: { uploaded_by: { in: ids } } });
+    await prisma.usuarioEndereco.deleteMany({ where: { usuario_id: { in: ids } } });
+    await prisma.endereco.deleteMany({ where: { created_by: { in: ids } } });
+    await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } });
+    await prisma.conversa.deleteMany({
+        where: { OR: [{ usuario_comprador_id: { in: ids } }, { usuario_vendedor_id: { in: ids } }] },
+    });
+    await prisma.usuario.deleteMany({ where: { id: { in: ids } } });
+    console.log('[seed-marketplace] --reset done.');
+}
+
+// ─── Main ─────────────────────────────────────────────────────────────────────
+async function main(): Promise<void> {
+    if (RESET) await resetSeed();
+    stubEfi();
+
+    // Phase 0 — users
+    const byEmail: Record<string, string> = {};
+    for (const u of USERS) byEmail[u.email] = await findOrCreateUser(u);
+
+    const maria = byEmail['maria.seller@example.com'];
+    const jose  = byEmail['jose.seller@example.com'];
+    const ana   = byEmail['ana.seller@example.com'];
+    const pedro = byEmail['pedro.buyer@example.com'];
+    const lia   = byEmail['lia.buyer@example.com'];
+
+    // Phase 7 — buyer addresses
+    const pedroEndereco = await ensureEndereco(pedro, '01310-100', 'Av Paulista 1000', 'Bela Vista');
+    const liaEndereco   = await ensureEndereco(lia,   '04567-001', 'Rua das Flores 42','Vila Mariana');
+
+    // Phase 1 + 4 — listings (with one image each)
+    const produtos = await ensureListings(byEmail);
+
+    // Bail out of the order/review/chat block if any compra already exists for
+    // these buyers — that means a previous run already covered all of this.
+    const jaTem = await prisma.compra.count({
+        where: { usuario_comprador_id: { in: [pedro, lia] } },
+    });
+    if (jaTem > 0) {
+        console.log(`[seed-marketplace] ${jaTem} compra(s) já existentes — pulando orders/reviews/chat.`);
+        printSummary();
+        return;
+    }
+
+    // Phase 5 — keep the commission test path live during this run.
+    process.env.MARKETPLACE_COMMISSION_PCT = process.env.MARKETPLACE_COMMISSION_PCT ?? '10';
+
+    // ─── Phase 9 + 8 + workflow — orders across every reachable status ────────
+    const pendingId = await seedOrder({
+        buyerId: pedro, produtoId: produtos['Tomate Orgânico'], quantidade: 2,
+        target: 'pending', sellerId: maria, enderecoId: pedroEndereco,
+    });
+    const pagoId = await seedOrder({
+        buyerId: pedro, produtoId: produtos['Alface Crespa'], quantidade: 3,
+        target: 'pago', sellerId: maria,
+    });
+    await seedOrder({
+        buyerId: pedro, produtoId: produtos['Cenoura Brasília'], quantidade: 2,
+        target: 'separado', sellerId: maria, enderecoId: pedroEndereco,
+    });
+    await seedOrder({
+        buyerId: lia, produtoId: produtos['Mel Silvestre'], quantidade: 1,
+        target: 'conferido', sellerId: jose, enderecoId: liaEndereco,
+    });
+    const entregueId = await seedOrder({
+        buyerId: pedro, produtoId: produtos['Café Especial'], quantidade: 2,
+        target: 'entregue', sellerId: jose, enderecoId: pedroEndereco,
+    });
+    await seedOrder({
+        buyerId: lia, produtoId: produtos['Ovos Caipira'], quantidade: 1,
+        target: 'entregue_nao_recebi', sellerId: jose, enderecoId: liaEndereco,
+    });
+    await seedOrder({
+        buyerId: lia, produtoId: produtos['Banana Prata'], quantidade: 2,
+        target: 'reembolsado', sellerId: ana, enderecoId: liaEndereco,
+    });
+    await seedOrder({
+        buyerId: pedro, produtoId: produtos['Pimenta Biquinho'], quantidade: 1,
+        target: 'cancelado', sellerId: ana,
+    });
+
+    // Phase 6 — multi-seller cart (one compra per seller, both PIX).
+    const carrinho = await CompraService.createFromCart(
+        lia,
+        [
+            { produto_id: produtos['Tomate Orgânico'], quantidade: 1 },
+            { produto_id: produtos['Manjericão Fresco'], quantidade: 1 },
+            { produto_id: produtos['Mandioca Amarela'], quantidade: 2 },
+        ],
+        liaEndereco,
+    );
+    counters.compras_cart += carrinho.length;
+
+    // Phase 2 / 3 — product review (with seller comment) + seller ratings.
+    {
+        const r = await AvaliacaoService.rate(pedro, { produto_id: produtos['Café Especial'], nota: 5 });
+        const avaliacaoId = r.avaliacoes[0].id;
+        await AvaliacaoService.comment(jose, avaliacaoId, 'Que bom que gostou! Obrigado pela compra.');
+        counters.reviews_produto++; counters.comentarios++;
+    }
+    await AvaliacaoVendedorService.rate(pedro, { vendedorId: jose,  nota: 5 }); counters.reviews_vendedor++;
+    await AvaliacaoVendedorService.rate(lia,   { vendedorId: jose,  nota: 4 }); counters.reviews_vendedor++;
+    await AvaliacaoVendedorService.rate(pedro, { vendedorId: maria, nota: 4 }); counters.reviews_vendedor++;
+    await AvaliacaoVendedorService.rate(lia,   { vendedorId: ana,   nota: 3 }); counters.reviews_vendedor++;
+
+    // Phase 11b — chat threads on three orders.
+    await seedChat(pendingId, pedro, maria, [
+        { from: 'buyer',  msg: 'Oi Maria, posso retirar amanhã às 10h?' },
+        { from: 'seller', msg: 'Claro Pedro! Vou separar e te aviso quando estiver pronto.' },
+        { from: 'buyer',  msg: 'Combinado, obrigado!' },
+    ]);
+    await seedChat(pagoId, pedro, maria, [
+        { from: 'seller', msg: 'Pagamento confirmado, já está separado!' },
+    ]);
+    await seedChat(entregueId, pedro, jose, [
+        { from: 'buyer',  msg: 'O café chegou ótimo, recomendo!' },
+        { from: 'seller', msg: 'Obrigado, Pedro! Volte sempre.' },
+    ]);
+
+    printSummary();
+}
+
+function printSummary(): void {
+    console.log('\n✅  Marketplace seed pronto:');
+    console.log(`    usuários criados        : ${counters.usuarios}  (login: <email>/${PASS})`);
+    console.log(`    listings criados        : ${counters.listings}`);
+    console.log(`    imagens placeholder     : ${counters.imagens}`);
+    console.log(`    endereços de entrega    : ${counters.enderecos}`);
+    console.log( '    compras por status:');
+    console.log(`       pending              : ${counters.compras_pending}`);
+    console.log(`       pago                 : ${counters.compras_paid}`);
+    console.log(`       separado             : ${counters.compras_separado}`);
+    console.log(`       conferido            : ${counters.compras_conferido}`);
+    console.log(`       entregue             : ${counters.compras_entregue}`);
+    console.log(`       entregue + não-recebi: ${counters.compras_nao_entregue}`);
+    console.log(`       reembolsado          : ${counters.compras_reembolsado}`);
+    console.log(`       cancelado            : ${counters.compras_cancelado}`);
+    console.log(`       carrinho (multi-vend): ${counters.compras_cart}`);
+    console.log(`    avaliações de produto   : ${counters.reviews_produto}`);
+    console.log(`    avaliações de vendedor  : ${counters.reviews_vendedor}`);
+    console.log(`    comentários em review   : ${counters.comentarios}`);
+    console.log(`    conversas (chat)        : ${counters.chats}`);
+    console.log(`    mensagens enviadas      : ${counters.mensagens}`);
+    console.log('');
+    console.log('    Entre como qualquer dos e-mails acima para experimentar:');
+    for (const u of USERS) console.log(`      • ${u.email}  (${u.role})`);
+    console.log(`    Senha para todos: ${PASS}`);
+    console.log('');
+    console.log('    Notificações da fase 11a são geradas como efeito colateral dos');
+    console.log('    fluxos acima (pagamento, separação, entrega, reembolso, chat…)');
+    console.log('    — abra o sino no TopMenu para vê-las.');
+    console.log('');
+}
+
+main()
+    .catch((err) => {
+        console.error('[seed-marketplace] Fatal error:', err);
+        process.exit(1);
+    })
+    .finally(() => prisma.$disconnect());

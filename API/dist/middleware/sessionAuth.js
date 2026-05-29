@@ -136,9 +136,17 @@ exports.optionalAuth = optionalAuth;
  * Auth for the SSE stream (Phase 11c). `EventSource` can't set custom headers,
  * so the token is accepted from `?token=` in addition to the usual Authorization
  * header / session cookie. Device verification and threat monitoring are skipped
- * here because EventSource also can't send `x-device-info`; the durable record
- * remains the underlying session token's expiry/revocation, which is still
- * validated through `SecureSessionService.validateSession`.
+ * here because EventSource also can't send `x-device-info`.
+ *
+ * **Critical**: this calls `validateStreamSession`, *not* the regular
+ * `validateSession`. The regular path revokes the underlying session whenever
+ * the device fingerprint can't be computed — and an EventSource request never
+ * carries the headers the fingerprint is built from. Using `validateSession`
+ * here would revoke the user's session on every page load, taking the rest of
+ * `/auth/*` down with it. The stream variant verifies token + expiry +
+ * revocation + ban/lockout, but skips the fingerprint compare; that's safe
+ * because the stream is read-only fan-out — every mutating action still goes
+ * through the full guard chain.
  *
  * The token in a query string can land in access logs — keep this endpoint
  * limited to the realtime fan-out, and treat the token as having the same
@@ -161,7 +169,7 @@ const authenticateStream = async (req, res, next) => {
             res.status(401).json({ error: 'Token de sessão não fornecido' });
             return;
         }
-        const sessionData = await sessionServiceSecure_1.SecureSessionService.validateSession(sessionToken, parseDeviceInfo(req));
+        const sessionData = await sessionServiceSecure_1.SecureSessionService.validateStreamSession(sessionToken);
         if (!sessionData.valid || !sessionData.user) {
             res.status(401).json({ error: sessionData.reason || 'Sessão inválida ou expirada' });
             return;

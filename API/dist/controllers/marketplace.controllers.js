@@ -67,6 +67,7 @@ const searchProdutos = async (req, res) => {
             ordenar: typeof req.query.ordenar === 'string' ? req.query.ordenar : null,
             page: num(req.query.page),
             pageSize: num(req.query.page_size),
+            vendedorSlug: typeof req.query.vendedor_slug === 'string' ? req.query.vendedor_slug : null,
         }));
     }
     catch (e) {

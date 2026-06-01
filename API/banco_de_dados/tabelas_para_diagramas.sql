@@ -1135,7 +1135,8 @@ Table compra [headercolor: #c0392b, note: 'Customer orders with workflow trackin
   conferido_por uuid [ref: > usuario.id, note: 'User who checked/verified the order']
   conferido_at timestamp(3)
   entregue_por uuid [ref: > usuario.id, note: 'User who delivered the order']
-  
+  entregue_at timestamp(3) [note: 'When the seller marked the order as delivered']
+
   indexes {
     usuario_comprador_id [name: 'idx_compra_usuario_comprador_id']
     status [name: 'idx_compra_status']
@@ -1251,6 +1252,22 @@ Table avaliacao_vendedor_comentario [headercolor: #2c3e50, note: 'Comments on se
   comentario text [not null]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table carrinho_item [headercolor: #3498DB, note: 'Persistent shopping cart — one row per (usuario, produto). Survives reloads and re-logins; checkout still re-checks stock via CompraService.createFromCart.'] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id, note: 'Cart owner (scalar; no FK on usuario in the SQL DDL — matches the marketplace pattern)']
+  produto_id uuid [not null, ref: > produto_venda.id, note: 'Cascades on listing delete so a cart never points at a removed produto']
+  quantidade int [not null, note: 'Desired count; actual stock re-checked at checkout']
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (usuario_id, produto_id) [unique, name: 'uq_carrinho_item']
+    usuario_id [name: 'idx_carrinho_item_usuario_id']
+  }
+
+  Note: 'CHECK (quantidade > 0)'
 }
 
 Table notificacao [headercolor: #9b59b6, note: 'Per-user notifications (Phase 11a). ref_tipo/ref_id soft-link the source entity (compra | produto_venda | avaliacao | conversa).'] {

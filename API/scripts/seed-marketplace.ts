@@ -280,6 +280,10 @@ async function resetSeed(): Promise<void> {
     await prisma.compra.deleteMany({
         where: { OR: [{ usuario_comprador_id: { in: ids } }, { usuario_vendedor_id: { in: ids } }] },
     });
+    // carrinho_item — explicit because usuario_id has no FK (cascade would
+    // only fire via produto_id, leaving cart rows for non-seeded produtos
+    // that a seeded user might have added during manual testing).
+    await prisma.carrinhoItem.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.produtoVenda.deleteMany({ where: { usuario_vendedor_id: { in: ids } } });
     await prisma.avaliacaoVendedor.deleteMany({
         where: { OR: [{ usuario_vendedor_id: { in: ids } }, { comprador_id: { in: ids } }] },
@@ -356,6 +360,18 @@ async function main(): Promise<void> {
         buyerId: lia, produtoId: produtos['Ovos Caipira'], quantidade: 1,
         target: 'entregue_nao_recebi', sellerId: jose, enderecoId: liaEndereco,
     });
+    // Pedro also gets an `entregue + não-recebi` compra (Queijo Minas) so the
+    // new Phase-8 UI in Mercado.vue is populated from first login as Pedro:
+    //   buyer side → "Aguardando vendedor" tag on his Queijo Minas row
+    //   seller side → red "Comprador não recebeu" tag on José's matching
+    //                 venda + the dispute note (same default seedOrder uses:
+    //                 "Não chegou no horário combinado.")
+    // Café Especial is intentionally left as a plain `entregue` so the
+    // "Não recebi" confirm-modal flow can still be exercised by hand on it.
+    await seedOrder({
+        buyerId: pedro, produtoId: produtos['Queijo Minas'], quantidade: 1,
+        target: 'entregue_nao_recebi', sellerId: jose, enderecoId: pedroEndereco,
+    });
     await seedOrder({
         buyerId: lia, produtoId: produtos['Banana Prata'], quantidade: 2,
         target: 'reembolsado', sellerId: ana, enderecoId: liaEndereco,
@@ -363,6 +379,68 @@ async function main(): Promise<void> {
     await seedOrder({
         buyerId: pedro, produtoId: produtos['Pimenta Biquinho'], quantidade: 1,
         target: 'cancelado', sellerId: ana,
+    });
+
+    // ─── Vendas coverage — fan out so each seller's "Minhas vendas" filter
+    // chips have at least one row per status. The block above hits every
+    // reachable status *once* across the whole marketplace; this block adds
+    // extra orders so every individual seller's filter strip shows roughly
+    // 6+ populated chips (instead of 2–3). Grouped by seller for legibility
+    // of intent — if you reorder, keep the (buyer, produto) pairs spread so
+    // no buyer ends up with two compras on the same produto in the same state.
+    //
+    // Maria (was: pending, pago, separado) → + conferido + entregue + cancelado.
+    await seedOrder({
+        buyerId: lia,   produtoId: produtos['Manjericão Fresco'], quantidade: 1,
+        target: 'conferido', sellerId: maria, enderecoId: liaEndereco,
+    });
+    await seedOrder({
+        buyerId: pedro, produtoId: produtos['Cenoura Brasília'],  quantidade: 1,
+        target: 'entregue',  sellerId: maria, enderecoId: pedroEndereco,
+    });
+    await seedOrder({
+        buyerId: lia,   produtoId: produtos['Tomate Orgânico'],   quantidade: 1,
+        target: 'cancelado', sellerId: maria,
+    });
+
+    // José (was: conferido, entregue, 2× entregue+não-recebi) → + pago +
+    // separado + reembolsado + cancelado. Pedro buys Café a second time and
+    // it's refunded — the rating gate is fine because his other Café compra
+    // is `entregue` (any non-cancelado compra grants rating rights).
+    await seedOrder({
+        buyerId: lia,   produtoId: produtos['Mel Silvestre'],     quantidade: 1,
+        target: 'pago',         sellerId: jose,
+    });
+    await seedOrder({
+        buyerId: pedro, produtoId: produtos['Ovos Caipira'],      quantidade: 1,
+        target: 'separado',     sellerId: jose, enderecoId: pedroEndereco,
+    });
+    await seedOrder({
+        buyerId: pedro, produtoId: produtos['Café Especial'],     quantidade: 1,
+        target: 'reembolsado',  sellerId: jose, enderecoId: pedroEndereco,
+    });
+    await seedOrder({
+        buyerId: lia,   produtoId: produtos['Queijo Minas'],      quantidade: 1,
+        target: 'cancelado',    sellerId: jose,
+    });
+
+    // Ana (was: reembolsado, cancelado, + cart pending) → + pago + separado
+    // + conferido + entregue.
+    await seedOrder({
+        buyerId: pedro, produtoId: produtos['Mandioca Amarela'],  quantidade: 1,
+        target: 'pago',         sellerId: ana,
+    });
+    await seedOrder({
+        buyerId: lia,   produtoId: produtos['Goiaba Vermelha'],   quantidade: 1,
+        target: 'separado',     sellerId: ana, enderecoId: liaEndereco,
+    });
+    await seedOrder({
+        buyerId: pedro, produtoId: produtos['Banana Prata'],      quantidade: 1,
+        target: 'conferido',    sellerId: ana, enderecoId: pedroEndereco,
+    });
+    await seedOrder({
+        buyerId: lia,   produtoId: produtos['Pimenta Biquinho'],  quantidade: 1,
+        target: 'entregue',     sellerId: ana, enderecoId: liaEndereco,
     });
 
     // Phase 6 — multi-seller cart (one compra per seller, both PIX).
@@ -377,13 +455,33 @@ async function main(): Promise<void> {
     );
     counters.compras_cart += carrinho.length;
 
-    // Phase 2 / 3 — product review (with seller comment) + seller ratings.
+    // Phase 2 / 3 — product reviews (with seller comments) + seller ratings.
+    //
+    // Every rate() below has a backing compra created above so the
+    // AvaliacaoService "must have bought" gate (non-cancelado compra carrying
+    // the produto) passes. Pedro is eligible on Tomate Orgânico / Alface
+    // Crespa / Cenoura Brasília / Café Especial (everything but his cancelado
+    // Pimenta Biquinho); Lia is eligible on Mel Silvestre / Ovos Caipira /
+    // Banana Prata + her cart trio. Sellers (Maria/José/Ana) have no compras,
+    // so they cannot rate — which is also how the UI behaves.
+    //
+    // Mix: Tomate Orgânico gets two reviewers (so média = (5 + 4)/2 = 4.5
+    // exercises the average path), Banana Prata gets a low rating after
+    // refund, plus a Maria reply so the comment thread isn't only on Café.
     {
         const r = await AvaliacaoService.rate(pedro, { produto_id: produtos['Café Especial'], nota: 5 });
-        const avaliacaoId = r.avaliacoes[0].id;
-        await AvaliacaoService.comment(jose, avaliacaoId, 'Que bom que gostou! Obrigado pela compra.');
+        await AvaliacaoService.comment(jose, r.avaliacoes[0].id, 'Que bom que gostou! Obrigado pela compra.');
         counters.reviews_produto++; counters.comentarios++;
     }
+    {
+        const r = await AvaliacaoService.rate(pedro, { produto_id: produtos['Tomate Orgânico'], nota: 5 });
+        await AvaliacaoService.comment(maria, r.avaliacoes[0].id, 'Obrigada Pedro! Acabei de colher.');
+        counters.reviews_produto++; counters.comentarios++;
+    }
+    await AvaliacaoService.rate(lia,   { produto_id: produtos['Tomate Orgânico'], nota: 4 }); counters.reviews_produto++;
+    await AvaliacaoService.rate(pedro, { produto_id: produtos['Cenoura Brasília'], nota: 4 }); counters.reviews_produto++;
+    await AvaliacaoService.rate(lia,   { produto_id: produtos['Mel Silvestre'],   nota: 5 }); counters.reviews_produto++;
+    await AvaliacaoService.rate(lia,   { produto_id: produtos['Banana Prata'],    nota: 2 }); counters.reviews_produto++;
     await AvaliacaoVendedorService.rate(pedro, { vendedorId: jose,  nota: 5 }); counters.reviews_vendedor++;
     await AvaliacaoVendedorService.rate(lia,   { vendedorId: jose,  nota: 4 }); counters.reviews_vendedor++;
     await AvaliacaoVendedorService.rate(pedro, { vendedorId: maria, nota: 4 }); counters.reviews_vendedor++;

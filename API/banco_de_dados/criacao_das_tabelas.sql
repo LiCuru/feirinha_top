@@ -1549,7 +1549,8 @@ CREATE TABLE compra (
     separado_at TIMESTAMP(3),
     conferido_por UUID,
     conferido_at TIMESTAMP(3),
-    entregue_por UUID
+    entregue_por UUID,
+    entregue_at TIMESTAMP(3)
 );
 
 COMMENT ON TABLE compra IS 'Customer orders with workflow tracking';
@@ -1675,6 +1676,27 @@ CREATE TABLE avaliacao_vendedor_comentario (
 );
 
 COMMENT ON TABLE avaliacao_vendedor_comentario IS 'Comments on seller reviews';
+
+-- carrinho_item — persistent shopping cart. One row per (usuario, produto).
+-- The frontend Pinia store now hydrates from /auth/carrinho on login, so the
+-- cart survives reloads and re-logins; in-memory state alone was losing items
+-- on refresh. quantidade is the desired count — actual stock is re-checked
+-- by CompraService.createFromCart at checkout. produto_id cascades on listing
+-- delete so a cart can never reference a removed produto.
+CREATE TABLE carrinho_item (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    produto_id UUID NOT NULL,
+    quantidade INTEGER NOT NULL CHECK (quantidade > 0),
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(usuario_id, produto_id),
+    FOREIGN KEY (produto_id) REFERENCES produto_venda(id) ON DELETE CASCADE
+);
+
+CREATE INDEX carrinho_item_usuario_id_idx ON carrinho_item(usuario_id);
+
+COMMENT ON TABLE carrinho_item IS 'Persistent shopping cart — one row per (usuario, produto)';
 
 -- notificacao (Phase 11a) — one row per notification delivered to one user.
 -- ref_tipo/ref_id are a soft link (no FK) to the originating entity, which

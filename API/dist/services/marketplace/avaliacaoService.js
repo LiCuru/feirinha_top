@@ -17,6 +17,27 @@ class AvaliacaoService {
         });
         if (!produto)
             throw new errorHandler_1.NotFoundError('Produto');
+        // "Must have bought" gate. Mirrors the Mercado UI's `comprouProduto`
+        // guard so the rule is authoritative server-side too. A non-cancelled
+        // `compra` from this user that carries this produto is the minimum
+        // proof of purchase — `pending` qualifies because the buyer has at
+        // least started the transaction. `cancelado` orders are excluded so
+        // a buy-then-cancel cycle never grants rating rights. As a side
+        // effect this also blocks the seller from rating their own product:
+        // CompraService.create refuses self-buys, so no qualifying compra
+        // can ever exist for the owner.
+        const bought = await prismaClient_1.prisma.compraProduto.findFirst({
+            where: {
+                produto_id: input.produto_id,
+                compra: {
+                    usuario_comprador_id: userId,
+                    status: { not: 'cancelado' },
+                },
+            },
+            select: { id: true },
+        });
+        if (!bought)
+            throw new errorHandler_1.ForbiddenError('Você só pode avaliar produtos que comprou');
         await prismaClient_1.prisma.avaliacaoProduto.upsert({
             where: { produto_id_usuario_id: { produto_id: input.produto_id, usuario_id: userId } },
             create: { produto_id: input.produto_id, usuario_id: userId, nota },

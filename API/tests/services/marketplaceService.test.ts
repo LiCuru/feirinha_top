@@ -4,6 +4,7 @@ import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { CompraService } from '../../src/services/marketplace/compraService';
+import { CarrinhoService } from '../../src/services/marketplace/carrinhoService';
 import { AvaliacaoService } from '../../src/services/marketplace/avaliacaoService';
 import { AvaliacaoVendedorService } from '../../src/services/marketplace/avaliacaoVendedorService';
 import { NotificacaoService } from '../../src/services/marketplace/notificacaoService';
@@ -26,6 +27,9 @@ async function cleanMarketplace(ids: string[]): Promise<void> {
     await prisma.compra.deleteMany({
         where: { OR: [{ usuario_comprador_id: { in: ids } }, { usuario_vendedor_id: { in: ids } }] },
     });
+    // carrinho_item — usuario_id has no FK, only produto_id cascades, so we
+    // need to explicitly delete by buyer id before tests reuse the user id.
+    await prisma.carrinhoItem.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.produtoVenda.deleteMany({ where: { usuario_vendedor_id: { in: ids } } });
     await prisma.avaliacaoVendedor.deleteMany({
         where: { OR: [{ usuario_vendedor_id: { in: ids } }, { comprador_id: { in: ids } }] },
@@ -169,6 +173,9 @@ describe('CompraService + PIX', () => {
 describe('AvaliacaoService', () => {
     it('records a rating (one per user) and computes the average', async () => {
         const p = await novoProduto();
+        // Must buy before rating now — see "Must have bought" gate in service.
+        await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+
         const res = await AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 5 });
         expect(res.total).toBe(1);
         expect(res.media).toBe(5);
@@ -180,12 +187,16 @@ describe('AvaliacaoService', () => {
     });
 
     it('rejects an out-of-range rating', async () => {
+        // The nota-range check runs *before* the bought-gate, so this test
+        // doesn't need a prior compra — kept that ordering so callers get
+        // the most actionable error first.
         const p = await novoProduto();
         await expect(AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 9 })).rejects.toThrow();
     });
 
     it('adds a comment to a review and lists it (Phase 3)', async () => {
         const p = await novoProduto();
+        await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
         const res = await AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 5 });
         const avaliacaoId = res.avaliacoes[0].id;
 
@@ -197,6 +208,34 @@ describe('AvaliacaoService', () => {
         expect(list.avaliacoes[0].comentarios[0].autor?.id).toBe(vendedor.id);
 
         await expect(AvaliacaoService.comment(vendedor.id, avaliacaoId, '   ')).rejects.toThrow();
+    });
+
+    it('rejects rating a product the user has never bought ("must have bought" gate)', async () => {
+        const p = await novoProduto();
+        // No compra — the gate should reject before any avaliacao row is written.
+        await expect(
+            AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 4 }),
+        ).rejects.toThrow();
+        const after = await AvaliacaoService.listForProduto(p.id);
+        expect(after.total).toBe(0);
+    });
+
+    it('a cancelled order does not grant the right to rate', async () => {
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
+        await CompraService.cancelar(compra.id, comprador.id);
+        await expect(
+            AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 4 }),
+        ).rejects.toThrow();
+    });
+
+    it('the seller cannot rate their own product (organic from the bought-gate)', async () => {
+        const p = await novoProduto();
+        // CompraService refuses self-buys, so the seller can't satisfy the
+        // gate even by trying. The error here surfaces as ForbiddenError.
+        await expect(
+            AvaliacaoService.rate(vendedor.id, { produto_id: p.id, nota: 5 }),
+        ).rejects.toThrow();
     });
 });
 
@@ -338,6 +377,97 @@ describe('Multi-item cart (Phase 6)', () => {
         expect(compras[0].total).toBe(30);
 
         await expect(CompraService.createFromCart(vendedor.id, [{ produto_id: p.id, quantidade: 1 }])).rejects.toThrow();
+    });
+});
+
+describe('CarrinhoService — persistent shopping cart', () => {
+    it('setItem upserts a line and get returns hydrated produto info', async () => {
+        const p = await novoProduto({ preco: 12, quantidade_disponivel: 10 });
+        await CarrinhoService.setItem(comprador.id, p.id, 3);
+
+        const cart = await CarrinhoService.get(comprador.id);
+        expect(cart.length).toBe(1);
+        expect(cart[0].quantidade).toBe(3);
+        expect(cart[0].produto.id).toBe(p.id);
+        expect(cart[0].produto.titulo).toBe('Tomate Orgânico');
+        expect(cart[0].produto.preco).toBe(12);
+        expect(cart[0].produto.vendedor?.id).toBe(vendedor.id);
+    });
+
+    it('setItem on an existing line updates the quantity instead of duplicating', async () => {
+        const p = await novoProduto({ quantidade_disponivel: 10 });
+        await CarrinhoService.setItem(comprador.id, p.id, 2);
+        await CarrinhoService.setItem(comprador.id, p.id, 5);
+
+        const cart = await CarrinhoService.get(comprador.id);
+        expect(cart.length).toBe(1);
+        expect(cart[0].quantidade).toBe(5);
+    });
+
+    it('setItem clamps to quantidade_disponivel — you can never put more than stock in the cart', async () => {
+        const p = await novoProduto({ quantidade_disponivel: 4 });
+        await CarrinhoService.setItem(comprador.id, p.id, 99);
+
+        const cart = await CarrinhoService.get(comprador.id);
+        expect(cart[0].quantidade).toBe(4);
+    });
+
+    it('setItem with quantidade <= 0 deletes the line (safety net for the DELETE path)', async () => {
+        const p = await novoProduto({ quantidade_disponivel: 5 });
+        await CarrinhoService.setItem(comprador.id, p.id, 2);
+        await CarrinhoService.setItem(comprador.id, p.id, 0);
+
+        expect(await CarrinhoService.get(comprador.id)).toEqual([]);
+    });
+
+    it('refuses adding your own produto to the cart (matches CompraService.create)', async () => {
+        const p = await novoProduto();
+        await expect(CarrinhoService.setItem(vendedor.id, p.id, 1)).rejects.toThrow();
+    });
+
+    it('refuses adding a produto that is inactive or out of stock', async () => {
+        const sold = await novoProduto({ quantidade_disponivel: 0 });
+        await expect(CarrinhoService.setItem(comprador.id, sold.id, 1)).rejects.toThrow();
+    });
+
+    it('removeItem drops one line, leaves the rest in place', async () => {
+        const pA = await novoProduto({ quantidade_disponivel: 5 });
+        const pB = await ProdutoVendaService.create(vendedor.id, { titulo: 'Cenoura', preco: 5, unidade: 'unidade', quantidade_disponivel: 5 });
+        await CarrinhoService.setItem(comprador.id, pA.id, 1);
+        await CarrinhoService.setItem(comprador.id, pB.id, 2);
+
+        await CarrinhoService.removeItem(comprador.id, pA.id);
+        const cart = await CarrinhoService.get(comprador.id);
+        expect(cart.length).toBe(1);
+        expect(cart[0].produto.id).toBe(pB.id);
+    });
+
+    it('removeItem is a silent no-op when the produto isn\'t in the cart', async () => {
+        await expect(CarrinhoService.removeItem(comprador.id, randomUUID())).resolves.toEqual([]);
+    });
+
+    it('clear empties the whole cart for that user only', async () => {
+        const otroComprador = await createUserWithPassword({ email: `oc-${randomUUID()}@example.com`, senha: 'Senha123!' });
+        try {
+            const p = await novoProduto({ quantidade_disponivel: 5 });
+            await CarrinhoService.setItem(comprador.id, p.id, 1);
+            await CarrinhoService.setItem(otroComprador.id, p.id, 2);
+
+            await CarrinhoService.clear(comprador.id);
+            expect(await CarrinhoService.get(comprador.id)).toEqual([]);
+            // Other user's cart untouched.
+            expect((await CarrinhoService.get(otroComprador.id)).length).toBe(1);
+        } finally {
+            await prisma.carrinhoItem.deleteMany({ where: { usuario_id: otroComprador.id } });
+            await prisma.usuario.deleteMany({ where: { id: otroComprador.id } });
+        }
+    });
+
+    it('survives the produto being deleted — cascade keeps the cart consistent', async () => {
+        const p = await novoProduto({ quantidade_disponivel: 5 });
+        await CarrinhoService.setItem(comprador.id, p.id, 2);
+        await prisma.produtoVenda.delete({ where: { id: p.id } });
+        expect(await CarrinhoService.get(comprador.id)).toEqual([]);
     });
 });
 
@@ -841,6 +971,9 @@ describe('Notification fan-out — every emission point (Phase 11a)', () => {
 
     it('product review emits nova_avaliacao to the seller', async () => {
         const p = await novoProduto();
+        // Bought-gate now applies to product reviews — the buyer must have a
+        // non-cancelled compra carrying this produto before rating it.
+        await CompraService.create(comprador.id, { produto_id: p.id, quantidade: 1 });
         await AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 5 });
         const sellerNotifs = await NotificacaoService.list(vendedor.id, {});
         expect(sellerNotifs.some((n: any) => n.tipo === 'nova_avaliacao')).toBe(true);

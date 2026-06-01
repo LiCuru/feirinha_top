@@ -28,9 +28,10 @@ const listingSelect = {
     },
     avaliacoes: { select: { nota: true } },
 };
-async function toSummary(p) {
+async function toSummary(p, forUserId = null) {
     const map = await (0, marketplaceUtils_1.fetchUserProfiles)([p.usuario_vendedor_id]);
     const [item] = await attachVendedorRatings([summarize(p, map)]);
+    await attachMinhaNota([item], forUserId);
     return item;
 }
 function summarize(p, vendedores) {
@@ -70,6 +71,31 @@ async function attachVendedorRatings(items) {
             it.vendedor_avaliacao_count = agg.total;
         }
     }
+    return items;
+}
+/**
+ * For a signed-in viewer, attach `minha_nota` (the viewer's own rating) to each
+ * item. The Mercado card uses this to pre-fill the "Sua nota" stars so the
+ * upsert behavior of `AvaliacaoService.rate` is obvious to the user — without
+ * it, re-rating a produto you already evaluated looks like a no-op because
+ * the total count doesn't increment. One round-trip per page: a single query
+ * fetches every nota this viewer has across the visible produto ids.
+ */
+async function attachMinhaNota(items, forUserId) {
+    // Initialise the field even for anonymous viewers so the client shape is
+    // stable; null means "not rated / no viewer" and the UI treats both the
+    // same (no pre-filled stars).
+    for (const it of items)
+        it.minha_nota = null;
+    if (!forUserId || items.length === 0)
+        return items;
+    const rows = await prismaClient_1.prisma.avaliacaoProduto.findMany({
+        where: { usuario_id: forUserId, produto_id: { in: items.map((i) => i.id) } },
+        select: { produto_id: true, nota: true },
+    });
+    const byProduto = new Map(rows.map((r) => [r.produto_id, r.nota]));
+    for (const it of items)
+        it.minha_nota = byProduto.get(it.id) ?? null;
     return items;
 }
 class ProdutoVendaService {
@@ -130,7 +156,11 @@ class ProdutoVendaService {
             select: listingSelect,
         });
         const map = await (0, marketplaceUtils_1.fetchUserProfiles)(rows.map((r) => r.usuario_vendedor_id));
-        return attachVendedorRatings(rows.map((r) => summarize(r, map)));
+        const items = await attachVendedorRatings(rows.map((r) => summarize(r, map)));
+        // Owner viewing their own anúncios — no `minha_nota` (you can't rate
+        // your own produto). attachMinhaNota will still set the field to null
+        // so the response shape stays uniform with `search`.
+        return attachMinhaNota(items, userId);
     }
     /**
      * Public catalog with filters, sorting and pagination. Price lives in a
@@ -185,13 +215,14 @@ class ProdutoVendaService {
         const pageSize = Math.min(Math.max(args.pageSize ?? 24, 1), 60);
         const start = (page - 1) * pageSize;
         const pageItems = await attachVendedorRatings(items.slice(start, start + pageSize));
+        await attachMinhaNota(pageItems, args.forUserId ?? null);
         return { items: pageItems, total, page, pageSize };
     }
-    static async getById(id) {
+    static async getById(id, forUserId = null) {
         const row = await prismaClient_1.prisma.produtoVenda.findUnique({ where: { id }, select: listingSelect });
         if (!row)
             throw new errorHandler_1.NotFoundError('Produto');
-        return toSummary(row);
+        return toSummary(row, forUserId);
     }
     static async assertOwner(id, userId) {
         const row = await prismaClient_1.prisma.produtoVenda.findUnique({

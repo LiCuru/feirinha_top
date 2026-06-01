@@ -62,7 +62,7 @@ import {
     createLocalizacaoBody, localizacaoIdParams, koppenCodeParams,
     produtoIdParams, compraIdParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
     produtoImagemParams, addProdutoImagemBody, notificacaoIdParams,
-    createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody,
+    createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, setCarrinhoItemBody,
     conversaIdParams, enviarMensagemBody,
 } from './middleware/validationPerfil';
 import {
@@ -91,6 +91,7 @@ import {
     listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus, efiPixWebhook,
     getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue,
     addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, reembolsarCompra,
+    getCarrinho, setCarrinhoItem, removeCarrinhoItem, clearCarrinho,
     listNotificacoes, countNotificacoes, marcarNotificacaoLida, marcarTodasNotificacoesLidas,
     getOrCreateConversa, listConversas, listMensagens, enviarMensagem, marcarConversaLida, countMensagens, streamEvents,
 } from './controllers/marketplace.controllers';
@@ -729,6 +730,14 @@ taskRouter.get   ('/auth/compras/minhas',            ...A,                      
 taskRouter.get   ('/auth/compras/vendas',            ...A,                                                        listMinhasVendas);
 taskRouter.post  ('/auth/compras',                   ...A, validateBody(createCompraBody),                        createCompra);
 taskRouter.post  ('/auth/compras/carrinho',          ...A, validateBody(createCarrinhoBody),                      createCarrinho);
+
+// Persistent shopping cart (frontend `CartStore` write-through). Distinct
+// from `/auth/compras/carrinho` above, which is the *checkout* endpoint that
+// turns a cart payload into compras + PIX charges.
+taskRouter.get   ('/auth/carrinho',                          ...A,                                                                       getCarrinho);
+taskRouter.delete('/auth/carrinho',                          ...A,                                                                       clearCarrinho);
+taskRouter.put   ('/auth/carrinho/itens/:produtoId',         ...A, validateParams(produtoIdParams), validateBody(setCarrinhoItemBody),  setCarrinhoItem);
+taskRouter.delete('/auth/carrinho/itens/:produtoId',         ...A, validateParams(produtoIdParams),                                     removeCarrinhoItem);
 taskRouter.get   ('/auth/compras/:compraId',         ...A, validateParams(compraIdParams),                        getCompra);
 taskRouter.post  ('/auth/compras/:compraId/separar', ...A, validateParams(compraIdParams),                        separarCompra);
 taskRouter.post  ('/auth/compras/:compraId/conferir',...A, validateParams(compraIdParams),                        conferirCompra);

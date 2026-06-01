@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { ProdutoVendaService } from '../services/marketplace/produtoVendaService';
 import { CompraService } from '../services/marketplace/compraService';
+import { CarrinhoService } from '../services/marketplace/carrinhoService';
 import { AvaliacaoService } from '../services/marketplace/avaliacaoService';
 import { AvaliacaoVendedorService } from '../services/marketplace/avaliacaoVendedorService';
 import { NotificacaoService } from '../services/marketplace/notificacaoService';
@@ -46,7 +47,7 @@ export const listMeusProdutos = async (req: Request, res: Response): Promise<voi
 
 export const searchProdutos = async (req: Request, res: Response): Promise<void> => {
   try {
-    if (!requireAuth(req, res)) return;
+    const userId = requireAuth(req, res); if (!userId) return;
     const num = (v: unknown): number | null => (typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v)) ? Number(v) : null);
     res.json(await ProdutoVendaService.search({
       q: typeof req.query.q === 'string' ? req.query.q : null,
@@ -58,14 +59,17 @@ export const searchProdutos = async (req: Request, res: Response): Promise<void>
       page: num(req.query.page),
       pageSize: num(req.query.page_size),
       vendedorSlug: typeof req.query.vendedor_slug === 'string' ? req.query.vendedor_slug : null,
+      // Surface this viewer's own rating per item so the Mercado card can
+      // pre-fill the "Sua nota" stars (upsert obviousness — see service).
+      forUserId: userId,
     }));
   } catch (e) { handleServiceError(e, res); }
 };
 
 export const getProduto = async (req: Request, res: Response): Promise<void> => {
   try {
-    if (!requireAuth(req, res)) return;
-    res.json(await ProdutoVendaService.getById(req.params.produtoId));
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await ProdutoVendaService.getById(req.params.produtoId, userId));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -120,6 +124,37 @@ export const createCarrinho = async (req: Request, res: Response): Promise<void>
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     res.status(201).json(await CompraService.createFromCart(userId, req.body?.itens ?? [], req.body?.endereco_id ?? null));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Persistent shopping cart (distinct from `createCarrinho`, which is the
+// checkout-from-cart bulk-order endpoint). These four operate on
+// `carrinho_item` so the cart survives reloads / re-logins.
+export const getCarrinho = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CarrinhoService.get(userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const setCarrinhoItem = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CarrinhoService.setItem(userId, req.params.produtoId, req.body?.quantidade));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const removeCarrinhoItem = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CarrinhoService.removeItem(userId, req.params.produtoId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const clearCarrinho = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CarrinhoService.clear(userId));
   } catch (e) { handleServiceError(e, res); }
 };
 

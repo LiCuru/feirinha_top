@@ -508,6 +508,13 @@ taskRouter.get('/auth/compras/minhas', ...A, marketplace_controllers_1.listMinha
 taskRouter.get('/auth/compras/vendas', ...A, marketplace_controllers_1.listMinhasVendas);
 taskRouter.post('/auth/compras', ...A, (0, validation_1.validateBody)(validationPerfil_1.createCompraBody), marketplace_controllers_1.createCompra);
 taskRouter.post('/auth/compras/carrinho', ...A, (0, validation_1.validateBody)(validationPerfil_1.createCarrinhoBody), marketplace_controllers_1.createCarrinho);
+// Persistent shopping cart (frontend `CartStore` write-through). Distinct
+// from `/auth/compras/carrinho` above, which is the *checkout* endpoint that
+// turns a cart payload into compras + PIX charges.
+taskRouter.get('/auth/carrinho', ...A, marketplace_controllers_1.getCarrinho);
+taskRouter.delete('/auth/carrinho', ...A, marketplace_controllers_1.clearCarrinho);
+taskRouter.put('/auth/carrinho/itens/:produtoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), (0, validation_1.validateBody)(validationPerfil_1.setCarrinhoItemBody), marketplace_controllers_1.setCarrinhoItem);
+taskRouter.delete('/auth/carrinho/itens/:produtoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.removeCarrinhoItem);
 taskRouter.get('/auth/compras/:compraId', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.getCompra);
 taskRouter.post('/auth/compras/:compraId/separar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.separarCompra);
 taskRouter.post('/auth/compras/:compraId/conferir', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.conferirCompra);

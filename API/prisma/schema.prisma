@@ -1185,6 +1185,7 @@ model ProdutoVenda {
   avaliacoes AvaliacaoProduto[]
   itens      CompraProduto[]
   fornece    GrupoOuUsuarioFornece[]
+  no_carrinho_de CarrinhoItem[]
 
   @@index([usuario_vendedor_id])
   @@index([especie_id])
@@ -1269,6 +1270,7 @@ model Compra {
   conferido_por        String?   @db.Uuid
   conferido_at         DateTime? @db.Timestamp(3)
   entregue_por         String?   @db.Uuid
+  entregue_at          DateTime? @db.Timestamp(3)
 
   itens     CompraProduto[]
   pagamento PagamentoPix?
@@ -1382,6 +1384,28 @@ model AvaliacaoVendedor {
   @@unique([usuario_vendedor_id, grupo_vendedor_id, comprador_id])
   @@index([usuario_vendedor_id])
   @@map("avaliacao_vendedor")
+}
+
+// Persistent shopping cart — one row per (usuario, produto). The cart
+// survives reloads / re-logins so the client never holds anything
+// critical purely in memory. `usuario_id` is a scalar uuid (matches the
+// codebase pattern — no FK on usuario), but `produto_id` cascades on
+// listing delete so a cart never references a removed produto.
+// `quantidade` is the *desired* count; the actual checkout still re-checks
+// `produto.quantidade_disponivel` via `CompraService.createFromCart`.
+model CarrinhoItem {
+  id         String   @id @default(uuid()) @db.Uuid
+  usuario_id String   @db.Uuid
+  produto_id String   @db.Uuid
+  quantidade Int
+  created_at DateTime @default(now()) @db.Timestamp(3)
+  updated_at DateTime @default(now()) @db.Timestamp(3)
+
+  produto ProdutoVenda @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+
+  @@unique([usuario_id, produto_id])
+  @@index([usuario_id])
+  @@map("carrinho_item")
 }
 
 // Notifications (Phase 11a). usuario_id = recipient; created_by = actor (scalar,

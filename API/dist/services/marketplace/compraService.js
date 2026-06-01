@@ -20,9 +20,17 @@ const compraSelect = {
     timestamp: true,
     paid_at: true,
     cancelled_at: true,
+    // Phase 8 — full workflow audit (each step has `*_por` + `*_at` so the
+    // seller's detail modal can show "who did what and when"). cancelled_by
+    // and the *_por columns were always written by the service; we just
+    // weren't selecting them.
+    cancelled_by: true,
+    separado_por: true,
     separado_at: true,
+    conferido_por: true,
     conferido_at: true,
     entregue_por: true,
+    entregue_at: true,
     itens: {
         select: {
             id: true,
@@ -31,6 +39,12 @@ const compraSelect = {
             preco_unitario_snapshot: true,
             titulo_snapshot: true,
             unidade_snapshot: true,
+            // Phase 8 — buyer-reported non-delivery flag. Surfaced on the
+            // seller's "Minhas vendas" so a `entregue` order with a disputed
+            // item is visibly different from one that arrived clean.
+            nao_entregue: true,
+            nao_entregue_informado_at: true,
+            nao_entregue_note: true,
         },
     },
     pagamento: {
@@ -49,7 +63,18 @@ const compraSelect = {
 };
 /** Build the API view of a compra, generating a QR data-URI from the copia-e-cola. */
 async function toCompra(c) {
-    const map = await (0, marketplaceUtils_1.fetchUserProfiles)([c.usuario_comprador_id, c.usuario_vendedor_id]);
+    // Hydrate every actor in one round-trip — buyer, seller, plus whoever
+    // moved the order along (separar / conferir / entregar / cancelar). The
+    // workflow audit modal below reads these by id so each step can render
+    // "por <Nome>" instead of a bare uuid.
+    const map = await (0, marketplaceUtils_1.fetchUserProfiles)([
+        c.usuario_comprador_id,
+        c.usuario_vendedor_id,
+        c.separado_por,
+        c.conferido_por,
+        c.entregue_por,
+        c.cancelled_by,
+    ]);
     let qr_code_base64 = null;
     const copia = c.pagamento?.qr_code_text;
     if (copia && c.pagamento?.pix_status !== 'paid') {
@@ -65,6 +90,24 @@ async function toCompra(c) {
         cancelado_em: c.cancelled_at,
         comprador: map.get(c.usuario_comprador_id) ?? null,
         vendedor: c.usuario_vendedor_id ? map.get(c.usuario_vendedor_id) ?? null : null,
+        // Phase 8 — workflow audit. Each step has `at` (timestamp) + `por`
+        // (the user who triggered it, already hydrated to {id,slug,nome}).
+        //   - criado: always set, by the buyer at order creation.
+        //   - pago:   set when the PIX webhook confirms; by the buyer (the
+        //             one whose PIX cleared) — there's no separate actor.
+        //   - separado/conferido/entregue: set by the seller as they tick
+        //             through the workflow.
+        //   - cancelado: who hit Cancel (buyer or seller, while unpaid).
+        //   - reembolsado: refund is seller-driven; we don't store its actor
+        //             separately so by reuses the venda's vendedor.
+        workflow: {
+            criado: { at: c.timestamp, por: map.get(c.usuario_comprador_id) ?? null },
+            pago: { at: c.paid_at ?? null, por: c.paid_at ? (map.get(c.usuario_comprador_id) ?? null) : null },
+            separado: { at: c.separado_at ?? null, por: c.separado_por ? (map.get(c.separado_por) ?? null) : null },
+            conferido: { at: c.conferido_at ?? null, por: c.conferido_por ? (map.get(c.conferido_por) ?? null) : null },
+            entregue: { at: c.entregue_at ?? null, por: c.entregue_por ? (map.get(c.entregue_por) ?? null) : null },
+            cancelado: { at: c.cancelled_at ?? null, por: c.cancelled_by ? (map.get(c.cancelled_by) ?? null) : null },
+        },
         itens: (c.itens ?? []).map((i) => ({
             id: i.id,
             produto_id: i.produto_id,
@@ -72,6 +115,12 @@ async function toCompra(c) {
             unidade: i.unidade_snapshot,
             quantidade: i.quantidade,
             preco_unitario: (0, marketplaceUtils_1.decToNum)(i.preco_unitario_snapshot),
+            // Phase 8 — non-delivery dispute, surfaced on both buyer (so the
+            // "Não recebi" button hides after they've already reported) and
+            // seller (so "Minhas vendas" shows a red tag next to the status).
+            nao_entregue: !!i.nao_entregue,
+            nao_entregue_at: i.nao_entregue_informado_at,
+            nao_entregue_note: i.nao_entregue_note ?? null,
         })),
         pix: c.pagamento
             ? {
@@ -383,8 +432,7 @@ class CompraService {
     }
     static async marcarEntregue(id, userId) {
         await this.assertSeller(id, userId);
-        // Note: the `compra` table has entregue_por but no entregue_at column.
-        await prismaClient_1.prisma.compra.update({ where: { id }, data: { status: 'entregue', entregue_por: userId } });
+        await prismaClient_1.prisma.compra.update({ where: { id }, data: { status: 'entregue', entregue_por: userId, entregue_at: new Date() } });
         const res = await this.getById(id, userId);
         await this.notify(res.comprador?.id, userId, 'pedido_entregue', 'Pedido entregue', 'Seu pedido foi marcado como entregue.', id);
         return res;

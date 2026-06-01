@@ -12,9 +12,25 @@
           (alongside chat + notifications) where the CartIcon component now
           renders the count badge and opens this view's cart modal.
         -->
-        <div class="container sub-toggle">
-          <n-button size="small" :type="comprarView === 'produtos' ? 'primary' : 'default'" @click="comprarView = 'produtos'">Produtos</n-button>
-          <n-button size="small" :type="comprarView === 'compras' ? 'primary' : 'default'" @click="irMinhasCompras">Minhas compras</n-button>
+        <!--
+          Same n-tabs shape TopMenu uses for its top-of-app navigation: type
+          "line" with the underline indicator + `space-evenly` so the two
+          panes split the strip width. `onComprarViewChange` short-circuits
+          straight into `irMinhasCompras` when the user lands on that pane so
+          the orders list is fetched on switch (same behavior the old buttons
+          had). The `subtabs-hidden` class collapses the strip on scroll-down
+          and re-opens it on scroll-up — see `onScroll` in the script.
+        -->
+        <div class="container subtabs-strip" :class="{ 'subtabs-hidden': hideTabs }">
+          <n-tabs
+            :value="comprarView"
+            type="line"
+            justify-content="space-evenly"
+            @update:value="onComprarViewChange"
+          >
+            <n-tab-pane name="produtos" tab="Produtos" />
+            <n-tab-pane name="compras"  tab="Minhas compras" />
+          </n-tabs>
         </div>
 
         <template v-if="comprarView === 'produtos'">
@@ -111,6 +127,43 @@
                     </n-button>
                   </div>
 
+                  <!--
+                    Inline rating widget. The gate ("must have bought") is the
+                    same on both ends:
+                      • bought  → live n-rate (AvaliacaoService.rate is an
+                        upsert per (produto, usuário), so re-rating updates)
+                      • logged-in non-buyer → a small disabled hint so the
+                        gate is *discoverable* — silently hiding the widget
+                        made unbought cards look like the feature was missing
+                      • seller viewing own listing → render nothing (rating
+                        your own produto is blocked server-side too)
+                      • logged-out → render nothing (no useful action to show)
+                  -->
+                  <div
+                    v-if="!isOwnProduto(p) && (authStore.user || comprouProduto(p.id))"
+                    class="produto-avaliar-row"
+                    :class="{ 'is-disabled': !comprouProduto(p.id) }"
+                  >
+                    <template v-if="comprouProduto(p.id)">
+                      <span class="produto-avaliar-label">Sua nota:</span>
+                      <!--
+                        Clicking a star no longer fires the POST directly —
+                        it opens `abrirAvaliarModal` with the star count
+                        pre-seeded, so the user can write an optional
+                        comment alongside the rating. The modal handles
+                        the actual submit + (optional) comment-post.
+                      -->
+                      <n-rate
+                        size="small"
+                        :value="minhaNotaCard[p.id] ?? 0"
+                        @update:value="(v) => abrirAvaliarModal(p, v)"
+                      />
+                    </template>
+                    <template v-else>
+                      <span class="produto-avaliar-label">Só quem comprou pode avaliar</span>
+                    </template>
+                  </div>
+
                   <!-- Inline reviews — fetched on first expand, cached per id. -->
                   <div v-if="avaliacoesExpandidas[p.id]" class="avaliacoes-inline">
                     <n-spin v-if="loadingAvaliacoes[p.id]" size="small" />
@@ -180,7 +233,13 @@
               <div class="pedido-acoes">
                 <n-button v-if="c.pix && c.status === 'pending'" size="tiny" type="primary" @click="reabrirPix(c)">Ver PIX</n-button>
                 <n-button v-if="['pending'].includes(c.status)" size="tiny" tertiary @click="cancelar(c)">Cancelar</n-button>
-                <n-button v-if="c.status === 'entregue'" size="tiny" tertiary type="error" @click="naoRecebi(c)">Não recebi</n-button>
+                <!--
+                  "Não recebi" only while the order is entregue *and* the
+                  buyer hasn't already reported. Routes through a confirm
+                  modal — see `naoRecebi` / `confirmarNaoRecebi`.
+                -->
+                <n-button v-if="c.status === 'entregue' && !temNaoEntregue(c)" size="tiny" tertiary type="error" @click="naoRecebi(c)">Não recebi</n-button>
+                <n-tag v-else-if="c.status === 'entregue' && temNaoEntregue(c)" size="small" type="warning" round>Aguardando vendedor</n-tag>
                 <n-button size="tiny" tertiary @click="conversarPedido(c)">💬 Conversar</n-button>
               </div>
             </div>
@@ -190,10 +249,26 @@
 
       <!-- ══════════════ VENDER ══════════════ -->
       <template v-else>
-        <div class="container sub-toggle">
-          <n-button size="small" type="primary" @click="abrirNovoProduto">+ Anunciar</n-button>
-          <n-button size="small" :type="venderView === 'anuncios' ? 'primary' : 'default'" @click="irMeusAnuncios">Meus anúncios</n-button>
-          <n-button size="small" :type="venderView === 'vendas' ? 'primary' : 'default'" @click="irMinhasVendas">Minhas vendas</n-button>
+        <!--
+          Same scroll-aware sticky strip the Comprar side uses — n-tabs for the
+          two views + the "+ Anunciar" action button right below them, all
+          inside one `.subtabs-strip` so they hide and re-appear together when
+          the user scrolls. `onVenderViewChange` short-circuits straight into
+          the existing load helpers so the data is fetched on switch.
+        -->
+        <div class="container subtabs-strip" :class="{ 'subtabs-hidden': hideTabs }">
+          <n-tabs
+            :value="venderView"
+            type="line"
+            justify-content="space-evenly"
+            @update:value="onVenderViewChange"
+          >
+            <n-tab-pane name="anuncios" tab="Meus anúncios" />
+            <n-tab-pane name="vendas"   tab="Minhas vendas" />
+          </n-tabs>
+          <div class="anunciar-row">
+            <n-button size="small" type="primary" @click="abrirNovoProduto">+ Anunciar</n-button>
+          </div>
         </div>
 
         <div v-if="venderView === 'anuncios'" class="container">
@@ -215,20 +290,76 @@
         </div>
 
         <div v-else class="container">
+          <!--
+            Status filter — a row of `n-tag` chips, one per reachable status
+            plus "Todos". Clicking one narrows `vendasFiltradas` (computed)
+            to that status. Count badge after each label so the seller can
+            see at a glance how many are stuck in `pago` waiting to be
+            separated, etc. Chips are `checkable` so the active one inverts
+            in the theme accent — same visual idiom as the n-tabs underline.
+          -->
+          <div class="status-filter-row">
+            <n-tag
+              v-for="opt in vendasFilterOptions"
+              :key="opt.value ?? 'all'"
+              :checked="vendasStatusFiltro === opt.value"
+              :type="opt.value ? statusType(opt.value) : 'default'"
+              checkable
+              round
+              size="small"
+              @update:checked="(v: boolean) => vendasStatusFiltro = v ? opt.value : null"
+            >
+              {{ opt.label }} <span class="status-filter-count">({{ opt.count }})</span>
+            </n-tag>
+          </div>
+
           <n-spin v-if="loadingPedidos" />
-          <n-empty v-else-if="vendas.length === 0" description="Nenhuma venda ainda" />
+          <n-empty v-else-if="vendasFiltradas.length === 0" :description="vendasStatusFiltro ? 'Nenhuma venda nesse status' : 'Nenhuma venda ainda'" />
           <div v-else class="lista">
-            <div v-for="c in vendas" :key="c.id" class="pedido-row">
-              <div class="pedido-topo">
+            <div v-for="c in vendasFiltradas" :key="c.id" class="pedido-row">
+              <!--
+                Title + status/dispute tags. Clicking this header opens the
+                workflow audit modal (`abrirAuditoria`) — separate from the
+                tick-row below so the clicks don't fight each other. The
+                action UI below stops propagation so checking a tick doesn't
+                also open the modal.
+              -->
+              <div class="pedido-topo pedido-topo-clickable" @click="abrirAuditoria(c)">
                 <span class="pedido-titulo">{{ tituloPedido(c) }}</span>
-                <n-tag size="small" :type="statusType(c.status)" round>{{ statusLabel(c.status) }}</n-tag>
+                <span class="status-tags">
+                  <n-tag size="small" :type="statusType(c.status)" round>{{ statusLabel(c.status) }}</n-tag>
+                  <n-tag v-if="temNaoEntregue(c)" size="small" type="error" round>Comprador não recebeu</n-tag>
+                </span>
               </div>
               <div class="pedido-sub">{{ formatBRL(c.total) }} · {{ formatData(c.criado_em) }} · para {{ nomeUser(c.comprador) }}</div>
               <div v-if="c.endereco" class="pedido-sub">📦 {{ c.endereco.resumo }}</div>
+              <div v-if="temNaoEntregue(c)" class="pedido-sub pedido-sub-warn">
+                ⚠ {{ c.itens.find((i) => i.nao_entregue)?.nao_entregue_note || 'Comprador reportou não recebimento' }}
+              </div>
+
+              <!--
+                Workflow tick row. Each step is a checkbox: the ones whose
+                state has been reached are checked + disabled (history is
+                immutable here — no "uncheck" path on the backend), the very
+                next reachable step is unchecked + enabled (clicking ticks
+                it and fires the action), and any future steps are unchecked
+                + disabled until their turn. Terminal states (cancelado /
+                reembolsado) suppress the row entirely — there's nothing
+                useful to tick on a refunded order.
+              -->
+              <div v-if="!['cancelado', 'reembolsado'].includes(c.status)" class="workflow-row" @click.stop>
+                <n-checkbox
+                  v-for="step in workflowSteps"
+                  :key="step.key"
+                  :checked="isStepDone(c, step.key)"
+                  :disabled="!isStepActionable(c, step.key) || acaoVendaPendente === c.id"
+                  @update:checked="(v: boolean) => v && tickVenda(c, step.action)"
+                >
+                  {{ step.label }}
+                </n-checkbox>
+              </div>
+
               <div class="pedido-acoes">
-                <n-button v-if="c.status === 'pago'" size="tiny" @click="acaoVenda(c, 'separar')">Separar</n-button>
-                <n-button v-if="c.status === 'separado'" size="tiny" @click="acaoVenda(c, 'conferir')">Conferir</n-button>
-                <n-button v-if="c.status === 'conferido'" size="tiny" type="primary" @click="acaoVenda(c, 'entregar')">Entregar</n-button>
                 <n-button v-if="['pago', 'separado', 'conferido'].includes(c.status)" size="tiny" type="error" tertiary @click="reembolsar(c)">Reembolsar</n-button>
                 <n-button size="tiny" tertiary @click="conversarPedido(c)">💬 Conversar</n-button>
               </div>
@@ -239,10 +370,37 @@
 
       <div class="mercado-filler" />
 
-      <!-- ══════════════ BOTTOM MENU ══════════════ -->
+      <!--
+        Bottom menu — matches the MinhasPlantas bottom-action-bar layout:
+        vertical icon-on-top / label-below buttons. Mercado is a toggle
+        rather than a set of actions, so the active button gets the theme
+        green while inactive stays in the same muted-white MinhasPlantas
+        uses. SVGs use `fill="currentColor"` so they track that color
+        without per-state fills. Shopping-cart icon matches TopMenu's
+        Mercado tab + the cart icon in the icons row; tag icon mirrors the
+        same Material stroke weight.
+      -->
       <div class="bottom-action-bar">
-        <button class="bottom-item" :class="{ active: modo === 'comprar' }" @click="setModo('comprar')">🛒 Comprar</button>
-        <button class="bottom-item" :class="{ active: modo === 'vender' }" @click="setModo('vender')">🏷️ Vender</button>
+        <button
+          class="bottom-action-btn"
+          :class="{ active: modo === 'comprar' }"
+          @click="setModo('comprar')"
+        >
+          <n-icon :size="20">
+            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,18A2,2 0 0,1 19,20A2,2 0 0,1 17,22A2,2 0 0,1 15,20A2,2 0 0,1 17,18M1,2H4.27L5.21,4H20A1,1 0 0,1 21,5C21,5.17 20.95,5.34 20.88,5.5L17.3,11.97C16.96,12.58 16.3,13 15.55,13H8.1L7.2,14.63L7.17,14.75A0.25,0.25 0 0,0 7.42,15H19V17H7C5.9,17 5,16.1 5,15C5,14.65 5.09,14.32 5.24,14.04L6.6,11.59L3,4H1V2M7,18A2,2 0 0,1 9,20A2,2 0 0,1 7,22A2,2 0 0,1 5,20A2,2 0 0,1 7,18Z"/></svg>
+          </n-icon>
+          <span>Comprar</span>
+        </button>
+        <button
+          class="bottom-action-btn"
+          :class="{ active: modo === 'vender' }"
+          @click="setModo('vender')"
+        >
+          <n-icon :size="20">
+            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M21.41,11.58L12.41,2.58C12.05,2.22 11.55,2 11,2H4A2,2 0 0,0 2,4V11C2,11.55 2.22,12.05 2.59,12.42L11.59,21.42C11.95,21.78 12.45,22 13,22C13.55,22 14.05,21.78 14.41,21.41L21.41,14.41C21.78,14.05 22,13.55 22,13C22,12.45 21.77,11.94 21.41,11.58M5.5,7A1.5,1.5 0 0,1 4,5.5A1.5,1.5 0 0,1 5.5,4A1.5,1.5 0 0,1 7,5.5A1.5,1.5 0 0,1 5.5,7Z"/></svg>
+          </n-icon>
+          <span>Vender</span>
+        </button>
       </div>
 
       <!-- ══════════════ PRODUTO / COMPRAR MODAL ══════════════ -->
@@ -506,6 +664,34 @@
         @mask-click="cancelRemove"
       />
 
+      <!--
+        Phase 8 — "Não recebi" confirmation. Same dialog preset as the cart-
+        remove confirm above (visual consistency), but the body spells out
+        the consequence: the seller gets notified and a dispute tag appears
+        on their venda. Loading guard on `enviandoNaoRecebi` prevents a
+        double-tap from double-posting.
+      -->
+      <n-modal
+        :show="compraNaoRecebi !== null"
+        preset="dialog"
+        type="warning"
+        title="Reportar não recebimento?"
+        positive-text="Sim, não recebi"
+        negative-text="Cancelar"
+        :positive-button-props="{ type: 'error', loading: enviandoNaoRecebi, disabled: enviandoNaoRecebi }"
+        @positive-click="confirmarNaoRecebi"
+        @negative-click="cancelarNaoRecebi"
+        @close="cancelarNaoRecebi"
+        @mask-click="cancelarNaoRecebi"
+      >
+        <p>
+          O vendedor receberá uma notificação e o pedido aparecerá como
+          <strong>"Comprador não recebeu"</strong> em
+          <em>Minhas vendas</em>.
+          Use isso só se realmente o produto não chegou.
+        </p>
+      </n-modal>
+
       <!-- ══════════════ CHECKOUT (multi-PIX) MODAL ══════════════ -->
       <n-modal v-model:show="showCheckoutModal" preset="card" title="Pagamento PIX" style="width: 92vw; max-width: 440px;">
         <p class="modal-sub">{{ checkoutCompras.length }} pagamento(s) — um por vendedor.</p>
@@ -523,12 +709,111 @@
 
       <!-- Phase 11b — chat for the selected order. -->
       <ChatModal v-model:show="showChat" />
+
+      <!--
+        Phase 8 — workflow audit. Opens when the seller taps a venda row.
+        Shows each step in chronological order with the actor's name + the
+        timestamp. Cancelled/refunded steps are only rendered if the
+        timestamp is set, so a healthy `entregue` order doesn't display a
+        ghost "cancelado: —" line. The dispute (non-delivery) row appears
+        below the workflow when applicable, with the buyer's note.
+      -->
+      <n-modal
+        v-model:show="showAuditoria"
+        preset="card"
+        :title="auditoriaCompra ? `Histórico — ${tituloPedido(auditoriaCompra)}` : 'Histórico'"
+        style="width: 92vw; max-width: 440px;"
+      >
+        <template v-if="auditoriaCompra">
+          <div v-for="row in auditoriaRows(auditoriaCompra)" :key="row.key" class="audit-row">
+            <div class="audit-row-head">
+              <span class="audit-row-icon" :class="`audit-row-icon-${row.tone}`">✓</span>
+              <span class="audit-row-label">{{ row.label }}</span>
+            </div>
+            <div class="audit-row-meta">
+              por <strong>{{ nomeUser(row.por) }}</strong>
+              · {{ formatDataHora(row.at) }}
+            </div>
+          </div>
+          <div v-if="temNaoEntregue(auditoriaCompra)" class="audit-row">
+            <div class="audit-row-head">
+              <span class="audit-row-icon audit-row-icon-error">⚠</span>
+              <span class="audit-row-label">Comprador reportou não recebimento</span>
+            </div>
+            <div class="audit-row-meta">
+              {{ auditoriaCompra.itens.find((i) => i.nao_entregue)?.nao_entregue_note || '—' }}
+              <template v-if="auditoriaCompra.itens.find((i) => i.nao_entregue)?.nao_entregue_at">
+                · {{ formatDataHora(auditoriaCompra.itens.find((i) => i.nao_entregue)!.nao_entregue_at!) }}
+              </template>
+            </div>
+          </div>
+        </template>
+      </n-modal>
+
+      <!-- ══════════════ AVALIAR PRODUTO MODAL ══════════════ -->
+      <!--
+        Two-field form: live n-rate (so the user can fine-tune the star
+        count they clicked on the card) + optional textarea for a comment.
+        Submitting with an empty textarea posts only the rating; non-empty
+        posts the rating *and* appends a comment to the resulting avaliacao
+        row. Auto-sizes to 3–6 rows so it fits on a phone but expands when
+        the user actually wants to write something.
+      -->
+      <n-modal
+        v-model:show="showAvaliarModal"
+        preset="card"
+        :title="`Avaliar — ${avaliarTarget?.titulo ?? ''}`"
+        style="width: 92vw; max-width: 440px;"
+      >
+        <div class="avaliar-modal-row">
+          <span class="avaliar-modal-label">Sua nota</span>
+          <!--
+            Explicit `:value` + `@update:value` instead of `v-model:value`.
+            Same shape Vue's v-model desugars to, but easier to reason about
+            here because the modal teleports out of the card tree — wiring
+            the write-back by hand makes the click-to-state path obvious if
+            the rating ever stops reflecting in submit.
+          -->
+          <n-rate
+            :value="avaliarNota"
+            size="large"
+            :allow-half="false"
+            @update:value="(v) => (avaliarNota = v ?? 0)"
+          />
+        </div>
+        <div class="avaliar-modal-row stacked">
+          <span class="avaliar-modal-label">
+            Comentário <span class="avaliar-modal-opt">(opcional)</span>
+          </span>
+          <n-input
+            v-model:value="avaliarComentario"
+            type="textarea"
+            placeholder="Conte o que achou do produto…"
+            :autosize="{ minRows: 3, maxRows: 6 }"
+            :maxlength="600"
+            show-count
+          />
+        </div>
+        <template #footer>
+          <div class="avaliar-modal-actions">
+            <n-button @click="showAvaliarModal = false">Cancelar</n-button>
+            <n-button
+              type="primary"
+              :disabled="!avaliarNota"
+              :loading="enviandoAvaliacao"
+              @click="confirmarAvaliacao"
+            >
+              Enviar avaliação
+            </n-button>
+          </div>
+        </template>
+      </n-modal>
     </div>
   </n-dialog-provider>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useRoute, useRouter } from 'vue-router'
 import { api, getDeviceInfo } from '../utils/api'
@@ -547,14 +832,31 @@ interface Produto {
   unidade: string | null; quantidade_disponivel: number; ativo: boolean;
   vendedor: UserRef | null; imagens: ProdutoImg[]; avaliacao_media: number | null; avaliacao_count: number;
   vendedor_avaliacao_media: number | null; vendedor_avaliacao_count: number;
+  // Viewer's own rating, if any. Backend attaches this per request (server
+  // side: `ProdutoVendaService.attachMinhaNota`). Null = not rated yet.
+  minha_nota: number | null;
 }
 interface PixInfo { status: string; copia_cola: string | null; qr_code_base64: string | null; txid: string | null; valor: number | null }
-interface CompraItem { id: string; titulo: string | null; unidade: string | null; quantidade: number; preco_unitario: number | null }
+interface CompraItem {
+  id: string; titulo: string | null; unidade: string | null; quantidade: number; preco_unitario: number | null
+  // Phase 8 — buyer reported non-delivery. Hides the buyer's "Não recebi"
+  // button after the report (already done — visible on the seller side as a
+  // red tag next to the status).
+  nao_entregue: boolean; nao_entregue_at: string | null; nao_entregue_note: string | null
+}
 interface EnderecoResumo { id: string; resumo: string; cep: string; nome: string | null }
+interface WorkflowStep { at: string | null; por: UserRef | null }
+interface CompraWorkflow {
+  criado: WorkflowStep; pago: WorkflowStep; separado: WorkflowStep;
+  conferido: WorkflowStep; entregue: WorkflowStep; cancelado: WorkflowStep;
+}
 interface Compra {
   id: string; status: string; total: number | null; criado_em: string;
   comprador: UserRef | null; vendedor: UserRef | null; itens: CompraItem[]; pix: PixInfo | null;
   endereco: EnderecoResumo | null;
+  // Phase 8 — audit of who did each workflow step and when. Fed into the
+  // detail modal that opens when the seller taps a venda row.
+  workflow: CompraWorkflow;
 }
 interface AvalComentario { id: string; comentario: string; autor: UserRef | null; created_at: string }
 interface AvalItem { id: string; nota: number; autor: UserRef | null; comentarios: AvalComentario[] }
@@ -581,6 +883,25 @@ async function conversarPedido(c: Compra) {
 
 const modo = ref<'comprar' | 'vender'>('comprar')
 const comprarView = ref<'produtos' | 'compras'>('produtos')
+
+// Scroll-aware sub-tabs strip. `hideTabs` collapses the Produtos / Minhas
+// compras tab strip when the user scrolls down past a small threshold, and
+// re-opens it on any upward scroll. Threshold (80px) keeps the strip visible
+// at the very top of the page so a flick at rest never flickers it. Listener
+// is attached on mount and torn down on unmount.
+const hideTabs = ref(false)
+let lastScrollY = 0
+function onScroll() {
+  const y = window.scrollY
+  if (y < 80) {
+    hideTabs.value = false
+  } else if (y > lastScrollY) {
+    hideTabs.value = true
+  } else if (y < lastScrollY) {
+    hideTabs.value = false
+  }
+  lastScrollY = y
+}
 const venderView = ref<'anuncios' | 'vendas'>('anuncios')
 const pixConfigurado = ref(true)
 
@@ -722,8 +1043,11 @@ async function finalizarVendedor(grupo: CartGrupo) {
     if (!res.ok) { message.error('Não foi possível finalizar a compra'); return }
     checkoutCompras.value = await res.json()
     // Drop the seller's items from the cart; remaining seller groups stay so
-    // the user can keep checking out one at a time.
-    for (const i of grupo.items) cartStore.removeByProductId(i.produto.id)
+    // the user can keep checking out one at a time. Each removal is now a
+    // backend write-through (`DELETE /auth/carrinho/itens/:produtoId`), so
+    // await them before deciding to close the modal — otherwise `items` is
+    // still populated when we read its length and the modal stays open.
+    await Promise.all(grupo.items.map((i) => cartStore.removeByProductId(i.produto.id)))
     if (cartStore.items.length === 0) cartStore.showModal = false
     showCheckoutModal.value = true
   } catch { message.error('Erro de conexão') }
@@ -744,10 +1068,125 @@ async function toggleAvaliacoes(produtoId: string) {
     loadingAvaliacoes.value[produtoId] = true
     try {
       const r = await api.get(`/auth/produtos/${produtoId}/avaliacoes`)
-      if (r.ok) avaliacoesPorProduto.value[produtoId] = await r.json()
+      if (r.ok) {
+        const data = await r.json() as Avaliacoes
+        avaliacoesPorProduto.value[produtoId] = data
+        // Hydrate the card's "Sua nota" widget from whatever the user has
+        // already rated, so the stars reflect their existing pick instead
+        // of starting at 0 every visit.
+        const mine = data.avaliacoes.find((a) => a.autor?.id === authStore.user?.id)
+        if (mine) minhaNotaCard.value[produtoId] = mine.nota
+      }
     } catch { /* swallow — the empty state will render */ }
     finally { loadingAvaliacoes.value[produtoId] = false }
   }
+}
+
+// ── Inline product rating (Phase 2/3, surfaced on the card) ─────────────────
+// Set of product ids the user has bought at least once. Anchors the "Sua
+// nota" widget — only buyers see it. Cancelled orders are excluded so a
+// throwaway pending+cancel cycle doesn't grant rating rights.
+const produtosComprados = computed<Set<string>>(() => {
+  const set = new Set<string>()
+  for (const c of compras.value) {
+    if (c.status === 'cancelado') continue
+    for (const i of c.itens) {
+      // Compra items reuse the produto_id column; fall back to the legacy
+      // post_id field if the API ever drops it.
+      const pid = (i as any).produto_id ?? (i as any).post_id
+      if (pid) set.add(pid)
+    }
+  }
+  return set
+})
+function comprouProduto(produtoId: string): boolean {
+  return produtosComprados.value.has(produtoId)
+}
+// Sellers can't rate their own product (CompraService.create refuses
+// self-buys, so no qualifying compra ever exists for the owner). The card
+// uses this to hide the rating row entirely instead of showing the disabled
+// hint — which would be confusing on your own listing.
+function isOwnProduto(p: Produto): boolean {
+  return !!authStore.user?.id && p.vendedor?.id === authStore.user.id
+}
+
+const minhaNotaCard = ref<Record<string, number>>({})
+
+// ── "Avaliar produto" modal ────────────────────────────────────────────────
+// Two-step flow: clicking a star on the card opens this modal pre-filled
+// with the clicked nota, so the user can adjust the rating *and* add a
+// short comment in the same gesture. Comment is optional — if the textarea
+// is empty we only POST the rating. The previous one-click-submit was
+// frictionless but didn't give the user a way to say *why* without diving
+// into the inline reviews accordion, which is the actual ask here.
+//
+// `avaliarTarget` is the produto being rated (we hold the ref directly so
+// avaliacao_media / avaliacao_count can be patched in-place on confirm).
+// `useBackButtonClose` mirrors the cart modal so Android back simply
+// closes instead of leaving the route.
+const showAvaliarModal = ref(false)
+const avaliarTarget = ref<Produto | null>(null)
+const avaliarNota = ref(0)
+const avaliarComentario = ref('')
+const enviandoAvaliacao = ref(false)
+useBackButtonClose(showAvaliarModal)
+
+function abrirAvaliarModal(p: Produto, nota: number) {
+  if (!nota) return
+  avaliarTarget.value = p
+  avaliarNota.value = nota
+  avaliarComentario.value = ''
+  showAvaliarModal.value = true
+}
+
+/**
+ * Submit the rating (and the optional comment if non-empty). The backend
+ * `AvaliacaoService.rate` upserts by (produto, usuário), so re-rating just
+ * updates — no need to track first-time vs change-rating. We patch the
+ * card's `★ X (Y)` summary in place from the returned aggregate, then
+ * find the just-created/updated avaliacao by author === current user so we
+ * can append the comment to *that* row's id (each comment is its own row
+ * server-side, so re-rating with a new comment never overwrites the old
+ * one). Cached reviews for this produto are dropped so the next
+ * "Ver avaliações ▾" expand re-fetches with the new entry inline.
+ */
+async function confirmarAvaliacao() {
+  const p = avaliarTarget.value
+  const nota = avaliarNota.value
+  if (!p || !nota) return
+  enviandoAvaliacao.value = true
+  try {
+    const res = await api.post(`/auth/produtos/${p.id}/avaliacoes`, { nota })
+    if (!res.ok) { message.error('Não foi possível avaliar'); return }
+    const updated = await res.json() as Avaliacoes
+    minhaNotaCard.value[p.id] = nota
+    p.avaliacao_media = updated.media
+    p.avaliacao_count = updated.total
+    delete avaliacoesPorProduto.value[p.id]
+
+    const texto = avaliarComentario.value.trim()
+    if (texto) {
+      const mine = updated.avaliacoes.find((a) => a.autor?.id === authStore.user?.id)
+      if (mine) {
+        const r = await api.post(`/auth/avaliacoes/${mine.id}/comentarios`, { comentario: texto })
+        if (!r.ok) { message.warning('Avaliação salva, mas o comentário falhou'); return }
+      }
+    }
+    // Show the *saved* nota in the toast — makes the upsert obvious. If the
+    // user is re-rating a produto they already evaluated, the total count
+    // won't change (server-side it's an upsert per (produto, usuário)), so
+    // we surface the resulting média alongside so they can see *something*
+    // moved. The stars emoji repeats `nota` times for a quick visual.
+    const stars = '★'.repeat(nota)
+    const mediaTxt = updated.media != null ? ` — média ${updated.media.toFixed(1)} (${updated.total})` : ''
+    message.success(
+      texto
+        ? `${stars} salvo com comentário${mediaTxt}`
+        : `${stars} salvo${mediaTxt}`,
+    )
+    showAvaliarModal.value = false
+  } catch { message.error('Erro de conexão') }
+  finally { enviandoAvaliacao.value = false }
 }
 
 // Novo produto modal
@@ -769,6 +1208,11 @@ function formatBRL(v: number | null | undefined): string {
 }
 function formatData(s: string): string {
   return s ? new Date(s).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
+}
+/** Date + hh:mm used by the audit modal so each workflow row is fully scoped. */
+function formatDataHora(s: string | null | undefined): string {
+  if (!s) return '—'
+  return new Date(s).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 function nomeUser(u: UserRef | null): string {
   return u?.nome ?? u?.username_slug ?? 'usuário'
@@ -850,6 +1294,16 @@ async function loadProdutos() {
     const data = res.ok ? await res.json() : { items: [], total: 0 }
     produtos.value = data.items ?? []
     produtosTotal.value = data.total ?? 0
+    // Seed the per-card "Sua nota" stars from each item's `minha_nota` so the
+    // user sees their existing rating immediately. Without this, re-rating a
+    // produto they already evaluated looks like a no-op — the card starts at
+    // 0★, they click 4★, the modal opens, the POST upserts (count stays the
+    // same since it was already 1), and they conclude their rating wasn't
+    // saved. With it, the card shows e.g. 5★ from the seed and they can see
+    // they're *changing* their nota.
+    for (const p of produtos.value) {
+      if (p.minha_nota != null) minhaNotaCard.value[p.id] = p.minha_nota
+    }
   } catch { produtos.value = []; produtosTotal.value = 0 } finally { loadingProdutos.value = false }
 }
 async function abrirProduto(p: Produto) {
@@ -932,11 +1386,36 @@ async function comentar(avaliacaoId: string) {
 }
 
 // ── Pedidos / vendas ─────────────────────────────────────────────────────────
-async function irMinhasCompras() {
-  comprarView.value = 'compras'
+/** Silent loader for the buyer's orders — used both by the "Minhas compras" */
+/** view switch and on mount (so `comprouProduto` works on the listing grid */
+/** immediately, without waiting for the user to open the orders tab). */
+async function loadMinhasCompras() {
   loadingPedidos.value = true
   try { const r = await api.get('/auth/compras/minhas'); compras.value = r.ok ? await r.json() : [] }
   finally { loadingPedidos.value = false }
+}
+async function irMinhasCompras() {
+  comprarView.value = 'compras'
+  await loadMinhasCompras()
+}
+/**
+ * Dispatcher for the Comprar sub-tab — fetches the orders list whenever the
+ * user switches to "Minhas compras" so the data is fresh, otherwise just
+ * flips the view. Keeps the click/load contract the old buttons had.
+ */
+function onComprarViewChange(name: string | number) {
+  const v = String(name) as 'produtos' | 'compras'
+  if (v === 'compras') irMinhasCompras()
+  else comprarView.value = v
+}
+/**
+ * Same shape for the Vender sub-tab. Both `irMeusAnuncios` and `irMinhasVendas`
+ * already set the view and fetch their respective list, so we just dispatch.
+ */
+function onVenderViewChange(name: string | number) {
+  const v = String(name) as 'anuncios' | 'vendas'
+  if (v === 'vendas') irMinhasVendas()
+  else irMeusAnuncios()
 }
 async function irMinhasVendas() {
   venderView.value = 'vendas'
@@ -948,15 +1427,135 @@ async function cancelar(c: Compra) {
   const r = await api.post(`/auth/compras/${c.id}/cancelar`, {})
   if (r.ok) { message.success('Pedido cancelado'); irMinhasCompras() } else message.error('Não foi possível cancelar')
 }
-async function naoRecebi(c: Compra) {
-  const item = c.itens?.[0]
-  if (!item) return
-  const r = await api.post(`/auth/compras/${c.id}/itens/${item.id}/nao-entregue`, { note: 'Não recebido' })
-  if (r.ok) { message.success('Reportado ao vendedor'); irMinhasCompras() } else message.error('Falha ao reportar')
+// ── "Não recebi" confirm modal ─────────────────────────────────────────────
+// The buyer's "Não recebi" button is destructive in tone (the seller gets a
+// notification + the order shows a dispute tag), so we route it through a
+// confirm dialog instead of POSTing on first tap. `compraNaoRecebi` is null
+// when the modal is closed; `enviandoNaoRecebi` disables the confirm button
+// during the in-flight POST so a fast double-tap can't double-report.
+const compraNaoRecebi = ref<Compra | null>(null)
+const enviandoNaoRecebi = ref(false)
+
+/** Returns true if any item in the order has been flagged by the buyer. */
+function temNaoEntregue(c: Compra): boolean {
+  return (c.itens ?? []).some((i) => i.nao_entregue)
 }
-async function acaoVenda(c: Compra, acao: 'separar' | 'conferir' | 'entregar') {
-  const r = await api.post(`/auth/compras/${c.id}/${acao}`, {})
-  if (r.ok) { message.success('Pedido atualizado'); irMinhasVendas() } else message.error('Falha ao atualizar')
+
+function naoRecebi(c: Compra) {
+  compraNaoRecebi.value = c
+}
+function cancelarNaoRecebi() {
+  compraNaoRecebi.value = null
+}
+async function confirmarNaoRecebi() {
+  const c = compraNaoRecebi.value
+  const item = c?.itens?.[0]
+  if (!c || !item) return
+  enviandoNaoRecebi.value = true
+  try {
+    const r = await api.post(`/auth/compras/${c.id}/itens/${item.id}/nao-entregue`, { note: 'Não recebido' })
+    if (r.ok) {
+      message.success('Reportado ao vendedor')
+      compraNaoRecebi.value = null
+      irMinhasCompras()
+    } else message.error('Falha ao reportar')
+  } finally { enviandoNaoRecebi.value = false }
+}
+// ── Minhas vendas — tick row + audit modal + status filter ─────────────────
+// `acaoVendaPendente` tracks the in-flight compra id so the tick row can
+// disable all its checkboxes during the POST (prevents a fast double-tap
+// from ticking *the next step* before the list has refetched). Used by the
+// `:disabled` binding on each `n-checkbox` in the workflow row.
+const acaoVendaPendente = ref<string | null>(null)
+
+/**
+ * Ordered workflow steps the seller can tick through. Order is the same as
+ * the backend transitions (`pago → separado → conferido → entregue`),
+ * which `isStepDone` / `isStepActionable` use to decide what's checked vs
+ * what's the next clickable box. `key` is the *status the step represents*;
+ * `action` is the verb the backend route expects.
+ */
+const workflowSteps = [
+  { key: 'pago' as const,       label: 'Pago',      action: null },
+  { key: 'separado' as const,   label: 'Separado',  action: 'separar' as const },
+  { key: 'conferido' as const,  label: 'Conferido', action: 'conferir' as const },
+  { key: 'entregue' as const,   label: 'Entregue',  action: 'entregar' as const },
+]
+type WorkflowKey = typeof workflowSteps[number]['key']
+type WorkflowAction = Exclude<typeof workflowSteps[number]['action'], null>
+
+const statusOrder: Record<string, number> = { pago: 1, separado: 2, conferido: 3, entregue: 4 }
+/** True if `c` is already at this step or beyond — checks the box + disables it. */
+function isStepDone(c: Compra, step: WorkflowKey): boolean {
+  return (statusOrder[c.status] ?? 0) >= (statusOrder[step] ?? 0)
+}
+/** True if this step is *next* and the seller can click it now. `pago` is */
+/** never actionable (the PIX webhook owns it). */
+function isStepActionable(c: Compra, step: WorkflowKey): boolean {
+  if (step === 'pago') return false
+  const curr = statusOrder[c.status] ?? 0
+  const want = statusOrder[step] ?? 0
+  return want === curr + 1
+}
+
+async function tickVenda(c: Compra, action: WorkflowAction | null) {
+  if (!action || acaoVendaPendente.value) return
+  acaoVendaPendente.value = c.id
+  try {
+    const r = await api.post(`/auth/compras/${c.id}/${action}`, {})
+    if (r.ok) { message.success('Pedido atualizado'); await irMinhasVendas() }
+    else message.error('Falha ao atualizar')
+  } finally { acaoVendaPendente.value = null }
+}
+
+// ── Status filter chips above the vendas list ──────────────────────────────
+// `null` ⇒ "Todos" (no filter). Counts are computed from the *unfiltered*
+// vendas array so each chip can show e.g. "Pago (3)" — the seller sees
+// where the workload is without having to click through.
+const vendasStatusFiltro = ref<string | null>(null)
+const VENDAS_STATUS_OPTIONS: ReadonlyArray<{ label: string; value: string | null }> = [
+  { label: 'Todos',       value: null },
+  { label: 'Pago',        value: 'pago' },
+  { label: 'Separado',    value: 'separado' },
+  { label: 'Conferido',   value: 'conferido' },
+  { label: 'Entregue',    value: 'entregue' },
+  { label: 'Reembolsado', value: 'reembolsado' },
+  { label: 'Cancelado',   value: 'cancelado' },
+  { label: 'Aguardando',  value: 'pending' },
+]
+const vendasFilterOptions = computed(() => VENDAS_STATUS_OPTIONS.map((o) => ({
+  ...o,
+  count: o.value == null ? vendas.value.length : vendas.value.filter((c) => c.status === o.value).length,
+})))
+const vendasFiltradas = computed(() => {
+  if (!vendasStatusFiltro.value) return vendas.value
+  return vendas.value.filter((c) => c.status === vendasStatusFiltro.value)
+})
+
+// ── Audit modal — opens on row click, shows every workflow step that fired ─
+const showAuditoria = ref(false)
+const auditoriaCompra = ref<Compra | null>(null)
+useBackButtonClose(showAuditoria)
+
+function abrirAuditoria(c: Compra) {
+  auditoriaCompra.value = c
+  showAuditoria.value = true
+}
+
+/** Rows for the audit modal in chronological order. Cancelado is only */
+/** included if its timestamp is set, so a healthy order doesn't show a */
+/** ghost "—" row. Reembolsado isn't in workflow_at form on the backend, */
+/** so we synthesise it from `c.status` + the venda's vendedor. */
+function auditoriaRows(c: Compra): Array<{ key: string; label: string; at: string | null; por: UserRef | null; tone: 'ok' | 'error' | 'muted' }> {
+  const rows: Array<{ key: string; label: string; at: string | null; por: UserRef | null; tone: 'ok' | 'error' | 'muted' }> = []
+  rows.push({ key: 'criado',    label: 'Pedido criado',      at: c.workflow.criado.at,    por: c.workflow.criado.por,    tone: 'ok' })
+  if (c.workflow.pago.at)       rows.push({ key: 'pago',      label: 'Pago',               at: c.workflow.pago.at,       por: c.workflow.pago.por,       tone: 'ok' })
+  if (c.workflow.separado.at)   rows.push({ key: 'separado',  label: 'Separado',           at: c.workflow.separado.at,   por: c.workflow.separado.por,   tone: 'ok' })
+  if (c.workflow.conferido.at)  rows.push({ key: 'conferido', label: 'Conferido',          at: c.workflow.conferido.at,  por: c.workflow.conferido.por,  tone: 'ok' })
+  if (c.workflow.entregue.at)   rows.push({ key: 'entregue',  label: 'Entregue',           at: c.workflow.entregue.at,   por: c.workflow.entregue.por,   tone: 'ok' })
+  if (c.workflow.cancelado.at)  rows.push({ key: 'cancelado', label: 'Cancelado',          at: c.workflow.cancelado.at,  por: c.workflow.cancelado.por,  tone: 'error' })
+  if (c.status === 'reembolsado') rows.push({ key: 'reembolsado', label: 'Reembolsado',    at: c.workflow.pago.at ?? c.criado_em, por: c.vendedor,        tone: 'muted' })
+  return rows
 }
 async function reembolsar(c: Compra) {
   const r = await api.post(`/auth/compras/${c.id}/reembolsar`, {})
@@ -1045,7 +1644,20 @@ onMounted(async () => {
   } catch { /* ignore */ }
   loadProdutos()
   loadEnderecos()
+  // Silent — feeds `produtosComprados` so the "Sua nota" widget shows up on
+  // the card grid without waiting for the user to open the Compras tab.
+  loadMinhasCompras()
+  // Idempotent — TopMenu also hydrates the cart on login. Calling here too
+  // covers landing directly on /mercado after a refresh (TopMenu's onMounted
+  // runs in parallel; either path populates the store before the user can
+  // click "+" on a card).
+  cartStore.hydrate()
+  window.addEventListener('scroll', onScroll, { passive: true })
   await handleDeepLink()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', onScroll)
 })
 
 /**
@@ -1112,6 +1724,38 @@ $tablet: 640px
   justify-content: center
   flex-wrap: wrap
   margin-bottom: 10px
+
+// Sub-tab strip shared by Comprar (Produtos / Minhas compras) and Vender
+// (Meus anúncios / Minhas vendas + "+ Anunciar"). Sticky-pinned just below
+// the fixed TopMenu (~80px tall) so it's always at the top of the viewport
+// whenever it's visible; collapses with a smooth `max-height` transition
+// when `hideTabs` is true so the page content slides up into the freed
+// space; on any upward scroll the strip re-expands right where the user is
+// looking (the top of the screen) instead of wherever document flow would
+// place it. Background matches TopMenu's dark band so the strip reads as
+// an extension of the top chrome while stuck. The 160px max-height is sized
+// to fit the Vender layout (tabs row + "+ Anunciar" row); max-height is an
+// upper bound for the transition so the Comprar side (tabs only) is fine.
+.subtabs-strip
+  position: sticky
+  top: 80px
+  z-index: 50
+  background-color: rgb(24, 24, 28)
+  overflow: hidden
+  max-height: 160px
+  opacity: 1
+  transition: max-height 0.25s ease, opacity 0.25s ease
+
+  &.subtabs-hidden
+    max-height: 0
+    opacity: 0
+
+// "+ Anunciar" sits centered just below the Vender tabs, inside the same
+// sticky strip so they hide/show together on scroll.
+.anunciar-row
+  display: flex
+  justify-content: center
+  padding: 6px 0 8px
 
 .search-container
   margin-bottom: 10px
@@ -1255,6 +1899,54 @@ $tablet: 640px
 .ver-avaliacoes
   font-size: 0.78rem
 
+// Inline "Sua nota" rate widget — sits just under the rating summary on the
+// card, but only renders for products the current user has actually bought
+// (see `comprouProduto` in the script). Compact label + small n-rate stars.
+.produto-avaliar-row
+  display: flex
+  align-items: center
+  gap: 8px
+  margin-top: 4px
+
+  // Logged-in non-buyer state — dim everything so it doesn't compete with
+  // the live widgets on neighbouring cards but is still readable as the
+  // explanation it is.
+  &.is-disabled .produto-avaliar-label
+    color: rgba(255, 255, 255, 0.4)
+    font-style: italic
+
+.produto-avaliar-label
+  font-size: 0.78rem
+  color: rgba(255, 255, 255, 0.6)
+
+// "Avaliar produto" modal layout — two stacked field-rows + a right-aligned
+// action footer. Stars row stays inline (label + rate side-by-side); the
+// comment row stacks the label on top so the textarea gets full width.
+.avaliar-modal-row
+  display: flex
+  align-items: center
+  gap: 10px
+  margin-bottom: 14px
+
+  &.stacked
+    flex-direction: column
+    align-items: stretch
+    gap: 6px
+
+.avaliar-modal-label
+  font-size: 0.86rem
+  color: rgba(255, 255, 255, 0.85)
+
+.avaliar-modal-opt
+  font-size: 0.78rem
+  color: rgba(255, 255, 255, 0.5)
+  font-weight: normal
+
+.avaliar-modal-actions
+  display: flex
+  justify-content: flex-end
+  gap: 8px
+
 // Lazy-loaded reviews accordion under the rating row. Self-contained scroll
 // (capped height) so a chatty seller doesn't push the buy controls off the
 // card on mobile.
@@ -1361,10 +2053,112 @@ $tablet: 640px
   color: rgba(255, 255, 255, 0.6)
   margin-top: 2px
 
+// Warn-tone variant for the "Comprador reportou não recebimento" note on
+// the seller's venda row. Same size + position as `.pedido-sub` so the
+// metadata stack stays uniform, but a desaturated red so it reads as a
+// flag without screaming red-on-dark.
+.pedido-sub-warn
+  color: #e88c8c
+
+// Container for the status tag + (optional) "Comprador não recebeu"
+// dispute tag. Inline-flex so they sit together on the right of
+// `.pedido-topo` and wrap to a new line on a narrow phone instead of
+// pushing the título off the row.
+.status-tags
+  display: inline-flex
+  gap: 6px
+  flex-wrap: wrap
+  justify-content: flex-end
+
 .pedido-acoes
   display: flex
   gap: 8px
   margin-top: 8px
+
+// Title row turned into a tap-target for the audit modal — cursor + a
+// hover wash so it reads as clickable without changing the layout. Only
+// applied on Minhas vendas (the cursor on Minhas compras would be a lie).
+.pedido-topo-clickable
+  cursor: pointer
+  border-radius: 6px
+  margin: -2px -4px 0
+  padding: 2px 4px
+  transition: background-color 0.15s
+
+  &:hover
+    background-color: rgba(255, 255, 255, 0.04)
+
+// Tick row of checkboxes for Pago / Separar / Conferir / Entregar. The
+// per-step `disabled` state on the n-checkbox already greys out the
+// non-actionable boxes; this row just lays them out evenly and gives the
+// labels the same muted-white tone as the rest of the pedido metadata.
+.workflow-row
+  display: flex
+  flex-wrap: wrap
+  gap: 12px
+  margin-top: 10px
+  padding: 8px 10px
+  background: rgba(255, 255, 255, 0.03)
+  border-radius: 6px
+
+  :deep(.n-checkbox)
+    font-size: 0.82rem
+
+// Status filter chips above the vendas list. `flex-wrap` so the row
+// breaks cleanly on a phone (we have 8 chips, more than fit on one line).
+.status-filter-row
+  display: flex
+  flex-wrap: wrap
+  gap: 6px
+  margin-bottom: 12px
+
+.status-filter-count
+  opacity: 0.65
+  margin-left: 2px
+
+// Audit modal rows — one per workflow step that actually fired. Vertical
+// stack with a tiny accent dot per row, label on top + actor/timestamp
+// meta beneath. Tones mirror the status tag colors: ok=primary green,
+// error=red (cancel), muted=neutral (refund).
+.audit-row
+  padding: 10px 0
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06)
+
+  &:last-child
+    border-bottom: none
+
+.audit-row-head
+  display: flex
+  align-items: center
+  gap: 8px
+
+.audit-row-icon
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  width: 20px
+  height: 20px
+  border-radius: 50%
+  font-size: 0.75rem
+  font-weight: 600
+  color: #000
+
+.audit-row-icon-ok
+  background-color: #7fe7c4
+.audit-row-icon-error
+  background-color: #e88c8c
+.audit-row-icon-muted
+  background-color: rgba(255, 255, 255, 0.4)
+
+.audit-row-label
+  font-weight: 500
+  color: rgba(255, 255, 255, 0.9)
+
+.audit-row-meta
+  margin-top: 4px
+  margin-left: 28px
+  font-size: 0.78rem
+  color: rgba(255, 255, 255, 0.6)
 
 .campo
   display: flex
@@ -1532,19 +2326,56 @@ $tablet: 640px
   @media (min-width: $tablet)
     width: 45rem
 
-.bottom-item
+// Matches MinhasPlantas's `.bottom-action-btn` shape: vertical icon-on-top /
+// label-below stack, smaller label font, subtle hover. Mercado adds an
+// `.active` modifier (Comprar/Vender is a toggle, unlike MinhasPlantas's
+// pure-action buttons) — the active state is signaled by Naive UI's dark-
+// theme primary (`#7fe7c4`, the same color TopMenu's n-tabs underline and
+// active-tab text fade to) AND a 2px line at the top edge, mirroring
+// TopMenu's underline but flipped to the top because this is the bottom
+// bar.
+//
+// The line is a `::before` pseudo-element so the button's content doesn't
+// shift between states (an alternative border-top would change the box
+// model on toggle). Always rendered as transparent + transitioned to the
+// primary when active for a smooth color-fade indicator.
+.bottom-action-btn
+  position: relative
   flex: 1
-  background: transparent
-  border: none
-  color: rgba(255, 255, 255, 0.6)
-  font-size: 0.95rem
-  font-weight: 600
-  cursor: pointer
   display: flex
+  flex-direction: column
   align-items: center
   justify-content: center
-  gap: 6px
+  gap: 3px
+  background: none
+  border: none
+  cursor: pointer
+  color: rgba(255, 255, 255, 0.75)
+  font-size: 0.72rem
+  font-family: inherit
+  padding: 0
+  transition: background-color 0.15s, color 0.15s
+
+  &::before
+    content: ''
+    position: absolute
+    top: 0
+    left: 0
+    right: 0
+    height: 2px
+    background-color: transparent
+    transition: background-color 0.15s
+
+  &:hover
+    background-color: rgba(255, 255, 255, 0.06)
+    color: #fff
+
+  &:active
+    background-color: rgba(255, 255, 255, 0.1)
+
   &.active
-    color: #36ad6a
-    border-top: 2px solid #36ad6a
+    color: #7fe7c4
+
+    &::before
+      background-color: #7fe7c4
 </style>

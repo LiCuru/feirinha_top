@@ -144,6 +144,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/AuthStore'
 import { useNotificacoesStore } from '../stores/NotificacoesStore'
 import { useChatStore } from '../stores/ChatStore'
+import { useCartStore } from '../stores/CartStore'
 import { ensureConnection, disconnect } from '../utils/realtime'
 import ChatIcon from './ChatIcon.vue'
 import NotificacoesIcon from './NotificacoesIcon.vue'
@@ -159,6 +160,7 @@ const showLogoutConfirm = ref(false)
 // held this for the same reason.
 const notifStore = useNotificacoesStore()
 const chatStore = useChatStore()
+const cartStore = useCartStore()
 
 const router = useRouter()
 const route = useRoute()
@@ -256,10 +258,14 @@ watch(
   (token) => {
     if (token) {
       ensureConnection(token)
+      // Force a re-hydrate on every token flip so a login switch picks up
+      // the new user's persistent cart instead of carrying over stale items.
+      cartStore.hydrate(true)
     } else {
       disconnect()
       notifStore.reset()
       chatStore.reset()
+      cartStore.reset()
     }
   },
   { immediate: false },
@@ -274,7 +280,7 @@ onMounted(async () => {
   chatStore.init()
   if (authStore.sessionToken) {
     ensureConnection(authStore.sessionToken)
-    await Promise.all([notifStore.refreshCount(), chatStore.refreshUnread()])
+    await Promise.all([notifStore.refreshCount(), chatStore.refreshUnread(), cartStore.hydrate()])
   }
 })
 

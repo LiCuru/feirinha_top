@@ -1,8 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.entregarCompra = exports.conferirCompra = exports.separarCompra = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
+exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.entregarCompra = exports.conferirCompra = exports.separarCompra = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
 const produtoVendaService_1 = require("../services/marketplace/produtoVendaService");
 const compraService_1 = require("../services/marketplace/compraService");
+const carrinhoService_1 = require("../services/marketplace/carrinhoService");
 const avaliacaoService_1 = require("../services/marketplace/avaliacaoService");
 const avaliacaoVendedorService_1 = require("../services/marketplace/avaliacaoVendedorService");
 const notificacaoService_1 = require("../services/marketplace/notificacaoService");
@@ -55,7 +56,8 @@ const listMeusProdutos = async (req, res) => {
 exports.listMeusProdutos = listMeusProdutos;
 const searchProdutos = async (req, res) => {
     try {
-        if (!requireAuth(req, res))
+        const userId = requireAuth(req, res);
+        if (!userId)
             return;
         const num = (v) => (typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v)) ? Number(v) : null);
         res.json(await produtoVendaService_1.ProdutoVendaService.search({
@@ -68,6 +70,9 @@ const searchProdutos = async (req, res) => {
             page: num(req.query.page),
             pageSize: num(req.query.page_size),
             vendedorSlug: typeof req.query.vendedor_slug === 'string' ? req.query.vendedor_slug : null,
+            // Surface this viewer's own rating per item so the Mercado card can
+            // pre-fill the "Sua nota" stars (upsert obviousness — see service).
+            forUserId: userId,
         }));
     }
     catch (e) {
@@ -77,9 +82,10 @@ const searchProdutos = async (req, res) => {
 exports.searchProdutos = searchProdutos;
 const getProduto = async (req, res) => {
     try {
-        if (!requireAuth(req, res))
+        const userId = requireAuth(req, res);
+        if (!userId)
             return;
-        res.json(await produtoVendaService_1.ProdutoVendaService.getById(req.params.produtoId));
+        res.json(await produtoVendaService_1.ProdutoVendaService.getById(req.params.produtoId, userId));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -173,6 +179,57 @@ const createCarrinho = async (req, res) => {
     }
 };
 exports.createCarrinho = createCarrinho;
+// ── Persistent shopping cart (distinct from `createCarrinho`, which is the
+// checkout-from-cart bulk-order endpoint). These four operate on
+// `carrinho_item` so the cart survives reloads / re-logins.
+const getCarrinho = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await carrinhoService_1.CarrinhoService.get(userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getCarrinho = getCarrinho;
+const setCarrinhoItem = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await carrinhoService_1.CarrinhoService.setItem(userId, req.params.produtoId, req.body?.quantidade));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.setCarrinhoItem = setCarrinhoItem;
+const removeCarrinhoItem = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await carrinhoService_1.CarrinhoService.removeItem(userId, req.params.produtoId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.removeCarrinhoItem = removeCarrinhoItem;
+const clearCarrinho = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await carrinhoService_1.CarrinhoService.clear(userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.clearCarrinho = clearCarrinho;
 const getCompra = async (req, res) => {
     try {
         const userId = requireAuth(req, res);

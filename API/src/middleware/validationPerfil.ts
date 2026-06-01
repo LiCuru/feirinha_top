@@ -555,6 +555,14 @@ export const avaliarProdutoBody = Joi.object({
     nota: Joi.number().integer().min(1).max(5).required(),
 });
 
+// PUT /auth/carrinho/itens/:produtoId — set the absolute quantity for one
+// cart line. 0 isn't accepted here (the route translates "set to 0" into
+// DELETE on the client); allowing it would mean a successful PUT could
+// silently remove an item, which makes the API contract muddier.
+export const setCarrinhoItemBody = Joi.object({
+    quantidade: Joi.number().integer().min(1).max(9999).required(),
+});
+
 export const comentarAvaliacaoBody = Joi.object({
     comentario: Joi.string().trim().min(1).max(2000).required(),
 });

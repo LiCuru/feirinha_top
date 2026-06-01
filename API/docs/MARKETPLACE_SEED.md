@@ -37,25 +37,43 @@ populated so the API surfaces them in seller/buyer listings.
 ## What each user sees on first login
 
 - **Maria** — 4 listings (Tomate Orgânico, Alface Crespa, Cenoura Brasília,
-  Manjericão Fresco). Sales to Pedro in `pending` / `pago` / `separado`
-  states plus part of Lia's cart order. Unread `pedido_pago` notification on
-  the bell + chat threads with Pedro for two orders.
+  Manjericão Fresco). Sales spread across **6 statuses** so every chip in
+  the Minhas-vendas filter strip is populated: `pending` (Pedro/Tomate +
+  Lia/Tomate-cart), `pago` (Pedro/Alface), `separado` (Pedro/Cenoura),
+  `conferido` (Lia/Manjericão), `entregue` (Pedro/Cenoura — a 2ª compra),
+  `cancelado` (Lia/Tomate). Unread `pedido_pago` notification on the bell
+  + chat threads with Pedro for two orders. 5★ from Pedro and 4★ from Lia
+  on Tomate Orgânico (with her own reply on Pedro's review), and a 4★ from
+  Pedro on Cenoura Brasília.
 - **José** — 4 listings (Mel Silvestre, Café Especial, Ovos Caipira, Queijo
-  Minas). Sales to Lia in `conferido`, to Pedro in `entregue`, and Lia's
-  `entregue + não-recebi` dispute (the `pedido_nao_entregue` notification
-  fires on the bell). 5★ seller rating from Pedro and a product review on
-  Café Especial with his own comment thread.
+  Minas). Sales across **7 statuses** in Minhas vendas: `pago` (Lia/Mel),
+  `separado` (Pedro/Ovos), `conferido` (Lia/Mel — a 2ª compra), `entregue`
+  (Pedro/Café), `entregue + não-recebi` ×2 (Lia/Ovos and Pedro/Queijo —
+  both show the red "Comprador não recebeu" tag next to the status, and
+  fire the `pedido_nao_entregue` notification), `reembolsado` (Pedro/Café
+  — a 2ª compra) and `cancelado` (Lia/Queijo). 5★ seller rating from
+  Pedro, product reviews from Pedro (Café Especial 5★, with José's own
+  comment) and Lia (Mel Silvestre 5★).
 - **Ana** — 4 listings (Banana Prata, Mandioca Amarela, Goiaba Vermelha,
-  Pimenta Biquinho). A `reembolsado` sale to Lia, a `cancelado` order from
-  Pedro, and a share of Lia's cart. 3★ seller rating from Lia.
-- **Pedro** — buyer with 5 single-seller orders covering every state
-  (`pending` → `pago` → `separado` → `entregue` → `cancelado`), a delivery
-  address (Av Paulista 1000, Bela Vista, São Paulo), and chat threads with
-  Maria + José.
+  Pimenta Biquinho). Sales across **7 statuses**: `pending` (Lia/Mandioca-
+  cart), `pago` (Pedro/Mandioca — a 2ª compra), `separado` (Lia/Goiaba),
+  `conferido` (Pedro/Banana), `entregue` (Lia/Pimenta), `reembolsado`
+  (Lia/Banana) and `cancelado` (Pedro/Pimenta — a 2ª compra). 3★ seller
+  rating from Lia (left after her refund).
+- **Pedro** — buyer with 6 single-seller orders covering every state
+  (`pending` → `pago` → `separado` → `entregue` → `entregue + não-recebi`
+  → `cancelado`), a delivery address (Av Paulista 1000, Bela Vista, São
+  Paulo), chat threads with Maria + José, and product reviews on Tomate
+  Orgânico / Cenoura Brasília / Café Especial. His Queijo Minas order is
+  the `entregue + não-recebi` one — Minhas compras shows it with the
+  "Aguardando vendedor" tag (the buyer-side post-report state). Cannot
+  rate Pimenta Biquinho — that compra is `cancelado` and the bought-gate
+  excludes it.
 - **Lia** — buyer with 4 orders (`conferido`, `entregue + não-recebi`,
   `reembolsado`, plus a multi-seller cart that split into two compras), a
-  delivery address (Rua das Flores 42, Vila Mariana, São Paulo), and seller
-  ratings on José + Ana.
+  delivery address (Rua das Flores 42, Vila Mariana, São Paulo), seller
+  ratings on José + Ana, and product reviews on Tomate Orgânico / Mel
+  Silvestre / Banana Prata.
 
 ## Data summary
 
@@ -64,15 +82,31 @@ What `--reset && npm run seed:marketplace` produces:
 - 5 usuário rows (with `usuario_password` + `usuario_nome`)
 - 12 `produto_venda` rows, each with one placeholder `imagem`
 - 2 endereço rows + their `usuario_endereco` links
-- 10 compra rows: 8 single-seller (one per reachable status) + 2 from the cart
-- 1 product review with a seller comment (Phase 3)
+- 22 compra rows: 20 single-seller + 2 from the cart. Every reachable
+  status is covered (pending / pago / separado / conferido / entregue /
+  entregue+não-recebi / reembolsado / cancelado), and the spread is wide
+  *per seller* — Maria has 6 distinct statuses, José has 7, Ana has 7 —
+  so the new Minhas-vendas status filter chips (`Mercado.vue:294-313`)
+  are populated with non-zero counts no matter which seller is logged in.
+  `entregue+não-recebi` appears twice (once per buyer) so both José's
+  vendas show the Phase-8 dispute tag and both buyers' compras show the
+  post-report "Aguardando vendedor" tag.
+- 6 product reviews across 5 produtos — Café Especial 5★, Cenoura Brasília
+  4★, Mel Silvestre 5★, Banana Prata 2★, and Tomate Orgânico with two
+  reviewers (Pedro 5★ + Lia 4★, média 4.5 — the only produto whose average
+  isn't trivially equal to its single rating). Two seller replies sit on
+  those reviews (José on Café, Maria on Tomate). Each rating is backed by a
+  non-cancelado compra so the AvaliacaoService "must have bought" gate
+  passes; Pedro's cancelado order for Pimenta Biquinho is intentionally
+  excluded to exercise the deny path manually in the UI.
 - 4 seller ratings (so Phase 2 aggregates are non-empty)
 - 3 chat threads with 6 messages between them (Phase 11b)
-- ~15–20 notification rows generated as side-effects of the workflows above
+- ~25–30 notification rows generated as side-effects of the workflows above
   (`pedido_pago` → seller, `pedido_separado` / `pedido_conferido` /
   `pedido_entregue` → buyer, `pedido_reembolsado` → buyer,
-  `pedido_nao_entregue` → seller, `nova_avaliacao` → seller,
-  `nova_mensagem` → recipient)
+  `pedido_nao_entregue` → seller, `nova_avaliacao` → seller — one per
+  product *and* per seller rating, so the 6 + 4 = 10 ratings each emit one,
+  `nova_mensagem` → recipient — one per chat message)
 - Commission split: `MARKETPLACE_COMMISSION_PCT=10` is set for the seed run,
   so every `pagamento_pix` row records non-zero `seller_amount` /
   `platform_amount` / `splits.commission_pct`.

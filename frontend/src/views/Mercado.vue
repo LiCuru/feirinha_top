@@ -1,9 +1,13 @@
 <template>
   <n-dialog-provider>
     <div class="mercado">
-      <div class="container">
-        <h1 class="titulo">Mercado</h1>
-      </div>
+      <!--
+        The top-level "Mercado" h1 was removed: each tab content area now
+        carries its own `.view-titulo` heading (Produtos, Minhas compras,
+        Meus anúncios, Minhas vendas), so a single shared title would just
+        duplicate the per-view title beneath it. The page identity is
+        already telegraphed by the active app-nav icon in TopMenu.
+      -->
 
       <!-- ══════════════ COMPRAR ══════════════ -->
       <template v-if="modo === 'comprar'">
@@ -13,27 +17,57 @@
           renders the count badge and opens this view's cart modal.
         -->
         <!--
-          Same n-tabs shape TopMenu uses for its top-of-app navigation: type
-          "line" with the underline indicator + `space-evenly` so the two
-          panes split the strip width. `onComprarViewChange` short-circuits
-          straight into `irMinhasCompras` when the user lands on that pane so
-          the orders list is fetched on switch (same behavior the old buttons
-          had). The `subtabs-hidden` class collapses the strip on scroll-down
-          and re-opens it on scroll-up — see `onScroll` in the script.
+          Teleported into TopMenu's `#topmenu-actions-slot` so the
+          Produtos/Minhas-compras sub-tabs live in the *remaining space to
+          the left of the cart/chat/notif icons* — instead of taking their
+          own strip beneath the menu. The teleport target sits inside the
+          already-fixed `.containerDoContainer` from TopMenu.vue, so this
+          strip pins to the top of the viewport for free; no separate
+          sticky/scroll-hide logic needed here anymore.
         -->
-        <div class="container subtabs-strip" :class="{ 'subtabs-hidden': hideTabs }">
+        <!--
+          Icon-only sub-tabs, same shape as TopMenu's app-nav: `n-icon` size
+          20 + inline SVG with `fill="currentColor"`, so the icon tracks the
+          active/inactive tab colour the same way. `title` gives a hover
+          tooltip and screen-reader label since the text is gone.
+            • Produtos       → storefront (browse the marketplace)
+            • Minhas compras → package (orders I've received)
+        -->
+        <Teleport to="#topmenu-actions-slot">
           <n-tabs
             :value="comprarView"
             type="line"
             justify-content="space-evenly"
+            class="mercado-subtabs"
             @update:value="onComprarViewChange"
           >
-            <n-tab-pane name="produtos" tab="Produtos" />
-            <n-tab-pane name="compras"  tab="Minhas compras" />
+            <n-tab-pane name="produtos">
+              <template #tab>
+                <n-icon :size="20" title="Produtos" style="vertical-align: middle;">
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M21.9,8.89L20.85,4.52C20.63,3.62 19.85,3 18.94,3H5.05C4.15,3 3.36,3.63 3.15,4.52L2.1,8.89C1.86,9.91 2.08,10.95 2.71,11.76C2.79,11.87 2.9,11.95 3,12.05V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12.05C21.1,11.96 21.21,11.87 21.29,11.77C21.92,10.96 22.15,9.91 21.9,8.89M13,5H14.96L15.5,9.52C15.55,9.91 15.42,10.31 15.16,10.6C14.94,10.85 14.63,11 14.22,11C13.55,11 13,10.41 13,9.69V5M8.49,9.52L9.04,5H11V9.69C11,10.41 10.45,11 9.71,11C9.37,11 9.06,10.85 8.83,10.6C8.58,10.31 8.45,9.91 8.49,9.52M4.04,9.36L5.05,5H7.02L6.44,9.86C6.36,10.51 5.84,11 5.23,11C4.74,11 4.43,10.69 4.3,10.52C4.03,10.2 3.94,9.78 4.04,9.36M5,19V12.97C5.08,12.98 5.15,13 5.23,13C6.1,13 6.89,12.64 7.47,12.05C8.07,12.65 8.86,13 9.76,13C10.62,13 11.39,12.64 11.97,12.07C12.56,12.64 13.35,13 14.24,13C15.07,13 15.87,12.65 16.47,12.05C17.05,12.64 17.84,13 18.71,13C18.79,13 18.86,12.98 18.94,12.97V19H5M18.91,4.99L19.96,9.36C20.06,9.78 19.97,10.19 19.71,10.52C19.57,10.69 19.27,11 18.77,11C18.16,11 17.63,10.51 17.56,9.86L16.98,5L18.91,4.99Z" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
+            <n-tab-pane name="compras">
+              <template #tab>
+                <n-icon :size="20" title="Minhas compras" style="vertical-align: middle;">
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M21,16.5C21,16.88 20.79,17.21 20.47,17.38L12.57,21.82C12.41,21.94 12.21,22 12,22C11.79,22 11.59,21.94 11.43,21.82L3.53,17.38C3.21,17.21 3,16.88 3,16.5V7.5C3,7.12 3.21,6.79 3.53,6.62L11.43,2.18C11.59,2.06 11.79,2 12,2C12.21,2 12.41,2.06 12.57,2.18L20.47,6.62C20.79,6.79 21,7.12 21,7.5V16.5M12,4.15L6.04,7.5L12,10.85L17.96,7.5L12,4.15M5,15.91L11,19.29V12.58L5,9.21V15.91M19,15.91V9.21L13,12.58V19.29L19,15.91Z" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
           </n-tabs>
-        </div>
+        </Teleport>
 
         <template v-if="comprarView === 'produtos'">
+          <!-- View title — same shape EspecieProfile uses (centered .container -->
+          <!-- wrapper, `view-titulo` matches that view's h1 styling). -->
+          <div class="container">
+            <h1 class="view-titulo">Produtos</h1>
+          </div>
           <div class="container search-container">
             <n-input v-model:value="busca" placeholder="Buscar produtos…" clearable @update:value="onBuscaInput" />
           </div>
@@ -220,6 +254,7 @@
         </template>
 
         <div v-else class="container">
+          <h1 class="view-titulo">Minhas compras</h1>
           <n-spin v-if="loadingPedidos" />
           <n-empty v-else-if="compras.length === 0" description="Você ainda não comprou nada" />
           <div v-else class="lista">
@@ -250,28 +285,56 @@
       <!-- ══════════════ VENDER ══════════════ -->
       <template v-else>
         <!--
-          Same scroll-aware sticky strip the Comprar side uses — n-tabs for the
-          two views + the "+ Anunciar" action button right below them, all
-          inside one `.subtabs-strip` so they hide and re-appear together when
-          the user scrolls. `onVenderViewChange` short-circuits straight into
-          the existing load helpers so the data is fetched on switch.
+          Same teleport pattern as the Comprar tabs above — Meus-anúncios /
+          Minhas-vendas slot into the TopMenu icons row. The "+ Anunciar"
+          button is an *action*, not navigation, so it stays in its own
+          slim strip beneath the bar (still scroll-hides via `subtabs-strip`
+          so a long anúncios list reclaims the row when scrolling down).
         -->
-        <div class="container subtabs-strip" :class="{ 'subtabs-hidden': hideTabs }">
+        <!--
+          Vender-side icon-only sub-tabs, same TopMenu shape as Comprar.
+            • Meus anúncios → list-in-square (my listings on the marketplace)
+            • Minhas vendas → stacked cash (money received from sales)
+          The "Vender" bottom-bar button already uses a price-tag icon, so a
+          tag here would visually collide — list + cash keep each tab
+          uniquely shaped at a glance.
+        -->
+        <Teleport to="#topmenu-actions-slot">
           <n-tabs
             :value="venderView"
             type="line"
             justify-content="space-evenly"
+            class="mercado-subtabs"
             @update:value="onVenderViewChange"
           >
-            <n-tab-pane name="anuncios" tab="Meus anúncios" />
-            <n-tab-pane name="vendas"   tab="Minhas vendas" />
+            <n-tab-pane name="anuncios">
+              <template #tab>
+                <n-icon :size="20" title="Meus anúncios" style="vertical-align: middle;">
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M5,3A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5A2,2 0 0,0 19,3H5M7,7H9V9H7V7M11,7H17V9H11V7M7,11H9V13H7V11M11,11H17V13H11V11M7,15H9V17H7V15M11,15H17V17H11V15Z" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
+            <n-tab-pane name="vendas">
+              <template #tab>
+                <n-icon :size="20" title="Minhas vendas" style="vertical-align: middle;">
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M5,6H23V18H5V6M14,9A3,3 0 0,1 17,12A3,3 0 0,1 14,15A3,3 0 0,1 11,12A3,3 0 0,1 14,9M9,8A2,2 0 0,1 7,10V14A2,2 0 0,1 9,16H19A2,2 0 0,1 21,14V10A2,2 0 0,1 19,8H9M1,10H3V20H19V22H1V10Z" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
           </n-tabs>
+        </Teleport>
+        <div class="container subtabs-strip subtabs-strip-anunciar" :class="{ 'subtabs-hidden': hideTabs }">
           <div class="anunciar-row">
             <n-button size="small" type="primary" @click="abrirNovoProduto">+ Anunciar</n-button>
           </div>
         </div>
 
         <div v-if="venderView === 'anuncios'" class="container">
+          <h1 class="view-titulo">Meus anúncios</h1>
           <n-spin v-if="loadingAnuncios" />
           <n-empty v-else-if="meusAnuncios.length === 0" description="Você ainda não anunciou nada" />
           <div v-else class="lista">
@@ -290,6 +353,7 @@
         </div>
 
         <div v-else class="container">
+          <h1 class="view-titulo">Minhas vendas</h1>
           <!--
             Status filter — a row of `n-tag` chips, one per reachable status
             plus "Todos". Clicking one narrows `vendasFiltradas` (computed)
@@ -1637,6 +1701,78 @@ function setModo(m: 'comprar' | 'vender') {
   if (m === 'vender' && venderView.value === 'anuncios') irMeusAnuncios()
 }
 
+// ── Swipe between Mercado sub-views ────────────────────────────────────────
+// Same gesture TopMenu uses to swipe between top-level routes, but here it
+// navigates the *active mode's* sub-tabs: produtos ↔ compras in Comprar,
+// anúncios ↔ vendas in Vender. The shape (50px horizontal threshold,
+// blockers for in-page carousels / scrollable elements / open modals) is
+// copied verbatim from TopMenu.vue:218-258 to keep the two gestures feeling
+// identical.
+//
+// Conflict avoidance: TopMenu also listens at the document level for the
+// route-switch gesture. We register here in the *capture* phase, so this
+// handler fires before TopMenu's bubble-phase one. When Mercado actually
+// consumes a swipe (i.e. it changes a sub-view) we `stopPropagation` so the
+// same gesture doesn't also flip the top-level route out from under the
+// user. Swipes Mercado declines (too short, vertical-dominant, blocked) are
+// left to propagate so TopMenu's route-swipe can still pick them up — same
+// "do nothing" outcome it'd reach on its own anyway.
+let mercadoSwipeStartX = 0
+let mercadoSwipeStartY = 0
+let mercadoSwipeBlocked = false
+
+function mercadoHasHorizontalScroll(el: Element | null): boolean {
+  while (el && el !== document.body) {
+    const { overflowX } = getComputedStyle(el)
+    if ((overflowX === 'auto' || overflowX === 'scroll') && el.scrollWidth > el.clientWidth) return true
+    el = el.parentElement
+  }
+  return false
+}
+
+function mercadoStartedInsideCarousel(el: Element | null): boolean {
+  while (el && el !== document.body) {
+    if (el.classList && el.classList.contains('n-carousel')) return true
+    el = el.parentElement
+  }
+  return false
+}
+
+function onMercadoSwipeStart(e: TouchEvent) {
+  mercadoSwipeStartX = e.touches[0].clientX
+  mercadoSwipeStartY = e.touches[0].clientY
+  const target = e.target as Element
+  mercadoSwipeBlocked = mercadoHasHorizontalScroll(target)
+    || mercadoStartedInsideCarousel(target)
+    || !!document.querySelector('.n-modal-mask')
+}
+
+function onMercadoSwipeEnd(e: TouchEvent) {
+  if (mercadoSwipeBlocked) return
+  const dx = e.changedTouches[0].clientX - mercadoSwipeStartX
+  const dy = e.changedTouches[0].clientY - mercadoSwipeStartY
+  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return
+
+  // Sub-view order depends on the active mode. Match the n-tab-pane order
+  // in the template so the gesture aligns with what the user sees in the
+  // teleported tab strip.
+  const subViews = modo.value === 'comprar' ? ['produtos', 'compras'] : ['anuncios', 'vendas']
+  const current = modo.value === 'comprar' ? comprarView.value : venderView.value
+  const idx = subViews.indexOf(current as string)
+  if (idx === -1) return
+
+  let nextView: string | null = null
+  if (dx < 0 && idx < subViews.length - 1) nextView = subViews[idx + 1]
+  else if (dx > 0 && idx > 0) nextView = subViews[idx - 1]
+  if (!nextView) return
+
+  // We're consuming this gesture — stop it from bubbling up to TopMenu's
+  // route-swipe handler, which would otherwise also navigate.
+  e.stopPropagation()
+  if (modo.value === 'comprar') onComprarViewChange(nextView)
+  else onVenderViewChange(nextView)
+}
+
 onMounted(async () => {
   try {
     const r = await api.get('/auth/pagamento/status')
@@ -1653,11 +1789,17 @@ onMounted(async () => {
   // click "+" on a card).
   cartStore.hydrate()
   window.addEventListener('scroll', onScroll, { passive: true })
+  // Capture-phase listeners so the sub-view swipe pre-empts TopMenu's
+  // bubble-phase route swipe — see comment above the handler definitions.
+  document.addEventListener('touchstart', onMercadoSwipeStart, { passive: true, capture: true })
+  document.addEventListener('touchend',   onMercadoSwipeEnd,   { passive: true, capture: true })
   await handleDeepLink()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('scroll', onScroll)
+  document.removeEventListener('touchstart', onMercadoSwipeStart, { capture: true })
+  document.removeEventListener('touchend',   onMercadoSwipeEnd,   { capture: true })
 })
 
 /**
@@ -1699,6 +1841,17 @@ watch(() => route.query, () => { handleDeepLink() })
 $tablet: 640px
 
 .mercado
+  // App.vue's global `.filler` (5.5rem) is sized for a non-Mercado TopMenu —
+  // its empty `.iconsRow` is ~32px. Mercado teleports an n-tabs strip into
+  // that row, which pushes its height to ~46px (default n-tabs vertical
+  // padding), leaving ~14px of bar overhanging the spacer. Without this
+  // extra top-padding the first content row (the `.view-titulo` heading
+  // for whichever sub-view is active) sits visually clipped under the
+  // iconsRow. 1.25rem (20px) covers the overhang with a hair of breathing
+  // room. Trimming the n-tabs padding further (see `.mercado-subtabs`
+  // below) would shrink the bar but risks breaking the line indicator
+  // alignment — the extra padding here is the safer lever.
+  padding-top: 1.25rem
   padding-bottom: 20px
 
 .container
@@ -1710,13 +1863,18 @@ $tablet: 640px
   @media (min-width: $tablet)
     width: 45rem
 
-.titulo
-  color: #fff
+// Per-view title at the top of each tab's content (Produtos, Minhas
+// compras, Meus anúncios, Minhas vendas). Same values EspecieProfile.vue
+// uses on its `<h1 class="titulo">Perfil da espécie</h1>` — class-scoped
+// here so the rule doesn't accidentally re-style other h1s elsewhere on
+// the page (e.g. inside modal cards).
+.view-titulo
+  color: white
   text-align: center
   font-weight: bold
   font-size: 1.3rem
   margin-top: 0.5rem
-  margin-bottom: 0.5rem
+  margin-bottom: 0.22rem
 
 .sub-toggle
   display: flex
@@ -1750,12 +1908,49 @@ $tablet: 640px
     max-height: 0
     opacity: 0
 
-// "+ Anunciar" sits centered just below the Vender tabs, inside the same
-// sticky strip so they hide/show together on scroll.
+// "+ Anunciar" sits centered just below the Vender tabs. The tabs
+// themselves are now teleported up into TopMenu's icons row, so this
+// strip carries only the action button.
 .anunciar-row
   display: flex
   justify-content: center
   padding: 6px 0 8px
+
+// Visual tweak for the Vender-side "+ Anunciar" strip now that it no
+// longer carries the n-tabs above it. Just a thin sliver, no extra top
+// padding (the icons-row above already provides breathing room).
+.subtabs-strip-anunciar
+  // keep .subtabs-strip's sticky/scroll-hide behaviour, just trim height
+  max-height: 60px
+  &.subtabs-hidden
+    max-height: 0
+
+// Teleported Mercado sub-tab strip. Lives inside TopMenu's
+// `.topmenu-actions-slot` (a `flex: 1` zone to the left of the
+// cart/chat/notif icons), so we strip the card-style margin / bottom-
+// border the default n-tabs ships with — every pixel of that 40-something-
+// pixel-tall bar needs to count. The underline indicator stays (that's
+// what `type="line"` is for), but flush with the icons-row baseline.
+.mercado-subtabs
+  flex: 1
+  min-width: 0
+  // Naive UI adds bottom-padding on `.n-tabs-nav` that pushes the underline
+  // away from the row baseline. Zero it so the underline sits right at the
+  // bottom edge of the iconsRow.
+  :deep(.n-tabs-nav)
+    padding-bottom: 0
+  // Default tab-pane labels are roomy for a card header; here we're sharing
+  // a 40px-ish bar with three icons, so trim the per-tab horizontal padding
+  // a bit. Mobile-first: small phones get the most squeeze.
+  :deep(.n-tabs-tab)
+    padding-left: 6px
+    padding-right: 6px
+    font-size: 0.82rem
+  // Hide the empty tab-pane content area the component injects below the
+  // nav — we only want the nav strip here; the actual pane content is
+  // rendered by Mercado further down via its own v-if blocks.
+  :deep(.n-tab-pane)
+    display: none
 
 .search-container
   margin-bottom: 10px

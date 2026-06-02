@@ -101,12 +101,20 @@
         </n-card>
         <!--
           Chat + notification icons live in their own fixed bar directly under
-          the tab strip, right-aligned. They sit inside `.containerDoContainer`
-          (which is already `position: fixed`), so the bar pins to the top of
-          the viewport beneath the tabs and never scrolls away. They are *not*
+          the tab strip. They sit inside `.containerDoContainer` (which is
+          already `position: fixed`), so the bar pins to the top of the
+          viewport beneath the tabs and never scrolls away. They are *not*
           tab-panes — clicking just opens their popover.
+
+          The leading `#topmenu-actions-slot` is a Teleport target. Per-view
+          components (Mercado.vue at the moment) teleport their own sub-tab
+          strip into it, so view-specific navigation lands in the *remaining
+          space to the left of the icons* instead of taking its own row
+          beneath the bar. Empty target is fine: it just consumes no width
+          when no view is teleporting.
         -->
         <div v-if="authStore.isAuthenticated" class="iconsRow">
+          <div id="topmenu-actions-slot" class="topmenu-actions-slot"></div>
           <CartIcon />
           <ChatIcon />
           <NotificacoesIcon />
@@ -343,11 +351,23 @@ $desktop: 900px
 // text color, matching the look of the icons in `<n-tabs>` above.
 .iconsRow
   display: flex
-  justify-content: flex-end
   align-items: center
   gap: 18px
   padding: 6px 12px
   color: rgba(255, 255, 255, 0.82)
+
+// Teleport landing zone for view-specific sub-tabs (Mercado's
+// Produtos/Minhas-compras and Meus-anúncios/Minhas-vendas strips). Grows to
+// consume whatever width is left after the icons pack on the right; this is
+// what pushes the icons to flex-end without needing `justify-content`. When
+// nothing teleports in, the slot is empty and contributes zero visual
+// weight — same as before the slot existed.
+.topmenu-actions-slot
+  flex: 1
+  min-width: 0  // allow n-tabs inside to shrink instead of overflowing
+  display: flex
+  align-items: center
+  overflow: hidden
 
 @media (max-width: $tablet)
   .container

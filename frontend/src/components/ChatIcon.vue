@@ -1,47 +1,56 @@
 <template>
   <!--
     Chat-thread icon for the top menu (Phase 11b). Renders the speech-bubble
-    with a live unread badge driven by ChatStore. Clicking opens a popover
-    listing the user's conversations; clicking a row deep-links to Mercado.vue
-    with the order's compra_id so the chat modal opens over it.
-    Lifecycle (realtime SSE + store init) lives in TopMenu — this component
-    just renders.
+    with a live unread badge driven by ChatStore. Clicking opens a *centered
+    modal* (was an `n-popover` anchored below the icon, but on mobile the
+    icon sits at the far right of the iconsRow, so a 320px popover bottom-
+    anchored to it clipped past the viewport edge — looked like nothing
+    happened when the user tapped). `n-modal` centers in the viewport by
+    default and scales cleanly to phone widths.
+
+    Clicking a row deep-links to Mercado.vue with the order's compra_id so
+    the per-thread chat modal opens over it. Lifecycle (realtime SSE +
+    store init) lives in TopMenu — this component just renders.
   -->
-  <n-popover v-model:show="popoverOpen" trigger="click" placement="bottom" :show-arrow="false" :width="320">
-    <template #trigger>
-      <n-badge
-        :value="chatStore.unreadTotal"
-        :max="99"
-        :show="chatStore.unreadTotal > 0"
-        dot-type="error"
-      >
-        <n-icon
-          :size="20"
-          :title="`Conversas (${chatStore.unreadTotal} não lida(s))`"
-          style="vertical-align: middle; cursor: pointer;"
-        >
-          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg>
-        </n-icon>
-      </n-badge>
+  <n-badge
+    :value="chatStore.unreadTotal"
+    :max="99"
+    :show="chatStore.unreadTotal > 0"
+    dot-type="error"
+  >
+    <n-icon
+      :size="20"
+      :title="`Conversas (${chatStore.unreadTotal} não lida(s))`"
+      style="vertical-align: middle; cursor: pointer;"
+      @click="popoverOpen = true"
+    >
+      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg>
+    </n-icon>
+  </n-badge>
+
+  <n-modal
+    v-model:show="popoverOpen"
+    preset="card"
+    title="Conversas"
+    style="width: 92vw; max-width: 480px;"
+    :close-on-esc="true"
+    :mask-closable="true"
+  >
+    <template #header-extra>
+      <n-button size="tiny" text @click="chatStore.refreshConversas()">Atualizar</n-button>
     </template>
-    <div class="popover-body">
-      <div class="popover-head">
-        <strong>Conversas</strong>
-        <n-button size="tiny" text @click="chatStore.refreshConversas()">Atualizar</n-button>
-      </div>
-      <div v-if="chatStore.loadingConversas" class="muted">Carregando…</div>
-      <div v-else-if="chatStore.conversas.length === 0" class="muted">Sem conversas.</div>
-      <div v-else class="rows">
-        <div v-for="c in chatStore.conversas" :key="c.id" class="row" @click="openConversa(c)">
-          <div class="row-main">
-            <strong>{{ c.outro_participante?.nome || c.outro_participante?.username_slug || 'Usuário' }}</strong>
-            <n-badge v-if="(c.nao_lidas ?? 0) > 0" :value="c.nao_lidas" type="error" />
-          </div>
-          <div class="row-sub">{{ c.ultima_mensagem?.corpo ?? '—' }}</div>
+    <div v-if="chatStore.loadingConversas" class="muted">Carregando…</div>
+    <div v-else-if="chatStore.conversas.length === 0" class="muted">Sem conversas.</div>
+    <div v-else class="rows">
+      <div v-for="c in chatStore.conversas" :key="c.id" class="row" @click="openConversa(c)">
+        <div class="row-main">
+          <strong>{{ c.outro_participante?.nome || c.outro_participante?.username_slug || 'Usuário' }}</strong>
+          <n-badge v-if="(c.nao_lidas ?? 0) > 0" :value="c.nao_lidas" type="error" />
         </div>
+        <div class="row-sub">{{ c.ultima_mensagem?.corpo ?? '—' }}</div>
       </div>
     </div>
-  </n-popover>
+  </n-modal>
 </template>
 
 <script setup lang="ts">
@@ -53,27 +62,34 @@ import { useBackButtonClose } from '../utils/backButtonClose'
 const router = useRouter()
 const chatStore = useChatStore()
 
-// Controlled popover so the back-button helper can close it from the outside.
+// Controlled visibility so the back-button helper can close it from the
+// outside. Variable name kept as `popoverOpen` even though this is now an
+// `n-modal` — renaming would touch the back-button-close contract and
+// nothing else, so the cost-to-clarity ratio isn't worth it.
 const popoverOpen = ref(false)
 useBackButtonClose(popoverOpen)
 
-// Refresh whenever the popover transitions to open — keeps badges + last
+// Refresh whenever the modal transitions to open — keeps badges + last
 // message previews fresh even if the SSE stream missed an event.
 watch(popoverOpen, (isOpen) => {
   if (isOpen) chatStore.refreshConversas()
 })
 
 function openConversa(c: Conversa) {
-  if (c.compra_id) router.push({ name: 'mercado', query: { conversa: c.compra_id } })
+  if (!c.compra_id) return
+  // Close the list modal before navigating. Two reasons: (1) when the route
+  // change re-mounts Mercado the per-thread `ChatModal` will overlap this
+  // one stacking-wise — closing first keeps the z-index/mask clean; (2) if
+  // the user navigates back, the list modal would otherwise still be open.
+  popoverOpen.value = false
+  router.push({ name: 'mercado', query: { conversa: c.compra_id } })
 }
 </script>
 
 <style scoped>
-.popover-body { max-height: 60vh; overflow: auto; padding: 4px; }
-.popover-head { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px 8px; }
-.muted { color: #888; padding: 8px; font-size: 0.9em; }
-.rows { display: flex; flex-direction: column; gap: 2px; }
-.row { padding: 8px 6px; border-radius: 6px; cursor: pointer; }
+.muted { color: #888; padding: 8px; font-size: 0.9em; text-align: center; }
+.rows { display: flex; flex-direction: column; gap: 2px; max-height: 60vh; overflow-y: auto; }
+.row { padding: 8px 6px; border-radius: 6px; cursor: pointer; transition: background-color 0.12s ease; }
 .row:hover { background: rgba(255, 255, 255, 0.06); }
 .row-main { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .row-sub {

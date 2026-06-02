@@ -26,6 +26,50 @@ const zarcUtils_1 = require("./zarcUtils");
  */
 const REC_BATCH = 2000;
 const MUN_BATCH = 1000;
+// ── Retry-with-reconnect for transient Postgres disconnects ────────────────
+// Long ZARC imports against a remote managed Postgres (DigitalOcean's
+// PgBouncer on `:25060`, in particular) routinely drop the connection mid-
+// stream: the pooler kills idle sessions, NAT entries expire on home
+// networks, a statement timeout fires on the big `deleteMany`, etc. Prisma
+// surfaces these as P1001/P1002/P1008/P1017/P2024 and *doesn't* retry
+// automatically, so without this wrapper a 9-hour perene import dies on
+// the first blip and discards every row written so far.
+//
+// `createMany` (with `skipDuplicates`) and `deleteMany({ where: safra })`
+// are both idempotent against retry — re-running them gets the same end
+// state whether or not the previous attempt half-applied. That's what
+// makes a naive "throw it back at Prisma" loop safe here; we wouldn't do
+// this around a non-idempotent statement.
+const RETRY_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024']);
+async function withDbRetry(label, fn, maxAttempts = 6) {
+    let attempt = 0;
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+        try {
+            return await fn();
+        }
+        catch (e) {
+            attempt++;
+            const code = e?.code ?? '';
+            if (!RETRY_CODES.has(code) || attempt >= maxAttempts)
+                throw e;
+            // Exponential backoff capped at 60s. Disconnect first so the
+            // next call forces a fresh handshake — without this Prisma can
+            // hand back the same poisoned connection on the next query.
+            const waitMs = Math.min(2000 * 2 ** (attempt - 1), 60000);
+            console.warn(`⚠ ${label} falhou (${code}); retry ${attempt}/${maxAttempts - 1} em ${waitMs / 1000}s…`);
+            try {
+                await prismaClient_1.prisma.$disconnect();
+            }
+            catch { /* the client may already be in a bad state */ }
+            await new Promise((r) => setTimeout(r, waitMs));
+            try {
+                await prismaClient_1.prisma.$connect();
+            }
+            catch { /* connect failure -> next iteration will surface it */ }
+        }
+    }
+}
 /**
  * Resolve the safra label from the SafraIni/SafraFin columns.
  *
@@ -64,9 +108,14 @@ async function importZarcCsv(filePath, onProgress) {
     const flush = async () => {
         if (recBatch.length === 0)
             return;
-        await prismaClient_1.prisma.zarcRecomendacao.createMany({ data: recBatch, skipDuplicates: true });
-        recCount += recBatch.length;
+        const size = recBatch.length;
+        // Snapshot before retry so a partial mutation by an earlier attempt
+        // can't corrupt the payload on retry. `skipDuplicates` handles the
+        // duplicate-key case if a previous attempt actually landed rows.
+        const payload = recBatch;
         recBatch = [];
+        await withDbRetry(`flush(${size} recomendações)`, () => prismaClient_1.prisma.zarcRecomendacao.createMany({ data: payload, skipDuplicates: true }));
+        recCount += size;
     };
     for await (const rawLine of rl) {
         // Header row — build a column-name -> index map (BOM-stripped).
@@ -96,10 +145,14 @@ async function importZarcCsv(filePath, onProgress) {
             continue;
         }
         // First sighting of a safra clears its old rows, so the import is a
-        // clean refresh rather than an append.
+        // clean refresh rather than an append. The deleteMany is the single
+        // longest-running statement of the whole import (hundreds of
+        // thousands of rows for the perene safra) and was the failure point
+        // observed on 2025/2026 (P1001 before the first 100k log line) —
+        // hence wrapping it in withDbRetry too.
         if (!deletedSafras.has(safra)) {
             await flush();
-            await prismaClient_1.prisma.zarcRecomendacao.deleteMany({ where: { safra } });
+            await withDbRetry(`deleteMany(safra=${safra})`, () => prismaClient_1.prisma.zarcRecomendacao.deleteMany({ where: { safra } }));
             deletedSafras.add(safra);
         }
         const uf = (f[col.UF] ?? '').trim().toUpperCase();
@@ -147,13 +200,14 @@ async function importZarcCsv(filePath, onProgress) {
             await flush();
     }
     await flush();
-    // Seed the município reference set.
+    // Seed the município reference set. Same retry shape — these batches
+    // are tiny (≤ 5573 rows total across all of Brazil), but they run at
+    // the very end of an hours-long import, exactly when the pooler is
+    // most likely to have rotated the session out from under us.
     const munList = [...municipios.values()];
     for (let i = 0; i < munList.length; i += MUN_BATCH) {
-        await prismaClient_1.prisma.municipio.createMany({
-            data: munList.slice(i, i + MUN_BATCH),
-            skipDuplicates: true,
-        });
+        const slice = munList.slice(i, i + MUN_BATCH);
+        await withDbRetry(`municipio batch ${i}/${munList.length}`, () => prismaClient_1.prisma.municipio.createMany({ data: slice, skipDuplicates: true }));
     }
     return {
         safras: [...deletedSafras],

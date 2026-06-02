@@ -164,6 +164,19 @@ export const searchZarcMunicipios = async (req: Request, res: Response): Promise
   } catch (e) { handleServiceError(e, res); }
 };
 
+// Culture (ZARC `cultura_nome`) search — powers the culture picker in the
+// "risco ZARC ao longo do ano" graph. Returns distinct
+// `{ zarc_crop_code, cultura_nome }` pairs from the imported ZARC data, so
+// the dropdown can pass `zarc_crop_code` straight to `risco-anual` without
+// going through the `especie` table.
+export const searchZarcCulturas = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!requireAuth(req, res)) return;
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    res.json(await ZarcService.searchCulturas(q));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 // Risk-over-the-year curve(s) for one espécie (or crop code) — one line per
 // soil×management combo. Location is either an explicit município IBGE code or a
 // coordinate (the "use my location" path, reverse-geocoded to a município).

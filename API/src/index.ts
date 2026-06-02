@@ -82,7 +82,7 @@ import {
     listClimas, classifyClima, getClimaByCode,
     createLocalizacao, getLocalizacao, getPrevisaoTempo,
     assessZarc, listZarcRecomendacoes, recommendZarcCrops,
-    searchZarcMunicipios, getZarcRiscoAnual,
+    searchZarcMunicipios, searchZarcCulturas, getZarcRiscoAnual,
 } from './controllers/geo.controllers';
 import {
     createProduto, listMeusProdutos, searchProdutos, getProduto, updateProduto, deleteProduto,
@@ -710,6 +710,7 @@ taskRouter.get   ('/auth/zarc/avaliar',                     ...A,               
 taskRouter.get   ('/auth/zarc/recomendacoes',               ...A,                                          listZarcRecomendacoes);
 taskRouter.get   ('/auth/zarc/o-que-plantar',               ...A,                                          recommendZarcCrops);
 taskRouter.get   ('/auth/zarc/municipios',                  ...A,                                          searchZarcMunicipios);
+taskRouter.get   ('/auth/zarc/culturas',                    ...A,                                          searchZarcCulturas);
 taskRouter.get   ('/auth/zarc/risco-anual',                 ...A,                                          getZarcRiscoAnual);
 
 // ── Marketplace (produto_venda + compra + pagamento PIX via Efí + avaliações) ─

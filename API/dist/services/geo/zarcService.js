@@ -400,6 +400,41 @@ class ZarcService {
             return empty('no_data');
         return { ...base, combos, reason: 'ok' };
     }
+    /**
+     * Search distinct (zarc_crop_code, cultura_nome) pairs in the ZARC catalog
+     * by case-insensitive substring on `cultura_nome`. Used by the
+     * `RiscoZarcEspecie` view's culture picker so the dropdown reads the
+     * ZARC data directly instead of going through the `especie` table —
+     * every imported safra's cultures (including multi-variant ones like
+     * "Banana Cavendish Implantação" / "Banana Prata Produção") are searchable
+     * with zero `especie`-side sync. Sorted alphabetically by `cultura_nome`
+     * so the dropdown order is deterministic across re-runs.
+     */
+    static async searchCulturas(query, limit = 30) {
+        const q = (query ?? '').trim();
+        if (q.length < 2)
+            return [];
+        // `distinct: ['zarc_crop_code']` makes Postgres collapse duplicates per
+        // crop_code (one row per distinct culture, regardless of how many
+        // município/solo/safra rows reference it). Order matches the distinct
+        // key so Prisma can satisfy both in one scan.
+        const rows = await prismaClient_1.prisma.zarcRecomendacao.findMany({
+            where: { cultura_nome: { contains: q, mode: 'insensitive' } },
+            distinct: ['zarc_crop_code'],
+            select: { zarc_crop_code: true, cultura_nome: true },
+            orderBy: { zarc_crop_code: 'asc' },
+            take: 200,
+        });
+        // `cultura_nome` is nullable in the schema (legacy rows pre-dated the
+        // snapshot column); a row without a human label has nothing to show
+        // in the dropdown, so we drop it. Then re-sort by the visible label
+        // — the distinct-on-slug order puts e.g. "banana-cevendish-producao"
+        // out of phase with the actual `cultura_nome` ordering.
+        return rows
+            .filter((r) => r.cultura_nome !== null)
+            .sort((a, b) => a.cultura_nome.localeCompare(b.cultura_nome, 'pt-BR'))
+            .slice(0, limit);
+    }
     /** Search the município reference table by (accent-tolerant) name. */
     static async searchMunicipios(query, limit = 20) {
         const q = (0, zarcUtils_1.normalizeName)(query ?? '');

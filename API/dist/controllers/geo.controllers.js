@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getZarcRiscoAnual = exports.searchZarcMunicipios = exports.listZarcRecomendacoes = exports.recommendZarcCrops = exports.assessZarc = exports.getPrevisaoTempo = exports.getLocalizacao = exports.createLocalizacao = exports.classifyClima = exports.getClimaByCode = exports.listClimas = void 0;
+exports.getZarcRiscoAnual = exports.searchZarcCulturas = exports.searchZarcMunicipios = exports.listZarcRecomendacoes = exports.recommendZarcCrops = exports.assessZarc = exports.getPrevisaoTempo = exports.getLocalizacao = exports.createLocalizacao = exports.classifyClima = exports.getClimaByCode = exports.listClimas = void 0;
 const climaService_1 = require("../services/geo/climaService");
 const observacaoLocalizacaoService_1 = require("../services/geo/observacaoLocalizacaoService");
 const climaPrevisaoService_1 = require("../services/geo/climaPrevisaoService");
@@ -194,6 +194,23 @@ const searchZarcMunicipios = async (req, res) => {
     }
 };
 exports.searchZarcMunicipios = searchZarcMunicipios;
+// Culture (ZARC `cultura_nome`) search — powers the culture picker in the
+// "risco ZARC ao longo do ano" graph. Returns distinct
+// `{ zarc_crop_code, cultura_nome }` pairs from the imported ZARC data, so
+// the dropdown can pass `zarc_crop_code` straight to `risco-anual` without
+// going through the `especie` table.
+const searchZarcCulturas = async (req, res) => {
+    try {
+        if (!requireAuth(req, res))
+            return;
+        const q = typeof req.query.q === 'string' ? req.query.q : '';
+        res.json(await zarcService_1.ZarcService.searchCulturas(q));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.searchZarcCulturas = searchZarcCulturas;
 // Risk-over-the-year curve(s) for one espécie (or crop code) — one line per
 // soil×management combo. Location is either an explicit município IBGE code or a
 // coordinate (the "use my location" path, reverse-geocoded to a município).

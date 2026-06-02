@@ -490,6 +490,7 @@ taskRouter.get('/auth/zarc/avaliar', ...A, geo_controllers_1.assessZarc);
 taskRouter.get('/auth/zarc/recomendacoes', ...A, geo_controllers_1.listZarcRecomendacoes);
 taskRouter.get('/auth/zarc/o-que-plantar', ...A, geo_controllers_1.recommendZarcCrops);
 taskRouter.get('/auth/zarc/municipios', ...A, geo_controllers_1.searchZarcMunicipios);
+taskRouter.get('/auth/zarc/culturas', ...A, geo_controllers_1.searchZarcCulturas);
 taskRouter.get('/auth/zarc/risco-anual', ...A, geo_controllers_1.getZarcRiscoAnual);
 // ── Marketplace (produto_venda + compra + pagamento PIX via Efí + avaliações) ─
 taskRouter.get('/auth/produtos', ...A, marketplace_controllers_1.searchProdutos);

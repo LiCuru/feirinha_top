@@ -176,8 +176,11 @@ h1
     text-align: center
     font-weight: bold
     font-size: 1.3rem
-    // Matches MinhasPlantas: 1/5 of the original 2.5rem.
-    margin-top: 0.5rem
+    // 28px clearance to the icons row above — same effective gap
+    // EspecieProfile achieves via `padding: 20px` on its root + the
+    // h1's 0.5rem margin. Doing it all on margin-top here (vs adding a
+    // wrapper div) keeps the existing flat template unchanged.
+    margin-top: 1.75rem
     // Tighten the gap below the heading (browser default ≈ 0.67em → 1/3).
     margin-bottom: 0.22rem
 

@@ -26,9 +26,27 @@
     <div class="popover-body">
       <div class="popover-head">
         <strong>Notificações</strong>
-        <div>
+        <!--
+          Flex wrapper gives the two actions visible breathing room — the
+          previous plain `<div>` placed "Ler todas" flush against the
+          refresh icon with no gap, so on a phone they read as one touch
+          target.
+        -->
+        <div class="popover-actions">
           <n-button size="tiny" text @click="notif.markAllRead()" :disabled="notif.unread === 0">Ler todas</n-button>
-          <n-button size="tiny" text @click="notif.refreshList()">Atualizar</n-button>
+          <!--
+            Refresh icon replaces the "Atualizar" text label. Same circular-
+            arrow glyph used in ChatIcon.vue's modal header, so both refresh
+            affordances stay visually identical. `title` preserves the hover
+            tooltip + screen-reader name now that the visible text is gone.
+          -->
+          <n-button size="tiny" text title="Atualizar" @click="notif.refreshList()">
+            <template #icon>
+              <n-icon>
+                <svg viewBox="0 0 24 24"><path fill="currentColor" d="M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z"/></svg>
+              </n-icon>
+            </template>
+          </n-button>
         </div>
       </div>
       <div v-if="notif.loading" class="muted">Carregando…</div>
@@ -89,6 +107,10 @@ const formatTime = formatRelativeTime
 <style scoped>
 .popover-body { max-height: 60vh; overflow: auto; padding: 4px; }
 .popover-head { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px 8px; }
+/* Inline-flex with a gap so "Ler todas" and the refresh icon don't sit
+   flush against each other — they're two distinct actions and now read
+   as such. */
+.popover-actions { display: inline-flex; align-items: center; gap: 10px; }
 .muted { color: #888; padding: 8px; font-size: 0.9em; }
 .rows { display: flex; flex-direction: column; gap: 2px; }
 .row { padding: 8px 6px; border-radius: 6px; cursor: pointer; }

@@ -40,15 +40,13 @@
                 </n-icon>
               </template>
             </n-tab-pane>
-            <n-tab-pane name="grupos">
-              <template #tab>
-                <n-icon :size="20" title="Grupos" style="vertical-align: middle;">
-                  <svg viewBox="0 0 24 24">
-                    <path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z" />
-                  </svg>
-                </n-icon>
-              </template>
-            </n-tab-pane>
+            <!--
+              Grupos no longer lives as a top-level tab — it's now a
+              sub-tab inside AtualizarPerfil (see AtualizarPerfil.vue's
+              Teleport into #topmenu-actions-slot). Deep-links to `/grupos`
+              and `/grupos/:grupoId` still work; they open the Perfil
+              top-tab with the *grupos* sub-tab pre-selected.
+            -->
             <n-tab-pane name="plantas">
               <template #tab>
                 <n-icon :size="20" title="Minhas plantas" style="vertical-align: middle;">
@@ -56,13 +54,13 @@
                 </n-icon>
               </template>
             </n-tab-pane>
-            <n-tab-pane name="perfil-especie">
-              <template #tab>
-                <n-icon :size="20" title="Perfil da espécie" style="vertical-align: middle;">
-                  <span class="planta-especie-icon" />
-                </n-icon>
-              </template>
-            </n-tab-pane>
+            <!--
+              Perfil-da-espécie no longer lives as a top-level tab — it's
+              now a sub-tab inside MinhasPlantas (see MinhasPlantas.vue's
+              Teleport into #topmenu-actions-slot). Deep-links to
+              `/perfil-especie/:especieId?` still work; they just open
+              MinhasPlantas with the perfil-especie sub-tab selected.
+            -->
             <n-tab-pane name="mercado">
               <template #tab>
                 <n-icon :size="20" title="Mercado" style="vertical-align: middle;">
@@ -179,15 +177,19 @@ const activeTab = computed(() => {
   if (route.name === 'seguranca') return 'seguranca'
   if (route.name === 'admin-termos') return 'admin-termos'
   if (route.name === 'planta-admin') return 'planta-admin'
-  if (route.name === 'grupos' || route.name === 'atualizar-grupo') return 'grupos'
-  if (route.name === 'plantas' || route.name === 'atualizar-planta') return 'plantas'
-  if (route.name === 'perfil-especie') return 'perfil-especie'
+  // `perfil-especie` is now a sub-tab inside MinhasPlantas, so the
+  // top-level tab that highlights for both `/plantas` and
+  // `/perfil-especie/*` is the same: "plantas".
+  if (route.name === 'plantas' || route.name === 'atualizar-planta'
+      || route.name === 'perfil-especie') return 'plantas'
   if (route.name === 'mercado') return 'mercado'
+  // `grupos` / `atualizar-grupo` are sub-tabs of AtualizarPerfil, so the
+  // top-level highlight is "perfil" for the whole Perfil-tab cluster.
   return 'perfil'
 })
 
 const visibleTabs = computed(() => {
-  const tabs = ['perfil', 'grupos', 'plantas', 'perfil-especie', 'mercado']
+  const tabs = ['perfil', 'plantas', 'mercado']
   if (authStore.hasLegalAccess) tabs.push('admin-termos')
   if (authStore.isAdmin) tabs.push('seguranca')
   if (authStore.hasPlantaAdminAccess) tabs.push('planta-admin')
@@ -312,15 +314,10 @@ $desktop: 900px
   -webkit-mask: url('/clipboard.svg') no-repeat center / contain
   mask: url('/clipboard.svg') no-repeat center / contain
 
-// planta_especie.svg rendered the same way so the "Perfil da espécie" tab
-// icon tracks the active/inactive tab colour like the others.
-.planta-especie-icon
-  display: inline-block
-  width: 100%
-  height: 100%
-  background-color: currentColor
-  -webkit-mask: url('/planta_especie.svg') no-repeat center / contain
-  mask: url('/planta_especie.svg') no-repeat center / contain
+// `.planta-especie-icon` lived here for the "Perfil da espécie" top-tab
+// that was removed when perfil-especie became a sub-tab inside
+// MinhasPlantas. The matching rule was moved to MinhasPlantas.vue's
+// scoped block where it now drives the sub-tab icon.
 
 // Plain plant icon for the "Minhas plantas" tab — same mask technique so the
 // stroke colour follows the active/inactive tab state.

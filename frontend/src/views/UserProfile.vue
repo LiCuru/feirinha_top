@@ -1,7 +1,5 @@
 <template>
   <div class="user-profile-page">
-    <n-button text size="small" class="back-btn" @click="goBack">← Voltar</n-button>
-
     <div class="container">
       <div class="seller-header">
         <n-avatar round :size="48" class="seller-avatar">{{ initials }}</n-avatar>
@@ -214,11 +212,6 @@ function abrirNoMercado(produtoId: string) {
   router.push({ name: 'mercado', query: { produto: produtoId } })
 }
 
-function goBack() {
-  if (window.history.length > 1) router.back()
-  else router.push('/mercado')
-}
-
 watch(slug, () => { loadProdutos() })
 onMounted(loadProdutos)
 </script>
@@ -227,12 +220,12 @@ onMounted(loadProdutos)
 $tablet: 640px
 
 .user-profile-page
-  padding: 12px 0
+  // 20px top padding matches EspecieProfile's `.especie-profile` so the
+  // seller header (the visible "title" of this view) sits clear of the
+  // icons row in the fixed TopMenu — same clearance every view in the
+  // app aims for.
+  padding: 20px 0
   padding-bottom: 20px
-
-.back-btn
-  margin: 0 auto 8px
-  display: block
 
 .container
   width: 50%
@@ -247,7 +240,11 @@ $tablet: 640px
   display: flex
   align-items: center
   gap: 14px
-  padding: 12px 4px 16px
+  // 8px top padding gives the visible seller name ~28px of clearance to
+  // the icons row above (root padding 20px + this 8px) — same effective
+  // offset EspecieProfile's h1 lands at via `padding: 20px` + the h1's
+  // own `margin-top: 0.5rem`.
+  padding: 8px 4px 16px
 
 .seller-nome
   font-size: 1.1rem

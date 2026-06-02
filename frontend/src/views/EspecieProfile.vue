@@ -290,10 +290,6 @@
             Você está contribuindo com o banco compartilhado. Verifique se a
             espécie já existe antes de cadastrar — dados incorretos afetam
             outros usuários.
-            <a href="https://specieslink.net/search/" target="_blank" rel="noopener noreferrer"
-               style="color: #7fe7c4; text-decoration: none; display: inline-block; margin-top: 4px;">
-              🔗 Buscar em SpeciesLink
-            </a>
           </div>
 
           <div>

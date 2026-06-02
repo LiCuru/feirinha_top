@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import { prisma } from '../../src/prismaClient';
 import { PlantaService } from '../../src/services/planta/plantaService';
+import { PlantaNomeService } from '../../src/services/planta/plantaNomeService';
 import type { Visibility } from '../../src/services/social/socialGraphService';
 
 // ── Test fixtures ─────────────────────────────────────────────────────────────
@@ -168,6 +169,54 @@ describe('PlantaService', () => {
       await expect(
         createPlanta(owner, { nome: 'Planta', descricao: 'x'.repeat(5001) }),
       ).rejects.toThrow('Descrição muito longa');
+    });
+  });
+
+  // ── PlantaNomeService — contributes the new name to especie_nome_popular ──
+  describe('PlantaNomeService.update', () => {
+    it('contributes the new planta name to the species popular-name catalog', async () => {
+      const planta = await createPlanta(owner, { nome: 'Tomate' });
+      await PlantaNomeService.update(planta.id, owner, 'Tomatinho cereja');
+
+      const rows = await prisma.especieNomePopular.findMany({
+        where: { especie_id: planta.especie_id, nome_popular: 'Tomatinho cereja' },
+      });
+      expect(rows).toHaveLength(1);
+      expect(rows[0].created_by).toBe(owner);
+    });
+
+    it('is idempotent — same name twice for the same species yields one popular-name row', async () => {
+      const planta = await createPlanta(owner, { nome: 'Manjericão' });
+      await PlantaNomeService.update(planta.id, owner, 'Manjericão roxo');
+      await PlantaNomeService.update(planta.id, owner, 'Manjericão roxo');
+
+      const rows = await prisma.especieNomePopular.findMany({
+        where: { especie_id: planta.especie_id, nome_popular: { equals: 'Manjericão roxo', mode: 'insensitive' } },
+      });
+      expect(rows).toHaveLength(1);
+    });
+
+    it('case-insensitive de-dup — "Tomate" and "tomate" collapse to one row', async () => {
+      const planta = await createPlanta(owner, { nome: 'Sem nome' });
+      await PlantaNomeService.update(planta.id, owner, 'Tomate');
+      await PlantaNomeService.update(planta.id, owner, 'tomate');
+
+      const rows = await prisma.especieNomePopular.findMany({
+        where: { especie_id: planta.especie_id, nome_popular: { equals: 'tomate', mode: 'insensitive' } },
+      });
+      expect(rows).toHaveLength(1);
+    });
+
+    it('still rejects names that fail the basic validation, without touching especie_nome_popular', async () => {
+      const planta = await createPlanta(owner, { nome: 'Planta válida' });
+      await expect(
+        PlantaNomeService.update(planta.id, owner, 'a'),
+      ).rejects.toThrow('ao menos 2 caracteres');
+
+      const rows = await prisma.especieNomePopular.findMany({
+        where: { especie_id: planta.especie_id, nome_popular: 'a' },
+      });
+      expect(rows).toHaveLength(0);
     });
   });
 

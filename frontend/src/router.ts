@@ -2,7 +2,8 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from './stores/AuthStore'
 import Login from './views/Login.vue'
 import AtualizarPerfil from './views/AtualizarPerfil.vue'
-import MeusGrupos from './views/MeusGrupos.vue'
+// MeusGrupos is no longer routed directly — AtualizarPerfil now hosts it as
+// a sub-tab. The import lives inside AtualizarPerfil.vue.
 import AtualizarGrupo from './views/AtualizarGrupo.vue'
 import MinhasPlantas from './views/MinhasPlantas.vue'
 import AtualizarPlanta from './views/AtualizarPlanta.vue'
@@ -16,7 +17,8 @@ import VerifyEmail from './views/VerifyEmail.vue'
 import TermosEPolitica from './views/TermosEPolitica.vue'
 import AdminTermos from './views/AdminTermos.vue'
 import PlantaAdmin from './views/PlantaAdmin.vue'
-import EspecieProfile from './views/EspecieProfile.vue'
+// EspecieProfile is no longer routed directly — MinhasPlantas now hosts it
+// as a sub-tab. The import lives inside MinhasPlantas.vue.
 import OQuePlantar from './views/OQuePlantar.vue'
 import RiscoZarcEspecie from './views/RiscoZarcEspecie.vue'
 import Mercado from './views/Mercado.vue'
@@ -35,11 +37,21 @@ const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/perfil' },
   { path: '/login',           name: 'login',           component: Login,             meta: { requiresGuest: true } },
   { path: '/perfil',          name: 'perfil',          component: AtualizarPerfil,   meta: { requiresAuth: true } },
-  { path: '/grupos',          name: 'grupos',          component: MeusGrupos,        meta: { requiresAuth: true } },
+  // `grupos` is now a sub-tab inside AtualizarPerfil. Same host component
+  // serves both routes; AtualizarPerfil inspects `route.name` to pick the
+  // sub-view. Preserving the URL (`/grupos`) keeps any external links and
+  // the swipe-between-tabs behavior intact.
+  { path: '/grupos',          name: 'grupos',          component: AtualizarPerfil,   meta: { requiresAuth: true } },
   { path: '/grupos/:grupoId', name: 'atualizar-grupo', component: AtualizarGrupo,    meta: { requiresAuth: true } },
   { path: '/plantas',           name: 'plantas',           component: MinhasPlantas,    meta: { requiresAuth: true } },
   { path: '/plantas/:plantaId', name: 'atualizar-planta',  component: AtualizarPlanta,  meta: { requiresAuth: true } },
-  { path: '/perfil-especie/:especieId?', name: 'perfil-especie', component: EspecieProfile, meta: { requiresAuth: true } },
+  // perfil-especie now lives as a sub-tab inside MinhasPlantas — same host
+  // component, the `route.name` determines which sub-view renders. Keeping
+  // the URL shape (and the `:especieId?` param) preserves existing deep
+  // links (e.g. from `goToEspecieProfile` in Mercado/UserProfile). The
+  // imported `EspecieProfile` symbol is still used as a child component
+  // inside MinhasPlantas, so the import stays in this file.
+  { path: '/perfil-especie/:especieId?', name: 'perfil-especie', component: MinhasPlantas, meta: { requiresAuth: true } },
   { path: '/mercado',           name: 'mercado',           component: Mercado,          meta: { requiresAuth: true } },
   { path: '/o-que-plantar',     name: 'o-que-plantar',     component: OQuePlantar,      meta: { requiresAuth: true } },
   { path: '/risco-zarc-especie', name: 'risco-zarc-especie', component: RiscoZarcEspecie, meta: { requiresAuth: true } },

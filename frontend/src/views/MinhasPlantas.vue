@@ -1,5 +1,50 @@
 <template>
     <n-dialog-provider>
+        <!--
+          Sub-tab strip teleported into TopMenu's icons row (same #topmenu-
+          actions-slot Mercado uses for its Produtos/Compras tabs). Two
+          views share this host component:
+            • plantas        → the original Minhas plantas content below
+            • perfil-especie → the embedded `<EspecieProfile />` component
+          Both routes (`/plantas` and `/perfil-especie/:especieId?`) map to
+          MinhasPlantas in router.ts; `activeSubTab` reads `route.name` so
+          clicking a tab is a real route push (and direct deep-links to
+          `/perfil-especie/<id>` open with the correct tab pre-selected).
+        -->
+        <Teleport to="#topmenu-actions-slot">
+            <n-tabs
+                :value="activeSubTab"
+                type="line"
+                justify-content="space-evenly"
+                class="plantas-subtabs"
+                @update:value="onSubTabChange"
+            >
+                <n-tab-pane name="plantas">
+                    <template #tab>
+                        <n-icon :size="20" title="Minhas plantas" style="vertical-align: middle;">
+                            <span class="planta-solo-icon" />
+                        </n-icon>
+                    </template>
+                </n-tab-pane>
+                <n-tab-pane name="perfil-especie">
+                    <template #tab>
+                        <n-icon :size="20" title="Perfil da espécie" style="vertical-align: middle;">
+                            <span class="planta-especie-icon" />
+                        </n-icon>
+                    </template>
+                </n-tab-pane>
+            </n-tabs>
+        </Teleport>
+
+        <!--
+          Sub-tab "perfil-especie" → render the EspecieProfile component
+          and *only* that. Everything below the v-if is the original
+          Minhas plantas content; wrapping the whole tree in `v-if` keeps
+          the two sub-views fully separate (no shared state leaks, no
+          stale DOM left over from a previous tab).
+        -->
+        <EspecieProfile v-if="activeSubTab === 'perfil-especie'" />
+        <template v-else>
         <div class="container">
             <h1 class="titulo">Minhas plantas</h1>
         </div>
@@ -41,9 +86,23 @@
             <n-modal
                 v-model:show="deletedModalVisible"
                 preset="card"
-                title="🗑 Plantas excluídas"
                 style="width: 92vw; max-width: 460px;"
             >
+                <!--
+                  Custom header — same trash-can SVG the planta card's
+                  "Excluir planta" button uses (and the photo-carousel
+                  delete button), replacing the previous 🗑 emoji so every
+                  destructive affordance in this view reads with the same
+                  glyph.
+                -->
+                <template #header>
+                    <span class="deleted-modal-header">
+                        <n-icon :size="20" style="vertical-align: middle;">
+                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg>
+                        </n-icon>
+                        <span>Plantas excluídas</span>
+                    </span>
+                </template>
                 <n-spin v-if="deletedLoading" />
                 <n-empty v-else-if="deletedPlantas.length === 0" description="Nenhuma planta excluída" />
                 <n-space v-else vertical size="small">
@@ -1816,7 +1875,18 @@
                         </div>
                     </div>
 
-                    <!-- Variedade picker (only after Espécie selected) -->
+                    <!--
+                      Variedade picker — same Cadastrar-Planta pattern as the
+                      espécie picker above: chip when selected, otherwise a
+                      search input with a custom dropdown that ends in a
+                      "+ cadastrar nova variedade" row. Clicking that row
+                      opens a dedicated modal (was an inline form taking up
+                      the bottom half of the add-planta modal; the modal
+                      keeps the form out of the way until the user actually
+                      wants to register a new variety). No external lookup
+                      (the equivalent of espécie's GBIF suggestions doesn't
+                      apply to varieties).
+                    -->
                     <div v-if="selectedEspecie" class="picker-block">
                         <label class="picker-label">Variedade (opcional)</label>
                         <div v-if="selectedVariedade" class="picker-chip">
@@ -1830,72 +1900,46 @@
                                 <template #icon><n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></n-icon></template>
                             </n-button>
                         </div>
-                        <template v-else>
-                            <!-- Search an existing variety -->
-                            <div class="picker-input-wrap">
-                                <n-input
-                                    :value="variedadeSearch"
-                                    placeholder="Buscar variedade existente"
-                                    :disabled="creating"
-                                    @update:value="onVariedadeSearchInput"
-                                    @focus="openVariedadeDropdown"
-                                />
-                                <div v-if="variedadeDropdownOpen" class="picker-dropdown">
-                                    <div v-if="variedadeSearchLoading" class="picker-empty">Buscando…</div>
-                                    <template v-else>
-                                        <div
-                                            v-for="v in variedadeResults"
-                                            :key="v.id"
-                                            class="plantio-row plantio-row-clickable"
-                                            style="padding: 8px 10px;"
-                                            @click="selectVariedade(v)"
-                                        >
-                                            <div class="plantio-row-body">
-                                                <div style="font-weight: 600;">
-                                                    {{ v.nome ?? 'Variedade sem nome' }}
-                                                    <span v-if="v.is_crioula" style="color: #7fe7c4; font-size: 0.72rem; margin-left: 6px;">crioula</span>
-                                                </div>
+                        <div v-else class="picker-input-wrap">
+                            <n-input
+                                :value="variedadeSearch"
+                                placeholder="Buscar variedade existente"
+                                :disabled="creating"
+                                @update:value="onVariedadeSearchInput"
+                                @focus="openVariedadeDropdown"
+                            />
+                            <div v-if="variedadeDropdownOpen" class="picker-dropdown">
+                                <div v-if="variedadeSearchLoading" class="picker-empty">Buscando…</div>
+                                <template v-else>
+                                    <div
+                                        v-for="v in variedadeResults"
+                                        :key="v.id"
+                                        class="plantio-row plantio-row-clickable"
+                                        style="padding: 8px 10px;"
+                                        @click="selectVariedade(v)"
+                                    >
+                                        <div class="plantio-row-body">
+                                            <div style="font-weight: 600;">
+                                                {{ v.nome ?? 'Variedade sem nome' }}
+                                                <span v-if="v.is_crioula" style="color: #7fe7c4; font-size: 0.72rem; margin-left: 6px;">crioula</span>
                                             </div>
                                         </div>
-                                        <div v-if="variedadeResults.length === 0" class="picker-empty">
-                                            Nenhuma variedade cadastrada para esta espécie.
-                                        </div>
-                                    </template>
-                                </div>
-                            </div>
-
-                            <!-- ...or register a new variety (always visible) -->
-                            <div style="margin-top: 12px;">
-                                <label class="picker-label" style="font-size: 0.78rem;">ou cadastrar nova variedade</label>
-                                <n-input
-                                    v-model:value="novaVariedadeForm.nome"
-                                    placeholder="Nome da nova variedade"
-                                    :disabled="novaVariedadeCreating"
-                                    maxlength="255"
-                                />
-                                <n-checkbox
-                                    v-model:checked="novaVariedadeForm.is_crioula"
-                                    :disabled="novaVariedadeCreating"
-                                    style="margin-top: 8px;"
-                                >
-                                    É uma variedade crioula
-                                    <span style="color: rgba(255,255,255,0.5); font-size: 0.78rem; margin-left: 6px;">
-                                        (selecionada e mantida por comunidades, adaptada localmente)
-                                    </span>
-                                </n-checkbox>
-                                <n-space justify="end" style="margin-top: 8px;">
-                                    <n-button
-                                        size="small"
-                                        type="primary"
-                                        :loading="novaVariedadeCreating"
-                                        :disabled="novaVariedadeForm.nome.trim().length < 1"
-                                        @click="handleCreateVariedade"
+                                    </div>
+                                    <div v-if="variedadeResults.length === 0" class="picker-empty">
+                                        Nenhuma variedade cadastrada para esta espécie.
+                                    </div>
+                                    <!-- + Cadastrar nova variedade — same visual treatment as the espécie picker's row above -->
+                                    <div
+                                        class="plantio-row plantio-row-clickable picker-create-row"
+                                        style="flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #7fe7c4; border-top: 1px dashed rgba(255,255,255,0.1); padding: 8px 0; margin-top: 6px;"
+                                        @click="openNovaVariedadeModal"
                                     >
-                                        Cadastrar e usar
-                                    </n-button>
-                                </n-space>
+                                        <n-icon :size="20" style="color: #7fe7c4;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z"/></svg></n-icon>
+                                        <span style="font-size: 0.72rem;">cadastrar nova variedade</span>
+                                    </div>
+                                </template>
                             </div>
-                        </template>
+                        </div>
                     </div>
 
                     <!-- ── Section 2 — your personal plant data ──────────────── -->
@@ -2082,9 +2126,6 @@
                     </div>
                     <div style="font-size: 0.78rem; color: rgba(255,255,255,0.65); line-height: 1.4;">
                         Verifique se a espécie já existe antes de cadastrar. Dados incorretos afetam outros usuários.
-                        <a href="https://specieslink.net/search/" target="_blank" rel="noopener noreferrer" style="color: #7fe7c4; text-decoration: none; display: inline-block; margin-top: 4px;">
-                            🔗 Buscar em SpeciesLink
-                        </a>
                     </div>
 
                     <div>
@@ -2131,6 +2172,56 @@
                             :loading="novaEspecieCreating"
                             :disabled="novaEspecieForm.nome_cientifico.trim().length < 3 || novaEspecieForm.nome_popular.trim().length < 2"
                             @click="handleCreateEspecie"
+                        >
+                            Cadastrar e usar
+                        </n-button>
+                    </n-space>
+                </n-space>
+            </n-card>
+        </n-modal>
+
+        <!-- ── Cadastrar nova variedade (add-planta context) ─────────────── -->
+        <!--
+          Sibling of the "nova espécie" modal above — opened from the
+          variedade picker's "+ cadastrar nova variedade" row. The variety
+          is created against the currently-selected `selectedEspecie` and
+          gets selected immediately on success (see `handleCreateVariedade`).
+        -->
+        <n-modal v-model:show="showNovaVariedadeModal" :mask-closable="!novaVariedadeCreating">
+            <n-card style="width: 420px" title="Cadastrar nova variedade" :bordered="false" size="huge" role="dialog" aria-modal="true">
+                <n-space vertical size="medium">
+                    <div style="font-size: 0.78rem; color: rgba(255,255,255,0.65); line-height: 1.4;">
+                        A variedade ficará vinculada à espécie selecionada acima.
+                    </div>
+
+                    <div>
+                        <label class="picker-label">Nome da variedade *</label>
+                        <n-input
+                            v-model:value="novaVariedadeForm.nome"
+                            placeholder="ex: Cereja, Italiano, Roxa"
+                            :disabled="novaVariedadeCreating"
+                            maxlength="255"
+                        />
+                    </div>
+                    <div>
+                        <n-checkbox
+                            v-model:checked="novaVariedadeForm.is_crioula"
+                            :disabled="novaVariedadeCreating"
+                        >
+                            Variedade crioula
+                            <span style="color: rgba(255,255,255,0.5); font-size: 0.78rem; margin-left: 6px;">
+                                (selecionada e mantida por comunidades, adaptada localmente)
+                            </span>
+                        </n-checkbox>
+                    </div>
+
+                    <n-space justify="end">
+                        <n-button :disabled="novaVariedadeCreating" @click="cancelNovaVariedade">Cancelar</n-button>
+                        <n-button
+                            type="primary"
+                            :loading="novaVariedadeCreating"
+                            :disabled="novaVariedadeForm.nome.trim().length < 1"
+                            @click="handleCreateVariedade"
                         >
                             Cadastrar e usar
                         </n-button>
@@ -2205,17 +2296,23 @@
                 <span>+ planta</span>
             </button>
         </div>
+        </template>
     </n-dialog-provider>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, h } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { useDialog, useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import UserChip from '../components/UserChip.vue'
+// EspecieProfile lives in its own file but is hosted as a sub-tab here so
+// the two views share TopMenu's icons-row teleport slot. Vue Router reuses
+// MinhasPlantas across both `/plantas` and `/perfil-especie/:especieId?`,
+// so this child mounts/unmounts only when the user switches sub-tabs.
+import EspecieProfile from './EspecieProfile.vue'
 
 interface PlantioInline {
   id: string
@@ -2310,8 +2407,23 @@ const VIS_DESCRIPTIONS: Record<Visibility, string> = {
 }
 
 const router    = useRouter()
+const route     = useRoute()
 const message   = useMessage()
 const dialog    = useDialog()
+
+// ── Sub-tab strip (teleported into TopMenu's icons row) ─────────────────────
+// `route.name` is the source of truth — driven by router pushes from the
+// tab @update:value handler below. Direct deep-links to either route open
+// with the correct sub-tab pre-selected because the computed reads from
+// `route` reactively, same way Mercado's `comprarView` works.
+const activeSubTab = computed<'plantas' | 'perfil-especie'>(() =>
+    route.name === 'perfil-especie' ? 'perfil-especie' : 'plantas',
+)
+function onSubTabChange(name: string | number) {
+    const target = String(name) as 'plantas' | 'perfil-especie'
+    if (target === activeSubTab.value) return  // already there
+    router.push({ name: target })
+}
 const authStore = useAuthStore()
 
 // Track viewport width so the detail modals can drop n-card's huge default
@@ -2508,7 +2620,11 @@ const showNovaEspecieModal = ref(false)
 const novaEspecieCreating  = ref(false)
 const novaEspecieForm      = ref({ nome_cientifico: '', nome_popular: '', familia: '', genero: '' })
 
-// New-variety form, shown inline in the "Cadastrar planta" modal.
+// New-variety form, opened from the "+ cadastrar nova variedade" row at the
+// bottom of the variedade picker's dropdown (mirrors the nova-espécie flow
+// above). `showNovaVariedadeModal` gates the modal; `handleCreateVariedade`
+// flips it back to false on success.
+const showNovaVariedadeModal = ref(false)
 const novaVariedadeCreating  = ref(false)
 const novaVariedadeForm      = ref({ nome: '', is_crioula: false })
 
@@ -2927,6 +3043,31 @@ function openVariedadeDropdown() {
   if (variedadeResults.value.length === 0) runVariedadeSearch('')
 }
 
+function openNovaVariedadeModal() {
+  if (!selectedEspecie.value) {
+    message.warning('Selecione uma espécie antes de cadastrar uma variedade')
+    return
+  }
+  // Pre-fill `nome` with whatever the user already typed into the variedade
+  // search input — same affordance the espécie picker has (see
+  // openNovaEspecieModal: it pre-fills `nome_popular` from `especieSearch`).
+  // Reduces double-typing for the common case where the user searches a
+  // variety, finds no matches, and clicks "+ cadastrar nova variedade" to
+  // register the term they were already searching for.
+  novaVariedadeForm.value = {
+    nome: variedadeSearch.value.trim(),
+    is_crioula: false,
+  }
+  variedadeDropdownOpen.value = false
+  showNovaVariedadeModal.value = true
+}
+
+function cancelNovaVariedade() {
+  if (novaVariedadeCreating.value) return
+  showNovaVariedadeModal.value = false
+  novaVariedadeForm.value = { nome: '', is_crioula: false }
+}
+
 async function handleCreateVariedade() {
   const esp = selectedEspecie.value
   if (!esp) return
@@ -2953,6 +3094,9 @@ async function handleCreateVariedade() {
     }
     selectVariedade(created)
     message.success('Variedade cadastrada e selecionada')
+    // Close the modal + reset the form so the next "+ cadastrar nova
+    // variedade" click starts clean.
+    showNovaVariedadeModal.value = false
     novaVariedadeForm.value = { nome: '', is_crioula: false }
   } catch {
     message.error('Erro de conexão')
@@ -5215,8 +5359,13 @@ h1
     text-align: center
     font-weight: bold
     font-size: 1.3rem
-    // Was 2.5rem → reduced by 4/5 (keep 1/5).
-    margin-top: 0.5rem
+    // 28px clearance to the icons row above — same effective gap
+    // EspecieProfile achieves via `padding: 20px` on its root + the
+    // h1's 0.5rem margin. Needed because MinhasPlantas teleports a sub-
+    // tab strip into the icons row, which inflates it past the App.vue
+    // `.filler` allowance and clipped the title against the bottom of
+    // the fixed TopMenu.
+    margin-top: 1.75rem
     // Browser default h1 margin-block-end ≈ 0.67em; reduced by 2/3 (keep 1/3).
     margin-bottom: 0.22rem
 
@@ -5845,4 +5994,51 @@ h1
 
     &:active
         background-color: rgba(255, 255, 255, 0.1)
+
+// Plantas-excluídas modal header — inline-flex so the trash-can SVG icon
+// and the title text sit on the same baseline. Same gap value the cart
+// modal's `.cart-header` uses in Mercado.vue, so the two `#header`-slot
+// modal headers in the app feel uniform.
+.deleted-modal-header
+    display: inline-flex
+    align-items: center
+    gap: 8px
+
+// Mask-based renders of the two SVGs that drive the sub-tab icons, same
+// trick TopMenu uses on its app-nav tabs (planta_solo.svg /
+// planta_especie.svg). `background-color: currentColor` makes the icon
+// track the active/inactive tab text color the same way the inline-SVG
+// tabs in Mercado do via `fill="currentColor"`.
+.planta-solo-icon
+    display: inline-block
+    width: 100%
+    height: 100%
+    background-color: currentColor
+    -webkit-mask: url('/planta_solo.svg') no-repeat center / contain
+    mask: url('/planta_solo.svg') no-repeat center / contain
+
+.planta-especie-icon
+    display: inline-block
+    width: 100%
+    height: 100%
+    background-color: currentColor
+    -webkit-mask: url('/planta_especie.svg') no-repeat center / contain
+    mask: url('/planta_especie.svg') no-repeat center / contain
+
+// Teleported sub-tab strip — same shape Mercado uses for its Comprar /
+// Vender sub-tabs (see `.mercado-subtabs` in Mercado.vue). The class lives
+// in scoped CSS but applies through the Teleport because Vue stamps the
+// scope attribute on the element before teleporting; trimming the n-tabs
+// internal padding so the strip fits inside the iconsRow's height.
+.plantas-subtabs
+    flex: 1
+    min-width: 0
+    :deep(.n-tabs-nav)
+        padding-bottom: 0
+    :deep(.n-tabs-tab)
+        padding-left: 6px
+        padding-right: 6px
+        font-size: 0.82rem
+    :deep(.n-tab-pane)
+        display: none
 </style>

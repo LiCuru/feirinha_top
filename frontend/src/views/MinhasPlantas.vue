@@ -50,8 +50,11 @@
         </div>
 
         <!-- ZARC discovery entry point — forward-looking "what should I plant?"
-             lives in its own view; this is just the link into it. -->
-        <div class="container" style="margin-bottom: 12px;">
+             lives in its own view; this is just the link into it.
+             `margin-bottom: 20px` matches the 20px gap the title's container
+             puts beneath itself (`.container:has(> .titulo) { padding-bottom: 20px }`),
+             so the title→ZARC and ZARC→search distances are visually equal. -->
+        <div class="container" style="margin-bottom: 20px;">
             <n-button
                 size="large"
                 tertiary
@@ -5805,10 +5808,13 @@ h1
     white-space: pre-wrap
     word-wrap: break-word
 
-// Doubled class on the same element so the rule outranks the
-// `.container { padding-bottom: 90px }` declarations in the media queries
-// below — they have the same number of classes but appear later in source,
-// so without this extra specificity they'd win the cascade.
+// Doubled class on the same element (`.container.search-container`) so
+// the rule outranks the plain `.container` declarations in the media
+// queries below — they have the same number of classes but appear later
+// in source, so without this extra specificity they'd win the cascade.
+// (Originally guarded a `padding-bottom: 90px` on those media queries;
+// those have been removed, but the specificity boost is still worth
+// keeping in case future container rules collide the same way.)
 .container.search-container
     // Fallbacks match Naive UI's default n-card content padding so this still
     // works when the element is outside an n-card (the `--n-padding-*` vars
@@ -5862,19 +5868,16 @@ h1
 @media (max-width: $tablet)
     .container
         width: 100vw
-        padding-bottom: 90px
 
 @media (min-width: $tablet)
     .container
         width: 90vw
         margin: auto
-        padding-bottom: 90px
 
 @media (min-width: $desktop)
     .container
         width: 50vw
         margin: auto
-        padding-bottom: 90px
 
 // ── Species / variety picker (planta create modal) ─────────────────────────
 .picker-block

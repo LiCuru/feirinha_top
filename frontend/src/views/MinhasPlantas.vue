@@ -2316,6 +2316,7 @@ import UserChip from '../components/UserChip.vue'
 // MinhasPlantas across both `/plantas` and `/perfil-especie/:especieId?`,
 // so this child mounts/unmounts only when the user switches sub-tabs.
 import EspecieProfile from './EspecieProfile.vue'
+import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 
 interface PlantioInline {
   id: string
@@ -2427,6 +2428,14 @@ function onSubTabChange(name: string | number) {
     if (target === activeSubTab.value) return  // already there
     router.push({ name: target })
 }
+// Sideways swipe between the two sub-tabs — same gesture Mercado uses for
+// Comprar/Vender, just route-driven here. Capture-phase listener so it
+// pre-empts TopMenu's bubble-phase route swipe.
+useSubTabSwipe({
+    subViews: () => ['plantas', 'perfil-especie'] as const,
+    current: () => activeSubTab.value,
+    onChange: (next) => router.push({ name: next }),
+})
 const authStore = useAuthStore()
 
 // Track viewport width so the detail modals can drop n-card's huge default

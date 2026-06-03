@@ -900,6 +900,7 @@ import { api, getDeviceInfo } from '../utils/api'
 // groups list. Vue Router reuses AtualizarPerfil across `/perfil` and
 // `/grupos`, so this child mounts/unmounts only when the user flips tabs.
 import MeusGrupos from './MeusGrupos.vue'
+import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 
 const authStore = useAuthStore()
 const message = useMessage()
@@ -919,6 +920,16 @@ function onSubTabChange(name: string | number) {
     if (target === activeSubTab.value) return
     router.push({ name: target })
 }
+// Sideways swipe between the two sub-tabs — same shape Mercado/MinhasPlantas
+// use. Capture-phase listener so it pre-empts TopMenu's bubble-phase route
+// swipe; `current` is read off `activeSubTab` so editing a single group
+// (`atualizar-grupo`) is treated as the grupos sub-tab too — swipe right
+// from there steps to perfil, same as on the grupos list.
+useSubTabSwipe({
+    subViews: () => ['perfil', 'grupos'] as const,
+    current: () => activeSubTab.value,
+    onChange: (next) => router.push({ name: next }),
+})
 
 // ── Profile (nome + slug) ────────────────────────────────────────────────────
 const profileLoading = ref(true)

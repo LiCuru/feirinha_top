@@ -16,22 +16,30 @@
           quanto menor o risco (%), mais segura é a janela de plantio.
         </p>
 
-        <!-- ── Espécie ────────────────────────────────────────────────── -->
+        <!--
+          Cultura picker — reads `zarc_recomendacao.cultura_nome` directly via
+          /auth/zarc/culturas, so every ZARC-imported culture is searchable
+          *as-is* (including multi-variant entries like "Banana Cavendish
+          Implantação" / "Banana Prata Produção"). Was an espécie picker that
+          went through the `especie` table + `especie.zarc_crop_code` bridge;
+          that path silently dropped ~50 of the 80 imported variants because
+          the bridge only maps one zarc_crop_code per species.
+        -->
         <div class="campo">
-          <label class="campo-label">Espécie</label>
+          <label class="campo-label">Cultura</label>
           <n-select
-            v-model:value="especieId"
+            v-model:value="cropCode"
             class="especie-select"
             :menu-props="{ class: 'especie-menu' }"
             filterable
             remote
             clearable
-            placeholder="Busque por nome popular ou científico"
-            :options="especieOptions"
-            :loading="especieLoading"
-            :render-label="renderEspecieLabel"
+            placeholder="Busque pelo nome da cultura (ex.: banana, café, abacaxi)"
+            :options="culturaOptions"
+            :loading="culturaLoading"
             :clear-filter-after-select="false"
-            @search="onEspecieSearch"
+            :filter="alwaysShow"
+            @search="onCulturaSearch"
           />
         </div>
 
@@ -98,7 +106,7 @@
           size="large"
           block
           :loading="loading"
-          :disabled="!especieId || (!municipioCode && !temLocal)"
+          :disabled="!cropCode || (!municipioCode && !temLocal)"
           @click="buscar"
         >
           Ver gráfico
@@ -179,7 +187,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, h, type VNodeChild } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage, useThemeVars, type SelectOption } from 'naive-ui'
 import { api } from '../utils/api'
@@ -199,11 +207,9 @@ import type { EChartsOption } from 'echarts'
 use([LineChart, GridComponent, TooltipComponent, LegendComponent, DataZoomComponent, CanvasRenderer])
 
 // ── Tipos do backend ──────────────────────────────────────────────────────
-interface EspecieOption {
-  id: string
-  nome_cientifico: string | null
-  // The /auth/especies/search endpoint flattens popular names to plain strings.
-  nomes_populares: string[]
+interface CulturaOption {
+  zarc_crop_code: string
+  cultura_nome: string
 }
 interface MunicipioOption {
   geocodigo: string
@@ -261,9 +267,12 @@ const COMBO_COLORS: Record<string, string> = {
 }
 
 // ── Estado ────────────────────────────────────────────────────────────────
-const especieId = ref<string | null>(null)
-const especieResults = ref<EspecieOption[]>([])
-const especieLoading = ref(false)
+// `cropCode` is the slugified ZARC `cultura_nome` (e.g. "banana-prata-producao")
+// — same shape `zarc_recomendacao.zarc_crop_code` stores. Passed straight to
+// `/auth/zarc/risco-anual?crop=` without going through `especie`.
+const cropCode = ref<string | null>(null)
+const culturaResults = ref<CulturaOption[]>([])
+const culturaLoading = ref(false)
 
 const municipioCode = ref<string | null>(null)
 const municipioResults = ref<MunicipioOption[]>([])
@@ -281,14 +290,25 @@ const resultado = ref<RiscoAnualResult | null>(null)
 const loading = ref(false)
 
 // ── Opções dos seletores ──────────────────────────────────────────────────
-const especieOptions = computed<SelectOption[]>(() =>
-  especieResults.value.map((e) => ({
-    label: e.nomes_populares?.[0] ?? e.nome_cientifico ?? 'Espécie sem nome',
-    value: e.id,
-    popular: e.nomes_populares?.[0] ?? null,
-    cientifico: e.nome_cientifico ?? null,
+// The select stores `zarc_crop_code` as the v-model value (cropCode). The
+// visible label is the ZARC `cultura_nome` — exactly as the official MAPA
+// catalog publishes it, including multi-variant entries like "Banana
+// Cavendish Implantação" / "Banana Prata Produção".
+const culturaOptions = computed<SelectOption[]>(() =>
+  culturaResults.value.map((c) => ({
+    label: c.cultura_nome,
+    value: c.zarc_crop_code,
   })),
 )
+
+// `n-select` with `remote: true` still runs its built-in client-side filter
+// against the option's `label` text. The backend already filtered server-
+// side (`ZarcService.searchCulturas`) by case-insensitive substring on
+// `cultura_nome`, so the parent's filter is the authoritative one — return
+// `true` for every option to disable the client-side re-filter.
+function alwaysShow(): boolean {
+  return true
+}
 const municipioOptions = computed<SelectOption[]>(() =>
   municipioResults.value.map((m) => ({ label: `${m.nome}/${m.uf}`, value: m.geocodigo })),
 )
@@ -313,30 +333,20 @@ const municipioLabelAtual = computed(() => {
   return municipioOptions.value.find((o) => o.value === municipioCode.value)?.label ?? 'esse município'
 })
 
-// Two-line layout like "Cadastrar planta": popular name (bold) on top, the
-// scientific name (italic, muted) below.
-function renderEspecieLabel(option: SelectOption): VNodeChild {
-  const popular = (option as any).popular as string | null
-  const cientifico = (option as any).cientifico as string | null
-  return h('div', { style: 'display: flex; flex-direction: column; line-height: 1.25; padding: 2px 0;' }, [
-    h('div', { style: 'font-weight: 600;' }, popular ?? cientifico ?? 'Sem nome'),
-    popular && cientifico
-      ? h('div', { style: 'font-style: italic; opacity: 0.6; font-size: 0.85em;' }, cientifico)
-      : null,
-  ])
-}
-
 // ── Busca remota (debounced) ──────────────────────────────────────────────
-let especieTimer: ReturnType<typeof setTimeout> | null = null
-function onEspecieSearch(q: string) {
-  if (especieTimer) clearTimeout(especieTimer)
-  if (q.trim().length < 2) { especieResults.value = []; return }
-  especieLoading.value = true
-  especieTimer = setTimeout(async () => {
+// `renderEspecieLabel` was removed along with the two-line popular/scientific
+// layout — culture options are a single line of text from MAPA's catalog,
+// so the default n-select renderer is exactly what we want.
+let culturaTimer: ReturnType<typeof setTimeout> | null = null
+function onCulturaSearch(q: string) {
+  if (culturaTimer) clearTimeout(culturaTimer)
+  if (q.trim().length < 2) { culturaResults.value = []; return }
+  culturaLoading.value = true
+  culturaTimer = setTimeout(async () => {
     try {
-      const res = await api.get(`/auth/especies/search?q=${encodeURIComponent(q.trim())}`)
-      especieResults.value = res.ok ? await res.json() : []
-    } catch { especieResults.value = [] } finally { especieLoading.value = false }
+      const res = await api.get(`/auth/zarc/culturas?q=${encodeURIComponent(q.trim())}`)
+      culturaResults.value = res.ok ? await res.json() : []
+    } catch { culturaResults.value = [] } finally { culturaLoading.value = false }
   }, 300)
 }
 
@@ -382,13 +392,15 @@ function usarMinhaLocalizacao() {
 
 // ── Consulta ──────────────────────────────────────────────────────────────
 async function buscar() {
-  if (!especieId.value || (!municipioCode.value && !temLocal.value)) {
+  if (!cropCode.value || (!municipioCode.value && !temLocal.value)) {
     resultado.value = null
     return
   }
   loading.value = true
   try {
-    const params = new URLSearchParams({ especie_id: especieId.value })
+    // `crop` is the existing query param the backend already accepts (see
+    // `getZarcRiscoAnual` → `ZarcService.riskOverYear({ zarcCropCode })`).
+    const params = new URLSearchParams({ crop: cropCode.value })
     if (municipioCode.value) params.set('municipio', municipioCode.value)
     else { params.set('lat', String(lat.value)); params.set('lon', String(lon.value)) }
     if (safra.value) params.set('safra', safra.value)

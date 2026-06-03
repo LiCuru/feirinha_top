@@ -256,6 +256,30 @@ function onSwipeStart(e: TouchEvent) {
     || !!document.querySelector('.n-modal-mask')
 }
 
+// Per top-tab: the rightmost sub-route within that tab's host view. Used on
+// *backward* swipes (right swipe, new view enters from the left edge). The
+// app's hosts + sub-tabs lay out as one flat strip:
+//
+//   [Perfil | Grupos] [Plantas | Perfil-especie] [Mercado]
+//
+// and the user expects each swipe to step ±1 position along that strip,
+// crossing host boundaries seamlessly. The composable in each host already
+// handles within-host steps; at a host edge the swipe propagates here, so
+// TopMenu owns the *cross-host* step.
+//
+// Forward swipes (left swipe, new page enters from the right) already land
+// on the next host's leftmost sub-route via `router.push({ name: nextTab })`
+// — every host's top-tab name happens to be its leftmost sub-route, so no
+// symmetric map is needed. Backward swipes need this map to find the
+// previous host's rightmost sub.
+//
+// Tabs without sub-routes (mercado, admin tabs) aren't in the map and fall
+// through to their own name via the `??` below.
+const SUB_RIGHTMOST: Record<string, string> = {
+  perfil: 'grupos',
+  plantas: 'perfil-especie',
+}
+
 function onSwipeEnd(e: TouchEvent) {
   if (swipeBlocked) return
   const dx = e.changedTouches[0].clientX - swipeStartX
@@ -264,8 +288,17 @@ function onSwipeEnd(e: TouchEvent) {
   const tabs = visibleTabs.value
   const idx = tabs.indexOf(activeTab.value)
   if (idx === -1) return
-  if (dx < 0 && idx < tabs.length - 1) router.push({ name: tabs[idx + 1] })
-  else if (dx > 0 && idx > 0) router.push({ name: tabs[idx - 1] })
+  if (dx < 0 && idx < tabs.length - 1) {
+    // Forward swipe — page enters from the right; next host's leftmost
+    // (= the tab's own name).
+    router.push({ name: tabs[idx + 1] })
+  } else if (dx > 0 && idx > 0) {
+    // Backward swipe — page enters from the left; previous host's
+    // rightmost sub (`SUB_RIGHTMOST` lookup). Tabs not in the map fall
+    // back to the tab's own name (e.g. mercado, admin tabs).
+    const prev = tabs[idx - 1]
+    router.push({ name: SUB_RIGHTMOST[prev] ?? prev })
+  }
 }
 
 // Realtime: open the SSE connection while we have a token, tear it down when

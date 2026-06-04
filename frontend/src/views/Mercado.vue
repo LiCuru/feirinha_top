@@ -403,7 +403,7 @@
                 <span class="pedido-titulo">{{ p.titulo }}</span>
                 <n-tag size="small" :type="p.ativo ? 'success' : 'default'" round>{{ p.ativo ? 'ativo' : 'inativo' }}</n-tag>
               </div>
-              <div class="pedido-sub">{{ formatBRL(p.preco) }} / {{ p.unidade }} · {{ p.quantidade_disponivel }} em estoque</div>
+              <div class="pedido-sub">{{ formatBRL(p.preco) }} / {{ p.unidade }} · {{ p.quantidade_disponivel }} em estoque </div>
               <div class="pedido-acoes">
                 <n-button size="tiny" tertiary @click="alternarAtivo(p)">{{ p.ativo ? 'Pausar' : 'Reativar' }}</n-button>
                 <n-button size="tiny" type="error" tertiary @click="removerAnuncio(p)">Remover</n-button>

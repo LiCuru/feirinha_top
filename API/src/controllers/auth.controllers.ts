@@ -38,11 +38,13 @@ async function resolveAccessFlags(userId: string): Promise<{
     isAdmin: boolean;
     hasLegalAccess: boolean;
     hasPlantaAdminAccess: boolean;
+    hasModerationAccess: boolean;
 }> {
-    const [segurancaFunc, complianceFunc, plantaAdminFunc, gerenciarAcesso] = await Promise.all([
+    const [segurancaFunc, complianceFunc, plantaAdminFunc, moderacaoFunc, gerenciarAcesso] = await Promise.all([
         prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
         prisma.funcionalidade.findUnique({ where: { funcionalidade: 'compliance' } }),
         prisma.funcionalidade.findUnique({ where: { funcionalidade: 'planta_admin' } }),
+        prisma.funcionalidade.findUnique({ where: { funcionalidade: 'moderacao' } }),
         prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
     ]);
     const hasGrant = async (func: { id: string } | null): Promise<boolean> => {
@@ -58,12 +60,13 @@ async function resolveAccessFlags(userId: string): Promise<{
         });
         return grant !== null;
     };
-    const [isAdmin, hasLegalAccess, hasPlantaAdminAccess] = await Promise.all([
+    const [isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess] = await Promise.all([
         hasGrant(segurancaFunc),
         hasGrant(complianceFunc),
         hasGrant(plantaAdminFunc),
+        hasGrant(moderacaoFunc),
     ]);
-    return { isAdmin, hasLegalAccess, hasPlantaAdminAccess };
+    return { isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess };
 }
 
 /**
@@ -262,12 +265,13 @@ export const login = async (req: Request, res: Response): Promise<void> => {
                 path: '/'
             });
 
-            // Resolve admin/legal/planta-admin status so the frontend can show tabs immediately.
+            // Resolve admin/legal/planta-admin/moderation status so the frontend can show tabs immediately.
             let isAdmin = false;
             let hasLegalAccess = false;
             let hasPlantaAdminAccess = false;
+            let hasModerationAccess = false;
             if (result.user?.id) {
-                ({ isAdmin, hasLegalAccess, hasPlantaAdminAccess } = await resolveAccessFlags(String(result.user.id)));
+                ({ isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess } = await resolveAccessFlags(String(result.user.id)));
             }
 
             logAuthenticatedAction(String(result.user!.id), req as any, 200, { deviceDetailId: (result as any).deviceDetailId ?? null }).catch(() => { /* non-fatal */ });
@@ -290,6 +294,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
                 isAdmin,
                 hasLegalAccess,
                 hasPlantaAdminAccess,
+                hasModerationAccess,
                 consentStatus,
             });
         } else {
@@ -370,11 +375,11 @@ export const getCurrentUser = async (req: Request, res: Response): Promise<void>
             return;
         }
 
-        const { isAdmin, hasLegalAccess, hasPlantaAdminAccess } = await resolveAccessFlags(String(req.user.id));
+        const { isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess } = await resolveAccessFlags(String(req.user.id));
 
         const consentStatus = await TermsService.getUserConsentStatus(req.user.id);
 
-        res.status(200).json({ user: req.user, isAdmin, hasLegalAccess, hasPlantaAdminAccess, consentStatus });
+        res.status(200).json({ user: req.user, isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, consentStatus });
     } catch (error) {
         handleServiceError(error, res);
     }
@@ -980,8 +985,8 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
         ]);
         const requiresPasswordChange = latestPassword?.is_one_time ?? false;
 
-        // Resolve admin / legal / planta-admin status
-        const { isAdmin, hasLegalAccess, hasPlantaAdminAccess } = await resolveAccessFlags(String(user.id));
+        // Resolve admin / legal / planta-admin / moderation status
+        const { isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess } = await resolveAccessFlags(String(user.id));
 
         // Check if this device is already trusted
         let deviceAlreadyTrusted = false;
@@ -1012,6 +1017,7 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
             isAdmin,
             hasLegalAccess,
             hasPlantaAdminAccess,
+            hasModerationAccess,
             deviceAlreadyTrusted,
         });
     } catch (error) {

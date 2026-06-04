@@ -51,10 +51,13 @@ INSERT INTO usuario (id, email, email_validado) VALUES
 ON CONFLICT (id) DO NOTHING;
 
 -- usuario_social_profile
+-- `on_display` defaults TRUE so freshly-added profiles are visible by default
+-- (the perfil page can toggle it off without deleting the row).
 CREATE TABLE usuario_social_profile (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     social_profile VARCHAR(255) NOT NULL,
+    on_display BOOLEAN NOT NULL DEFAULT TRUE,
     added_by UUID NOT NULL,
     added_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_by UUID,
@@ -66,10 +69,22 @@ CREATE TABLE usuario_whatsapp (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     whatsapp_number VARCHAR(30) NOT NULL,
+    on_display BOOLEAN NOT NULL DEFAULT TRUE,
     added_by UUID NOT NULL,
     added_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_by UUID,
     deleted_at TIMESTAMP(3)
+);
+
+-- usuario_bio
+-- History-style append-only: latest row per usuario_id (by created_at) is the
+-- current bio. No "modified_by" column — the bio is always self-authored by the
+-- usuario themselves (no group/admin can edit another user's bio).
+CREATE TABLE usuario_bio (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    bio TEXT NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- usuario_is_vendedor
@@ -121,21 +136,27 @@ CREATE TABLE grupo_commission (
 );
 
 -- grupo_nome
+-- Append-only history (no soft-delete columns) — the latest row by
+-- `created_at` is the current name. Changing the name appends a new row;
+-- the old row stays as history. Mirrors usuario_nome's pattern.
 CREATE TABLE grupo_nome (
     grupo_id UUID NOT NULL,
     nome VARCHAR(255) NOT NULL,
-    modified_by UUID NOT NULL,
-    modification_type VARCHAR(20) NOT NULL,
-    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- grupo_descricao
-CREATE TABLE grupo_descricao (
+-- grupo_bio
+-- Renamed from `grupo_descricao` + reshaped. Column `descricao` → `bio`.
+-- Also append-only (no soft-delete columns): replacing the bio appends a new
+-- row; the previous row stays as history. Has an explicit `id` PK so a bio
+-- history row can be referenced individually (the old grupo_descricao had no PK).
+CREATE TABLE grupo_bio (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     grupo_id UUID NOT NULL,
-    descricao TEXT NOT NULL,
-    modified_by UUID NOT NULL,
-    modification_type VARCHAR(20) NOT NULL,
-    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    bio TEXT NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- grupo_endereco
@@ -143,18 +164,22 @@ CREATE TABLE grupo_endereco (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     grupo_id UUID NOT NULL,
     endereco_id UUID NOT NULL,
-    modified_by UUID NOT NULL,
-    modification_type VARCHAR(20) NOT NULL,
-    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_at TIMESTAMP(3),
+    deleted_by UUID
 );
 
 -- grupo_imagem
 CREATE TABLE grupo_imagem (
     grupo_id UUID NOT NULL,
     imagem_id UUID NOT NULL,
-    modified_by UUID NOT NULL,
-    modification_type VARCHAR(20) NOT NULL,
-    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_at TIMESTAMP(3),
+    deleted_by UUID
 );
 
 -- grupo_usuario_funcionalidade_acesso
@@ -185,6 +210,7 @@ CREATE TABLE grupo_whatsapp (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     grupo_id UUID NOT NULL,
     whatsapp_number VARCHAR(30) NOT NULL,
+    on_display BOOLEAN NOT NULL DEFAULT TRUE,
     added_by UUID NOT NULL,
     added_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_by UUID,
@@ -216,6 +242,11 @@ CREATE TABLE funcionalidade (
 --     seguranca     → root admin
 --     compliance    → legal/terms management
 --     planta_admin  → species-catalog administration (e.g. merging duplicates)
+--     moderacao     → moderation queue (seed-seller authorization reviews,
+--                     produto denúncias). Granted to trusted users — required
+--                     to access /moderacao in the frontend. Gated by the
+--                     `requireGrant('moderacao', 'gerenciar')` middleware on
+--                     every moderation endpoint.
 INSERT INTO funcionalidade (funcionalidade) VALUES
     ('plantas'),
     ('pessoas'),
@@ -224,7 +255,8 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('perfil'),
     ('planta_admin'),
     ('seguranca'),
-    ('compliance')
+    ('compliance'),
+    ('moderacao')
 ON CONFLICT (funcionalidade) DO NOTHING;
 
 -- acesso
@@ -1153,6 +1185,30 @@ CREATE TABLE produto_venda (
     unidade_id UUID NOT NULL,
     ativo BOOLEAN NOT NULL DEFAULT TRUE,
     destaque BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Seed-listing flags. `semente_crioula` is the buyer-facing tick from
+    -- Mercado.vue's create-produto modal — it narrows the listing to the
+    -- legally exempt category (sementes crioulas / locais / tradicionais
+    -- under Lei 11.326/2006 + Decreto 10.586/2020 for family farmers), as
+    -- opposed to commercial seed sales which require RENASEM registration
+    -- under Lei 10.711/2003. `is_doacao` further marks the listing as a
+    -- free donation (skips the PIX flow client-side); the troca/doação of
+    -- sementes crioulas between farmers is the canonical use case but the
+    -- flag may be set on any produto.
+    -- A listing with `semente_crioula = true` is only visible publicly once
+    -- the seller has an approved row in `usuario_sementes_autorizacao` (the
+    -- moderation queue verifies the seller's DAP/CAF or equivalent proof of
+    -- family-farmer status).
+    semente_crioula BOOLEAN NOT NULL DEFAULT FALSE,
+    is_doacao BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Self-attestation that this listing complies with Lei 10.711/2003 (Sementes
+    -- e Mudas). Only required when `semente_crioula = true`; the create-produto modal
+    -- shows the checkbox conditionally. Recorded as a timestamp (NULL = never
+    -- attested) so the row also captures *when* the seller declared compliance —
+    -- gives a paper trail if the listing is later disputed. The column is
+    -- additive to the per-seller usuario_sementes_autorizacao gate; the gate
+    -- proves "this user may sell sementes", the attestation proves "the seller
+    -- declared that this specific listing complies".
+    compliance_attested_at TIMESTAMP(3),
     denunciado BOOLEAN NOT NULL DEFAULT FALSE,
     denunciado_by UUID,
     denunciado_at TIMESTAMP(3),
@@ -1165,6 +1221,9 @@ CREATE TABLE produto_venda (
 
 COMMENT ON TABLE produto_venda IS 'Product listings from sellers';
 COMMENT ON COLUMN produto_venda.destaque IS 'Featured/highlighted product';
+COMMENT ON COLUMN produto_venda.semente_crioula IS 'Seller declared this listing is a semente crioula (traditional/landrace seed — Lei 11.326/2006 + Decreto 10.586/2020 family-farmer exemption from RENASEM). Gated by usuario_sementes_autorizacao.';
+COMMENT ON COLUMN produto_venda.is_doacao IS 'Listing is a donation (no PIX); typically combined with semente_crioula for seed exchanges between farmers.';
+COMMENT ON COLUMN produto_venda.compliance_attested_at IS 'When the seller declared this listing complies with Lei 10.711/2003 and related regulations. Required when semente_crioula=true.';
 
 -- produto_imagem (product images)
 CREATE TABLE produto_imagem (
@@ -1182,6 +1241,107 @@ CREATE TABLE produto_imagem (
 
 COMMENT ON TABLE produto_imagem IS 'Images associated with products';
 COMMENT ON COLUMN produto_imagem.principal IS 'Main/primary product image';
+
+-- usuario_sementes_autorizacao
+-- Authorization queue for users who want to list `produto_venda.semente_crioula = true`
+-- rows. Brazil's Lei 10.711/2003 (Lei de Sementes e Mudas) and Decreto 10.586/2020
+-- regulate who can commercialize seeds; commercial sales generally require RENASEM
+-- registration with MAPA, while family farmers / sementes crioulas have separate
+-- (more permissive) rules. The seller submits a request + documents
+-- (`documento_imagem` rows), another user with moderation privileges reviews them
+-- and approves/rejects. On approval the API inserts a `notificacao` row of type
+-- 'sementes_autorizado' pointing at this row (ref_tipo='usuario_sementes_autorizacao').
+-- A user may have multiple requests over time (e.g. after a rejection) — the
+-- "is the user currently authorized?" query looks for the most recent row with
+-- status='aprovada'.
+CREATE TABLE usuario_sementes_autorizacao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    -- Lei 11.326/2006 + Decreto 10.586/2020 recognize three traditional
+    -- categories of family farmers entitled to commercialize sementes crioulas
+    -- without RENASEM registration:
+    --   assentado  → beneficiary of agrarian-reform settlement (INCRA)
+    --   indigena   → indigenous person living in a recognized territory
+    --   quilombola → member of a recognized quilombola community
+    --   outro      → other family-farmer category (DAP/CAF general)
+    -- The reviewer cross-checks the attached documents against the claimed
+    -- categoria when deciding whether to approve.
+    categoria VARCHAR(20)
+        CHECK (categoria IN ('assentado', 'indigena', 'quilombola', 'outro')),
+    -- pendente   : awaiting moderator review
+    -- aprovada   : reviewer accepted the documents; user may now list sementes
+    -- rejeitada  : reviewer found the documents insufficient (rejection_reason filled)
+    -- revogada   : a moderator later revoked a previously-approved authorization
+    status VARCHAR(20) NOT NULL DEFAULT 'pendente'
+        CHECK (status IN ('pendente', 'aprovada', 'rejeitada', 'revogada')),
+    observacao TEXT,
+    submitted_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reviewed_by UUID,
+    reviewed_at TIMESTAMP(3),
+    rejection_reason TEXT
+);
+
+CREATE INDEX idx_usuario_sementes_autorizacao_user_status
+    ON usuario_sementes_autorizacao (usuario_id, status);
+CREATE INDEX idx_usuario_sementes_autorizacao_pending
+    ON usuario_sementes_autorizacao (status, submitted_at)
+    WHERE status = 'pendente';
+
+COMMENT ON TABLE usuario_sementes_autorizacao IS 'Requests + reviews for the right to list semente_crioula. Backs the seed-seller moderation queue.';
+COMMENT ON COLUMN usuario_sementes_autorizacao.status IS 'pendente → aprovada/rejeitada/revogada. Latest aprovada row = active authorization.';
+COMMENT ON COLUMN usuario_sementes_autorizacao.observacao IS 'Free-text note the requester attached (e.g. species being sold, source of seeds).';
+
+-- documento_imagem
+-- Image-backed documents attached to a seed-seller authorization request: CPF,
+-- RENASEM certificate, DAP (Declaração de Aptidão ao Pronaf), photos of the
+-- lavoura, etc. The reviewer examines these before approving. `imagem_id`
+-- points at the existing `imagem` table (same upload pipeline the rest of the
+-- app uses); `descricao` lets the requester label each document
+-- ("RENASEM_2026.pdf-photo", "DAP", "Foto do plantio").
+CREATE TABLE documento_imagem (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    autorizacao_id UUID NOT NULL,
+    imagem_id UUID NOT NULL,
+    descricao VARCHAR(255),
+    uploaded_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_documento_imagem_autorizacao ON documento_imagem (autorizacao_id);
+
+COMMENT ON TABLE documento_imagem IS 'Image-backed verification documents attached to a usuario_sementes_autorizacao request.';
+
+-- denuncia_produto
+-- One row per "report this produto" submission. Distinct from
+-- `produto_venda.denunciado` (a single boolean rollup flag) so the moderation
+-- queue can hold multiple reports per produto, each with its own motive and
+-- review. Motives align with the user-facing tick options in Mercado.vue's
+-- denúncia modal: offensive content and illegal seed sales (Lei 10.711/2003).
+CREATE TABLE denuncia_produto (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    produto_id UUID NOT NULL,
+    denunciante_id UUID NOT NULL,
+    motivo VARCHAR(40) NOT NULL
+        CHECK (motivo IN ('ofensivo', 'sementes_ilegais', 'outro')),
+    detalhe TEXT,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    status VARCHAR(20) NOT NULL DEFAULT 'pendente'
+        CHECK (status IN ('pendente', 'procedente', 'improcedente')),
+    reviewed_by UUID,
+    reviewed_at TIMESTAMP(3),
+    -- e.g. 'remover_produto', 'banir_usuario', 'avisar_vendedor', 'nenhuma'
+    action_taken VARCHAR(40)
+);
+
+CREATE INDEX idx_denuncia_produto_status ON denuncia_produto (status, created_at);
+CREATE INDEX idx_denuncia_produto_produto ON denuncia_produto (produto_id);
+-- One denúncia per (produto, denunciante) so a user can't spam-report the
+-- same listing — re-submitting hits this UNIQUE.
+CREATE UNIQUE INDEX uq_denuncia_produto_user_produto
+    ON denuncia_produto (produto_id, denunciante_id);
+
+COMMENT ON TABLE denuncia_produto IS 'User reports against produto_venda listings (offensive content or illegal seed sales, per Lei 10.711/2003).';
+COMMENT ON COLUMN denuncia_produto.motivo IS 'Reason taxonomy aligned with the Mercado.vue denúncia modal options.';
+COMMENT ON COLUMN denuncia_produto.action_taken IS 'Moderator decision when status moves out of pendente.';
 
 -- plantio (planting records)
 -- visibility defaults to 'private': planting records are personal by default;
@@ -2367,20 +2527,22 @@ ADD CONSTRAINT fk_grupo_nome_grupo_id
     ON DELETE CASCADE;
 
 ALTER TABLE grupo_nome
-ADD CONSTRAINT fk_grupo_nome_modified_by
-    FOREIGN KEY (modified_by)
+ADD CONSTRAINT fk_grupo_nome_created_by
+    FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE grupo_descricao
-ADD CONSTRAINT fk_grupo_descricao_grupo_id
+-- grupo_bio (renamed from grupo_descricao). Append-only history; no soft-
+-- delete columns, so only the grupo_id and created_by FKs.
+ALTER TABLE grupo_bio
+ADD CONSTRAINT fk_grupo_bio_grupo_id
     FOREIGN KEY (grupo_id)
     REFERENCES grupo(id)
     ON DELETE CASCADE;
 
-ALTER TABLE grupo_descricao
-ADD CONSTRAINT fk_grupo_descricao_modified_by
-    FOREIGN KEY (modified_by)
+ALTER TABLE grupo_bio
+ADD CONSTRAINT fk_grupo_bio_created_by
+    FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
@@ -2397,10 +2559,16 @@ ADD CONSTRAINT fk_grupo_endereco_endereco_id
     ON DELETE CASCADE;
 
 ALTER TABLE grupo_endereco
-ADD CONSTRAINT fk_grupo_endereco_modified_by
-    FOREIGN KEY (modified_by)
+ADD CONSTRAINT fk_grupo_endereco_created_by
+    FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
+
+ALTER TABLE grupo_endereco
+ADD CONSTRAINT fk_grupo_endereco_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE grupo_imagem
 ADD CONSTRAINT fk_grupo_imagem_grupo_id
@@ -2415,8 +2583,21 @@ ADD CONSTRAINT fk_grupo_imagem_imagem_id
     ON DELETE CASCADE;
 
 ALTER TABLE grupo_imagem
-ADD CONSTRAINT fk_grupo_imagem_modified_by
-    FOREIGN KEY (modified_by)
+ADD CONSTRAINT fk_grupo_imagem_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_imagem
+ADD CONSTRAINT fk_grupo_imagem_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+-- usuario_bio
+ALTER TABLE usuario_bio
+ADD CONSTRAINT fk_usuario_bio_usuario_id
+    FOREIGN KEY (usuario_id)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
@@ -3115,6 +3296,51 @@ ADD CONSTRAINT fk_produto_imagem_created_by
 ALTER TABLE produto_imagem
 ADD CONSTRAINT fk_produto_imagem_deleted_by
     FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+-- usuario_sementes_autorizacao FKs
+ALTER TABLE usuario_sementes_autorizacao
+ADD CONSTRAINT fk_usuario_sementes_autorizacao_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE usuario_sementes_autorizacao
+ADD CONSTRAINT fk_usuario_sementes_autorizacao_reviewed_by
+    FOREIGN KEY (reviewed_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+-- documento_imagem FKs
+ALTER TABLE documento_imagem
+ADD CONSTRAINT fk_documento_imagem_autorizacao_id
+    FOREIGN KEY (autorizacao_id)
+    REFERENCES usuario_sementes_autorizacao(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE documento_imagem
+ADD CONSTRAINT fk_documento_imagem_imagem_id
+    FOREIGN KEY (imagem_id)
+    REFERENCES imagem(id)
+    ON DELETE CASCADE;
+
+-- denuncia_produto FKs
+ALTER TABLE denuncia_produto
+ADD CONSTRAINT fk_denuncia_produto_produto_id
+    FOREIGN KEY (produto_id)
+    REFERENCES produto_venda(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE denuncia_produto
+ADD CONSTRAINT fk_denuncia_produto_denunciante_id
+    FOREIGN KEY (denunciante_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE denuncia_produto
+ADD CONSTRAINT fk_denuncia_produto_reviewed_by
+    FOREIGN KEY (reviewed_by)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
@@ -4263,6 +4489,7 @@ INSERT INTO tabela (nome) VALUES
     ('usuario'),
     ('usuario_social_profile'),
     ('usuario_whatsapp'),
+    ('usuario_bio'),
     ('usuario_is_vendedor'),
     ('usuario_nome'),
     ('usuario_password'),
@@ -4293,7 +4520,7 @@ INSERT INTO tabela (nome) VALUES
     ('politica_de_privacidade'),
     ('grupo'),
     ('grupo_nome'),
-    ('grupo_descricao'),
+    ('grupo_bio'),
     ('grupo_commission'),
     ('grupo_endereco'),
     ('grupo_imagem'),
@@ -4337,6 +4564,9 @@ INSERT INTO tabela (nome) VALUES
     ('produto_descricao'),
     ('produto_preco_unitario'),
     ('produto_imagem'),
+    ('usuario_sementes_autorizacao'),
+    ('documento_imagem'),
+    ('denuncia_produto'),
     ('compra'),
     ('compra_produto'),
     ('compra_produto_imagem_snapshot'),

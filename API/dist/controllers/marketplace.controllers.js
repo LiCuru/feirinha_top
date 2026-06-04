@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.entregarCompra = exports.conferirCompra = exports.separarCompra = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
+exports.fileDenunciaProduto = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.entregarCompra = exports.conferirCompra = exports.separarCompra = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
+exports.reviewDenuncia = exports.listDenuncias = void 0;
 const produtoVendaService_1 = require("../services/marketplace/produtoVendaService");
 const compraService_1 = require("../services/marketplace/compraService");
 const carrinhoService_1 = require("../services/marketplace/carrinhoService");
@@ -10,6 +11,8 @@ const notificacaoService_1 = require("../services/marketplace/notificacaoService
 const chatService_1 = require("../services/marketplace/chatService");
 const realtimeBus_1 = require("../services/marketplace/realtimeBus");
 const efiPixService_1 = require("../services/marketplace/efiPixService");
+const sementesAutorizacaoService_1 = require("../services/marketplace/sementesAutorizacaoService");
+const denunciaProdutoService_1 = require("../services/marketplace/denunciaProdutoService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
 const requireAuth = (req, res) => {
@@ -34,6 +37,9 @@ const createProduto = async (req, res) => {
             quantidade_disponivel: b.quantidade_disponivel ?? null,
             especie_id: b.especie_id ?? null,
             variedade_id: b.variedade_id ?? null,
+            semente_crioula: b.semente_crioula === true,
+            is_doacao: b.is_doacao === true,
+            compliance_attested: b.compliance_attested === true,
             imagem_ids: Array.isArray(b.imagem_ids) ? b.imagem_ids : null,
         }));
     }
@@ -610,4 +616,151 @@ const efiPixWebhook = async (req, res) => {
     }
 };
 exports.efiPixWebhook = efiPixWebhook;
+// ── Sementes — autorização de vendedor (Lei 10.711/2003) ───────────────────
+/** Submit a new seed-seller authorization request with attached documents. */
+const requestSementesAutorizacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const b = req.body ?? {};
+        res.status(201).json(await sementesAutorizacaoService_1.SementesAutorizacaoService.request(userId, {
+            categoria: typeof b.categoria === 'string' ? b.categoria : '',
+            documentos: Array.isArray(b.documentos) ? b.documentos : [],
+            observacao: typeof b.observacao === 'string' ? b.observacao : null,
+        }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.requestSementesAutorizacao = requestSementesAutorizacao;
+/** Caller's own request history — used by the perfil page's "Minhas autorizações" panel. */
+const listMinhasSementesAutorizacoes = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await sementesAutorizacaoService_1.SementesAutorizacaoService.list({ usuarioId: userId }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listMinhasSementesAutorizacoes = listMinhasSementesAutorizacoes;
+/** "Am I currently authorized?" check — Mercado.vue calls this to decide whether
+ *  to render the "sou autorizado a vender sementes" path on the produto-create modal. */
+const getSementesAutorizacaoStatus = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json({ authorized: await sementesAutorizacaoService_1.SementesAutorizacaoService.isAuthorized(userId) });
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getSementesAutorizacaoStatus = getSementesAutorizacaoStatus;
+/** Moderator queue. Filters by `status` query param. */
+const listSementesAutorizacoes = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const status = typeof req.query.status === 'string' ? req.query.status : null;
+        res.json(await sementesAutorizacaoService_1.SementesAutorizacaoService.list({ status }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listSementesAutorizacoes = listSementesAutorizacoes;
+const approveSementesAutorizacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await sementesAutorizacaoService_1.SementesAutorizacaoService.approve(req.params.autorizacaoId, userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.approveSementesAutorizacao = approveSementesAutorizacao;
+const rejectSementesAutorizacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await sementesAutorizacaoService_1.SementesAutorizacaoService.reject(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.rejectSementesAutorizacao = rejectSementesAutorizacao;
+const revokeSementesAutorizacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await sementesAutorizacaoService_1.SementesAutorizacaoService.revoke(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.revokeSementesAutorizacao = revokeSementesAutorizacao;
+// ── Denúncias de produto ───────────────────────────────────────────────────
+/** Anyone signed in can file a denúncia (one per produto). */
+const fileDenunciaProduto = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const b = req.body ?? {};
+        res.status(201).json(await denunciaProdutoService_1.DenunciaProdutoService.file({
+            produtoId: req.params.produtoId,
+            denuncianteId: userId,
+            motivo: b.motivo,
+            detalhe: typeof b.detalhe === 'string' ? b.detalhe : null,
+        }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.fileDenunciaProduto = fileDenunciaProduto;
+/** Moderator queue. `?status=pendente` for the open list; `?produto_id=…` per-produto. */
+const listDenuncias = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await denunciaProdutoService_1.DenunciaProdutoService.list({
+            status: typeof req.query.status === 'string' ? req.query.status : null,
+            produtoId: typeof req.query.produto_id === 'string' ? req.query.produto_id : null,
+        }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listDenuncias = listDenuncias;
+const reviewDenuncia = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await denunciaProdutoService_1.DenunciaProdutoService.review(req.params.denunciaId, userId, {
+            status: req.body?.status,
+            action_taken: req.body?.action_taken ?? null,
+        }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.reviewDenuncia = reviewDenuncia;
 //# sourceMappingURL=marketplace.controllers.js.map

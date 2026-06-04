@@ -65,34 +65,27 @@
                 style="display: none;"
                 @change="handleAvatarFileChange"
             />
-            <n-space>
-                <n-button
-                    :disabled="avatarSaving"
-                    @click="triggerAvatarFilePicker"
-                >
-                    Escolher imagem
-                </n-button>
-                <n-button
-                    type="primary"
-                    :loading="avatarSaving"
-                    :disabled="!avatarFile"
-                    @click="handleSaveAvatar"
-                >
-                    Salvar foto
-                </n-button>
-                <n-button
-                    v-if="avatarFile"
-                    quaternary
-                    :disabled="avatarSaving"
-                    @click="cancelAvatarSelection"
-                >
-                    Cancelar
-                </n-button>
-            </n-space>
+            <!--
+              One-click avatar update: picking a file triggers the upload + the
+              `/auth/profile/avatar` PUT immediately (see handleAvatarFileChange).
+              Was a three-button strip ("Escolher imagem" → "Salvar foto" → "Cancelar")
+              that almost everyone double-tapped through anyway, leaving the
+              "Salvar" button as an extra step rather than a confirmation gate.
+              The button shows a spinner during the upload so the action is
+              still observable.
+            -->
+            <n-button
+                type="primary"
+                :loading="avatarSaving"
+                :disabled="avatarSaving"
+                @click="triggerAvatarFilePicker"
+            >
+                Escolher imagem
+            </n-button>
         </div>
 
         <div class='container'>
-            <h1 class='titulo'>Alterar Nome</h1>
+            <h1 class='titulo'>Nome</h1>
         </div>
         <div class='container'>
             <n-input
@@ -116,7 +109,7 @@
         </div>
 
         <div class='container'>
-            <h1 class='titulo'>Slug do perfil</h1>
+            <h1 class='titulo'>@ do perfil</h1>
         </div>
         <div class='container'>
             <n-text class="profile-input" depth="3" style="font-size: 0.85rem; text-align: center;">
@@ -190,8 +183,6 @@
                         </n-card>
                     </n-space>
 
-                    <n-divider style="margin: 12px 0;">Adicionar novo endereço</n-divider>
-
                     <n-space vertical size="medium">
                         <n-input
                             v-model:value="newCepInput"
@@ -215,14 +206,16 @@
                             :disabled="enderecoSaving"
                             maxlength="255"
                         />
-                        <n-button
-                            type="primary"
-                            :loading="enderecoSaving"
-                            :disabled="!newCepInput.trim() || !cepPreview"
-                            @click="handleAddEndereco"
-                        >
-                            Adicionar endereço
-                        </n-button>
+                        <n-space justify="center">
+                            <n-button
+                                type="primary"
+                                :loading="enderecoSaving"
+                                :disabled="!newCepInput.trim() || !cepPreview"
+                                @click="handleAddEndereco"
+                            >
+                                Adicionar endereço
+                            </n-button>
+                        </n-space>
                     </n-space>
                 </template>
             </n-card>
@@ -263,8 +256,6 @@
                         </n-card>
                     </n-space>
 
-                    <n-divider style="margin: 12px 0;">Adicionar nova rede social</n-divider>
-
                     <n-space vertical size="medium">
                         <n-input
                             v-model:value="newSocialInput"
@@ -274,21 +265,33 @@
                             show-count
                             @keyup.enter="handleAddSocial"
                         />
-                        <n-button
-                            type="primary"
-                            :loading="socialSaving"
-                            :disabled="!newSocialInput.trim()"
-                            @click="handleAddSocial"
-                        >
-                            Adicionar rede social
-                        </n-button>
+                        <n-space justify="center">
+                            <n-button
+                                type="primary"
+                                :loading="socialSaving"
+                                :disabled="!newSocialInput.trim()"
+                                @click="handleAddSocial"
+                            >
+                                Adicionar rede social
+                            </n-button>
+                        </n-space>
                     </n-space>
                 </template>
             </n-card>
         </div>
 
         <div class='container'>
-            <h1 class='titulo'>WhatsApp</h1>
+            <h1 class='titulo'>
+                <!-- Official WhatsApp glyph (24x24 viewBox, `currentColor` fill
+                     so it adopts the h1's white). Inline icon + text inside the
+                     h1's `text-align: center` rule keeps the pair centered. -->
+                <n-icon class="titulo-icon">
+                    <svg viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/>
+                    </svg>
+                </n-icon>
+                WhatsApp
+            </h1>
         </div>
         <div class='container'>
             <n-card class="endereco-card" size="small">
@@ -322,8 +325,6 @@
                         </n-card>
                     </n-space>
 
-                    <n-divider style="margin: 12px 0;">Adicionar novo número</n-divider>
-
                     <n-space vertical size="medium">
                         <n-input
                             v-model:value="newWhatsappInput"
@@ -335,14 +336,16 @@
                         <n-text depth="3" style="font-size: 0.85rem;">
                             DDD + número. Pode incluir +55 (código do país).
                         </n-text>
-                        <n-button
-                            type="primary"
-                            :loading="whatsappSaving"
-                            :disabled="!newWhatsappInput.trim()"
-                            @click="handleAddWhatsapp"
-                        >
-                            Adicionar WhatsApp
-                        </n-button>
+                        <n-space justify="center">
+                            <n-button
+                                type="primary"
+                                :loading="whatsappSaving"
+                                :disabled="!newWhatsappInput.trim()"
+                                @click="handleAddWhatsapp"
+                            >
+                                Adicionar WhatsApp
+                            </n-button>
+                        </n-space>
                     </n-space>
                 </template>
             </n-card>
@@ -391,7 +394,7 @@
                             @keyup.enter="handleChangePassword"
                         />
                     </n-form-item>
-                    <n-space justify="end">
+                    <n-space justify="center">
                         <n-button
                             type="primary"
                             :loading="passwordSaving"
@@ -417,8 +420,8 @@
                 <n-spin v-if="statusLoading" />
 
                 <template v-else>
-                    <n-space align="center" justify="space-between" style="flex-wrap: wrap; gap: 12px;">
-                        <n-space align="center">
+                    <n-space class="twofa-status-row" align="center" justify="space-between" style="flex-wrap: wrap; gap: 12px;">
+                        <n-space class="twofa-status-info" align="center">
                             <n-tag :type="mobileEnabled ? 'success' : 'warning'" size="large">
                                 {{ mobileEnabled ? '2FA via celular ativado' : '2FA via celular desativado' }}
                             </n-tag>
@@ -426,7 +429,7 @@
                                 {{ backupCodesRemaining }} código(s) de backup restante(s)
                             </n-text>
                         </n-space>
-                        <n-space>
+                        <n-space class="twofa-status-actions">
                             <n-button
                                 v-if="!mobileEnabled"
                                 type="primary"
@@ -466,20 +469,25 @@
             </n-card>
         </div>
 
-        <!-- Email 2FA card -->
-        <div class='container'>
+        <!-- Email 2FA card — `margin-top` adds extra breathing room above so
+             this card reads as a sibling option to the celular 2FA card above
+             it, not a continuation of it. (The `.container`'s own
+             `margin-bottom` already gives a small gap, but the two cards belong
+             to the same "Autenticação em dois fatores" section heading, so a
+             larger break makes the separation visible.) -->
+        <div class='container' style="margin-top: 1.5rem;">
             <n-card class="twofa-card" size="small">
                 <template #header>2FA via email</template>
                 <n-spin v-if="statusLoading" />
 
                 <template v-else>
-                    <n-space align="center" justify="space-between" style="flex-wrap: wrap; gap: 12px;">
-                        <n-space align="center">
+                    <n-space class="twofa-status-row" align="center" justify="space-between" style="flex-wrap: wrap; gap: 12px;">
+                        <n-space class="twofa-status-info" align="center">
                             <n-tag :type="emailEnabled ? 'success' : 'warning'" size="large">
                                 {{ emailEnabled ? '2FA via email ativado' : '2FA via email desativado' }}
                             </n-tag>
                         </n-space>
-                        <n-space>
+                        <n-space class="twofa-status-actions">
                             <n-button
                                 v-if="!emailEnabled"
                                 type="primary"
@@ -966,8 +974,18 @@ function handleAvatarFileChange(e: Event) {
     target.value = ''
     return
   }
+  // Revoke any previous preview URL before we overwrite it — repeated picks
+  // would otherwise leak object URLs (the browser keeps them alive until the
+  // page unloads).
+  if (avatarPreview.value) URL.revokeObjectURL(avatarPreview.value)
   avatarFile.value    = file
   avatarPreview.value = URL.createObjectURL(file)
+  // Auto-save: picking the file *is* the save action. No "Salvar foto" button
+  // to click anymore — the upload + `/auth/profile/avatar` PUT kicks off here.
+  // handleSaveAvatar is async; we deliberately don't await it so the file
+  // input's change handler can return synchronously (the n-button spinner +
+  // its own message.success/error calls give the user the result).
+  void handleSaveAvatar()
 }
 
 function cancelAvatarSelection() {
@@ -1813,6 +1831,14 @@ onMounted(loadTerms)
 </script>
 
 <style scoped lang="sass">
+// Inline icon (e.g. the WhatsApp glyph next to its h1) sits on the title's
+// optical centerline — n-icon's default vertical-align renders slightly low
+// against a 1.3rem bold heading. Same pattern used in OQuePlantar and
+// RiscoZarcEspecie for their plant-sprout titles.
+.titulo-icon
+    vertical-align: middle
+    margin-right: 6px
+
 h1
     color: white
     text-align: center
@@ -1891,6 +1917,23 @@ $desktop: 900px
     .container
         width: 100vw
         margin-bottom: 1rem
+
+    // 2FA card layout on phones: stack status above buttons (was status-left,
+    // buttons-right via flex-wrap+space-between, which on a phone leaves the
+    // status pinned to the left edge and the buttons to the right edge of the
+    // wrapped row). Forcing the outer to column + centering its children gives
+    // both lines the same horizontal centerline; the inner spaces also center
+    // their own content so a multi-button action strip (Gerar / Desativar)
+    // sits centered instead of leaning into one edge. `!important` because
+    // Naive UI applies the n-space `justify` prop as an inline style and we
+    // need to override it for this breakpoint only.
+    .twofa-status-row
+        flex-direction: column !important
+        align-items: center !important
+        justify-content: center !important
+    .twofa-status-info,
+    .twofa-status-actions
+        justify-content: center !important
 
 //tablet
 @media (min-width: $tablet)

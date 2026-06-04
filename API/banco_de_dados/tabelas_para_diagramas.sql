@@ -33,6 +33,7 @@ Table usuario_social_profile [headercolor: #4B82B0] {
   id uuid [pk]
   usuario_id uuid [not null, ref: > usuario.id]
   social_profile varchar(255) [not null]
+  on_display boolean [not null, default: true]
   added_by uuid [not null, ref: > usuario.id]
   added_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted_by uuid [ref: > usuario.id]
@@ -43,10 +44,18 @@ Table usuario_whatsapp [headercolor: #4B82B0] {
   id uuid [pk]
   usuario_id uuid [not null, ref: > usuario.id]
   whatsapp_number varchar(30) [not null]
+  on_display boolean [not null, default: true]
   added_by uuid [not null, ref: > usuario.id]
   added_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
+}
+
+Table usuario_bio [headercolor: #4B82B0] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id]
+  bio text [not null]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 Table usuario_is_vendedor [headercolor: #4B82B0] {
@@ -96,34 +105,37 @@ Table grupo_commission [headercolor: #9B59B6] {
 Table grupo_nome [headercolor: #9B59B6] {
   grupo_id uuid [not null, ref: > grupo.id]
   nome varchar(255) [not null]
-  modified_by uuid [not null, ref: > usuario.id]
-  modification_type varchar(20) [not null]
-  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Table grupo_descricao [headercolor: #9B59B6] {
+Table grupo_bio [headercolor: #9B59B6] {
+  id uuid [pk]
   grupo_id uuid [not null, ref: > grupo.id]
-  descricao text [not null]
-  modified_by uuid [not null, ref: > usuario.id]
-  modification_type varchar(20) [not null]
-  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  bio text [not null]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 Table grupo_endereco [headercolor: #9B59B6] {
   id uuid [pk]
   grupo_id uuid [not null, ref: > grupo.id]
   endereco_id uuid [not null, ref: > endereco.id]
-  modified_by uuid [not null, ref: > usuario.id]
-  modification_type varchar(20) [not null]
-  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false]
+  deleted_at timestamp(3)
+  deleted_by uuid [ref: > usuario.id]
 }
 
 Table grupo_imagem [headercolor: #9B59B6] {
   grupo_id uuid [not null, ref: > grupo.id]
   imagem_id uuid [not null, ref: > imagem.id]
-  modified_by uuid [not null, ref: > usuario.id]
-  modification_type varchar(20) [not null]
-  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false]
+  deleted_at timestamp(3)
+  deleted_by uuid [ref: > usuario.id]
 }
 
 Table grupo_usuario_funcionalidade_acesso [headercolor: #9B59B6] {
@@ -151,6 +163,7 @@ Table grupo_whatsapp [headercolor: #9B59B6] {
   id uuid [pk]
   grupo_id uuid [not null, ref: > grupo.id]
   whatsapp_number varchar(30) [not null]
+  on_display boolean [not null, default: true]
   added_by uuid [not null, ref: > usuario.id]
   added_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted_by uuid [ref: > usuario.id]
@@ -827,6 +840,9 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers'
   unidade_id uuid [not null, ref: > unidade.id]
   ativo boolean [not null, default: true]
   destaque boolean [not null, default: false, note: 'Featured product']
+  semente_crioula boolean [not null, default: false, note: 'Listing is a semente crioula (Lei 11.326/2006 family-farmer exemption; gated by usuario_sementes_autorizacao)']
+  is_doacao boolean [not null, default: false, note: 'Listing is a donation (no PIX), typically combined with semente_crioula for troca entre agricultores']
+  compliance_attested_at timestamp(3) [note: 'When the seller declared this listing complies with Lei 10.711/2003 (required when semente_crioula=true)']
   denunciado boolean [not null, default: false]
   denunciado_by uuid [ref: > usuario.id]
   denunciado_at timestamp(3)
@@ -835,7 +851,7 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers'
   allowed_at timestamp(3)
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  
+
   indexes {
     grupo_vendedor_id [name: 'idx_produto_grupo_vendedor_id']
     usuario_vendedor_id [name: 'idx_produto_usuario_vendedor_id']
@@ -857,10 +873,58 @@ Table produto_imagem [headercolor: #000000, note: 'Images associated with produc
   deleted boolean [not null, default: false]
   deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
-  
+
   indexes {
     produto_id [name: 'idx_produto_imagem_produto_id']
     (produto_id, ordem) [name: 'idx_produto_imagem_ordem']
+  }
+}
+
+Table usuario_sementes_autorizacao [headercolor: #2ECC71, note: 'Seed-seller authorization queue (Lei 10.711/2003 + Lei 11.326/2006). Latest aprovada row = active authorization.'] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id]
+  categoria varchar(20) [note: 'assentado | indigena | quilombola | outro (Lei 11.326/2006 family-farmer categories)']
+  status varchar(20) [not null, default: 'pendente', note: 'pendente | aprovada | rejeitada | revogada']
+  observacao text [note: 'Requester note (e.g. species being sold, source of seeds)']
+  submitted_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  reviewed_by uuid [ref: > usuario.id]
+  reviewed_at timestamp(3)
+  rejection_reason text
+
+  indexes {
+    (usuario_id, status) [name: 'idx_usuario_sementes_autorizacao_user_status']
+    (status, submitted_at) [name: 'idx_usuario_sementes_autorizacao_pending']
+  }
+}
+
+Table documento_imagem [headercolor: #2ECC71, note: 'Image-backed documents attached to a usuario_sementes_autorizacao request (CPF, RENASEM, DAP, etc.).'] {
+  id uuid [pk]
+  autorizacao_id uuid [not null, ref: > usuario_sementes_autorizacao.id]
+  imagem_id uuid [not null, ref: > imagem.id]
+  descricao varchar(255) [note: 'Free-text label (e.g. RENASEM_2026, DAP, foto-da-lavoura)']
+  uploaded_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    autorizacao_id [name: 'idx_documento_imagem_autorizacao']
+  }
+}
+
+Table denuncia_produto [headercolor: #E74C3C, note: 'Reports against produto_venda listings (offensive content or illegal seed sales per Lei 10.711/2003).'] {
+  id uuid [pk]
+  produto_id uuid [not null, ref: > produto_venda.id]
+  denunciante_id uuid [not null, ref: > usuario.id]
+  motivo varchar(40) [not null, note: 'ofensivo | sementes_ilegais | outro']
+  detalhe text
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  status varchar(20) [not null, default: 'pendente', note: 'pendente | procedente | improcedente']
+  reviewed_by uuid [ref: > usuario.id]
+  reviewed_at timestamp(3)
+  action_taken varchar(40) [note: 'remover_produto | banir_usuario | avisar_vendedor | nenhuma']
+
+  indexes {
+    (status, created_at) [name: 'idx_denuncia_produto_status']
+    produto_id [name: 'idx_denuncia_produto_produto']
+    (produto_id, denunciante_id) [unique, name: 'uq_denuncia_produto_user_produto']
   }
 }
 

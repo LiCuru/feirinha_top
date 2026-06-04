@@ -256,15 +256,17 @@ class EnderecoService {
         });
     }
     /**
-     * Vincula endereço a um grupo
+     * Vincula endereço a um grupo. The link row is `deleted: false` by default;
+     * GrupoEnderecoService.remove flips it to `true` when the address is later
+     * unlinked. Parameter is `createdBy` (renamed from `modifiedBy`) to match
+     * the new column name.
      */
-    async linkToGrupo(enderecoId, grupoId, modifiedBy) {
+    async linkToGrupo(enderecoId, grupoId, createdBy) {
         await prismaClient_1.prisma.grupoEndereco.create({
             data: {
                 endereco_id: enderecoId,
                 grupo_id: grupoId,
-                modified_by: modifiedBy,
-                modification_type: 'CREATE'
+                created_by: createdBy,
             }
         });
     }

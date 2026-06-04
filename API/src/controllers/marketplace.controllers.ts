@@ -8,6 +8,8 @@ import { NotificacaoService } from '../services/marketplace/notificacaoService';
 import { ChatService } from '../services/marketplace/chatService';
 import { RealtimeBus, RealtimePayload } from '../services/marketplace/realtimeBus';
 import { EfiPixService } from '../services/marketplace/efiPixService';
+import { SementesAutorizacaoService } from '../services/marketplace/sementesAutorizacaoService';
+import { DenunciaProdutoService } from '../services/marketplace/denunciaProdutoService';
 import { handleServiceError } from '../middleware/errorHandler';
 import '../middleware/sessionAuth';
 
@@ -33,6 +35,9 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
       quantidade_disponivel: b.quantidade_disponivel ?? null,
       especie_id: b.especie_id ?? null,
       variedade_id: b.variedade_id ?? null,
+      semente_crioula: b.semente_crioula === true,
+      is_doacao: b.is_doacao === true,
+      compliance_attested: b.compliance_attested === true,
       imagem_ids: Array.isArray(b.imagem_ids) ? b.imagem_ids : null,
     }));
   } catch (e) { handleServiceError(e, res); }
@@ -418,4 +423,103 @@ export const efiPixWebhook = async (req: Request, res: Response): Promise<void> 
     console.error('efiPixWebhook: erro ao processar', e);
     res.status(200).json({ ok: true, confirmados: 0 });
   }
+};
+
+// ── Sementes — autorização de vendedor (Lei 10.711/2003) ───────────────────
+
+/** Submit a new seed-seller authorization request with attached documents. */
+export const requestSementesAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const b = req.body ?? {};
+    res.status(201).json(await SementesAutorizacaoService.request(userId, {
+      categoria: typeof b.categoria === 'string' ? b.categoria : '',
+      documentos: Array.isArray(b.documentos) ? b.documentos : [],
+      observacao: typeof b.observacao === 'string' ? b.observacao : null,
+    }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Caller's own request history — used by the perfil page's "Minhas autorizações" panel. */
+export const listMinhasSementesAutorizacoes = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await SementesAutorizacaoService.list({ usuarioId: userId }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** "Am I currently authorized?" check — Mercado.vue calls this to decide whether
+ *  to render the "sou autorizado a vender sementes" path on the produto-create modal. */
+export const getSementesAutorizacaoStatus = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json({ authorized: await SementesAutorizacaoService.isAuthorized(userId) });
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Moderator queue. Filters by `status` query param. */
+export const listSementesAutorizacoes = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const status = typeof req.query.status === 'string' ? req.query.status : null;
+    res.json(await SementesAutorizacaoService.list({ status }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const approveSementesAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await SementesAutorizacaoService.approve(req.params.autorizacaoId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const rejectSementesAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await SementesAutorizacaoService.reject(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const revokeSementesAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await SementesAutorizacaoService.revoke(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Denúncias de produto ───────────────────────────────────────────────────
+
+/** Anyone signed in can file a denúncia (one per produto). */
+export const fileDenunciaProduto = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const b = req.body ?? {};
+    res.status(201).json(await DenunciaProdutoService.file({
+      produtoId: req.params.produtoId,
+      denuncianteId: userId,
+      motivo: b.motivo,
+      detalhe: typeof b.detalhe === 'string' ? b.detalhe : null,
+    }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Moderator queue. `?status=pendente` for the open list; `?produto_id=…` per-produto. */
+export const listDenuncias = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await DenunciaProdutoService.list({
+      status: typeof req.query.status === 'string' ? req.query.status : null,
+      produtoId: typeof req.query.produto_id === 'string' ? req.query.produto_id : null,
+    }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const reviewDenuncia = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await DenunciaProdutoService.review(req.params.denunciaId, userId, {
+      status: req.body?.status,
+      action_taken: req.body?.action_taken ?? null,
+    }));
+  } catch (e) { handleServiceError(e, res); }
 };

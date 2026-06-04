@@ -73,7 +73,7 @@
           <!-- View title — same shape EspecieProfile uses (centered .container -->
           <!-- wrapper, `view-titulo` matches that view's h1 styling). -->
           <div class="container">
-            <h1 class="view-titulo">Produtos</h1>
+            <h1 class="view-titulo">Sementes & Produtos</h1>
           </div>
           <div class="container search-container">
             <n-input v-model:value="busca" placeholder="Buscar produtos…" clearable @update:value="onBuscaInput" />
@@ -105,6 +105,31 @@
               -->
               <div v-for="p in produtos" :key="p.id" class="produto-card">
                 <!--
+                  Denounce affordance — `n-button text type="error"` carrying a
+                  Material `alert-circle` glyph. Same shape MinhasPlantas uses
+                  for its trash-can affordances (text button, size="small",
+                  red icon via `type="error"`, SVG in the `#icon` slot at 16px).
+                  Pinned to the top-right corner of the card via the absolute-
+                  positioning wrapper below. Available to every authenticated
+                  user, including the seller themselves. `@click.stop` so a tap
+                  doesn't bubble into the card's other click handlers (carousel
+                  → produto modal; seller header → vendor profile).
+                -->
+                <n-button
+                  text
+                  size="small"
+                  type="error"
+                  class="denunciar-icon-btn"
+                  title="Denunciar este produto"
+                  @click.stop="abrirDenuncia(p)"
+                >
+                  <template #icon>
+                    <n-icon :size="22">
+                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M13,14H11V10H13M13,18H11V16H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z"/></svg>
+                    </n-icon>
+                  </template>
+                </n-button>
+                <!--
                   Seller header — circular avatar (initials fallback) + name,
                   clickable to the seller's public profile at `/u/<slug>` where
                   all of their listings are shown.
@@ -114,7 +139,29 @@
                   :class="{ 'is-link': !!p.vendedor?.username_slug }"
                   @click="goToVendedor(p.vendedor)"
                 >
-                  <n-avatar round :size="28" class="seller-avatar">{{ initialsFromUser(p.vendedor) }}</n-avatar>
+                  <!--
+                    Conditional render: a default slot on `n-avatar` takes
+                    precedence over the `src` prop in Naive UI 2.43 (the slot
+                    becomes the avatar contents even when an image URL is set).
+                    So when the vendedor has an avatar URL, render the image-
+                    only variant; when they don't, render the initials slot.
+                    Same pattern is used in the cart-modal vendor header below
+                    and in UserProfile's seller-header.
+                  -->
+                  <n-avatar
+                    v-if="p.vendedor?.avatar_url"
+                    round
+                    :size="28"
+                    class="seller-avatar"
+                    :src="p.vendedor.avatar_url"
+                    object-fit="cover"
+                  />
+                  <n-avatar
+                    v-else
+                    round
+                    :size="28"
+                    class="seller-avatar"
+                  >{{ initialsFromUser(p.vendedor) }}</n-avatar>
                   <span class="produto-seller-nome">{{ nomeUser(p.vendedor) }}</span>
                 </div>
 
@@ -261,7 +308,7 @@
         </template>
 
         <div v-else class="container">
-          <h1 class="view-titulo">Compras</h1>
+          <h1 class="view-titulo">Compras feitas</h1>
           <n-spin v-if="loadingPedidos" />
           <n-empty v-else-if="compras.length === 0" description="Você ainda não comprou nada" />
           <div v-else class="lista">
@@ -366,7 +413,7 @@
         </div>
 
         <div v-else class="container">
-          <h1 class="view-titulo">Vendas</h1>
+          <h1 class="view-titulo">Vendas feitas</h1>
           <!--
             Status filter — a row of `n-tag` chips, one per reachable status
             plus "Todos". Clicking one narrows `vendasFiltradas` (computed)
@@ -605,7 +652,150 @@
             </label>
           </div>
         </div>
+
+        <!--
+          Seed / donation tick boxes. `semente_crioula` flips the listing
+          into the family-farmer exempt track on the backend (Lei 11.326/2006
+          + Decreto 10.586/2020, instead of commercial RENASEM-regulated
+          sales); `is_doacao` removes the preço > 0 gate and turns this into
+          a free exchange (the canonical use case for sementes crioulas). The
+          compliance-attestation tick only appears when `semente_crioula` is
+          true — it carries no legal meaning on non-seed listings, so showing
+          it for, say, "Tomate Orgânico" would just create checkbox fatigue.
+        -->
+        <div class="campo">
+          <n-space vertical size="small">
+            <n-checkbox v-model:checked="novoForm.semente_crioula">
+              É uma semente crioula (Lei 11.326/2006 — agricultor familiar)
+            </n-checkbox>
+            <n-checkbox v-model:checked="novoForm.is_doacao">
+              É uma doação (sem preço — comum para troca de sementes crioulas)
+            </n-checkbox>
+          </n-space>
+        </div>
+
+        <!--
+          When `semente_crioula` is ticked, two paths fork:
+            (a) seller already has an `aprovada` row in usuario_sementes_autorizacao
+                → show the compliance-attestation callout (the legal tick).
+            (b) seller is *not* authorized yet → show a banner that explains
+                the gate and routes the seller into the authorization-request
+                modal (Assentado / Indígena / Quilombola declaration + docs).
+          The status is fetched lazily on the first tick (sementesStatus.checked)
+          and cached for the modal's lifetime; nothing happens on every keystroke.
+        -->
+        <div v-if="novoForm.semente_crioula && sementesAuthChecked && sementesAuthorized" class="campo compliance-callout">
+          <n-checkbox v-model:checked="novoForm.compliance_attested">
+            <span class="compliance-text">
+              Declaro que esta semente/muda está em conformidade com a
+              <strong>Lei nº 10.711/2003</strong> e suas regulamentações
+              — sou produtor registrado no RENASEM, agricultor familiar com
+              DAP/CAF comercializando sementes crioulas, ou estou realizando
+              troca/doação não-comercial entre produtores.
+            </span>
+          </n-checkbox>
+          <p class="compliance-hint">
+            Sua declaração fica registrada com data e hora. Anúncios não-conformes
+            podem ser removidos após denúncia e revisão pela moderação.
+          </p>
+        </div>
+
+        <div v-else-if="novoForm.semente_crioula && sementesAuthChecked && !sementesAuthorized" class="campo compliance-callout">
+          <p class="compliance-text">
+            Para publicar sementes crioulas você precisa <strong>solicitar autorização</strong>
+            antes. A moderação confere documentos comprovando que você é
+            <strong>Assentado</strong>, <strong>Indígena</strong> ou
+            <strong>Quilombola</strong> (Lei nº 11.326/2006). A publicação só
+            é liberada após a aprovação.
+          </p>
+          <n-button block type="primary" size="small" style="margin-top: 8px;" @click="abrirSolicitacao">
+            Solicitar autorização
+          </n-button>
+        </div>
+
         <n-button type="primary" block :loading="criando" :disabled="!podeAnunciar" @click="criarProduto">Publicar anúncio</n-button>
+      </n-modal>
+
+      <!-- ══════════════ SOLICITAR AUTORIZAÇÃO MODAL ══════════════ -->
+      <n-modal
+        v-model:show="showAutorizacaoModal"
+        preset="card"
+        title="Solicitar autorização para vender sementes crioulas"
+        style="width: 92vw; max-width: 520px;"
+      >
+        <p class="modal-sub" style="margin-bottom: 12px;">
+          A comercialização de sementes crioulas no Brasil é amparada pela
+          <strong>Lei nº 11.326/2006</strong> e pelo <strong>Decreto nº 10.586/2020</strong>.
+          Anexe documentos que comprovem sua categoria de produtor familiar.
+          Sua solicitação será revisada pela moderação.
+        </p>
+
+        <div class="campo">
+          <label class="campo-label">Categoria *</label>
+          <n-radio-group v-model:value="autForm.categoria">
+            <n-space vertical>
+              <n-radio value="assentado">
+                <strong>Assentado</strong> — beneficiário de assentamento da reforma agrária (INCRA)
+              </n-radio>
+              <n-radio value="indigena">
+                <strong>Indígena</strong> — em território tradicional reconhecido
+              </n-radio>
+              <n-radio value="quilombola">
+                <strong>Quilombola</strong> — membro de comunidade quilombola reconhecida
+              </n-radio>
+              <n-radio value="outro">
+                <strong>Outro</strong> — agricultor familiar com DAP/CAF
+              </n-radio>
+            </n-space>
+          </n-radio-group>
+        </div>
+
+        <div class="campo">
+          <label class="campo-label">Documentos comprobatórios *</label>
+          <p style="font-size: 0.78rem; color: rgba(255,255,255,0.55); margin: 0 0 6px;">
+            Exemplos: CPF + comprovante INCRA, declaração da FUNAI, certidão
+            quilombola da Fundação Cultural Palmares, DAP/CAF, foto da lavoura.
+          </p>
+          <div class="fotos-upload">
+            <div
+              v-for="(d, i) in autDocs"
+              :key="i"
+              class="foto-thumb"
+              :style="{ backgroundImage: `url(${d.preview})` }"
+            >
+              <button class="foto-remove" type="button" @click="removerDocumento(i)">×</button>
+            </div>
+            <label class="foto-add">
+              <input type="file" accept="image/*" hidden :disabled="uploadingDoc" @change="onPickDocumento" />
+              <span v-if="uploadingDoc">…</span>
+              <span v-else>+ doc</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="campo">
+          <label class="campo-label">Observação (opcional)</label>
+          <n-input
+            v-model:value="autForm.observacao"
+            type="textarea"
+            :rows="3"
+            :maxlength="2000"
+            show-count
+            placeholder="Conte um pouco sobre o que pretende vender, origem das sementes, etc."
+          />
+        </div>
+
+        <n-space justify="end" style="margin-top: 16px;">
+          <n-button @click="showAutorizacaoModal = false">Cancelar</n-button>
+          <n-button
+            type="primary"
+            :loading="enviandoAutorizacao"
+            :disabled="!autForm.categoria || autDocs.length === 0"
+            @click="enviarSolicitacao"
+          >
+            Enviar solicitação
+          </n-button>
+        </n-space>
       </n-modal>
 
       <!-- ══════════════ CARRINHO MODAL ══════════════ -->
@@ -673,7 +863,18 @@
             class="cart-vendedor-grupo"
           >
             <div class="cart-vendedor-header">
-              <n-avatar round :size="28">{{ initialsFromUser(grupo.vendedor) }}</n-avatar>
+              <n-avatar
+                v-if="grupo.vendedor?.avatar_url"
+                round
+                :size="28"
+                :src="grupo.vendedor.avatar_url"
+                object-fit="cover"
+              />
+              <n-avatar
+                v-else
+                round
+                :size="28"
+              >{{ initialsFromUser(grupo.vendedor) }}</n-avatar>
               <span class="cart-vendedor-nome">{{ nomeUser(grupo.vendedor) }}</span>
             </div>
 
@@ -900,6 +1101,60 @@
           </div>
         </template>
       </n-modal>
+
+      <!--
+        Denúncia modal — fires against `/auth/produtos/:id/denuncias`. Motives
+        align with the backend `denuncia_produto.motivo` CHECK enum:
+        'ofensivo' / 'sementes_ilegais' / 'outro'. Detalhe is optional but
+        becomes mandatory for 'outro' so a moderator has something to read.
+      -->
+      <n-modal
+        v-model:show="showDenunciaModal"
+        preset="card"
+        :title="`Denunciar ${denunciaProduto?.titulo ?? 'produto'}`"
+        style="width: 92vw; max-width: 460px;"
+      >
+        <template v-if="denunciaProduto">
+          <p class="modal-sub" style="margin-bottom: 12px;">
+            Denúncias são revisadas pela moderação. Use esta opção quando o anúncio
+            for ofensivo ou estiver desrespeitando a legislação brasileira de
+            sementes (Lei nº 10.711/2003).
+          </p>
+          <n-form-item label="Motivo" :show-feedback="false" style="margin-bottom: 12px;">
+            <n-radio-group v-model:value="denunciaMotivo">
+              <n-space vertical>
+                <n-radio value="ofensivo">Conteúdo ofensivo</n-radio>
+                <n-radio value="sementes_ilegais">Venda ilegal de sementes (Lei 10.711/2003)</n-radio>
+                <n-radio value="outro">Outro</n-radio>
+              </n-space>
+            </n-radio-group>
+          </n-form-item>
+          <n-form-item
+            :label="denunciaMotivo === 'outro' ? 'Detalhamento (obrigatório)' : 'Detalhamento (opcional)'"
+            :show-feedback="false"
+          >
+            <n-input
+              v-model:value="denunciaDetalhe"
+              type="textarea"
+              :rows="3"
+              maxlength="2000"
+              show-count
+              placeholder="O que você quer relatar?"
+            />
+          </n-form-item>
+          <n-space justify="end" style="margin-top: 16px;">
+            <n-button @click="showDenunciaModal = false">Cancelar</n-button>
+            <n-button
+              type="error"
+              :loading="denunciando"
+              :disabled="!denunciaMotivo || (denunciaMotivo === 'outro' && !denunciaDetalhe.trim())"
+              @click="confirmarDenuncia"
+            >
+              Enviar denúncia
+            </n-button>
+          </n-space>
+        </template>
+      </n-modal>
     </div>
   </n-dialog-provider>
 </template>
@@ -917,7 +1172,7 @@ import { useCartStore } from '../stores/CartStore'
 import { storeToRefs } from 'pinia'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 
-interface UserRef { id: string; username_slug: string | null; nome: string | null }
+interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
 interface ProdutoImg { id: string; imagem_url: string | null; principal: boolean }
 interface Produto {
   id: string; titulo: string | null; descricao: string | null; preco: number | null;
@@ -1057,6 +1312,46 @@ const { showModal: showCartModal } = storeToRefs(cartStore)
 // Mobile back button / browser back closes the cart instead of navigating away,
 // using the same composable that handles the bell + chat popovers.
 useBackButtonClose(showCartModal)
+
+// ── Denúncia modal ───────────────────────────────────────────────────────────
+// One-shot modal for filing a denúncia against a produto. State lives here
+// (not on each card) so the modal markup is rendered once. Backend enforces
+// UNIQUE(produto, denunciante) — re-opening on a previously-reported produto
+// will return a friendly 409 from the API.
+const showDenunciaModal = ref(false)
+const denunciaProduto = ref<Produto | null>(null)
+const denunciaMotivo = ref<'ofensivo' | 'sementes_ilegais' | 'outro' | null>(null)
+const denunciaDetalhe = ref('')
+const denunciando = ref(false)
+useBackButtonClose(showDenunciaModal)
+function abrirDenuncia(p: Produto) {
+  denunciaProduto.value = p
+  denunciaMotivo.value = null
+  denunciaDetalhe.value = ''
+  showDenunciaModal.value = true
+}
+async function confirmarDenuncia() {
+  if (!denunciaProduto.value || !denunciaMotivo.value) return
+  denunciando.value = true
+  try {
+    const res = await api.post(`/auth/produtos/${denunciaProduto.value.id}/denuncias`, {
+      motivo: denunciaMotivo.value,
+      detalhe: denunciaDetalhe.value.trim() || null,
+    })
+    if (res.ok) {
+      message.success('Denúncia enviada. Obrigado pela contribuição.')
+      showDenunciaModal.value = false
+    } else {
+      const body = await res.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível enviar a denúncia')
+    }
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    denunciando.value = false
+  }
+}
+
 const showCheckoutModal = ref(false)
 const checkoutCompras = ref<Compra[]>([])
 // Distinct sellers represented in the cart — drives the multi-seller warning
@@ -1284,15 +1579,62 @@ async function confirmarAvaliacao() {
 // Novo produto modal
 const showNovoModal = ref(false)
 const criando = ref(false)
-const novoForm = ref<{ titulo: string; descricao: string; preco: number | null; unidade: string; quantidade: number }>({
+const novoForm = ref<{
+  titulo: string; descricao: string; preco: number | null; unidade: string;
+  quantidade: number; semente_crioula: boolean; is_doacao: boolean; compliance_attested: boolean;
+}>({
   titulo: '', descricao: '', preco: null, unidade: 'kg', quantidade: 1,
+  semente_crioula: false, is_doacao: false, compliance_attested: false,
 })
 const novoImagemIds = ref<string[]>([])
 const novoImagemPreviews = ref<string[]>([])
 const uploadingImg = ref(false)
-const unidadeOptions = ['kg', 'g', 'unidade', 'dúzia', 'maço', 'l', 'ml', 'caixa', 'pacote'].map((u) => ({ label: u, value: u }))
+const unidadeOptions = ['kg', 'g', 'unidade', 'dúzia', 'maço', 'l', 'ml', 'caixa', 'pacote', 'envelope', 'vaso'].map((u) => ({ label: u, value: u }))
 
-const podeAnunciar = computed(() => novoForm.value.titulo.trim().length >= 2 && (novoForm.value.preco ?? 0) > 0)
+// ── Sementes crioulas authorization gate ────────────────────────────────────
+// Cached "is this user authorized to sell sementes crioulas?" check. Lazily
+// fetched the first time the seller ticks the semente checkbox; the result is
+// cached for the modal's lifetime (`abrirNovoProduto` resets it).
+//
+// Two reasons we don't show the compliance-attestation callout unconditionally:
+//   1. If the user isn't authorized, ticking the legal-attestation box does
+//      nothing — the server-side gate in `produtoVendaService.create` would
+//      reject anyway.
+//   2. We want to route unauthorized users into the request flow *before*
+//      they fill out the rest of the form (matches "Open authorization modal
+//      directly" UX answer).
+const sementesAuthorized = ref(false)
+const sementesAuthChecked = ref(false)
+async function ensureSementesAuthChecked() {
+  if (sementesAuthChecked.value) return
+  try {
+    const r = await api.get('/auth/sementes/autorizacao/status')
+    if (r.ok) {
+      const data = await r.json()
+      sementesAuthorized.value = data?.authorized === true
+    }
+  } catch { /* fall through — treat as unauthorized */ }
+  finally { sementesAuthChecked.value = true }
+}
+watch(() => novoForm.value?.semente_crioula, async (v) => {
+  if (v) await ensureSementesAuthChecked()
+})
+
+// Publish gate. Title is always required. Preço must be > 0 unless the listing
+// is a donation (sementes podem ser doadas; preço 0 é válido). When
+// `semente_crioula` is ticked, the seller must be authorized (server-side
+// gate) AND have ticked the Lei 10.711/2003 attestation. Both checks
+// duplicated here for the disabled-button UX.
+const podeAnunciar = computed(() => {
+  const f = novoForm.value
+  if (f.titulo.trim().length < 2) return false
+  if (!f.is_doacao && (f.preco ?? 0) <= 0) return false
+  if (f.semente_crioula) {
+    if (!sementesAuthChecked.value || !sementesAuthorized.value) return false
+    if (!f.compliance_attested) return false
+  }
+  return true
+})
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 function formatBRL(v: number | null | undefined): string {
@@ -1663,7 +2005,14 @@ async function irMeusAnuncios() {
   finally { loadingAnuncios.value = false }
 }
 function abrirNovoProduto() {
-  novoForm.value = { titulo: '', descricao: '', preco: null, unidade: 'kg', quantidade: 1 }
+  novoForm.value = {
+    titulo: '', descricao: '', preco: null, unidade: 'kg', quantidade: 1,
+    semente_crioula: false, is_doacao: false, compliance_attested: false,
+  }
+  // Force a fresh authorization check the next time the seller ticks the
+  // semente box (the user may have been approved between modal opens).
+  sementesAuthChecked.value = false
+  sementesAuthorized.value = false
   novoImagemIds.value = []
   novoImagemPreviews.value = []
   showNovoModal.value = true
@@ -1698,19 +2047,129 @@ function removerNovaImagem(i: number) {
   novoImagemIds.value.splice(i, 1)
   novoImagemPreviews.value.splice(i, 1)
 }
+
+// ── Sementes authorization request modal ────────────────────────────────────
+// Opened from the "Solicitar autorização" button inside the Anunciar-produto
+// modal when the seller doesn't have an `aprovada` row yet. Collects:
+//   - categoria (Lei 11.326/2006: assentado | indigena | quilombola | outro)
+//   - documentos (image uploads via the same /imagens endpoint produto images
+//     and avatars use; the API attaches them as documento_imagem rows)
+//   - observação (free-text context)
+// POSTs to /auth/sementes/autorizacao; on success closes the modal and
+// shows a toast pointing the user at the moderation queue. The Anunciar
+// modal stays open so the user can keep working on the listing while the
+// review is in flight (next attempt re-checks status).
+const showAutorizacaoModal = ref(false)
+const enviandoAutorizacao = ref(false)
+const uploadingDoc = ref(false)
+const autForm = ref<{
+  categoria: 'assentado' | 'indigena' | 'quilombola' | 'outro' | null
+  observacao: string
+}>({ categoria: null, observacao: '' })
+const autDocs = ref<{ imagem_id: string; descricao: string; preview: string }[]>([])
+useBackButtonClose(showAutorizacaoModal)
+
+function abrirSolicitacao() {
+  autForm.value = { categoria: null, observacao: '' }
+  autDocs.value = []
+  showAutorizacaoModal.value = true
+}
+
+async function onPickDocumento(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  if (file.size > 5 * 1024 * 1024) {
+    message.error('Documento muito grande (máximo 5MB)')
+    input.value = ''
+    return
+  }
+  uploadingDoc.value = true
+  try {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    const di = getDeviceInfo()
+    const res = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${authStore.sessionToken}`,
+        'x-device-info': JSON.stringify({
+          user_agent: di.user_agent, device_type: di.device_type,
+          screen_resolution: di.screen_resolution,
+          screen_color_depth: di.screen_color_depth, pixel_ratio: di.pixel_ratio,
+        }),
+      },
+      body: form,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data?.imagem?.id) {
+      message.error(data?.error ?? 'Falha ao enviar documento')
+      return
+    }
+    autDocs.value.push({
+      imagem_id: data.imagem.id,
+      descricao: file.name,
+      preview: data.imagem.imagem_url ?? '',
+    })
+  } catch {
+    message.error('Erro ao enviar documento')
+  } finally {
+    uploadingDoc.value = false
+    input.value = ''
+  }
+}
+function removerDocumento(i: number) {
+  autDocs.value.splice(i, 1)
+}
+
+async function enviarSolicitacao() {
+  if (!autForm.value.categoria || autDocs.value.length === 0) return
+  enviandoAutorizacao.value = true
+  try {
+    const res = await api.post('/auth/sementes/autorizacao', {
+      categoria: autForm.value.categoria,
+      documentos: autDocs.value.map((d) => ({ imagem_id: d.imagem_id, descricao: d.descricao })),
+      observacao: autForm.value.observacao.trim() || null,
+    })
+    if (res.ok) {
+      message.success('Solicitação enviada — aguarde a revisão da moderação.')
+      showAutorizacaoModal.value = false
+    } else {
+      const body = await res.json().catch(() => ({}))
+      message.error(body?.error ?? 'Falha ao enviar solicitação')
+    }
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    enviandoAutorizacao.value = false
+  }
+}
+
 async function criarProduto() {
   criando.value = true
   try {
+    const f = novoForm.value
     const res = await api.post('/auth/produtos', {
-      titulo: novoForm.value.titulo.trim(),
-      descricao: novoForm.value.descricao.trim() || null,
-      preco: novoForm.value.preco,
-      unidade: novoForm.value.unidade,
-      quantidade_disponivel: novoForm.value.quantidade,
+      titulo: f.titulo.trim(),
+      descricao: f.descricao.trim() || null,
+      // Doação coerces price to 0 server-side; we send what we have either way.
+      preco: f.is_doacao ? 0 : f.preco,
+      unidade: f.unidade,
+      quantidade_disponivel: f.quantidade,
+      semente_crioula: f.semente_crioula,
+      is_doacao: f.is_doacao,
+      // Only forwarded as `true` when the user explicitly ticked the
+      // Lei 10.711/2003 attestation on a semente-crioula listing. Server
+      // stamps the timestamp from this boolean (it ignores
+      // `compliance_attested = true` on non-semente listings).
+      compliance_attested: f.semente_crioula && f.compliance_attested,
       imagem_ids: novoImagemIds.value,
     })
     if (res.ok) { message.success('Anúncio publicado!'); showNovoModal.value = false; irMeusAnuncios() }
-    else message.error('Não foi possível publicar')
+    else {
+      const body = await res.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível publicar')
+    }
   } catch { message.error('Erro de conexão') } finally { criando.value = false }
 }
 async function alternarAtivo(p: Produto) {
@@ -2007,6 +2466,7 @@ $tablet: 640px
     grid-template-columns: 1fr
 
 .produto-card
+  position: relative
   background-color: rgba(255, 255, 255, 0.04)
   border-radius: 8px
   overflow: hidden
@@ -2199,6 +2659,20 @@ $tablet: 640px
 
   :deep(.n-input__input-el)
     text-align: center
+
+// Denounce affordance — same Naive UI shape as MinhasPlantas's trash-can
+// buttons (`<n-button text size="small" type="error">` with a 16px SVG in
+// the `#icon` slot). All we add over that pattern is the absolute corner
+// pinning so the icon sits at the top-right of `.produto-card` (which is
+// `position: relative`). `z-index: 2` keeps it above the seller header
+// background; the carousel sits below it in the card body so no
+// overlap there. No custom background / border — the icon-only look is
+// intentional, matching the trash-can visual rhythm exactly.
+.denunciar-icon-btn
+  position: absolute
+  top: 10px
+  right: 10px
+  z-index: 2
 
 // Same shape inside the cart modal's per-line stepper, so the widget reads
 // identically across the listing card and the cart row. Flex-centered so the
@@ -2436,6 +2910,29 @@ $tablet: 640px
   cursor: pointer
   color: rgba(255, 255, 255, 0.6)
   font-size: 0.8rem
+
+// Lei 10.711/2003 attestation block — boxed off so it reads as a deliberate
+// legal-warning section rather than another tick in the form. Border + tinted
+// background mirror the .n-alert pattern Naive UI uses for `type="warning"`,
+// without actually using an n-alert (which would carry an icon and squeezed
+// padding that doesn't fit a checkbox-in-text layout).
+.compliance-callout
+  border: 1px solid rgba(240, 160, 32, 0.4)
+  background-color: rgba(240, 160, 32, 0.06)
+  border-radius: 6px
+  padding: 10px 12px
+  margin-top: 4px
+
+.compliance-text
+  font-size: 0.85rem
+  line-height: 1.45
+  color: rgba(255, 255, 255, 0.85)
+
+.compliance-hint
+  font-size: 0.75rem
+  line-height: 1.4
+  color: rgba(255, 255, 255, 0.55)
+  margin: 8px 0 0 26px
 
 .modal-foto
   height: 140px

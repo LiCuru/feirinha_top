@@ -2,6 +2,7 @@ import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { fetchUserProfiles, resolveUnidadeId, decToNum } from './marketplaceUtils';
 import { AvaliacaoVendedorService } from './avaliacaoVendedorService';
+import { SementesAutorizacaoService } from './sementesAutorizacaoService';
 
 interface CreateProdutoInput {
     titulo: string;
@@ -12,6 +13,15 @@ interface CreateProdutoInput {
     especie_id?: string | null;
     variedade_id?: string | null;
     destaque?: boolean | null;
+    semente_crioula?: boolean | null;
+    is_doacao?: boolean | null;
+    /**
+     * Self-attestation that the listing complies with Lei 10.711/2003. The
+     * create-produto modal in Mercado.vue forces the tick when `semente_crioula`
+     * is true; the service rejects `semente_crioula=true` listings that arrive
+     * without this set (defence in depth — clients can't sidestep the rule).
+     */
+    compliance_attested?: boolean | null;
     /** ids of already-uploaded `imagem` rows to link, in display order. */
     imagem_ids?: string[] | null;
 }
@@ -29,6 +39,10 @@ const listingSelect = {
     quantidade_disponivel: true,
     ativo: true,
     destaque: true,
+    semente_crioula: true,
+    is_doacao: true,
+    compliance_attested_at: true,
+    denunciado: true,
     created_at: true,
     unidade: { select: { unidade: true } },
     titulos: { orderBy: { created_at: 'desc' as const }, take: 1, select: { titulo: true } },
@@ -60,6 +74,10 @@ function summarize(p: any, vendedores: Map<string, any>) {
         quantidade_disponivel: p.quantidade_disponivel,
         ativo: p.ativo,
         destaque: p.destaque,
+        semente_crioula: p.semente_crioula,
+        is_doacao: p.is_doacao,
+        compliance_attested_at: p.compliance_attested_at,
+        denunciado: p.denunciado,
         especie_id: p.especie_id,
         variedade_id: p.variedade_id,
         created_at: p.created_at,
@@ -118,9 +136,46 @@ export class ProdutoVendaService {
     static async create(userId: string, input: CreateProdutoInput) {
         const titulo = (input.titulo ?? '').trim();
         if (titulo.length < 2) throw new ValidationError('Título do produto é obrigatório');
-        if (typeof input.preco !== 'number' || !(input.preco > 0)) throw new ValidationError('Preço inválido');
+        const isSementeCrioula = input.semente_crioula === true;
+        const isDoacao = input.is_doacao === true;
+        // Doação skips the PIX flow, so preço may be 0 in that case. Non-doação
+        // listings must still carry a positive price.
+        if (!isDoacao && (typeof input.preco !== 'number' || !(input.preco > 0))) {
+            throw new ValidationError('Preço inválido');
+        }
+        if (isDoacao && typeof input.preco !== 'number') {
+            // Doação accepts preço = 0 / null; coerce to 0 so the history table stays consistent.
+            input.preco = 0;
+        }
         const quantidade = input.quantidade_disponivel ?? 1;
         if (!Number.isInteger(quantidade) || quantidade < 0) throw new ValidationError('Quantidade inválida');
+
+        // Lei 11.326/2006 + Decreto 10.586/2020 carve out the sementes-crioulas
+        // exemption from RENASEM (Lei 10.711/2003). Only sellers with an
+        // `aprovada` row in usuario_sementes_autorizacao (DAP/CAF or equivalent
+        // proof of family-farmer status) may publish `semente_crioula = true`
+        // listings.
+        if (isSementeCrioula) {
+            const ok = await SementesAutorizacaoService.isAuthorized(userId);
+            if (!ok) {
+                throw new ForbiddenError(
+                    'Você precisa solicitar autorização para vender sementes crioulas antes de publicar este anúncio.',
+                );
+            }
+            // Second compliance layer — the per-listing attestation. The
+            // modal checkbox in Mercado.vue must be ticked; refusing the
+            // create here closes the obvious bypass (a client posting the
+            // raw JSON without going through the modal).
+            if (input.compliance_attested !== true) {
+                throw new ValidationError(
+                    'Você precisa declarar conformidade com a Lei 10.711/2003 para publicar uma semente crioula.',
+                );
+            }
+        }
+        // Only stamp the attestation timestamp when it was actually given —
+        // attestation only carries legal meaning on semente-crioula listings,
+        // so a non-semente listing leaves `compliance_attested_at` null.
+        const complianceAttestedAt = isSementeCrioula && input.compliance_attested === true ? new Date() : null;
 
         const unidade_id = await resolveUnidadeId(input.unidade);
 
@@ -134,6 +189,9 @@ export class ProdutoVendaService {
                     unidade_id,
                     ativo: true,
                     destaque: false,
+                    semente_crioula: isSementeCrioula,
+                    is_doacao: isDoacao,
+                    compliance_attested_at: complianceAttestedAt,
                 },
                 select: { id: true },
             });

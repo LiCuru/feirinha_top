@@ -94,6 +94,9 @@ import {
     getCarrinho, setCarrinhoItem, removeCarrinhoItem, clearCarrinho,
     listNotificacoes, countNotificacoes, marcarNotificacaoLida, marcarTodasNotificacoesLidas,
     getOrCreateConversa, listConversas, listMensagens, enviarMensagem, marcarConversaLida, countMensagens, streamEvents,
+    requestSementesAutorizacao, listMinhasSementesAutorizacoes, getSementesAutorizacaoStatus,
+    listSementesAutorizacoes, approveSementesAutorizacao, rejectSementesAutorizacao, revokeSementesAutorizacao,
+    fileDenunciaProduto, listDenuncias, reviewDenuncia,
 } from './controllers/marketplace.controllers';
 import {
     getPlantaVisibilityProposal, proposePlantaVisibility,
@@ -726,6 +729,29 @@ taskRouter.post  ('/auth/avaliacoes/:avaliacaoId/comentarios', ...A, validatePar
 taskRouter.post  ('/auth/produtos/:produtoId/imagens',              ...A, validateParams(produtoIdParams), validateBody(addProdutoImagemBody), addProdutoImagem);
 taskRouter.delete('/auth/produtos/:produtoId/imagens/:imagemId',    ...A, validateParams(produtoImagemParams),                       removeProdutoImagem);
 taskRouter.put   ('/auth/produtos/:produtoId/imagens/:imagemId/principal', ...A, validateParams(produtoImagemParams),               setProdutoImagemPrincipal);
+
+// Denúncia (one per produto per user). The detailed queue lives behind the
+// moderation routes further down; this is the buyer-facing "Denunciar" action.
+taskRouter.post  ('/auth/produtos/:produtoId/denuncias', ...A, validateParams(produtoIdParams),                    fileDenunciaProduto);
+
+// Sementes — autorização de vendedor (Lei 10.711/2003 + Lei 11.326/2006).
+// User-facing endpoints: any signed-in user can submit a request or check
+// their own status.
+taskRouter.post  ('/auth/sementes/autorizacao',                ...A,                                              requestSementesAutorizacao);
+taskRouter.get   ('/auth/sementes/autorizacao/minhas',         ...A,                                              listMinhasSementesAutorizacoes);
+taskRouter.get   ('/auth/sementes/autorizacao/status',         ...A,                                              getSementesAutorizacaoStatus);
+// Moderation queue — gated by the `moderacao / gerenciar` grant (same
+// `requireGrant(funcionalidade, acesso)` middleware the security dashboard
+// uses for `seguranca / gerenciar`). Only users with this grant see /moderacao
+// in the frontend's TopMenu and can call these endpoints.
+taskRouter.get   ('/auth/sementes/autorizacao',                ...A, requireGrant('moderacao', 'gerenciar'),       listSementesAutorizacoes);
+taskRouter.post  ('/auth/sementes/autorizacao/:autorizacaoId/aprovar',  ...A, requireGrant('moderacao', 'gerenciar'), approveSementesAutorizacao);
+taskRouter.post  ('/auth/sementes/autorizacao/:autorizacaoId/rejeitar', ...A, requireGrant('moderacao', 'gerenciar'), rejectSementesAutorizacao);
+taskRouter.post  ('/auth/sementes/autorizacao/:autorizacaoId/revogar',  ...A, requireGrant('moderacao', 'gerenciar'), revokeSementesAutorizacao);
+
+// Denúncias — moderation queue + review action (same grant gate).
+taskRouter.get   ('/auth/denuncias',                           ...A, requireGrant('moderacao', 'gerenciar'),       listDenuncias);
+taskRouter.post  ('/auth/denuncias/:denunciaId/review',        ...A, requireGrant('moderacao', 'gerenciar'),       reviewDenuncia);
 
 taskRouter.get   ('/auth/compras/minhas',            ...A,                                                        listMinhasCompras);
 taskRouter.get   ('/auth/compras/vendas',            ...A,                                                        listMinhasVendas);

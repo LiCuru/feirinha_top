@@ -11,6 +11,7 @@ import PlantioDetail from './views/PlantioDetail.vue'
 import ColheitaDetail from './views/ColheitaDetail.vue'
 import UserProfile from './views/UserProfile.vue'
 import SecurityDashboard from './views/SecurityDashboard.vue'
+import Moderacao from './views/Moderacao.vue'
 import ResetPassword from './views/ResetPassword.vue'
 import TwoFactorRecovery from './views/TwoFactorRecovery.vue'
 import VerifyEmail from './views/VerifyEmail.vue'
@@ -29,6 +30,7 @@ declare module 'vue-router' {
     requiresAdmin?: boolean
     requiresLegal?: boolean
     requiresPlantaAdmin?: boolean
+    requiresModeration?: boolean
     requiresGuest?: boolean
   }
 }
@@ -59,6 +61,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/colheitas/:colheitaId', name: 'colheita-detail', component: ColheitaDetail, meta: { requiresAuth: true } },
   { path: '/u/:slug',                name: 'user-profile',    component: UserProfile,    meta: { requiresAuth: true } },
   { path: '/seguranca',       name: 'seguranca',       component: SecurityDashboard, meta: { requiresAuth: true, requiresAdmin: true } },
+  { path: '/moderacao',       name: 'moderacao',       component: Moderacao,         meta: { requiresAuth: true, requiresModeration: true } },
   { path: '/reset-password',  name: 'reset-password',  component: ResetPassword },
   { path: '/2fa-recovery',    name: '2fa-recovery',    component: TwoFactorRecovery },
   { path: '/verify-email',    name: 'verify-email',    component: VerifyEmail },
@@ -92,6 +95,9 @@ router.beforeEach(async (to) => {
     return { name: 'perfil' }
   }
   if (to.meta.requiresPlantaAdmin && !authStore.hasPlantaAdminAccess) {
+    return { name: 'perfil' }
+  }
+  if (to.meta.requiresModeration && !authStore.hasModerationAccess) {
     return { name: 'perfil' }
   }
   if (to.meta.requiresGuest && authStore.isAuthenticated) {

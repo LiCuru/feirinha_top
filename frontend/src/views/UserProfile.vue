@@ -2,7 +2,27 @@
   <div class="user-profile-page">
     <div class="container">
       <div class="seller-header">
-        <n-avatar round :size="48" class="seller-avatar">{{ initials }}</n-avatar>
+        <!--
+          Vendor's on-display avatar (from `/auth/profile/avatar`). Rendered
+          conditionally — Naive UI's n-avatar prioritizes a default slot over
+          the `src` prop, so we render the image-only variant when the URL is
+          present and the initials slot when it isn't, instead of mixing both
+          (which would always show the initials).
+        -->
+        <n-avatar
+          v-if="vendedor?.avatar_url"
+          round
+          :size="48"
+          class="seller-avatar"
+          :src="vendedor.avatar_url"
+          object-fit="cover"
+        />
+        <n-avatar
+          v-else
+          round
+          :size="48"
+          class="seller-avatar"
+        >{{ initials }}</n-avatar>
         <div>
           <div class="seller-nome">{{ nome }}</div>
           <div class="seller-handle">@{{ slug }}</div>
@@ -123,7 +143,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api } from '../utils/api'
 import { useCartStore } from '../stores/CartStore'
 
-interface UserRef { id: string; username_slug: string | null; nome: string | null }
+interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
 interface ProdutoImg { id: string; imagem_url: string | null; principal: boolean }
 interface Produto {
   id: string

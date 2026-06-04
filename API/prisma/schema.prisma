@@ -17,145 +17,156 @@ datasource db {
 // =============================================================================
 
 model Usuario {
-  id                      String    @id @default(uuid()) @db.Uuid
-  username_slug           String?   @unique @db.VarChar(100)
-  cpf                     String?   @db.VarChar(14)
-  genero                  String?   @db.VarChar(20)
-  data_de_nascimento      DateTime? @db.Date
-  email                   String    @unique @db.VarChar(100)
-  email_validado          Boolean   @default(false)
-  website                 String?   @db.VarChar(255)
-  pix_key                 String?   @db.VarChar(255)
-  pix_key_type            String?   @db.VarChar(20)
-  banned                  Boolean   @default(false)
-  banned_by               String?   @db.Uuid
-  deleted                 Boolean   @default(false)
-  deleted_by              String?   @db.Uuid
-  deleted_at              DateTime? @db.Timestamp(3)
-  two_factor_secret          String?   @db.VarChar(64)
-  two_factor_backup_codes    String?   @db.Text
-  two_factor_used_backup_codes String? @db.Text
-  two_factor_recovery_token  String?   @db.VarChar(64)
-  two_factor_recovery_expires DateTime? @db.Timestamp(3)
-  created_at                 DateTime  @default(now()) @db.Timestamp(3)
+  id                           String    @id @default(uuid()) @db.Uuid
+  username_slug                String?   @unique @db.VarChar(100)
+  cpf                          String?   @db.VarChar(14)
+  genero                       String?   @db.VarChar(20)
+  data_de_nascimento           DateTime? @db.Date
+  email                        String    @unique @db.VarChar(100)
+  email_validado               Boolean   @default(false)
+  website                      String?   @db.VarChar(255)
+  pix_key                      String?   @db.VarChar(255)
+  pix_key_type                 String?   @db.VarChar(20)
+  banned                       Boolean   @default(false)
+  banned_by                    String?   @db.Uuid
+  deleted                      Boolean   @default(false)
+  deleted_by                   String?   @db.Uuid
+  deleted_at                   DateTime? @db.Timestamp(3)
+  two_factor_secret            String?   @db.VarChar(64)
+  two_factor_backup_codes      String?   @db.Text
+  two_factor_used_backup_codes String?   @db.Text
+  two_factor_recovery_token    String?   @db.VarChar(64)
+  two_factor_recovery_expires  DateTime? @db.Timestamp(3)
+  created_at                   DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
-  usuario_social_profiles       UsuarioSocialProfile[] @relation("SocialProfileOwner")
-  social_profiles_added_by      UsuarioSocialProfile[] @relation("SocialProfileAdder")
-  social_profiles_deleted_by    UsuarioSocialProfile[] @relation("SocialProfileDeleter")
-  usuario_whatsapps             UsuarioWhatsapp[]      @relation("WhatsappOwner")
-  whatsapps_added_by            UsuarioWhatsapp[]      @relation("WhatsappAdder")
-  whatsapps_deleted_by          UsuarioWhatsapp[]      @relation("WhatsappDeleter")
-  usuario_passwords        UsuarioPassword[]                  @relation("UsuarioPasswordOwner")
-  created_passwords        UsuarioPassword[]                  @relation("UsuarioPasswordCreator")
-  sessoes                  Sessao[]                           @relation("UserSessions")
-  revoked_sessions         Sessao[]                           @relation("RevokedSessions")
-  usuario_nomes            UsuarioNome[]
-  usuario_enderecos        UsuarioEndereco[]
-  usuario_imagens          UsuarioImagem[]
-  usuario_commissions      UsuarioCommission[]
-  usuario_funcionalidades         UsuarioFuncionalidadeAcesso[] @relation("UsuarioFuncionalidadeAcessoUsuario")
-  usuario_funcionalidades_granted UsuarioFuncionalidadeAcesso[] @relation("UsuarioFuncionalidadeAcessoGranter")
-  usuario_funcionalidades_deleted UsuarioFuncionalidadeAcesso[] @relation("UsuarioFuncionalidadeAcessoDeleter")
-  grupo_funcionalidades_granted   GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoGranter")
-  grupo_funcionalidades_deleted   GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoDeleter")
-  especie_unificacoes      EspecieUnificacao[]                @relation("EspecieUnificacaoUnifier")
-  especie_unificacoes_desfeitas EspecieUnificacao[]           @relation("EspecieUnificacaoDesfazedor")
-  grupos_criados           Grupo[]
-  usuario_forbidden             UsuarioForbiddenDevice[]
-  devices_forbidden_by_user     UsuarioForbiddenDevice[]   @relation("ForbiddenByUsuario")
-  devices_unforbidden_by_user   UsuarioForbiddenDevice[]   @relation("UnforbiddenByUsuario")
-  usuario_trusted               UsuarioTrustedDevice[]
-  devices_trusted_by_user       UsuarioTrustedDevice[]     @relation("TrustedByUsuario")
-  devices_untrusted_by_user     UsuarioTrustedDevice[]     @relation("UntrustedByUsuario")
-  forbidden_devices_globally    ForbiddenDevice[]          @relation("ForbiddenDeviceBy")
-  unforbidden_devices_globally  ForbiddenDevice[]          @relation("UnforbiddenDeviceBy")
-  two_factor_attempts           TwoFactorAttempt[]
-  two_factor_email_otps         TwoFactorEmailOtp[]
-  two_factor_recoveries         TwoFactorRecovery[]
-  two_factor_mobile_enabled_history     UsuarioTwoFactorMobileEnabled[]  @relation("TFMobileEnabledOwner")
-  two_factor_mobile_enabled_activated   UsuarioTwoFactorMobileEnabled[]  @relation("TFMobileEnabledActivator")
-  two_factor_mobile_enabled_cancelled   UsuarioTwoFactorMobileEnabled[]  @relation("TFMobileEnabledCanceller")
-  two_factor_mobile_required_history    UsuarioTwoFactorMobileRequired[] @relation("TFMobileRequiredOwner")
-  two_factor_mobile_required_activated  UsuarioTwoFactorMobileRequired[] @relation("TFMobileRequiredActivator")
-  two_factor_mobile_required_cancelled  UsuarioTwoFactorMobileRequired[] @relation("TFMobileRequiredCanceller")
-  two_factor_email_enabled_history      UsuarioTwoFactorEmailEnabled[]   @relation("TFEmailEnabledOwner")
-  two_factor_email_enabled_activated    UsuarioTwoFactorEmailEnabled[]   @relation("TFEmailEnabledActivator")
-  two_factor_email_enabled_cancelled    UsuarioTwoFactorEmailEnabled[]   @relation("TFEmailEnabledCanceller")
-  password_reset_tokens    PasswordResetToken[]               @relation("UserPasswordResetTokens")
-  revoked_password_tokens  PasswordResetToken[]               @relation("RevokedPasswordResetTokens")
-  password_reset_attempts  PasswordResetAttempt[]
-  user_activity_logs       UserActivityLog[]
-  grupo_descricoes         GrupoDescricao[]
-  grupo_funcionalidades    GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoUsuario")
-  imagens_uploaded         Imagem[]
-  fornece_grupo            GrupoOuUsuarioFornece[]            @relation("ForneceUsuario")
-  fornece_modificado       GrupoOuUsuarioFornece[]            @relation("ForneceModificador")
-  enderecos_modificados    Endereco[]
-  usuario_endereco_modifier UsuarioEndereco[]                 @relation("UsuarioEnderecoModifier")
-  grupo_endereco_modifier   GrupoEndereco[]                   @relation("GrupoEnderecoModifier")
-  sessao_details           SessaoDetail[]
-  login_attempts           LoginAttempt[]
-  usuario_lockouts         UsuarioLockout[]
-  lockouts_issued          UsuarioLockout[]                   @relation("locker")
-  lockouts_unlocked        UsuarioLockout[]                   @relation("unlocker")
-  blocked_users            UsuarioBlocked[]                   @relation("BlockerRelation")
-  blocked_by_users         UsuarioBlocked[]                   @relation("BlockedRelation")
-  reviewed_suspicious_activities SuspiciousActivityLog[]      @relation("SuspiciousActivityReviewer")
-  auto_action_logs         AutoActionLog[]
-  reviewed_auto_actions    AutoActionLog[]                    @relation("AutoActionReviewer")
-  ip_blocks_created        IpBlock[]                          @relation("ip_block_blocked_by")
-  ip_blocks_unblocked      IpBlock[]                          @relation("ip_block_unblocked_by")
-  termos_de_uso_criados    TermosDeUso[]                      @relation("TermosDeUsoCriador")
-  termos_de_uso_revogados  TermosDeUso[]                      @relation("TermosDeUsoRevogador")
-  politicas_criadas        PoliticaDePrivacidade[]            @relation("PoliticaDePrivacidadeCriador")
-  politicas_revogadas      PoliticaDePrivacidade[]            @relation("PoliticaDePrivacidadeRevogador")
-  usuario_termos_de_uso    UsuarioTermosDeUso[]               @relation("UsuarioTermosDeUso")
-  usuario_politicas        UsuarioPoliticaDePrivacidade[]     @relation("UsuarioPoliticaDePrivacidade")
+  usuario_social_profiles              UsuarioSocialProfile[]             @relation("SocialProfileOwner")
+  social_profiles_added_by             UsuarioSocialProfile[]             @relation("SocialProfileAdder")
+  social_profiles_deleted_by           UsuarioSocialProfile[]             @relation("SocialProfileDeleter")
+  usuario_whatsapps                    UsuarioWhatsapp[]                  @relation("WhatsappOwner")
+  whatsapps_added_by                   UsuarioWhatsapp[]                  @relation("WhatsappAdder")
+  whatsapps_deleted_by                 UsuarioWhatsapp[]                  @relation("WhatsappDeleter")
+  usuario_passwords                    UsuarioPassword[]                  @relation("UsuarioPasswordOwner")
+  created_passwords                    UsuarioPassword[]                  @relation("UsuarioPasswordCreator")
+  sessoes                              Sessao[]                           @relation("UserSessions")
+  revoked_sessions                     Sessao[]                           @relation("RevokedSessions")
+  usuario_nomes                        UsuarioNome[]
+  usuario_enderecos                    UsuarioEndereco[]
+  usuario_imagens                      UsuarioImagem[]
+  usuario_commissions                  UsuarioCommission[]
+  usuario_funcionalidades              UsuarioFuncionalidadeAcesso[]      @relation("UsuarioFuncionalidadeAcessoUsuario")
+  usuario_funcionalidades_granted      UsuarioFuncionalidadeAcesso[]      @relation("UsuarioFuncionalidadeAcessoGranter")
+  usuario_funcionalidades_deleted      UsuarioFuncionalidadeAcesso[]      @relation("UsuarioFuncionalidadeAcessoDeleter")
+  grupo_funcionalidades_granted        GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoGranter")
+  grupo_funcionalidades_deleted        GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoDeleter")
+  especie_unificacoes                  EspecieUnificacao[]                @relation("EspecieUnificacaoUnifier")
+  especie_unificacoes_desfeitas        EspecieUnificacao[]                @relation("EspecieUnificacaoDesfazedor")
+  grupos_criados                       Grupo[]
+  usuario_forbidden                    UsuarioForbiddenDevice[]
+  devices_forbidden_by_user            UsuarioForbiddenDevice[]           @relation("ForbiddenByUsuario")
+  devices_unforbidden_by_user          UsuarioForbiddenDevice[]           @relation("UnforbiddenByUsuario")
+  usuario_trusted                      UsuarioTrustedDevice[]
+  devices_trusted_by_user              UsuarioTrustedDevice[]             @relation("TrustedByUsuario")
+  devices_untrusted_by_user            UsuarioTrustedDevice[]             @relation("UntrustedByUsuario")
+  forbidden_devices_globally           ForbiddenDevice[]                  @relation("ForbiddenDeviceBy")
+  unforbidden_devices_globally         ForbiddenDevice[]                  @relation("UnforbiddenDeviceBy")
+  two_factor_attempts                  TwoFactorAttempt[]
+  two_factor_email_otps                TwoFactorEmailOtp[]
+  two_factor_recoveries                TwoFactorRecovery[]
+  two_factor_mobile_enabled_history    UsuarioTwoFactorMobileEnabled[]    @relation("TFMobileEnabledOwner")
+  two_factor_mobile_enabled_activated  UsuarioTwoFactorMobileEnabled[]    @relation("TFMobileEnabledActivator")
+  two_factor_mobile_enabled_cancelled  UsuarioTwoFactorMobileEnabled[]    @relation("TFMobileEnabledCanceller")
+  two_factor_mobile_required_history   UsuarioTwoFactorMobileRequired[]   @relation("TFMobileRequiredOwner")
+  two_factor_mobile_required_activated UsuarioTwoFactorMobileRequired[]   @relation("TFMobileRequiredActivator")
+  two_factor_mobile_required_cancelled UsuarioTwoFactorMobileRequired[]   @relation("TFMobileRequiredCanceller")
+  two_factor_email_enabled_history     UsuarioTwoFactorEmailEnabled[]     @relation("TFEmailEnabledOwner")
+  two_factor_email_enabled_activated   UsuarioTwoFactorEmailEnabled[]     @relation("TFEmailEnabledActivator")
+  two_factor_email_enabled_cancelled   UsuarioTwoFactorEmailEnabled[]     @relation("TFEmailEnabledCanceller")
+  password_reset_tokens                PasswordResetToken[]               @relation("UserPasswordResetTokens")
+  revoked_password_tokens              PasswordResetToken[]               @relation("RevokedPasswordResetTokens")
+  password_reset_attempts              PasswordResetAttempt[]
+  user_activity_logs                   UserActivityLog[]
+  usuario_bios                         UsuarioBio[]
+  grupo_nomes_criados                  GrupoNome[]                        @relation("GrupoNomeCreator")
+  grupo_bios_criados                   GrupoBio[]                         @relation("GrupoBioCreator")
+  grupo_imagens_criadas                GrupoImagem[]                      @relation("GrupoImagemCreator")
+  grupo_imagens_deletadas              GrupoImagem[]                      @relation("GrupoImagemDeleter")
+  grupo_funcionalidades                GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoUsuario")
+  imagens_uploaded                     Imagem[]
+  fornece_grupo                        GrupoOuUsuarioFornece[]            @relation("ForneceUsuario")
+  fornece_modificado                   GrupoOuUsuarioFornece[]            @relation("ForneceModificador")
+  enderecos_modificados                Endereco[]
+  usuario_endereco_modifier            UsuarioEndereco[]                  @relation("UsuarioEnderecoModifier")
+  grupo_endereco_criador               GrupoEndereco[]                    @relation("GrupoEnderecoCreator")
+  grupo_endereco_deletador             GrupoEndereco[]                    @relation("GrupoEnderecoDeleter")
+  sessao_details                       SessaoDetail[]
+  login_attempts                       LoginAttempt[]
+  usuario_lockouts                     UsuarioLockout[]
+  lockouts_issued                      UsuarioLockout[]                   @relation("locker")
+  lockouts_unlocked                    UsuarioLockout[]                   @relation("unlocker")
+  blocked_users                        UsuarioBlocked[]                   @relation("BlockerRelation")
+  blocked_by_users                     UsuarioBlocked[]                   @relation("BlockedRelation")
+  reviewed_suspicious_activities       SuspiciousActivityLog[]            @relation("SuspiciousActivityReviewer")
+  auto_action_logs                     AutoActionLog[]
+  reviewed_auto_actions                AutoActionLog[]                    @relation("AutoActionReviewer")
+  ip_blocks_created                    IpBlock[]                          @relation("ip_block_blocked_by")
+  ip_blocks_unblocked                  IpBlock[]                          @relation("ip_block_unblocked_by")
+  termos_de_uso_criados                TermosDeUso[]                      @relation("TermosDeUsoCriador")
+  termos_de_uso_revogados              TermosDeUso[]                      @relation("TermosDeUsoRevogador")
+  politicas_criadas                    PoliticaDePrivacidade[]            @relation("PoliticaDePrivacidadeCriador")
+  politicas_revogadas                  PoliticaDePrivacidade[]            @relation("PoliticaDePrivacidadeRevogador")
+  usuario_termos_de_uso                UsuarioTermosDeUso[]               @relation("UsuarioTermosDeUso")
+  usuario_politicas                    UsuarioPoliticaDePrivacidade[]     @relation("UsuarioPoliticaDePrivacidade")
   // Plantas (Stage 1)
-  plantas_ou_sementes_criadas        PlantaOuSemente[]         @relation("PlantaOuSementeCreator")
-  plantas_ou_sementes_denounced      PlantaOuSemente[]         @relation("PlantaOuSementeDenouncer")
-  plantas_ou_sementes_allowed        PlantaOuSemente[]         @relation("PlantaOuSementeAllower")
-  plantas_ou_sementes_public_changes PlantaOuSementePublic[]   @relation("PlantaOuSementePublicChanger")
-  planta_visibility_proposals_made   PlantaVisibilityProposal[] @relation("PlantaVisibilityProposalProposer")
-  planta_visibility_proposals_resolved PlantaVisibilityProposal[] @relation("PlantaVisibilityProposalResolver")
-  planta_visibility_votes            PlantaVisibilityVote[]    @relation("PlantaVisibilityVoter")
-  planta_nomes_criados               PlantaNome[]              @relation("PlantaNomeCreator")
-  planta_descricoes_criadas          PlantaDescricao[]         @relation("PlantaDescricaoCreator")
-  planta_imagens_criadas             PlantaImagem[]            @relation("PlantaImagemCreator")
-  planta_imagens_deletadas           PlantaImagem[]            @relation("PlantaImagemDeleter")
+  plantas_ou_sementes_criadas          PlantaOuSemente[]                  @relation("PlantaOuSementeCreator")
+  plantas_ou_sementes_denounced        PlantaOuSemente[]                  @relation("PlantaOuSementeDenouncer")
+  plantas_ou_sementes_allowed          PlantaOuSemente[]                  @relation("PlantaOuSementeAllower")
+  plantas_ou_sementes_public_changes   PlantaOuSementePublic[]            @relation("PlantaOuSementePublicChanger")
+  planta_visibility_proposals_made     PlantaVisibilityProposal[]         @relation("PlantaVisibilityProposalProposer")
+  planta_visibility_proposals_resolved PlantaVisibilityProposal[]         @relation("PlantaVisibilityProposalResolver")
+  planta_visibility_votes              PlantaVisibilityVote[]             @relation("PlantaVisibilityVoter")
+  planta_nomes_criados                 PlantaNome[]                       @relation("PlantaNomeCreator")
+  planta_descricoes_criadas            PlantaDescricao[]                  @relation("PlantaDescricaoCreator")
+  planta_imagens_criadas               PlantaImagem[]                     @relation("PlantaImagemCreator")
+  planta_imagens_deletadas             PlantaImagem[]                     @relation("PlantaImagemDeleter")
   // Plantios (Stage 2)
-  plantios_criados                   Plantio[]                 @relation("PlantioCreator")
-  plantios_denounced                 Plantio[]                 @relation("PlantioDenouncer")
-  plantios_allowed                   Plantio[]                 @relation("PlantioAllower")
-  plantios_deleted                   Plantio[]                 @relation("PlantioDeleter")
-  plantios_public_changes            PlantioPublic[]           @relation("PlantioPublicChanger")
-  plantio_imagens_criadas            PlantioImagem[]           @relation("PlantioImagemCreator")
-  plantio_imagens_deletadas          PlantioImagem[]           @relation("PlantioImagemDeleter")
-  plantio_comentarios_criados        PlantioComentario[]       @relation("PlantioComentarioCreator")
-  plantio_comentarios_deletados      PlantioComentario[]       @relation("PlantioComentarioDeleter")
+  plantios_criados                     Plantio[]                          @relation("PlantioCreator")
+  plantios_denounced                   Plantio[]                          @relation("PlantioDenouncer")
+  plantios_allowed                     Plantio[]                          @relation("PlantioAllower")
+  plantios_deleted                     Plantio[]                          @relation("PlantioDeleter")
+  plantios_public_changes              PlantioPublic[]                    @relation("PlantioPublicChanger")
+  plantio_imagens_criadas              PlantioImagem[]                    @relation("PlantioImagemCreator")
+  plantio_imagens_deletadas            PlantioImagem[]                    @relation("PlantioImagemDeleter")
+  plantio_comentarios_criados          PlantioComentario[]                @relation("PlantioComentarioCreator")
+  plantio_comentarios_deletados        PlantioComentario[]                @relation("PlantioComentarioDeleter")
   // Colheitas (Stage 3)
-  colheitas_criadas                  Colheita[]                @relation("ColheitaCreator")
-  colheitas_denounced                Colheita[]                @relation("ColheitaDenouncer")
-  colheitas_allowed                  Colheita[]                @relation("ColheitaAllower")
-  colheitas_deleted                  Colheita[]                @relation("ColheitaDeleter")
-  colheitas_harvested                Colheita[]                @relation("ColheitaHarvester")
-  colheitas_public_changes           ColheitaPublic[]          @relation("ColheitaPublicChanger")
-  colheita_imagens_criadas           ColheitaImagem[]          @relation("ColheitaImagemCreator")
-  colheita_imagens_deletadas         ColheitaImagem[]          @relation("ColheitaImagemDeleter")
-  colheita_comentarios_criados       ColheitaComentario[]      @relation("ColheitaComentarioCreator")
-  colheita_comentarios_deletados     ColheitaComentario[]      @relation("ColheitaComentarioDeleter")
+  colheitas_criadas                    Colheita[]                         @relation("ColheitaCreator")
+  colheitas_denounced                  Colheita[]                         @relation("ColheitaDenouncer")
+  colheitas_allowed                    Colheita[]                         @relation("ColheitaAllower")
+  colheitas_deleted                    Colheita[]                         @relation("ColheitaDeleter")
+  colheitas_harvested                  Colheita[]                         @relation("ColheitaHarvester")
+  colheitas_public_changes             ColheitaPublic[]                   @relation("ColheitaPublicChanger")
+  colheita_imagens_criadas             ColheitaImagem[]                   @relation("ColheitaImagemCreator")
+  colheita_imagens_deletadas           ColheitaImagem[]                   @relation("ColheitaImagemDeleter")
+  colheita_comentarios_criados         ColheitaComentario[]               @relation("ColheitaComentarioCreator")
+  colheita_comentarios_deletados       ColheitaComentario[]               @relation("ColheitaComentarioDeleter")
   // Social graph
-  follows_outgoing                   UsuarioFollow[]           @relation("UsuarioFollower")
-  follows_incoming                   UsuarioFollow[]           @relation("UsuarioFollowed")
-  blocks_made                        UsuarioBlock[]            @relation("UsuarioBlocker")
-  blocks_received                    UsuarioBlock[]            @relation("UsuarioBlocked")
+  follows_outgoing                     UsuarioFollow[]                    @relation("UsuarioFollower")
+  follows_incoming                     UsuarioFollow[]                    @relation("UsuarioFollowed")
+  blocks_made                          UsuarioBlock[]                     @relation("UsuarioBlocker")
+  blocks_received                      UsuarioBlock[]                     @relation("UsuarioBlocked")
   // Botanical contributions
-  variedades_criadas                 Variedade[]               @relation("VariedadeCreator")
-  variedades_banidas                 Variedade[]               @relation("VariedadeBanner")
-  nomes_populares_criados            EspecieNomePopular[]      @relation("EspecieNomePopularCreator")
+  variedades_criadas                   Variedade[]                        @relation("VariedadeCreator")
+  variedades_banidas                   Variedade[]                        @relation("VariedadeBanner")
+  nomes_populares_criados              EspecieNomePopular[]               @relation("EspecieNomePopularCreator")
   // Notifications (Phase 11a)
-  notificacoes                       Notificacao[]             @relation("NotificacaoUsuario")
+  notificacoes                         Notificacao[]                      @relation("NotificacaoUsuario")
+  // Seed-seller authorization queue (Lei 10.711/2003)
+  sementes_autorizacoes_requested      UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoRequester")
+  sementes_autorizacoes_reviewed       UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoReviewer")
+  // Marketplace denúncias (produto reports)
+  denuncias_feitas                     DenunciaProduto[]                  @relation("DenunciaProdutoReporter")
+  denuncias_revisadas                  DenunciaProduto[]                  @relation("DenunciaProdutoReviewer")
 
   @@map("usuario")
 }
@@ -193,61 +204,78 @@ model UsuarioSocialProfile {
   id             String    @id @default(uuid()) @db.Uuid
   usuario_id     String    @db.Uuid
   social_profile String    @db.VarChar(255)
+  on_display     Boolean   @default(true)
   added_by       String    @db.Uuid
   added_at       DateTime  @default(now()) @db.Timestamp(3)
   deleted_by     String?   @db.Uuid
   deleted_at     DateTime? @db.Timestamp(3)
 
-  usuario   Usuario  @relation("SocialProfileOwner",   fields: [usuario_id], references: [id], onDelete: Cascade)
-  adder     Usuario  @relation("SocialProfileAdder",   fields: [added_by],   references: [id], onDelete: Restrict)
-  deleter   Usuario? @relation("SocialProfileDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  usuario Usuario  @relation("SocialProfileOwner", fields: [usuario_id], references: [id], onDelete: Cascade)
+  adder   Usuario  @relation("SocialProfileAdder", fields: [added_by], references: [id], onDelete: Restrict)
+  deleter Usuario? @relation("SocialProfileDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
   @@index([usuario_id, added_at])
   @@map("usuario_social_profile")
 }
 
 model UsuarioWhatsapp {
-  id               String    @id @default(uuid()) @db.Uuid
-  usuario_id       String    @db.Uuid
-  whatsapp_number  String    @db.VarChar(30)
-  added_by         String    @db.Uuid
-  added_at         DateTime  @default(now()) @db.Timestamp(3)
-  deleted_by       String?   @db.Uuid
-  deleted_at       DateTime? @db.Timestamp(3)
+  id              String    @id @default(uuid()) @db.Uuid
+  usuario_id      String    @db.Uuid
+  whatsapp_number String    @db.VarChar(30)
+  on_display      Boolean   @default(true)
+  added_by        String    @db.Uuid
+  added_at        DateTime  @default(now()) @db.Timestamp(3)
+  deleted_by      String?   @db.Uuid
+  deleted_at      DateTime? @db.Timestamp(3)
 
-  usuario   Usuario  @relation("WhatsappOwner",   fields: [usuario_id], references: [id], onDelete: Cascade)
-  adder     Usuario  @relation("WhatsappAdder",   fields: [added_by],   references: [id], onDelete: Restrict)
-  deleter   Usuario? @relation("WhatsappDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  usuario Usuario  @relation("WhatsappOwner", fields: [usuario_id], references: [id], onDelete: Cascade)
+  adder   Usuario  @relation("WhatsappAdder", fields: [added_by], references: [id], onDelete: Restrict)
+  deleter Usuario? @relation("WhatsappDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
   @@index([usuario_id, added_at])
   @@map("usuario_whatsapp")
 }
 
+// Append-only history of a usuario's bio. Latest row by `created_at` is the
+// current bio (no soft-delete column — replacing the bio just appends a new
+// row). Self-authored: `usuario_id` is both the subject and the author.
+model UsuarioBio {
+  id         String   @id @default(uuid()) @db.Uuid
+  usuario_id String   @db.Uuid
+  bio        String   @db.Text
+  created_at DateTime @default(now()) @db.Timestamp(3)
+
+  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+
+  @@index([usuario_id, created_at])
+  @@map("usuario_bio")
+}
+
 model Sessao {
-  id                String       @id @default(uuid()) @db.Uuid
-  usuario_id        String       @db.Uuid
-  token             String       @unique @db.VarChar(255)
-  expires_at        DateTime     @db.Timestamp(3)
-  created_at        DateTime     @default(now()) @db.Timestamp(3)
-  last_used_at      DateTime?    @db.Timestamp(3)
-  ip_address        String?      @db.VarChar(45)
-  ip_change_count   Int          @default(0)
-  trusted_device    Boolean      @default(false)
-  device_detail_id  String?      @db.Uuid
-  device_type       String?      @db.VarChar(20)
-  revoked           Boolean      @default(false)
-  revoked_by        String?      @db.Uuid
-  revoked_at        DateTime?    @db.Timestamp(3)
-  revoked_reason    String?      @db.VarChar(100)
+  id               String    @id @default(uuid()) @db.Uuid
+  usuario_id       String    @db.Uuid
+  token            String    @unique @db.VarChar(255)
+  expires_at       DateTime  @db.Timestamp(3)
+  created_at       DateTime  @default(now()) @db.Timestamp(3)
+  last_used_at     DateTime? @db.Timestamp(3)
+  ip_address       String?   @db.VarChar(45)
+  ip_change_count  Int       @default(0)
+  trusted_device   Boolean   @default(false)
+  device_detail_id String?   @db.Uuid
+  device_type      String?   @db.VarChar(20)
+  revoked          Boolean   @default(false)
+  revoked_by       String?   @db.Uuid
+  revoked_at       DateTime? @db.Timestamp(3)
+  revoked_reason   String?   @db.VarChar(100)
 
   // Relations
-  usuario                    Usuario                    @relation("UserSessions", fields: [usuario_id], references: [id], onDelete: Cascade)
-  device_detail              DeviceDetail?              @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
-  revoker                    Usuario?                   @relation("RevokedSessions", fields: [revoked_by], references: [id], onDelete: Restrict)
-  sessao_details             SessaoDetail[]
-  suspicious_activity_logs   SuspiciousActivityLog[]
-  ip_logs                    SessaoIpLog[]
-  auto_action_logs           AutoActionLog[]
+  usuario                  Usuario                 @relation("UserSessions", fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail            DeviceDetail?           @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  revoker                  Usuario?                @relation("RevokedSessions", fields: [revoked_by], references: [id], onDelete: Restrict)
+  sessao_details           SessaoDetail[]
+  suspicious_activity_logs SuspiciousActivityLog[]
+  ip_logs                  SessaoIpLog[]
+  auto_action_logs         AutoActionLog[]
 
   @@index([usuario_id, revoked])
   @@index([expires_at(sort: Desc)])
@@ -267,19 +295,19 @@ model SessaoIpLog {
 }
 
 model SessaoDetail {
-  id                     String    @id @default(uuid()) @db.Uuid
-  usuario_id             String?   @db.Uuid
-  sessao_id              String?   @db.Uuid
-  device_detail_id       String?   @db.Uuid
-  logout_time            DateTime? @db.Timestamp(3)
-  two_factor_attempt_id  String?   @db.Uuid
-  login_attempt_id       String?   @db.Uuid
-  created_at             DateTime  @default(now()) @db.Timestamp(3)
-  revoked                Boolean   @default(false)
-  revoked_by             String?   @db.Uuid
-  revoked_at             DateTime? @db.Timestamp(3)
-  revoked_reason         String?   @db.VarChar(100)
-  suspicious_device_id   String?   @db.Uuid
+  id                    String    @id @default(uuid()) @db.Uuid
+  usuario_id            String?   @db.Uuid
+  sessao_id             String?   @db.Uuid
+  device_detail_id      String?   @db.Uuid
+  logout_time           DateTime? @db.Timestamp(3)
+  two_factor_attempt_id String?   @db.Uuid
+  login_attempt_id      String?   @db.Uuid
+  created_at            DateTime  @default(now()) @db.Timestamp(3)
+  revoked               Boolean   @default(false)
+  revoked_by            String?   @db.Uuid
+  revoked_at            DateTime? @db.Timestamp(3)
+  revoked_reason        String?   @db.VarChar(100)
+  suspicious_device_id  String?   @db.Uuid
 
   // Relations
   usuario            Usuario?          @relation(fields: [usuario_id], references: [id], onDelete: SetNull)
@@ -294,32 +322,32 @@ model SessaoDetail {
 }
 
 model DeviceDetail {
-  id                    String   @id @default(uuid()) @db.Uuid
-  fingerprint_hash      String?  @db.VarChar(128)
-  mac_address           String?  @db.VarChar(17)
-  user_agent            String?  @db.Text
-  device_type           String?  @db.VarChar(50)
-  screen_resolution     String?  @db.VarChar(20)
-  screen_color_depth    Int?
-  pixel_ratio           Decimal? @db.Decimal(3, 2)
-  created_at            DateTime @default(now()) @db.Timestamp(3)
+  id                 String   @id @default(uuid()) @db.Uuid
+  fingerprint_hash   String?  @db.VarChar(128)
+  mac_address        String?  @db.VarChar(17)
+  user_agent         String?  @db.Text
+  device_type        String?  @db.VarChar(50)
+  screen_resolution  String?  @db.VarChar(20)
+  screen_color_depth Int?
+  pixel_ratio        Decimal? @db.Decimal(3, 2)
+  created_at         DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
-  two_factor_attempts                    TwoFactorAttempt[]
-  suspicious_activity_logs               SuspiciousActivityLog[]
-  sessao_details                         SessaoDetail[]              @relation("SessaoDetailDevice")
-  sessao_details_suspicious              SessaoDetail[]              @relation("SessaoDetailSuspiciousDevice")
-  sessoes                                Sessao[]
-  usuario_passwords                      UsuarioPassword[]
-  login_attempts                         LoginAttempt[]
-  usuario_lockouts                       UsuarioLockout[]
-  usuario_forbidden                      UsuarioForbiddenDevice[]
-  usuario_trusted                        UsuarioTrustedDevice[]
-  forbidden_devices                      ForbiddenDevice[]
-  user_activity_logs                     UserActivityLog[]
-  password_reset_attempts_asking         PasswordResetAttempt[]      @relation("PasswordResetAttemptAsking")
-  password_reset_attempts_confirmation   PasswordResetAttempt[]      @relation("PasswordResetAttemptConfirmation")
-  auto_action_logs                       AutoActionLog[]
+  two_factor_attempts                  TwoFactorAttempt[]
+  suspicious_activity_logs             SuspiciousActivityLog[]
+  sessao_details                       SessaoDetail[]           @relation("SessaoDetailDevice")
+  sessao_details_suspicious            SessaoDetail[]           @relation("SessaoDetailSuspiciousDevice")
+  sessoes                              Sessao[]
+  usuario_passwords                    UsuarioPassword[]
+  login_attempts                       LoginAttempt[]
+  usuario_lockouts                     UsuarioLockout[]
+  usuario_forbidden                    UsuarioForbiddenDevice[]
+  usuario_trusted                      UsuarioTrustedDevice[]
+  forbidden_devices                    ForbiddenDevice[]
+  user_activity_logs                   UserActivityLog[]
+  password_reset_attempts_asking       PasswordResetAttempt[]   @relation("PasswordResetAttemptAsking")
+  password_reset_attempts_confirmation PasswordResetAttempt[]   @relation("PasswordResetAttemptConfirmation")
+  auto_action_logs                     AutoActionLog[]
 
   @@map("device_detail")
 }
@@ -329,20 +357,20 @@ model DeviceDetail {
 // =============================================================================
 
 model LoginAttempt {
-  id                String    @id @default(uuid()) @db.Uuid
-  usuario_id        String?   @db.Uuid
-  device_detail_id  String?   @db.Uuid
-  email             String?   @db.VarChar(255)
-  success           Boolean
-  attempt_time      DateTime  @default(now()) @db.Timestamp(3)
-  failure_reason    String?   @db.VarChar(255)
+  id               String   @id @default(uuid()) @db.Uuid
+  usuario_id       String?  @db.Uuid
+  device_detail_id String?  @db.Uuid
+  email            String?  @db.VarChar(255)
+  success          Boolean
+  attempt_time     DateTime @default(now()) @db.Timestamp(3)
+  failure_reason   String?  @db.VarChar(255)
 
   // Relations
-  usuario                    Usuario?                   @relation(fields: [usuario_id], references: [id], onDelete: Restrict)
-  device_detail              DeviceDetail?              @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
-  sessao_details             SessaoDetail[]
-  suspicious_activity_logs   SuspiciousActivityLog[]
-  auto_action_logs           AutoActionLog[]
+  usuario                  Usuario?                @relation(fields: [usuario_id], references: [id], onDelete: Restrict)
+  device_detail            DeviceDetail?           @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  sessao_details           SessaoDetail[]
+  suspicious_activity_logs SuspiciousActivityLog[]
+  auto_action_logs         AutoActionLog[]
 
   @@index([attempt_time(sort: Desc)])
   @@index([usuario_id, attempt_time(sort: Desc)])
@@ -351,20 +379,20 @@ model LoginAttempt {
 }
 
 model UsuarioLockout {
-  id                    String   @id @default(uuid()) @db.Uuid
-  usuario_id            String   @db.Uuid
-  locked_at             DateTime @default(now()) @db.Timestamp(3)
-  locked_until          DateTime @db.Timestamp(3)
-  reason                String?  @db.VarChar(255)
-  device_detail_id      String?   @db.Uuid
-  locked_by             String?   @db.Uuid
-  unlocked_at           DateTime? @db.Timestamp(3)
-  unlocked_by           String?   @db.Uuid
+  id               String    @id @default(uuid()) @db.Uuid
+  usuario_id       String    @db.Uuid
+  locked_at        DateTime  @default(now()) @db.Timestamp(3)
+  locked_until     DateTime  @db.Timestamp(3)
+  reason           String?   @db.VarChar(255)
+  device_detail_id String?   @db.Uuid
+  locked_by        String?   @db.Uuid
+  unlocked_at      DateTime? @db.Timestamp(3)
+  unlocked_by      String?   @db.Uuid
 
   // Relations
   usuario       Usuario       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
   device_detail DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
-  locker        Usuario?      @relation("locker",   fields: [locked_by],   references: [id], onDelete: SetNull)
+  locker        Usuario?      @relation("locker", fields: [locked_by], references: [id], onDelete: SetNull)
   unlocker      Usuario?      @relation("unlocker", fields: [unlocked_by], references: [id], onDelete: SetNull)
 
   @@index([usuario_id, locked_until(sort: Desc)])
@@ -373,9 +401,9 @@ model UsuarioLockout {
 }
 
 model UsuarioForbiddenDevice {
-  id               String   @id @default(uuid()) @db.Uuid
-  usuario_id       String   @db.Uuid
-  device_detail_id String   @db.Uuid
+  id               String    @id @default(uuid()) @db.Uuid
+  usuario_id       String    @db.Uuid
+  device_detail_id String    @db.Uuid
   timestamp        DateTime  @default(now()) @db.Timestamp(3)
   forbidden_by     String?   @db.Uuid
   unforbidden      Boolean   @default(false)
@@ -383,10 +411,10 @@ model UsuarioForbiddenDevice {
   unforbidden_by   String?   @db.Uuid
 
   // Relations
-  usuario          Usuario      @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  device_detail    DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
-  forbidden_por    Usuario?     @relation("ForbiddenByUsuario",   fields: [forbidden_by],   references: [id], onDelete: SetNull)
-  unforbidden_por  Usuario?     @relation("UnforbiddenByUsuario", fields: [unforbidden_by], references: [id], onDelete: SetNull)
+  usuario         Usuario      @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail   DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  forbidden_por   Usuario?     @relation("ForbiddenByUsuario", fields: [forbidden_by], references: [id], onDelete: SetNull)
+  unforbidden_por Usuario?     @relation("UnforbiddenByUsuario", fields: [unforbidden_by], references: [id], onDelete: SetNull)
 
   @@index([usuario_id, unforbidden])
   @@map("usuario_forbidden_device")
@@ -402,9 +430,9 @@ model ForbiddenDevice {
   unforbidden_by   String?   @db.Uuid
 
   // Relations
-  device_detail    DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
-  forbidden_por    Usuario?     @relation("ForbiddenDeviceBy",   fields: [forbidden_by],   references: [id], onDelete: SetNull)
-  unforbidden_por  Usuario?     @relation("UnforbiddenDeviceBy", fields: [unforbidden_by], references: [id], onDelete: SetNull)
+  device_detail   DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  forbidden_por   Usuario?     @relation("ForbiddenDeviceBy", fields: [forbidden_by], references: [id], onDelete: SetNull)
+  unforbidden_por Usuario?     @relation("UnforbiddenDeviceBy", fields: [unforbidden_by], references: [id], onDelete: SetNull)
 
   @@index([unforbidden, timestamp(sort: Desc)])
   @@index([device_detail_id])
@@ -441,11 +469,11 @@ model TwoFactorAttempt {
   failure_reason   String?  @db.VarChar(255)
 
   // Relations
-  usuario                    Usuario                    @relation(fields: [usuario_id], references: [id], onDelete: Restrict)
-  device_detail              DeviceDetail?              @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
-  sessao_details             SessaoDetail[]
-  suspicious_activity_logs   SuspiciousActivityLog[]
-  auto_action_logs           AutoActionLog[]
+  usuario                  Usuario                 @relation(fields: [usuario_id], references: [id], onDelete: Restrict)
+  device_detail            DeviceDetail?           @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  sessao_details           SessaoDetail[]
+  suspicious_activity_logs SuspiciousActivityLog[]
+  auto_action_logs         AutoActionLog[]
 
   @@index([created_at(sort: Desc)])
   @@index([usuario_id, created_at(sort: Desc)])
@@ -454,12 +482,12 @@ model TwoFactorAttempt {
 }
 
 model TwoFactorEmailOtp {
-  id         String   @id @default(uuid()) @db.Uuid
-  usuario_id String   @db.Uuid
-  code_hash  String   @db.VarChar(255)
-  expires_at DateTime @db.Timestamp(3)
+  id         String    @id @default(uuid()) @db.Uuid
+  usuario_id String    @db.Uuid
+  code_hash  String    @db.VarChar(255)
+  expires_at DateTime  @db.Timestamp(3)
   used_at    DateTime? @db.Timestamp(3)
-  created_at DateTime @default(now()) @db.Timestamp(3)
+  created_at DateTime  @default(now()) @db.Timestamp(3)
 
   usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
 
@@ -491,9 +519,9 @@ model UsuarioTwoFactorMobileEnabled {
   cancelled_by String?   @db.Uuid
   cancelled_at DateTime? @db.Timestamp(3)
 
-  usuario    Usuario  @relation("TFMobileEnabledOwner",      fields: [usuario_id],   references: [id], onDelete: Cascade)
-  activator  Usuario? @relation("TFMobileEnabledActivator",  fields: [activated_by], references: [id], onDelete: SetNull)
-  canceller  Usuario? @relation("TFMobileEnabledCanceller",  fields: [cancelled_by], references: [id], onDelete: SetNull)
+  usuario   Usuario  @relation("TFMobileEnabledOwner", fields: [usuario_id], references: [id], onDelete: Cascade)
+  activator Usuario? @relation("TFMobileEnabledActivator", fields: [activated_by], references: [id], onDelete: SetNull)
+  canceller Usuario? @relation("TFMobileEnabledCanceller", fields: [cancelled_by], references: [id], onDelete: SetNull)
 
   @@index([usuario_id, activated_at])
   @@map("usuario_two_factor_mobile_enabled")
@@ -508,9 +536,9 @@ model UsuarioTwoFactorMobileRequired {
   cancelled_by String?   @db.Uuid
   cancelled_at DateTime? @db.Timestamp(3)
 
-  usuario    Usuario  @relation("TFMobileRequiredOwner",      fields: [usuario_id],   references: [id], onDelete: Cascade)
-  activator  Usuario? @relation("TFMobileRequiredActivator",  fields: [activated_by], references: [id], onDelete: SetNull)
-  canceller  Usuario? @relation("TFMobileRequiredCanceller",  fields: [cancelled_by], references: [id], onDelete: SetNull)
+  usuario   Usuario  @relation("TFMobileRequiredOwner", fields: [usuario_id], references: [id], onDelete: Cascade)
+  activator Usuario? @relation("TFMobileRequiredActivator", fields: [activated_by], references: [id], onDelete: SetNull)
+  canceller Usuario? @relation("TFMobileRequiredCanceller", fields: [cancelled_by], references: [id], onDelete: SetNull)
 
   @@index([usuario_id, activated_at])
   @@map("usuario_two_factor_mobile_required")
@@ -525,9 +553,9 @@ model UsuarioTwoFactorEmailEnabled {
   cancelled_by String?   @db.Uuid
   cancelled_at DateTime? @db.Timestamp(3)
 
-  usuario    Usuario  @relation("TFEmailEnabledOwner",      fields: [usuario_id],   references: [id], onDelete: Cascade)
-  activator  Usuario? @relation("TFEmailEnabledActivator",  fields: [activated_by], references: [id], onDelete: SetNull)
-  canceller  Usuario? @relation("TFEmailEnabledCanceller",  fields: [cancelled_by], references: [id], onDelete: SetNull)
+  usuario   Usuario  @relation("TFEmailEnabledOwner", fields: [usuario_id], references: [id], onDelete: Cascade)
+  activator Usuario? @relation("TFEmailEnabledActivator", fields: [activated_by], references: [id], onDelete: SetNull)
+  canceller Usuario? @relation("TFEmailEnabledCanceller", fields: [cancelled_by], references: [id], onDelete: SetNull)
 
   @@index([usuario_id, activated_at])
   @@map("usuario_two_factor_email_enabled")
@@ -545,27 +573,27 @@ model PasswordResetToken {
   created_at DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
-  usuario Usuario @relation("UserPasswordResetTokens", fields: [usuario_id], references: [id], onDelete: Cascade)
+  usuario Usuario  @relation("UserPasswordResetTokens", fields: [usuario_id], references: [id], onDelete: Cascade)
   revoker Usuario? @relation("RevokedPasswordResetTokens", fields: [revoked_by], references: [id], onDelete: Restrict)
 
   @@map("password_reset_token")
 }
 
 model PasswordResetAttempt {
-  id                          String   @id @default(uuid()) @db.Uuid
-  usuario_id                  String?  @db.Uuid
-  email                       String   @db.VarChar(100)
-  success                     Boolean
-  ip_address                  String?  @db.VarChar(45)
-  failure_reason              String?  @db.VarChar(255)
-  attempted_at                DateTime @default(now()) @db.Timestamp(3)
-  device_detail_asking_id     String?  @db.Uuid
-  device_detail_confirmation_id String? @db.Uuid
+  id                            String   @id @default(uuid()) @db.Uuid
+  usuario_id                    String?  @db.Uuid
+  email                         String   @db.VarChar(100)
+  success                       Boolean
+  ip_address                    String?  @db.VarChar(45)
+  failure_reason                String?  @db.VarChar(255)
+  attempted_at                  DateTime @default(now()) @db.Timestamp(3)
+  device_detail_asking_id       String?  @db.Uuid
+  device_detail_confirmation_id String?  @db.Uuid
 
   // Relations
-  usuario                    Usuario?                   @relation(fields: [usuario_id], references: [id], onDelete: SetNull)
-  device_detail_asking       DeviceDetail?              @relation("PasswordResetAttemptAsking", fields: [device_detail_asking_id], references: [id], onDelete: Restrict)
-  device_detail_confirmation DeviceDetail?              @relation("PasswordResetAttemptConfirmation", fields: [device_detail_confirmation_id], references: [id], onDelete: Restrict)
+  usuario                    Usuario?                @relation(fields: [usuario_id], references: [id], onDelete: SetNull)
+  device_detail_asking       DeviceDetail?           @relation("PasswordResetAttemptAsking", fields: [device_detail_asking_id], references: [id], onDelete: Restrict)
+  device_detail_confirmation DeviceDetail?           @relation("PasswordResetAttemptConfirmation", fields: [device_detail_confirmation_id], references: [id], onDelete: Restrict)
   suspicious_activity_logs   SuspiciousActivityLog[]
   auto_action_logs           AutoActionLog[]
 
@@ -583,30 +611,30 @@ model Tabela {
 }
 
 model TabelaModificada {
-  id                       String  @id @default(uuid()) @db.Uuid
-  tabela_id                String  @db.Uuid
-  id_na_tabela_modificada  String? @db.Uuid
+  id                      String  @id @default(uuid()) @db.Uuid
+  tabela_id               String  @db.Uuid
+  id_na_tabela_modificada String? @db.Uuid
 
   // Relations
-  tabela               Tabela           @relation(fields: [tabela_id], references: [id], onDelete: Restrict)
-  user_activity_logs   UserActivityLog[]
+  tabela             Tabela            @relation(fields: [tabela_id], references: [id], onDelete: Restrict)
+  user_activity_logs UserActivityLog[]
 
   @@map("tabela_modificada")
 }
 
 model UserActivityLog {
-  id                   String   @id @default(uuid()) @db.Uuid
-  sessao_detail_id                    String?  @db.Uuid
-  usuario_id                          String   @db.Uuid
-  device_detail_id                    String?  @db.Uuid
-  ip_address                          String?  @db.VarChar(45)
-  timestamp                           DateTime @default(now()) @db.Timestamp(3)
-  http_method                         String?  @db.VarChar(10)
-  endpoint                            String?  @db.VarChar(255)
-  status_code                         Int?
-  tabela_modificada_id                String?  @db.Uuid
-  usuario_termos_de_uso_id            String?  @db.Uuid
-  usuario_politica_de_privacidade_id  String?  @db.Uuid
+  id                                 String   @id @default(uuid()) @db.Uuid
+  sessao_detail_id                   String?  @db.Uuid
+  usuario_id                         String   @db.Uuid
+  device_detail_id                   String?  @db.Uuid
+  ip_address                         String?  @db.VarChar(45)
+  timestamp                          DateTime @default(now()) @db.Timestamp(3)
+  http_method                        String?  @db.VarChar(10)
+  endpoint                           String?  @db.VarChar(255)
+  status_code                        Int?
+  tabela_modificada_id               String?  @db.Uuid
+  usuario_termos_de_uso_id           String?  @db.Uuid
+  usuario_politica_de_privacidade_id String?  @db.Uuid
 
   // Relations
   sessao_detail                   SessaoDetail?                 @relation(fields: [sessao_detail_id], references: [id], onDelete: Cascade)
@@ -623,32 +651,31 @@ model UserActivityLog {
   @@map("user_activity_log")
 }
 
-
 model SuspiciousActivityLog {
-  id                              String    @id @default(uuid()) @db.Uuid
-  device_detail_id                String?   @db.Uuid // Made optional to log IP spoofing from unknown devices
-  sessao_id                       String?   @db.Uuid
-  login_attempt_id                String?   @db.Uuid
-  two_factor_attempt_id           String?   @db.Uuid
-  password_reset_attempt_id       String?   @db.Uuid
-  forbidden_user_activity_log_id  String?   @db.Uuid
-  risk_score                      Int?
-  reason                          String?   @db.VarChar(255)
-  auto_action_taken               String?   @db.VarChar(100)
-  reviewed_by                     String?   @db.Uuid
-  reviewed_at                     DateTime? @db.Timestamp(3)
-  review_note                     String?   @db.Text
-  created_at                      DateTime  @default(now()) @db.Timestamp(3)
+  id                             String    @id @default(uuid()) @db.Uuid
+  device_detail_id               String?   @db.Uuid // Made optional to log IP spoofing from unknown devices
+  sessao_id                      String?   @db.Uuid
+  login_attempt_id               String?   @db.Uuid
+  two_factor_attempt_id          String?   @db.Uuid
+  password_reset_attempt_id      String?   @db.Uuid
+  forbidden_user_activity_log_id String?   @db.Uuid
+  risk_score                     Int?
+  reason                         String?   @db.VarChar(255)
+  auto_action_taken              String?   @db.VarChar(100)
+  reviewed_by                    String?   @db.Uuid
+  reviewed_at                    DateTime? @db.Timestamp(3)
+  review_note                    String?   @db.Text
+  created_at                     DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
-  device_detail              DeviceDetail?         @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
-  sessao                     Sessao?               @relation(fields: [sessao_id], references: [id], onDelete: Cascade)
-  login_attempt              LoginAttempt?         @relation(fields: [login_attempt_id], references: [id], onDelete: Restrict)
-  two_factor_attempt         TwoFactorAttempt?     @relation(fields: [two_factor_attempt_id], references: [id], onDelete: Restrict)
-  password_reset_attempt     PasswordResetAttempt? @relation(fields: [password_reset_attempt_id], references: [id], onDelete: Cascade)
-  forbidden_activity_log     UserActivityLog?      @relation(fields: [forbidden_user_activity_log_id], references: [id], onDelete: Cascade)
-  reviewer                   Usuario?              @relation("SuspiciousActivityReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
-  auto_action_logs           AutoActionLog[]
+  device_detail          DeviceDetail?         @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  sessao                 Sessao?               @relation(fields: [sessao_id], references: [id], onDelete: Cascade)
+  login_attempt          LoginAttempt?         @relation(fields: [login_attempt_id], references: [id], onDelete: Restrict)
+  two_factor_attempt     TwoFactorAttempt?     @relation(fields: [two_factor_attempt_id], references: [id], onDelete: Restrict)
+  password_reset_attempt PasswordResetAttempt? @relation(fields: [password_reset_attempt_id], references: [id], onDelete: Cascade)
+  forbidden_activity_log UserActivityLog?      @relation(fields: [forbidden_user_activity_log_id], references: [id], onDelete: Cascade)
+  reviewer               Usuario?              @relation("SuspiciousActivityReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
+  auto_action_logs       AutoActionLog[]
 
   @@index([created_at(sort: Desc)])
   @@index([device_detail_id, created_at(sort: Desc)])
@@ -658,38 +685,38 @@ model SuspiciousActivityLog {
 }
 
 model AutoActionLog {
-  id                          String    @id @default(uuid()) @db.Uuid
-  suspicious_activity_log_id  String    @db.Uuid
-  action_type                 String    @db.VarChar(50)
-  action_status               String    @default("executed") @db.VarChar(20)
-  device_detail_id            String?   @db.Uuid // Made optional for IP spoofing from unknown devices
-  usuario_id                  String?   @db.Uuid
-  ip_address                  String?   @db.VarChar(45)
-  risk_score                  Int
-  threat_reason               String    @db.VarChar(255)
-  action_result               Json      @default("{}")
-  sessao_id                   String?   @db.Uuid
-  login_attempt_id            String?   @db.Uuid
-  two_factor_attempt_id       String?   @db.Uuid
-  password_reset_attempt_id   String?   @db.Uuid
-  reviewed_by                 String?   @db.Uuid
-  reviewed_at                 DateTime? @db.Timestamp(3)
-  review_note                 String?   @db.Text
-  executed_at                 DateTime  @default(now()) @db.Timestamp(3)
-  execution_time_ms           Int?
-  error_message               String?   @db.Text
-  created_at                  DateTime  @default(now()) @db.Timestamp(3)
+  id                         String    @id @default(uuid()) @db.Uuid
+  suspicious_activity_log_id String    @db.Uuid
+  action_type                String    @db.VarChar(50)
+  action_status              String    @default("executed") @db.VarChar(20)
+  device_detail_id           String?   @db.Uuid // Made optional for IP spoofing from unknown devices
+  usuario_id                 String?   @db.Uuid
+  ip_address                 String?   @db.VarChar(45)
+  risk_score                 Int
+  threat_reason              String    @db.VarChar(255)
+  action_result              Json      @default("{}")
+  sessao_id                  String?   @db.Uuid
+  login_attempt_id           String?   @db.Uuid
+  two_factor_attempt_id      String?   @db.Uuid
+  password_reset_attempt_id  String?   @db.Uuid
+  reviewed_by                String?   @db.Uuid
+  reviewed_at                DateTime? @db.Timestamp(3)
+  review_note                String?   @db.Text
+  executed_at                DateTime  @default(now()) @db.Timestamp(3)
+  execution_time_ms          Int?
+  error_message              String?   @db.Text
+  created_at                 DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
-  suspicious_activity_log  SuspiciousActivityLog @relation(fields: [suspicious_activity_log_id], references: [id], onDelete: Cascade)
-  device_detail            DeviceDetail?         @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
-  usuario                  Usuario?              @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  sessao                   Sessao?               @relation(fields: [sessao_id], references: [id], onDelete: SetNull)
-  login_attempt            LoginAttempt?         @relation(fields: [login_attempt_id], references: [id], onDelete: SetNull)
-  two_factor_attempt       TwoFactorAttempt?     @relation(fields: [two_factor_attempt_id], references: [id], onDelete: SetNull)
-  password_reset_attempt   PasswordResetAttempt? @relation(fields: [password_reset_attempt_id], references: [id], onDelete: SetNull)
-  reviewer                 Usuario?              @relation("AutoActionReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
-  ip_blocks                IpBlock[]
+  suspicious_activity_log SuspiciousActivityLog @relation(fields: [suspicious_activity_log_id], references: [id], onDelete: Cascade)
+  device_detail           DeviceDetail?         @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
+  usuario                 Usuario?              @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  sessao                  Sessao?               @relation(fields: [sessao_id], references: [id], onDelete: SetNull)
+  login_attempt           LoginAttempt?         @relation(fields: [login_attempt_id], references: [id], onDelete: SetNull)
+  two_factor_attempt      TwoFactorAttempt?     @relation(fields: [two_factor_attempt_id], references: [id], onDelete: SetNull)
+  password_reset_attempt  PasswordResetAttempt? @relation(fields: [password_reset_attempt_id], references: [id], onDelete: SetNull)
+  reviewer                Usuario?              @relation("AutoActionReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
+  ip_blocks               IpBlock[]
 
   @@index([suspicious_activity_log_id])
   @@index([action_type])
@@ -703,24 +730,24 @@ model AutoActionLog {
 }
 
 model IpBlock {
-  id                  String    @id @default(uuid()) @db.Uuid
-  ip_address          String    @db.VarChar(45)
-  blocked_at          DateTime  @default(now()) @db.Timestamp(3)
-  expires_at          DateTime  @db.Timestamp(3)
-  reason              String    @db.Text
-  risk_score          Int?
-  blocked_by          String?   @db.Uuid
-  auto_action_log_id  String?   @db.Uuid
-  unblocked_at        DateTime? @db.Timestamp(3)
-  unblocked_by        String?   @db.Uuid
-  unblock_reason      String?   @db.Text
-  created_at          DateTime  @default(now()) @db.Timestamp(3)
-  updated_at          DateTime  @default(now()) @updatedAt @db.Timestamp(3)
+  id                 String    @id @default(uuid()) @db.Uuid
+  ip_address         String    @db.VarChar(45)
+  blocked_at         DateTime  @default(now()) @db.Timestamp(3)
+  expires_at         DateTime  @db.Timestamp(3)
+  reason             String    @db.Text
+  risk_score         Int?
+  blocked_by         String?   @db.Uuid
+  auto_action_log_id String?   @db.Uuid
+  unblocked_at       DateTime? @db.Timestamp(3)
+  unblocked_by       String?   @db.Uuid
+  unblock_reason     String?   @db.Text
+  created_at         DateTime  @default(now()) @db.Timestamp(3)
+  updated_at         DateTime  @default(now()) @updatedAt @db.Timestamp(3)
 
   // Relations
-  blocked_by_user    Usuario?       @relation("ip_block_blocked_by", fields: [blocked_by], references: [id], onDelete: SetNull)
-  unblocked_by_user  Usuario?       @relation("ip_block_unblocked_by", fields: [unblocked_by], references: [id], onDelete: SetNull)
-  auto_action_log    AutoActionLog? @relation(fields: [auto_action_log_id], references: [id], onDelete: Cascade)
+  blocked_by_user   Usuario?       @relation("ip_block_blocked_by", fields: [blocked_by], references: [id], onDelete: SetNull)
+  unblocked_by_user Usuario?       @relation("ip_block_unblocked_by", fields: [unblocked_by], references: [id], onDelete: SetNull)
+  auto_action_log   AutoActionLog? @relation(fields: [auto_action_log_id], references: [id], onDelete: Cascade)
 
   @@index([ip_address, expires_at])
   @@index([ip_address, blocked_at])
@@ -745,7 +772,7 @@ model Grupo {
   // Relations
   criador               Usuario?                           @relation(fields: [created_by], references: [id], onDelete: SetNull)
   grupo_nomes           GrupoNome[]
-  grupo_descricoes      GrupoDescricao[]
+  grupo_bios            GrupoBio[]
   grupo_enderecos       GrupoEndereco[]
   grupo_imagens         GrupoImagem[]
   grupo_social_profiles GrupoSocialProfile[]
@@ -760,33 +787,37 @@ model Grupo {
   @@map("grupo")
 }
 
+// Append-only history; the latest row by `created_at` is the current name.
+// No soft-delete columns — replacing the name appends a new row and the old
+// row stays as history. Mirrors UsuarioNome.
 model GrupoNome {
-  grupo_id          String   @db.Uuid
-  nome              String   @db.VarChar(255)
-  modified_by       String   @db.Uuid
-  modification_type String   @db.VarChar(20)
-  timestamp         DateTime @default(now()) @db.Timestamp(3)
+  grupo_id   String   @db.Uuid
+  nome       String   @db.VarChar(255)
+  created_by String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamp(3)
 
-  grupo Grupo @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+  grupo   Grupo   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+  creator Usuario @relation("GrupoNomeCreator", fields: [created_by], references: [id], onDelete: Cascade)
 
-  @@id([grupo_id, modified_by, timestamp])
-  @@index([grupo_id, timestamp])
+  @@id([grupo_id, created_by, created_at])
+  @@index([grupo_id, created_at])
   @@map("grupo_nome")
 }
 
-model GrupoDescricao {
-  id                String   @id @default(uuid()) @db.Uuid
-  grupo_id          String   @db.Uuid
-  descricao         String   @db.Text
-  modification_type String   @db.VarChar(20)
-  described_by      String   @db.Uuid
-  described_at      DateTime @default(now()) @db.Timestamp(3)
+// Renamed from `grupo_descricao`. `descricao` → `bio`. Append-only history
+// (no soft-delete columns); the latest row by `created_at` is the current bio.
+model GrupoBio {
+  id         String   @id @default(uuid()) @db.Uuid
+  grupo_id   String   @db.Uuid
+  bio        String   @db.Text
+  created_by String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamp(3)
 
-  // Relations
   grupo   Grupo   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
-  usuario Usuario @relation(fields: [described_by], references: [id], onDelete: Cascade)
+  creator Usuario @relation("GrupoBioCreator", fields: [created_by], references: [id], onDelete: Cascade)
 
-  @@map("grupo_descricao")
+  @@index([grupo_id, created_at])
+  @@map("grupo_bio")
 }
 
 model GrupoCommission {
@@ -825,18 +856,18 @@ model Clima {
 }
 
 model Solo {
-  id           String    @id @default(uuid()) @db.Uuid
-  sibcs_code   String?   @unique @db.VarChar(20)
-  sibcs_label  String    @db.VarChar(255)
-  descricao_pt String?
+  id             String    @id @default(uuid()) @db.Uuid
+  sibcs_code     String?   @unique @db.VarChar(20)
+  sibcs_label    String    @db.VarChar(255)
+  descricao_pt   String?
   // ZARC textural class this SiBCS soil maps to: 1=arenoso, 2=médio, 3=argiloso.
   // Nullable — ZARC groups by texture, not SiBCS order, so the mapping is curated.
-  zarc_solo_tipo Int?    @db.SmallInt
-  banned       Boolean   @default(false)
-  banned_by    String?   @db.Uuid
-  banned_at    DateTime? @db.Timestamp(3)
-  created_by   String    @db.Uuid
-  created_at   DateTime  @default(now()) @db.Timestamp(3)
+  zarc_solo_tipo Int?      @db.SmallInt
+  banned         Boolean   @default(false)
+  banned_by      String?   @db.Uuid
+  banned_at      DateTime? @db.Timestamp(3)
+  created_by     String    @db.Uuid
+  created_at     DateTime  @default(now()) @db.Timestamp(3)
 
   lookup_cache SoloLookupCache[]
   observacoes  ObservacaoLocalizacao[]
@@ -939,11 +970,11 @@ model ObservacaoLocalizacao {
   created_at       DateTime @default(now()) @db.Timestamp(3)
 
   clima         Clima?        @relation(fields: [clima_id], references: [id], onDelete: SetNull)
-  solo          Solo?         @relation(fields: [solo_id],  references: [id], onDelete: SetNull)
+  solo          Solo?         @relation(fields: [solo_id], references: [id], onDelete: SetNull)
   solo_deteccao SoloDeteccao? @relation(fields: [solo_deteccao_id], references: [id], onDelete: SetNull)
-  especies   Especie[]
-  variedades Variedade[]
-  plantios   Plantio[]
+  especies      Especie[]
+  variedades    Variedade[]
+  plantios      Plantio[]
 
   @@index([clima_id])
   @@index([solo_id])
@@ -1006,18 +1037,18 @@ model Municipio {
 }
 
 model Especie {
-  id                 String   @id @default(uuid()) @db.Uuid
-  nome_cientifico    String?  @db.VarChar(255)
-  genero             String?  @db.VarChar(100)
-  familia            String?  @db.VarChar(100)
+  id                String   @id @default(uuid()) @db.Uuid
+  nome_cientifico   String?  @db.VarChar(255)
+  genero            String?  @db.VarChar(100)
+  familia           String?  @db.VarChar(100)
   // ZARC crop key — maps this espécie onto the official ZARC crop catalogue.
   // Null when the espécie has no ZARC zoning (ZARC covers ~40 crops).
-  zarc_crop_code     String?  @db.VarChar(60)
+  zarc_crop_code    String?  @db.VarChar(60)
   // When set, this row is a merged-away duplicate pointing at the canonical especie.
-  unificada_para_id  String?  @db.Uuid
-  localizacao_id     String?  @db.Uuid
-  created_by         String?  @db.Uuid
-  created_at         DateTime @default(now()) @db.Timestamp(3)
+  unificada_para_id String?  @db.Uuid
+  localizacao_id    String?  @db.Uuid
+  created_by        String?  @db.Uuid
+  created_at        DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
   plantas_ou_sementes PlantaOuSemente[]
@@ -1026,11 +1057,11 @@ model Especie {
   variedades          Variedade[]
   nomes_populares     EspecieNomePopular[]
 
-  localizacao     ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
-  unificada_para  Especie?  @relation("EspecieMerge", fields: [unificada_para_id], references: [id], onDelete: SetNull)
-  duplicatas      Especie[] @relation("EspecieMerge")
-  unificacoes_como_duplicada EspecieUnificacao[] @relation("UnificacaoDuplicada")
-  unificacoes_como_canonica  EspecieUnificacao[] @relation("UnificacaoCanonica")
+  localizacao                ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
+  unificada_para             Especie?               @relation("EspecieMerge", fields: [unificada_para_id], references: [id], onDelete: SetNull)
+  duplicatas                 Especie[]              @relation("EspecieMerge")
+  unificacoes_como_duplicada EspecieUnificacao[]    @relation("UnificacaoDuplicada")
+  unificacoes_como_canonica  EspecieUnificacao[]    @relation("UnificacaoCanonica")
 
   @@index([unificada_para_id])
   @@map("especie")
@@ -1053,7 +1084,7 @@ model EspecieUnificacao {
   desfeita_por              String?   @db.Uuid
 
   especie_duplicada Especie  @relation("UnificacaoDuplicada", fields: [especie_duplicada_id], references: [id], onDelete: Restrict)
-  especie_canonica  Especie  @relation("UnificacaoCanonica",  fields: [especie_canonica_id],  references: [id], onDelete: Restrict)
+  especie_canonica  Especie  @relation("UnificacaoCanonica", fields: [especie_canonica_id], references: [id], onDelete: Restrict)
   unifier           Usuario  @relation("EspecieUnificacaoUnifier", fields: [unified_by], references: [id], onDelete: Restrict)
   desfazedor        Usuario? @relation("EspecieUnificacaoDesfazedor", fields: [desfeita_por], references: [id], onDelete: SetNull)
 
@@ -1070,16 +1101,16 @@ model Variedade {
   is_crioula     Boolean   @default(false)
   localizacao_id String?   @db.Uuid
   banned         Boolean   @default(false)
-  banned_by   String?   @db.Uuid
-  banned_at   DateTime? @db.Timestamp(3)
-  created_by  String    @db.Uuid
-  created_at  DateTime  @default(now()) @db.Timestamp(3)
+  banned_by      String?   @db.Uuid
+  banned_at      DateTime? @db.Timestamp(3)
+  created_by     String    @db.Uuid
+  created_at     DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
-  especie     Especie   @relation(fields: [especie_id], references: [id], onDelete: Cascade)
-  creator     Usuario   @relation("VariedadeCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  banner      Usuario?  @relation("VariedadeBanner",  fields: [banned_by],  references: [id], onDelete: SetNull)
-  localizacao ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
+  especie             Especie                @relation(fields: [especie_id], references: [id], onDelete: Cascade)
+  creator             Usuario                @relation("VariedadeCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  banner              Usuario?               @relation("VariedadeBanner", fields: [banned_by], references: [id], onDelete: SetNull)
+  localizacao         ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
   plantas_ou_sementes PlantaOuSemente[]
   plantios            Plantio[]
   colheitas           Colheita[]
@@ -1089,14 +1120,14 @@ model Variedade {
 }
 
 model EspecieNomePopular {
-  id            String   @id @default(uuid()) @db.Uuid
-  especie_id    String   @db.Uuid
-  nome_popular  String   @db.VarChar(255)
-  created_by    String   @db.Uuid
-  created_at    DateTime @default(now()) @db.Timestamp(3)
+  id           String   @id @default(uuid()) @db.Uuid
+  especie_id   String   @db.Uuid
+  nome_popular String   @db.VarChar(255)
+  created_by   String   @db.Uuid
+  created_at   DateTime @default(now()) @db.Timestamp(3)
 
-  especie       Especie  @relation(fields: [especie_id], references: [id], onDelete: Cascade)
-  creator       Usuario  @relation("EspecieNomePopularCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  especie Especie @relation(fields: [especie_id], references: [id], onDelete: Cascade)
+  creator Usuario @relation("EspecieNomePopularCreator", fields: [created_by], references: [id], onDelete: Cascade)
 
   @@index([especie_id])
   @@map("especie_nome_popular")
@@ -1137,13 +1168,14 @@ model Imagem {
   deleted          Boolean  @default(false)
 
   // Relations
-  uploader        Usuario         @relation(fields: [uploaded_by], references: [id], onDelete: Cascade)
-  produto_imagens ProdutoImagem[]
-  usuario_imagens UsuarioImagem[]
-  grupo_imagens   GrupoImagem[]
-  planta_imagens  PlantaImagem[]
-  plantio_imagens PlantioImagem[]
+  uploader         Usuario           @relation(fields: [uploaded_by], references: [id], onDelete: Cascade)
+  produto_imagens  ProdutoImagem[]
+  usuario_imagens  UsuarioImagem[]
+  grupo_imagens    GrupoImagem[]
+  planta_imagens   PlantaImagem[]
+  plantio_imagens  PlantioImagem[]
   colheita_imagens ColheitaImagem[]
+  documentos       DocumentoImagem[]
 
   @@map("imagem")
 }
@@ -1157,40 +1189,134 @@ model Imagem {
 // =============================================================================
 
 model ProdutoVenda {
-  id                    String    @id @default(uuid()) @db.Uuid
-  grupo_vendedor_id     String?   @db.Uuid
-  usuario_vendedor_id   String?   @db.Uuid
-  grupo_origem_id       String?   @db.Uuid
-  usuario_origem_id     String?   @db.Uuid
-  especie_id            String?   @db.Uuid
-  variedade_id          String?   @db.Uuid
-  quantidade_disponivel Int       @default(0)
-  unidade_id            String    @db.Uuid
-  ativo                 Boolean   @default(true)
-  destaque              Boolean   @default(false)
-  denunciado            Boolean   @default(false)
-  denunciado_by         String?   @db.Uuid
-  denunciado_at         DateTime? @db.Timestamp(3)
-  allowed               Boolean   @default(false)
-  allowed_by            String?   @db.Uuid
-  allowed_at            DateTime? @db.Timestamp(3)
-  created_at            DateTime  @default(now()) @db.Timestamp(3)
-  updated_at            DateTime  @default(now()) @db.Timestamp(3)
+  id                     String    @id @default(uuid()) @db.Uuid
+  grupo_vendedor_id      String?   @db.Uuid
+  usuario_vendedor_id    String?   @db.Uuid
+  grupo_origem_id        String?   @db.Uuid
+  usuario_origem_id      String?   @db.Uuid
+  especie_id             String?   @db.Uuid
+  variedade_id           String?   @db.Uuid
+  quantidade_disponivel  Int       @default(0)
+  unidade_id             String    @db.Uuid
+  ativo                  Boolean   @default(true)
+  destaque               Boolean   @default(false)
+  // Semente-crioula flag — narrows the listing to the family-farmer exemption
+  // (Lei 11.326/2006 + Decreto 10.586/2020) instead of commercial seed sales
+  // (which need RENASEM under Lei 10.711/2003). Gated: only public after the
+  // seller has an `aprovada` row in usuario_sementes_autorizacao.
+  semente_crioula        Boolean   @default(false)
+  is_doacao              Boolean   @default(false)
+  // Self-attestation that this listing complies with Lei 10.711/2003. Required
+  // when semente_crioula=true; null = never attested. Stored as a timestamp so
+  // the row also captures *when* the seller declared compliance.
+  compliance_attested_at DateTime? @db.Timestamp(3)
+  denunciado             Boolean   @default(false)
+  denunciado_by          String?   @db.Uuid
+  denunciado_at          DateTime? @db.Timestamp(3)
+  allowed                Boolean   @default(false)
+  allowed_by             String?   @db.Uuid
+  allowed_at             DateTime? @db.Timestamp(3)
+  created_at             DateTime  @default(now()) @db.Timestamp(3)
+  updated_at             DateTime  @default(now()) @db.Timestamp(3)
 
-  unidade    PostUnidade            @relation(fields: [unidade_id], references: [id], onDelete: Cascade)
-  titulos    ProdutoTitulo[]
-  descricoes ProdutoDescricao[]
-  precos     ProdutoPrecoUnitario[]
-  imagens    ProdutoImagem[]
-  avaliacoes AvaliacaoProduto[]
-  itens      CompraProduto[]
-  fornece    GrupoOuUsuarioFornece[]
+  unidade        PostUnidade             @relation(fields: [unidade_id], references: [id], onDelete: Cascade)
+  titulos        ProdutoTitulo[]
+  descricoes     ProdutoDescricao[]
+  precos         ProdutoPrecoUnitario[]
+  imagens        ProdutoImagem[]
+  avaliacoes     AvaliacaoProduto[]
+  itens          CompraProduto[]
+  fornece        GrupoOuUsuarioFornece[]
   no_carrinho_de CarrinhoItem[]
+  denuncias      DenunciaProduto[]
 
   @@index([usuario_vendedor_id])
   @@index([especie_id])
   @@index([ativo])
   @@map("produto_venda")
+}
+
+// Authorization queue for a seller to be allowed to list `produto_venda` rows
+// with `semente_crioula = true`. Brazil's Lei 10.711/2003 regulates seed sales;
+// the application surfaces this as a moderation queue where another user with
+// review privileges examines the attached `documento_imagem` rows and approves
+// or rejects. On approval the application inserts a `notificacao` row of type
+// 'sementes_autorizado' for the requester. "Is this user currently authorized"
+// = the latest row with `status = 'aprovada'`.
+model UsuarioSementesAutorizacao {
+  id               String    @id @default(uuid()) @db.Uuid
+  usuario_id       String    @db.Uuid
+  // Lei 11.326/2006 family-farmer categories:
+  //   assentado  → INCRA agrarian-reform settler
+  //   indigena   → indigenous person in a recognized territory
+  //   quilombola → member of a recognized quilombola community
+  //   outro      → other family-farmer category (general DAP/CAF)
+  // The reviewer cross-checks the attached documento_imagem rows against this.
+  categoria        String?   @db.VarChar(20)
+  // pendente   : awaiting moderator review
+  // aprovada   : reviewer accepted; the user may now list sementes
+  // rejeitada  : reviewer found documents insufficient (rejection_reason filled)
+  // revogada   : a moderator later revoked a previously-approved authorization
+  status           String    @default("pendente") @db.VarChar(20)
+  observacao       String?   @db.Text
+  submitted_at     DateTime  @default(now()) @db.Timestamp(3)
+  reviewed_by      String?   @db.Uuid
+  reviewed_at      DateTime? @db.Timestamp(3)
+  rejection_reason String?   @db.Text
+
+  usuario    Usuario           @relation("SementesAutorizacaoRequester", fields: [usuario_id], references: [id], onDelete: Cascade)
+  reviewer   Usuario?          @relation("SementesAutorizacaoReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
+  documentos DocumentoImagem[]
+
+  @@index([usuario_id, status])
+  @@index([status, submitted_at])
+  @@map("usuario_sementes_autorizacao")
+}
+
+// Image-backed verification documents attached to a UsuarioSementesAutorizacao
+// request (CPF, RENASEM, DAP, foto-da-lavoura, etc.). Same `imagem` upload
+// pipeline the rest of the app uses; `descricao` lets the requester label
+// each entry so the reviewer knows what it's meant to be.
+model DocumentoImagem {
+  id             String   @id @default(uuid()) @db.Uuid
+  autorizacao_id String   @db.Uuid
+  imagem_id      String   @db.Uuid
+  descricao      String?  @db.VarChar(255)
+  uploaded_at    DateTime @default(now()) @db.Timestamp(3)
+
+  autorizacao UsuarioSementesAutorizacao @relation(fields: [autorizacao_id], references: [id], onDelete: Cascade)
+  imagem      Imagem                     @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+
+  @@index([autorizacao_id])
+  @@map("documento_imagem")
+}
+
+// One report per (produto, denunciante). Distinct from the boolean
+// produto_venda.denunciado rollup so the moderation queue carries the full
+// history of reports + their motives + reviewer decisions.
+model DenunciaProduto {
+  id             String    @id @default(uuid()) @db.Uuid
+  produto_id     String    @db.Uuid
+  denunciante_id String    @db.Uuid
+  // Aligned with the Mercado.vue denúncia modal: ofensivo | sementes_ilegais | outro.
+  motivo         String    @db.VarChar(40)
+  detalhe        String?   @db.Text
+  created_at     DateTime  @default(now()) @db.Timestamp(3)
+  // pendente | procedente | improcedente
+  status         String    @default("pendente") @db.VarChar(20)
+  reviewed_by    String?   @db.Uuid
+  reviewed_at    DateTime? @db.Timestamp(3)
+  // remover_produto | banir_usuario | avisar_vendedor | nenhuma
+  action_taken   String?   @db.VarChar(40)
+
+  produto     ProdutoVenda @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+  denunciante Usuario      @relation("DenunciaProdutoReporter", fields: [denunciante_id], references: [id], onDelete: Cascade)
+  reviewer    Usuario?     @relation("DenunciaProdutoReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
+
+  @@unique([produto_id, denunciante_id], map: "uq_denuncia_produto_user_produto")
+  @@index([status, created_at])
+  @@index([produto_id])
+  @@map("denuncia_produto")
 }
 
 model ProdutoTitulo {
@@ -1283,20 +1409,20 @@ model Compra {
 }
 
 model CompraProduto {
-  id                          String    @id @default(uuid()) @db.Uuid
-  compra_id                   String    @db.Uuid
-  post_id                     String    @db.Uuid
-  produto_id                  String    @db.Uuid
-  quantidade                  Int
-  preco_unitario_snapshot     Decimal   @db.Decimal(14, 4)
-  titulo_snapshot             String?   @db.VarChar(255)
-  descricao_snapshot          String?   @db.Text
-  unidade_snapshot            String?   @db.VarChar(50)
-  nao_entregue                Boolean   @default(false)
-  nao_entregue_informado_por  String?   @db.Uuid
-  nao_entregue_informado_at   DateTime? @db.Timestamp(3)
-  nao_entregue_note           String?   @db.Text
-  created_at                  DateTime  @default(now()) @db.Timestamp(3)
+  id                         String    @id @default(uuid()) @db.Uuid
+  compra_id                  String    @db.Uuid
+  post_id                    String    @db.Uuid
+  produto_id                 String    @db.Uuid
+  quantidade                 Int
+  preco_unitario_snapshot    Decimal   @db.Decimal(14, 4)
+  titulo_snapshot            String?   @db.VarChar(255)
+  descricao_snapshot         String?   @db.Text
+  unidade_snapshot           String?   @db.VarChar(50)
+  nao_entregue               Boolean   @default(false)
+  nao_entregue_informado_por String?   @db.Uuid
+  nao_entregue_informado_at  DateTime? @db.Timestamp(3)
+  nao_entregue_note          String?   @db.Text
+  created_at                 DateTime  @default(now()) @db.Timestamp(3)
 
   compra    Compra                        @relation(fields: [compra_id], references: [id], onDelete: Cascade)
   produto   ProdutoVenda                  @relation(fields: [produto_id], references: [id], onDelete: Cascade)
@@ -1472,36 +1598,36 @@ model Mensagem {
 // =============================================================================
 
 model PlantaOuSemente {
-  id            String    @id @default(uuid()) @db.Uuid
-  especie_id    String    @db.Uuid
-  variedade_id  String?   @db.Uuid
-  grupo_id      String?   @db.Uuid
-  visibility    String    @default("private") @db.VarChar(20)
-  denounced     Boolean   @default(false)
-  denounced_by  String?   @db.Uuid
-  denounced_at  DateTime? @db.Timestamp(3)
-  allowed       Boolean   @default(false)
-  allowed_by    String?   @db.Uuid
-  allowed_at    DateTime? @db.Timestamp(3)
-  created_by    String    @db.Uuid
-  created_at    DateTime  @default(now()) @db.Timestamp(3)
+  id           String    @id @default(uuid()) @db.Uuid
+  especie_id   String    @db.Uuid
+  variedade_id String?   @db.Uuid
+  grupo_id     String?   @db.Uuid
+  visibility   String    @default("private") @db.VarChar(20)
+  denounced    Boolean   @default(false)
+  denounced_by String?   @db.Uuid
+  denounced_at DateTime? @db.Timestamp(3)
+  allowed      Boolean   @default(false)
+  allowed_by   String?   @db.Uuid
+  allowed_at   DateTime? @db.Timestamp(3)
+  created_by   String    @db.Uuid
+  created_at   DateTime  @default(now()) @db.Timestamp(3)
   // Soft-delete: when set, the plant card is hidden from listings but recoverable.
-  deleted_at    DateTime? @db.Timestamp(3)
-  deleted_by    String?   @db.Uuid
+  deleted_at   DateTime? @db.Timestamp(3)
+  deleted_by   String?   @db.Uuid
 
   // Relations
-  especie         Especie                 @relation(fields: [especie_id], references: [id], onDelete: Cascade)
-  variedade       Variedade?              @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
-  grupo           Grupo?                  @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
-  creator         Usuario                 @relation("PlantaOuSementeCreator",  fields: [created_by],   references: [id], onDelete: Cascade)
-  denouncer       Usuario?                @relation("PlantaOuSementeDenouncer", fields: [denounced_by], references: [id], onDelete: SetNull)
-  allower         Usuario?                @relation("PlantaOuSementeAllower",   fields: [allowed_by],   references: [id], onDelete: SetNull)
-  planta_nomes      PlantaNome[]
-  planta_descricoes PlantaDescricao[]
-  planta_imagens    PlantaImagem[]
-  public_changes    PlantaOuSementePublic[]
+  especie              Especie                    @relation(fields: [especie_id], references: [id], onDelete: Cascade)
+  variedade            Variedade?                 @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
+  grupo                Grupo?                     @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
+  creator              Usuario                    @relation("PlantaOuSementeCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  denouncer            Usuario?                   @relation("PlantaOuSementeDenouncer", fields: [denounced_by], references: [id], onDelete: SetNull)
+  allower              Usuario?                   @relation("PlantaOuSementeAllower", fields: [allowed_by], references: [id], onDelete: SetNull)
+  planta_nomes         PlantaNome[]
+  planta_descricoes    PlantaDescricao[]
+  planta_imagens       PlantaImagem[]
+  public_changes       PlantaOuSementePublic[]
   visibility_proposals PlantaVisibilityProposal[]
-  plantios          Plantio[]
+  plantios             Plantio[]
 
   @@index([created_by])
   @@index([especie_id])
@@ -1575,18 +1701,18 @@ model PlantaOuSementePublic {
 // LGPD / Marco Civil — multi-contributor visibility consent (voting flow)
 // =============================================================================
 model PlantaVisibilityProposal {
-  id                    String    @id @default(uuid()) @db.Uuid
-  planta_ou_semente_id  String    @db.Uuid
-  proposed_visibility   String    @db.VarChar(20)
-  proposed_by           String    @db.Uuid
-  proposed_at           DateTime  @default(now()) @db.Timestamp(3)
-  status                String    @default("pending") @db.VarChar(20)
-  resolved_at           DateTime? @db.Timestamp(3)
-  resolved_by           String?   @db.Uuid
+  id                   String    @id @default(uuid()) @db.Uuid
+  planta_ou_semente_id String    @db.Uuid
+  proposed_visibility  String    @db.VarChar(20)
+  proposed_by          String    @db.Uuid
+  proposed_at          DateTime  @default(now()) @db.Timestamp(3)
+  status               String    @default("pending") @db.VarChar(20)
+  resolved_at          DateTime? @db.Timestamp(3)
+  resolved_by          String?   @db.Uuid
 
-  planta_ou_semente PlantaOuSemente @relation(fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
-  proposer          Usuario         @relation("PlantaVisibilityProposalProposer", fields: [proposed_by], references: [id], onDelete: Cascade)
-  resolver          Usuario?        @relation("PlantaVisibilityProposalResolver", fields: [resolved_by], references: [id], onDelete: SetNull)
+  planta_ou_semente PlantaOuSemente        @relation(fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
+  proposer          Usuario                @relation("PlantaVisibilityProposalProposer", fields: [proposed_by], references: [id], onDelete: Cascade)
+  resolver          Usuario?               @relation("PlantaVisibilityProposalResolver", fields: [resolved_by], references: [id], onDelete: SetNull)
   votes             PlantaVisibilityVote[]
 
   @@index([planta_ou_semente_id, status])
@@ -1639,15 +1765,15 @@ model Plantio {
   created_by           String    @db.Uuid
   created_at           DateTime  @default(now()) @db.Timestamp(3)
 
-  especie           Especie          @relation(fields: [especie_id], references: [id], onDelete: Cascade)
-  variedade         Variedade?       @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
-  grupo             Grupo?           @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
-  planta_ou_semente PlantaOuSemente? @relation(fields: [planta_ou_semente_id], references: [id], onDelete: SetNull)
-  localizacao       ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
-  creator           Usuario          @relation("PlantioCreator",   fields: [created_by],   references: [id], onDelete: Cascade)
-  denouncer         Usuario?         @relation("PlantioDenouncer", fields: [denounced_by], references: [id], onDelete: SetNull)
-  allower           Usuario?         @relation("PlantioAllower",   fields: [allowed_by],   references: [id], onDelete: SetNull)
-  deleter           Usuario?         @relation("PlantioDeleter",   fields: [deleted_by],   references: [id], onDelete: SetNull)
+  especie             Especie                @relation(fields: [especie_id], references: [id], onDelete: Cascade)
+  variedade           Variedade?             @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
+  grupo               Grupo?                 @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
+  planta_ou_semente   PlantaOuSemente?       @relation(fields: [planta_ou_semente_id], references: [id], onDelete: SetNull)
+  localizacao         ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
+  creator             Usuario                @relation("PlantioCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  denouncer           Usuario?               @relation("PlantioDenouncer", fields: [denounced_by], references: [id], onDelete: SetNull)
+  allower             Usuario?               @relation("PlantioAllower", fields: [allowed_by], references: [id], onDelete: SetNull)
+  deleter             Usuario?               @relation("PlantioDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
   plantio_imagens     PlantioImagem[]
   plantio_comentarios PlantioComentario[]
   public_changes      PlantioPublic[]
@@ -1662,22 +1788,22 @@ model Plantio {
 }
 
 model PlantioImagem {
-  id              String    @id @default(uuid()) @db.Uuid
-  plantio_id      String    @db.Uuid
-  imagem_id       String    @db.Uuid
-  ordem           Int       @default(0)
-  principal       Boolean   @default(false)
-  data_da_imagem  DateTime? @db.Date
-  created_by      String    @db.Uuid
-  created_at      DateTime  @default(now()) @db.Timestamp(3)
-  deleted         Boolean   @default(false)
-  deleted_by      String?   @db.Uuid
-  deleted_at      DateTime? @db.Timestamp(3)
+  id             String    @id @default(uuid()) @db.Uuid
+  plantio_id     String    @db.Uuid
+  imagem_id      String    @db.Uuid
+  ordem          Int       @default(0)
+  principal      Boolean   @default(false)
+  data_da_imagem DateTime? @db.Date
+  created_by     String    @db.Uuid
+  created_at     DateTime  @default(now()) @db.Timestamp(3)
+  deleted        Boolean   @default(false)
+  deleted_by     String?   @db.Uuid
+  deleted_at     DateTime? @db.Timestamp(3)
 
-  plantio  Plantio  @relation(fields: [plantio_id], references: [id], onDelete: Cascade)
-  imagem   Imagem   @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
-  creator  Usuario  @relation("PlantioImagemCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  deleter  Usuario? @relation("PlantioImagemDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  plantio Plantio  @relation(fields: [plantio_id], references: [id], onDelete: Cascade)
+  imagem  Imagem   @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+  creator Usuario  @relation("PlantioImagemCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter Usuario? @relation("PlantioImagemDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
   @@index([plantio_id])
   @@index([plantio_id, ordem])
@@ -1685,30 +1811,30 @@ model PlantioImagem {
 }
 
 model PlantioComentario {
-  id                  String    @id @default(uuid()) @db.Uuid
-  plantio_id          String    @db.Uuid
-  comentario          String    @db.Text
-  data_do_comentario  DateTime? @db.Date
-  created_by          String    @db.Uuid
-  created_at          DateTime  @default(now()) @db.Timestamp(3)
-  deleted             Boolean   @default(false)
-  deleted_by          String?   @db.Uuid
-  deleted_at          DateTime? @db.Timestamp(3)
+  id                 String    @id @default(uuid()) @db.Uuid
+  plantio_id         String    @db.Uuid
+  comentario         String    @db.Text
+  data_do_comentario DateTime? @db.Date
+  created_by         String    @db.Uuid
+  created_at         DateTime  @default(now()) @db.Timestamp(3)
+  deleted            Boolean   @default(false)
+  deleted_by         String?   @db.Uuid
+  deleted_at         DateTime? @db.Timestamp(3)
 
-  plantio  Plantio  @relation(fields: [plantio_id], references: [id], onDelete: Cascade)
-  creator  Usuario  @relation("PlantioComentarioCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  deleter  Usuario? @relation("PlantioComentarioDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  plantio Plantio  @relation(fields: [plantio_id], references: [id], onDelete: Cascade)
+  creator Usuario  @relation("PlantioComentarioCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter Usuario? @relation("PlantioComentarioDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
   @@index([plantio_id, data_do_comentario, created_at])
   @@map("plantio_comentario")
 }
 
 model PlantioPublic {
-  id          String   @id @default(uuid()) @db.Uuid
-  plantio_id  String   @db.Uuid
-  visibility  String   @db.VarChar(20)
-  public_by   String   @db.Uuid
-  public_at   DateTime @default(now()) @db.Timestamp(3)
+  id         String   @id @default(uuid()) @db.Uuid
+  plantio_id String   @db.Uuid
+  visibility String   @db.VarChar(20)
+  public_by  String   @db.Uuid
+  public_at  DateTime @default(now()) @db.Timestamp(3)
 
   plantio        Plantio @relation(fields: [plantio_id], references: [id], onDelete: Cascade)
   public_changer Usuario @relation("PlantioPublicChanger", fields: [public_by], references: [id], onDelete: Cascade)
@@ -1725,39 +1851,39 @@ model PlantioPublic {
 // =============================================================================
 
 model Colheita {
-  id                  String    @id @default(uuid()) @db.Uuid
-  especie_id          String?   @db.Uuid
-  variedade_id        String?   @db.Uuid
-  plantio_id          String?   @db.Uuid
-  grupo_id            String?   @db.Uuid
-  data_colheita       DateTime? @db.Date
-  quantidade_colhida  Decimal?  @db.Decimal(14, 4)
-  unidade_id          String?   @db.Uuid
-  descricao           String?   @db.Text
-  visibility          String    @default("private") @db.VarChar(20)
-  denounced           Boolean   @default(false)
-  denounced_by        String?   @db.Uuid
-  denounced_at        DateTime? @db.Timestamp(3)
-  allowed             Boolean   @default(false)
-  allowed_by          String?   @db.Uuid
-  allowed_at          DateTime? @db.Timestamp(3)
-  deleted             Boolean   @default(false)
-  deleted_by          String?   @db.Uuid
-  deleted_at          DateTime? @db.Timestamp(3)
-  created_by          String    @db.Uuid
-  created_at          DateTime  @default(now()) @db.Timestamp(3)
-  colhido_por         String?   @db.Uuid
+  id                 String    @id @default(uuid()) @db.Uuid
+  especie_id         String?   @db.Uuid
+  variedade_id       String?   @db.Uuid
+  plantio_id         String?   @db.Uuid
+  grupo_id           String?   @db.Uuid
+  data_colheita      DateTime? @db.Date
+  quantidade_colhida Decimal?  @db.Decimal(14, 4)
+  unidade_id         String?   @db.Uuid
+  descricao          String?   @db.Text
+  visibility         String    @default("private") @db.VarChar(20)
+  denounced          Boolean   @default(false)
+  denounced_by       String?   @db.Uuid
+  denounced_at       DateTime? @db.Timestamp(3)
+  allowed            Boolean   @default(false)
+  allowed_by         String?   @db.Uuid
+  allowed_at         DateTime? @db.Timestamp(3)
+  deleted            Boolean   @default(false)
+  deleted_by         String?   @db.Uuid
+  deleted_at         DateTime? @db.Timestamp(3)
+  created_by         String    @db.Uuid
+  created_at         DateTime  @default(now()) @db.Timestamp(3)
+  colhido_por        String?   @db.Uuid
 
-  especie     Especie?     @relation(fields: [especie_id], references: [id], onDelete: SetNull)
-  variedade   Variedade?   @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
-  plantio     Plantio?     @relation(fields: [plantio_id], references: [id], onDelete: SetNull)
-  grupo       Grupo?       @relation(fields: [grupo_id],   references: [id], onDelete: SetNull)
-  unidade     PostUnidade? @relation(fields: [unidade_id], references: [id], onDelete: SetNull)
-  creator     Usuario   @relation("ColheitaCreator",   fields: [created_by],   references: [id], onDelete: Cascade)
-  denouncer   Usuario?  @relation("ColheitaDenouncer", fields: [denounced_by], references: [id], onDelete: SetNull)
-  allower     Usuario?  @relation("ColheitaAllower",   fields: [allowed_by],   references: [id], onDelete: SetNull)
-  deleter     Usuario?  @relation("ColheitaDeleter",   fields: [deleted_by],   references: [id], onDelete: SetNull)
-  harvester   Usuario?  @relation("ColheitaHarvester", fields: [colhido_por],  references: [id], onDelete: SetNull)
+  especie              Especie?             @relation(fields: [especie_id], references: [id], onDelete: SetNull)
+  variedade            Variedade?           @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
+  plantio              Plantio?             @relation(fields: [plantio_id], references: [id], onDelete: SetNull)
+  grupo                Grupo?               @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
+  unidade              PostUnidade?         @relation(fields: [unidade_id], references: [id], onDelete: SetNull)
+  creator              Usuario              @relation("ColheitaCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  denouncer            Usuario?             @relation("ColheitaDenouncer", fields: [denounced_by], references: [id], onDelete: SetNull)
+  allower              Usuario?             @relation("ColheitaAllower", fields: [allowed_by], references: [id], onDelete: SetNull)
+  deleter              Usuario?             @relation("ColheitaDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  harvester            Usuario?             @relation("ColheitaHarvester", fields: [colhido_por], references: [id], onDelete: SetNull)
   colheita_imagens     ColheitaImagem[]
   colheita_comentarios ColheitaComentario[]
   public_changes       ColheitaPublic[]
@@ -1769,20 +1895,20 @@ model Colheita {
 }
 
 model ColheitaImagem {
-  id              String    @id @default(uuid()) @db.Uuid
-  colheita_id     String    @db.Uuid
-  imagem_id       String    @db.Uuid
-  ordem           Int       @default(0)
-  principal       Boolean   @default(false)
-  data_da_imagem  DateTime? @db.Date
-  created_by      String    @db.Uuid
-  created_at      DateTime  @default(now()) @db.Timestamp(3)
-  deleted         Boolean   @default(false)
-  deleted_by      String?   @db.Uuid
-  deleted_at      DateTime? @db.Timestamp(3)
+  id             String    @id @default(uuid()) @db.Uuid
+  colheita_id    String    @db.Uuid
+  imagem_id      String    @db.Uuid
+  ordem          Int       @default(0)
+  principal      Boolean   @default(false)
+  data_da_imagem DateTime? @db.Date
+  created_by     String    @db.Uuid
+  created_at     DateTime  @default(now()) @db.Timestamp(3)
+  deleted        Boolean   @default(false)
+  deleted_by     String?   @db.Uuid
+  deleted_at     DateTime? @db.Timestamp(3)
 
   colheita Colheita @relation(fields: [colheita_id], references: [id], onDelete: Cascade)
-  imagem   Imagem   @relation(fields: [imagem_id],  references: [id], onDelete: Cascade)
+  imagem   Imagem   @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
   creator  Usuario  @relation("ColheitaImagemCreator", fields: [created_by], references: [id], onDelete: Cascade)
   deleter  Usuario? @relation("ColheitaImagemDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
@@ -1806,15 +1932,15 @@ model ColheitaPublic {
 }
 
 model ColheitaComentario {
-  id                  String    @id @default(uuid()) @db.Uuid
-  colheita_id         String    @db.Uuid
-  comentario          String    @db.Text
-  data_do_comentario  DateTime? @db.Date
-  created_by          String    @db.Uuid
-  created_at          DateTime  @default(now()) @db.Timestamp(3)
-  deleted             Boolean   @default(false)
-  deleted_by          String?   @db.Uuid
-  deleted_at          DateTime? @db.Timestamp(3)
+  id                 String    @id @default(uuid()) @db.Uuid
+  colheita_id        String    @db.Uuid
+  comentario         String    @db.Text
+  data_do_comentario DateTime? @db.Date
+  created_by         String    @db.Uuid
+  created_at         DateTime  @default(now()) @db.Timestamp(3)
+  deleted            Boolean   @default(false)
+  deleted_by         String?   @db.Uuid
+  deleted_at         DateTime? @db.Timestamp(3)
 
   colheita Colheita @relation(fields: [colheita_id], references: [id], onDelete: Cascade)
   creator  Usuario  @relation("ColheitaComentarioCreator", fields: [created_by], references: [id], onDelete: Cascade)
@@ -1829,13 +1955,13 @@ model ColheitaComentario {
 // =============================================================================
 
 model UsuarioFollow {
-  id           String   @id @default(uuid()) @db.Uuid
-  follower_id  String   @db.Uuid
-  followed_id  String   @db.Uuid
-  created_at   DateTime @default(now()) @db.Timestamp(3)
+  id          String   @id @default(uuid()) @db.Uuid
+  follower_id String   @db.Uuid
+  followed_id String   @db.Uuid
+  created_at  DateTime @default(now()) @db.Timestamp(3)
 
-  follower Usuario @relation("UsuarioFollower",  fields: [follower_id], references: [id], onDelete: Cascade)
-  followed Usuario @relation("UsuarioFollowed",  fields: [followed_id], references: [id], onDelete: Cascade)
+  follower Usuario @relation("UsuarioFollower", fields: [follower_id], references: [id], onDelete: Cascade)
+  followed Usuario @relation("UsuarioFollowed", fields: [followed_id], references: [id], onDelete: Cascade)
 
   @@unique([follower_id, followed_id])
   @@index([follower_id])
@@ -1844,11 +1970,11 @@ model UsuarioFollow {
 }
 
 model UsuarioBlock {
-  id          String   @id @default(uuid()) @db.Uuid
-  blocker_id  String   @db.Uuid
-  blocked_id  String   @db.Uuid
-  reason      String?  @db.Text
-  created_at  DateTime @default(now()) @db.Timestamp(3)
+  id         String   @id @default(uuid()) @db.Uuid
+  blocker_id String   @db.Uuid
+  blocked_id String   @db.Uuid
+  reason     String?  @db.Text
+  created_at DateTime @default(now()) @db.Timestamp(3)
 
   blocker Usuario @relation("UsuarioBlocker", fields: [blocker_id], references: [id], onDelete: Cascade)
   blocked Usuario @relation("UsuarioBlocked", fields: [blocked_id], references: [id], onDelete: Cascade)
@@ -1860,14 +1986,14 @@ model UsuarioBlock {
 }
 
 model UsuarioImagem {
-  usuario_id  String    @db.Uuid
-  imagem_id   String    @db.Uuid
-  modified_by String    @db.Uuid
-  timestamp   DateTime  @default(now()) @db.Timestamp(3)
-  on_display  Boolean?  @default(false)
+  usuario_id  String   @db.Uuid
+  imagem_id   String   @db.Uuid
+  modified_by String   @db.Uuid
+  timestamp   DateTime @default(now()) @db.Timestamp(3)
+  on_display  Boolean? @default(false)
 
   usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  imagem  Imagem  @relation(fields: [imagem_id],  references: [id], onDelete: Cascade)
+  imagem  Imagem  @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
 
   @@id([usuario_id, imagem_id, timestamp])
   @@index([usuario_id, timestamp])
@@ -1875,28 +2001,32 @@ model UsuarioImagem {
 }
 
 model GrupoImagem {
-  grupo_id          String   @db.Uuid
-  imagem_id         String   @db.Uuid
-  modified_by       String   @db.Uuid
-  modification_type String   @db.VarChar(20)
-  timestamp         DateTime @default(now()) @db.Timestamp(3)
+  grupo_id   String    @db.Uuid
+  imagem_id  String    @db.Uuid
+  created_by String    @db.Uuid
+  created_at DateTime  @default(now()) @db.Timestamp(3)
+  deleted    Boolean   @default(false)
+  deleted_at DateTime? @db.Timestamp(3)
+  deleted_by String?   @db.Uuid
 
-  grupo  Grupo  @relation(fields: [grupo_id],  references: [id], onDelete: Cascade)
-  imagem Imagem @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+  grupo   Grupo    @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+  imagem  Imagem   @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+  creator Usuario  @relation("GrupoImagemCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter Usuario? @relation("GrupoImagemDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
-  @@id([grupo_id, imagem_id, timestamp])
-  @@index([grupo_id, timestamp])
+  @@id([grupo_id, imagem_id, created_at])
+  @@index([grupo_id, created_at])
   @@map("grupo_imagem")
 }
 
 model GrupoSocialProfile {
-  id              String    @id @default(uuid()) @db.Uuid
-  grupo_id        String    @db.Uuid
-  social_profile  String    @db.VarChar(255)
-  added_by        String    @db.Uuid
-  added_at        DateTime  @default(now()) @db.Timestamp(3)
-  deleted_by      String?   @db.Uuid
-  deleted_at      DateTime? @db.Timestamp(3)
+  id             String    @id @default(uuid()) @db.Uuid
+  grupo_id       String    @db.Uuid
+  social_profile String    @db.VarChar(255)
+  added_by       String    @db.Uuid
+  added_at       DateTime  @default(now()) @db.Timestamp(3)
+  deleted_by     String?   @db.Uuid
+  deleted_at     DateTime? @db.Timestamp(3)
 
   grupo Grupo @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
 
@@ -1908,6 +2038,7 @@ model GrupoWhatsapp {
   id              String    @id @default(uuid()) @db.Uuid
   grupo_id        String    @db.Uuid
   whatsapp_number String    @db.VarChar(30)
+  on_display      Boolean   @default(true)
   added_by        String    @db.Uuid
   added_at        DateTime  @default(now()) @db.Timestamp(3)
   deleted_by      String?   @db.Uuid
@@ -1924,27 +2055,27 @@ model GrupoWhatsapp {
 // =============================================================================
 
 model Endereco {
-  id          String    @id @default(uuid()) @db.Uuid
-  cep         String    @db.VarChar(10)
-  logradouro  String?   @db.VarChar(255)
-  complemento String?   @db.VarChar(255)
-  bairro      String?   @db.VarChar(255)
-  localidade  String?   @db.VarChar(255)
-  uf          String?   @db.VarChar(2)
-  estado      String?   @db.VarChar(255)
-  regiao      String?   @db.VarChar(255)
-  ibge_code   String?   @db.VarChar(10)
-  nome        String?   @db.VarChar(255)
-  latitude    Decimal?  @db.Decimal(10, 8)
-  longitude   Decimal?  @db.Decimal(11, 8)
-  created_by  String    @db.Uuid
-  timestamp   DateTime  @default(now()) @db.Timestamp(3)
+  id          String   @id @default(uuid()) @db.Uuid
+  cep         String   @db.VarChar(10)
+  logradouro  String?  @db.VarChar(255)
+  complemento String?  @db.VarChar(255)
+  bairro      String?  @db.VarChar(255)
+  localidade  String?  @db.VarChar(255)
+  uf          String?  @db.VarChar(2)
+  estado      String?  @db.VarChar(255)
+  regiao      String?  @db.VarChar(255)
+  ibge_code   String?  @db.VarChar(10)
+  nome        String?  @db.VarChar(255)
+  latitude    Decimal? @db.Decimal(10, 8)
+  longitude   Decimal? @db.Decimal(11, 8)
+  created_by  String   @db.Uuid
+  timestamp   DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
-  usuario           Usuario           @relation(fields: [created_by], references: [id], onDelete: Cascade)
-  usuarioEndereco   UsuarioEndereco[]
-  grupoEndereco     GrupoEndereco[]
-  compras           Compra[]
+  usuario         Usuario           @relation(fields: [created_by], references: [id], onDelete: Cascade)
+  usuarioEndereco UsuarioEndereco[]
+  grupoEndereco   GrupoEndereco[]
+  compras         Compra[]
 
   @@map("endereco")
 }
@@ -1966,18 +2097,22 @@ model UsuarioEndereco {
 }
 
 model GrupoEndereco {
-  id                String   @id @default(uuid()) @db.Uuid
-  grupo_id          String   @db.Uuid
-  endereco_id       String   @db.Uuid
-  modified_by       String   @db.Uuid
-  modification_type String   @db.VarChar(20)
-  timestamp         DateTime @default(now()) @db.Timestamp(3)
+  id          String    @id @default(uuid()) @db.Uuid
+  grupo_id    String    @db.Uuid
+  endereco_id String    @db.Uuid
+  created_by  String    @db.Uuid
+  created_at  DateTime  @default(now()) @db.Timestamp(3)
+  deleted     Boolean   @default(false)
+  deleted_at  DateTime? @db.Timestamp(3)
+  deleted_by  String?   @db.Uuid
 
   // Relations
   grupo    Grupo    @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
   endereco Endereco @relation(fields: [endereco_id], references: [id], onDelete: Cascade)
-  modifier Usuario  @relation("GrupoEnderecoModifier", fields: [modified_by], references: [id], onDelete: Cascade)
+  creator  Usuario  @relation("GrupoEnderecoCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter  Usuario? @relation("GrupoEnderecoDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
+  @@index([grupo_id, created_at])
   @@map("grupo_endereco")
 }
 
@@ -2090,10 +2225,10 @@ model GrupoOuUsuarioFornece {
   modified_at           DateTime? @db.Timestamp(3)
 
   // Relations
-  grupo_fornecedor   Grupo?   @relation("ForneceGrupo", fields: [grupo_fornecedor_id], references: [id], onDelete: SetNull)
-  usuario_fornecedor Usuario? @relation("ForneceUsuario", fields: [usuario_fornecedor_id], references: [id], onDelete: SetNull)
+  grupo_fornecedor   Grupo?       @relation("ForneceGrupo", fields: [grupo_fornecedor_id], references: [id], onDelete: SetNull)
+  usuario_fornecedor Usuario?     @relation("ForneceUsuario", fields: [usuario_fornecedor_id], references: [id], onDelete: SetNull)
   produto            ProdutoVenda @relation(fields: [produto_id], references: [id], onDelete: Cascade)
-  modificador        Usuario? @relation("ForneceModificador", fields: [modified_by], references: [id], onDelete: SetNull)
+  modificador        Usuario?     @relation("ForneceModificador", fields: [modified_by], references: [id], onDelete: SetNull)
 
   @@map("grupo_ou_usuario_fornece")
 }
@@ -2130,8 +2265,8 @@ model UsuarioTermosDeUso {
   revoked_at       DateTime? @db.Timestamp(3)
 
   // Relations
-  termos_de_uso      TermosDeUso      @relation(fields: [termos_de_uso_id], references: [id], onDelete: Restrict)
-  usuario            Usuario          @relation("UsuarioTermosDeUso", fields: [usuario_id], references: [id], onDelete: Cascade)
+  termos_de_uso      TermosDeUso       @relation(fields: [termos_de_uso_id], references: [id], onDelete: Restrict)
+  usuario            Usuario           @relation("UsuarioTermosDeUso", fields: [usuario_id], references: [id], onDelete: Cascade)
   user_activity_logs UserActivityLog[]
 
   @@map("usuario_termos_de_uso")

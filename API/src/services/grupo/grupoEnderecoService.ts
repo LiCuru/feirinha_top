@@ -9,9 +9,10 @@ const enderecoService = new EnderecoService();
  * Manage addresses linked to a grupo. Uses Prisma directly — `GrupoEndereco`
  * model matches the live DB.
  *
- * The link is event-sourced: every add/remove appends a row. An address is
- * "active" for the grupo when its latest event for that endereco_id is not
- * DELETE.
+ * Each add appends a row with `deleted = false` and `created_by/_at` filled.
+ * Removing an address is an in-place soft delete: the latest non-deleted row
+ * for that endereco_id gets `deleted = true`, `deleted_at = now()`, and
+ * `deleted_by = userId`. "Active" addresses = rows with `deleted = false`.
  */
 export class GrupoEnderecoService {
     static async previewCep(usuarioId: string, grupoId: string, cep: string) {
@@ -22,20 +23,23 @@ export class GrupoEnderecoService {
     static async list(usuarioId: string, grupoId: string) {
         await GrupoAuthService.assertCanView(usuarioId, grupoId);
 
-        const events = await prisma.grupoEndereco.findMany({
-            where: { grupo_id: grupoId },
-            orderBy: { timestamp: 'desc' },
+        const rows = await prisma.grupoEndereco.findMany({
+            where: { grupo_id: grupoId, deleted: false },
+            orderBy: { created_at: 'desc' },
             include: { endereco: true },
         });
 
-        const latest = new Map<string, typeof events[number]>();
-        for (const ev of events) {
-            if (!latest.has(ev.endereco_id)) latest.set(ev.endereco_id, ev);
+        // One active row per endereco_id (a re-add after delete would create a
+        // new row); de-dupe by keeping the most recent active row per address.
+        const latest = new Map<string, typeof rows[number]>();
+        for (const r of rows) {
+            if (!latest.has(r.endereco_id)) latest.set(r.endereco_id, r);
         }
 
-        return Array.from(latest.values())
-            .filter((ev) => ev.modification_type !== 'DELETE')
-            .map((ev) => ({ ...ev.endereco, link_timestamp: ev.timestamp }));
+        return Array.from(latest.values()).map((r) => ({
+            ...r.endereco,
+            link_timestamp: r.created_at,
+        }));
     }
 
     static async add(
@@ -58,8 +62,7 @@ export class GrupoEnderecoService {
             data: {
                 grupo_id: grupoId,
                 endereco_id: endereco.id,
-                modified_by: usuarioId,
-                modification_type: 'CREATE',
+                created_by: usuarioId,
             },
         });
 
@@ -71,22 +74,19 @@ export class GrupoEnderecoService {
 
         if (!enderecoId) throw new ValidationError('endereco_id é obrigatório');
 
-        const events = await prisma.grupoEndereco.findMany({
-            where: { grupo_id: grupoId, endereco_id: enderecoId },
-            orderBy: { timestamp: 'desc' },
-            take: 1,
+        const latest = await prisma.grupoEndereco.findFirst({
+            where: { grupo_id: grupoId, endereco_id: enderecoId, deleted: false },
+            orderBy: { created_at: 'desc' },
+            select: { id: true },
         });
-        const latest = events[0];
-        if (!latest || latest.modification_type === 'DELETE') {
-            throw new NotFoundError('Endereço');
-        }
+        if (!latest) throw new NotFoundError('Endereço');
 
-        await prisma.grupoEndereco.create({
+        await prisma.grupoEndereco.update({
+            where: { id: latest.id },
             data: {
-                grupo_id: grupoId,
-                endereco_id: enderecoId,
-                modified_by: usuarioId,
-                modification_type: 'DELETE',
+                deleted: true,
+                deleted_at: new Date(),
+                deleted_by: usuarioId,
             },
         });
     }

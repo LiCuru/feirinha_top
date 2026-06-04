@@ -505,6 +505,26 @@ taskRouter.post('/auth/avaliacoes/:avaliacaoId/comentarios', ...A, (0, validatio
 taskRouter.post('/auth/produtos/:produtoId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), (0, validation_1.validateBody)(validationPerfil_1.addProdutoImagemBody), marketplace_controllers_1.addProdutoImagem);
 taskRouter.delete('/auth/produtos/:produtoId/imagens/:imagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoImagemParams), marketplace_controllers_1.removeProdutoImagem);
 taskRouter.put('/auth/produtos/:produtoId/imagens/:imagemId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoImagemParams), marketplace_controllers_1.setProdutoImagemPrincipal);
+// Denúncia (one per produto per user). The detailed queue lives behind the
+// moderation routes further down; this is the buyer-facing "Denunciar" action.
+taskRouter.post('/auth/produtos/:produtoId/denuncias', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.fileDenunciaProduto);
+// Sementes — autorização de vendedor (Lei 10.711/2003 + Lei 11.326/2006).
+// User-facing endpoints: any signed-in user can submit a request or check
+// their own status.
+taskRouter.post('/auth/sementes/autorizacao', ...A, marketplace_controllers_1.requestSementesAutorizacao);
+taskRouter.get('/auth/sementes/autorizacao/minhas', ...A, marketplace_controllers_1.listMinhasSementesAutorizacoes);
+taskRouter.get('/auth/sementes/autorizacao/status', ...A, marketplace_controllers_1.getSementesAutorizacaoStatus);
+// Moderation queue — gated by the `moderacao / gerenciar` grant (same
+// `requireGrant(funcionalidade, acesso)` middleware the security dashboard
+// uses for `seguranca / gerenciar`). Only users with this grant see /moderacao
+// in the frontend's TopMenu and can call these endpoints.
+taskRouter.get('/auth/sementes/autorizacao', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.listSementesAutorizacoes);
+taskRouter.post('/auth/sementes/autorizacao/:autorizacaoId/aprovar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.approveSementesAutorizacao);
+taskRouter.post('/auth/sementes/autorizacao/:autorizacaoId/rejeitar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.rejectSementesAutorizacao);
+taskRouter.post('/auth/sementes/autorizacao/:autorizacaoId/revogar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.revokeSementesAutorizacao);
+// Denúncias — moderation queue + review action (same grant gate).
+taskRouter.get('/auth/denuncias', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.listDenuncias);
+taskRouter.post('/auth/denuncias/:denunciaId/review', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.reviewDenuncia);
 taskRouter.get('/auth/compras/minhas', ...A, marketplace_controllers_1.listMinhasCompras);
 taskRouter.get('/auth/compras/vendas', ...A, marketplace_controllers_1.listMinhasVendas);
 taskRouter.post('/auth/compras', ...A, (0, validation_1.validateBody)(validationPerfil_1.createCompraBody), marketplace_controllers_1.createCompra);

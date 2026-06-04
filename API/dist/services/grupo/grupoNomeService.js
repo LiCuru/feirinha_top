@@ -5,8 +5,9 @@ const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const grupoAuthService_1 = require("./grupoAuthService");
 /**
- * Append-only history of grupo names. Latest row by `timestamp` is the current
- * name.
+ * Append-only history of grupo names. Latest non-deleted row by `created_at`
+ * is the current name. Replacing the name appends a new row (no soft delete
+ * needed for the "rename" case — the old row stays as history).
  */
 class GrupoNomeService {
     static async update(grupoId, userId, nome) {
@@ -22,8 +23,7 @@ class GrupoNomeService {
             data: {
                 grupo_id: grupoId,
                 nome: trimmed,
-                modified_by: userId,
-                modification_type: 'UPDATE',
+                created_by: userId,
             },
         });
         return { nome: trimmed };

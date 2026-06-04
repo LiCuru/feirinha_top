@@ -53,7 +53,7 @@ class GrupoService {
     static async getCurrentNome(grupoId) {
         const row = await prismaClient_1.prisma.grupoNome.findFirst({
             where: { grupo_id: grupoId },
-            orderBy: { timestamp: 'desc' },
+            orderBy: { created_at: 'desc' },
             select: { nome: true },
         });
         return row?.nome ?? null;
@@ -87,8 +87,7 @@ class GrupoService {
                 data: {
                     grupo_id: created.id,
                     nome,
-                    modified_by: creatorId,
-                    modification_type: 'CREATE',
+                    created_by: creatorId,
                 },
             });
             return created.id;
@@ -122,7 +121,7 @@ class GrupoService {
                 pix_key_type: true,
                 is_vendedor: true,
                 grupo_nomes: {
-                    orderBy: { timestamp: 'desc' },
+                    orderBy: { created_at: 'desc' },
                     take: 1,
                     select: { nome: true },
                 },
@@ -155,7 +154,7 @@ class GrupoService {
                 pix_key_type: true,
                 is_vendedor: true,
                 grupo_nomes: {
-                    orderBy: { timestamp: 'desc' },
+                    orderBy: { created_at: 'desc' },
                     take: 1,
                     select: { nome: true },
                 },

@@ -104,6 +104,22 @@
                 </n-icon>
               </template>
             </n-tab-pane>
+            <!--
+              Moderação tab — visible only to users with the `moderacao /
+              gerenciar` grant (mirrors how `seguranca` gates the security
+              dashboard tab above). Same gavel/justice-scale glyph that
+              signals "judging/review queue" in moderation UIs.
+            -->
+            <n-tab-pane v-if="authStore.hasModerationAccess" name="moderacao">
+              <template #tab>
+                <n-icon :size="20" title="Moderação" style="vertical-align: middle;">
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M12,3L2,12H5V20H10V14H14V20H19V12H22L12,3Z" style="display:none" />
+                    <path fill="currentColor" d="M12,1L9,9L12,8L15,9L12,1M3.5,11L1,21H8L5.5,11H3.5M18.5,11L16,21H23L20.5,11H18.5M11,9V22H13V9H11Z" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
           </n-tabs>
         </n-card>
         <!--
@@ -184,6 +200,7 @@ const message = useMessage()
 
 const activeTab = computed(() => {
   if (route.name === 'seguranca') return 'seguranca'
+  if (route.name === 'moderacao') return 'moderacao'
   if (route.name === 'admin-termos') return 'admin-termos'
   if (route.name === 'planta-admin') return 'planta-admin'
   // `perfil-especie` is now a sub-tab inside MinhasPlantas, so the
@@ -202,6 +219,7 @@ const visibleTabs = computed(() => {
   if (authStore.hasLegalAccess) tabs.push('admin-termos')
   if (authStore.isAdmin) tabs.push('seguranca')
   if (authStore.hasPlantaAdminAccess) tabs.push('planta-admin')
+  if (authStore.hasModerationAccess) tabs.push('moderacao')
   return tabs
 })
 

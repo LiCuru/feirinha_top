@@ -9,9 +9,14 @@
  * What lands in the database (per re-runnable bucket):
  *   • Phase 0 — 3 sellers + 2 buyers (`*@example.com`, password `Senha123!`),
  *     each with a `usuario_nome` + `username_slug` so the API surfaces them.
- *   • Phase 1 — a dozen listings (varied price/unit/title) so search filters,
- *     sort and pagination have material to work on.
- *   • Phase 4 — one `imagem` row attached to most listings (placeholder URL).
+ *   • Phase 1 — ~16 listings across two catalog types: agricultural grocery
+ *     (vegetables, fruits, pantry — Maria/José/Ana) *and* seeds/seedlings
+ *     (envelopes + potted mudas — Ana). Varied price/unit/title so search
+ *     filters, sort and pagination have material to work on.
+ *   • Phase 4 — multiple `imagem` rows per listing, each carrying a LoremFlickr
+ *     keyword URL that matches the produto on the card (banana → banana photo,
+ *     seedling → seedling photo) instead of the picsum random-from-title URL
+ *     used before.
  *   • Phase 5 — every order's `pagamento_pix` records its seller/platform split
  *     (uses MARKETPLACE_COMMISSION_PCT — set 10 in `.env.test` to see it move).
  *   • Phase 7 — both buyers have a delivery `endereco` linked to their account;
@@ -77,13 +82,24 @@ interface SeedUser {
     nome: string;
     slug: string;
     role: 'seller' | 'buyer';
+    /**
+     * Initial `usuario_bio` row. Append-only history table — the seed inserts
+     * one row at user creation and never again on re-runs (the bio counter is
+     * only bumped when `findOrCreateUser` actually creates the usuario row).
+     */
+    bio: string;
 }
 const USERS: SeedUser[] = [
-    { email: 'maria.seller@example.com', nome: 'Maria Vendedora', slug: 'maria-vendedora', role: 'seller' },
-    { email: 'jose.seller@example.com',  nome: 'José Vendedor',   slug: 'jose-vendedor',   role: 'seller' },
-    { email: 'ana.seller@example.com',   nome: 'Ana Vendedora',   slug: 'ana-vendedora',   role: 'seller' },
-    { email: 'pedro.buyer@example.com',  nome: 'Pedro Comprador', slug: 'pedro-comprador', role: 'buyer' },
-    { email: 'lia.buyer@example.com',    nome: 'Lia Compradora',  slug: 'lia-compradora',  role: 'buyer' },
+    { email: 'maria.seller@example.com', nome: 'Maria Vendedora', slug: 'maria-vendedora', role: 'seller',
+      bio: 'Hortaliças e folhas frescas direto da minha horta orgânica em São Paulo. Colheita semanal, sem agrotóxicos. Atendo encomendas pelo WhatsApp.' },
+    { email: 'jose.seller@example.com',  nome: 'José Vendedor',   slug: 'jose-vendedor',   role: 'seller',
+      bio: 'Pequeno produtor artesanal há 12 anos — café especial torrado em casa, mel silvestre do apiário, ovos caipira e queijo Minas frescal.' },
+    { email: 'ana.seller@example.com',   nome: 'Ana Vendedora',   slug: 'ana-vendedora',   role: 'seller',
+      bio: 'Frutas, raízes e mudas/sementes para quem quer começar a própria horta. Ana, da roça — também troco sementes crioulas, me chama!' },
+    { email: 'pedro.buyer@example.com',  nome: 'Pedro Comprador', slug: 'pedro-comprador', role: 'buyer',
+      bio: 'Comprador da feirinha desde o começo. Gosto de produtos orgânicos e locais — sempre na quarta de manhã.' },
+    { email: 'lia.buyer@example.com',    nome: 'Lia Compradora',  slug: 'lia-compradora',  role: 'buyer',
+      bio: 'Cozinheira amadora — adoro descobrir produtores locais e ingredientes frescos pra testar receitas novas.' },
 ];
 
 interface SeedListing {
@@ -93,29 +109,44 @@ interface SeedListing {
     preco: number;
     unidade: string;
     quantidade_disponivel: number;
+    /**
+     * One LoremFlickr keyword per image. Multiple entries → multiple photos on
+     * the product card (the carousel cycles through them). Order matters: the
+     * first entry becomes the thumbnail. Single-word keywords match best —
+     * LoremFlickr returns the largest pool of relevant Flickr photos that way.
+     */
+    fotoKeywords: string[];
 }
 const LISTINGS: SeedListing[] = [
-    // Maria — variety so search/sort/filter has material.
-    { sellerEmail: 'maria.seller@example.com', titulo: 'Tomate Orgânico',  descricao: 'Colhido hoje, sem agrotóxico.',       preco: 12.5,  unidade: 'kg',      quantidade_disponivel: 10 },
-    { sellerEmail: 'maria.seller@example.com', titulo: 'Alface Crespa',    descricao: 'Hidropônica, sem terra.',             preco: 4.0,   unidade: 'unidade', quantidade_disponivel: 25 },
-    { sellerEmail: 'maria.seller@example.com', titulo: 'Cenoura Brasília', descricao: 'Doce, ideal para sucos.',             preco: 6.5,   unidade: 'kg',      quantidade_disponivel: 15 },
-    { sellerEmail: 'maria.seller@example.com', titulo: 'Manjericão Fresco',descricao: 'Vasinho com raiz, dura semanas.',     preco: 8.0,   unidade: 'maço',    quantidade_disponivel: 12 },
-    // José — different price band.
-    { sellerEmail: 'jose.seller@example.com',  titulo: 'Mel Silvestre',    descricao: '500g, apicultor da região.',          preco: 45.0,  unidade: 'pote',    quantidade_disponivel: 8 },
-    { sellerEmail: 'jose.seller@example.com',  titulo: 'Café Especial',    descricao: 'Torra média, 250g, arábica.',         preco: 38.0,  unidade: 'pacote',  quantidade_disponivel: 20 },
-    { sellerEmail: 'jose.seller@example.com',  titulo: 'Ovos Caipira',     descricao: 'Dúzia, galinhas livres.',             preco: 22.0,  unidade: 'dúzia',   quantidade_disponivel: 30 },
-    { sellerEmail: 'jose.seller@example.com',  titulo: 'Queijo Minas',     descricao: 'Frescal artesanal, 500g.',            preco: 32.0,  unidade: 'peça',    quantidade_disponivel: 6 },
-    // Ana — niche items.
-    { sellerEmail: 'ana.seller@example.com',   titulo: 'Banana Prata',     descricao: 'Cacho do dia, ponto de doce.',        preco: 5.5,   unidade: 'kg',      quantidade_disponivel: 40 },
-    { sellerEmail: 'ana.seller@example.com',   titulo: 'Mandioca Amarela', descricao: 'Da roça, raspada na hora.',           preco: 7.0,   unidade: 'kg',      quantidade_disponivel: 18 },
-    { sellerEmail: 'ana.seller@example.com',   titulo: 'Goiaba Vermelha',  descricao: 'Madura, pronta para compota.',        preco: 9.5,   unidade: 'kg',      quantidade_disponivel: 12 },
-    { sellerEmail: 'ana.seller@example.com',   titulo: 'Pimenta Biquinho', descricao: 'Vidro 200g em conserva caseira.',     preco: 18.0,  unidade: 'pote',    quantidade_disponivel: 10 },
+    // Maria — hortaliças e folhas frescas (mercearia agrícola).
+    { sellerEmail: 'maria.seller@example.com', titulo: 'Tomate Orgânico',  descricao: 'Colhido hoje, sem agrotóxico.',       preco: 12.5,  unidade: 'kg',      quantidade_disponivel: 10, fotoKeywords: ['tomato', 'tomatoes', 'organic'] },
+    { sellerEmail: 'maria.seller@example.com', titulo: 'Alface Crespa',    descricao: 'Hidropônica, sem terra.',             preco: 4.0,   unidade: 'unidade', quantidade_disponivel: 25, fotoKeywords: ['lettuce', 'salad'] },
+    { sellerEmail: 'maria.seller@example.com', titulo: 'Cenoura Brasília', descricao: 'Doce, ideal para sucos.',             preco: 6.5,   unidade: 'kg',      quantidade_disponivel: 15, fotoKeywords: ['carrot', 'carrots'] },
+    { sellerEmail: 'maria.seller@example.com', titulo: 'Manjericão Fresco',descricao: 'Vasinho com raiz, dura semanas.',     preco: 8.0,   unidade: 'maço',    quantidade_disponivel: 12, fotoKeywords: ['basil', 'herbs'] },
+    // José — itens de despensa.
+    { sellerEmail: 'jose.seller@example.com',  titulo: 'Mel Silvestre',    descricao: '500g, apicultor da região.',          preco: 45.0,  unidade: 'pote',    quantidade_disponivel: 8,  fotoKeywords: ['honey', 'honeycomb'] },
+    { sellerEmail: 'jose.seller@example.com',  titulo: 'Café Especial',    descricao: 'Torra média, 250g, arábica.',         preco: 38.0,  unidade: 'pacote',  quantidade_disponivel: 20, fotoKeywords: ['coffee', 'beans', 'roasted'] },
+    { sellerEmail: 'jose.seller@example.com',  titulo: 'Ovos Caipira',     descricao: 'Dúzia, galinhas livres.',             preco: 22.0,  unidade: 'dúzia',   quantidade_disponivel: 30, fotoKeywords: ['eggs', 'farm'] },
+    { sellerEmail: 'jose.seller@example.com',  titulo: 'Queijo Minas',     descricao: 'Frescal artesanal, 500g.',            preco: 32.0,  unidade: 'peça',    quantidade_disponivel: 6,  fotoKeywords: ['cheese', 'dairy'] },
+    // Ana — frutas e raízes.
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Banana Prata',     descricao: 'Cacho do dia, ponto de doce.',        preco: 5.5,   unidade: 'kg',      quantidade_disponivel: 40, fotoKeywords: ['banana', 'bananas'] },
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Mandioca Amarela', descricao: 'Da roça, raspada na hora.',           preco: 7.0,   unidade: 'kg',      quantidade_disponivel: 18, fotoKeywords: ['cassava', 'manioc'] },
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Goiaba Vermelha',  descricao: 'Madura, pronta para compota.',        preco: 9.5,   unidade: 'kg',      quantidade_disponivel: 12, fotoKeywords: ['guava', 'fruit'] },
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Pimenta Biquinho', descricao: 'Vidro 200g em conserva caseira.',     preco: 18.0,  unidade: 'pote',    quantidade_disponivel: 10, fotoKeywords: ['pepper', 'chili'] },
+    // Ana — sementes e mudas. Same seller as her produce, so a buyer browsing
+    // Ana's profile sees both the harvest *and* the inputs to grow it — the
+    // pattern small produtores actually run on. Filters/search land on these
+    // through the same `produto_titulo` index; no new model needed.
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Sementes de Tomate Cereja',     descricao: 'Envelope com 30 sementes, germinação testada (95%).',    preco: 6.0,  unidade: 'envelope', quantidade_disponivel: 50, fotoKeywords: ['seeds', 'gardening'] },
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Muda de Manjericão',            descricao: 'Vaso 9cm, planta com ~15cm pronta para o solo.',         preco: 15.0, unidade: 'vaso',     quantidade_disponivel: 24, fotoKeywords: ['seedling', 'basil'] },
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Sementes de Alface Mimosa',     descricao: 'Envelope com 100 sementes orgânicas.',                   preco: 5.0,  unidade: 'envelope', quantidade_disponivel: 40, fotoKeywords: ['seeds', 'sprout'] },
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Muda de Pimenta Dedo-de-Moça',  descricao: 'Vaso 11cm, já com primeiros frutinhos.',                 preco: 18.0, unidade: 'vaso',     quantidade_disponivel: 16, fotoKeywords: ['seedling', 'plant'] },
 ];
 
 // Tracks every entity the seed created so the final summary can be honest about
 // "created" vs "skipped (already existed)".
 const counters = {
-    usuarios: 0, listings: 0, imagens: 0, enderecos: 0,
+    usuarios: 0, bios: 0, listings: 0, imagens: 0, enderecos: 0,
     compras_pending: 0, compras_paid: 0, compras_separado: 0, compras_conferido: 0,
     compras_entregue: 0, compras_nao_entregue: 0, compras_reembolsado: 0,
     compras_cancelado: 0, compras_cart: 0,
@@ -159,7 +190,13 @@ async function findOrCreateUser(u: SeedUser): Promise<string> {
         data: { usuario_id: created.id, senha_hash: await bcrypt.hash(PASS, 10), created_by: created.id },
     });
     await prisma.usuarioNome.create({ data: { usuario_id: created.id, nome: u.nome } });
+    // usuario_bio is append-only history; insert one row on first create so
+    // each seeded user lands with a populated bio (visible on their /u/<slug>
+    // profile page). Re-runs short-circuit above on the email match, so this
+    // row is never duplicated.
+    await prisma.usuarioBio.create({ data: { usuario_id: created.id, bio: u.bio } });
     counters.usuarios++;
+    counters.bios++;
     return created.id;
 }
 
@@ -193,12 +230,26 @@ async function ensureListings(byEmail: Record<string, string>): Promise<Record<s
             idByTitulo[l.titulo] = existing.produto_id;
             continue;
         }
-        // One placeholder image per listing so the gallery + thumbnail flow has
-        // something to render (real image upload still goes through imageService).
-        const img = await prisma.imagem.create({
-            data: { imagem_url: `https://picsum.photos/seed/${encodeURIComponent(l.titulo)}/600/400`, uploaded_by: sellerId },
-        });
-        counters.imagens++;
+        // One imagem row per `fotoKeywords` entry → multiple photos in the
+        // gallery + carousel, with each photo's content actually matching the
+        // produto (was a picsum random-from-title URL that returned scenery /
+        // animals / etc. — anything but the produto on the card). LoremFlickr
+        // returns a real Flickr photo tagged with the given keyword; `lock=<n>`
+        // picks a stable random instance so re-running the seed shows the same
+        // photo each time. The keyword index seeds `lock` so each photo in the
+        // same listing's gallery resolves to a different shot. Real image
+        // uploads in the app still go through imageService — these URLs only
+        // exist for the dev experience.
+        const imagemIds: string[] = [];
+        for (let i = 0; i < l.fotoKeywords.length; i++) {
+            const kw = l.fotoKeywords[i];
+            const url = `https://loremflickr.com/600/400/${kw}?lock=${i + 1}`;
+            const img = await prisma.imagem.create({
+                data: { imagem_url: url, uploaded_by: sellerId },
+            });
+            imagemIds.push(img.id);
+            counters.imagens++;
+        }
 
         const p = await ProdutoVendaService.create(sellerId, {
             titulo: l.titulo,
@@ -206,7 +257,7 @@ async function ensureListings(byEmail: Record<string, string>): Promise<Record<s
             preco: l.preco,
             unidade: l.unidade,
             quantidade_disponivel: l.quantidade_disponivel,
-            imagem_ids: [img.id],
+            imagem_ids: imagemIds,
         });
         idByTitulo[l.titulo] = p.id;
         counters.listings++;
@@ -507,6 +558,7 @@ async function main(): Promise<void> {
 function printSummary(): void {
     console.log('\n✅  Marketplace seed pronto:');
     console.log(`    usuários criados        : ${counters.usuarios}  (login: <email>/${PASS})`);
+    console.log(`    bios criadas            : ${counters.bios}`);
     console.log(`    listings criados        : ${counters.listings}`);
     console.log(`    imagens placeholder     : ${counters.imagens}`);
     console.log(`    endereços de entrega    : ${counters.enderecos}`);

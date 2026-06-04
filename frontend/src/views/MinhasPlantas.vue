@@ -49,12 +49,20 @@
             <h1 class="titulo">Minhas plantas</h1>
         </div>
 
-        <!-- ZARC discovery entry point — forward-looking "what should I plant?"
-             lives in its own view; this is just the link into it.
+        <!-- ZARC discovery entry points — forward-looking "what should I plant?"
+             (location-first) and "when is the planting window for an espécie?"
+             (species-first) each live in their own view; these are the links
+             in. Stacked vertically so the species-time picker reads as a
+             sibling option to the município-list picker, sharing the same
+             plant-sprout icon to signal they're two faces of the same ZARC
+             feature.
              `margin-bottom: 20px` matches the 20px gap the title's container
              puts beneath itself (`.container:has(> .titulo) { padding-bottom: 20px }`),
              so the title→ZARC and ZARC→search distances are visually equal. -->
-        <div class="container" style="margin-bottom: 20px;">
+        <div
+            class="container"
+            style="margin-bottom: 20px; flex-direction: column; align-items: center; gap: 10px;"
+        >
             <n-button
                 size="large"
                 tertiary
@@ -69,7 +77,23 @@
                         </svg>
                     </n-icon>
                 </template>
-                Risco ZARC para plantio
+                Risco ZARC no meu município
+            </n-button>
+            <n-button
+                size="large"
+                tertiary
+                type="primary"
+                style="width: max-content;"
+                @click="router.push({ name: 'risco-zarc-especie' })"
+            >
+                <template #icon>
+                    <n-icon>
+                        <svg viewBox="0 0 15 15" fill="none">
+                            <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
+                        </svg>
+                    </n-icon>
+                </template>
+                Risco ZARC X tempo
             </n-button>
         </div>
 

@@ -4,31 +4,39 @@
 
     <n-card
       class="detail-card"
-      title="🌱 Risco ZARC para plantio"
       :bordered="false"
       size="huge"
       :theme-overrides="{ color: themeVars.modalColor }"
     >
+      <!--
+        Header slot (instead of the `title` prop) so the title can carry the
+        same plant-sprout icon the "Risco ZARC no meu município" entry button
+        in MinhasPlantas uses — the page-title icon echoes the button the user
+        just tapped to get here. Naive UI still wraps the slot content in
+        `.n-card-header__main`, so the existing centered/bold/white rule
+        applies unchanged.
+      -->
+      <template #header>
+        <n-icon class="titulo-icon">
+          <svg viewBox="0 0 15 15" fill="none">
+            <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
+          </svg>
+        </n-icon>
+        Risco ZARC no meu município
+      </template>
       <n-space vertical size="large">
         <p class="intro">
-          Com base no <strong>ZARC</strong> (Zoneamento Agrícola de Risco Climático,
-          do Ministério da Agricultura), veja quais culturas têm janela de plantio
-          aberta no seu município para a data escolhida.
+          Esta é a lista de culturas com janela ZARC
+          aberta para a data escolhida — a janela é sazonal, então mude a data
+          acima para ver as opções de outras épocas do ano.
+          O risco (%) é a chance de perda da safra por clima — quanto menor,
+          mais segura é a janela. Plantar dentro da janela ZARC é exigido para
+          crédito e seguro rural (Proagro Mais).
         </p>
-
-        <n-button
-          tertiary
-          type="primary"
-          class="btn-mobile-wrap"
-          style="width: max-content; max-width: 100%;"
-          @click="router.push({ name: 'risco-zarc-especie' })"
-        >
-          📈 Risco ZARC ao longo do ano (por espécie)
-        </n-button>
 
         <!-- ── Formulário ─────────────────────────────────────────────── -->
         <div class="campo">
-          <label class="campo-label">Quando você quer plantar?</label>
+          <label class="campo-label">Quando?</label>
           <n-date-picker
             v-model:value="dataTs"
             type="date"
@@ -53,15 +61,13 @@
           </div>
         </div>
 
-        <div class="campo-linha">
-          <div class="campo">
-            <label class="campo-label">Tipo de solo (opcional)</label>
-            <n-select v-model:value="soloTipo" :options="soloOptions" />
-          </div>
-          <div class="campo">
-            <label class="campo-label">Manejo (opcional)</label>
-            <n-select v-model:value="manejo" :options="manejoOptions" />
-          </div>
+        <div class="campo">
+          <label class="campo-label">Tipo de solo (opcional)</label>
+          <n-select v-model:value="soloTipo" :options="soloOptions" />
+        </div>
+        <div class="campo">
+          <label class="campo-label">Manejo (opcional)</label>
+          <n-select v-model:value="manejo" :options="manejoOptions" />
         </div>
 
         <n-button
@@ -72,7 +78,7 @@
           :disabled="!temLocal"
           @click="buscar"
         >
-          Ver recomendações
+          Risco ZARC no meu município
         </n-button>
 
         <!-- ── Resultado ──────────────────────────────────────────────── -->
@@ -140,12 +146,9 @@
             </div>
 
             <p class="rodape-nota">
-              Esta é a lista <strong>completa</strong> de culturas com janela ZARC
-              aberta para a data escolhida — a janela é sazonal, então mude a data
-              acima para ver as opções de outras épocas do ano.
-              O risco (%) é a chance de perda da safra por clima — quanto menor,
-              mais segura é a janela. Plantar dentro da janela ZARC é exigido para
-              crédito e seguro rural (Proagro Mais).
+              Com base no <strong>ZARC</strong> (Zoneamento Agrícola de Risco Climático,
+              do Ministério da Agricultura), veja quais culturas têm janela de plantio
+              aberta no seu município para a data escolhida.
             </p>
           </template>
         </template>
@@ -328,23 +331,54 @@ function goBack() {
   max-width: 95vw
   margin: 0 auto
 
+  // Mirror RiscoZarcEspecie.vue: override Naive UI's default n-card-header
+  // style (left-aligned, semi-bold) so the page title reads as the same
+  // bold-white-centered heading the rest of the app uses (RiscoZarcEspecie,
+  // MeusGrupos, MinhasPlantas, EspecieProfile). `:deep()` is required because
+  // `.n-card-header__main` is rendered by n-card and lives behind its scope.
+  :deep(.n-card-header__main)
+    text-align: center
+    font-size: 1.3rem
+    font-weight: bold
+    color: white
+
+// Plant-sprout icon next to the title text. Same nudge RiscoZarcEspecie uses:
+// n-icon's default vertical-align sits low against the 1.3rem bold title; bumping
+// it to middle + a small right gap puts it on the title's optical centerline,
+// matching how it reads on the MinhasPlantas entry button.
+.titulo-icon
+  vertical-align: middle
+  margin-right: 6px
+
 .intro
   font-size: 0.9rem
   line-height: 1.5
   color: rgba(255, 255, 255, 0.75)
   margin: 0
 
+// Each form section (Quando?, Onde?, Tipo de solo, Manejo) is constrained
+// and centered — same pattern RiscoZarcEspecie uses. Capping at 400px keeps
+// inputs from feeling like wide bars across a desktop card; `margin: 0 auto`
+// centers the block so Naive UI's consistent-menu-width also reads as
+// centered (menu width = trigger width ⇒ centered trigger gives centered menu).
 .campo
   display: flex
   flex-direction: column
   gap: 6px
-  flex: 1
-  min-width: 0
+  width: 100%
+  max-width: 400px
+  margin: 0 auto
 
+// Labels are visual section titles (was small-grey body text). White, bold,
+// slightly larger, centered above the input — same role the page h1 plays,
+// one rung down. `margin-top: 1rem` adds breathing room above every section
+// heading on top of the n-space's `size="large"` gap.
 .campo-label
-  font-size: 0.85rem
-  font-weight: 500
-  color: rgba(255, 255, 255, 0.7)
+  font-size: 1.1rem
+  font-weight: bold
+  color: white
+  text-align: center
+  margin-top: 1rem
 
 .campo-hint
   font-size: 0.78rem
@@ -359,16 +393,6 @@ function goBack() {
     white-space: normal
     text-align: center
     padding: 5px 0
-
-.campo-linha
-  display: flex
-  gap: 12px
-  flex-wrap: wrap
-
-// On phones, stack 'Tipo de solo' and 'Manejo' so each spans the full width.
-@media (max-width: 640px)
-  .campo-linha
-    flex-direction: column
 
 .empty-hint
   font-size: 0.82rem

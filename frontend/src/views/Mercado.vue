@@ -1995,7 +1995,11 @@ $tablet: 640px
 
 .grid
   display: grid
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr))
+  // Non-mobile: exactly two products per line. Was an `auto-fill, minmax(150px, 1fr)`
+  // grid that filled 3+ columns on a wide desktop and made each card too narrow to
+  // read the title/price/seller-row comfortably — two columns gives every card
+  // the breathing room the carousel and details need.
+  grid-template-columns: repeat(2, 1fr)
   gap: 12px
   // On mobile, stack one product per line so the carousel and details get
   // the full viewport width instead of squeezing into a 2-column layout.

@@ -4,15 +4,30 @@
 
     <n-card
       class="detail-card"
-      title="📈 Risco ZARC ao longo do ano"
       :bordered="false"
       size="huge"
       :theme-overrides="{ color: themeVars.modalColor }"
     >
+      <!--
+        Header slot (instead of the `title` prop) so the title can carry the
+        same plant-sprout icon the "Risco ZARC X tempo" entry button in
+        MinhasPlantas uses — the page-title icon echoes the button the user
+        just tapped to get here, signaling "yes, this is that feature".
+        Naive UI still wraps the slot content in `.n-card-header__main`, so
+        the existing centered/bold/white styling below applies unchanged.
+      -->
+      <template #header>
+        <n-icon class="titulo-icon">
+          <svg viewBox="0 0 15 15" fill="none">
+            <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
+          </svg>
+        </n-icon>
+        Risco ZARC X tempo
+      </template>
       <n-space vertical size="large">
         <p class="intro">
-          Escolha uma <strong>espécie</strong> e um <strong>município</strong> para
-          ver como o <strong>risco climático do ZARC</strong> varia ao longo do ano —
+          Escolha uma <strong>espécie</strong> e capture sua <strong>localização</strong>
+          para ver como o <strong>risco climático do ZARC</strong> varia ao longo do ano —
           quanto menor o risco (%), mais segura é a janela de plantio.
         </p>
 
@@ -26,7 +41,7 @@
           the bridge only maps one zarc_crop_code per species.
         -->
         <div class="campo">
-          <label class="campo-label">Cultura</label>
+          <label class="campo-label">Espécie</label>
           <n-select
             v-model:value="cropCode"
             class="especie-select"
@@ -43,27 +58,14 @@
           />
         </div>
 
-        <!-- ── Localização: município OU geolocalização ───────────────── -->
+        <!-- ── Localização (geolocalização) ──────────────────────────── -->
         <div class="campo">
-          <label class="campo-label">Município</label>
-          <n-select
-            v-model:value="municipioCode"
-            filterable
-            remote
-            clearable
-            placeholder="Busque pelo nome do município"
-            :options="municipioOptions"
-            :loading="municipioLoading"
-            :clear-filter-after-select="false"
-            @update:value="onMunicipioPick"
-            @search="onMunicipioSearch"
-          />
+          <label class="campo-label">Onde?</label>
           <n-button
-            :type="temLocal ? 'success' : 'tertiary'"
+            :type="temLocal ? 'success' : 'primary'"
             :loading="geoLoading"
-            size="small"
-            class="geo-btn"
-            style="width: max-content; margin-top: 6px;"
+            block
+            class="btn-mobile-wrap"
             @click="usarMinhaLocalizacao"
           >
             📍 {{ temLocal ? 'Localização capturada — tocar para atualizar' : 'Usar minha localização' }}
@@ -106,10 +108,17 @@
           size="large"
           block
           :loading="loading"
-          :disabled="!cropCode || (!municipioCode && !temLocal)"
+          :disabled="!cropCode || !temLocal"
           @click="buscar"
         >
-          Ver gráfico
+          <template #icon>
+            <n-icon>
+              <svg viewBox="0 0 15 15" fill="none">
+                <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
+              </svg>
+            </n-icon>
+          </template>
+          Risco ZARC X tempo
         </n-button>
 
         <!-- ── Resultado ──────────────────────────────────────────────── -->
@@ -134,9 +143,9 @@
             type="warning"
             title="Município não encontrado"
           >
-            Não consegui identificar o município. Ao usar a localização, é preciso
-            ter o <code>LOCATIONIQ_API_KEY</code> configurado na API; ou escolha o
-            município na lista.
+            Não consegui identificar o município dessa localização. Verifique
+            se o serviço de geocodificação (<code>LOCATIONIQ_API_KEY</code>) está
+            configurado na API.
           </n-alert>
 
           <n-empty
@@ -179,7 +188,7 @@
 
         <n-empty
           v-else
-          description="Escolha uma espécie e um município para ver o gráfico"
+          description="Escolha uma espécie e capture sua localização para ver o gráfico"
         />
       </n-space>
     </n-card>
@@ -210,11 +219,6 @@ use([LineChart, GridComponent, TooltipComponent, LegendComponent, DataZoomCompon
 interface CulturaOption {
   zarc_crop_code: string
   cultura_nome: string
-}
-interface MunicipioOption {
-  geocodigo: string
-  nome: string
-  uf: string
 }
 interface RiscoPonto {
   decendio: number
@@ -250,11 +254,11 @@ const MESES_CURTOS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'S
 
 // The 6 soil×management combos, each with its own line colour.
 const COMBOS = [
-  { key: '1-sequeiro', label: 'Arenoso · Sequeiro' },
+  { key: '1-sequeiro', label: 'Arenoso · Sequeiro (chuva)' },
   { key: '1-irrigado', label: 'Arenoso · Irrigado' },
-  { key: '2-sequeiro', label: 'Médio · Sequeiro' },
+  { key: '2-sequeiro', label: 'Médio · Sequeiro (chuva)' },
   { key: '2-irrigado', label: 'Médio · Irrigado' },
-  { key: '3-sequeiro', label: 'Argiloso · Sequeiro' },
+  { key: '3-sequeiro', label: 'Argiloso · Sequeiro (chuva)' },
   { key: '3-irrigado', label: 'Argiloso · Irrigado' },
 ]
 const COMBO_COLORS: Record<string, string> = {
@@ -274,17 +278,18 @@ const cropCode = ref<string | null>(null)
 const culturaResults = ref<CulturaOption[]>([])
 const culturaLoading = ref(false)
 
-const municipioCode = ref<string | null>(null)
-const municipioResults = ref<MunicipioOption[]>([])
-const municipioLoading = ref(false)
-
 const lat = ref<number | null>(null)
 const lon = ref<number | null>(null)
 const geoLoading = ref(false)
 const temLocal = computed(() => lat.value !== null && lon.value !== null)
 
 const safra = ref<string | null>(null)
-const combosVisiveis = ref<string[]>(COMBOS.map((c) => c.key))
+// Empty by default so the user explicitly opts into the combos they care
+// about — six pre-checked lines on first render was a noisy chart that
+// most users immediately had to uncheck. The chart's empty state ("no
+// lines drawn") reads as "tick what you want to see" rather than as a
+// bug.
+const combosVisiveis = ref<string[]>([])
 
 const resultado = ref<RiscoAnualResult | null>(null)
 const loading = ref(false)
@@ -309,9 +314,6 @@ const culturaOptions = computed<SelectOption[]>(() =>
 function alwaysShow(): boolean {
   return true
 }
-const municipioOptions = computed<SelectOption[]>(() =>
-  municipioResults.value.map((m) => ({ label: `${m.nome}/${m.uf}`, value: m.geocodigo })),
-)
 const safraOptions = computed(() =>
   (resultado.value?.safras_disponiveis ?? []).map((s) => ({ label: s, value: s })),
 )
@@ -330,7 +332,7 @@ const municipioLabelAtual = computed(() => {
   if (resultado.value?.municipio_nome) {
     return `${resultado.value.municipio_nome}${resultado.value.uf ? `/${resultado.value.uf}` : ''}`
   }
-  return municipioOptions.value.find((o) => o.value === municipioCode.value)?.label ?? 'esse município'
+  return 'esse município'
 })
 
 // ── Busca remota (debounced) ──────────────────────────────────────────────
@@ -350,24 +352,6 @@ function onCulturaSearch(q: string) {
   }, 300)
 }
 
-let municipioTimer: ReturnType<typeof setTimeout> | null = null
-function onMunicipioSearch(q: string) {
-  if (municipioTimer) clearTimeout(municipioTimer)
-  if (q.trim().length < 2) { municipioResults.value = []; return }
-  municipioLoading.value = true
-  municipioTimer = setTimeout(async () => {
-    try {
-      const res = await api.get(`/auth/zarc/municipios?q=${encodeURIComponent(q.trim())}`)
-      municipioResults.value = res.ok ? await res.json() : []
-    } catch { municipioResults.value = [] } finally { municipioLoading.value = false }
-  }, 300)
-}
-
-// Picking a município overrides any captured GPS location, and vice-versa.
-function onMunicipioPick() {
-  lat.value = null
-  lon.value = null
-}
 function usarMinhaLocalizacao() {
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
     message.error('Geolocalização não é suportada neste navegador')
@@ -376,7 +360,6 @@ function usarMinhaLocalizacao() {
   geoLoading.value = true
   navigator.geolocation.getCurrentPosition(
     (pos) => {
-      municipioCode.value = null
       lat.value = pos.coords.latitude
       lon.value = pos.coords.longitude
       geoLoading.value = false
@@ -392,7 +375,7 @@ function usarMinhaLocalizacao() {
 
 // ── Consulta ──────────────────────────────────────────────────────────────
 async function buscar() {
-  if (!cropCode.value || (!municipioCode.value && !temLocal.value)) {
+  if (!cropCode.value || !temLocal.value) {
     resultado.value = null
     return
   }
@@ -400,9 +383,11 @@ async function buscar() {
   try {
     // `crop` is the existing query param the backend already accepts (see
     // `getZarcRiscoAnual` → `ZarcService.riskOverYear({ zarcCropCode })`).
+    // Município is always resolved server-side from lat/lon now that the
+    // free-text município picker is gone.
     const params = new URLSearchParams({ crop: cropCode.value })
-    if (municipioCode.value) params.set('municipio', municipioCode.value)
-    else { params.set('lat', String(lat.value)); params.set('lon', String(lon.value)) }
+    params.set('lat', String(lat.value))
+    params.set('lon', String(lon.value))
     if (safra.value) params.set('safra', safra.value)
 
     const res = await api.get(`/auth/zarc/risco-anual?${params.toString()}`)
@@ -425,6 +410,32 @@ async function buscar() {
 // Only the safra re-fetches on its own, and only once a graph is already shown.
 // (combosVisiveis just toggles which lines are drawn — never a fetch.)
 watch(safra, () => { if (resultado.value) buscar() })
+
+// ── Default chart window: past 1 month + next 5 months ─────────────────────
+// The ZARC chart's x-axis is 36 decêndios (3 per month, Jan→Dec). The user
+// almost always cares about "what can I plant *now-ish*" — so on first
+// render we zoom the chart to a 6-month window centered slightly behind
+// today (1 month past + 5 months future). Past edge clamps to January, end
+// edge clamps to December, so the window may be shorter than 6 months near
+// the year boundaries.
+//
+// Returned as `{ start, end }` percentages of the 36-decêndio total,
+// because that's what ECharts's `dataZoom` accepts. Computed at chartOption
+// evaluation time (not at module load) so a long-running session that
+// crosses midnight on the 1st of a new month picks up the new defaults
+// next time the chart re-renders.
+function defaultZarcZoomWindow(): { start: number; end: number } {
+    const now = new Date()
+    const currentMonth = now.getMonth() + 1  // 1..12
+    const pastMonth = Math.max(1, currentMonth - 1)        // past month, clamped
+    const endMonth = Math.min(12, currentMonth + 5)        // 5 future months, clamped
+    const startDec = (pastMonth - 1) * 3 + 1               // first decêndio of pastMonth
+    const endDec = (endMonth - 1) * 3 + 3                  // last decêndio of endMonth
+    return {
+        start: ((startDec - 1) / 36) * 100,
+        end: (endDec / 36) * 100,
+    }
+}
 
 // ── Opção do ECharts ──────────────────────────────────────────────────────
 const chartOption = computed<EChartsOption>(() => {
@@ -485,10 +496,17 @@ const chartOption = computed<EChartsOption>(() => {
       axisLabel: { color: axis, formatter: '{value}%' },
       splitLine: { lineStyle: { color: split } },
     },
-    dataZoom: [
-      { type: 'inside', xAxisIndex: 0 },
-      { type: 'slider', xAxisIndex: 0, height: 16, bottom: 6, borderColor: split },
-    ],
+    dataZoom: (() => {
+      // Both controls share the same start/end window so the slider's
+      // initial position matches what the chart actually shows. `inside`
+      // alone enables pinch/scroll-zoom; `slider` adds the draggable bar
+      // the user can grab to widen the window beyond the default 6 months.
+      const { start, end } = defaultZarcZoomWindow()
+      return [
+        { type: 'inside', xAxisIndex: 0, start, end },
+        { type: 'slider', xAxisIndex: 0, height: 16, bottom: 6, borderColor: split, start, end },
+      ]
+    })(),
     series: ticked.map((c) => {
       const d = dataByKey.get(c.key)
       return {
@@ -523,21 +541,58 @@ function goBack() {
   max-width: 95vw
   margin: 0 auto
 
+  // Override Naive UI's default n-card-header style (left-aligned, semi-
+  // bold) so the page title "Risco ZARC X tempo" reads as the same
+  // bold-white-centered heading the rest of the app uses on its h1
+  // (MeusGrupos, MinhasPlantas, EspecieProfile). `:deep()` is required
+  // because `.n-card-header__main` is rendered by the n-card component
+  // itself and lives behind that component's scope.
+  :deep(.n-card-header__main)
+    text-align: center
+    font-size: 1.3rem
+    font-weight: bold
+    color: white
+
+// Plant-sprout icon next to the title text. n-icon's default inline-block /
+// vertical-align: baseline sits slightly low against the 1.3rem bold title;
+// nudging it to middle + a tiny right gap puts it on the title's optical
+// centerline, same way it reads on the entry button in MinhasPlantas.
+.titulo-icon
+  vertical-align: middle
+  margin-right: 6px
+
 .intro
   font-size: 0.9rem
   line-height: 1.5
   color: rgba(255, 255, 255, 0.75)
   margin: 0
 
+// Each form section (Espécie, Município, Combinações) is now constrained
+// and centered in the card. Capping at 400px keeps the inputs from feeling
+// like wide bars across a desktop card, and `margin: 0 auto` centers the
+// whole block so the n-select dropdown that pops up below it also reads as
+// centered (Naive UI's consistent-menu-width makes the menu match the
+// trigger width, and a centered trigger ⇒ centered menu).
 .campo
   display: flex
   flex-direction: column
   gap: 6px
+  width: 100%
+  max-width: 400px
+  margin: 0 auto
 
+// Labels are now visual *section titles* (was small-grey body text). White,
+// bold, slightly larger, centered above the input — same role the page h1
+// plays, just one rung down in the hierarchy. `margin-top: 1rem` adds
+// breathing room above every section heading on top of the n-space's
+// `size="large"` gap, so the form reads as a stack of distinct sections
+// instead of one continuous list of inputs.
 .campo-label
-  font-size: 0.85rem
-  font-weight: 500
-  color: rgba(255, 255, 255, 0.7)
+  font-size: 1.1rem
+  font-weight: bold
+  color: white
+  text-align: center
+  margin-top: 1rem
 
 // Espécie picker control: 1/3 taller than the default (34px → ~45px) to give
 // the two-line popular/scientific label room.
@@ -552,15 +607,25 @@ function goBack() {
 .combos-grid
   display: grid
   grid-template-columns: repeat(2, minmax(0, 1fr))
-  gap: 30px
+  // Reduced from 30px → 10px (kept 1/3, dropped 2/3) — the six combo
+  // checkboxes now sit closer together so the group reads as one
+  // compact control rather than scattered tick boxes.
+  gap: 10px
 
 // On phones, stack the combos one per row so each gets the full screen width.
 @media (max-width: 640px)
   .combos-grid
     grid-template-columns: 1fr
-  // Center the "Usar minha localização" button (it's a max-content flex item).
-  .geo-btn
-    align-self: center
+
+// Let the geolocation button's label wrap on small screens instead of overflowing
+// — mirrors the same pattern OQuePlantar.vue uses on its "Onde?" button.
+.btn-mobile-wrap
+  height: auto
+  min-height: var(--n-height)
+  :deep(.n-button__content)
+    white-space: normal
+    text-align: center
+    padding: 5px 0
 
 .combo-item
   display: inline-flex
@@ -609,8 +674,8 @@ function goBack() {
 </style>
 
 <!-- Global: the select menu is teleported to <body>, so scoped CSS can't reach
-     it. Scoped to .especie-menu (set via :menu-props) so only this picker's
-     options get the extra spacing/divider. -->
+     it. Scoped to .especie-menu / .municipio-menu (set via :menu-props) so
+     only these two pickers get the rules. -->
 <style>
 .especie-menu .n-base-select-option {
   padding-top: 15px;
@@ -619,5 +684,20 @@ function goBack() {
 }
 .especie-menu .n-base-select-option:last-child {
   border-bottom: none;
+}
+
+/*
+ * EspecieProfile.vue ships an unscoped `.n-base-select-menu { min-width: 320px }`
+ * rule that leaks into every other view that mounts after it (Vue's unscoped
+ * `<style>` is appended once and persists). For RiscoZarcEspecie the espécie
+ * picker is now constrained to 400px wide and centered in the card — but
+ * that leaked min-width forces the dropdown to ≥320px, which on narrow
+ * phones overflows and misaligns. Override with `min-width: 0 !important`
+ * so Naive UI's default `consistent-menu-width` behavior (menu width =
+ * trigger width) wins, putting the dropdown exactly under and the same
+ * size as the centered input.
+ */
+.especie-menu {
+  min-width: 0 !important;
 }
 </style>

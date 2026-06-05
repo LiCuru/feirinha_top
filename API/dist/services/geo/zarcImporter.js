@@ -41,6 +41,31 @@ const MUN_BATCH = 1000;
 // makes a naive "throw it back at Prisma" loop safe here; we wouldn't do
 // this around a non-idempotent statement.
 const RETRY_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024']);
+// Network disconnects that surface as `PrismaClientInitializationError` carry
+// no `code` field (the error fires before Prisma can assign one), so the
+// `RETRY_CODES` lookup misses. Match by error class name + on the canonical
+// "Can't reach database server" message Prisma emits in that path. Same end
+// behavior — disconnect, sleep, reconnect, retry — just a wider net so the
+// long ZARC import doesn't die on the first DigitalOcean PgBouncer blip.
+function isTransientConnectionError(e) {
+    if (!e)
+        return false;
+    if (RETRY_CODES.has(e.code ?? ''))
+        return true;
+    const name = e?.name ?? e?.constructor?.name ?? '';
+    if (name === 'PrismaClientInitializationError')
+        return true;
+    if (name === 'PrismaClientRustPanicError')
+        return true;
+    const msg = String(e?.message ?? '');
+    if (/Can't reach database server/i.test(msg))
+        return true;
+    if (/Connection reset by peer/i.test(msg))
+        return true;
+    if (/ECONNRESET|ETIMEDOUT|EHOSTUNREACH/i.test(msg))
+        return true;
+    return false;
+}
 async function withDbRetry(label, fn, maxAttempts = 6) {
     let attempt = 0;
     // eslint-disable-next-line no-constant-condition
@@ -50,14 +75,14 @@ async function withDbRetry(label, fn, maxAttempts = 6) {
         }
         catch (e) {
             attempt++;
-            const code = e?.code ?? '';
-            if (!RETRY_CODES.has(code) || attempt >= maxAttempts)
+            if (!isTransientConnectionError(e) || attempt >= maxAttempts)
                 throw e;
             // Exponential backoff capped at 60s. Disconnect first so the
             // next call forces a fresh handshake — without this Prisma can
             // hand back the same poisoned connection on the next query.
             const waitMs = Math.min(2000 * 2 ** (attempt - 1), 60000);
-            console.warn(`⚠ ${label} falhou (${code}); retry ${attempt}/${maxAttempts - 1} em ${waitMs / 1000}s…`);
+            const tag = e?.code || e?.name || 'disconnect';
+            console.warn(`⚠ ${label} falhou (${tag}); retry ${attempt}/${maxAttempts - 1} em ${waitMs / 1000}s…`);
             try {
                 await prismaClient_1.prisma.$disconnect();
             }

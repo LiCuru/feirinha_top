@@ -247,6 +247,14 @@ CREATE TABLE funcionalidade (
 --                     to access /moderacao in the frontend. Gated by the
 --                     `requireGrant('moderacao', 'gerenciar')` middleware on
 --                     every moderation endpoint.
+--     revisor_botanico → credentialed reviewer of crowdsourced botanical
+--                     contributions (Phase 4 of CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md).
+--                     Granted to agronomists, extension agents (EMATER), university
+--                     extension professors (UFV/UFRRJ/ESALQ), EMBRAPA researchers,
+--                     and agroecology cooperative representatives. Reviewer
+--                     confirmation surfaces as a badge on the entry; non-confirmed
+--                     entries still display. Gated by
+--                     `requireGrant('revisor_botanico', 'gerenciar')`.
 INSERT INTO funcionalidade (funcionalidade) VALUES
     ('plantas'),
     ('pessoas'),
@@ -256,7 +264,8 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('planta_admin'),
     ('seguranca'),
     ('compliance'),
-    ('moderacao')
+    ('moderacao'),
+    ('revisor_botanico')
 ON CONFLICT (funcionalidade) DO NOTHING;
 
 -- acesso
@@ -893,17 +902,31 @@ INSERT INTO uso_economico (uso_economico, descricao_pt, created_by) VALUES
     ('Combustível',                       'Lenha ou carvão.',                                     '00000000-0000-0000-0000-000000000001'),
     ('Cosméticos',                        'Óleos, extratos para cuidados pessoais.',              '00000000-0000-0000-0000-000000000001');
 
+-- Marco Legal taxonomy block — same six columns appear on every crowdsourced
+-- botanical contribution table. See API/docs/CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md
+-- and API/docs/politica_conhecimento_tradicional.md.
+
 -- especie_habitat_natural
 CREATE TABLE especie_habitat_natural (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     variedade_id UUID,
     habitat_natural_id UUID NOT NULL,
-    
+
     localizacao_id UUID,
-    expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    tipo_conhecimento      VARCHAR(40) NOT NULL DEFAULT 'experiencia_pessoal'
+        CHECK (tipo_conhecimento IN ('experiencia_pessoal', 'fonte_publicada')),
+    fonte_citacao          TEXT,
+    declaracao_marco_legal BOOLEAN NOT NULL DEFAULT FALSE,
+    attestation_at         TIMESTAMP(3),
+
+    -- Reviewer hierarchy (Phase 4 — revisor_botanico funcionalidade).
+    revisor_id           UUID,
+    revisor_validated_at TIMESTAMP(3),
+    revisor_nota         TEXT
 );
 
 COMMENT ON TABLE especie_habitat_natural IS 'Natural habitats where species are found';
@@ -914,11 +937,21 @@ CREATE TABLE especie_polinizacao (
     especie_id UUID NOT NULL,
     variedade_id UUID,
     polinizacao_id UUID NOT NULL,
-    
+
     localizacao_id UUID,
-    expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    tipo_conhecimento      VARCHAR(40) NOT NULL DEFAULT 'experiencia_pessoal'
+        CHECK (tipo_conhecimento IN ('experiencia_pessoal', 'fonte_publicada')),
+    fonte_citacao          TEXT,
+    declaracao_marco_legal BOOLEAN NOT NULL DEFAULT FALSE,
+    attestation_at         TIMESTAMP(3),
+
+    -- Reviewer hierarchy (Phase 4 — revisor_botanico funcionalidade).
+    revisor_id           UUID,
+    revisor_validated_at TIMESTAMP(3),
+    revisor_nota         TEXT
 );
 
 COMMENT ON TABLE especie_polinizacao IS 'Pollination types and methods';
@@ -933,9 +966,19 @@ CREATE TABLE especie_preferencia_solo (
     variedade_id UUID,
     preferencia_solo TEXT NOT NULL,
     localizacao_id UUID,
-    expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    tipo_conhecimento      VARCHAR(40) NOT NULL DEFAULT 'experiencia_pessoal'
+        CHECK (tipo_conhecimento IN ('experiencia_pessoal', 'fonte_publicada')),
+    fonte_citacao          TEXT,
+    declaracao_marco_legal BOOLEAN NOT NULL DEFAULT FALSE,
+    attestation_at         TIMESTAMP(3),
+
+    -- Reviewer hierarchy (Phase 4 — revisor_botanico funcionalidade).
+    revisor_id           UUID,
+    revisor_validated_at TIMESTAMP(3),
+    revisor_nota         TEXT
 );
 
 COMMENT ON TABLE especie_preferencia_solo IS 'Soil type preferences';
@@ -946,11 +989,21 @@ CREATE TABLE especie_luz (
     especie_id UUID NOT NULL,
     variedade_id UUID,
     luz_id UUID NOT NULL,
-    
+
     localizacao_id UUID,
-    expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    tipo_conhecimento      VARCHAR(40) NOT NULL DEFAULT 'experiencia_pessoal'
+        CHECK (tipo_conhecimento IN ('experiencia_pessoal', 'fonte_publicada')),
+    fonte_citacao          TEXT,
+    declaracao_marco_legal BOOLEAN NOT NULL DEFAULT FALSE,
+    attestation_at         TIMESTAMP(3),
+
+    -- Reviewer hierarchy (Phase 4 — revisor_botanico funcionalidade).
+    revisor_id           UUID,
+    revisor_validated_at TIMESTAMP(3),
+    revisor_nota         TEXT
 );
 
 COMMENT ON TABLE especie_luz IS 'Light requirements (full sun, partial shade, shade, etc.)';
@@ -961,11 +1014,21 @@ CREATE TABLE especie_necessidade_agua (
     especie_id UUID NOT NULL,
     variedade_id UUID,
     necessidade_agua_id UUID NOT NULL,
-    
+
     localizacao_id UUID,
-    expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    tipo_conhecimento      VARCHAR(40) NOT NULL DEFAULT 'experiencia_pessoal'
+        CHECK (tipo_conhecimento IN ('experiencia_pessoal', 'fonte_publicada')),
+    fonte_citacao          TEXT,
+    declaracao_marco_legal BOOLEAN NOT NULL DEFAULT FALSE,
+    attestation_at         TIMESTAMP(3),
+
+    -- Reviewer hierarchy (Phase 4 — revisor_botanico funcionalidade).
+    revisor_id           UUID,
+    revisor_validated_at TIMESTAMP(3),
+    revisor_nota         TEXT
 );
 
 COMMENT ON TABLE especie_necessidade_agua IS 'Water requirements (low, medium, high, etc.)';
@@ -976,11 +1039,21 @@ CREATE TABLE especie_uso_economico (
     especie_id UUID NOT NULL,
     variedade_id UUID,
     uso_economico_id UUID NOT NULL,
-    
+
     localizacao_id UUID,
-    expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    tipo_conhecimento      VARCHAR(40) NOT NULL DEFAULT 'experiencia_pessoal'
+        CHECK (tipo_conhecimento IN ('experiencia_pessoal', 'fonte_publicada')),
+    fonte_citacao          TEXT,
+    declaracao_marco_legal BOOLEAN NOT NULL DEFAULT FALSE,
+    attestation_at         TIMESTAMP(3),
+
+    -- Reviewer hierarchy (Phase 4 — revisor_botanico funcionalidade).
+    revisor_id           UUID,
+    revisor_validated_at TIMESTAMP(3),
+    revisor_nota         TEXT
 );
 
 COMMENT ON TABLE especie_uso_economico IS 'Economic uses of the species';
@@ -991,11 +1064,21 @@ CREATE TABLE especie_propagacao (
     especie_id UUID NOT NULL,
     variedade_id UUID,
     propagacao_id UUID NOT NULL,
-    
+
     localizacao_id UUID,
-    expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    tipo_conhecimento      VARCHAR(40) NOT NULL DEFAULT 'experiencia_pessoal'
+        CHECK (tipo_conhecimento IN ('experiencia_pessoal', 'fonte_publicada')),
+    fonte_citacao          TEXT,
+    declaracao_marco_legal BOOLEAN NOT NULL DEFAULT FALSE,
+    attestation_at         TIMESTAMP(3),
+
+    -- Reviewer hierarchy (Phase 4 — revisor_botanico funcionalidade).
+    revisor_id           UUID,
+    revisor_validated_at TIMESTAMP(3),
+    revisor_nota         TEXT
 );
 
 COMMENT ON TABLE especie_propagacao IS 'Propagation methods (seed, cutting, division, etc.)';
@@ -1023,17 +1106,35 @@ CREATE TABLE propriedade_medicinal (
     banned_at TIMESTAMP(3)
 );
 
--- especie_propriedade_medicinal (crowdsourced data with voting)
+-- especie_propriedade_medicinal (crowdsourced botanical data — see
+-- API/docs/CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md for the design
+-- behind the tipo_conhecimento taxonomy and the non-voting validation).
 CREATE TABLE especie_propriedade_medicinal (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     variedade_id UUID,
     propriedade_medicinal_id UUID NOT NULL,
-    
+
     localizacao_id UUID,
-    expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    -- Marco Legal da Biodiversidade taxonomy (Lei 13.123/2015). See
+    -- API/docs/politica_conhecimento_tradicional.md for the full posture.
+    --   experiencia_pessoal → contributor's own observation; default
+    --   fonte_publicada     → cited public source (fonte_citacao required at app layer)
+    -- The conhecimento_tradicional category was deliberately removed from
+    -- the platform — see politica_conhecimento_tradicional.md § 1.3.
+    tipo_conhecimento      VARCHAR(40) NOT NULL DEFAULT 'experiencia_pessoal'
+        CHECK (tipo_conhecimento IN ('experiencia_pessoal', 'fonte_publicada')),
+    fonte_citacao          TEXT,
+    declaracao_marco_legal BOOLEAN NOT NULL DEFAULT FALSE,           -- contributor attestation at submission
+    attestation_at         TIMESTAMP(3),                             -- when the attestation was given
+
+    -- Reviewer hierarchy (Phase 4 — revisor_botanico funcionalidade).
+    revisor_id           UUID,
+    revisor_validated_at TIMESTAMP(3),
+    revisor_nota         TEXT
 );
 
 -- propriedade_agroecologica
@@ -1062,20 +1163,33 @@ INSERT INTO propriedade_agroecologica (nome, descricao, created_by) VALUES
     ('Controle de plantas espontâneas', 'Suprime o crescimento de plantas indesejadas.',                '00000000-0000-0000-0000-000000000001'),
     ('Atrai fauna',                 'Fornece alimento ou abrigo para aves e outros animais.',           '00000000-0000-0000-0000-000000000001');
 
--- especie_propriedade_agroecologica (crowdsourced data with voting)
+-- especie_propriedade_agroecologica (crowdsourced botanical data — see the
+-- strategy + Marco Legal taxonomy notes above on especie_propriedade_medicinal).
 CREATE TABLE especie_propriedade_agroecologica (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     variedade_id UUID,
     propriedade_agroecologica_id UUID NOT NULL,
-    
+
     localizacao_id UUID,
-    expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    -- Marco Legal da Biodiversidade taxonomy. See politica_conhecimento_tradicional.md.
+    tipo_conhecimento      VARCHAR(40) NOT NULL DEFAULT 'experiencia_pessoal'
+        CHECK (tipo_conhecimento IN ('experiencia_pessoal', 'fonte_publicada')),
+    fonte_citacao          TEXT,
+    declaracao_marco_legal BOOLEAN NOT NULL DEFAULT FALSE,
+    attestation_at         TIMESTAMP(3),
+
+    -- Reviewer hierarchy (Phase 4 — revisor_botanico funcionalidade).
+    revisor_id           UUID,
+    revisor_validated_at TIMESTAMP(3),
+    revisor_nota         TEXT
 );
 
--- especie_mes_evento (crowdsourced data with voting - unified phenological events)
+-- especie_mes_evento (crowdsourced phenological events — see the strategy
+-- + Marco Legal taxonomy notes above on especie_propriedade_medicinal).
 CREATE TABLE especie_mes_evento (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
@@ -1084,19 +1198,40 @@ CREATE TABLE especie_mes_evento (
     mes INTEGER NOT NULL CHECK (mes BETWEEN 1 AND 12),
 
     localizacao_id UUID,
-    expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    -- Unique per species/variety + event type + month
-    UNIQUE(especie_id, variedade_id, tipo_evento, mes)
+    -- Marco Legal da Biodiversidade taxonomy. See politica_conhecimento_tradicional.md.
+    tipo_conhecimento      VARCHAR(40) NOT NULL DEFAULT 'experiencia_pessoal'
+        CHECK (tipo_conhecimento IN ('experiencia_pessoal', 'fonte_publicada')),
+    fonte_citacao          TEXT,
+    declaracao_marco_legal BOOLEAN NOT NULL DEFAULT FALSE,
+    attestation_at         TIMESTAMP(3),
+
+    -- Reviewer hierarchy (Phase 4 — revisor_botanico funcionalidade).
+    -- Confirmation by a credentialed reviewer surfaces as a badge on the
+    -- entry; non-confirmed entries still display. FK constraint on revisor_id
+    -- is added in the FK block at the bottom of this file.
+    revisor_id           UUID,
+    revisor_validated_at TIMESTAMP(3),
+    revisor_nota         TEXT,
+
+    -- Phase 5 of CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md: the consensus
+    -- signal is "N independent contributors said this". For that to surface,
+    -- multiple users must be able to add the same (tipo_evento, mes) for the
+    -- same especie — each user's row stands as one independent observation.
+    -- The same user still can't double-add the same combination (the
+    -- uniqueness includes created_by). Pre-Phase 5 this was per (especie,
+    -- variedade, tipo_evento, mes).
+    UNIQUE(especie_id, variedade_id, tipo_evento, mes, created_by)
 );
 
 COMMENT ON TABLE especie_mes_evento IS 'Unified table for phenological events (planting, flowering, fruiting)';
 COMMENT ON COLUMN especie_mes_evento.tipo_evento IS 'Event type: plantio, floracao, frutificacao';
 COMMENT ON COLUMN especie_mes_evento.mes IS 'Month number 1-12 (1=January, 12=December)';
 
--- especie_dias_plantio_colheita (crowdsourced data with voting)
+-- especie_dias_plantio_colheita (crowdsourced botanical data — see the
+-- strategy + Marco Legal taxonomy notes above on especie_propriedade_medicinal).
 CREATE TABLE especie_dias_plantio_colheita (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
@@ -1104,12 +1239,88 @@ CREATE TABLE especie_dias_plantio_colheita (
     dias_min INTEGER,
     dias_max INTEGER,
     parte_da_planta_id UUID,
-    
+
     localizacao_id UUID,
-    expert_data BOOLEAN DEFAULT FALSE,
     created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    -- Marco Legal da Biodiversidade taxonomy. See politica_conhecimento_tradicional.md.
+    tipo_conhecimento      VARCHAR(40) NOT NULL DEFAULT 'experiencia_pessoal'
+        CHECK (tipo_conhecimento IN ('experiencia_pessoal', 'fonte_publicada')),
+    fonte_citacao          TEXT,
+    declaracao_marco_legal BOOLEAN NOT NULL DEFAULT FALSE,
+    attestation_at         TIMESTAMP(3),
+
+    -- Reviewer hierarchy (Phase 4 — revisor_botanico funcionalidade).
+    revisor_id           UUID,
+    revisor_validated_at TIMESTAMP(3),
+    revisor_nota         TEXT
 );
+
+-- =============================================================================
+-- BOTANICAL DISCUSSION THREADS (Phase 6 of CROWDSOURCING_BOTANICAL_DATA_STRATEGY)
+-- =============================================================================
+-- One thread per "cell": (especie, dimensao_tipo, optional regiao_chave). A
+-- cell maps to one of the 11 categoria keys used by EspecieProfileService
+-- (habitat_natural, luz, ..., propriedade_agroecologica). The dimensao_tipo
+-- enum is NOT enforced in the schema — service-side validation
+-- (DiscussaoBotanicaService) is the source of truth, matching the rest of
+-- the especie_* tables where the categoria registry lives in TypeScript.
+--
+-- regiao_chave is the same UF granularity used by the Phase 5 consensus
+-- rollup. NULL means "any region" (cross-UF discussion).
+--
+-- Soft-delete (`removido` + `removido_por` + `removido_em`) keeps the audit
+-- trail intact and preserves reply threading; the corpo is redacted at the
+-- service layer when reading. Moderators (`moderacao / gerenciar`) are the
+-- only callers permitted to flip removido on someone else's message.
+CREATE TABLE botanical_discussao (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id    UUID NOT NULL,
+    dimensao_tipo VARCHAR(40) NOT NULL,
+    regiao_chave  VARCHAR(40),
+    criado_por    UUID NOT NULL,
+    criado_em     TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    corpo         TEXT NOT NULL,
+    em_resposta_a UUID,
+    removido      BOOLEAN NOT NULL DEFAULT FALSE,
+    removido_por  UUID,
+    removido_em   TIMESTAMP(3)
+);
+
+CREATE INDEX idx_botanical_discussao_cell
+    ON botanical_discussao (especie_id, dimensao_tipo, regiao_chave, criado_em);
+CREATE INDEX idx_botanical_discussao_em_resposta_a
+    ON botanical_discussao (em_resposta_a)
+    WHERE em_resposta_a IS NOT NULL;
+CREATE INDEX idx_botanical_discussao_criado_por
+    ON botanical_discussao (criado_por);
+-- Moderation queue feed: pending (non-removido) messages ordered by recency.
+CREATE INDEX idx_botanical_discussao_pending_moderation
+    ON botanical_discussao (criado_em DESC)
+    WHERE removido = FALSE;
+
+ALTER TABLE botanical_discussao
+ADD CONSTRAINT fk_botanical_discussao_especie_id
+    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
+ALTER TABLE botanical_discussao
+ADD CONSTRAINT fk_botanical_discussao_criado_por
+    FOREIGN KEY (criado_por) REFERENCES usuario(id) ON DELETE CASCADE;
+-- Self-reference for reply threading. ON DELETE CASCADE would cascade through
+-- a thread when the root is deleted; with soft-delete the actual DB-level
+-- delete is rare, so the cascade is acceptable (and keeps orphaned replies
+-- from accumulating in pathological cases).
+ALTER TABLE botanical_discussao
+ADD CONSTRAINT fk_botanical_discussao_em_resposta_a
+    FOREIGN KEY (em_resposta_a) REFERENCES botanical_discussao(id) ON DELETE CASCADE;
+ALTER TABLE botanical_discussao
+ADD CONSTRAINT fk_botanical_discussao_removido_por
+    FOREIGN KEY (removido_por) REFERENCES usuario(id) ON DELETE SET NULL;
+
+COMMENT ON TABLE botanical_discussao IS 'Phase 6 threaded discussion per (especie, dimensao_tipo, optional regiao_chave). See API/docs/CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md.';
+COMMENT ON COLUMN botanical_discussao.dimensao_tipo IS 'One of the 11 categoria keys used by EspecieProfileService (habitat_natural, luz, ..., propriedade_agroecologica). Validated service-side.';
+COMMENT ON COLUMN botanical_discussao.regiao_chave IS 'UF code (e.g. SP, RJ). NULL = cross-region discussion. Matches the Phase 5 consensus granularity.';
+COMMENT ON COLUMN botanical_discussao.removido IS 'Soft-delete flag. corpo is redacted at the service layer when removido=TRUE. Moderators (moderacao/gerenciar) are the only callers permitted to remove others'' messages.';
 
 -- =============================================================================
 -- MARKETPLACE SYSTEM (MVP)
@@ -4547,6 +4758,7 @@ INSERT INTO tabela (nome) VALUES
     ('especie_propriedade_agroecologica'),
     ('especie_mes_evento'),
     ('especie_dias_plantio_colheita'),
+    ('botanical_discussao'),
     ('contributor_badge'),
     ('usuario_badge'),
     ('funcionalidade'),

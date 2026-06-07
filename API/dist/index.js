@@ -469,6 +469,18 @@ taskRouter.get('/auth/especies/:especieId/profile', ...A, (0, validation_1.valid
 taskRouter.get('/auth/especies/:especieId/profile/fotos', ...A, (0, validation_1.validateParams)(validationPerfil_1.especieIdParams), especie_controllers_1.getEspecieProfileFotos);
 taskRouter.post('/auth/especies/:especieId/profile/:categoria', ...A, (0, validation_1.validateParams)(validationPerfil_1.especieIdParams), especie_controllers_1.addEspecieProfileEntry);
 taskRouter.delete('/auth/especies/:especieId/profile/:categoria/:entryId', ...A, (0, validation_1.validateParams)(validationPerfil_1.especieIdParams), especie_controllers_1.deleteEspecieProfileEntry);
+// Phase 4 reviewer hierarchy — gated by `revisor_botanico/gerenciar`. The
+// grant is issued one-on-one to vetted reviewers (agronomists, extension
+// agents, university extension professors, EMBRAPA researchers). See
+// CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md.
+taskRouter.post('/auth/especies/:especieId/profile/:categoria/:entryId/confirm', ...A, (0, adminAuth_1.requireGrant)('revisor_botanico', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.especieIdParams), especie_controllers_1.confirmEspecieProfileEntry);
+taskRouter.post('/auth/especies/:especieId/profile/:categoria/:entryId/unconfirm', ...A, (0, adminAuth_1.requireGrant)('revisor_botanico', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.especieIdParams), especie_controllers_1.unconfirmEspecieProfileEntry);
+// Phase 6 — threaded discussion per cell (especie, categoria, optional UF).
+// Reads + posts are auth-gated only; removal is gated in-controller (author
+// OR moderacao grant).
+taskRouter.get('/auth/especies/:especieId/discussao/:dimensao', ...A, (0, validation_1.validateParams)(validationPerfil_1.especieIdParams), especie_controllers_1.listBotanicalDiscussao);
+taskRouter.post('/auth/especies/:especieId/discussao/:dimensao', ...A, (0, validation_1.validateParams)(validationPerfil_1.especieIdParams), especie_controllers_1.postBotanicalDiscussao);
+taskRouter.delete('/auth/discussao/:messageId', ...A, especie_controllers_1.removeBotanicalDiscussao);
 // Planta-admin: species deduplication. Gated by the planta_admin/gerenciar grant.
 taskRouter.get('/admin/especies/unificacoes', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('planta_admin', 'gerenciar'), especie_controllers_1.listEspecieUnificacoes);
 taskRouter.post('/admin/especies/unificar', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('planta_admin', 'gerenciar'), (0, validation_1.validateBody)(validationPerfil_1.mergeEspeciesBody), especie_controllers_1.mergeEspecies);

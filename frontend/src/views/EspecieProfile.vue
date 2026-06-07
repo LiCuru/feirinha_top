@@ -180,10 +180,63 @@
               description="Nenhum dado ainda — seja o primeiro a contribuir."
             />
             <ul v-else class="entry-list">
-              <li v-for="e in cat.entries" :key="e.id" class="entry">
+              <li v-for="(e, idx) in cat.entries" :key="e.id" class="entry">
                 <span class="entry-valor">{{ entryLabel(cat, e) }}</span>
                 <span v-if="e.descricao" class="entry-desc">{{ e.descricao }}</span>
-                <n-tag v-if="e.expert_data" size="tiny" type="success" round>expert</n-tag>
+                <!--
+                  Phase 5 consensus signal: shown once per cluster, on the
+                  first entry of the cluster (entries are server-sorted so
+                  cluster members are contiguous). Carries the contributor
+                  count + the UFs covered. No score number, by design —
+                  factual counts only ("3 contribuintes em SP, MG").
+                -->
+                <n-tag
+                  v-if="isFirstOfCluster(cat, idx) && e.consensus && e.consensus.cluster_contributor_count > 1"
+                  size="tiny" type="default" round
+                  class="consensus-pill"
+                >
+                  👥 {{ e.consensus.cluster_contributor_count }} contribuintes<template
+                    v-if="e.consensus.cluster_regions.length > 0"
+                  > em {{ e.consensus.cluster_regions.join(', ') }}</template>
+                </n-tag>
+                <n-tag
+                  v-if="e.consensus?.cluster_viewer_region_match && isFirstOfCluster(cat, idx)"
+                  size="tiny" type="primary" round
+                  class="consensus-pill"
+                >🗺 sua região</n-tag>
+                <!--
+                  Marco Legal source-type badge:
+                    - `fonte_publicada` — green tag + tooltip with the citation
+                    - `experiencia_pessoal` — no badge (the default; would be noise)
+                -->
+                <n-tooltip v-if="e.tipo_conhecimento === 'fonte_publicada'" trigger="hover" placement="top">
+                  <template #trigger>
+                    <n-tag size="tiny" type="info" round>📚 fonte publicada</n-tag>
+                  </template>
+                  <div style="max-width: 320px; line-height: 1.4; font-size: 0.78rem;">
+                    {{ e.fonte_citacao ?? '—' }}
+                  </div>
+                </n-tooltip>
+                <!--
+                  Credentialed-reviewer badge (Phase 4). Shown only when
+                  `revisor` is hydrated server-side. Tooltip carries the
+                  reviewer's note when present.
+                -->
+                <n-tooltip v-if="e.revisor" trigger="hover" placement="top">
+                  <template #trigger>
+                    <n-tag size="tiny" type="success" round>
+                      ✓ confirmado por <UserChip :user="e.revisor" />
+                    </n-tag>
+                  </template>
+                  <div style="max-width: 320px; line-height: 1.4; font-size: 0.78rem;">
+                    <div v-if="e.revisor_validated_at">
+                      em {{ new Date(e.revisor_validated_at).toLocaleDateString('pt-BR') }}
+                    </div>
+                    <div v-if="e.revisor_nota" style="margin-top: 4px;">
+                      <em>"{{ e.revisor_nota }}"</em>
+                    </div>
+                  </div>
+                </n-tooltip>
                 <span class="entry-author">por <UserChip :user="e.creator ?? null" /></span>
                 <n-button
                   v-if="e.creator && currentUserId === e.creator.id"
@@ -199,6 +252,29 @@
                       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg>
                     </n-icon>
                   </template>
+                </n-button>
+                <!--
+                  Reviewer-only actions. Authenticated `revisor_botanico`
+                  reviewers see one button (confirm if not yet validated,
+                  unconfirm if validated). Non-reviewers see nothing.
+                -->
+                <n-button
+                  v-if="authStore.hasRevisorBotanicoAccess && !e.revisor"
+                  text size="tiny" type="success"
+                  class="entry-review"
+                  title="Confirmar como revisor botânico credenciado"
+                  @click="confirmEntry(cat, e)"
+                >
+                  ✓ confirmar
+                </n-button>
+                <n-button
+                  v-else-if="authStore.hasRevisorBotanicoAccess && e.revisor"
+                  text size="tiny" type="warning"
+                  class="entry-review"
+                  title="Remover confirmação"
+                  @click="openUnconfirmModal(cat, e)"
+                >
+                  ✕ remover confirmação
                 </n-button>
               </li>
             </ul>
@@ -234,13 +310,13 @@
                     v-model:value="forms[cat.key].tipo"
                     :options="TIPO_EVENTO_OPTIONS"
                     placeholder="Evento"
-                    style="width: 150px;"
+                    class="input-evento"
                   />
                   <n-select
                     v-model:value="forms[cat.key].mes"
                     :options="MES_OPTIONS"
                     placeholder="Mês"
-                    style="width: 140px;"
+                    class="input-mes"
                   />
                 </template>
 
@@ -249,33 +325,152 @@
                     v-model:value="forms[cat.key].dias_min"
                     :min="0"
                     placeholder="dias mín."
-                    style="width: 120px;"
+                    class="input-dias"
                   />
                   <n-input-number
                     v-model:value="forms[cat.key].dias_max"
                     :min="0"
                     placeholder="dias máx."
-                    style="width: 120px;"
+                    class="input-dias"
                   />
                   <n-select
                     v-model:value="forms[cat.key].parte"
                     :options="opcoes[cat.key] ?? []"
                     clearable
                     placeholder="Parte da planta (opcional)"
-                    style="width: 200px;"
+                    class="input-parte"
                     @focus="loadOpcoes(cat.key)"
                   />
                 </template>
               </div>
 
+              <!--
+                Marco Legal taxonomy widget (Phase 3 of the crowdsourcing
+                strategy). Required for every contribution. Renders compactly
+                below the shape-specific inputs so it's visible but doesn't
+                dominate the form. The radio group + attestation tick are
+                gated by buildPayload (and the server).
+              -->
+              <div class="addform-marco-legal">
+                <!--
+                  Only the two supported tipos are surfaced. The third
+                  Marco Legal category (conhecimento_tradicional / CTA)
+                  is intentionally not displayed — the platform doesn't
+                  have the institutional capacity to verify Consentimento
+                  Prévio Informado responsibly. See
+                  API/docs/politica_conhecimento_tradicional.md § 1.3.
+                  parseTaxonomy still rejects the tipo defensively for any
+                  direct-API attempt.
+                -->
+                <n-radio-group
+                  v-model:value="forms[cat.key].tipo_conhecimento"
+                  size="small"
+                >
+                  <n-space :size="6" wrap>
+                    <n-radio value="experiencia_pessoal">Experiência pessoal</n-radio>
+                    <n-radio value="fonte_publicada">Citando uma fonte publicada</n-radio>
+                  </n-space>
+                </n-radio-group>
+
+                <n-input
+                  v-if="forms[cat.key].tipo_conhecimento === 'fonte_publicada'"
+                  v-model:value="forms[cat.key].fonte_citacao"
+                  class="addform-citacao"
+                  size="small"
+                  placeholder="Ex.: EMBRAPA Hortaliças, Calendário de Plantio (2022)"
+                  maxlength="2000"
+                />
+
+                <n-checkbox v-model:checked="forms[cat.key].declaracao_marco_legal" size="small">
+                  <span class="addform-declaracao-text">
+                    Declaro conformidade com a <strong>Lei nº 13.123/2015</strong>
+                    e o direito de compartilhar esta contribuição.
+                  </span>
+                </n-checkbox>
+              </div>
+
               <n-button
                 type="primary"
                 size="small"
+                :disabled="!forms[cat.key].declaracao_marco_legal"
                 :loading="submitting[cat.key]"
                 @click="submitEntry(cat)"
               >
                 Adicionar
               </n-button>
+            </div>
+
+            <!--
+              Phase 6 — botanical discussion. Collapsible section per
+              categoria; defaults closed. Toggling open lazy-loads the
+              thread from /auth/especies/:id/discussao/:dimensao.
+            -->
+            <div class="discussao">
+              <n-button
+                text size="small"
+                class="discussao-toggle"
+                @click="toggleDiscussao(cat.key)"
+              >
+                💬 Discussão{{ discussao[cat.key]?.count
+                  ? ` (${discussao[cat.key].count})` : '' }}
+                <span class="discussao-toggle-chev">{{ discussao[cat.key]?.open ? '▾' : '▸' }}</span>
+              </n-button>
+              <div v-if="discussao[cat.key]?.open" class="discussao-panel">
+                <n-spin v-if="discussao[cat.key].loading" size="small" />
+                <div v-else-if="discussao[cat.key].messages.length === 0" class="discussao-empty">
+                  Nenhuma mensagem ainda — seja o primeiro a discutir.
+                </div>
+                <ul v-else class="discussao-list">
+                  <li
+                    v-for="m in discussao[cat.key].tree"
+                    :key="m.id"
+                    class="discussao-msg"
+                    :class="{ 'discussao-reply': m.depth > 0 }"
+                    :style="{ marginLeft: m.depth * 16 + 'px' }"
+                  >
+                    <div class="discussao-msg-head">
+                      <UserChip :user="m.criador ?? null" />
+                      <span class="discussao-msg-when">{{ formatDateTime(m.criado_em) }}</span>
+                      <n-button
+                        v-if="!m.removido && (currentUserId === m.criador?.id || authStore.hasModerationAccess)"
+                        text size="tiny" type="error"
+                        title="Remover esta mensagem"
+                        @click="removeMessage(cat.key, m.id)"
+                      >✕</n-button>
+                    </div>
+                    <div v-if="m.removido" class="discussao-msg-body discussao-msg-removed">
+                      [mensagem removida]
+                    </div>
+                    <div v-else class="discussao-msg-body">{{ m.corpo }}</div>
+                    <n-button
+                      v-if="!m.removido && replyingTo[cat.key] !== m.id"
+                      text size="tiny"
+                      class="discussao-reply-btn"
+                      @click="replyingTo[cat.key] = m.id"
+                    >Responder</n-button>
+                  </li>
+                </ul>
+                <div class="discussao-compose">
+                  <div v-if="replyingTo[cat.key]" class="discussao-replying-to">
+                    Respondendo a uma mensagem
+                    <n-button text size="tiny" @click="replyingTo[cat.key] = null">cancelar</n-button>
+                  </div>
+                  <n-input
+                    v-model:value="discussaoDrafts[cat.key]"
+                    type="textarea"
+                    :autosize="{ minRows: 2, maxRows: 5 }"
+                    :maxlength="4000"
+                    placeholder="Compartilhe um comentário ou pergunta"
+                    show-count
+                  />
+                  <n-button
+                    type="primary" size="small"
+                    :disabled="(discussaoDrafts[cat.key]?.trim().length ?? 0) < 2"
+                    :loading="postingDiscussao[cat.key]"
+                    @click="postMessage(cat)"
+                  >Publicar</n-button>
+                </div>
+              </div>
             </div>
           </div>
         </template>
@@ -384,6 +579,33 @@
         </n-space>
       </n-card>
     </n-modal>
+
+    <!--
+      Unconfirm-confirmation modal (Phase 4). Visible to reviewers only;
+      collects the required motivo before posting to the unconfirm endpoint.
+    -->
+    <n-modal v-model:show="unconfirmModal.open" :mask-closable="true">
+      <n-card style="max-width: 480px;" title="Remover confirmação" closable @close="unconfirmModal.open = false">
+        <n-space vertical size="medium">
+          <n-text style="font-size: 0.85rem;">
+            Descreva o motivo da remoção. O registro permanece visível, mas
+            sem o selo de confirmação por revisor.
+          </n-text>
+          <n-input
+            v-model:value="unconfirmModal.motivo"
+            type="textarea"
+            placeholder="Ex.: nova evidência publicada contradiz o registro"
+            :autosize="{ minRows: 3, maxRows: 6 }"
+            maxlength="500"
+            show-count
+          />
+          <n-space justify="end">
+            <n-button @click="unconfirmModal.open = false">Cancelar</n-button>
+            <n-button type="warning" @click="submitUnconfirm">Remover confirmação</n-button>
+          </n-space>
+        </n-space>
+      </n-card>
+    </n-modal>
   </div>
 </template>
 
@@ -400,7 +622,6 @@ type Shape = 'ref' | 'texto' | 'mes_evento' | 'dias'
 
 interface Entry {
   id: string
-  expert_data?: boolean
   valor?: string | null
   descricao?: string | null
   tipo_evento?: string
@@ -408,6 +629,32 @@ interface Entry {
   dias_min?: number | null
   dias_max?: number | null
   parte?: string | null
+  /** Marco Legal taxonomy — surfaced as a source badge on every entry. */
+  tipo_conhecimento?: 'experiencia_pessoal' | 'fonte_publicada' | 'conhecimento_tradicional' | null
+  fonte_citacao?: string | null
+  attestation_at?: string | null
+  /**
+   * Credentialed-reviewer confirmation (Phase 4). When set, the entry shows
+   * a verified-by badge with the reviewer's name. Confirm/Unconfirm actions
+   * are only shown to users with `hasRevisorBotanicoAccess`.
+   */
+  revisor_validated_at?: string | null
+  revisor_nota?: string | null
+  revisor?: { id: string; username_slug: string | null; nome: string | null } | null
+  /**
+   * Phase 5 cluster summary: how many independent contributors land in the
+   * same cluster as this entry, which UFs they're in, and whether the
+   * cluster has a credentialed reviewer or the viewer's own UF. Identical
+   * for every entry in the cluster — the UI uses `isFirstOfCluster` to
+   * show the pill only once.
+   */
+  consensus?: {
+    cluster_id: string
+    cluster_contributor_count: number
+    cluster_regions: string[]
+    cluster_has_revisor_confirmation: boolean
+    cluster_viewer_region_match: boolean
+  } | null
   /** Public profile of whoever contributed this entry — drives the UserChip. */
   creator?: { id: string; username_slug: string | null; nome: string | null } | null
 }
@@ -426,6 +673,12 @@ interface Profile {
     familia: string | null
   }
   variedade_id: string | null
+  /**
+   * Viewer's UF resolved server-side from their latest endereço (Phase 5).
+   * Drives the `🗺 sua região` pill — null when the viewer has no address
+   * registered, in which case the boost was skipped server-side too.
+   */
+  viewer_uf: string | null
   categorias: Categoria[]
 }
 interface Opcao {
@@ -507,10 +760,47 @@ const forms = reactive<Record<string, any>>({})
 const opcoes = reactive<Record<string, Opcao[]>>({})
 const submitting = reactive<Record<string, boolean>>({})
 
+/**
+ * Phase 6 discussion state. One bucket per categoria key, populated on demand
+ * when the user toggles the panel open. `tree` is the flat list rendered with
+ * depth (manual indent — keeps the markup simple), `messages` is the raw
+ * server response cached for re-rendering after a post or removal.
+ */
+interface DiscussaoMessage {
+  id: string
+  criado_em: string
+  corpo: string | null
+  em_resposta_a: string | null
+  removido: boolean
+  criador: { id: string; username_slug: string | null; nome: string | null } | null
+}
+interface DiscussaoNode extends DiscussaoMessage {
+  depth: number
+}
+interface DiscussaoState {
+  open: boolean
+  loading: boolean
+  messages: DiscussaoMessage[]
+  tree: DiscussaoNode[]
+  count: number
+}
+const discussao = reactive<Record<string, DiscussaoState>>({})
+const discussaoDrafts = reactive<Record<string, string>>({})
+const replyingTo = reactive<Record<string, string | null>>({})
+const postingDiscussao = reactive<Record<string, boolean>>({})
+
 const escopoVariedade = computed(() => selectedVariedade.value?.nome ?? null)
 
 function blankForm() {
-  return { ref: null, texto: '', tipo: null, mes: null, dias_min: null, dias_max: null, parte: null }
+  return {
+    ref: null, texto: '', tipo: null, mes: null,
+    dias_min: null, dias_max: null, parte: null,
+    // Marco Legal taxonomy fields — see Phase 3 in
+    // API/docs/CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md
+    tipo_conhecimento: 'experiencia_pessoal' as 'experiencia_pessoal' | 'fonte_publicada',
+    fonte_citacao: '',
+    declaracao_marco_legal: false,
+  }
 }
 
 /** Combined species label: popular name + scientific name when both exist. */
@@ -532,6 +822,21 @@ function entryLabel(cat: Categoria, e: Entry): string {
     return e.parte ? `${faixa} (${e.parte})` : faixa
   }
   return e.valor ?? '—'
+}
+
+/**
+ * Phase 5: entries are server-sorted such that cluster members are
+ * contiguous. The consensus pill / region-match tag only render on the
+ * first entry of each cluster — that's what this helper detects. The
+ * first entry overall is always "first of its cluster"; subsequent entries
+ * are "first" only when their cluster_id differs from the previous one's.
+ */
+function isFirstOfCluster(cat: Categoria, idx: number): boolean {
+  if (idx === 0) return true
+  const here = cat.entries[idx]?.consensus?.cluster_id
+  const prev = cat.entries[idx - 1]?.consensus?.cluster_id
+  if (!here) return false
+  return here !== prev
 }
 
 // Inline styles for render-label outputs. We use h() instead of templates so
@@ -744,7 +1049,24 @@ async function loadOpcoes(key: string) {
 /** Build the request payload for one category from its form model. */
 function buildPayload(cat: Categoria): Record<string, unknown> | null {
   const f = forms[cat.key]
-  const base: Record<string, unknown> = { variedade_id: selectedVariedadeId.value }
+
+  // Marco Legal taxonomy gate — same checks the server enforces, replicated
+  // here so the user sees a clear message instead of a 400.
+  if (!f.declaracao_marco_legal) {
+    message.warning('Marque a declaração de conformidade com a Lei nº 13.123/2015.')
+    return null
+  }
+  if (f.tipo_conhecimento === 'fonte_publicada' && (f.fonte_citacao?.trim() ?? '').length < 10) {
+    message.warning('Para citar uma fonte publicada, descreva a referência (mín. 10 caracteres).')
+    return null
+  }
+  const taxonomy: Record<string, unknown> = {
+    tipo_conhecimento: f.tipo_conhecimento,
+    declaracao_marco_legal: true,
+    ...(f.tipo_conhecimento === 'fonte_publicada' ? { fonte_citacao: f.fonte_citacao.trim() } : {}),
+  }
+  const base: Record<string, unknown> = { variedade_id: selectedVariedadeId.value, ...taxonomy }
+
   if (cat.shape === 'ref') {
     if (!f.ref) { message.warning('Selecione ou digite um valor'); return null }
     const known = (opcoes[cat.key] ?? []).some((o) => o.value === f.ref)
@@ -794,6 +1116,77 @@ function deleteEntry(cat: Categoria, e: Entry) {
   })
 }
 
+/**
+ * Phase 4 reviewer actions. Both confirm and unconfirm hit the backend's
+ * revisor_botanico-gated routes; the server enforces the grant via
+ * `requireGrant`, so a user without it gets a 403 even if they call manually.
+ *
+ * confirmEntry runs straight off the button (optional note can be added in
+ * a future revision); openUnconfirmModal collects a required reason first.
+ */
+function confirmEntry(cat: Categoria, e: Entry) {
+  if (!profile.value) return
+  const especieId = profile.value.especie.id
+  dialog.success({
+    title: 'Confirmar este registro?',
+    content: 'A confirmação será exibida publicamente associada ao seu perfil.',
+    positiveText: 'Confirmar',
+    negativeText: 'Cancelar',
+    onPositiveClick: async () => {
+      try {
+        const res = await api.post(
+          `/auth/especies/${especieId}/profile/${cat.key}/${e.id}/confirm`,
+          {},
+        )
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}))
+          message.error(data?.error ?? 'Erro ao confirmar o registro')
+          return
+        }
+        message.success('Registro confirmado')
+        await loadProfile()
+      } catch {
+        message.error('Erro de conexão')
+      }
+    },
+  })
+}
+
+const unconfirmModal = ref<{ open: boolean; cat: Categoria | null; entry: Entry | null; motivo: string }>({
+  open: false, cat: null, entry: null, motivo: '',
+})
+
+function openUnconfirmModal(cat: Categoria, e: Entry) {
+  unconfirmModal.value = { open: true, cat, entry: e, motivo: '' }
+}
+
+async function submitUnconfirm() {
+  if (!profile.value) return
+  const { cat, entry, motivo } = unconfirmModal.value
+  if (!cat || !entry) return
+  if (motivo.trim().length < 10) {
+    message.warning('Descreva o motivo da remoção com pelo menos 10 caracteres')
+    return
+  }
+  const especieId = profile.value.especie.id
+  try {
+    const res = await api.post(
+      `/auth/especies/${especieId}/profile/${cat.key}/${entry.id}/unconfirm`,
+      { motivo: motivo.trim() },
+    )
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      message.error(data?.error ?? 'Erro ao remover a confirmação')
+      return
+    }
+    message.success('Confirmação removida')
+    unconfirmModal.value = { open: false, cat: null, entry: null, motivo: '' }
+    await loadProfile()
+  } catch {
+    message.error('Erro de conexão')
+  }
+}
+
 async function submitEntry(cat: Categoria) {
   if (!profile.value) return
   const payload = buildPayload(cat)
@@ -816,6 +1209,144 @@ async function submitEntry(cat: Categoria) {
     message.error('Erro de conexão')
   } finally {
     submitting[cat.key] = false
+  }
+}
+
+// ── Phase 6: botanical discussion ──────────────────────────────────────────
+
+/**
+ * Build the depth-aware render tree from the flat list. Walks each top-level
+ * message and its replies in chronological order. Reply chains land beneath
+ * their parent with a manual indent (`depth * 16px` in the template) — no
+ * recursion in the template, which keeps the markup linear and predictable.
+ * A reply pointing at an unknown parent (parent removed before children
+ * loaded, or a stale id) renders as a top-level message.
+ */
+function buildDiscussaoTree(messages: DiscussaoMessage[]): DiscussaoNode[] {
+  const byId = new Map(messages.map((m) => [m.id, m]))
+  const childrenOf = new Map<string | null, DiscussaoMessage[]>()
+  for (const m of messages) {
+    const parent = m.em_resposta_a && byId.has(m.em_resposta_a) ? m.em_resposta_a : null
+    const list = childrenOf.get(parent) ?? []
+    list.push(m)
+    childrenOf.set(parent, list)
+  }
+  const out: DiscussaoNode[] = []
+  const walk = (parent: string | null, depth: number) => {
+    const kids = childrenOf.get(parent) ?? []
+    for (const k of kids) {
+      out.push({ ...k, depth })
+      walk(k.id, depth + 1)
+    }
+  }
+  walk(null, 0)
+  return out
+}
+
+function ensureDiscussao(key: string): DiscussaoState {
+  if (!discussao[key]) {
+    discussao[key] = { open: false, loading: false, messages: [], tree: [], count: 0 }
+    discussaoDrafts[key] = discussaoDrafts[key] ?? ''
+    replyingTo[key] = replyingTo[key] ?? null
+    postingDiscussao[key] = postingDiscussao[key] ?? false
+  }
+  return discussao[key]
+}
+
+async function loadDiscussao(key: string) {
+  if (!profile.value) return
+  const state = ensureDiscussao(key)
+  state.loading = true
+  try {
+    const res = await api.get(
+      `/auth/especies/${profile.value.especie.id}/discussao/${key}`,
+    )
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      message.error(data?.error ?? 'Erro ao carregar discussão')
+      return
+    }
+    const list = (await res.json()) as DiscussaoMessage[]
+    state.messages = list
+    state.tree = buildDiscussaoTree(list)
+    state.count = list.filter((m) => !m.removido).length
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    state.loading = false
+  }
+}
+
+async function toggleDiscussao(key: string) {
+  const state = ensureDiscussao(key)
+  state.open = !state.open
+  // Lazy-load on first open; subsequent toggles reuse the cached list.
+  if (state.open && state.messages.length === 0 && !state.loading) {
+    await loadDiscussao(key)
+  }
+}
+
+async function postMessage(cat: Categoria) {
+  if (!profile.value) return
+  const state = ensureDiscussao(cat.key)
+  const body = (discussaoDrafts[cat.key] ?? '').trim()
+  if (body.length < 2) return
+  postingDiscussao[cat.key] = true
+  try {
+    const res = await api.post(
+      `/auth/especies/${profile.value.especie.id}/discussao/${cat.key}`,
+      {
+        corpo: body,
+        em_resposta_a: replyingTo[cat.key] ?? null,
+      },
+    )
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      message.error(data?.error ?? 'Erro ao publicar mensagem')
+      return
+    }
+    discussaoDrafts[cat.key] = ''
+    replyingTo[cat.key] = null
+    await loadDiscussao(cat.key)
+    state.open = true
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    postingDiscussao[cat.key] = false
+  }
+}
+
+function removeMessage(key: string, messageId: string) {
+  dialog.warning({
+    title: 'Remover esta mensagem?',
+    content: 'A mensagem fica oculta e marcada como removida.',
+    positiveText: 'Remover',
+    negativeText: 'Cancelar',
+    onPositiveClick: async () => {
+      try {
+        const res = await api.delete(`/auth/discussao/${messageId}`)
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}))
+          message.error(data?.error ?? 'Erro ao remover mensagem')
+          return
+        }
+        message.success('Mensagem removida')
+        await loadDiscussao(key)
+      } catch {
+        message.error('Erro de conexão')
+      }
+    },
+  })
+}
+
+function formatDateTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString('pt-BR', {
+      day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: '2-digit', minute: '2-digit',
+    })
+  } catch {
+    return iso
   }
 }
 
@@ -1009,6 +1540,11 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="sass">
+// Local breakpoint matches the rest of the views (MinhasPlantas, Mercado,
+// TopMenu, etc. all declare $tablet: 640px). Used by the mobile-overrides
+// block at the bottom.
+$tablet: 640px
+
 .especie-profile
   // 20px breathing room around the whole view so the card/title don't run
   // flush against the screen edges on mobile widths.
@@ -1202,6 +1738,93 @@ h1
 .entry-delete
   margin-left: 4px
 
+// Phase 5 consensus pills (👥 contribuintes, 🗺 sua região). Smaller margin
+// so they sit close to the entry value, distinct from author/action buttons.
+.consensus-pill
+  margin-left: 4px
+
+// Phase 6 — discussion panel. Mounts inside each categoria card, below the
+// add-form. Closed by default; messages are lazy-loaded on toggle.
+.discussao
+  margin-top: 14px
+  padding-top: 10px
+  border-top: 1px solid rgba(255, 255, 255, 0.08)
+
+.discussao-toggle
+  font-size: 0.82rem
+  color: rgba(255, 255, 255, 0.75)
+
+.discussao-toggle-chev
+  margin-left: 6px
+  font-size: 0.72rem
+  opacity: 0.7
+
+.discussao-panel
+  margin-top: 10px
+  display: flex
+  flex-direction: column
+  gap: 12px
+
+.discussao-empty
+  font-size: 0.78rem
+  color: rgba(255, 255, 255, 0.5)
+  font-style: italic
+
+.discussao-list
+  list-style: none
+  padding: 0
+  margin: 0
+  display: flex
+  flex-direction: column
+  gap: 8px
+
+.discussao-msg
+  background: rgba(255, 255, 255, 0.03)
+  border-radius: 6px
+  padding: 8px 10px
+  font-size: 0.82rem
+
+.discussao-reply
+  border-left: 2px solid rgba(255, 255, 255, 0.12)
+  background: rgba(255, 255, 255, 0.02)
+
+.discussao-msg-head
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: 8px
+  margin-bottom: 4px
+
+.discussao-msg-when
+  font-size: 0.72rem
+  color: rgba(255, 255, 255, 0.45)
+
+.discussao-msg-body
+  line-height: 1.4
+  white-space: pre-wrap
+  word-break: break-word
+
+.discussao-msg-removed
+  font-style: italic
+  color: rgba(255, 255, 255, 0.4)
+
+.discussao-reply-btn
+  margin-top: 4px
+  font-size: 0.72rem
+
+.discussao-compose
+  display: flex
+  flex-direction: column
+  align-items: stretch
+  gap: 6px
+
+.discussao-replying-to
+  font-size: 0.74rem
+  color: rgba(255, 255, 255, 0.55)
+  display: flex
+  align-items: center
+  gap: 8px
+
 .addform
   display: flex
   flex-direction: column
@@ -1220,6 +1843,42 @@ h1
 .grow
   flex: 1
   min-width: 200px
+
+// Add-form input widths — were previously inline `style="width: …px"`;
+// extracted to classes so the mobile media query can collapse them to
+// flex-fluid widths (inline styles outrank scoped CSS).
+.input-evento
+  width: 150px
+.input-mes
+  width: 140px
+.input-dias
+  width: 120px
+.input-parte
+  width: 200px
+
+// Marco Legal taxonomy block — sits between the shape-specific inputs and
+// the Adicionar button. Compact, three-line layout (radio row, optional
+// citation, attestation tick). Border to read as a deliberate "legal" zone
+// without using n-alert (which has its own padding/icon that don't fit
+// inline with form controls).
+.addform-marco-legal
+  width: 100%
+  display: flex
+  flex-direction: column
+  gap: 8px
+  padding: 8px 12px
+  border: 1px solid rgba(240, 160, 32, 0.25)
+  background-color: rgba(240, 160, 32, 0.04)
+  border-radius: 6px
+  font-size: 0.82rem
+
+.addform-citacao
+  width: 100%
+
+.addform-declaracao-text
+  font-size: 0.78rem
+  line-height: 1.4
+  color: rgba(255, 255, 255, 0.8)
 
 // Padding inside each rendered option pushes the option rows taller, which
 // is the only reliable lever — `.n-base-select-option` is teleported to body
@@ -1276,6 +1935,103 @@ h1
     max-width: 100%
     max-height: 100%
     object-fit: contain
+
+// ──────────────────────────────────────────────────────────────────────────
+// Mobile overrides (≤ $tablet). Same breakpoint TopMenu/Mercado/MinhasPlantas
+// use. Most of this view is fluid by default; the rules below target the
+// known overflow sites:
+//   - .entry rows (multiple badges + author chip + 2–3 action buttons can't
+//     fit a 360px viewport in one line)
+//   - the add-form's fixed-width inputs (mes_evento, dias_plantio_colheita)
+//   - the photos carousel taking too much vertical space above the fold
+// ──────────────────────────────────────────────────────────────────────────
+@media (max-width: $tablet)
+  .especie-profile
+    // 20px → 12px so the card edges sit closer to the screen on phones.
+    padding: 12px
+
+  // Tighter inter-section spacing — 48px reads as a gap on desktop but
+  // wastes scroll on mobile.
+  .intro,
+  .campo,
+  .escopo,
+  .categoria
+    margin-bottom: 32px !important
+
+  .intro
+    font-size: 0.85rem
+
+  // Entry row — let multi-badge / action-button overflow wrap to a second
+  // line. The auto-margin on `.entry-author` is what blocks the natural
+  // wrap (it forces the chip to the far right) — drop it and let the
+  // author chip land on its own line beneath the value + badges.
+  .entry
+    flex-wrap: wrap
+    row-gap: 6px
+    font-size: 0.85rem
+
+  .entry-author
+    margin-left: 0
+    width: 100%
+    margin-top: 2px
+
+  // Smaller consensus / review pills so a typical entry row's badges still
+  // read at a glance.
+  .consensus-pill,
+  .entry-review,
+  .entry-delete
+    margin-left: 2px
+
+  // Form inputs — collapse rigid pixel widths to flex-fluid widths so a
+  // 360px-wide viewport doesn't push the third input off-screen.
+  .input-evento,
+  .input-mes,
+  .input-dias,
+  .input-parte
+    width: auto
+    flex: 1 1 140px
+    min-width: 0
+
+  // The `.grow` select (ref / texto shapes) keeps stretching; lifting its
+  // 200px minimum lets it shrink to the available column instead of
+  // forcing a horizontal scroll on small phones.
+  .grow
+    min-width: 0
+
+  .addform
+    gap: 12px
+
+  .addform-inputs
+    gap: 10px
+
+  // Marco Legal block — tighter padding so the three radio labels stack
+  // without pushing the Adicionar button below the fold.
+  .addform-marco-legal
+    padding: 8px 10px
+    font-size: 0.78rem
+
+  // Discussion thread — reduce per-message padding; keep word-break so
+  // long messages wrap inside the bubble.
+  .discussao
+    margin-top: 10px
+
+  .discussao-msg
+    padding: 6px 8px
+    font-size: 0.78rem
+
+  .discussao-msg-head
+    gap: 6px
+
+  .discussao-msg-when
+    font-size: 0.68rem
+
+  // Photos carousel — 280px is over a third of a phone screen. 200px
+  // keeps recognition-aid visible without dominating the fold.
+  .foto-slide
+    height: 200px
+
+  .categoria-titulo
+    font-size: 0.95rem
 </style>
 
 <!--

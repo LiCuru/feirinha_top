@@ -601,10 +601,18 @@ Table especie_habitat_natural [headercolor: #27ae60, note: 'Natural habitats whe
   habitat_natural_id uuid [not null, ref: > habitat_natural.id]
   
   localizacao_id uuid [ref: > observacao_localizacao.id]
-  expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  
+
+  tipo_conhecimento varchar(40) [not null, default: 'experiencia_pessoal', note: 'experiencia_pessoal | fonte_publicada — the CTA category was removed; see politica_conhecimento_tradicional.md §1.3']
+  fonte_citacao text
+  declaracao_marco_legal boolean [not null, default: false]
+  attestation_at timestamp(3)
+
+  revisor_id uuid [ref: > usuario.id, note: 'Credentialed reviewer (Phase 4 — revisor_botanico funcionalidade)']
+  revisor_validated_at timestamp(3)
+  revisor_nota text
+
   indexes {
     especie_id [name: 'idx_especie_habitat_natural_especie_id']
   }
@@ -617,24 +625,40 @@ Table especie_polinizacao [headercolor: #27ae60, note: 'Pollination types and me
   polinizacao_id uuid [not null, ref: > polinizacao.id]
   
   localizacao_id uuid [ref: > observacao_localizacao.id]
-  expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  
+
+  tipo_conhecimento varchar(40) [not null, default: 'experiencia_pessoal', note: 'experiencia_pessoal | fonte_publicada — the CTA category was removed; see politica_conhecimento_tradicional.md §1.3']
+  fonte_citacao text
+  declaracao_marco_legal boolean [not null, default: false]
+  attestation_at timestamp(3)
+
+  revisor_id uuid [ref: > usuario.id, note: 'Credentialed reviewer (Phase 4 — revisor_botanico funcionalidade)']
+  revisor_validated_at timestamp(3)
+  revisor_nota text
+
   indexes {
     especie_id [name: 'idx_especie_polinizacao_especie_id']
   }
 }
 
-Table especie_preferencia_solo [headercolor: #27ae60, note: 'Soil type preferences — free-text description of the soil a species prefers.'] {
+Table especie_preferencia_solo [headercolor: #27ae60, note: 'Soil type preferences — free-text description of the soil a species prefers. Marco Legal taxonomy via tipo_conhecimento.'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   variedade_id uuid [ref: > variedade.id]
   preferencia_solo text [not null]
   localizacao_id uuid [ref: > observacao_localizacao.id]
-  expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  tipo_conhecimento varchar(40) [not null, default: 'experiencia_pessoal', note: 'experiencia_pessoal | fonte_publicada — the CTA category was removed; see politica_conhecimento_tradicional.md §1.3']
+  fonte_citacao text
+  declaracao_marco_legal boolean [not null, default: false]
+  attestation_at timestamp(3)
+
+  revisor_id uuid [ref: > usuario.id, note: 'Credentialed reviewer (Phase 4 — revisor_botanico funcionalidade)']
+  revisor_validated_at timestamp(3)
+  revisor_nota text
 
   indexes {
     especie_id [name: 'idx_especie_preferencia_solo_especie_id']
@@ -648,10 +672,18 @@ Table especie_luz [headercolor: #27ae60, note: 'Light requirements (full sun, pa
   luz_id uuid [not null, ref: > luz.id]
   
   localizacao_id uuid [ref: > observacao_localizacao.id]
-  expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  
+
+  tipo_conhecimento varchar(40) [not null, default: 'experiencia_pessoal', note: 'experiencia_pessoal | fonte_publicada — the CTA category was removed; see politica_conhecimento_tradicional.md §1.3']
+  fonte_citacao text
+  declaracao_marco_legal boolean [not null, default: false]
+  attestation_at timestamp(3)
+
+  revisor_id uuid [ref: > usuario.id, note: 'Credentialed reviewer (Phase 4 — revisor_botanico funcionalidade)']
+  revisor_validated_at timestamp(3)
+  revisor_nota text
+
   indexes {
     especie_id [name: 'idx_especie_luz_especie_id']
   }
@@ -664,10 +696,18 @@ Table especie_necessidade_agua [headercolor: #27ae60, note: 'Water requirements 
   necessidade_agua_id uuid [not null, ref: > necessidade_agua.id]
   
   localizacao_id uuid [ref: > observacao_localizacao.id]
-  expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  
+
+  tipo_conhecimento varchar(40) [not null, default: 'experiencia_pessoal', note: 'experiencia_pessoal | fonte_publicada — the CTA category was removed; see politica_conhecimento_tradicional.md §1.3']
+  fonte_citacao text
+  declaracao_marco_legal boolean [not null, default: false]
+  attestation_at timestamp(3)
+
+  revisor_id uuid [ref: > usuario.id, note: 'Credentialed reviewer (Phase 4 — revisor_botanico funcionalidade)']
+  revisor_validated_at timestamp(3)
+  revisor_nota text
+
   indexes {
     especie_id [name: 'idx_especie_necessidade_agua_especie_id']
   }
@@ -680,10 +720,18 @@ Table especie_uso_economico [headercolor: #27ae60, note: 'Economic uses of the s
   uso_economico_id uuid [not null, ref: > uso_economico.id]
   
   localizacao_id uuid [ref: > observacao_localizacao.id]
-  expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  
+
+  tipo_conhecimento varchar(40) [not null, default: 'experiencia_pessoal', note: 'experiencia_pessoal | fonte_publicada — the CTA category was removed; see politica_conhecimento_tradicional.md §1.3']
+  fonte_citacao text
+  declaracao_marco_legal boolean [not null, default: false]
+  attestation_at timestamp(3)
+
+  revisor_id uuid [ref: > usuario.id, note: 'Credentialed reviewer (Phase 4 — revisor_botanico funcionalidade)']
+  revisor_validated_at timestamp(3)
+  revisor_nota text
+
   indexes {
     especie_id [name: 'idx_especie_uso_economico_especie_id']
   }
@@ -696,10 +744,18 @@ Table especie_propagacao [headercolor: #27ae60, note: 'Propagation methods (seed
   propagacao_id uuid [not null, ref: > propagacao.id]
   
   localizacao_id uuid [ref: > observacao_localizacao.id]
-  expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  
+
+  tipo_conhecimento varchar(40) [not null, default: 'experiencia_pessoal', note: 'experiencia_pessoal | fonte_publicada — the CTA category was removed; see politica_conhecimento_tradicional.md §1.3']
+  fonte_citacao text
+  declaracao_marco_legal boolean [not null, default: false]
+  attestation_at timestamp(3)
+
+  revisor_id uuid [ref: > usuario.id, note: 'Credentialed reviewer (Phase 4 — revisor_botanico funcionalidade)']
+  revisor_validated_at timestamp(3)
+  revisor_nota text
+
   indexes {
     especie_id [name: 'idx_especie_propagacao_especie_id']
   }
@@ -726,16 +782,24 @@ Table propriedade_medicinal [headercolor: #808080] {
   banned_at timestamp(3)
 }
 
-Table especie_propriedade_medicinal [headercolor: #27ae60] {
+Table especie_propriedade_medicinal [headercolor: #27ae60, note: 'Marco Legal taxonomy via tipo_conhecimento. See politica_conhecimento_tradicional.md.'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   variedade_id uuid [ref: > variedade.id]
   propriedade_medicinal_id uuid [not null, ref: > propriedade_medicinal.id]
-  
+
   localizacao_id uuid [ref: > observacao_localizacao.id]
-  expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  tipo_conhecimento varchar(40) [not null, default: 'experiencia_pessoal', note: 'experiencia_pessoal | fonte_publicada | conhecimento_tradicional (CTA - Lei 13.123/2015)']
+  fonte_citacao text [note: 'Required at app layer when tipo=fonte_publicada']
+  declaracao_marco_legal boolean [not null, default: false, note: 'Contributor attestation at submission']
+  attestation_at timestamp(3)
+
+  revisor_id uuid [ref: > usuario.id, note: 'Credentialed reviewer (Phase 4 — revisor_botanico funcionalidade)']
+  revisor_validated_at timestamp(3)
+  revisor_nota text
 }
 
 Table propriedade_agroecologica [headercolor: #808080] {
@@ -749,19 +813,27 @@ Table propriedade_agroecologica [headercolor: #808080] {
   banned_at timestamp(3)
 }
 
-Table especie_propriedade_agroecologica [headercolor: #27ae60] {
+Table especie_propriedade_agroecologica [headercolor: #27ae60, note: 'Marco Legal taxonomy via tipo_conhecimento. See politica_conhecimento_tradicional.md.'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   variedade_id uuid [ref: > variedade.id]
   propriedade_agroecologica_id uuid [not null, ref: > propriedade_agroecologica.id]
-  
+
   localizacao_id uuid [ref: > observacao_localizacao.id]
-  expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  tipo_conhecimento varchar(40) [not null, default: 'experiencia_pessoal', note: 'experiencia_pessoal | fonte_publicada — the CTA category was removed; see politica_conhecimento_tradicional.md §1.3']
+  fonte_citacao text
+  declaracao_marco_legal boolean [not null, default: false]
+  attestation_at timestamp(3)
+
+  revisor_id uuid [ref: > usuario.id, note: 'Credentialed reviewer (Phase 4 — revisor_botanico funcionalidade)']
+  revisor_validated_at timestamp(3)
+  revisor_nota text
 }
 
-Table especie_mes_evento [headercolor: #27ae60, note: 'Unified table for phenological events (planting, flowering, fruiting)'] {
+Table especie_mes_evento [headercolor: #27ae60, note: 'Unified table for phenological events (planting, flowering, fruiting). Marco Legal taxonomy via tipo_conhecimento.'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   variedade_id uuid [ref: > variedade.id]
@@ -769,19 +841,27 @@ Table especie_mes_evento [headercolor: #27ae60, note: 'Unified table for phenolo
   mes int [not null, note: 'Month number 1-12 (1=January, 12=December)']
 
   localizacao_id uuid [ref: > observacao_localizacao.id]
-  expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 
+  tipo_conhecimento varchar(40) [not null, default: 'experiencia_pessoal', note: 'experiencia_pessoal | fonte_publicada — the CTA category was removed; see politica_conhecimento_tradicional.md §1.3']
+  fonte_citacao text
+  declaracao_marco_legal boolean [not null, default: false]
+  attestation_at timestamp(3)
+
+  revisor_id uuid [ref: > usuario.id, note: 'Credentialed reviewer (Phase 4 — revisor_botanico funcionalidade)']
+  revisor_validated_at timestamp(3)
+  revisor_nota text
+
   indexes {
-    (especie_id, variedade_id, tipo_evento, mes) [unique, name: 'uq_especie_mes_evento', note: 'Unique combination of species/variety + event type + month']
+    (especie_id, variedade_id, tipo_evento, mes, created_by) [unique, name: 'uq_especie_mes_evento', note: 'Per-contributor uniqueness — multiple users may add the same (tipo_evento, mes) to surface the consensus signal (Phase 5 of CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md).']
     especie_id [name: 'idx_especie_mes_evento_especie_id']
     tipo_evento [name: 'idx_especie_mes_evento_tipo']
     (especie_id, tipo_evento) [name: 'idx_especie_mes_evento_especie_tipo']
   }
 }
 
-Table especie_dias_plantio_colheita [headercolor: #27ae60] {
+Table especie_dias_plantio_colheita [headercolor: #27ae60, note: 'Marco Legal taxonomy via tipo_conhecimento. See politica_conhecimento_tradicional.md.'] {
   id uuid [pk]
   especie_id uuid [not null, ref: > especie.id]
   variedade_id uuid [ref: > variedade.id]
@@ -790,9 +870,41 @@ Table especie_dias_plantio_colheita [headercolor: #27ae60] {
   parte_da_planta_id uuid [ref: > parte_da_planta.id]
 
   localizacao_id uuid [ref: > observacao_localizacao.id]
-  expert_data boolean [default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  tipo_conhecimento varchar(40) [not null, default: 'experiencia_pessoal', note: 'experiencia_pessoal | fonte_publicada — the CTA category was removed; see politica_conhecimento_tradicional.md §1.3']
+  fonte_citacao text
+  declaracao_marco_legal boolean [not null, default: false]
+  attestation_at timestamp(3)
+
+  revisor_id uuid [ref: > usuario.id, note: 'Credentialed reviewer (Phase 4 — revisor_botanico funcionalidade)']
+  revisor_validated_at timestamp(3)
+  revisor_nota text
+}
+
+// =============================================================================
+// BOTANICAL DISCUSSION (Phase 6 of CROWDSOURCING_BOTANICAL_DATA_STRATEGY)
+// =============================================================================
+
+Table botanical_discussao [headercolor: #27ae60, note: 'Threaded discussion per (especie, dimensao_tipo, optional UF). Phase 6 of the crowdsourcing strategy — moves consensus-building into a talk page.'] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  dimensao_tipo varchar(40) [not null, note: 'One of the 11 categoria keys (habitat_natural, luz, ..., propriedade_agroecologica). Validated service-side.']
+  regiao_chave varchar(40) [note: 'UF code (e.g. SP). NULL = cross-region thread.']
+  criado_por uuid [not null, ref: > usuario.id]
+  criado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  corpo text [not null]
+  em_resposta_a uuid [ref: > botanical_discussao.id, note: 'Self-reference for reply threading.']
+  removido boolean [not null, default: false, note: 'Soft-delete; corpo redacted at read time. Only moderators (moderacao/gerenciar) may flip on someone else''s message.']
+  removido_por uuid [ref: > usuario.id]
+  removido_em timestamp(3)
+
+  indexes {
+    (especie_id, dimensao_tipo, regiao_chave, criado_em) [name: 'idx_botanical_discussao_cell']
+    em_resposta_a [name: 'idx_botanical_discussao_em_resposta_a']
+    criado_por [name: 'idx_botanical_discussao_criado_por']
+  }
 }
 
 // =============================================================================

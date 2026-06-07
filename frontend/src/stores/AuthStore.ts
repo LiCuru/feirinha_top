@@ -55,6 +55,12 @@ export const useAuthStore = defineStore('auth', () => {
   // gerenciar` funcionalidade-acesso pair, same shape the security dashboard
   // uses for `seguranca / gerenciar`.
   const hasModerationAccess = ref(false)
+  // revisor_botanico grant — controls visibility of Confirm/Unconfirm buttons
+  // on crowdsourced botanical contributions (EspecieProfile.vue). Granted via
+  // the `revisor_botanico / gerenciar` funcionalidade-acesso pair to
+  // agronomists, extension agents, EMBRAPA researchers and university
+  // extension professors per CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md Phase 4.
+  const hasRevisorBotanicoAccess = ref(false)
   const requiresPasswordChange = ref(false)
   const consentStatus = ref<ConsentStatus | null>(null)
   // Holds the session token when a password change is required before full login
@@ -64,6 +70,7 @@ export const useAuthStore = defineStore('auth', () => {
   const pendingHasLegalAccess = ref(false)
   const pendingHasPlantaAdminAccess = ref(false)
   const pendingHasModerationAccess = ref(false)
+  const pendingHasRevisorBotanicoAccess = ref(false)
   // Holds the email while 2FA verification is pending
   const pendingTwoFactorEmail = ref<string | null>(null)
   // Available 2FA methods returned by the login endpoint
@@ -109,7 +116,7 @@ export const useAuthStore = defineStore('auth', () => {
       console.log('🟢 [AuthStore.login] Response status:', response.status);
 
   // Use a typed structure with optional known fields to avoid 'any'
-  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; hasPlantaAdminAccess?: boolean; hasModerationAccess?: boolean; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; consentStatus?: ConsentStatus } = {};
+  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; hasPlantaAdminAccess?: boolean; hasModerationAccess?: boolean; hasRevisorBotanicoAccess?: boolean; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; consentStatus?: ConsentStatus } = {};
       const contentType = response.headers.get('content-type');
       try {
         if (contentType && contentType.includes('application/json')) {
@@ -139,6 +146,7 @@ export const useAuthStore = defineStore('auth', () => {
           pendingHasLegalAccess.value = data.hasLegalAccess === true;
           pendingHasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
           pendingHasModerationAccess.value = data.hasModerationAccess === true;
+          pendingHasRevisorBotanicoAccess.value = data.hasRevisorBotanicoAccess === true;
           requiresPasswordChange.value = true;
           return { success: true, requiresPasswordChange: true };
         }
@@ -151,6 +159,7 @@ export const useAuthStore = defineStore('auth', () => {
           pendingHasLegalAccess.value = data.hasLegalAccess === true;
           pendingHasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
           pendingHasModerationAccess.value = data.hasModerationAccess === true;
+          pendingHasRevisorBotanicoAccess.value = data.hasRevisorBotanicoAccess === true;
           return { success: true, requiresTwoFactorSetup: true };
         }
         sessionToken.value = data.sessionToken;
@@ -161,6 +170,7 @@ export const useAuthStore = defineStore('auth', () => {
         hasLegalAccess.value = data.hasLegalAccess === true;
         hasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
         hasModerationAccess.value = data.hasModerationAccess === true;
+        hasRevisorBotanicoAccess.value = data.hasRevisorBotanicoAccess === true;
         consentStatus.value = data.consentStatus ?? null;
         requiresPasswordChange.value = false;
         localStorage.setItem('sessionToken', data.sessionToken);
@@ -284,6 +294,7 @@ export const useAuthStore = defineStore('auth', () => {
       hasLegalAccess.value = false;
       hasPlantaAdminAccess.value = false;
       hasModerationAccess.value = false;
+      hasRevisorBotanicoAccess.value = false;
       consentStatus.value = null;
       localStorage.removeItem('sessionToken');
       clearDeviceInfoCache();
@@ -328,6 +339,7 @@ export const useAuthStore = defineStore('auth', () => {
         hasLegalAccess.value = data.hasLegalAccess === true;
         hasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
         hasModerationAccess.value = data.hasModerationAccess === true;
+        hasRevisorBotanicoAccess.value = data.hasRevisorBotanicoAccess === true;
         consentStatus.value = data.consentStatus ?? null;
         if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
       } else {
@@ -337,6 +349,7 @@ export const useAuthStore = defineStore('auth', () => {
         hasLegalAccess.value = false;
         hasPlantaAdminAccess.value = false;
         hasModerationAccess.value = false;
+        hasRevisorBotanicoAccess.value = false;
         consentStatus.value = null;
         localStorage.removeItem('sessionToken');
       }
@@ -348,6 +361,7 @@ export const useAuthStore = defineStore('auth', () => {
       hasLegalAccess.value = false;
       hasPlantaAdminAccess.value = false;
       hasModerationAccess.value = false;
+      hasRevisorBotanicoAccess.value = false;
       consentStatus.value = null;
       localStorage.removeItem('sessionToken');
     } finally {
@@ -513,6 +527,7 @@ export const useAuthStore = defineStore('auth', () => {
       pendingHasLegalAccess.value = data.hasLegalAccess === true;
       pendingHasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
       pendingHasModerationAccess.value = data.hasModerationAccess === true;
+      pendingHasRevisorBotanicoAccess.value = data.hasRevisorBotanicoAccess === true;
       return { success: true, deviceAlreadyTrusted: data.deviceAlreadyTrusted === true };
     } catch {
       error.value = 'Erro de conexão';
@@ -543,6 +558,7 @@ export const useAuthStore = defineStore('auth', () => {
     hasLegalAccess.value = pendingHasLegalAccess.value;
     hasPlantaAdminAccess.value = pendingHasPlantaAdminAccess.value;
     hasModerationAccess.value = pendingHasModerationAccess.value;
+    hasRevisorBotanicoAccess.value = pendingHasRevisorBotanicoAccess.value;
     localStorage.setItem('sessionToken', pendingSessionToken.value);
     pendingSessionToken.value = null;
     pendingUser.value = null;
@@ -550,6 +566,7 @@ export const useAuthStore = defineStore('auth', () => {
     pendingHasLegalAccess.value = false;
     pendingHasPlantaAdminAccess.value = false;
     pendingHasModerationAccess.value = false;
+    pendingHasRevisorBotanicoAccess.value = false;
     requiresPasswordChange.value = false;
     if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
   };
@@ -595,6 +612,7 @@ export const useAuthStore = defineStore('auth', () => {
       hasLegalAccess.value = false;
       hasPlantaAdminAccess.value = false;
       hasModerationAccess.value = false;
+      hasRevisorBotanicoAccess.value = false;
       consentStatus.value = null;
       localStorage.removeItem('sessionToken');
       resetUser();
@@ -613,6 +631,7 @@ export const useAuthStore = defineStore('auth', () => {
       hasLegalAccess.value = false;
       hasPlantaAdminAccess.value = false;
       hasModerationAccess.value = false;
+      hasRevisorBotanicoAccess.value = false;
       consentStatus.value = null;
       localStorage.removeItem('sessionToken');
       resetUser();
@@ -632,6 +651,7 @@ export const useAuthStore = defineStore('auth', () => {
     hasLegalAccess: readonly(hasLegalAccess),
     hasPlantaAdminAccess: readonly(hasPlantaAdminAccess),
     hasModerationAccess: readonly(hasModerationAccess),
+    hasRevisorBotanicoAccess: readonly(hasRevisorBotanicoAccess),
     requiresPasswordChange: readonly(requiresPasswordChange),
     
     // Actions

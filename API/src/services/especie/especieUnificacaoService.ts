@@ -216,12 +216,18 @@ export class EspecieUnificacaoService {
                 );
             }
 
-            // Restore especie_mes_evento rows deleted at merge time.
+            // Restore especie_mes_evento rows deleted at merge time. Marco
+            // Legal taxonomy columns (tipo_conhecimento, fonte_citacao,
+            // declaracao_marco_legal, attestation_at, comunidade_id,
+            // consentimento_doc_id) take their column defaults — the unification
+            // doesn't need to re-stamp them; the original submission's values
+            // were preserved on the row that was soft-deleted at merge time.
+            // expert_data (voting-design legacy) was dropped from the schema.
             for (const row of rowsRemovidas['especie_mes_evento'] ?? []) {
                 await tx.$executeRawUnsafe(
                     `INSERT INTO especie_mes_evento
-                       (id, especie_id, variedade_id, tipo_evento, mes, localizacao_id, expert_data, created_by, created_at)
-                     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::int, $6::uuid, $7::boolean, $8::uuid, $9::timestamp)
+                       (id, especie_id, variedade_id, tipo_evento, mes, localizacao_id, created_by, created_at)
+                     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::int, $6::uuid, $7::uuid, $8::timestamp)
                      ON CONFLICT (id) DO NOTHING`,
                     row.id,
                     targetId,
@@ -229,7 +235,6 @@ export class EspecieUnificacaoService {
                     row.tipo_evento,
                     row.mes,
                     row.localizacao_id ?? null,
-                    row.expert_data ?? false,
                     row.created_by,
                     row.created_at,
                 );

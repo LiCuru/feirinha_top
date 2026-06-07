@@ -19,10 +19,12 @@ Feirinha de Sementes is a comprehensive platform that combines a **collaborative
   - Soft deletion with audit trail (`deleted`, `deleted_by`, `deleted_at`)
   - Account banning (`banned`, `banned_by`)
 
-- **Expert Verification** (`usuario.expert_verified`)
-  - Admins can verify users as botanical experts (`expert_verified_by`, `expert_verified_at`)
-  - Expert status affects voting weight on botanical data (`is_expert` in `dado_botanico_voto`)
-  - Expert-submitted data is flagged (`expert_data` on all botanical tables)
+- **Reviewer credentials** (planned — see `API/docs/CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md` Phase 4)
+  - Reviewer status will be granted via the existing `funcionalidade / acesso` machinery
+    (`revisor_botanico / gerenciar`), the same grant pattern used for `moderacao` and
+    `seguranca`. Replaces the deprecated voting-design *Expert Verification* concept.
+  - Confirmed contributions display the reviewer's name as a badge; non-confirmed
+    contributions remain visible without one.
 
 - **Authentication & Security**
   - Session management with device tracking (`sessao`, `sessao_detail`)
@@ -78,7 +80,7 @@ Feirinha de Sementes is a comprehensive platform that combines a **collaborative
   - Native/heirloom species marking (`especie_crioula`)
   - Banning with audit trail (`banned`, `banned_by`, `banned_at`)
 
-- **Crowdsourced Properties** (all with geographic context + voting + expert flag)
+- **Crowdsourced Properties** (all carry geographic context + Marco Legal taxonomy)
   - Natural habitats (`especie_habitat_natural`)
   - Pollination types and methods (`especie_polinizacao`)
   - Soil preferences (`especie_preferencia_solo`)
@@ -89,15 +91,22 @@ Feirinha de Sementes is a comprehensive platform that combines a **collaborative
   - Medicinal properties (`especie_propriedade_medicinal`)
   - Agroecological properties (`especie_propriedade_agroecologica`)
 
-#### 3.2 Geographic Context
-All crowdsourced botanical data includes:
-- City, state, country
-- GPS coordinates (latitude/longitude)
-- Climate information (`clima`)
-- Soil type (`solo`)
-- Community voting (`upvotes`, `downvotes`)
-- Expert-weighted voting (`expert_upvotes`, `expert_downvotes` on property/medicinal/agroecological tables)
-- Expert data flag (`expert_data boolean`) — marks entries submitted by verified experts
+#### 3.2 Marco Legal da Biodiversidade
+Every crowdsourced contribution carries a knowledge-type tag per the strategy in
+`API/docs/CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md` and the platform's policy in
+`API/docs/politica_conhecimento_tradicional.md`:
+
+- `tipo_conhecimento` — `experiencia_pessoal` (default) | `fonte_publicada` | `conhecimento_tradicional`
+- `fonte_citacao` — required at app layer for `fonte_publicada` contributions
+- `declaracao_marco_legal` + `attestation_at` — contributor attests at submission
+- `comunidade_id` / `consentimento_doc_id` — FKs added in Phase 7 when the CTA pipeline is enabled
+
+Validation is **not** by voting. Consensus surfaces through geographic clustering of
+independent observations, citation of public sources for `fonte_publicada` entries, and
+(when Phase 4 ships) confirmation by credentialed reviewers via the
+`revisor_botanico / gerenciar` grant. Geographic context per observation includes city,
+state, country, GPS coordinates (where the contributor opts in), and the optional
+climate/soil descriptors that live on `observacao_localizacao`.
 
 #### 3.3 Phenological Calendar
 - **Event Tracking** (`especie_mes_evento`)
@@ -114,13 +123,6 @@ All crowdsourced botanical data includes:
 - Academic and external references (`referencia`)
 - Citations linked to any botanical data record (`dado_botanico_referencia`)
 - Citation tracking per data type (`dado_botanico`)
-
-#### 3.5 Voting System
-- Generic voting on any botanical data type (`dado_botanico_voto`)
-  - Upvote or downvote
-  - Expert flag on vote (`is_expert`)
-  - One vote per user per record (unique constraint)
-  - Optional explanatory note
 
 #### 3.6 Activity Logging & Gamification
 - Complete audit trail of botanical data changes (`especie_activity_log`)

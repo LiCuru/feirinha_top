@@ -65,12 +65,28 @@ function extractId(args: any, result: any): string | null {
   return null;
 }
 
-const baseClient = effectiveDatabaseUrl
-  ? new PrismaClient({
-      log: ['warn', 'error'],
-      datasources: { db: { url: effectiveDatabaseUrl } } as any,
-    })
-  : new PrismaClient({ log: ['warn', 'error'] });
+// Cache the underlying PrismaClient on globalThis outside production. Jest
+// gives each test file its own module registry, so a plain top-level
+// `new PrismaClient()` produces ONE pool per test file (~58 in this repo) and
+// exhausts Postgres' default `max_connections=100` partway through the suite
+// — the failure surfaces as `PrismaClientInitializationError: Too many
+// database connections opened` in whichever suite happens to run after the
+// limit is hit. Stashing the client on globalThis bypasses the per-file
+// isolation and keeps a single pool for the whole run. In production
+// (`NODE_ENV=production`) this branch is skipped so the runtime behaviour is
+// unchanged from the original.
+const globalForPrisma = globalThis as unknown as { __basePrismaClient?: PrismaClient };
+const baseClient =
+  globalForPrisma.__basePrismaClient ??
+  (effectiveDatabaseUrl
+    ? new PrismaClient({
+        log: ['warn', 'error'],
+        datasources: { db: { url: effectiveDatabaseUrl } } as any,
+      })
+    : new PrismaClient({ log: ['warn', 'error'] }));
+if (process.env.NODE_ENV !== 'production') {
+  globalForPrisma.__basePrismaClient = baseClient;
+}
 
 // Extend with a query middleware that records every write operation into the
 // per-request AsyncLocalStorage context so the activityLogger can persist them.

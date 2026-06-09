@@ -195,7 +195,13 @@
                     {{ p.titulo ?? 'Produto' }}
                   </div>
                   <div class="produto-preco">
-                    {{ formatBRL(p.preco) }}<span class="produto-unidade"> / {{ p.unidade ?? 'un' }}</span>
+                    <template v-if="(p.variantes?.length ?? 0) > 1">
+                      <span class="produto-preco-desde">desde</span>
+                      {{ formatBRL(p.preco_min) }}<span class="produto-unidade"> · {{ p.variantes.length }} opções</span>
+                    </template>
+                    <template v-else>
+                      {{ formatBRL(p.preco) }}<span class="produto-unidade"> / {{ p.unidade ?? 'un' }}</span>
+                    </template>
                   </div>
                   <p v-if="p.descricao" class="produto-descricao">{{ p.descricao }}</p>
 
@@ -277,15 +283,27 @@
                   </div>
 
                   <!--
-                    The stepper *is* the cart line for this product: its value
-                    is the current quantity already in the cart (0 if the user
-                    hasn't added anything). `[-]` decrements/removes, `[+]`
-                    increments/adds; no separate "Adicionar" button. Disabled
-                    when the listing is sold-out.
+                    Single-variant listings keep the inline stepper: its
+                    value is the current cart quantity (0 = not added),
+                    `[-]` / `[+]` decrement / increment and a 0 deletes
+                    the line. Multi-variant listings can't be added
+                    inline (the user has to pick a variant first), so we
+                    render a "Ver opções" affordance that opens the modal.
                   -->
                   <div class="produto-acoes-inline">
+                    <template v-if="(p.variantes?.length ?? 0) > 1">
+                      <n-button
+                        size="small"
+                        type="primary"
+                        :disabled="p.quantidade_disponivel < 1"
+                        @click="abrirProduto(p)"
+                      >
+                        Ver opções ({{ p.variantes.length }})
+                      </n-button>
+                    </template>
                     <n-input-number
-                      :value="cartStore.quantityOf(p.id)"
+                      v-else
+                      :value="cartStore.quantityOf(p.variantes?.[0]?.id ?? p.id)"
                       :min="0"
                       :max="Math.max(0, p.quantidade_disponivel)"
                       :disabled="p.quantidade_disponivel < 1"
@@ -293,7 +311,7 @@
                       button-placement="both"
                       size="small"
                       style="width: 130px;"
-                      @update:value="(v) => cartStore.setQuantity(p, v)"
+                      @update:value="(v) => onCardStepperChange(p, v)"
                     />
                   </div>
                 </div>
@@ -547,23 +565,69 @@
         <template v-if="produtoSel">
           <div class="modal-foto" :style="fotoStyle(produtoSel)"><span v-if="!fotoUrl(produtoSel)">🧺</span></div>
           <p v-if="produtoSel.descricao" class="modal-desc">{{ produtoSel.descricao }}</p>
-          <div class="modal-preco">{{ formatBRL(produtoSel.preco) }} / {{ produtoSel.unidade }}</div>
-          <div class="modal-sub">Vendido por {{ nomeUser(produtoSel.vendedor) }} · {{ produtoSel.quantidade_disponivel }} em estoque</div>
+
+          <!--
+            Phase A variant picker. When the listing has multiple variants
+            (different pack sizes / prices), we surface a radio row per
+            variant and bind the stepper + Adicionar / Comprar buttons to
+            the selected one. Single-variant listings hide the picker and
+            keep the original single-price line so nothing changes for the
+            common case.
+          -->
+          <div v-if="(produtoSel.variantes?.length ?? 0) > 1" class="campo variante-picker">
+            <label class="campo-label">Escolha a variante</label>
+            <n-radio-group v-model:value="varianteSelId" size="small">
+              <n-space vertical :size="6" style="width: 100%;">
+                <n-radio
+                  v-for="v in produtoSel.variantes"
+                  :key="v.id"
+                  :value="v.id"
+                  :disabled="v.disponivel < 1 || !v.ativo"
+                  style="width: 100%;"
+                >
+                  <span class="variante-row">
+                    <span class="variante-label">
+                      {{ v.rotulo ?? (v.quantidade_por_unidade != null ? `${v.quantidade_por_unidade} ${v.unidade}` : v.unidade) }}
+                    </span>
+                    <span class="variante-preco">{{ formatBRL(v.preco) }}</span>
+                    <span class="variante-stock">{{ v.disponivel }} em estoque</span>
+                  </span>
+                </n-radio>
+              </n-space>
+            </n-radio-group>
+          </div>
+          <div v-else class="modal-preco">{{ formatBRL(produtoSel.preco) }} / {{ produtoSel.unidade }}</div>
+
+          <div class="modal-sub">Vendido por {{ nomeUser(produtoSel.vendedor) }} · {{ (variantSel?.disponivel ?? produtoSel.quantidade_disponivel) }} em estoque</div>
           <div v-if="produtoSel.vendedor_avaliacao_count" class="modal-sub">Vendedor: ★ {{ produtoSel.vendedor_avaliacao_media?.toFixed(1) }} ({{ produtoSel.vendedor_avaliacao_count }} avaliações)</div>
 
           <div class="campo">
             <label class="campo-label">Quantidade</label>
-            <n-input-number v-model:value="quantidade" :min="1" :max="produtoSel.quantidade_disponivel" style="width: 100%;" />
+            <n-input-number
+              v-model:value="quantidade"
+              :min="1"
+              :max="variantSel?.disponivel ?? produtoSel.quantidade_disponivel"
+              style="width: 100%;"
+            />
           </div>
           <div v-if="enderecos.length" class="campo">
             <label class="campo-label">Endereço de entrega (opcional)</label>
             <n-select v-model:value="enderecoSel" :options="enderecoOptions" />
           </div>
-          <n-button block tertiary :disabled="produtoSel.quantidade_disponivel < 1" style="margin-bottom: 8px;" @click="addToCart">
+          <n-button
+            block tertiary
+            :disabled="(variantSel?.disponivel ?? produtoSel.quantidade_disponivel) < 1"
+            style="margin-bottom: 8px;"
+            @click="addToCart"
+          >
             + Adicionar ao carrinho
           </n-button>
-          <n-button type="primary" block :loading="comprando" :disabled="!pixConfigurado || produtoSel.quantidade_disponivel < 1" @click="comprar">
-            Comprar com PIX · {{ formatBRL((produtoSel.preco ?? 0) * (quantidade || 1)) }}
+          <n-button
+            type="primary" block :loading="comprando"
+            :disabled="!pixConfigurado || (variantSel?.disponivel ?? produtoSel.quantidade_disponivel) < 1"
+            @click="comprar"
+          >
+            Comprar com PIX · {{ formatBRL((variantSel?.preco ?? produtoSel.preco ?? 0) * (quantidade || 1)) }}
           </n-button>
 
           <!-- Avaliações -->
@@ -620,18 +684,84 @@
           <label class="campo-label">Descrição</label>
           <n-input v-model:value="novoForm.descricao" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
         </div>
-        <div class="campo-linha">
-          <div class="campo">
-            <label class="campo-label">Preço (R$) *</label>
-            <n-input-number v-model:value="novoForm.preco" :min="0.01" :precision="2" style="width: 100%;" />
-          </div>
-          <div class="campo">
-            <label class="campo-label">Unidade</label>
-            <n-select v-model:value="novoForm.unidade" :options="unidadeOptions" />
-          </div>
-          <div class="campo">
-            <label class="campo-label">Estoque</label>
-            <n-input-number v-model:value="novoForm.quantidade" :min="0" :precision="0" style="width: 100%;" />
+        <!--
+          Phase A multi-variant editor. Each row defines one variant
+          (produto_unidade_tipo). The seller can sell the same listing in
+          multiple sizes ("1 kg pack", "200 g pack", "cesto duplo") with
+          their own price and starting stock. "+ adicionar variante" pushes
+          a fresh row; the trash icon removes one (disabled on the only row
+          so the form can't reach zero variants). The label is optional —
+          when empty, the card / picker falls back to "<qtd> <unidade>".
+        -->
+        <div class="campo">
+          <label class="campo-label">Variantes *</label>
+          <div class="variante-edit-list">
+            <div
+              v-for="(v, i) in novoForm.unidades_tipo"
+              :key="i"
+              class="variante-edit-row"
+            >
+              <div class="variante-edit-head">
+                <span class="variante-edit-num">#{{ i + 1 }}</span>
+                <n-button
+                  size="tiny"
+                  circle
+                  type="error"
+                  :disabled="novoForm.unidades_tipo.length <= 1"
+                  title="Remover esta variante"
+                  @click="removeVariante(i)"
+                >
+                  <template #icon>
+                    <n-icon>
+                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg>
+                    </n-icon>
+                  </template>
+                </n-button>
+              </div>
+              <div class="campo-linha">
+                <div class="campo">
+                  <label class="campo-label">Unidade</label>
+                  <n-select v-model:value="v.unidade" :options="unidadeOptions" />
+                </div>
+                <div class="campo">
+                  <label class="campo-label">Quantidade por pack</label>
+                  <n-input-number
+                    v-model:value="v.quantidade_por_unidade"
+                    :min="0.001"
+                    :step="0.1"
+                    :precision="4"
+                    style="width: 100%;"
+                  />
+                </div>
+              </div>
+              <div class="campo-linha">
+                <div class="campo">
+                  <label class="campo-label">Preço por pack (R$) *</label>
+                  <n-input-number
+                    v-model:value="v.preco"
+                    :min="0"
+                    :precision="2"
+                    :disabled="novoForm.is_doacao"
+                    style="width: 100%;"
+                  />
+                </div>
+                <div class="campo">
+                  <label class="campo-label">Estoque inicial</label>
+                  <n-input-number v-model:value="v.quantidade_inicial" :min="0" :precision="0" style="width: 100%;" />
+                </div>
+              </div>
+              <div class="campo">
+                <label class="campo-label">Rótulo (opcional)</label>
+                <n-input
+                  v-model:value="v.rotulo"
+                  placeholder='Ex.: "Pack pequeno", "Cesto duplo"'
+                  maxlength="120"
+                />
+              </div>
+            </div>
+            <n-button size="small" tertiary block @click="addVariante">
+              + adicionar variante
+            </n-button>
           </div>
         </div>
         <div class="campo">
@@ -880,19 +1010,20 @@
 
             <div
               v-for="item in grupo.items"
-              :key="item.produto.id"
+              :key="item.variante.id"
               class="pedido-row"
               style="margin-bottom: 8px;"
             >
               <div class="pedido-topo">
-                <span class="pedido-titulo">{{ item.produto.titulo }}</span>
+                <span class="pedido-titulo">{{ item.produto.titulo
+                  }}<template v-if="item.variante.rotulo"> — {{ item.variante.rotulo }}</template></span>
                 <!-- Trash-can icon — confirm dialog before actually removing. -->
                 <n-button
                   size="tiny"
                   circle
                   type="error"
                   title="Remover item"
-                  @click="askRemoveById(item.produto.id)"
+                  @click="askRemoveById(item.variante.id)"
                 >
                   <template #icon>
                     <n-icon>
@@ -902,18 +1033,20 @@
                 </n-button>
               </div>
               <div class="pedido-sub">
-                {{ formatBRL(item.produto.preco) }} / {{ item.produto.unidade }}
+                {{ formatBRL(item.variante.preco) }} / {{ item.variante.unidade
+                }}<template v-if="item.variante.quantidade_por_unidade && item.variante.quantidade_por_unidade !== 1">
+                  ({{ item.variante.quantidade_por_unidade }} {{ item.variante.unidade }})</template>
               </div>
               <div class="cart-stepper">
                 <n-input-number
                   :value="item.quantidade"
                   :min="0"
-                  :max="Math.max(0, item.produto.quantidade_disponivel)"
+                  :max="Math.max(0, item.variante.disponivel)"
                   :show-button="true"
                   button-placement="both"
                   size="small"
                   style="width: 130px;"
-                  @update:value="(v) => cartStore.setQuantity(item.produto, v)"
+                  @update:value="(v) => cartStore.setQuantity(item.produto, item.variante, v)"
                 />
               </div>
             </div>
@@ -1174,9 +1307,33 @@ import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
 interface ProdutoImg { id: string; imagem_url: string | null; principal: boolean }
+// Phase A multi-variant marketplace: each listing can offer multiple variants
+// (kg pack, 200 g pack, cesto, etc.) — each is one ProdutoVariante row. The
+// listing carries `preco_min` / `quantidade_disponivel_total` aggregates so
+// the existing single-price UI keeps working as a "from R$ X" display; the
+// `variantes` array drives the per-variant picker.
+interface ProdutoVariante {
+  id: string;                    // produto_unidade_tipo id
+  unidade: string | null;
+  quantidade_por_unidade: number | null;
+  rotulo: string | null;
+  preco: number | null;          // per pack
+  disponivel: number;
+  ativo: boolean;
+}
 interface Produto {
-  id: string; titulo: string | null; descricao: string | null; preco: number | null;
-  unidade: string | null; quantidade_disponivel: number; ativo: boolean;
+  id: string; titulo: string | null; descricao: string | null;
+  variantes: ProdutoVariante[];
+  preco_min: number | null;      // cheapest variant price (drives card display)
+  preco_max: number | null;
+  quantidade_disponivel_total: number;
+  // Compat fallbacks: snapshot of the first variant. Mostly so existing
+  // template code referencing produto.preco / .unidade / .quantidade_disponivel
+  // keeps working without a sweep — the API also populates them.
+  preco: number | null;
+  unidade: string | null;
+  quantidade_disponivel: number;
+  ativo: boolean;
   vendedor: UserRef | null; imagens: ProdutoImg[]; avaliacao_media: number | null; avaliacao_count: number;
   vendedor_avaliacao_media: number | null; vendedor_avaliacao_count: number;
   // Viewer's own rating, if any. Backend attaches this per request (server
@@ -1274,6 +1431,26 @@ const loadingAnuncios = ref(false)
 // Produto / comprar modal
 const showProdutoModal = ref(false)
 const produtoSel = ref<Produto | null>(null)
+// Phase A multi-variant picker: which variant of `produtoSel` the buyer is
+// currently looking at. Initialized to the listing's first (and usually only)
+// variant when the modal opens — see abrirProduto(). The stepper, the
+// Adicionar/Comprar buttons and the cart all key off this.
+const variantSel = ref<ProdutoVariante | null>(null)
+
+// 2-way bridge for n-radio-group — radios bind to the *id*, but everything
+// downstream wants the full variant object. The getter returns the current
+// variant's id (or null); the setter looks it up in produtoSel.variantes
+// and assigns the object. Reset to null when the modal closes elsewhere.
+const varianteSelId = computed<string | null>({
+  get: () => variantSel.value?.id ?? null,
+  set: (id) => {
+    const found = (produtoSel.value?.variantes ?? []).find((v) => v.id === id) ?? null
+    variantSel.value = found
+    // Clamp the qty stepper to the new variant's stock so a "9 packs"
+    // selection on a 50-stock variant doesn't carry over to a 3-stock one.
+    if (found && quantidade.value > found.disponivel) quantidade.value = Math.max(1, found.disponivel)
+  },
+})
 const quantidade = ref(1)
 const comprando = ref(false)
 const avaliacoes = ref<Avaliacoes | null>(null)
@@ -1373,8 +1550,11 @@ const idToRemove = ref<string | null>(null)
 const confirmRemoveText = computed(() => {
   const id = idToRemove.value
   if (!id) return ''
-  const t = cartStore.items.find((i) => i.produto.id === id)?.produto.titulo ?? 'este item'
-  return `Tem certeza que deseja remover "${t}" do carrinho?`
+  // idToRemove holds the variant id now.
+  const it = cartStore.items.find((i) => i.variante.id === id)
+  const t = it?.produto.titulo ?? 'este item'
+  const label = it?.variante.rotulo ? ` (${it.variante.rotulo})` : ''
+  return `Tem certeza que deseja remover "${t}${label}" do carrinho?`
 })
 function askRemoveById(id: string) {
   idToRemove.value = id
@@ -1384,7 +1564,10 @@ function cancelRemove() {
 }
 function doRemoveConfirmed() {
   if (idToRemove.value) {
-    cartStore.removeByProductId(idToRemove.value)
+    // `idToRemove` was set from the cart-line UI, which now holds the
+    // variant id (produto_unidade_tipo_id) — that's what the backend
+    // DELETE /auth/carrinho/itens/:tipoId expects.
+    cartStore.removeByVariantId(idToRemove.value)
     idToRemove.value = null
   }
 }
@@ -1396,10 +1579,25 @@ function doRemoveConfirmed() {
  * pass. Grupo-sellers (no individual vendedor.id) collapse into one bucket
  * keyed by '__grupo__'.
  */
+// CartLine type — what a single cart row looks like after grouping. The
+// "produto" half is just the listing snapshot the cart stores; the variant
+// half drives everything price/stock/checkout-related.
+interface CartLine {
+  produto: { id: string; titulo: string | null; vendedor: UserRef | null }
+  variante: {
+    id: string
+    unidade: string | null
+    quantidade_por_unidade: number | null
+    rotulo: string | null
+    preco: number | null
+    disponivel: number
+  }
+  quantidade: number
+}
 interface CartGrupo {
   vendedorKey: string
   vendedor: UserRef | null
-  items: { produto: Produto; quantidade: number }[]
+  items: CartLine[]
   total: number
 }
 const carrinhoPorVendedor = computed<CartGrupo[]>(() => {
@@ -1411,8 +1609,8 @@ const carrinhoPorVendedor = computed<CartGrupo[]>(() => {
       grupo = { vendedorKey: key, vendedor: item.produto.vendedor as UserRef | null, items: [], total: 0 }
       map.set(key, grupo)
     }
-    grupo.items.push({ produto: item.produto as Produto, quantidade: item.quantidade })
-    grupo.total += (item.produto.preco ?? 0) * item.quantidade
+    grupo.items.push({ produto: item.produto, variante: item.variante, quantidade: item.quantidade } as CartLine)
+    grupo.total += (item.variante.preco ?? 0) * item.quantidade
   }
   return Array.from(map.values())
 })
@@ -1424,17 +1622,18 @@ async function finalizarVendedor(grupo: CartGrupo) {
   if (grupo.items.length === 0) return
   finalizandoVendedorKey.value = grupo.vendedorKey
   try {
-    const itens = grupo.items.map((i) => ({ produto_id: i.produto.id, quantidade: i.quantidade }))
+    // Phase A: cart lines transact on variants (produto_unidade_tipo_id), not
+    // listings. Each cart item now carries `variante.id` (the tipo id) which
+    // the backend SKIP LOCKED claim runs against.
+    const itens = grupo.items.map((i) => ({
+      produto_unidade_tipo_id: i.variante.id,
+      quantidade: i.quantidade,
+    }))
     const res = await api.post('/auth/compras/carrinho', { itens, endereco_id: enderecoSel.value })
     if (res.status === 503) { message.error('Pagamento PIX não está configurado neste servidor'); return }
     if (!res.ok) { message.error('Não foi possível finalizar a compra'); return }
     checkoutCompras.value = await res.json()
-    // Drop the seller's items from the cart; remaining seller groups stay so
-    // the user can keep checking out one at a time. Each removal is now a
-    // backend write-through (`DELETE /auth/carrinho/itens/:produtoId`), so
-    // await them before deciding to close the modal — otherwise `items` is
-    // still populated when we read its length and the modal stays open.
-    await Promise.all(grupo.items.map((i) => cartStore.removeByProductId(i.produto.id)))
+    await Promise.all(grupo.items.map((i) => cartStore.removeByVariantId(i.variante.id)))
     if (cartStore.items.length === 0) cartStore.showModal = false
     showCheckoutModal.value = true
   } catch { message.error('Erro de conexão') }
@@ -1579,13 +1778,37 @@ async function confirmarAvaliacao() {
 // Novo produto modal
 const showNovoModal = ref(false)
 const criando = ref(false)
+// Phase A multi-variant create form. A listing has 1..N variants — the form
+// state mirrors that as an array. The "+ adicionar variante" button pushes a
+// fresh row; the trash button on a row pops it (disabled when only one row
+// remains so we never end up with a zero-variant submission).
+interface NovaVariante {
+  unidade: string
+  quantidade_por_unidade: number | null
+  rotulo: string
+  preco: number | null
+  quantidade_inicial: number | null
+}
+function blankVariante(): NovaVariante {
+  return { unidade: 'kg', quantidade_por_unidade: 1, rotulo: '', preco: null, quantidade_inicial: 1 }
+}
 const novoForm = ref<{
-  titulo: string; descricao: string; preco: number | null; unidade: string;
-  quantidade: number; semente_crioula: boolean; is_doacao: boolean; compliance_attested: boolean;
+  titulo: string; descricao: string;
+  unidades_tipo: NovaVariante[];
+  semente_crioula: boolean; is_doacao: boolean; compliance_attested: boolean;
 }>({
-  titulo: '', descricao: '', preco: null, unidade: 'kg', quantidade: 1,
+  titulo: '', descricao: '',
+  unidades_tipo: [blankVariante()],
   semente_crioula: false, is_doacao: false, compliance_attested: false,
 })
+
+function addVariante() {
+  novoForm.value.unidades_tipo.push(blankVariante())
+}
+function removeVariante(i: number) {
+  if (novoForm.value.unidades_tipo.length <= 1) return
+  novoForm.value.unidades_tipo.splice(i, 1)
+}
 const novoImagemIds = ref<string[]>([])
 const novoImagemPreviews = ref<string[]>([])
 const uploadingImg = ref(false)
@@ -1628,7 +1851,18 @@ watch(() => novoForm.value?.semente_crioula, async (v) => {
 const podeAnunciar = computed(() => {
   const f = novoForm.value
   if (f.titulo.trim().length < 2) return false
-  if (!f.is_doacao && (f.preco ?? 0) <= 0) return false
+  if (!f.unidades_tipo || f.unidades_tipo.length === 0) return false
+  // Each variant must declare a unidade + a positive granularity + a valid
+  // initial-stock count. Price is allowed to be zero only on doação listings;
+  // otherwise at least one variant needs a positive price (and any variant
+  // that has a price must have it be >= 0).
+  for (const v of f.unidades_tipo) {
+    if (!v.unidade || !v.unidade.trim()) return false
+    if (v.quantidade_por_unidade == null || v.quantidade_por_unidade <= 0) return false
+    if (v.preco == null || v.preco < 0) return false
+    if (v.quantidade_inicial == null || v.quantidade_inicial < 0 || !Number.isInteger(v.quantidade_inicial)) return false
+  }
+  if (!f.is_doacao && !f.unidades_tipo.some((v) => (v.preco ?? 0) > 0)) return false
   if (f.semente_crioula) {
     if (!sementesAuthChecked.value || !sementesAuthorized.value) return false
     if (!f.compliance_attested) return false
@@ -1742,6 +1976,14 @@ async function loadProdutos() {
 }
 async function abrirProduto(p: Produto) {
   produtoSel.value = p
+  // Default to the cheapest in-stock variant so the buyer sees the most
+  // attractive option first. Falls back to the first variant if none have
+  // stock (the buy/cart buttons disable in that case anyway).
+  const inStock = (p.variantes ?? []).filter((v) => v.disponivel > 0)
+  const candidates = inStock.length > 0 ? inStock : (p.variantes ?? [])
+  variantSel.value = candidates.length > 0
+    ? candidates.reduce((a, b) => ((a.preco ?? Infinity) <= (b.preco ?? Infinity) ? a : b))
+    : null
   quantidade.value = 1
   minhaNota.value = 0
   avaliacoes.value = null
@@ -1755,7 +1997,10 @@ async function comprar() {
   if (!produtoSel.value) return
   comprando.value = true
   try {
-    const res = await api.post('/auth/compras', { produto_id: produtoSel.value.id, quantidade: quantidade.value, endereco_id: enderecoSel.value })
+    // Phase A: the buyer transacts on the variant they picked in the modal.
+    const tipoId = variantSel.value?.id ?? produtoSel.value.variantes?.[0]?.id ?? null
+    if (!tipoId) { message.error('Selecione uma variante'); return }
+    const res = await api.post('/auth/compras', { produto_unidade_tipo_id: tipoId, quantidade: quantidade.value, endereco_id: enderecoSel.value })
     if (res.status === 503) { message.error('Pagamento PIX não está configurado neste servidor'); return }
     if (!res.ok) { message.error('Não foi possível criar o pedido'); return }
     pixCompra.value = await res.json()
@@ -1778,13 +2023,45 @@ async function atualizarPix() {
 function reabrirPix(c: Compra) { pixCompra.value = c; showPixModal.value = true }
 
 // ── Carrinho (Phase 6) — all backed by the shared CartStore ────────────────
+/**
+ * Card-level stepper change: card UI exposes only the listing, so we pick
+ * its first (default) variant to set the absolute pack count on. For a
+ * full per-variant UI a follow-up will route the click through a picker.
+ */
+function onCardStepperChange(produto: Produto, v: number | null) {
+  const variante = produto.variantes?.[0]
+  if (!variante) return
+  cartStore.setQuantity(
+    { id: produto.id, titulo: produto.titulo, vendedor: produto.vendedor },
+    {
+      id: variante.id, unidade: variante.unidade,
+      quantidade_por_unidade: variante.quantidade_por_unidade,
+      rotulo: variante.rotulo, preco: variante.preco, disponivel: variante.disponivel,
+    },
+    v,
+  )
+}
+
 function addToCart() {
   if (!produtoSel.value) return
-  // Modal's "+ Adicionar" adds *to* the current cart line (matches the
-  // original semantic), so we add the modal quantity on top of whatever is
-  // already in the cart for this product, capped to stock by setQuantity.
-  const current = cartStore.quantityOf(produtoSel.value.id)
-  cartStore.setQuantity(produtoSel.value, current + quantidade.value)
+  // Phase A: cart lines key on the variant selected in the modal picker.
+  const variante = variantSel.value ?? produtoSel.value.variantes?.[0]
+  if (!variante) { message.error('Selecione uma variante'); return }
+  const current = cartStore.quantityOf(variante.id)
+  const cartVar = {
+    id: variante.id,
+    unidade: variante.unidade,
+    quantidade_por_unidade: variante.quantidade_por_unidade,
+    rotulo: variante.rotulo,
+    preco: variante.preco,
+    disponivel: variante.disponivel,
+  }
+  const cartProd = {
+    id: produtoSel.value.id,
+    titulo: produtoSel.value.titulo,
+    vendedor: produtoSel.value.vendedor,
+  }
+  cartStore.setQuantity(cartProd, cartVar, current + quantidade.value)
   showProdutoModal.value = false
   message.success('Adicionado ao carrinho')
 }
@@ -2006,7 +2283,8 @@ async function irMeusAnuncios() {
 }
 function abrirNovoProduto() {
   novoForm.value = {
-    titulo: '', descricao: '', preco: null, unidade: 'kg', quantidade: 1,
+    titulo: '', descricao: '',
+    unidades_tipo: [blankVariante()],
     semente_crioula: false, is_doacao: false, compliance_attested: false,
   }
   // Force a fresh authorization check the next time the seller ticks the
@@ -2152,10 +2430,18 @@ async function criarProduto() {
     const res = await api.post('/auth/produtos', {
       titulo: f.titulo.trim(),
       descricao: f.descricao.trim() || null,
-      // Doação coerces price to 0 server-side; we send what we have either way.
-      preco: f.is_doacao ? 0 : f.preco,
-      unidade: f.unidade,
-      quantidade_disponivel: f.quantidade,
+      // Phase A: N variants in one request. Each variant carries unidade,
+      // quantidade_por_unidade (granularity in the base unit), optional
+      // rotulo, preco (per pack), and quantidade_inicial (units minted on
+      // creation in 'disponivel' status). Doação coerces every variant's
+      // price to 0; otherwise we send what the seller typed.
+      unidades_tipo: f.unidades_tipo.map((v) => ({
+        unidade: v.unidade,
+        quantidade_por_unidade: v.quantidade_por_unidade,
+        rotulo: v.rotulo.trim() || null,
+        preco: f.is_doacao ? 0 : (v.preco ?? 0),
+        quantidade_inicial: v.quantidade_inicial ?? 0,
+      })),
       semente_crioula: f.semente_crioula,
       is_doacao: f.is_doacao,
       // Only forwarded as `true` when the user explicitly ticked the
@@ -2549,6 +2835,50 @@ $tablet: 640px
   font-weight: 400
   font-size: 0.8rem
 
+// Multi-variant "desde R$ X" prefix — smaller and dimmer so the price still
+// reads as the headline number, with "desde" as context.
+.produto-preco-desde
+  font-size: 0.7rem
+  color: rgba(255, 255, 255, 0.5)
+  font-weight: 400
+  margin-right: 4px
+  text-transform: uppercase
+  letter-spacing: 0.5px
+
+// Phase A variant picker (rendered inside the produto modal when N > 1).
+// Each radio is one row laid out as: rotulo (flex-1) · preço (bold) · stock.
+.variante-picker
+  margin-top: 12px
+
+  :deep(.n-radio)
+    width: 100%
+    padding: 4px 6px
+
+  :deep(.n-radio__label)
+    width: 100%
+
+.variante-row
+  display: flex
+  align-items: baseline
+  gap: 10px
+  width: 100%
+
+.variante-label
+  flex: 1
+  min-width: 0
+  font-size: 0.9rem
+
+.variante-preco
+  color: #36ad6a
+  font-weight: 700
+  font-size: 0.95rem
+  white-space: nowrap
+
+.variante-stock
+  font-size: 0.72rem
+  color: rgba(255, 255, 255, 0.5)
+  white-space: nowrap
+
 // New: inline description shown below price on every card. Pre-wrap honours
 // real line breaks; the listing is dense, so we cap visible height to 4 lines
 // with an ellipsis and let users open the modal for the full text.
@@ -2870,6 +3200,32 @@ $tablet: 640px
   display: flex
   gap: 10px
   flex-wrap: wrap
+
+// Phase A multi-variant create-form. The list grows vertically; each row is
+// a slightly-boxed group so it reads as a distinct variant.
+.variante-edit-list
+  display: flex
+  flex-direction: column
+  gap: 10px
+
+.variante-edit-row
+  background: rgba(255, 255, 255, 0.03)
+  border: 1px solid rgba(255, 255, 255, 0.08)
+  border-radius: 6px
+  padding: 8px 10px
+  display: flex
+  flex-direction: column
+  gap: 6px
+
+.variante-edit-head
+  display: flex
+  align-items: center
+  justify-content: space-between
+
+.variante-edit-num
+  font-size: 0.75rem
+  color: rgba(255, 255, 255, 0.5)
+  letter-spacing: 0.5px
 
 .fotos-upload
   display: flex

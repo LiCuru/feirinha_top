@@ -1,42 +1,112 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { fetchUserProfiles, resolveUnidadeId, decToNum } from './marketplaceUtils';
 import { AvaliacaoVendedorService } from './avaliacaoVendedorService';
 import { SementesAutorizacaoService } from './sementesAutorizacaoService';
 
+// One variant offered for a listing — granularity + unit + price + initial
+// stock. The seller defines N of these when creating the listing; each becomes
+// a produto_unidade_tipo row with N produto_unidade inventory rows beneath it.
+interface VariantInput {
+    unidade: string;                  // 'kg' | 'maço' | 'unidade' | …
+    quantidade_por_unidade: number;   // 1.0 for 1 kg pack, 0.2 for 200 g
+    rotulo?: string | null;           // optional human label
+    preco: number;                    // R$ per pack (NOT per base unit)
+    quantidade_inicial: number;       // packs of this variant to mint as 'disponivel'
+}
+
 interface CreateProdutoInput {
     titulo: string;
     descricao?: string | null;
-    preco: number;
-    unidade?: string | null;
-    quantidade_disponivel?: number | null;
     especie_id?: string | null;
     variedade_id?: string | null;
     destaque?: boolean | null;
     semente_crioula?: boolean | null;
     is_doacao?: boolean | null;
     /**
-     * Self-attestation that the listing complies with Lei 10.711/2003. The
-     * create-produto modal in Mercado.vue forces the tick when `semente_crioula`
-     * is true; the service rejects `semente_crioula=true` listings that arrive
-     * without this set (defence in depth — clients can't sidestep the rule).
+     * Self-attestation that the listing complies with Lei 10.711/2003. Forced
+     * when `semente_crioula` is true; the service rejects un-attested ones.
      */
     compliance_attested?: boolean | null;
+    /** Variants offered for sale. Must contain at least one element. */
+    unidades_tipo: VariantInput[];
     /** ids of already-uploaded `imagem` rows to link, in display order. */
     imagem_ids?: string[] | null;
 }
 
-type UpdateProdutoInput = Partial<CreateProdutoInput> & { ativo?: boolean | null };
+interface UpdateProdutoInput {
+    titulo?: string | null;
+    descricao?: string | null;
+    ativo?: boolean | null;
+    destaque?: boolean | null;
+    /** Variant-level mutations. Each entry maps to one tipo by id (existing)
+     * or creates a new tipo when `id` is omitted. `preco` writes a new
+     * price-history row; `quantidade_inicial` only takes effect on create. */
+    unidades_tipo_patch?: Array<{
+        id?: string | null;
+        unidade?: string | null;
+        quantidade_por_unidade?: number | null;
+        rotulo?: string | null;
+        preco?: number | null;
+        quantidade_inicial?: number | null;
+        ativo?: boolean | null;
+    }>;
+}
 
-// Select the listing + the latest title/description/price (history tables) and
-// its (non-deleted) images. The "current" value is the most recent history row.
+/**
+ * Validate + normalize a variant input. Throws on bad shape so the
+ * transaction never opens.
+ */
+function parseVariant(v: VariantInput, label: string): VariantInput {
+    if (typeof v?.unidade !== 'string' || !v.unidade.trim()) {
+        throw new ValidationError(`${label}: unidade obrigatória`);
+    }
+    const q = Number(v.quantidade_por_unidade);
+    if (!Number.isFinite(q) || q <= 0) {
+        throw new ValidationError(`${label}: quantidade_por_unidade deve ser > 0`);
+    }
+    const p = Number(v.preco);
+    if (!Number.isFinite(p) || p < 0) {
+        throw new ValidationError(`${label}: preço inválido`);
+    }
+    const qi = Number(v.quantidade_inicial ?? 0);
+    if (!Number.isInteger(qi) || qi < 0) {
+        throw new ValidationError(`${label}: quantidade inicial inválida`);
+    }
+    return {
+        unidade: v.unidade.trim(),
+        quantidade_por_unidade: q,
+        rotulo: typeof v.rotulo === 'string' && v.rotulo.trim() ? v.rotulo.trim().slice(0, 120) : null,
+        preco: p,
+        quantidade_inicial: qi,
+    };
+}
+
+// What we select to summarize a listing — includes ALL variants with their
+// latest price + counts of disponivel/total units. The `_count` shape used in
+// the projection lets Prisma derive stock figures without a separate query.
+const variantSelect = {
+    id: true,
+    unidade_id: true,
+    quantidade_por_unidade: true,
+    rotulo: true,
+    ativo: true,
+    created_at: true,
+    unidade: { select: { unidade: true } },
+    precos: {
+        orderBy: { created_at: 'desc' as const },
+        take: 1,
+        select: { preco_unitario: true },
+    },
+};
+
 const listingSelect = {
     id: true,
     usuario_vendedor_id: true,
     grupo_vendedor_id: true,
     especie_id: true,
     variedade_id: true,
-    quantidade_disponivel: true,
     ativo: true,
     destaque: true,
     semente_crioula: true,
@@ -44,34 +114,81 @@ const listingSelect = {
     compliance_attested_at: true,
     denunciado: true,
     created_at: true,
-    unidade: { select: { unidade: true } },
     titulos: { orderBy: { created_at: 'desc' as const }, take: 1, select: { titulo: true } },
     descricoes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { descricao: true } },
-    precos: { orderBy: { created_at: 'desc' as const }, take: 1, select: { preco_unitario: true } },
     imagens: {
         where: { deleted: false },
         orderBy: [{ principal: 'desc' as const }, { ordem: 'asc' as const }],
         select: { id: true, principal: true, ordem: true, imagem: { select: { id: true, imagem_url: true } } },
     },
     avaliacoes: { select: { nota: true } },
+    unidades_tipo: {
+        where: { deleted_at: null },
+        orderBy: { created_at: 'asc' as const },
+        select: variantSelect,
+    },
 };
+
+/**
+ * Per-listing per-variant available-stock counter. Single batched
+ * COUNT(*)…GROUP BY query so a list of 24 listings with 3 variants each costs
+ * one query, not 72.
+ */
+async function countDisponivelPerTipo(tipoIds: string[]): Promise<Map<string, number>> {
+    if (tipoIds.length === 0) return new Map();
+    const rows = await prisma.produtoUnidade.groupBy({
+        by: ['produto_unidade_tipo_id'],
+        where: { produto_unidade_tipo_id: { in: tipoIds }, status: 'disponivel' },
+        _count: { _all: true },
+    });
+    return new Map(rows.map((r) => [r.produto_unidade_tipo_id, r._count._all]));
+}
+
+function summarizeVariant(t: any, disponivel: number) {
+    return {
+        id: t.id,
+        unidade: t.unidade?.unidade ?? null,
+        quantidade_por_unidade: decToNum(t.quantidade_por_unidade),
+        rotulo: t.rotulo,
+        preco: decToNum(t.precos?.[0]?.preco_unitario),
+        disponivel,
+        ativo: t.ativo,
+    };
+}
 
 async function toSummary(p: any, forUserId: string | null | undefined = null) {
     const map = await fetchUserProfiles([p.usuario_vendedor_id]);
-    const [item] = await attachVendedorRatings([summarize(p, map)]);
+    const counts = await countDisponivelPerTipo((p.unidades_tipo ?? []).map((t: any) => t.id));
+    const [item] = await attachVendedorRatings([summarize(p, map, counts)]);
     await attachMinhaNota([item], forUserId);
     return item;
 }
 
-function summarize(p: any, vendedores: Map<string, any>) {
+function summarize(p: any, vendedores: Map<string, any>, counts: Map<string, number>) {
     const notas: number[] = (p.avaliacoes ?? []).map((a: any) => a.nota);
+    const variantes = (p.unidades_tipo ?? []).map((t: any) =>
+        summarizeVariant(t, counts.get(t.id) ?? 0),
+    );
+    const precos = variantes.map((v: any) => v.preco).filter((x: number | null) => x != null) as number[];
+    const totalDisponivel = variantes.reduce((sum: number, v: any) => sum + (v.disponivel ?? 0), 0);
+    const precoMin = precos.length ? Math.min(...precos) : null;
+    const precoMax = precos.length ? Math.max(...precos) : null;
+    // Compat snapshot of the first variant — the existing single-price UI in
+    // Mercado.vue still reads `produto.preco / .unidade / .quantidade_disponivel`
+    // for the simple display path. Populating them avoids a sweep of the
+    // template; the multi-variant picker uses `variantes` directly.
+    const defaultVariant = variantes[0];
     return {
         id: p.id,
         titulo: p.titulos?.[0]?.titulo ?? null,
         descricao: p.descricoes?.[0]?.descricao ?? null,
-        preco: decToNum(p.precos?.[0]?.preco_unitario),
-        unidade: p.unidade?.unidade ?? null,
-        quantidade_disponivel: p.quantidade_disponivel,
+        variantes,
+        preco_min: precoMin,
+        preco_max: precoMax,
+        quantidade_disponivel_total: totalDisponivel,
+        preco: precoMin,
+        unidade: defaultVariant?.unidade ?? null,
+        quantidade_disponivel: totalDisponivel,
         ativo: p.ativo,
         destaque: p.destaque,
         semente_crioula: p.semente_crioula,
@@ -95,7 +212,6 @@ function summarize(p: any, vendedores: Map<string, any>) {
     };
 }
 
-/** Fill in each item's seller-rating aggregate (Phase 2). Mutates + returns. */
 async function attachVendedorRatings(items: any[]): Promise<any[]> {
     const map = await AvaliacaoVendedorService.getAggregatesMap(items.map((i) => i.usuario_vendedor_id));
     for (const it of items) {
@@ -108,18 +224,7 @@ async function attachVendedorRatings(items: any[]): Promise<any[]> {
     return items;
 }
 
-/**
- * For a signed-in viewer, attach `minha_nota` (the viewer's own rating) to each
- * item. The Mercado card uses this to pre-fill the "Sua nota" stars so the
- * upsert behavior of `AvaliacaoService.rate` is obvious to the user — without
- * it, re-rating a produto you already evaluated looks like a no-op because
- * the total count doesn't increment. One round-trip per page: a single query
- * fetches every nota this viewer has across the visible produto ids.
- */
 async function attachMinhaNota(items: any[], forUserId: string | null | undefined): Promise<any[]> {
-    // Initialise the field even for anonymous viewers so the client shape is
-    // stable; null means "not rated / no viewer" and the UI treats both the
-    // same (no pre-filled stars).
     for (const it of items) it.minha_nota = null;
     if (!forUserId || items.length === 0) return items;
     const rows = await prisma.avaliacaoProduto.findMany({
@@ -132,29 +237,25 @@ async function attachMinhaNota(items: any[], forUserId: string | null | undefine
 }
 
 export class ProdutoVendaService {
-    /** Create a listing owned by `userId` (vendedor) + its first title/desc/price rows. */
+    /**
+     * Create a listing owned by `userId` + its variants (produto_unidade_tipo
+     * rows) + each variant's initial inventory queue (produto_unidade rows in
+     * 'disponivel' status) + its first title/descrição. Single transaction.
+     */
     static async create(userId: string, input: CreateProdutoInput) {
         const titulo = (input.titulo ?? '').trim();
         if (titulo.length < 2) throw new ValidationError('Título do produto é obrigatório');
         const isSementeCrioula = input.semente_crioula === true;
         const isDoacao = input.is_doacao === true;
-        // Doação skips the PIX flow, so preço may be 0 in that case. Non-doação
-        // listings must still carry a positive price.
-        if (!isDoacao && (typeof input.preco !== 'number' || !(input.preco > 0))) {
-            throw new ValidationError('Preço inválido');
-        }
-        if (isDoacao && typeof input.preco !== 'number') {
-            // Doação accepts preço = 0 / null; coerce to 0 so the history table stays consistent.
-            input.preco = 0;
-        }
-        const quantidade = input.quantidade_disponivel ?? 1;
-        if (!Number.isInteger(quantidade) || quantidade < 0) throw new ValidationError('Quantidade inválida');
 
-        // Lei 11.326/2006 + Decreto 10.586/2020 carve out the sementes-crioulas
-        // exemption from RENASEM (Lei 10.711/2003). Only sellers with an
-        // `aprovada` row in usuario_sementes_autorizacao (DAP/CAF or equivalent
-        // proof of family-farmer status) may publish `semente_crioula = true`
-        // listings.
+        if (!Array.isArray(input.unidades_tipo) || input.unidades_tipo.length === 0) {
+            throw new ValidationError('Defina ao menos uma variante (unidade + quantidade + preço).');
+        }
+        const variants = input.unidades_tipo.map((v, i) => parseVariant(v, `variante #${i + 1}`));
+        if (!isDoacao && variants.every((v) => v.preco <= 0)) {
+            throw new ValidationError('Nenhuma variante com preço positivo.');
+        }
+
         if (isSementeCrioula) {
             const ok = await SementesAutorizacaoService.isAuthorized(userId);
             if (!ok) {
@@ -162,22 +263,17 @@ export class ProdutoVendaService {
                     'Você precisa solicitar autorização para vender sementes crioulas antes de publicar este anúncio.',
                 );
             }
-            // Second compliance layer — the per-listing attestation. The
-            // modal checkbox in Mercado.vue must be ticked; refusing the
-            // create here closes the obvious bypass (a client posting the
-            // raw JSON without going through the modal).
             if (input.compliance_attested !== true) {
                 throw new ValidationError(
                     'Você precisa declarar conformidade com a Lei 10.711/2003 para publicar uma semente crioula.',
                 );
             }
         }
-        // Only stamp the attestation timestamp when it was actually given —
-        // attestation only carries legal meaning on semente-crioula listings,
-        // so a non-semente listing leaves `compliance_attested_at` null.
         const complianceAttestedAt = isSementeCrioula && input.compliance_attested === true ? new Date() : null;
 
-        const unidade_id = await resolveUnidadeId(input.unidade);
+        // Resolve each variant's unidade label to its id ahead of the
+        // transaction so the tx body stays short.
+        const unidadeIds = await Promise.all(variants.map((v) => resolveUnidadeId(v.unidade)));
 
         const created = await prisma.$transaction(async (tx) => {
             const produto = await tx.produtoVenda.create({
@@ -185,8 +281,6 @@ export class ProdutoVendaService {
                     usuario_vendedor_id: userId,
                     especie_id: input.especie_id || null,
                     variedade_id: input.variedade_id || null,
-                    quantidade_disponivel: quantidade,
-                    unidade_id,
                     ativo: true,
                     destaque: false,
                     semente_crioula: isSementeCrioula,
@@ -201,9 +295,39 @@ export class ProdutoVendaService {
                     data: { produto_id: produto.id, descricao: input.descricao.trim(), created_by: userId },
                 });
             }
-            await tx.produtoPrecoUnitario.create({
-                data: { produto_id: produto.id, preco_unitario: input.preco, created_by: userId },
-            });
+
+            // Variants + their initial price + initial inventory.
+            for (let i = 0; i < variants.length; i++) {
+                const v = variants[i];
+                const tipo = await tx.produtoUnidadeTipo.create({
+                    data: {
+                        produto_id: produto.id,
+                        unidade_id: unidadeIds[i],
+                        quantidade_por_unidade: v.quantidade_por_unidade,
+                        rotulo: v.rotulo,
+                        ativo: true,
+                        created_by: userId,
+                    },
+                    select: { id: true },
+                });
+                await tx.produtoPrecoUnitario.create({
+                    data: {
+                        produto_unidade_tipo_id: tipo.id,
+                        preco_unitario: v.preco,
+                        created_by: userId,
+                    },
+                });
+                if (v.quantidade_inicial > 0) {
+                    await tx.produtoUnidade.createMany({
+                        data: Array.from({ length: v.quantidade_inicial }, () => ({
+                            produto_unidade_tipo_id: tipo.id,
+                            status: 'disponivel',
+                            created_by: userId,
+                        })),
+                    });
+                }
+            }
+
             const ids = (input.imagem_ids ?? []).filter(Boolean);
             if (ids.length) {
                 await tx.produtoImagem.createMany({
@@ -228,18 +352,18 @@ export class ProdutoVendaService {
             orderBy: { created_at: 'desc' },
             select: listingSelect,
         });
+        const counts = await countDisponivelPerTipo(
+            rows.flatMap((r) => r.unidades_tipo.map((t) => t.id)),
+        );
         const map = await fetchUserProfiles(rows.map((r) => r.usuario_vendedor_id));
-        const items = await attachVendedorRatings(rows.map((r) => summarize(r, map)));
-        // Owner viewing their own anúncios — no `minha_nota` (you can't rate
-        // your own produto). attachMinhaNota will still set the field to null
-        // so the response shape stays uniform with `search`.
+        const items = await attachVendedorRatings(rows.map((r) => summarize(r, map, counts)));
         return attachMinhaNota(items, userId);
     }
 
     /**
-     * Public catalog with filters, sorting and pagination. Price lives in a
-     * history table, so price filters/sort are applied after hydration; results
-     * are capped at 500 candidate rows before in-memory filtering (MVP scale).
+     * Public catalog with filters, sorting and pagination. Prices are now
+     * per-variant; the listing's `preco_min` (cheapest variant price) drives
+     * price filters and sort.
      */
     static async search(args: {
         q?: string | null;
@@ -251,13 +375,8 @@ export class ProdutoVendaService {
         page?: number | null;
         pageSize?: number | null;
         vendedorSlug?: string | null;
-        /** Viewer id — used to attach the viewer's own `minha_nota` per item. */
         forUserId?: string | null;
     }) {
-        // Seller-filter via slug — used by the seller profile page to show "all
-        // listings by Maria". Slug → id is resolved here (single query) instead
-        // of adding a separate route; a missing slug returns an empty page so
-        // the UI degrades to "no listings" rather than 404.
         let vendedorId: string | null = null;
         if (args.vendedorSlug) {
             const v = await prisma.usuario.findUnique({
@@ -273,17 +392,28 @@ export class ProdutoVendaService {
         const rows = await prisma.produtoVenda.findMany({
             where: {
                 ativo: true,
-                quantidade_disponivel: { gt: 0 },
+                // A listing is "available" when at least one of its variants
+                // has at least one disponivel unit. Cheap subquery via the
+                // variant-tipo relation.
+                unidades_tipo: { some: { deleted_at: null, ativo: true } },
                 ...(vendedorId ? { usuario_vendedor_id: vendedorId } : {}),
                 ...(args.especieId ? { especie_id: args.especieId } : {}),
-                ...(args.unidade ? { unidade: { unidade: args.unidade } } : {}),
+                ...(args.unidade
+                    ? { unidades_tipo: { some: { unidade: { unidade: args.unidade }, deleted_at: null } } }
+                    : {}),
             },
             orderBy: [{ destaque: 'desc' }, { created_at: 'desc' }],
             take: 500,
             select: listingSelect,
         });
+        const counts = await countDisponivelPerTipo(
+            rows.flatMap((r) => r.unidades_tipo.map((t) => t.id)),
+        );
         const map = await fetchUserProfiles(rows.map((r) => r.usuario_vendedor_id));
-        let items = rows.map((r) => summarize(r, map));
+        let items = rows.map((r) => summarize(r, map, counts));
+
+        // Drop listings with zero stock across all variants.
+        items = items.filter((i) => (i.quantidade_disponivel_total ?? 0) > 0);
 
         const q = (args.q ?? '').trim().toLowerCase();
         if (q.length >= 2) {
@@ -291,12 +421,11 @@ export class ProdutoVendaService {
                 (p) => (p.titulo ?? '').toLowerCase().includes(q) || (p.descricao ?? '').toLowerCase().includes(q),
             );
         }
-        if (args.precoMin != null) items = items.filter((p) => (p.preco ?? 0) >= args.precoMin!);
-        if (args.precoMax != null) items = items.filter((p) => (p.preco ?? Infinity) <= args.precoMax!);
+        if (args.precoMin != null) items = items.filter((p) => (p.preco_min ?? 0) >= args.precoMin!);
+        if (args.precoMax != null) items = items.filter((p) => (p.preco_min ?? Infinity) <= args.precoMax!);
 
-        if (args.ordenar === 'preco_asc') items.sort((a, b) => (a.preco ?? Infinity) - (b.preco ?? Infinity));
-        else if (args.ordenar === 'preco_desc') items.sort((a, b) => (b.preco ?? -1) - (a.preco ?? -1));
-        // default: keep the DB order (destaque, then most recent)
+        if (args.ordenar === 'preco_asc') items.sort((a, b) => (a.preco_min ?? Infinity) - (b.preco_min ?? Infinity));
+        else if (args.ordenar === 'preco_desc') items.sort((a, b) => (b.preco_min ?? -1) - (a.preco_min ?? -1));
 
         const total = items.length;
         const page = Math.max(1, args.page ?? 1);
@@ -322,10 +451,13 @@ export class ProdutoVendaService {
         if (row.usuario_vendedor_id !== userId) throw new ForbiddenError('Você não é o vendedor deste produto');
     }
 
-    /** Update a listing — title/desc/price append history rows; the rest patch in place. */
+    /**
+     * Update a listing — title/desc append history rows; ativo/destaque patch
+     * in place; variants are mutated through `unidades_tipo_patch` (each entry
+     * is one variant to create/update by id).
+     */
     static async update(id: string, userId: string, input: UpdateProdutoInput) {
         await this.assertOwner(id, userId);
-        if (input.preco != null && !(input.preco > 0)) throw new ValidationError('Preço inválido');
 
         await prisma.$transaction(async (tx) => {
             if (input.titulo != null && input.titulo.trim()) {
@@ -338,22 +470,129 @@ export class ProdutoVendaService {
                     data: { produto_id: id, descricao: input.descricao.trim(), created_by: userId },
                 });
             }
-            if (input.preco != null) {
-                await tx.produtoPrecoUnitario.create({
-                    data: { produto_id: id, preco_unitario: input.preco, created_by: userId },
-                });
-            }
             const patch: Record<string, unknown> = { updated_at: new Date() };
-            if (input.quantidade_disponivel != null) patch.quantidade_disponivel = input.quantidade_disponivel;
             if (input.ativo != null) patch.ativo = input.ativo;
             if (input.destaque != null) patch.destaque = input.destaque;
-            if (input.unidade != null) patch.unidade_id = await resolveUnidadeId(input.unidade);
             await tx.produtoVenda.update({ where: { id }, data: patch });
+
+            for (const v of input.unidades_tipo_patch ?? []) {
+                if (v.id) {
+                    // Update existing variant — verify it belongs to this listing.
+                    const found = await tx.produtoUnidadeTipo.findFirst({
+                        where: { id: v.id, produto_id: id, deleted_at: null },
+                        select: { id: true },
+                    });
+                    if (!found) throw new NotFoundError('Variante');
+                    const patchT: Record<string, unknown> = {};
+                    if (v.quantidade_por_unidade != null) patchT.quantidade_por_unidade = v.quantidade_por_unidade;
+                    if (v.rotulo !== undefined) patchT.rotulo = v.rotulo;
+                    if (v.ativo != null) patchT.ativo = v.ativo;
+                    if (v.unidade) patchT.unidade_id = await resolveUnidadeId(v.unidade);
+                    if (Object.keys(patchT).length > 0) {
+                        await tx.produtoUnidadeTipo.update({ where: { id: v.id }, data: patchT });
+                    }
+                    if (v.preco != null && v.preco >= 0) {
+                        await tx.produtoPrecoUnitario.create({
+                            data: { produto_unidade_tipo_id: v.id, preco_unitario: v.preco, created_by: userId },
+                        });
+                    }
+                    if (v.quantidade_inicial != null && v.quantidade_inicial > 0) {
+                        await tx.produtoUnidade.createMany({
+                            data: Array.from({ length: v.quantidade_inicial }, () => ({
+                                produto_unidade_tipo_id: v.id!,
+                                status: 'disponivel',
+                                created_by: userId,
+                            })),
+                        });
+                    }
+                } else {
+                    // Create new variant.
+                    const parsed = parseVariant(v as VariantInput, 'nova variante');
+                    const unidadeId = await resolveUnidadeId(parsed.unidade);
+                    const tipo = await tx.produtoUnidadeTipo.create({
+                        data: {
+                            produto_id: id,
+                            unidade_id: unidadeId,
+                            quantidade_por_unidade: parsed.quantidade_por_unidade,
+                            rotulo: parsed.rotulo,
+                            ativo: true,
+                            created_by: userId,
+                        },
+                        select: { id: true },
+                    });
+                    await tx.produtoPrecoUnitario.create({
+                        data: { produto_unidade_tipo_id: tipo.id, preco_unitario: parsed.preco, created_by: userId },
+                    });
+                    if (parsed.quantidade_inicial > 0) {
+                        await tx.produtoUnidade.createMany({
+                            data: Array.from({ length: parsed.quantidade_inicial }, () => ({
+                                produto_unidade_tipo_id: tipo.id,
+                                status: 'disponivel',
+                                created_by: userId,
+                            })),
+                        });
+                    }
+                }
+            }
         });
         return this.getById(id);
     }
 
-    /** "Remove" a listing = mark inactive (produto_venda has no soft-delete column). */
+    /**
+     * Add N more 'disponivel' units to a variant (restocking). Verifies the
+     * variant belongs to the user's listing. Returns the new disponivel count.
+     */
+    static async addUnits(produtoId: string, userId: string, tipoId: string, n: number) {
+        await this.assertOwner(produtoId, userId);
+        if (!Number.isInteger(n) || n < 1) throw new ValidationError('Quantidade inválida');
+        const tipo = await prisma.produtoUnidadeTipo.findFirst({
+            where: { id: tipoId, produto_id: produtoId, deleted_at: null },
+            select: { id: true },
+        });
+        if (!tipo) throw new NotFoundError('Variante');
+        await prisma.produtoUnidade.createMany({
+            data: Array.from({ length: n }, () => ({
+                produto_unidade_tipo_id: tipo.id,
+                status: 'disponivel',
+                created_by: userId,
+            })),
+        });
+        const disponivel = await prisma.produtoUnidade.count({
+            where: { produto_unidade_tipo_id: tipo.id, status: 'disponivel' },
+        });
+        return { tipo_id: tipo.id, disponivel };
+    }
+
+    /**
+     * Mark up to N 'disponivel' units as 'retirado' (seller pulling stock back).
+     * Uses SKIP LOCKED so concurrent buyer claims don't fight with the seller's
+     * withdrawal.
+     */
+    static async removeUnits(produtoId: string, userId: string, tipoId: string, n: number) {
+        await this.assertOwner(produtoId, userId);
+        if (!Number.isInteger(n) || n < 1) throw new ValidationError('Quantidade inválida');
+        const updated = await prisma.$transaction(async (tx) => {
+            const picked = await tx.$queryRawUnsafe<{ id: string }[]>(
+                `WITH picked AS (
+                     SELECT id FROM produto_unidade
+                      WHERE produto_unidade_tipo_id = $1::uuid
+                        AND status = 'disponivel'
+                      LIMIT $2::int
+                      FOR UPDATE SKIP LOCKED
+                 )
+                 UPDATE produto_unidade pu
+                    SET status = 'retirado', retirado_em = NOW()
+                   FROM picked p
+                  WHERE pu.id = p.id
+                 RETURNING pu.id`,
+                tipoId, n,
+            );
+            return picked.length;
+        });
+        return { tipo_id: tipoId, retirados: updated };
+    }
+
+    /** "Remove" a listing = mark inactive. Variants stay; stock isn't reaped. */
     static async remove(id: string, userId: string) {
         await this.assertOwner(id, userId);
         await prisma.produtoVenda.update({ where: { id }, data: { ativo: false, updated_at: new Date() } });

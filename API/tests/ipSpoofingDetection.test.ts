@@ -55,8 +55,18 @@ describe('IP Spoofing Detection', () => {
     it('should not trust random public IPs', () => {
       expect(isTrustedProxy('8.8.8.8')).toBe(false);
       expect(isTrustedProxy('1.1.1.1')).toBe(false);
-      expect(isTrustedProxy('192.168.1.1')).toBe(false);
-      expect(isTrustedProxy('203.0.113.5')).toBe(false);
+      // 192.168.0.0/16 is intentionally trusted as a private/internal proxy
+      // range (nginx, Docker bridge, k8s node IPs). See getClientIP.ts.
+      expect(isTrustedProxy('203.0.113.5')).toBe(false);   // TEST-NET-3
+      expect(isTrustedProxy('198.51.100.5')).toBe(false);  // TEST-NET-2
+    });
+
+    it('should trust RFC 1918 private ranges (internal proxies)', () => {
+      // The runtime deliberately trusts 10/8, 172.16/12, 192.168/16 because
+      // internal nginx / Docker / k8s traffic arrives via those ranges.
+      expect(isTrustedProxy('10.0.0.1')).toBe(true);
+      expect(isTrustedProxy('172.16.0.1')).toBe(true);
+      expect(isTrustedProxy('192.168.1.1')).toBe(true);
     });
 
     it('should return false for undefined', () => {
@@ -125,29 +135,35 @@ describe('IP Spoofing Detection', () => {
     });
 
     it('should detect spoofing with X-Real-IP from untrusted IP', () => {
+      // Use a TEST-NET range (203.0.113.0/24, RFC 5737) for the socket IP —
+      // it's a real, untrusted public range. The earlier 192.168.1.100 socket
+      // IP was a private address which the runtime treats as a trusted
+      // internal proxy, so the spoof check correctly returned `false`.
       const req = createMockRequest({
-        socketIP: '192.168.1.100',
+        socketIP: '203.0.113.100',
         xRealIP: '1.1.1.1',
       });
 
       const result = detectIPSpoofing(req);
 
       expect(result.spoofingDetected).toBe(true);
-      expect(result.socketIP).toBe('192.168.1.100');
+      expect(result.socketIP).toBe('203.0.113.100');
       expect(result.attemptedIP).toBe('1.1.1.1');
       expect(result.spoofedHeaders).toContain('X-Real-IP');
     });
 
     it('should detect spoofing with CF-Connecting-IP from untrusted IP', () => {
+      // 198.51.100.0/24 is TEST-NET-2 (RFC 5737) — a real untrusted public
+      // range. Previous version used 10.0.0.1 which is a trusted private IP.
       const req = createMockRequest({
-        socketIP: '10.0.0.1',
+        socketIP: '198.51.100.1',
         cfConnectingIP: '203.0.113.5',
       });
 
       const result = detectIPSpoofing(req);
 
       expect(result.spoofingDetected).toBe(true);
-      expect(result.socketIP).toBe('10.0.0.1');
+      expect(result.socketIP).toBe('198.51.100.1');
       expect(result.attemptedIP).toBe('203.0.113.5');
       expect(result.spoofedHeaders).toContain('CF-Connecting-IP');
     });
@@ -386,12 +402,15 @@ describe('IP Spoofing Detection', () => {
     });
 
     it('should correctly reject IPs outside Cloudflare ranges', () => {
+      // Untrusted: public IPs that are NOT in Cloudflare's published ranges
+      // AND not in RFC 1918 private space (which the runtime trusts as
+      // internal proxies). Use TEST-NET ranges to keep this test stable.
       const nonCloudflareIPs = [
         '173.245.0.1',     // Outside 173.245.48.0/20
         '103.21.248.1',    // Outside 103.21.244.0/22 (which covers 244-247)
         '8.8.8.8',         // Google DNS
         '9.9.9.9',         // Quad9 DNS
-        '192.168.1.1',     // Private IP
+        '203.0.113.5',     // TEST-NET-3 (RFC 5737)
       ];
 
       nonCloudflareIPs.forEach(ip => {

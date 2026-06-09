@@ -27,18 +27,30 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     const b = req.body ?? {};
+    // Multi-variant body shape: `unidades_tipo: [{ unidade, quantidade_por_unidade,
+    // rotulo?, preco, quantidade_inicial }]`. For backward compat the controller
+    // also accepts the legacy single-variant shape (`preco` + `unidade` +
+    // `quantidade_disponivel` at the top level) and auto-converts to one
+    // default variant.
+    const unidades_tipo = Array.isArray(b.unidades_tipo) && b.unidades_tipo.length > 0
+      ? b.unidades_tipo
+      : [{
+          unidade: b.unidade,
+          quantidade_por_unidade: b.quantidade_por_unidade ?? 1,
+          rotulo: b.rotulo ?? null,
+          preco: b.preco,
+          quantidade_inicial: b.quantidade_disponivel ?? 1,
+        }];
     res.status(201).json(await ProdutoVendaService.create(userId, {
       titulo: b.titulo,
       descricao: b.descricao ?? null,
-      preco: b.preco,
-      unidade: b.unidade ?? null,
-      quantidade_disponivel: b.quantidade_disponivel ?? null,
       especie_id: b.especie_id ?? null,
       variedade_id: b.variedade_id ?? null,
       semente_crioula: b.semente_crioula === true,
       is_doacao: b.is_doacao === true,
       compliance_attested: b.compliance_attested === true,
       imagem_ids: Array.isArray(b.imagem_ids) ? b.imagem_ids : null,
+      unidades_tipo,
     }));
   } catch (e) { handleServiceError(e, res); }
 };
@@ -121,7 +133,31 @@ export const createCompra = async (req: Request, res: Response): Promise<void> =
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     const b = req.body ?? {};
-    res.status(201).json(await CompraService.create(userId, { produto_id: b.produto_id, quantidade: b.quantidade ?? null, endereco_id: b.endereco_id ?? null }));
+    // Accept either the new tipo-based shape or the legacy produto_id shape
+    // (the buyer is buying the listing's default variant).
+    const tipoId = b.produto_unidade_tipo_id ?? null;
+    if (tipoId) {
+      res.status(201).json(await CompraService.create(userId, {
+        produto_unidade_tipo_id: tipoId,
+        quantidade: b.quantidade ?? null,
+        endereco_id: b.endereco_id ?? null,
+      }));
+      return;
+    }
+    // Legacy: pick the listing's first active variant.
+    const fallback = await import('../prismaClient').then(({ prisma }) => prisma.produtoUnidadeTipo.findFirst({
+      where: { produto_id: b.produto_id, deleted_at: null, ativo: true },
+      orderBy: { created_at: 'asc' }, select: { id: true },
+    }));
+    if (!fallback) {
+      res.status(404).json({ error: 'Variante não encontrada para este produto' });
+      return;
+    }
+    res.status(201).json(await CompraService.create(userId, {
+      produto_unidade_tipo_id: fallback.id,
+      quantidade: b.quantidade ?? null,
+      endereco_id: b.endereco_id ?? null,
+    }));
   } catch (e) { handleServiceError(e, res); }
 };
 

@@ -40,11 +40,20 @@ if (!runningInDocker && process.env.DATABASE_URL?.includes('database:5432')) {
     console.log('[testPrismaClient] Using test DATABASE_URL:', process.env.DATABASE_URL);
 }
 
-// Create test-specific Prisma client
-// Note: Prisma 7 uses DATABASE_URL env var directly, no datasources config needed
-export const prisma = new PrismaClient({
-    log: ['query', 'info', 'warn', 'error']
-});
+// Create the test-specific Prisma client — but cache it on globalThis.
+// Jest sandboxes each test file with its own module registry, so a plain
+// top-level `new PrismaClient()` produces one fresh pool per test file. With
+// ~58 suites in this repo that exhausts Postgres' default max_connections=100
+// partway through the run and surfaces as `PrismaClientInitializationError:
+// Too many database connections opened` in whichever suite happens to hit the
+// limit first. globalThis is shared across module-registry sandboxes, so the
+// stash returns the same instance for every suite.
+// (Note: Prisma 7 reads DATABASE_URL directly; no datasources config needed.)
+const globalForTestPrisma = globalThis as unknown as { __testPrismaClient?: PrismaClient };
+export const prisma =
+    globalForTestPrisma.__testPrismaClient ??
+    new PrismaClient({ log: ['query', 'info', 'warn', 'error'] });
+globalForTestPrisma.__testPrismaClient = prisma;
 
 // Handle graceful shutdown
 process.on('beforeExit', async () => {

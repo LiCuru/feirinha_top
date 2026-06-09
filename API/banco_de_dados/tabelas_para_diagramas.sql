@@ -932,15 +932,53 @@ Table produto_descricao [headercolor: #2ECC71, note: 'Product description histor
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Table produto_preco_unitario [headercolor: #2ECC71, note: 'Product unit price history'] {
+Table produto_preco_unitario [headercolor: #2ECC71, note: 'Per-variant price history. preco_unitario is per pack of the linked tipo (not per base unit).'] {
   id uuid [pk]
-  produto_id uuid [not null, ref: > produto_venda.id]
+  produto_unidade_tipo_id uuid [not null, ref: > produto_unidade_tipo.id]
   preco_unitario decimal(10,2) [not null]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers'] {
+Table produto_unidade_tipo [headercolor: #2ECC71, note: 'Variant offered for a listing — granularity + unidade + price. The buyer transacts on this, not on produto_venda directly.'] {
+  id uuid [pk]
+  produto_id uuid [not null, ref: > produto_venda.id]
+  unidade_id uuid [not null, ref: > unidade.id]
+  quantidade_por_unidade decimal(14,4) [not null, note: 'Granularity in base-unit terms (1.0 for 1 kg pack, 0.2 for 200 g pack)']
+  rotulo varchar(120) [note: 'Optional human label like "Cesto duplo"; frontend falls back to "<qtd> <unidade>" when null']
+  ativo boolean [not null, default: true]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+
+  indexes {
+    produto_id [name: 'idx_produto_unidade_tipo_produto_ativo']
+  }
+}
+
+Table produto_unidade [headercolor: #2ECC71, note: 'Per-pack inventory queue. SKIP LOCKED scoped per produto_unidade_tipo_id so concurrent buyers of different variants never block each other.'] {
+  id uuid [pk]
+  produto_unidade_tipo_id uuid [not null, ref: > produto_unidade_tipo.id]
+  status varchar(20) [not null, default: 'disponivel', note: 'disponivel | reservado | vendido | devolvido | retirado']
+  reservado_por uuid [ref: > usuario.id]
+  reservado_em timestamp(3)
+  compra_produto_id uuid [ref: > compra_produto.id]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  retirado_em timestamp(3)
+  devolvido_em timestamp(3)
+  lote varchar(120) [note: 'Per-pack provenance hook (sementes crioulas lot)']
+  notas text
+
+  indexes {
+    produto_unidade_tipo_id [name: 'idx_produto_unidade_claim', note: 'Partial: WHERE status = disponivel (drives the SKIP LOCKED claim)']
+    reservado_em [name: 'idx_produto_unidade_reservado_ttl', note: 'Partial: WHERE status = reservado (drives stale-reservation TTL cleanup)']
+    compra_produto_id [name: 'idx_produto_unidade_compra_produto', note: 'Partial: WHERE compra_produto_id IS NOT NULL']
+  }
+}
+
+Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers. Stock + granularity + price live on produto_unidade_tipo (the variant); inventory rows in produto_unidade.'] {
   id uuid [pk]
   grupo_vendedor_id uuid [ref: > grupo.id]
   usuario_vendedor_id uuid [ref: > usuario.id]
@@ -948,8 +986,6 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers'
   usuario_origem_id uuid [ref: > usuario.id]
   especie_id uuid [ref: > especie.id, note: 'Optional link to species']
   variedade_id uuid [ref: > variedade.id, note: 'Optional link to variety']
-  quantidade_disponivel int [not null, default: 0]
-  unidade_id uuid [not null, ref: > unidade.id]
   ativo boolean [not null, default: true]
   destaque boolean [not null, default: false, note: 'Featured product']
   semente_crioula boolean [not null, default: false, note: 'Listing is a semente crioula (Lei 11.326/2006 family-farmer exemption; gated by usuario_sementes_autorizacao)']
@@ -1321,16 +1357,18 @@ Table compra [headercolor: #c0392b, note: 'Customer orders with workflow trackin
   }
 }
 
-Table compra_produto [headercolor: #3498DB, note: 'Individual items within an order'] {
+Table compra_produto [headercolor: #3498DB, note: 'Order line item — one row per (compra, variant). The specific packs fulfilling the line are produto_unidade rows with compra_produto_id=this.id.'] {
   id uuid [pk]
   compra_id uuid [not null, ref: > compra.id]
-  post_id uuid [not null, ref: > produto_venda.id]
-  produto_id uuid [not null, ref: > produto_venda.id]
-  quantidade int [not null]
-  preco_unitario_snapshot decimal(14,4) [not null, note: 'Unit price at time of purchase']
-  titulo_snapshot varchar(255) [note: 'Product title at time of purchase']
-  descricao_snapshot text [note: 'Product description at time of purchase']
-  unidade_snapshot varchar(50) [note: 'Unit at time of purchase']
+  post_id uuid [not null, ref: > produto_venda.id, note: 'Listing snapshot']
+  produto_unidade_tipo_id uuid [not null, ref: > produto_unidade_tipo.id, note: 'Variant transacted on (ON DELETE RESTRICT)']
+  quantidade int [not null, note: 'Packs of this variant']
+  preco_unitario_snapshot decimal(14,4) [not null, note: 'Price per pack at time of purchase (NOT per base unit)']
+  quantidade_por_unidade_snapshot decimal(14,4) [not null, note: 'Granularity of the variant at purchase time (e.g. 0.2 for a 200 g pack)']
+  titulo_snapshot varchar(255) [note: 'Listing title at time of purchase']
+  descricao_snapshot text [note: 'Listing description at time of purchase']
+  unidade_snapshot varchar(50) [note: 'Base unit at time of purchase']
+  rotulo_snapshot varchar(120) [note: 'Variant label at time of purchase']
   nao_entregue boolean [not null, default: false, note: 'Item was not delivered']
   nao_entregue_informado_por uuid [ref: > usuario.id, note: 'User who reported non-delivery']
   nao_entregue_informado_at timestamp(3) [note: 'When non-delivery was reported']
@@ -1430,16 +1468,16 @@ Table avaliacao_vendedor_comentario [headercolor: #2c3e50, note: 'Comments on se
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Table carrinho_item [headercolor: #3498DB, note: 'Persistent shopping cart — one row per (usuario, produto). Survives reloads and re-logins; checkout still re-checks stock via CompraService.createFromCart.'] {
+Table carrinho_item [headercolor: #3498DB, note: 'Persistent shopping cart — one row per (usuario, variant). Survives reloads and re-logins; checkout re-checks stock via the SKIP LOCKED claim in CompraService.createFromCart.'] {
   id uuid [pk]
-  usuario_id uuid [not null, ref: > usuario.id, note: 'Cart owner (scalar; no FK on usuario in the SQL DDL — matches the marketplace pattern)']
-  produto_id uuid [not null, ref: > produto_venda.id, note: 'Cascades on listing delete so a cart never points at a removed produto']
-  quantidade int [not null, note: 'Desired count; actual stock re-checked at checkout']
+  usuario_id uuid [not null, ref: > usuario.id]
+  produto_unidade_tipo_id uuid [not null, ref: > produto_unidade_tipo.id, note: 'Cascades on variant delete so a cart never points at a removed tipo']
+  quantidade int [not null, note: 'Desired pack count; actual stock re-checked at checkout']
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 
   indexes {
-    (usuario_id, produto_id) [unique, name: 'uq_carrinho_item']
+    (usuario_id, produto_unidade_tipo_id) [unique, name: 'uq_carrinho_item']
     usuario_id [name: 'idx_carrinho_item_usuario_id']
   }
 

@@ -559,13 +559,21 @@ describe('PlantaService', () => {
 
   // ── DELETE ──────────────────────────────────────────────────────────────────
   describe('remove', () => {
-    it('deletes the planta and cascades its name rows', async () => {
+    it('soft-deletes the planta (stamps deleted_at / deleted_by, preserves name history)', async () => {
       const planta = await createPlanta(owner, { nome: 'Para Remover' });
       await PlantaService.remove(planta.id, owner);
 
-      expect(await prisma.plantaOuSemente.findUnique({ where: { id: planta.id } })).toBeNull();
+      // remove() is a soft-delete so the user can restore() it from the
+      // recovery list. Hard-deletion would lose append-only history rows
+      // (planta_nome, planta_descricao, …) that the wiki workflow depends on.
+      const row = await prisma.plantaOuSemente.findUnique({ where: { id: planta.id } });
+      expect(row).not.toBeNull();
+      expect(row?.deleted_at).not.toBeNull();
+      expect(row?.deleted_by).toBe(owner);
+
+      // Name history is preserved (append-only); it's not cascaded by remove.
       const nomes = await prisma.plantaNome.findMany({ where: { planta_ou_semente_id: planta.id } });
-      expect(nomes).toHaveLength(0);
+      expect(nomes.length).toBeGreaterThan(0);
     });
 
     it('rejects a non-owner', async () => {

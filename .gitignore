@@ -1,2 +1,20 @@
 /node_modules
 contratos_exemplo.txt
+
+# Local-only deploy secrets — auto-loaded by scripts/deploy/*.sh when present.
+# A redacted template lives at .env.deploy.example. NEVER commit this file.
+.env.deploy
+
+# pnpm artifacts. The workspace lockfile (pnpm-lock.yaml) IS committed —
+# that's how teammates and CI get reproducible installs. These are the
+# per-workspace caches and stale state that aren't worth carrying:
+**/node_modules
+.pnpm-store/
+.pnpm-debug.log
+**/.pnpm-debug.log
+**/.vite/
+
+# npm legacy. Once everyone is on pnpm, package-lock.json files at the per-
+# workspace level shouldn't reappear; ignoring them defensively keeps a
+# misdirected `npm install <pkg>` from polluting the repo.
+**/package-lock.json

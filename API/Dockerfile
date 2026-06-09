@@ -2,62 +2,85 @@ FROM node:22-alpine3.21 AS base
 # Install only runtime OpenSSL libraries required by Prisma
 # Skip apk upgrade to avoid failing builds when mirrors are flaky
 RUN apk add --no-cache libssl3 libcrypto3
+# Enable Corepack so pnpm is available (the exact version is pinned by the
+# repo's root package.json `packageManager` field, mirrored into this image
+# by COPY'ing the lockfile + workspace manifest below).
+RUN corepack enable
 
-FROM base AS dev 
+FROM base AS dev
 WORKDIR /usr
-COPY package*.json ./
-# Faster reproducible install
-RUN npm ci
-# Copy source selectively to keep layer sizes down
-COPY prisma ./prisma
-COPY src ./src
-COPY tsconfig.json ./tsconfig.json
-COPY nodemon.json ./nodemon.json
-COPY jest.config.js ./jest.config.js
-COPY tsconfig.test.json ./tsconfig.test.json
-COPY public ./public
-COPY tests ./tests
-COPY data ./data
+# Lockfile + workspace manifest are at the repo root; the build context for
+# this image is API/, so we COPY them in from ../ via the workflow's build
+# args. The deploy script's docker buildx invocation must use the REPO ROOT
+# as the build context for both images, with --file pointing at this file,
+# so that pnpm sees the workspace lockfile during install.
+COPY pnpm-lock.yaml pnpm-workspace.yaml .npmrc /repo/
+COPY API/package.json /repo/API/
+COPY frontend/package.json /repo/frontend/
+COPY package.json /repo/
+WORKDIR /repo
+# Install for the API filter only — frontend deps aren't needed in the API image.
+RUN pnpm install --frozen-lockfile --filter ./API
+# Switch back to per-package working dir for the rest of the build.
+WORKDIR /repo/API
+# Copy API source selectively
+COPY API/prisma ./prisma
+COPY API/src ./src
+COPY API/tsconfig.json ./tsconfig.json
+COPY API/nodemon.json ./nodemon.json
+COPY API/jest.config.js ./jest.config.js
+COPY API/tsconfig.test.json ./tsconfig.test.json
+COPY API/public ./public
+COPY API/tests ./tests
+COPY API/data ./data
 # Generate Prisma client with explicit OpenSSL engine
 ENV PRISMA_CLI_BINARY_TARGETS=linux-musl-openssl-3.0.x
-RUN npx prisma generate
+RUN pnpm exec prisma generate
+# Rebuild native modules that were skipped due to ignore-scripts=true.
+RUN pnpm rebuild bcrypt argon2
 USER root
-# Create only the needed writable directories and chown just those
-RUN mkdir -p /usr/public/uploads/imagens /usr/dist && \
-    chown -R node:node /usr/public /usr/dist
+RUN mkdir -p public/uploads/imagens dist && \
+    chown -R node:node public dist
 USER node
-RUN npm run build:dev  # This creates /usr/dist
+RUN pnpm run build:dev  # This creates ./dist
 EXPOSE 3000
-CMD ["npm", "run", "dev:watch"]
+CMD ["pnpm", "run", "dev:watch"]
 
 # --- Runtime stage ---
 FROM base AS production
-WORKDIR /usr
+WORKDIR /repo
 
-# Copy package files and install ALL dependencies first (needed for TypeScript build)
-COPY package*.json ./
-RUN npm ci
+# Lockfile + workspace manifest, then per-package manifests, then install.
+COPY pnpm-lock.yaml pnpm-workspace.yaml .npmrc /repo/
+COPY API/package.json /repo/API/
+COPY frontend/package.json /repo/frontend/
+COPY package.json /repo/
+# Full install for the API filter (includes dev deps for the TS build below).
+RUN pnpm install --frozen-lockfile --filter ./API
 
-# Copy source code and build TypeScript
-COPY prisma ./prisma
-COPY src ./src
-COPY tsconfig.json ./tsconfig.json
-COPY public ./public
-COPY data ./data
+WORKDIR /repo/API
+# Source for the TS build
+COPY API/prisma ./prisma
+COPY API/src ./src
+COPY API/tsconfig.json ./tsconfig.json
+COPY API/public ./public
+COPY API/data ./data
 # Generate Prisma client with explicit OpenSSL engine
 ENV PRISMA_CLI_BINARY_TARGETS=linux-musl-openssl-3.0.x
-RUN npx prisma generate
-RUN npm run build
+RUN pnpm exec prisma generate
+RUN pnpm rebuild bcrypt argon2
+RUN pnpm run build
 
-# Now set production environment and remove dev dependencies to keep image smaller
+# Strip dev deps for the runtime image.
 ENV NODE_ENV=production
-RUN npm prune --omit=dev
+WORKDIR /repo
+RUN pnpm install --prod --frozen-lockfile --filter ./API
+WORKDIR /repo/API
 
-# Create directories and set permissions
 USER root
-RUN mkdir -p /usr/public/uploads/imagens && \
-    chown -R node:node /usr/public
+RUN mkdir -p public/uploads/imagens && \
+    chown -R node:node public
 USER node
 
 EXPOSE 3000
-CMD ["node", "/usr/dist/index.js"]
+CMD ["node", "./dist/index.js"]

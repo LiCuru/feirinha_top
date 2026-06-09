@@ -1,0 +1,10 @@
+# pnpm workspace manifest. Each entry is a path glob to a sub-package; pnpm
+# treats them as a coordinated set (one lockfile at the root, shared global
+# store, `pnpm -r` runs scripts across all of them).
+#
+# The two real packages are API/ (Express + Prisma backend) and frontend/
+# (Vue 3 + Vite). scripts/deploy/ contains shell scripts and intentionally
+# isn't a package.
+packages:
+  - 'API'
+  - 'frontend'

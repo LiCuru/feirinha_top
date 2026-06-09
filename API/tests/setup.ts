@@ -1,5 +1,12 @@
 // tests/setup.ts
 import { prisma } from './testPrismaClient';
+// Most test suites import their prisma from src/prismaClient, which Jest
+// re-evaluates per test file (each gets its own VM context). Without an
+// explicit per-suite disconnect for that instance the connections stay open
+// long enough to exhaust Postgres' max_connections partway through the run.
+// We disconnect BOTH here so every suite cleans up its own pool, regardless
+// of which prisma it imported.
+import { prisma as srcPrisma } from '../src/prismaClient';
 import { afterAll } from '@jest/globals';
 import bcrypt from 'bcrypt';
 import { SecureSessionService } from '../src/services/auth/sessionServiceSecure';
@@ -175,7 +182,12 @@ export class TestSetup {
 }
 
 afterAll(async () => {
-  await prisma.$disconnect();
+  // Disconnect BOTH prisma instances so the pool is freed before the next
+  // test file's VM context creates its own.
+  await Promise.allSettled([
+    prisma.$disconnect(),
+    srcPrisma.$disconnect(),
+  ]);
 }, 30000);
 
 process.on('SIGTERM', async () => {

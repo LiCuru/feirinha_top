@@ -16,7 +16,7 @@ async function cleanupUser(userId: string) {
     await prisma.grupoImagem.deleteMany({ where: { grupo_id: g.id } });
     await prisma.grupoNome.deleteMany({ where: { grupo_id: g.id } });
   }
-  await prisma.grupoImagem.deleteMany({ where: { modified_by: userId } });
+  await prisma.grupoImagem.deleteMany({ where: { created_by: userId } });
   await prisma.imagem.deleteMany({ where: { uploaded_by: userId } });
   await prisma.grupoUsuarioFuncionalidadeAcesso.deleteMany({ where: { OR: [{ usuario_id: userId }, { granted_by: userId }] } });
   await prisma.grupo.deleteMany({ where: { created_by: userId } });
@@ -70,8 +70,14 @@ describe('GrupoImagemService', () => {
 
     expect(await GrupoImagemService.getLogoUrl(creatorId, grupoId)).toBeNull();
 
-    const events = await prisma.grupoImagem.findMany({ where: { grupo_id: grupoId }, orderBy: { timestamp: 'asc' } });
-    expect(events.map((e) => e.modification_type)).toEqual(['CREATE', 'DELETE']);
+    // clearLogo soft-deletes the existing grupo_imagem row in place (sets
+    // deleted=true), so there is still one row but its deleted flag is now true
+    // and deleted_at / deleted_by are populated.
+    const events = await prisma.grupoImagem.findMany({ where: { grupo_id: grupoId }, orderBy: { created_at: 'asc' } });
+    expect(events).toHaveLength(1);
+    expect(events[0].deleted).toBe(true);
+    expect(events[0].deleted_by).toBe(creatorId);
+    expect(events[0].deleted_at).not.toBeNull();
   });
 
   it('returns null when the latest linked image was later marked deleted', async () => {

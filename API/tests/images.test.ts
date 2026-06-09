@@ -1,20 +1,33 @@
 
 // tests/images.test.ts
 
-// Mock the sightengine package to prevent real API calls
-jest.mock('sightengine', () => {
-  return jest.fn().mockReturnValue({
-    check: jest.fn().mockReturnThis(),
-    set_file: jest.fn().mockResolvedValue({
-      nudity: { raw: 0.01 },
-      weapon: 0.01,
-      alcohol: 0.01,
-      drugs: 0.01,
-      gore: { prob: 0.01 },
-      offensive: { prob: 0.01 },
+// Mock ModerationService at the boundary the image upload actually uses.
+// Production code in src/services/content/imageService.ts calls
+// `ModerationService.moderateImage(buffer, mimetype)` and reads
+// `result.approved` + `result.flagged`. The older mock targeted the
+// `sightengine` NPM package, but the production ModerationService no longer
+// uses it — it calls SightEngine's REST API via global fetch — so mocking
+// the npm package was a no-op and the test hit the real API with the fake
+// .env.test credentials, returned HTTP 401, and surfaced as 400 on upload.
+// NB: use plain async functions instead of `jest.fn().mockResolvedValue(...)`.
+// jest.config.js sets `resetMocks: true`, which resets every jest.fn between
+// tests — including its `mockResolvedValue` — so the factory's mock would
+// start returning `undefined` from the second test onward, and
+// imageService.ts:124 would crash on `moderationResult.approved`.
+jest.mock('../src/services/content/moderationService', () => ({
+  ModerationService: {
+    isEnabled: () => true,
+    moderateImage: async () => ({
+      approved: true,
+      flagged: false,
+      confidence: 0.95,
+      details: { nudity: 0.01, violence: 0.02, weapons: 0.01, alcohol: 0.01, drugs: 0.01, gore: 0.01, offensive: 0.02 },
     }),
-  });
-});
+    getConfig:       () => ({ enabled: true, service: 'SightEngine (Mock)', apiUser: '***mock***' }),
+    disapproveImage: async () => ({ success: true }),
+    approveImage:    async () => ({ success: true }),
+  },
+}));
 
 // Mock the AWS SDK S3 client instead of SpacesService
 // This allows SpacesService to run normally but without making real API calls

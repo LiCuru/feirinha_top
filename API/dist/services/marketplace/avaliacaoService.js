@@ -26,9 +26,11 @@ class AvaliacaoService {
         // effect this also blocks the seller from rating their own product:
         // CompraService.create refuses self-buys, so no qualifying compra
         // can ever exist for the owner.
+        // The buyer must have purchased *some* variant of this listing.
+        // Variant ↔ listing is established via produto_unidade_tipo.produto_id.
         const bought = await prismaClient_1.prisma.compraProduto.findFirst({
             where: {
-                produto_id: input.produto_id,
+                tipo: { produto_id: input.produto_id },
                 compra: {
                     usuario_comprador_id: userId,
                     status: { not: 'cancelado' },

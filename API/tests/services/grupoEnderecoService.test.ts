@@ -28,7 +28,7 @@ async function makeUser(label: string): Promise<string> {
 }
 
 async function cleanupUser(userId: string) {
-  await prisma.grupoEndereco.deleteMany({ where: { OR: [{ modified_by: userId }, { grupo: { created_by: userId } }] } });
+  await prisma.grupoEndereco.deleteMany({ where: { OR: [{ created_by: userId }, { grupo: { created_by: userId } }] } });
   await prisma.endereco.deleteMany({ where: { created_by: userId } });
   await prisma.grupoUsuarioFuncionalidadeAcesso.deleteMany({ where: { OR: [{ usuario_id: userId }, { granted_by: userId }] } });
   const myGrupos = await prisma.grupo.findMany({ where: { created_by: userId }, select: { id: true } });
@@ -84,7 +84,8 @@ describe('GrupoEnderecoService', () => {
 
       const events = await prisma.grupoEndereco.findMany({ where: { grupo_id: grupoId } });
       expect(events).toHaveLength(1);
-      expect(events[0].modification_type).toBe('CREATE');
+      expect(events[0].deleted).toBe(false);
+      expect(events[0].created_by).toBe(creatorId);
     });
 
     it('lists active addresses (most recent first), excludes deleted ones', async () => {
@@ -99,16 +100,22 @@ describe('GrupoEnderecoService', () => {
       expect(list.map((e) => e.id)).toEqual([e2.id]);
     });
 
-    it('append-only: remove inserts a DELETE event without erasing the endereco', async () => {
+    it('soft-delete: remove flags the link row deleted without erasing the endereco', async () => {
       mockHappy();
       const e = await GrupoEnderecoService.add(creatorId, grupoId, '01310100');
       await GrupoEnderecoService.remove(creatorId, grupoId, e.id);
 
+      // grupo_endereco's remove() soft-deletes the existing link row in place
+      // (sets deleted=true + deleted_at + deleted_by). The underlying endereco
+      // row is never touched and stays addressable for historical reads.
       const events = await prisma.grupoEndereco.findMany({
         where: { grupo_id: grupoId, endereco_id: e.id },
-        orderBy: { timestamp: 'asc' },
+        orderBy: { created_at: 'asc' },
       });
-      expect(events.map((ev) => ev.modification_type)).toEqual(['CREATE', 'DELETE']);
+      expect(events).toHaveLength(1);
+      expect(events[0].deleted).toBe(true);
+      expect(events[0].deleted_by).toBe(creatorId);
+      expect(events[0].deleted_at).not.toBeNull();
 
       const stillExists = await prisma.endereco.findUnique({ where: { id: e.id } });
       expect(stillExists).not.toBeNull();

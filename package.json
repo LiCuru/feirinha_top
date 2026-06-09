@@ -1,8 +1,21 @@
 {
-  "dependencies": {
-    "@types/express-session": "^1.18.2",
-    "@types/uuid": "^10.0.0",
-    "express-session": "^1.18.2",
-    "uuid": "^13.0.0"
+  "name": "feirinha-da-esquina",
+  "private": true,
+  "description": "Repo-root task runner + pnpm workspace. Real packages live under API/ and frontend/.",
+  "packageManager": "pnpm@9.15.4",
+  "scripts": {
+    "setup": "pnpm install --frozen-lockfile && pnpm -r run setup:postinstall",
+    "setup:api": "pnpm --filter ./API install --frozen-lockfile && pnpm --filter ./API run setup:postinstall",
+    "setup:frontend": "pnpm --filter ./frontend install --frozen-lockfile && pnpm --filter ./frontend run setup:postinstall",
+    "deploy:staging": "scripts/deploy/build-and-push.sh && scripts/deploy/deploy-staging.sh",
+    "deploy:staging:build": "scripts/deploy/build-and-push.sh",
+    "deploy:staging:apply": "scripts/deploy/deploy-staging.sh"
+  },
+  "//pnpm-overrides": "Runtime express is 4.21.2; pin every transitive @types/express (via @types/express-session, @types/multer, @types/cookie-parser, …) to the matching 4.x line. The v5 types redefine ParamsDictionary as { [k: string]: string | string[] } to model Express 5's wildcard routes, which Express 4 doesn't have — leaving v5 types in here generates ~175 spurious tsc errors against working Express 4 code. Drop these overrides when the runtime is upgraded to Express 5.",
+  "pnpm": {
+    "overrides": {
+      "@types/express": "4.17.21",
+      "@types/express-serve-static-core": "4.19.8"
+    }
   }
 }

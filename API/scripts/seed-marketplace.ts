@@ -64,6 +64,14 @@ if (!process.env.DATABASE_URL) {
     console.log('[seed-marketplace] Using DATABASE_URL from environment');
 }
 
+// Mask credentials and print the target so a hang doesn't leave the operator
+// guessing whether the script is talking to localhost, staging, or an old
+// URL that lingered in the shell from a previous session.
+const _maskedUrl = (process.env.DATABASE_URL ?? '(unset)')
+    .replace(/(:\/\/[^:]+:)[^@]+(@)/, '$1***$2');
+console.log(`[seed-marketplace] Target DB: ${_maskedUrl}`);
+console.log('[seed-marketplace] (override with `unset DATABASE_URL` to fall back to .env.test)');
+
 import { prisma } from '../src/prismaClient';
 import { ProdutoVendaService } from '../src/services/marketplace/produtoVendaService';
 import { CompraService } from '../src/services/marketplace/compraService';
@@ -254,15 +262,37 @@ async function ensureListings(byEmail: Record<string, string>): Promise<Record<s
         const p = await ProdutoVendaService.create(sellerId, {
             titulo: l.titulo,
             descricao: l.descricao,
-            preco: l.preco,
-            unidade: l.unidade,
-            quantidade_disponivel: l.quantidade_disponivel,
             imagem_ids: imagemIds,
+            // Phase A — single default variant per seeded listing.
+            // Granularity = 1 (one pack of one base-unit), price = the legacy
+            // per-base-unit price, quantidade_inicial = the legacy stock count.
+            // Sellers can later add more variants through the UI.
+            unidades_tipo: [{
+                unidade: l.unidade,
+                quantidade_por_unidade: 1,
+                preco: l.preco,
+                quantidade_inicial: l.quantidade_disponivel,
+            }],
         });
         idByTitulo[l.titulo] = p.id;
         counters.listings++;
     }
     return idByTitulo;
+}
+
+/**
+ * Resolve the listing's default variant id (the first tipo created above).
+ * Seeded orders + carts transact on this; subsequent code paths can pick
+ * different variants when listings get additional ones.
+ */
+async function defaultTipoId(produtoId: string): Promise<string> {
+    const tipo = await prisma.produtoUnidadeTipo.findFirst({
+        where: { produto_id: produtoId, deleted_at: null },
+        orderBy: { created_at: 'asc' },
+        select: { id: true },
+    });
+    if (!tipo) throw new Error(`No default variant found for produto ${produtoId}`);
+    return tipo.id;
 }
 
 /** Wraps create + webhook + workflow so each order can be seeded in one call. */
@@ -274,8 +304,9 @@ async function seedOrder(opts: {
     target: 'pending' | 'pago' | 'separado' | 'conferido' | 'entregue' | 'entregue_nao_recebi' | 'reembolsado' | 'cancelado';
     sellerId: string;  // needed for workflow calls
 }): Promise<string> {
+    const tipoId = await defaultTipoId(opts.produtoId);
     const compra = await CompraService.create(opts.buyerId, {
-        produto_id: opts.produtoId, quantidade: opts.quantidade, endereco_id: opts.enderecoId ?? null,
+        produto_unidade_tipo_id: tipoId, quantidade: opts.quantidade, endereco_id: opts.enderecoId ?? null,
     });
     const compraId = compra.id;
 
@@ -352,6 +383,22 @@ async function resetSeed(): Promise<void> {
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 async function main(): Promise<void> {
+    // Fail fast with a clear message if the DB isn't reachable instead of
+    // hanging mid-seed. Prisma's first query otherwise blocks indefinitely
+    // on a black-holed URL (stale staging, closed firewall, wrong host).
+    const CONNECT_TIMEOUT_MS = 8_000;
+    await Promise.race([
+        prisma.$connect(),
+        new Promise<never>((_, rej) => setTimeout(() => rej(
+            new Error(
+                `Database connection timed out after ${CONNECT_TIMEOUT_MS / 1000}s. `
+                + `Check the Target DB line above — if it's not what you expect, run `
+                + `\`unset DATABASE_URL\` to fall back to .env.test, or fix the URL.`,
+            ),
+        ), CONNECT_TIMEOUT_MS)),
+    ]);
+    console.log('[seed-marketplace] DB connection OK');
+
     if (RESET) await resetSeed();
     stubEfi();
 
@@ -494,13 +541,18 @@ async function main(): Promise<void> {
         target: 'entregue',     sellerId: ana, enderecoId: liaEndereco,
     });
 
-    // Phase 6 — multi-seller cart (one compra per seller, both PIX).
+    // Phase 6 — multi-seller cart (one compra per seller, both PIX). The cart
+    // transacts on variants now; for the seed we resolve each listing to its
+    // default variant.
+    const cartTipoTomate     = await defaultTipoId(produtos['Tomate Orgânico']);
+    const cartTipoManjericao = await defaultTipoId(produtos['Manjericão Fresco']);
+    const cartTipoMandioca   = await defaultTipoId(produtos['Mandioca Amarela']);
     const carrinho = await CompraService.createFromCart(
         lia,
         [
-            { produto_id: produtos['Tomate Orgânico'], quantidade: 1 },
-            { produto_id: produtos['Manjericão Fresco'], quantidade: 1 },
-            { produto_id: produtos['Mandioca Amarela'], quantidade: 2 },
+            { produto_unidade_tipo_id: cartTipoTomate,     quantidade: 1 },
+            { produto_unidade_tipo_id: cartTipoManjericao, quantidade: 1 },
+            { produto_unidade_tipo_id: cartTipoMandioca,   quantidade: 2 },
         ],
         liaEndereco,
     );

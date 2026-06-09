@@ -1372,18 +1372,29 @@ CREATE TABLE produto_descricao (
 
 COMMENT ON TABLE produto_descricao IS 'Product description history';
 
--- produto_preco_unitario (product unit prices)
+-- produto_preco_unitario (price history per variant)
+-- Each row is one price change on a specific produto_unidade_tipo. The price
+-- is per pack of that tipo — not per base unit. So a tipo with
+-- quantidade_por_unidade=0.2 (a 200 g pack) priced at R$ 1.20 means the buyer
+-- pays R$ 1.20 for that pack, end of story; there is no per-kg derivation.
+-- Latest row by (produto_unidade_tipo_id, created_at desc) is the active price.
 CREATE TABLE produto_preco_unitario (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    produto_id UUID NOT NULL,
+    produto_unidade_tipo_id UUID NOT NULL,
     preco_unitario DECIMAL(10,2) NOT NULL,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE produto_preco_unitario IS 'Product unit price history';
+COMMENT ON TABLE produto_preco_unitario IS 'Per-variant price history. preco_unitario is per pack of the linked produto_unidade_tipo (not per base unit).';
 
 -- produto_venda (product listings for sale)
+-- The listing-level row. Stock + granularity + price all live one level down,
+-- on produto_unidade_tipo (the variant the seller offers — "1 kg pack at R$ 5",
+-- "200 g pack at R$ 1.20", etc.). Each tipo carries its own price history
+-- (produto_preco_unitario.produto_unidade_tipo_id) and its own queue of
+-- inventory rows (produto_unidade). SKIP LOCKED operates per-tipo so claims
+-- are race-safe without serializing concurrent buyers of different variants.
 CREATE TABLE produto_venda (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     grupo_vendedor_id UUID,
@@ -1392,8 +1403,6 @@ CREATE TABLE produto_venda (
     usuario_origem_id UUID,
     especie_id UUID,
     variedade_id UUID,
-    quantidade_disponivel INTEGER NOT NULL DEFAULT 0,
-    unidade_id UUID NOT NULL,
     ativo BOOLEAN NOT NULL DEFAULT TRUE,
     destaque BOOLEAN NOT NULL DEFAULT FALSE,
     -- Seed-listing flags. `semente_crioula` is the buyer-facing tick from
@@ -1435,6 +1444,109 @@ COMMENT ON COLUMN produto_venda.destaque IS 'Featured/highlighted product';
 COMMENT ON COLUMN produto_venda.semente_crioula IS 'Seller declared this listing is a semente crioula (traditional/landrace seed — Lei 11.326/2006 + Decreto 10.586/2020 family-farmer exemption from RENASEM). Gated by usuario_sementes_autorizacao.';
 COMMENT ON COLUMN produto_venda.is_doacao IS 'Listing is a donation (no PIX); typically combined with semente_crioula for seed exchanges between farmers.';
 COMMENT ON COLUMN produto_venda.compliance_attested_at IS 'When the seller declared this listing complies with Lei 10.711/2003 and related regulations. Required when semente_crioula=true.';
+
+-- produto_unidade_tipo (variant offered for a listing)
+-- A seller's listing can offer multiple variants — "1 kg pack at R$ 5",
+-- "200 g pack at R$ 1.20", "cesto de 5 kg at R$ 22" — each modeled as one
+-- produto_unidade_tipo row. Each tipo has its own unit (kg / maço / unidade
+-- / …), its own granularity (quantidade_por_unidade) and its own price
+-- history (produto_preco_unitario.produto_unidade_tipo_id) and its own
+-- inventory queue (produto_unidade rows, each FK back to the tipo).
+--
+-- The buyer transacts on a tipo, not on the listing — when they add to cart,
+-- carrinho_item.produto_unidade_tipo_id identifies the variant. The SKIP
+-- LOCKED stock claim is also scoped per tipo, so concurrent buyers of
+-- different variants on the same listing never block each other.
+CREATE TABLE produto_unidade_tipo (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    produto_id UUID NOT NULL,
+    unidade_id UUID NOT NULL,
+    -- The granularity in the base unit's terms: 1.0 for a 1 kg pack;
+    -- 0.2 for a 200 g pack; 1.0 for a single muda (when unidade=unidade).
+    -- Must be > 0; precision matches produto_preco_unitario.preco_unitario.
+    quantidade_por_unidade DECIMAL(14,4) NOT NULL
+        CHECK (quantidade_por_unidade > 0),
+    -- Optional human label for the variant ("Cesto duplo", "Pack pequeno").
+    -- The frontend falls back to "<quantidade> <unidade>" when this is NULL.
+    rotulo VARCHAR(120),
+    ativo BOOLEAN NOT NULL DEFAULT TRUE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
+);
+
+COMMENT ON TABLE produto_unidade_tipo IS 'Variant offered for a listing (granularity + unidade + price). The buyer transacts on this, not on produto_venda directly.';
+COMMENT ON COLUMN produto_unidade_tipo.quantidade_por_unidade IS 'Granularity in base-unit terms: 1.0 for a 1 kg pack, 0.2 for a 200 g pack, etc.';
+
+CREATE INDEX idx_produto_unidade_tipo_produto_ativo
+    ON produto_unidade_tipo (produto_id)
+    WHERE ativo = TRUE AND deleted_at IS NULL;
+
+-- produto_unidade (inventory queue — one row per pack)
+-- Each row is one physical pack of stock for a specific variant. The status
+-- column drives the SKIP LOCKED claim flow:
+--
+--    disponivel ──claim──► reservado ──confirm──► vendido
+--                              │                     │
+--                              │                     ├──refund──► devolvido
+--                              ├──ttl-expire──► disponivel
+--                              │
+--                              └──cancel──► disponivel
+--
+--    retirado is for the seller pulling stock back off the market (e.g.
+--    spoilage); not entered through the normal purchase flow.
+--
+-- The claim query (CompraService.claimUnits):
+--   WITH picked AS (
+--       SELECT id FROM produto_unidade
+--        WHERE produto_unidade_tipo_id = $1 AND status = 'disponivel'
+--        LIMIT $2
+--        FOR UPDATE SKIP LOCKED
+--   )
+--   UPDATE produto_unidade SET status='reservado', reservado_por=$3,
+--          reservado_em=NOW(), compra_produto_id=$4
+--    WHERE id IN (SELECT id FROM picked)
+--   RETURNING id;
+--
+-- Returning fewer rows than requested means stock ran out mid-claim; the
+-- caller rolls back the transaction and throws Quantidade indisponível.
+--
+-- The lote + notas columns are per-pack provenance hooks — useful for
+-- sementes crioulas later (which colheita, mãe-planta, etc.) but always
+-- nullable.
+CREATE TABLE produto_unidade (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    produto_unidade_tipo_id UUID NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'disponivel'
+        CHECK (status IN ('disponivel', 'reservado', 'vendido', 'devolvido', 'retirado')),
+    reservado_por UUID,
+    reservado_em TIMESTAMP(3),
+    compra_produto_id UUID,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    retirado_em TIMESTAMP(3),
+    devolvido_em TIMESTAMP(3),
+    lote VARCHAR(120),
+    notas TEXT
+);
+
+COMMENT ON TABLE produto_unidade IS 'Per-pack inventory queue. SKIP LOCKED is scoped per produto_unidade_tipo_id so concurrent buyers of different variants never block each other.';
+COMMENT ON COLUMN produto_unidade.status IS 'disponivel | reservado | vendido | devolvido | retirado';
+
+-- The partial index is what makes SKIP LOCKED fast: the scan reads only
+-- disponivel rows for the tipo we're claiming against, not the full table.
+CREATE INDEX idx_produto_unidade_claim
+    ON produto_unidade (produto_unidade_tipo_id)
+    WHERE status = 'disponivel';
+-- For TTL cleanup (expire stale reservations whose PIX never confirmed).
+CREATE INDEX idx_produto_unidade_reservado_ttl
+    ON produto_unidade (reservado_em)
+    WHERE status = 'reservado';
+-- For "what units fulfill this purchase line?" lookups.
+CREATE INDEX idx_produto_unidade_compra_produto
+    ON produto_unidade (compra_produto_id)
+    WHERE compra_produto_id IS NOT NULL;
 
 -- produto_imagem (product images)
 CREATE TABLE produto_imagem (
@@ -1930,17 +2042,30 @@ COMMENT ON COLUMN compra.separado_por IS 'User who separated/picked the order';
 COMMENT ON COLUMN compra.conferido_por IS 'User who checked/verified the order';
 COMMENT ON COLUMN compra.entregue_por IS 'User who delivered the order';
 
--- compra_produto (order line items)
+-- compra_produto (order line items — one row per cart line, per variant)
+-- post_id is the produto_venda (listing) snapshot at purchase time;
+-- produto_unidade_tipo_id is the variant the buyer actually purchased.
+-- quantidade is the number of packs in this line. The N specific
+-- produto_unidade rows that fulfill the line link back via
+-- produto_unidade.compra_produto_id (so the per-pack identity is recoverable
+-- — useful for refund-individual-pack flows or sementes-crioulas lot tracing).
+-- preco_unitario_snapshot is now per pack (not per base unit), matching
+-- the new pricing model on produto_preco_unitario.
+-- quantidade_por_unidade_snapshot preserves the granularity at purchase
+-- time even if the seller later changes the tipo (e.g. reshapes 200 g packs
+-- to 250 g packs).
 CREATE TABLE compra_produto (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     compra_id UUID NOT NULL,
-    post_id UUID NOT NULL,
-    produto_id UUID NOT NULL,
-    quantidade INTEGER NOT NULL,
+    post_id UUID NOT NULL,                 -- produto_venda.id (the listing)
+    produto_unidade_tipo_id UUID NOT NULL, -- the variant transacted on
+    quantidade INTEGER NOT NULL,           -- packs of this variant
     preco_unitario_snapshot DECIMAL(14,4) NOT NULL,
+    quantidade_por_unidade_snapshot DECIMAL(14,4) NOT NULL,
     titulo_snapshot VARCHAR(255),
     descricao_snapshot TEXT,
     unidade_snapshot VARCHAR(50),
+    rotulo_snapshot VARCHAR(120),
     nao_entregue BOOLEAN NOT NULL DEFAULT FALSE,
     nao_entregue_informado_por UUID,
     nao_entregue_informado_at TIMESTAMP(3),
@@ -1948,11 +2073,13 @@ CREATE TABLE compra_produto (
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE compra_produto IS 'Individual items within an order';
-COMMENT ON COLUMN compra_produto.preco_unitario_snapshot IS 'Unit price at time of purchase';
-COMMENT ON COLUMN compra_produto.titulo_snapshot IS 'Product title at time of purchase';
-COMMENT ON COLUMN compra_produto.descricao_snapshot IS 'Product description at time of purchase';
-COMMENT ON COLUMN compra_produto.unidade_snapshot IS 'Captures the unit at time of purchase (kg, unidade, pacote, etc.)';
+COMMENT ON TABLE compra_produto IS 'Order line item — one row per (compra, variant) tuple. The specific packs fulfilling the line are produto_unidade rows with compra_produto_id=this.id.';
+COMMENT ON COLUMN compra_produto.preco_unitario_snapshot IS 'Price per pack at time of purchase (NOT per base unit).';
+COMMENT ON COLUMN compra_produto.quantidade_por_unidade_snapshot IS 'Granularity of the variant at purchase time (e.g. 0.2 for a 200 g pack).';
+COMMENT ON COLUMN compra_produto.titulo_snapshot IS 'Listing title at time of purchase';
+COMMENT ON COLUMN compra_produto.descricao_snapshot IS 'Listing description at time of purchase';
+COMMENT ON COLUMN compra_produto.unidade_snapshot IS 'Base unit at time of purchase (kg, unidade, maço, etc.)';
+COMMENT ON COLUMN compra_produto.rotulo_snapshot IS 'Variant label at time of purchase (e.g. "Cesto duplo"); NULL when the variant had no label.';
 COMMENT ON COLUMN compra_produto.nao_entregue IS 'Flag indicating item was not delivered';
 COMMENT ON COLUMN compra_produto.nao_entregue_informado_por IS 'User who reported the item as not delivered';
 COMMENT ON COLUMN compra_produto.nao_entregue_informado_at IS 'When the non-delivery was reported';
@@ -2048,26 +2175,27 @@ CREATE TABLE avaliacao_vendedor_comentario (
 
 COMMENT ON TABLE avaliacao_vendedor_comentario IS 'Comments on seller reviews';
 
--- carrinho_item — persistent shopping cart. One row per (usuario, produto).
--- The frontend Pinia store now hydrates from /auth/carrinho on login, so the
--- cart survives reloads and re-logins; in-memory state alone was losing items
--- on refresh. quantidade is the desired count — actual stock is re-checked
--- by CompraService.createFromCart at checkout. produto_id cascades on listing
--- delete so a cart can never reference a removed produto.
+-- carrinho_item — persistent shopping cart, one row per (usuario, variant).
+-- The frontend Pinia store hydrates from /auth/carrinho on login so the cart
+-- survives reloads and re-logins. quantidade is the desired pack count for
+-- the variant; actual stock availability is re-checked by
+-- CompraService.createFromCart at checkout (which runs the SKIP LOCKED
+-- claim per variant). produto_unidade_tipo_id cascades on tipo delete so a
+-- cart can never reference a removed variant.
 CREATE TABLE carrinho_item (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
-    produto_id UUID NOT NULL,
+    produto_unidade_tipo_id UUID NOT NULL,
     quantidade INTEGER NOT NULL CHECK (quantidade > 0),
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(usuario_id, produto_id),
-    FOREIGN KEY (produto_id) REFERENCES produto_venda(id) ON DELETE CASCADE
+    UNIQUE(usuario_id, produto_unidade_tipo_id),
+    FOREIGN KEY (produto_unidade_tipo_id) REFERENCES produto_unidade_tipo(id) ON DELETE CASCADE
 );
 
 CREATE INDEX carrinho_item_usuario_id_idx ON carrinho_item(usuario_id);
 
-COMMENT ON TABLE carrinho_item IS 'Persistent shopping cart — one row per (usuario, produto)';
+COMMENT ON TABLE carrinho_item IS 'Persistent shopping cart — one row per (usuario, variant)';
 
 -- notificacao (Phase 11a) — one row per notification delivered to one user.
 -- ref_tipo/ref_id are a soft link (no FK) to the originating entity, which
@@ -3423,9 +3551,9 @@ ADD CONSTRAINT fk_produto_descricao_created_by
     ON DELETE CASCADE;
 
 ALTER TABLE produto_preco_unitario
-ADD CONSTRAINT fk_produto_preco_unitario_produto_id
-    FOREIGN KEY (produto_id)
-    REFERENCES produto_venda(id)
+ADD CONSTRAINT fk_produto_preco_unitario_produto_unidade_tipo_id
+    FOREIGN KEY (produto_unidade_tipo_id)
+    REFERENCES produto_unidade_tipo(id)
     ON DELETE CASCADE;
 
 ALTER TABLE produto_preco_unitario
@@ -3433,6 +3561,56 @@ ADD CONSTRAINT fk_produto_preco_unitario_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
+
+-- produto_unidade_tipo FKs (Phase A — multi-variant marketplace).
+ALTER TABLE produto_unidade_tipo
+ADD CONSTRAINT fk_produto_unidade_tipo_produto_id
+    FOREIGN KEY (produto_id)
+    REFERENCES produto_venda(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE produto_unidade_tipo
+ADD CONSTRAINT fk_produto_unidade_tipo_unidade_id
+    FOREIGN KEY (unidade_id)
+    REFERENCES unidade(id)
+    ON DELETE RESTRICT;
+
+ALTER TABLE produto_unidade_tipo
+ADD CONSTRAINT fk_produto_unidade_tipo_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE produto_unidade_tipo
+ADD CONSTRAINT fk_produto_unidade_tipo_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+-- produto_unidade FKs (the SKIP LOCKED inventory queue).
+ALTER TABLE produto_unidade
+ADD CONSTRAINT fk_produto_unidade_produto_unidade_tipo_id
+    FOREIGN KEY (produto_unidade_tipo_id)
+    REFERENCES produto_unidade_tipo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE produto_unidade
+ADD CONSTRAINT fk_produto_unidade_reservado_por
+    FOREIGN KEY (reservado_por)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE produto_unidade
+ADD CONSTRAINT fk_produto_unidade_compra_produto_id
+    FOREIGN KEY (compra_produto_id)
+    REFERENCES compra_produto(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE produto_unidade
+ADD CONSTRAINT fk_produto_unidade_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE RESTRICT;
 
 ALTER TABLE produto_venda
 ADD CONSTRAINT fk_produto_grupo_vendedor_id
@@ -3468,11 +3646,7 @@ ALTER TABLE produto_venda
 ADD CONSTRAINT fk_produto_variedade_id
     FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 
-ALTER TABLE produto_venda
-ADD CONSTRAINT fk_produto_unidade_id
-    FOREIGN KEY (unidade_id)
-    REFERENCES unidade(id)
-    ON DELETE RESTRICT;
+-- unidade_id moved to produto_unidade_tipo — no FK on produto_venda for it.
 
 ALTER TABLE produto_venda
 ADD CONSTRAINT fk_produto_denunciado_by
@@ -3993,10 +4167,10 @@ ADD CONSTRAINT fk_compra_produto_post_id
     ON DELETE CASCADE;
 
 ALTER TABLE compra_produto
-ADD CONSTRAINT fk_compra_produto_produto_id
-    FOREIGN KEY (produto_id)
-    REFERENCES produto_venda(id)
-    ON DELETE CASCADE;
+ADD CONSTRAINT fk_compra_produto_produto_unidade_tipo_id
+    FOREIGN KEY (produto_unidade_tipo_id)
+    REFERENCES produto_unidade_tipo(id)
+    ON DELETE RESTRICT;
 
 ALTER TABLE compra_produto
 ADD CONSTRAINT fk_compra_produto_nao_entregue_informado_por
@@ -4772,6 +4946,8 @@ INSERT INTO tabela (nome) VALUES
     ('user_activity_log'),
     ('unidade'),
     ('produto_venda'),
+    ('produto_unidade_tipo'),
+    ('produto_unidade'),
     ('produto_titulo'),
     ('produto_descricao'),
     ('produto_preco_unitario'),

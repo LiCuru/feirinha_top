@@ -10,6 +10,17 @@ const errorHandler_1 = require("../../middleware/errorHandler");
 const marketplaceUtils_1 = require("./marketplaceUtils");
 const efiPixService_1 = require("./efiPixService");
 const notificacaoService_1 = require("./notificacaoService");
+// ── About this service ──────────────────────────────────────────────────────
+// Phase A multi-variant marketplace. The buyer transacts on a variant
+// (produto_unidade_tipo), not on the listing. Stock is claimed per variant
+// via SELECT … FOR UPDATE SKIP LOCKED on produto_unidade, which makes
+// concurrent buyers race-safe without per-listing serialization.
+//
+// State machine on each pack (produto_unidade):
+//   disponivel ──claim──► reservado ──paid──► vendido ──refund──► devolvido
+//                            │
+//                            ├──ttl-expire──► disponivel (expireStaleReservations)
+//                            └──cancel/refund-while-reservado──► disponivel
 const compraSelect = {
     id: true,
     usuario_comprador_id: true,
@@ -20,10 +31,6 @@ const compraSelect = {
     timestamp: true,
     paid_at: true,
     cancelled_at: true,
-    // Phase 8 — full workflow audit (each step has `*_por` + `*_at` so the
-    // seller's detail modal can show "who did what and when"). cancelled_by
-    // and the *_por columns were always written by the service; we just
-    // weren't selecting them.
     cancelled_by: true,
     separado_por: true,
     separado_at: true,
@@ -34,14 +41,14 @@ const compraSelect = {
     itens: {
         select: {
             id: true,
-            produto_id: true,
+            produto_unidade_tipo_id: true,
+            post_id: true,
             quantidade: true,
             preco_unitario_snapshot: true,
+            quantidade_por_unidade_snapshot: true,
             titulo_snapshot: true,
             unidade_snapshot: true,
-            // Phase 8 — buyer-reported non-delivery flag. Surfaced on the
-            // seller's "Minhas vendas" so a `entregue` order with a disputed
-            // item is visibly different from one that arrived clean.
+            rotulo_snapshot: true,
             nao_entregue: true,
             nao_entregue_informado_at: true,
             nao_entregue_note: true,
@@ -61,12 +68,7 @@ const compraSelect = {
         select: { id: true, cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true, nome: true },
     },
 };
-/** Build the API view of a compra, generating a QR data-URI from the copia-e-cola. */
 async function toCompra(c) {
-    // Hydrate every actor in one round-trip — buyer, seller, plus whoever
-    // moved the order along (separar / conferir / entregar / cancelar). The
-    // workflow audit modal below reads these by id so each step can render
-    // "por <Nome>" instead of a bare uuid.
     const map = await (0, marketplaceUtils_1.fetchUserProfiles)([
         c.usuario_comprador_id,
         c.usuario_vendedor_id,
@@ -90,16 +92,6 @@ async function toCompra(c) {
         cancelado_em: c.cancelled_at,
         comprador: map.get(c.usuario_comprador_id) ?? null,
         vendedor: c.usuario_vendedor_id ? map.get(c.usuario_vendedor_id) ?? null : null,
-        // Phase 8 — workflow audit. Each step has `at` (timestamp) + `por`
-        // (the user who triggered it, already hydrated to {id,slug,nome}).
-        //   - criado: always set, by the buyer at order creation.
-        //   - pago:   set when the PIX webhook confirms; by the buyer (the
-        //             one whose PIX cleared) — there's no separate actor.
-        //   - separado/conferido/entregue: set by the seller as they tick
-        //             through the workflow.
-        //   - cancelado: who hit Cancel (buyer or seller, while unpaid).
-        //   - reembolsado: refund is seller-driven; we don't store its actor
-        //             separately so by reuses the venda's vendedor.
         workflow: {
             criado: { at: c.timestamp, por: map.get(c.usuario_comprador_id) ?? null },
             pago: { at: c.paid_at ?? null, por: c.paid_at ? (map.get(c.usuario_comprador_id) ?? null) : null },
@@ -110,14 +102,14 @@ async function toCompra(c) {
         },
         itens: (c.itens ?? []).map((i) => ({
             id: i.id,
-            produto_id: i.produto_id,
+            produto_unidade_tipo_id: i.produto_unidade_tipo_id,
+            post_id: i.post_id,
             titulo: i.titulo_snapshot,
             unidade: i.unidade_snapshot,
+            rotulo: i.rotulo_snapshot,
             quantidade: i.quantidade,
+            quantidade_por_unidade: (0, marketplaceUtils_1.decToNum)(i.quantidade_por_unidade_snapshot),
             preco_unitario: (0, marketplaceUtils_1.decToNum)(i.preco_unitario_snapshot),
-            // Phase 8 — non-delivery dispute, surfaced on both buyer (so the
-            // "Não recebi" button hides after they've already reported) and
-            // seller (so "Minhas vendas" shows a red tag next to the status).
             nao_entregue: !!i.nao_entregue,
             nao_entregue_at: i.nao_entregue_informado_at,
             nao_entregue_note: i.nao_entregue_note ?? null,
@@ -145,7 +137,6 @@ async function toCompra(c) {
             : null,
     };
 }
-/** A delivery address must belong to the buyer (have a usuario_endereco link). */
 async function assertEnderecoOwned(userId, enderecoId) {
     const link = await prismaClient_1.prisma.usuarioEndereco.findFirst({
         where: { usuario_id: userId, endereco_id: enderecoId },
@@ -154,54 +145,118 @@ async function assertEnderecoOwned(userId, enderecoId) {
     if (!link)
         throw new errorHandler_1.ValidationError('Endereço de entrega inválido');
 }
+/**
+ * Atomically claim `n` available units of a variant via SKIP LOCKED. The CTE
+ * picks the first N free rows (skipping any other transaction's locks), and
+ * the UPDATE flips them to 'reservado' with reservado_por + reservado_em set.
+ * Returns the IDs of the units claimed. If fewer than `n` rows came back,
+ * the caller must throw → the transaction rolls back and the partial claim
+ * disappears.
+ */
+async function claimUnits(tx, tipoId, n, reservadoPor) {
+    const picked = await tx.$queryRawUnsafe(`WITH picked AS (
+             SELECT id FROM produto_unidade
+              WHERE produto_unidade_tipo_id = $1::uuid
+                AND status = 'disponivel'
+              LIMIT $2::int
+              FOR UPDATE SKIP LOCKED
+         )
+         UPDATE produto_unidade pu
+            SET status = 'reservado', reservado_por = $3::uuid, reservado_em = NOW()
+           FROM picked p
+          WHERE pu.id = p.id
+         RETURNING pu.id`, tipoId, n, reservadoPor);
+    return picked.map((r) => r.id);
+}
+/**
+ * Link a set of reserved units to a compra_produto line (so the order
+ * detail can later say "these are the specific packs you bought").
+ */
+async function linkUnitsToCompraProduto(tx, unitIds, compraProdutoId) {
+    if (unitIds.length === 0)
+        return;
+    await tx.$executeRawUnsafe(`UPDATE produto_unidade SET compra_produto_id = $1::uuid WHERE id = ANY($2::uuid[])`, compraProdutoId, unitIds);
+}
+/**
+ * Flip the units owned by a compra_produto line to a new status. Used on PIX
+ * confirmation (reservado → vendido), refund (vendido → devolvido) and
+ * cancellation (reservado → disponivel).
+ */
+async function transitionCompraProdutoUnits(tx, compraProdutoId, from, to) {
+    const setClause = to === 'devolvido'
+        ? `status = $1, devolvido_em = NOW()`
+        : to === 'disponivel'
+            ? `status = $1, reservado_por = NULL, reservado_em = NULL, compra_produto_id = NULL`
+            : `status = $1`;
+    const updated = await tx.$executeRawUnsafe(`UPDATE produto_unidade SET ${setClause}
+          WHERE compra_produto_id = $2::uuid AND status = ANY($3::text[])`, to, compraProdutoId, from);
+    return Number(updated);
+}
 class CompraService {
     /**
-     * Place an order for a listing and open its PIX charge. The Efí charge is
-     * created first (so a payment failure never leaves an orphan order); the
-     * compra + compra_produto + pagamento_pix are then written in one transaction.
+     * Place an order for a single variant.
+     *   1. Validate the variant + the buyer isn't the seller + endereço.
+     *   2. Create the Efí PIX charge (HTTP).
+     *   3. In one transaction: SKIP LOCKED claim N units → create compra +
+     *      compra_produto + pagamento_pix → link the claimed units to the
+     *      line. If the claim returns < N, throw to roll back; the Efí charge
+     *      becomes an orphan and simply expires.
      */
     static async create(userId, input) {
-        const produto = await prismaClient_1.prisma.produtoVenda.findUnique({
-            where: { id: input.produto_id },
+        const tipo = await prismaClient_1.prisma.produtoUnidadeTipo.findUnique({
+            where: { id: input.produto_unidade_tipo_id },
             select: {
                 id: true,
                 ativo: true,
-                quantidade_disponivel: true,
-                usuario_vendedor_id: true,
+                deleted_at: true,
+                quantidade_por_unidade: true,
+                rotulo: true,
+                produto: {
+                    select: {
+                        id: true,
+                        ativo: true,
+                        usuario_vendedor_id: true,
+                        titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } },
+                        descricoes: { orderBy: { created_at: 'desc' }, take: 1, select: { descricao: true } },
+                    },
+                },
                 unidade: { select: { unidade: true } },
-                titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } },
-                descricoes: { orderBy: { created_at: 'desc' }, take: 1, select: { descricao: true } },
                 precos: { orderBy: { created_at: 'desc' }, take: 1, select: { preco_unitario: true } },
             },
         });
-        if (!produto)
-            throw new errorHandler_1.NotFoundError('Produto');
-        if (!produto.ativo || produto.quantidade_disponivel <= 0)
+        if (!tipo || tipo.deleted_at || !tipo.ativo)
+            throw new errorHandler_1.NotFoundError('Variante');
+        if (!tipo.produto.ativo)
             throw new errorHandler_1.ValidationError('Produto indisponível');
-        if (produto.usuario_vendedor_id === userId)
+        if (tipo.produto.usuario_vendedor_id === userId) {
             throw new errorHandler_1.ValidationError('Você não pode comprar seu próprio produto');
+        }
         const quantidade = input.quantidade ?? 1;
         if (!Number.isInteger(quantidade) || quantidade < 1)
             throw new errorHandler_1.ValidationError('Quantidade inválida');
-        if (quantidade > produto.quantidade_disponivel)
-            throw new errorHandler_1.ValidationError('Quantidade indisponível em estoque');
         if (input.endereco_id)
             await assertEnderecoOwned(userId, input.endereco_id);
-        const preco = (0, marketplaceUtils_1.decToNum)(produto.precos?.[0]?.preco_unitario);
+        const preco = (0, marketplaceUtils_1.decToNum)(tipo.precos?.[0]?.preco_unitario);
         if (preco == null || preco <= 0)
-            throw new errorHandler_1.ValidationError('Produto sem preço definido');
-        const titulo = produto.titulos?.[0]?.titulo ?? 'Produto';
+            throw new errorHandler_1.ValidationError('Variante sem preço definido');
+        const titulo = tipo.produto.titulos?.[0]?.titulo ?? 'Produto';
         const total = Math.round(preco * quantidade * 100) / 100;
-        const split = await this.computeSplit(total, produto.usuario_vendedor_id);
+        const split = await this.computeSplit(total, tipo.produto.usuario_vendedor_id);
         const charge = await efiPixService_1.EfiPixService.createCharge({
             valorCentavos: Math.round(total * 100),
             descricao: `Feirinha: ${titulo}`,
         });
         const compra = await prismaClient_1.prisma.$transaction(async (tx) => {
+            // 1. SKIP LOCKED claim. If we can't get all N, abort → the rest
+            //    of the transaction never runs.
+            const unitIds = await claimUnits(tx, tipo.id, quantidade, userId);
+            if (unitIds.length < quantidade) {
+                throw new errorHandler_1.ConflictError('Quantidade indisponível em estoque');
+            }
             const c = await tx.compra.create({
                 data: {
                     usuario_comprador_id: userId,
-                    usuario_vendedor_id: produto.usuario_vendedor_id,
+                    usuario_vendedor_id: tipo.produto.usuario_vendedor_id,
                     status: 'pending',
                     payment_method: 'pix',
                     total_amount: total,
@@ -209,18 +264,22 @@ class CompraService {
                 },
                 select: { id: true },
             });
-            await tx.compraProduto.create({
+            const cp = await tx.compraProduto.create({
                 data: {
                     compra_id: c.id,
-                    post_id: produto.id, // legacy duplicate FK — also points at the listing
-                    produto_id: produto.id,
+                    post_id: tipo.produto.id,
+                    produto_unidade_tipo_id: tipo.id,
                     quantidade,
                     preco_unitario_snapshot: preco,
+                    quantidade_por_unidade_snapshot: tipo.quantidade_por_unidade,
                     titulo_snapshot: titulo,
-                    descricao_snapshot: produto.descricoes?.[0]?.descricao ?? null,
-                    unidade_snapshot: produto.unidade?.unidade ?? null,
+                    descricao_snapshot: tipo.produto.descricoes?.[0]?.descricao ?? null,
+                    unidade_snapshot: tipo.unidade?.unidade ?? null,
+                    rotulo_snapshot: tipo.rotulo,
                 },
+                select: { id: true },
             });
+            await linkUnitsToCompraProduto(tx, unitIds, cp.id);
             await tx.pagamentoPix.create({
                 data: {
                     compra_id: c.id,
@@ -239,11 +298,6 @@ class CompraService {
         });
         return this.getById(compra.id, userId);
     }
-    /**
-     * Commission split (Phase 5). Platform takes MARKETPLACE_COMMISSION_PCT
-     * (default 0%); the rest is the seller's. Actual auto-payout to the seller's
-     * PIX key is an EFI split-config step (full version).
-     */
     static async computeSplit(total, sellerId) {
         const vendedorPix = sellerId
             ? await prismaClient_1.prisma.usuario.findUnique({ where: { id: sellerId }, select: { pix_key: true } })
@@ -262,57 +316,63 @@ class CompraService {
         };
     }
     /**
-     * Checkout a multi-item cart. Items are grouped by seller (compra is
-     * single-seller), producing one `compra` + `pagamento_pix` per seller. All
-     * Efí charges are created first, then everything is persisted in one
-     * transaction — so a payment failure never leaves a half-written cart.
-     * Returns the array of created orders (one PIX each).
+     * Checkout a multi-variant cart. Items are grouped by seller (one compra
+     * per seller). Within each seller-group, each cart line corresponds to
+     * one variant, claimed atomically.
      */
     static async createFromCart(userId, cart, enderecoId) {
         if (!Array.isArray(cart) || cart.length === 0)
             throw new errorHandler_1.ValidationError('Carrinho vazio');
         if (enderecoId)
             await assertEnderecoOwned(userId, enderecoId);
-        // Merge duplicate produto_id lines by summing quantities.
+        // Merge duplicate cart lines for the same variant by summing quantities.
         const merged = new Map();
         for (const it of cart) {
             const qty = it.quantidade ?? 1;
             if (!Number.isInteger(qty) || qty < 1)
                 throw new errorHandler_1.ValidationError('Quantidade inválida');
-            merged.set(it.produto_id, (merged.get(it.produto_id) ?? 0) + qty);
+            merged.set(it.produto_unidade_tipo_id, (merged.get(it.produto_unidade_tipo_id) ?? 0) + qty);
         }
-        const ids = [...merged.keys()];
-        const produtos = await prismaClient_1.prisma.produtoVenda.findMany({
-            where: { id: { in: ids } },
+        const tipoIds = [...merged.keys()];
+        const tipos = await prismaClient_1.prisma.produtoUnidadeTipo.findMany({
+            where: { id: { in: tipoIds } },
             select: {
-                id: true, ativo: true, quantidade_disponivel: true, usuario_vendedor_id: true,
+                id: true,
+                ativo: true,
+                deleted_at: true,
+                quantidade_por_unidade: true,
+                rotulo: true,
+                produto: {
+                    select: {
+                        id: true,
+                        ativo: true,
+                        usuario_vendedor_id: true,
+                        titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } },
+                        descricoes: { orderBy: { created_at: 'desc' }, take: 1, select: { descricao: true } },
+                    },
+                },
                 unidade: { select: { unidade: true } },
-                titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } },
-                descricoes: { orderBy: { created_at: 'desc' }, take: 1, select: { descricao: true } },
                 precos: { orderBy: { created_at: 'desc' }, take: 1, select: { preco_unitario: true } },
             },
         });
-        const byId = new Map(produtos.map((p) => [p.id, p]));
-        // Validate every line.
-        for (const id of ids) {
-            const p = byId.get(id);
-            if (!p)
-                throw new errorHandler_1.NotFoundError('Produto');
-            if (!p.ativo || p.quantidade_disponivel <= 0)
+        const byId = new Map(tipos.map((t) => [t.id, t]));
+        for (const id of tipoIds) {
+            const t = byId.get(id);
+            if (!t || t.deleted_at || !t.ativo)
+                throw new errorHandler_1.NotFoundError('Variante');
+            if (!t.produto.ativo)
                 throw new errorHandler_1.ValidationError('Produto indisponível');
-            if (p.usuario_vendedor_id === userId)
+            if (t.produto.usuario_vendedor_id === userId) {
                 throw new errorHandler_1.ValidationError('Você não pode comprar seu próprio produto');
-            const qty = merged.get(id);
-            if (qty > p.quantidade_disponivel)
-                throw new errorHandler_1.ValidationError('Quantidade indisponível em estoque');
-            const preco = (0, marketplaceUtils_1.decToNum)(p.precos?.[0]?.preco_unitario);
+            }
+            const preco = (0, marketplaceUtils_1.decToNum)(t.precos?.[0]?.preco_unitario);
             if (preco == null || preco <= 0)
-                throw new errorHandler_1.ValidationError('Produto sem preço definido');
+                throw new errorHandler_1.ValidationError('Variante sem preço definido');
         }
-        // Group by seller, build a plan + Efí charge per group.
+        // Group by seller.
         const groups = new Map();
-        for (const id of ids) {
-            const sellerId = byId.get(id).usuario_vendedor_id;
+        for (const id of tipoIds) {
+            const sellerId = byId.get(id).produto.usuario_vendedor_id;
             const arr = groups.get(sellerId) ?? [];
             arr.push(id);
             groups.set(sellerId, arr);
@@ -320,16 +380,9 @@ class CompraService {
         const plans = [];
         for (const [sellerId, groupIds] of groups) {
             const itens = groupIds.map((id) => {
-                const p = byId.get(id);
-                const preco = (0, marketplaceUtils_1.decToNum)(p.precos[0].preco_unitario);
-                return {
-                    produto_id: id,
-                    quantidade: merged.get(id),
-                    preco,
-                    titulo: p.titulos?.[0]?.titulo ?? 'Produto',
-                    descricao: p.descricoes?.[0]?.descricao ?? null,
-                    unidade: p.unidade?.unidade ?? null,
-                };
+                const t = byId.get(id);
+                const preco = (0, marketplaceUtils_1.decToNum)(t.precos[0].preco_unitario);
+                return { tipo: t, quantidade: merged.get(id), preco };
             });
             const total = Math.round(itens.reduce((s, i) => s + i.preco * i.quantidade, 0) * 100) / 100;
             const split = await this.computeSplit(total, sellerId);
@@ -353,19 +406,27 @@ class CompraService {
                     },
                     select: { id: true },
                 });
-                for (const it of plan.itens) {
-                    await tx.compraProduto.create({
+                for (const item of plan.itens) {
+                    const unitIds = await claimUnits(tx, item.tipo.id, item.quantidade, userId);
+                    if (unitIds.length < item.quantidade) {
+                        throw new errorHandler_1.ConflictError('Quantidade indisponível em estoque');
+                    }
+                    const cp = await tx.compraProduto.create({
                         data: {
                             compra_id: c.id,
-                            post_id: it.produto_id,
-                            produto_id: it.produto_id,
-                            quantidade: it.quantidade,
-                            preco_unitario_snapshot: it.preco,
-                            titulo_snapshot: it.titulo,
-                            descricao_snapshot: it.descricao,
-                            unidade_snapshot: it.unidade,
+                            post_id: item.tipo.produto.id,
+                            produto_unidade_tipo_id: item.tipo.id,
+                            quantidade: item.quantidade,
+                            preco_unitario_snapshot: item.preco,
+                            quantidade_por_unidade_snapshot: item.tipo.quantidade_por_unidade,
+                            titulo_snapshot: item.tipo.produto.titulos?.[0]?.titulo ?? 'Produto',
+                            descricao_snapshot: item.tipo.produto.descricoes?.[0]?.descricao ?? null,
+                            unidade_snapshot: item.tipo.unidade?.unidade ?? null,
+                            rotulo_snapshot: item.tipo.rotulo,
                         },
+                        select: { id: true },
                     });
+                    await linkUnitsToCompraProduto(tx, unitIds, cp.id);
                 }
                 await tx.pagamentoPix.create({
                     data: {
@@ -387,7 +448,6 @@ class CompraService {
         });
         return Promise.all(createdIds.map((id) => this.getById(id, userId)));
     }
-    /** Order detail — visible to the buyer or the seller only. */
     static async getById(id, userId) {
         const c = await prismaClient_1.prisma.compra.findUnique({ where: { id }, select: compraSelect });
         if (!c)
@@ -397,7 +457,6 @@ class CompraService {
         }
         return toCompra(c);
     }
-    /** Orders the current user placed (their "Compras"). */
     static async listMine(userId) {
         const rows = await prismaClient_1.prisma.compra.findMany({
             where: { usuario_comprador_id: userId },
@@ -406,7 +465,6 @@ class CompraService {
         });
         return Promise.all(rows.map(toCompra));
     }
-    /** Orders placed against the current user's listings (their "Vendas"). */
     static async listSales(userId) {
         const rows = await prismaClient_1.prisma.compra.findMany({
             where: { usuario_vendedor_id: userId },
@@ -415,7 +473,6 @@ class CompraService {
         });
         return Promise.all(rows.map(toCompra));
     }
-    // ── Order workflow (seller-driven), buyer/seller can cancel while unpaid ──
     static async marcarSeparado(id, userId) {
         await this.assertSeller(id, userId);
         await prismaClient_1.prisma.compra.update({ where: { id }, data: { status: 'separado', separado_por: userId, separado_at: new Date() } });
@@ -437,6 +494,10 @@ class CompraService {
         await this.notify(res.comprador?.id, userId, 'pedido_entregue', 'Pedido entregue', 'Seu pedido foi marcado como entregue.', id);
         return res;
     }
+    /**
+     * Cancel an unpaid order. Releases the reserved units back to disponivel
+     * so other buyers can claim them immediately.
+     */
     static async cancelar(id, userId) {
         const c = await prismaClient_1.prisma.compra.findUnique({
             where: { id },
@@ -447,15 +508,23 @@ class CompraService {
         if (c.usuario_comprador_id !== userId && c.usuario_vendedor_id !== userId) {
             throw new errorHandler_1.ForbiddenError('Você não tem acesso a este pedido');
         }
-        if (['pago', 'paid', 'entregue', 'cancelado'].includes(c.status)) {
+        if (['pago', 'paid', 'entregue', 'cancelado', 'reembolsado'].includes(c.status)) {
             throw new errorHandler_1.ValidationError('Pedido não pode mais ser cancelado');
         }
-        await prismaClient_1.prisma.compra.update({ where: { id }, data: { status: 'cancelado', cancelled_by: userId, cancelled_at: new Date() } });
+        await prismaClient_1.prisma.$transaction(async (tx) => {
+            await tx.compra.update({
+                where: { id },
+                data: { status: 'cancelado', cancelled_by: userId, cancelled_at: new Date() },
+            });
+            const itens = await tx.compraProduto.findMany({ where: { compra_id: id }, select: { id: true } });
+            for (const it of itens) {
+                await transitionCompraProdutoUnits(tx, it.id, ['reservado'], 'disponivel');
+            }
+        });
         const counterparty = userId === c.usuario_comprador_id ? c.usuario_vendedor_id : c.usuario_comprador_id;
         await this.notify(counterparty, userId, 'pedido_cancelado', 'Pedido cancelado', 'Um pedido foi cancelado.', id);
         return this.getById(id, userId);
     }
-    /** Buyer flags an order item as not delivered (only after it was marked entregue). */
     static async reportarNaoEntregue(compraId, itemId, userId, note) {
         const compra = await prismaClient_1.prisma.compra.findUnique({
             where: { id: compraId },
@@ -486,9 +555,11 @@ class CompraService {
         return this.getById(compraId, userId);
     }
     /**
-     * Refund a paid order (Phase 9). Seller-only; issues an Efí PIX devolução for
-     * the original end-to-end id, marks the payment `refunded` + order
-     * `reembolsado`, and restocks the items. Idempotent against double-refund.
+     * Refund a paid order. Flips the order to 'reembolsado', the PIX to
+     * 'refunded', and marks every owned produto_unidade as 'devolvido'. The
+     * units are NOT re-added to disponivel — a devolvido unit is consumed
+     * stock; the seller can call ProdutoVendaService.addUnits if they want
+     * to re-list it.
      */
     static async refund(compraId, userId) {
         const compra = await prismaClient_1.prisma.compra.findUnique({
@@ -530,28 +601,14 @@ class CompraService {
                 },
             });
             await tx.compra.update({ where: { id: compraId }, data: { status: 'reembolsado' } });
-            // Return the stock the order had reserved.
-            const itens = await tx.compraProduto.findMany({
-                where: { compra_id: compraId },
-                select: { produto_id: true, quantidade: true },
-            });
-            for (const item of itens) {
-                const prod = await tx.produtoVenda.findUnique({
-                    where: { id: item.produto_id },
-                    select: { quantidade_disponivel: true },
-                });
-                if (prod) {
-                    await tx.produtoVenda.update({
-                        where: { id: item.produto_id },
-                        data: { quantidade_disponivel: prod.quantidade_disponivel + item.quantidade },
-                    });
-                }
+            const itens = await tx.compraProduto.findMany({ where: { compra_id: compraId }, select: { id: true } });
+            for (const it of itens) {
+                await transitionCompraProdutoUnits(tx, it.id, ['vendido', 'reservado'], 'devolvido');
             }
         });
         await this.notify(compra.usuario_comprador_id, userId, 'pedido_reembolsado', 'Pedido reembolsado', 'Seu pagamento foi reembolsado pelo vendedor.', compraId);
         return this.getById(compraId, userId);
     }
-    /** Best-effort order notification (Phase 11a). */
     static async notify(recipientId, actorId, tipo, titulo, corpo, compraId) {
         if (!recipientId)
             return;
@@ -566,10 +623,6 @@ class CompraService {
         if (c.usuario_vendedor_id !== userId)
             throw new errorHandler_1.ForbiddenError('Apenas o vendedor pode atualizar o pedido');
     }
-    /**
-     * Process an Efí PIX webhook. Each paid txid is read back from Efí before the
-     * order is marked paid (never trust the webhook body). Idempotent.
-     */
     static async handleWebhook(body) {
         const items = Array.isArray(body?.pix) ? body.pix : [];
         let confirmados = 0;
@@ -606,22 +659,13 @@ class CompraService {
                 },
             });
             await tx.compra.update({ where: { id: pag.compra_id }, data: { status: 'pago', paid_at: new Date() } });
-            // Decrement stock of every listing in the order.
+            // Flip every reserved unit on this order to 'vendido'.
             const itens = await tx.compraProduto.findMany({
                 where: { compra_id: pag.compra_id },
-                select: { produto_id: true, quantidade: true },
+                select: { id: true },
             });
             for (const item of itens) {
-                const prod = await tx.produtoVenda.findUnique({
-                    where: { id: item.produto_id },
-                    select: { quantidade_disponivel: true },
-                });
-                if (prod) {
-                    await tx.produtoVenda.update({
-                        where: { id: item.produto_id },
-                        data: { quantidade_disponivel: Math.max(0, prod.quantidade_disponivel - item.quantidade) },
-                    });
-                }
+                await transitionCompraProdutoUnits(tx, item.id, ['reservado'], 'vendido');
             }
             return pag.compra_id;
         });
@@ -633,6 +677,24 @@ class CompraService {
         });
         await this.notify(compra?.usuario_vendedor_id, compra?.usuario_comprador_id ?? '', 'pedido_pago', 'Pagamento recebido', 'Você recebeu um pagamento PIX de um pedido.', compraId);
         return true;
+    }
+    /**
+     * Release units reserved for orders whose PIX never confirmed. The TTL is
+     * pragmatic — anything still 'reservado' beyond the threshold is treated
+     * as stale and put back on the queue. Intended to be called periodically
+     * (e.g. before listing the cart, or via a cron). Safe to run any time;
+     * it never touches 'vendido' or 'devolvido' rows.
+     */
+    static async expireStaleReservations(ttlMinutes = 60) {
+        const cutoff = new Date(Date.now() - ttlMinutes * 60000);
+        const updated = await prismaClient_1.prisma.$executeRawUnsafe(`UPDATE produto_unidade
+                SET status = 'disponivel',
+                    reservado_por = NULL,
+                    reservado_em = NULL,
+                    compra_produto_id = NULL
+              WHERE status = 'reservado'
+                AND reservado_em < $1::timestamp`, cutoff);
+        return { liberados: Number(updated) };
     }
 }
 exports.CompraService = CompraService;

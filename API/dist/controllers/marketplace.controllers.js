@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.fileDenunciaProduto = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.entregarCompra = exports.conferirCompra = exports.separarCompra = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
 exports.reviewDenuncia = exports.listDenuncias = void 0;
@@ -29,18 +62,30 @@ const createProduto = async (req, res) => {
         if (!userId)
             return;
         const b = req.body ?? {};
+        // Multi-variant body shape: `unidades_tipo: [{ unidade, quantidade_por_unidade,
+        // rotulo?, preco, quantidade_inicial }]`. For backward compat the controller
+        // also accepts the legacy single-variant shape (`preco` + `unidade` +
+        // `quantidade_disponivel` at the top level) and auto-converts to one
+        // default variant.
+        const unidades_tipo = Array.isArray(b.unidades_tipo) && b.unidades_tipo.length > 0
+            ? b.unidades_tipo
+            : [{
+                    unidade: b.unidade,
+                    quantidade_por_unidade: b.quantidade_por_unidade ?? 1,
+                    rotulo: b.rotulo ?? null,
+                    preco: b.preco,
+                    quantidade_inicial: b.quantidade_disponivel ?? 1,
+                }];
         res.status(201).json(await produtoVendaService_1.ProdutoVendaService.create(userId, {
             titulo: b.titulo,
             descricao: b.descricao ?? null,
-            preco: b.preco,
-            unidade: b.unidade ?? null,
-            quantidade_disponivel: b.quantidade_disponivel ?? null,
             especie_id: b.especie_id ?? null,
             variedade_id: b.variedade_id ?? null,
             semente_crioula: b.semente_crioula === true,
             is_doacao: b.is_doacao === true,
             compliance_attested: b.compliance_attested === true,
             imagem_ids: Array.isArray(b.imagem_ids) ? b.imagem_ids : null,
+            unidades_tipo,
         }));
     }
     catch (e) {
@@ -166,7 +211,31 @@ const createCompra = async (req, res) => {
         if (!userId)
             return;
         const b = req.body ?? {};
-        res.status(201).json(await compraService_1.CompraService.create(userId, { produto_id: b.produto_id, quantidade: b.quantidade ?? null, endereco_id: b.endereco_id ?? null }));
+        // Accept either the new tipo-based shape or the legacy produto_id shape
+        // (the buyer is buying the listing's default variant).
+        const tipoId = b.produto_unidade_tipo_id ?? null;
+        if (tipoId) {
+            res.status(201).json(await compraService_1.CompraService.create(userId, {
+                produto_unidade_tipo_id: tipoId,
+                quantidade: b.quantidade ?? null,
+                endereco_id: b.endereco_id ?? null,
+            }));
+            return;
+        }
+        // Legacy: pick the listing's first active variant.
+        const fallback = await Promise.resolve().then(() => __importStar(require('../prismaClient'))).then(({ prisma }) => prisma.produtoUnidadeTipo.findFirst({
+            where: { produto_id: b.produto_id, deleted_at: null, ativo: true },
+            orderBy: { created_at: 'asc' }, select: { id: true },
+        }));
+        if (!fallback) {
+            res.status(404).json({ error: 'Variante não encontrada para este produto' });
+            return;
+        }
+        res.status(201).json(await compraService_1.CompraService.create(userId, {
+            produto_unidade_tipo_id: fallback.id,
+            quantidade: b.quantidade ?? null,
+            endereco_id: b.endereco_id ?? null,
+        }));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

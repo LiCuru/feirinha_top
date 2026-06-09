@@ -14,7 +14,7 @@ async function makeUser(label: string): Promise<string> {
 async function cleanupUser(userId: string) {
   await prisma.grupoUsuarioFuncionalidadeAcesso.deleteMany({ where: { OR: [{ usuario_id: userId }, { granted_by: userId }] } });
   await prisma.usuarioFuncionalidadeAcesso.deleteMany({ where: { OR: [{ usuario_id: userId }, { granted_by: userId }] } });
-  // grupo_nome rows reference modified_by; clean them via grupo cascade
+  // grupo_nome is append-only history keyed by created_by; clean via grupo cascade
   const myGrupos = await prisma.grupo.findMany({ where: { created_by: userId }, select: { id: true } });
   for (const g of myGrupos) {
     await prisma.grupoNome.deleteMany({ where: { grupo_id: g.id } });
@@ -57,8 +57,7 @@ describe('GrupoService', () => {
       const nomeRows = await prisma.grupoNome.findMany({ where: { grupo_id: grupo.id } });
       expect(nomeRows).toHaveLength(1);
       expect(nomeRows[0].nome).toBe('Feirinha da Vila');
-      expect(nomeRows[0].modified_by).toBe(creatorId);
-      expect(nomeRows[0].modification_type).toBe('CREATE');
+      expect(nomeRows[0].created_by).toBe(creatorId);
     });
 
     it('rejects names shorter than 2 characters', async () => {
@@ -294,10 +293,11 @@ describe('GrupoNomeService', () => {
     const result = await GrupoNomeService.update(grupo.id, creatorId, '  Renomeado  ');
     expect(result).toEqual({ nome: 'Renomeado' });
 
-    const rows = await prisma.grupoNome.findMany({ where: { grupo_id: grupo.id }, orderBy: { timestamp: 'asc' } });
+    const rows = await prisma.grupoNome.findMany({ where: { grupo_id: grupo.id }, orderBy: { created_at: 'asc' } });
     expect(rows).toHaveLength(2);
     expect(rows[1].nome).toBe('Renomeado');
-    expect(rows[1].modification_type).toBe('UPDATE');
+    // grupo_nome is append-only history; the latest row IS the current name.
+    expect(rows[1].created_by).toBe(creatorId);
   });
 
   it('refuses update from non-manager', async () => {

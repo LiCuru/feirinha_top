@@ -4,6 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "setup": "pnpm install --frozen-lockfile && pnpm run setup:postinstall",
+    "setup:postinstall": "pnpm rebuild esbuild rollup",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",

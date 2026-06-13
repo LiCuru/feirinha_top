@@ -39,20 +39,24 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v5
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: API/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
-      - name: Install API dependencies
-        working-directory: ./API
-        run: npm ci
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
-      - name: Generate Prisma Client
+      # ignore-scripts=true in .npmrc blocks install-time scripts, so Prisma
+      # Client generation and the bcrypt/argon2 native builds run explicitly.
+      - name: Generate Prisma Client and rebuild native modules
         working-directory: ./API
-        run: npx prisma generate
+        run: pnpm run setup:postinstall
         env:
           DATABASE_URL: postgresql://ecde_user:test_password@localhost:5432/ecde_db?schema=public
 
@@ -67,7 +71,7 @@ jobs:
         working-directory: ./API
         run: |
           set -o pipefail
-          npm test -- --forceExit 2>&1 | tee "$RUNNER_TEMP/jest-output.txt"
+          pnpm test --forceExit 2>&1 | tee "$RUNNER_TEMP/jest-output.txt"
         env:
           DATABASE_URL: postgresql://ecde_user:test_password@localhost:5432/ecde_db?schema=public
           NODE_ENV: test
@@ -138,20 +142,28 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v5
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
-      - name: Install frontend dependencies
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # ignore-scripts=true in .npmrc blocks install-time scripts; rebuild the
+      # esbuild/rollup binaries vitest needs.
+      - name: Rebuild native modules
         working-directory: ./frontend
-        run: npm ci
+        run: pnpm run setup:postinstall
 
       - name: Run frontend tests
         working-directory: ./frontend
-        run: npm test
+        run: pnpm test
 
   security-audit:
     name: Security Audit
@@ -161,16 +173,25 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v5
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: API/package-lock.json
 
-      - name: Run npm audit
-        working-directory: ./API
-        run: npm audit --audit-level=moderate
+      # The scan logic lives in scripts/security/audit-deps.sh (same pattern
+      # as deploy-staging: workflow installs tools, script owns the logic).
+      # It reads pnpm-lock.yaml directly — no pnpm install needed.
+      - name: Install osv-scanner
+        run: |
+          curl -sSL -o /usr/local/bin/osv-scanner \
+            https://github.com/google/osv-scanner/releases/download/v2.3.8/osv-scanner_linux_amd64
+          chmod +x /usr/local/bin/osv-scanner
+
+      - name: Audit dependencies (pnpm audit + osv-scanner)
+        run: scripts/security/audit-deps.sh
         continue-on-error: true
 
   build-and-push:

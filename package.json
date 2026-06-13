@@ -2,7 +2,7 @@
   "name": "feirinha-da-esquina",
   "private": true,
   "description": "Repo-root task runner + pnpm workspace. Real packages live under API/ and frontend/.",
-  "packageManager": "pnpm@9.15.4",
+  "packageManager": "pnpm@10.34.3",
   "scripts": {
     "setup": "pnpm install --frozen-lockfile && pnpm -r run setup:postinstall",
     "setup:api": "pnpm --filter ./API install --frozen-lockfile && pnpm --filter ./API run setup:postinstall",

@@ -199,6 +199,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [test-api, test-frontend]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment:
+      name: production
 
     permissions:
       contents: read
@@ -211,63 +213,21 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract API image metadata
-        id: api-meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.API_IMAGE }}
-          tags: |
-            type=ref,event=branch
-            type=sha
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-
-      - name: Build and push API image
-        uses: docker/build-push-action@v5
-        with:
-          context: ./API
-          target: production
-          push: true
-          tags: ${{ steps.api-meta.outputs.tags }}
-          labels: ${{ steps.api-meta.outputs.labels }}
-          cache-from: type=gha,scope=api
-          cache-to: type=gha,mode=max,scope=api
-
-      - name: Extract frontend image metadata
-        id: frontend-meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.FRONTEND_IMAGE }}
-          tags: |
-            type=ref,event=branch
-            type=sha
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-
-      - name: Build and push frontend image
-        uses: docker/build-push-action@v5
-        with:
-          context: ./frontend
-          file: ./frontend/dockerfile_production/Dockerfile
-          push: true
-          tags: ${{ steps.frontend-meta.outputs.tags }}
-          labels: ${{ steps.frontend-meta.outputs.labels }}
-          build-args: |
-            VITE_TURNSTILE_SITE_KEY=${{ secrets.VITE_TURNSTILE_SITE_KEY }}
-            VITE_API_URL=${{ secrets.VITE_API_URL }}
-            VITE_POSTHOG_KEY=${{ secrets.VITE_POSTHOG_KEY }}
-            VITE_POSTHOG_HOST=${{ secrets.VITE_POSTHOG_HOST }}
-          cache-from: type=gha,scope=frontend
-          cache-to: type=gha,mode=max,scope=frontend
+      # All build logic lives in scripts/deploy/build-and-push.sh (same script
+      # the staging workflow uses). The workflow just installs buildx and feeds
+      # the production secrets in as env vars.
+      - name: Build and push images
+        run: scripts/deploy/build-and-push.sh
+        env:
+          DEPLOY_ENV:          production
+          GIT_SHA:             ${{ github.sha }}
+          GHCR_USER:           ${{ github.actor }}
+          GHCR_TOKEN:          ${{ secrets.GITHUB_TOKEN }}
+          BUILD_TURNSTILE_KEY: ${{ secrets.VITE_TURNSTILE_SITE_KEY }}
+          VITE_API_URL:        ${{ secrets.VITE_API_URL }}
+          VITE_POSTHOG_KEY:    ${{ secrets.VITE_POSTHOG_KEY }}
+          VITE_POSTHOG_HOST:   ${{ secrets.VITE_POSTHOG_HOST }}
+          REPO_URL:            https://github.com/${{ github.repository }}
 
   deploy-production:
     name: Deploy to Production
@@ -290,48 +250,23 @@ jobs:
       - name: Set up kubectl
         uses: azure/setup-kubectl@v4
 
-      - name: Configure kubeconfig
-        run: doctl kubernetes cluster kubeconfig save --expiry-seconds 600 feirinha-project
-
-      - name: Apply manifests
-        run: |
-          kubectl apply -f k8s/production/namespace.yaml
-          kubectl apply -f k8s/production/configmap.yaml
-          kubectl apply -f k8s/cluster-issuer.yaml
-
-          # Create/update runtime secrets
-          kubectl create secret generic feirinha-secrets \
-            --from-literal=turnstile-secret-key=${{ secrets.TURNSTILE_SECRET_KEY }} \
-            --from-literal=spaces-access-key=${{ secrets.SPACES_ACCESS_KEY }} \
-            --from-literal=spaces-secret-key=${{ secrets.SPACES_SECRET_KEY }} \
-            --from-literal=spaces-bucket=${{ secrets.SPACES_BUCKET }} \
-            --from-literal=spaces-endpoint=${{ secrets.SPACES_ENDPOINT }} \
-            --from-literal=spaces-region=${{ secrets.SPACES_REGION }} \
-            --from-literal=spaces-cdn-url=${{ secrets.SPACES_CDN_URL }} \
-            --from-literal=sightengine-api-user=${{ secrets.SIGHTENGINE_API_USER }} \
-            --from-literal=sightengine-api-secret=${{ secrets.SIGHTENGINE_API_SECRET }} \
-            --namespace=production \
-            --dry-run=client -o yaml | kubectl apply -f -
-
-          kubectl apply -f k8s/production/api-deployment.yaml
-          kubectl apply -f k8s/production/frontend-deployment.yaml
-          kubectl apply -f k8s/production/ingress.yaml
-
-      - name: Update image tags
-        run: |
-          kubectl set image deployment/feirinha-api \
-            api=${{ env.API_IMAGE }}:${{ github.sha }} \
-            --namespace=production
-          kubectl set image deployment/feirinha-frontend \
-            frontend=${{ env.FRONTEND_IMAGE }}:${{ github.sha }} \
-            --namespace=production
-
-      - name: Wait for rollout
-        run: |
-          kubectl rollout status deployment/feirinha-api --namespace=production --timeout=180s
-          kubectl rollout status deployment/feirinha-frontend --namespace=production --timeout=180s
-
-      - name: Verify deployment
-        run: |
-          kubectl get pods --namespace=production
-          kubectl get ingress --namespace=production
+      # All deploy logic lives in scripts/deploy/deploy.sh (same script the
+      # staging workflow uses). DEPLOY_ENV=production selects k8s/production/
+      # and the production namespace.
+      - name: Deploy to production
+        run: scripts/deploy/deploy.sh
+        env:
+          DEPLOY_ENV:                production
+          GIT_SHA:                   ${{ github.sha }}
+          DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+          TURNSTILE_SECRET_KEY:      ${{ secrets.TURNSTILE_SECRET_KEY }}
+          SPACES_ACCESS_KEY:         ${{ secrets.SPACES_ACCESS_KEY }}
+          SPACES_SECRET_KEY:         ${{ secrets.SPACES_SECRET_KEY }}
+          SPACES_BUCKET:             ${{ secrets.SPACES_BUCKET }}
+          SPACES_ENDPOINT:           ${{ secrets.SPACES_ENDPOINT }}
+          SPACES_REGION:             ${{ secrets.SPACES_REGION }}
+          SPACES_CDN_URL:            ${{ secrets.SPACES_CDN_URL }}
+          SIGHTENGINE_API_USER:      ${{ secrets.SIGHTENGINE_API_USER }}
+          SIGHTENGINE_API_SECRET:    ${{ secrets.SIGHTENGINE_API_SECRET }}
+          LOCATIONIQ_API_KEY:        ${{ secrets.LOCATIONIQ_API_KEY }}
+          LOCATIONIQ_API_URL:        ${{ secrets.LOCATIONIQ_API_URL }}

@@ -1,9 +1,12 @@
 /node_modules
 contratos_exemplo.txt
 
-# Local-only deploy secrets — auto-loaded by scripts/deploy/*.sh when present.
-# A redacted template lives at .env.deploy.example. NEVER commit this file.
+# Local-only deploy secrets — auto-loaded by scripts/deploy/*.sh when present
+# (one file per environment: .env.deploy.staging, .env.deploy.production).
+# A redacted template lives at .env.deploy.example. NEVER commit real values.
 .env.deploy
+.env.deploy.*
+!.env.deploy.example
 
 # pnpm artifacts. The workspace lockfile (pnpm-lock.yaml) IS committed —
 # that's how teammates and CI get reproducible installs. These are the

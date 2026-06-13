@@ -71,10 +71,13 @@ RUN pnpm exec prisma generate
 RUN pnpm rebuild bcrypt argon2
 RUN pnpm run build
 
-# Strip dev deps for the runtime image.
+# Strip dev deps for the runtime image. This re-install purges the existing
+# (full) node_modules; pnpm 10 prompts before deleting a modules dir, which
+# can't be answered in Docker's no-TTY build. CI=true (scoped to this RUN only,
+# so it doesn't leak into the build or the runtime container) skips the prompt.
 ENV NODE_ENV=production
 WORKDIR /repo
-RUN pnpm install --prod --frozen-lockfile --filter ./API
+RUN CI=true pnpm install --prod --frozen-lockfile --filter ./API
 WORKDIR /repo/API
 
 USER root

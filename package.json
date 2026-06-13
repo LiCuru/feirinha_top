@@ -12,7 +12,9 @@
     "deploy:staging:apply": "DEPLOY_ENV=staging scripts/deploy/deploy.sh",
     "deploy:production": "DEPLOY_ENV=production scripts/deploy/build-and-push.sh && DEPLOY_ENV=production scripts/deploy/deploy.sh",
     "deploy:production:build": "DEPLOY_ENV=production scripts/deploy/build-and-push.sh",
-    "deploy:production:apply": "DEPLOY_ENV=production scripts/deploy/deploy.sh"
+    "deploy:production:apply": "DEPLOY_ENV=production scripts/deploy/deploy.sh",
+    "smoke:prod": "docker compose -f compose.prod.yaml up --build",
+    "smoke:prod:down": "docker compose -f compose.prod.yaml down"
   },
   "//pnpm-overrides": "Runtime express is 4.21.2; pin every transitive @types/express (via @types/express-session, @types/multer, @types/cookie-parser, …) to the matching 4.x line. The v5 types redefine ParamsDictionary as { [k: string]: string | string[] } to model Express 5's wildcard routes, which Express 4 doesn't have — leaving v5 types in here generates ~175 spurious tsc errors against working Express 4 code. Drop these overrides when the runtime is upgraded to Express 5.",
   "//esbuild-override": "esbuild advisory is fixed only in 0.28.1, published 2026-06-11 — younger than .npmrc's 7-day minimum-release-age, so a frozen install can't adopt it. esbuild is build-time-only (not in either runtime image), so we temporarily carry the advisory on the current mature version rather than install a 44h-old build tool. Re-add `\"esbuild@>=0.17.0 <0.28.1\": \">=0.28.1\"` and `\"esbuild@>=0.27.3 <0.28.1\": \">=0.28.1\"`, then regenerate the lockfile, on/after 2026-06-18 (when 0.28.1 clears the gate).",

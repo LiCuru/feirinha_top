@@ -12,27 +12,30 @@ networks:
 services:
   frontend:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
-      target: development  # Use 'production' for production build
+      context: .
+      dockerfile: frontend/dockerfile_development/Dockerfile
     container_name: frontend
     env_file:
       - frontend/.env.docker
     ports:
       - "5173:5173"
     volumes:
+      # Live source for Vite hot-reload, but preserve the image's pnpm install:
+      # the anonymous volume shadows the bind mount so /repo/frontend/node_modules
+      # (symlinks into the workspace store at /repo/node_modules) isn't clobbered
+      # by the host's node_modules.
       - type: bind
         source: ./frontend
-        target: /app
+        target: /repo/frontend
+      - /repo/frontend/node_modules
     networks:
       - network_API
       - network_frontend
   server:
     build:
-      context: ./API
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: API/Dockerfile
       target: dev
-      #target: production
     container_name: api
     ports:
       - "3000:3000"
@@ -42,24 +45,27 @@ services:
       - password_file=/run/secrets/db-password
       - NODE_ENV=development  # Changed to development for local Docker
       - HOST=0.0.0.0
-      - RUNNING_IN_DOCKER=true  # Indicate we're in Docker for prisma client 
+      - RUNNING_IN_DOCKER=true  # Indicate we're in Docker for prisma client
+    # The dev image lays the app out under /repo/API (pnpm workspace), so the
+    # live-reload bind mounts target there. Selective mounts (not the whole dir)
+    # keep the image's node_modules intact.
     volumes:
-      - imagens:/usr/public/uploads/imagens
+      - imagens:/repo/API/public/uploads/imagens
       - type: bind
         source: ./API/src
-        target: /usr/src
+        target: /repo/API/src
       - type: bind
         source: ./API/tests
-        target: /usr/tests
+        target: /repo/API/tests
       - type: bind
         source: ./API/dist
-        target: /usr/dist
+        target: /repo/API/dist
       - type: bind
         source: ./API/prisma
-        target: /usr/prisma
+        target: /repo/API/prisma
       - type: bind
         source: ./API/nodemon.json
-        target: /usr/nodemon.json
+        target: /repo/API/nodemon.json
     depends_on:
       db:
         condition: service_healthy

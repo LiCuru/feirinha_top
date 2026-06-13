@@ -1,0 +1,100 @@
+# compose.prod.yaml
+#
+# Smoke-test the PRODUCTION images locally before deploying to Kubernetes.
+# Builds the exact Dockerfiles the deploy pipeline ships — API/Dockerfile
+# (target: production) and frontend/dockerfile_production/Dockerfile — with the
+# REPO ROOT as build context, identical to scripts/deploy/build-and-push.sh and
+# .github/workflows/ci-cd.yml. This is NOT a dev environment: there are no source
+# bind mounts, so the images are self-contained exactly as they run in-cluster.
+#
+# Usage:
+#   docker compose -f compose.prod.yaml up --build      # or: pnpm run smoke:prod
+#   # frontend → http://localhost:5173   API → http://localhost:3000
+#   docker compose -f compose.prod.yaml down            # or: pnpm run smoke:prod:down
+#
+# Stop the dev stack first (`docker compose down`) so ports 3000/5173/5432 and
+# the DB are free. The DB uses its own volume (prodtest-db-data) so it never
+# touches your dev data, and the schema auto-loads on first boot.
+#
+# Caveat: runtime secrets come from API/.env.docker (local dummy values), so
+# external integrations (Spaces, Sightengine, LocationIQ, SMTP) won't truly
+# work. The point is to verify the images BUILD, BOOT, and SERVE — exactly the
+# class of failure the pnpm/Docker issues would have caused in the cluster.
+
+services:
+  database:
+    image: postgres:18
+    container_name: database-prodtest
+    user: postgres
+    secrets:
+      - db-password
+    environment:
+      - POSTGRES_USER=ecde_user
+      - POSTGRES_DB=ecde_db
+      - POSTGRES_PASSWORD_FILE=/run/secrets/db-password
+      - POSTGRES_HOST_AUTH_METHOD=md5
+      - POSTGRES_INITDB_ARGS=--auth-host=md5 --auth-local=md5
+    volumes:
+      - prodtest-db-data:/var/lib/postgresql
+      # Loads the schema on first boot (only when the volume is empty).
+      - ./API/banco_de_dados/criacao_das_tabelas.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ecde_user -d ecde_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: API/Dockerfile
+      target: production
+    image: feirinha-api:prodtest
+    container_name: api-prodtest
+    # Same runtime env keys the cluster injects; local dummy values here.
+    env_file:
+      - API/.env.docker
+    environment:
+      - NODE_ENV=production
+    secrets:
+      - db-password
+    ports:
+      - "3000:3000"
+    depends_on:
+      database:
+        condition: service_healthy
+    healthcheck:
+      # Healthy as long as the server responds with any non-5xx status.
+      test:
+        - CMD-SHELL
+        - >-
+          node -e "require('http').get('http://localhost:3000/', r => process.exit(r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/dockerfile_production/Dockerfile
+      args:
+        VITE_API_URL: http://localhost:3000
+        # Cloudflare's always-passing Turnstile TEST site key — the production
+        # Dockerfile fails the build if this is empty.
+        VITE_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+    image: feirinha-frontend:prodtest
+    container_name: frontend-prodtest
+    ports:
+      - "5173:5173"
+    depends_on:
+      - api
+
+volumes:
+  prodtest-db-data:
+
+secrets:
+  db-password:
+    file: API/secrets/db-password.txt

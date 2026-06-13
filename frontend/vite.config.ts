@@ -11,6 +11,13 @@ export default defineConfig(({ mode }) => {
   
   return {
   plugins: [vue(), tailwindcss()],
+  build: {
+    // esbuild 0.28.0 trips on lowering native destructuring in the lazily-split
+    // Mercado chunk under Vite's default 'modules' target; es2022 has native
+    // destructuring so no lowering is attempted. (Revisit once esbuild >=0.28.1
+    // is adopted — that override is scheduled to return on 2026-06-18.)
+    target: 'es2022',
+  },
   // Vite automatically loads VITE_ prefixed variables from process.env
   // Since we've removed .env files from git, it will ONLY use Docker ENV vars in production
   server: {

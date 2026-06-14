@@ -588,6 +588,54 @@ const message = useMessage();
 
 // Login screen tab: 'entrar' (the form) or 'produtos' (public storefront).
 const tab = ref<'entrar' | 'produtos'>('entrar');
+
+// ── Swipe between the Entrar/Produtos tabs ─────────────────────────────────
+// Mirrors TopMenu's horizontal-swipe navigation so the logged-out screen feels
+// the same: drag left to advance to the next tab, right to go back. The two
+// tabs lay out as a flat strip [entrar | produtos]; each qualifying swipe steps
+// ±1 along it.
+const LOGIN_TABS = ['entrar', 'produtos'] as const;
+let swipeStartX = 0;
+let swipeStartY = 0;
+let swipeBlocked = false;
+
+function hasHorizontalScroll(el: Element | null): boolean {
+  while (el && el !== document.body) {
+    const { overflowX } = getComputedStyle(el);
+    if ((overflowX === 'auto' || overflowX === 'scroll') && el.scrollWidth > el.clientWidth) return true;
+    el = el.parentElement;
+  }
+  return false;
+}
+
+// n-carousel swipes via transforms, not scroll, so block tab-swipe there too.
+function startedInsideCarousel(el: Element | null): boolean {
+  while (el && el !== document.body) {
+    if (el.classList && el.classList.contains('n-carousel')) return true;
+    el = el.parentElement;
+  }
+  return false;
+}
+
+function onSwipeStart(e: TouchEvent) {
+  swipeStartX = e.touches[0].clientX;
+  swipeStartY = e.touches[0].clientY;
+  const target = e.target as Element;
+  swipeBlocked = hasHorizontalScroll(target)
+    || startedInsideCarousel(target)
+    || !!document.querySelector('.n-modal-mask');
+}
+
+function onSwipeEnd(e: TouchEvent) {
+  if (swipeBlocked) return;
+  const dx = e.changedTouches[0].clientX - swipeStartX;
+  const dy = e.changedTouches[0].clientY - swipeStartY;
+  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return;
+  const idx = LOGIN_TABS.indexOf(tab.value);
+  if (idx === -1) return;
+  if (dx < 0 && idx < LOGIN_TABS.length - 1) tab.value = LOGIN_TABS[idx + 1];
+  else if (dx > 0 && idx > 0) tab.value = LOGIN_TABS[idx - 1];
+}
 // A logged-out visitor tapped "buy" on a public product → switch to the login
 // form and remember the destination, so after authenticating goAfterLogin sends
 // them straight to that product's page.
@@ -699,7 +747,10 @@ async function goAfterLogin() {
     router.push(redirect);
     return;
   }
-  router.push({ name: 'perfil' });
+  // Default post-login destination: Mercado's "Sementes & Produtos" view.
+  // Mercado's deep-link handler maps ?aba=produtos → modo='comprar' +
+  // comprarView='produtos' (the "Sementes & Produtos" tab).
+  router.push({ name: 'mercado', query: { aba: 'produtos' } });
 }
 const formData = ref({
   email: '',
@@ -1228,6 +1279,8 @@ function resetCaptcha() {
 onMounted(() => {
   authStore.clearError();
   initCaptcha();
+  document.addEventListener('touchstart', onSwipeStart, { passive: true });
+  document.addEventListener('touchend', onSwipeEnd, { passive: true });
   
   // If coming from reset page with forgot=1, open the forgot modal
   if (route.query.forgot === '1') {
@@ -1239,6 +1292,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  document.removeEventListener('touchstart', onSwipeStart);
+  document.removeEventListener('touchend', onSwipeEnd);
   // Cleanup
   if (window.turnstile && turnstileWidgetId) {
     try {

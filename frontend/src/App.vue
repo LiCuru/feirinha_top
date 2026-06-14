@@ -3,32 +3,38 @@
     <n-message-provider>
       <n-dialog-provider>
         <!--
-          Show the app shell (TopMenu + spacing) whenever the user is logged in,
-          rather than keying off `route.meta.requiresAuth`. Some authed-relevant
-          routes are intentionally public (e.g. /u/:slug, viewable logged-out);
-          gating on auth keeps the menu present for logged-in users there while
-          logged-out visitors still get the bare public view.
+          Show the app shell (TopMenu + spacing) when the user is logged in, but
+          NOT on guest routes (the login page). Gating purely on auth made the
+          login page render *under* the TopMenu during the post-login moment
+          before the redirect fires; excluding `requiresGuest` routes fixes that
+          while still keeping the menu on intentionally-public authed routes
+          (e.g. /u/:slug, viewable logged-out).
         -->
-        <template v-if="authStore.isAuthenticated">
+        <template v-if="showShell">
           <TopMenu />
           <div class="filler" />
         </template>
-        <div :class="{ telaPrincipal: authStore.isAuthenticated }">
+        <div :class="{ telaPrincipal: showShell }">
           <RouterView />
         </div>
-        <div v-if="authStore.isAuthenticated" class="bottom-filler" />
+        <div v-if="showShell" class="bottom-filler" />
       </n-dialog-provider>
     </n-message-provider>
   </n-config-provider>
 </template>
 
 <script setup lang="ts">
-import { RouterView } from 'vue-router'
+import { computed } from 'vue'
+import { useRoute, RouterView } from 'vue-router'
 import TopMenu from './components/TopMenu.vue'
 import { darkTheme } from 'naive-ui'
 import { useAuthStore } from './stores/AuthStore'
 
 const authStore = useAuthStore()
+const route = useRoute()
+// Logged in AND not on a guest route (login). Keeps the menu off the login page
+// even in the brief authenticated-but-not-yet-redirected window after sign-in.
+const showShell = computed(() => authStore.isAuthenticated && !route.meta.requiresGuest)
 </script>
 
 <style scoped lang="sass">

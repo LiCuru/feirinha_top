@@ -388,6 +388,7 @@ taskRouter.get('/auth/profile', sessionAuth_1.authenticateSession, deviceVerific
 const A = [sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats];
 taskRouter.get('/auth/profile/full', ...A, userProfile_controllers_1.getFullProfile);
 taskRouter.put('/auth/profile/nome', ...A, (0, validation_1.validateBody)(validationPerfil_1.updateNomeBody), userProfile_controllers_1.updateNome);
+taskRouter.put('/auth/profile/bio', ...A, userProfile_controllers_1.updateBio);
 taskRouter.put('/auth/profile/slug', ...A, (0, validation_1.validateBody)(validationPerfil_1.updateSlugBody), userProfile_controllers_1.updateSlug);
 taskRouter.put('/auth/profile/avatar', ...A, (0, validation_1.validateBody)(validationPerfil_1.setAvatarBody), userProfile_controllers_1.setAvatar);
 taskRouter.post('/auth/profile/enderecos/preview', ...A, (0, validation_1.validateBody)(validationPerfil_1.cepPreviewBody), userEndereco_controllers_1.previewCep);

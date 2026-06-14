@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.setAvatar = exports.updateSlug = exports.updateNome = exports.getFullProfile = void 0;
+exports.setAvatar = exports.updateSlug = exports.updateBio = exports.updateNome = exports.getFullProfile = void 0;
 const userProfileService_1 = require("../services/user/userProfileService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
@@ -37,6 +37,25 @@ const updateNome = async (req, res) => {
     }
 };
 exports.updateNome = updateNome;
+const updateBio = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        const { bio } = req.body;
+        if (typeof bio !== 'string') {
+            res.status(400).json({ error: 'Bio é obrigatória' });
+            return;
+        }
+        const result = await userProfileService_1.UserProfileService.updateBio(String(req.user.id), bio);
+        res.status(200).json({ message: 'Bio atualizada com sucesso', ...result });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.updateBio = updateBio;
 const updateSlug = async (req, res) => {
     try {
         if (!req.user) {

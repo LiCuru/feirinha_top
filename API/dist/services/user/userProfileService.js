@@ -22,6 +22,20 @@ class UserProfileService {
         return { nome: trimmed };
     }
     /**
+     * Append a new bio row to usuario_bio (append-only history). Latest row by
+     * created_at = current bio. An empty string clears the displayed bio.
+     */
+    static async updateBio(usuarioId, bio) {
+        const trimmed = (bio ?? '').trim();
+        if (trimmed.length > 2000) {
+            throw new errorHandler_1.ValidationError('Bio muito longa (máximo 2000 caracteres)');
+        }
+        await prismaClient_1.prisma.usuarioBio.create({
+            data: { usuario_id: usuarioId, bio: trimmed },
+        });
+        return { bio: trimmed };
+    }
+    /**
      * Set the user's username_slug. Validates regex (lowercase letters/numbers/hyphens, ≥2 chars)
      * and uniqueness across the usuario table.
      */
@@ -90,15 +104,21 @@ class UserProfileService {
                     take: 1,
                     select: { nome: true },
                 },
+                usuario_bios: {
+                    orderBy: { created_at: 'desc' },
+                    take: 1,
+                    select: { bio: true },
+                },
             },
         });
         if (!user)
             throw new errorHandler_1.NotFoundError('Usuário');
         const avatarUrl = await this.getCurrentAvatarUrl(usuarioId);
-        const { usuario_nomes, ...rest } = user;
+        const { usuario_nomes, usuario_bios, ...rest } = user;
         return {
             ...rest,
             nome: usuario_nomes[0]?.nome ?? null,
+            bio: usuario_bios[0]?.bio ?? null,
             avatar_url: avatarUrl,
         };
     }

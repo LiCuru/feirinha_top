@@ -25,7 +25,7 @@ import {
 
 // Import authentication controllers
 import { register, login, logout, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, deleteMyAccount, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession, enableEmail2FA, disableEmail2FA } from './controllers/auth.controllers';
-import { getFullProfile, updateNome, updateSlug, setAvatar } from './controllers/userProfile.controllers';
+import { getFullProfile, updateNome, updateBio, updateSlug, setAvatar } from './controllers/userProfile.controllers';
 import { previewCep, listEnderecos, addEndereco, removeEndereco } from './controllers/userEndereco.controllers';
 import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
 import { listWhatsapp, addWhatsapp, removeWhatsapp } from './controllers/userWhatsapp.controllers';
@@ -595,6 +595,7 @@ const A = [authenticateSession, verifyDevice, monitorThreats] as const;
 
 taskRouter.get('/auth/profile/full',                     ...A, getFullProfile);
 taskRouter.put('/auth/profile/nome',                     ...A, validateBody(updateNomeBody), updateNome);
+taskRouter.put('/auth/profile/bio',                      ...A, updateBio);
 taskRouter.put('/auth/profile/slug',                     ...A, validateBody(updateSlugBody), updateSlug);
 taskRouter.put('/auth/profile/avatar',                   ...A, validateBody(setAvatarBody),  setAvatar);
 

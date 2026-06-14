@@ -28,6 +28,21 @@ export const updateNome = async (req: Request, res: Response): Promise<void> => 
     }
 };
 
+export const updateBio = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        const { bio } = req.body;
+        if (typeof bio !== 'string') {
+            res.status(400).json({ error: 'Bio é obrigatória' });
+            return;
+        }
+        const result = await UserProfileService.updateBio(String(req.user.id), bio);
+        res.status(200).json({ message: 'Bio atualizada com sucesso', ...result });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
 export const updateSlug = async (req: Request, res: Response): Promise<void> => {
     try {
         if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }

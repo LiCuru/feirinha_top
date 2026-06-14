@@ -140,6 +140,32 @@
         </div>
 
         <div class='container'>
+            <h1 class='titulo'>Bio</h1>
+        </div>
+        <div class='container'>
+            <n-input
+                class="profile-input"
+                v-model:value="bioInput"
+                type="textarea"
+                placeholder="Conte um pouco sobre você e o que você vende"
+                :autosize="{ minRows: 3, maxRows: 8 }"
+                :disabled="profileLoading || bioSaving"
+                maxlength="2000"
+                show-count
+            />
+        </div>
+        <div class='container'>
+            <n-button
+                type="primary"
+                :loading="bioSaving"
+                :disabled="profileLoading || !bioChanged"
+                @click="handleSaveBio"
+            >
+                Salvar bio
+            </n-button>
+        </div>
+
+        <div class='container'>
             <h1 class='titulo'>Endereços</h1>
         </div>
         <div class='container'>
@@ -971,12 +997,16 @@ useSubTabSwipe({
 const profileLoading = ref(true)
 const nomeInput      = ref('')
 const slugInput      = ref('')
+const bioInput       = ref('')
 const originalNome   = ref('')
 const originalSlug   = ref('')
+const originalBio    = ref('')
 const nomeSaving     = ref(false)
 const slugSaving     = ref(false)
+const bioSaving      = ref(false)
 
 const nomeChanged = computed(() => nomeInput.value.trim() !== originalNome.value && nomeInput.value.trim().length >= 2)
+const bioChanged = computed(() => bioInput.value.trim() !== originalBio.value)
 const slugChanged = computed(() => {
   const v = slugInput.value.trim().toLowerCase()
   return v !== originalSlug.value && v.length >= 2 && /^[a-z0-9-]+$/.test(v)
@@ -1081,9 +1111,11 @@ async function loadProfile() {
     const data = await res.json()
     nomeInput.value    = data.nome ?? ''
     slugInput.value    = data.username_slug ?? ''
+    bioInput.value     = data.bio ?? ''
     avatarUrl.value    = data.avatar_url ?? null
     originalNome.value = data.nome ?? ''
     originalSlug.value = data.username_slug ?? ''
+    originalBio.value  = data.bio ?? ''
   } catch {
     message.error('Erro de conexão ao carregar perfil')
   } finally {
@@ -1107,6 +1139,25 @@ async function handleSaveNome() {
     message.error('Erro de conexão')
   } finally {
     nomeSaving.value = false
+  }
+}
+
+async function handleSaveBio() {
+  bioSaving.value = true
+  try {
+    const res = await api.put('/auth/profile/bio', { bio: bioInput.value.trim() })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao salvar bio')
+      return
+    }
+    originalBio.value = data.bio
+    bioInput.value    = data.bio
+    message.success('Bio atualizada')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    bioSaving.value = false
   }
 }
 

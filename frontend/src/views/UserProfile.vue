@@ -97,6 +97,7 @@
           </span>
         </div>
       </div>
+      <p v-if="bio" class="seller-bio">{{ bio }}</p>
     </div>
 
     <div class="container">
@@ -270,6 +271,7 @@ const authStore = useAuthStore()
 // from the public by-slug endpoint). Logged-out visitors only see the storefront
 // when it's public.
 const perfilPublico = ref<boolean | null>(null)
+const bio = ref<string | null>(null)
 const togglingPublico = ref(false)
 // Owner check is synchronous (compares the route slug to the viewer's own slug
 // from /auth/me), matching TopMenu's `ehDonoDoPerfil`.
@@ -370,12 +372,14 @@ async function loadProdutos() {
 // Public by-slug lookup → the profile's opt-in flag + id (to detect the owner).
 async function carregarPerfil() {
   perfilPublico.value = null
+  bio.value = null
   if (!slug.value) return
   try {
     const r = await fetch(`${API_BASE}/usuarios/username/${encodeURIComponent(slug.value)}`)
     if (r.ok) {
       const u = await r.json()
       perfilPublico.value = !!u.perfil_publico
+      bio.value = u.bio ?? null
     } else {
       perfilPublico.value = false
     }
@@ -508,6 +512,13 @@ $tablet: 640px
   font-size: 0.85rem
   color: rgba(255, 255, 255, 0.5)
   margin-top: 2px
+
+.seller-bio
+  margin: 4px 4px 0
+  color: rgba(255, 255, 255, 0.75)
+  font-size: 0.9rem
+  line-height: 1.4
+  white-space: pre-wrap  // preserve the line breaks the seller typed
 
 // Owner public/private switch — pushed to the right of the seller header.
 .perfil-publico-toggle

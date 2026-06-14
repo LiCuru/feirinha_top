@@ -84,7 +84,9 @@ export class UserService {
                 website: true,
                 // Drives whether logged-out visitors may view this storefront.
                 perfil_publico: true,
-                created_at: true
+                created_at: true,
+                // Latest bio row (append-only history) for the public profile.
+                usuario_bios: { orderBy: { created_at: 'desc' }, take: 1, select: { bio: true } },
             }
         });
 
@@ -92,7 +94,8 @@ export class UserService {
             throw new NotFoundError('Usuário não encontrado');
         }
 
-        return usuario;
+        const { usuario_bios, ...rest } = usuario;
+        return { ...rest, bio: usuario_bios[0]?.bio ?? null };
     }
 
     /** Owner-only: flip the public-storefront flag on the caller's own profile. */

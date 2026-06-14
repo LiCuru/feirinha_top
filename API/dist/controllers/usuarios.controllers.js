@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getUsuarioByUsernameSlug = exports.getUsuarioById = exports.getUsuarios = exports.createUsuario = void 0;
+exports.setMeuPerfilPublico = exports.getUsuarioByUsernameSlug = exports.getUsuarioById = exports.getUsuarios = exports.createUsuario = void 0;
 const userService_1 = require("../services/user/userService");
 const errorHandler_1 = require("../middleware/errorHandler");
 // import { addCepIfNotExists, getCepByCep, getCepsByUsuario } from '../services/cepService'; // DISABLED - CEP table removed
@@ -110,6 +110,29 @@ const getUsuarioByUsernameSlug = async (req, res) => {
     }
 };
 exports.getUsuarioByUsernameSlug = getUsuarioByUsernameSlug;
+/**
+ * Owner-only toggle for the public-storefront flag on the caller's own profile.
+ * Body: { publico: boolean }.
+ */
+const setMeuPerfilPublico = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+        const publico = (req.body ?? {}).publico;
+        if (typeof publico !== 'boolean') {
+            res.status(400).json({ error: 'Campo "publico" (boolean) é obrigatório' });
+            return;
+        }
+        const updated = await userService_1.UserService.setPerfilPublico(String(req.user.id), publico);
+        res.status(200).json(updated);
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.setMeuPerfilPublico = setMeuPerfilPublico;
 /**
  * Add CEP (requires authentication)
  */

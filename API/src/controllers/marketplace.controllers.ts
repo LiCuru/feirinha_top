@@ -83,6 +83,28 @@ export const searchProdutos = async (req: Request, res: Response): Promise<void>
   } catch (e) { handleServiceError(e, res); }
 };
 
+// Public storefront listing (no auth) — powers the logged-out product browse on
+// the login screen. Same as searchProdutos but with no viewer, so no per-user
+// "minha_nota" is attached. Buying still requires logging in (the buy action
+// routes through the auth flow).
+export const searchProdutosPublic = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const num = (v: unknown): number | null => (typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v)) ? Number(v) : null);
+    res.json(await ProdutoVendaService.search({
+      q: typeof req.query.q === 'string' ? req.query.q : null,
+      especieId: typeof req.query.especie_id === 'string' ? req.query.especie_id : null,
+      unidade: typeof req.query.unidade === 'string' ? req.query.unidade : null,
+      precoMin: num(req.query.preco_min),
+      precoMax: num(req.query.preco_max),
+      ordenar: typeof req.query.ordenar === 'string' ? req.query.ordenar : null,
+      page: num(req.query.page),
+      pageSize: num(req.query.page_size),
+      vendedorSlug: typeof req.query.vendedor_slug === 'string' ? req.query.vendedor_slug : null,
+      forUserId: null,
+    }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 export const getProduto = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
@@ -238,6 +260,13 @@ export const entregarCompra = async (req: Request, res: Response): Promise<void>
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     res.json(await CompraService.marcarEntregue(req.params.compraId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const reverterCompra = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.reverterStatus(req.params.compraId, userId));
   } catch (e) { handleServiceError(e, res); }
 };
 

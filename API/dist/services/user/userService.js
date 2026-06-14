@@ -56,6 +56,8 @@ class UserService {
                 email: true,
                 email_validado: true,
                 website: true,
+                // Drives whether logged-out visitors may view this storefront.
+                perfil_publico: true,
                 created_at: true
             }
         });
@@ -63,6 +65,14 @@ class UserService {
             throw new errorHandler_1.NotFoundError('Usuário não encontrado');
         }
         return usuario;
+    }
+    /** Owner-only: flip the public-storefront flag on the caller's own profile. */
+    static async setPerfilPublico(userId, publico) {
+        return prismaClient_1.prisma.usuario.update({
+            where: { id: userId },
+            data: { perfil_publico: publico },
+            select: { id: true, username_slug: true, perfil_publico: true },
+        });
     }
     /**
      * Create new user with password

@@ -82,6 +82,8 @@ export class UserService {
                 email: true,
                 email_validado: true,
                 website: true,
+                // Drives whether logged-out visitors may view this storefront.
+                perfil_publico: true,
                 created_at: true
             }
         });
@@ -91,6 +93,15 @@ export class UserService {
         }
 
         return usuario;
+    }
+
+    /** Owner-only: flip the public-storefront flag on the caller's own profile. */
+    static async setPerfilPublico(userId: string, publico: boolean) {
+        return prisma.usuario.update({
+            where: { id: userId },
+            data: { perfil_publico: publico },
+            select: { id: true, username_slug: true, perfil_publico: true },
+        });
     }
 
     /**

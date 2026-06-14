@@ -15,7 +15,8 @@ import {
     createUsuario,
     getUsuarios,
     getUsuarioById,
-    getUsuarioByUsernameSlug
+    getUsuarioByUsernameSlug,
+    setMeuPerfilPublico
     // CEP functions not yet implemented - commented out
     // addCep,
     // getCep,
@@ -87,9 +88,9 @@ import {
     searchZarcMunicipios, searchZarcCulturas, getZarcRiscoAnual,
 } from './controllers/geo.controllers';
 import {
-    createProduto, listMeusProdutos, searchProdutos, getProduto, updateProduto, deleteProduto,
+    createProduto, listMeusProdutos, searchProdutos, searchProdutosPublic, getProduto, updateProduto, deleteProduto,
     createCompra, getCompra, listMinhasCompras, listMinhasVendas,
-    separarCompra, conferirCompra, entregarCompra, cancelarCompra,
+    separarCompra, conferirCompra, entregarCompra, reverterCompra, cancelarCompra,
     listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus, efiPixWebhook,
     getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue,
     addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, reembolsarCompra,
@@ -734,6 +735,9 @@ taskRouter.get   ('/auth/zarc/culturas',                    ...A,               
 taskRouter.get   ('/auth/zarc/risco-anual',                 ...A,                                          getZarcRiscoAnual);
 
 // ── Marketplace (produto_venda + compra + pagamento PIX via Efí + avaliações) ─
+// Public storefront — no auth, so logged-out visitors can browse on the login
+// screen. Buying still requires login (the client routes the buy through auth).
+taskRouter.get   ('/produtos',                       searchProdutosPublic);
 taskRouter.get   ('/auth/produtos',                  ...A,                                                        searchProdutos);
 taskRouter.get   ('/auth/produtos/meus',             ...A,                                                        listMeusProdutos);
 taskRouter.post  ('/auth/produtos',                  ...A, validateBody(createProdutoBody),                       createProduto);
@@ -786,6 +790,7 @@ taskRouter.get   ('/auth/compras/:compraId',         ...A, validateParams(compra
 taskRouter.post  ('/auth/compras/:compraId/separar', ...A, validateParams(compraIdParams),                        separarCompra);
 taskRouter.post  ('/auth/compras/:compraId/conferir',...A, validateParams(compraIdParams),                        conferirCompra);
 taskRouter.post  ('/auth/compras/:compraId/entregar',...A, validateParams(compraIdParams),                        entregarCompra);
+taskRouter.post  ('/auth/compras/:compraId/reverter',...A, validateParams(compraIdParams),                        reverterCompra);
 taskRouter.post  ('/auth/compras/:compraId/cancelar',...A, validateParams(compraIdParams),                        cancelarCompra);
 taskRouter.post  ('/auth/compras/:compraId/reembolsar',...A, validateParams(compraIdParams),                      reembolsarCompra);
 taskRouter.post  ('/auth/compras/:compraId/itens/:itemId/nao-entregue', ...A, validateParams(compraItemParams), validateBody(naoEntregueBody), reportarNaoEntregue);
@@ -1044,6 +1049,8 @@ taskRouter.get('/usuarios/username/:username_slug',
     monitorThreats,
     getUsuarioByUsernameSlug
 );
+// Owner-only: toggle whether your own profile/storefront is public.
+taskRouter.patch('/usuarios/me/perfil-publico', ...A, setMeuPerfilPublico);
 
 // ─── Security dashboard routes (admin only) ───────────────────────────────────
 taskRouter.get('/admin/security/overview',            authenticateSession, requireAdmin, monitorThreats, getSystemOverview);

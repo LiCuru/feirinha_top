@@ -114,6 +114,25 @@ export const getUsuarioByUsernameSlug = async (req: Request, res: Response): Pro
 };
 
 /**
+ * Owner-only toggle for the public-storefront flag on the caller's own profile.
+ * Body: { publico: boolean }.
+ */
+export const setMeuPerfilPublico = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Não autenticado' }); return; }
+        const publico = (req.body ?? {}).publico;
+        if (typeof publico !== 'boolean') {
+            res.status(400).json({ error: 'Campo "publico" (boolean) é obrigatório' });
+            return;
+        }
+        const updated = await UserService.setPerfilPublico(String(req.user.id), publico);
+        res.status(200).json(updated);
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+/**
  * Add CEP (requires authentication)
  */
 /* DISABLED - CEP table removed

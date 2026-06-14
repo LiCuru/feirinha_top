@@ -8,6 +8,9 @@ export interface User {
   id: number;
   nome: string;
   email: string;
+  // Public-profile slug (from /auth/me). Lets the app tell when a viewer is
+  // looking at their own /u/:slug profile.
+  username_slug?: string | null;
 }
 
 export interface ConsentDocStatus {

@@ -26,6 +26,7 @@ Table usuario [headercolor: #4B82B0] {
   expert_verified boolean [default: false]
   expert_verified_by uuid [ref: > usuario.id]
   expert_verified_at timestamp(3)
+  perfil_publico boolean [not null, default: false, note: 'Opt-in public storefront. When true, /u/<slug> is viewable by logged-out visitors.']
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
@@ -896,7 +897,7 @@ Table botanical_discussao [headercolor: #27ae60, note: 'Threaded discussion per 
   criado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   corpo text [not null]
   em_resposta_a uuid [ref: > botanical_discussao.id, note: 'Self-reference for reply threading.']
-  removido boolean [not null, default: false, note: 'Soft-delete; corpo redacted at read time. Only moderators (moderacao/gerenciar) may flip on someone else''s message.']
+  removido boolean [not null, default: false, note: 'Soft-delete; corpo redacted at read time. Only moderators (moderacao/gerenciar) may flip it on messages authored by other users.']
   removido_por uuid [ref: > usuario.id]
   removido_em timestamp(3)
 
@@ -1328,7 +1329,7 @@ Table colheita_comentario [headercolor: #34495E, note: 'Dated user comments on a
   }
 }
 
-Table compra [headercolor: #c0392b, note: 'Customer orders with workflow tracking'] {
+Table compra [headercolor: #c0392b, note: 'Customer orders. status is the current-state cache; full transition history (incl. reverts) lives in compra_status_evento.'] {
   id uuid [pk]
   usuario_comprador_id uuid [not null, ref: > usuario.id]
   grupo_comprador_id uuid [ref: > grupo.id]
@@ -1336,24 +1337,31 @@ Table compra [headercolor: #c0392b, note: 'Customer orders with workflow trackin
   grupo_vendedor_id uuid [ref: > grupo.id]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   endereco_id uuid [ref: > endereco.id]
-  status varchar(50) [default: 'pending', note: 'pending, confirmed, paid, preparing, shipped, delivered, cancelled']
+  status varchar(50) [default: 'pending', note: 'Current state (cache of latest compra_status_evento): pending, pago, separado, conferido, entregue, cancelado, reembolsado']
   payment_method varchar(50)
   total_amount decimal(14,4)
   paid_at timestamp(3)
-  cancelled_at timestamp(3)
-  cancelled_by uuid [ref: > usuario.id]
-  separado_por uuid [ref: > usuario.id, note: 'User who separated/picked the order']
-  separado_at timestamp(3)
-  conferido_por uuid [ref: > usuario.id, note: 'User who checked/verified the order']
-  conferido_at timestamp(3)
-  entregue_por uuid [ref: > usuario.id, note: 'User who delivered the order']
-  entregue_at timestamp(3) [note: 'When the seller marked the order as delivered']
 
   indexes {
     usuario_comprador_id [name: 'idx_compra_usuario_comprador_id']
     status [name: 'idx_compra_status']
     timestamp [name: 'idx_compra_timestamp']
     paid_at [name: 'idx_compra_paid_at']
+  }
+}
+
+Table compra_status_evento [headercolor: #c0392b, note: 'Append-only history of compra status transitions (forward, revert, cancel, refund). Source of truth for the order audit timeline; compra.status is the cache.'] {
+  id uuid [pk]
+  compra_id uuid [not null, ref: > compra.id, note: 'Order this transition belongs to.']
+  de_status varchar(50) [note: 'Status before the transition. NULL on the criar (creation) event.']
+  para_status varchar(50) [not null, note: 'Status after the transition.']
+  acao varchar(20) [not null, note: 'criar | pagar | separar | conferir | entregar | reverter | cancelar | reembolsar']
+  ator_id uuid [ref: > usuario.id, note: 'Usuario who triggered it; NULL = PIX webhook/system.']
+  nota text
+  criado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (compra_id, criado_em) [name: 'idx_compra_status_evento_compra']
   }
 }
 

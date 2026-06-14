@@ -37,11 +37,15 @@ const routes: RouteRecordRaw[] = [
   // links (e.g. from `goToEspecieProfile` in Mercado/UserProfile).
   { path: '/perfil-especie/:especieId?', name: 'perfil-especie', component: () => import('./views/MinhasPlantas.vue'), meta: { requiresAuth: true } },
   { path: '/mercado',           name: 'mercado',           component: () => import('./views/Mercado.vue'),          meta: { requiresAuth: true } },
+  { path: '/produto/:id',       name: 'produto',           component: () => import('./views/ProdutoDetalhe.vue'),   meta: { requiresAuth: true } },
   { path: '/o-que-plantar',     name: 'o-que-plantar',     component: () => import('./views/OQuePlantar.vue'),      meta: { requiresAuth: true } },
   { path: '/risco-zarc-especie', name: 'risco-zarc-especie', component: () => import('./views/RiscoZarcEspecie.vue'), meta: { requiresAuth: true } },
   { path: '/plantios/:plantioId',  name: 'plantio-detail',  component: () => import('./views/PlantioDetail.vue'),  meta: { requiresAuth: true } },
   { path: '/colheitas/:colheitaId', name: 'colheita-detail', component: () => import('./views/ColheitaDetail.vue'), meta: { requiresAuth: true } },
-  { path: '/u/:slug',                name: 'user-profile',    component: () => import('./views/UserProfile.vue'),    meta: { requiresAuth: true } },
+  // Public: a seller storefront is viewable logged-out when its owner set it
+  // public (the page itself enforces the private/public gate). Logged-in users
+  // see the full experience.
+  { path: '/u/:slug',                name: 'user-profile',    component: () => import('./views/UserProfile.vue') },
   { path: '/seguranca',       name: 'seguranca',       component: () => import('./views/SecurityDashboard.vue'), meta: { requiresAuth: true, requiresAdmin: true } },
   { path: '/moderacao',       name: 'moderacao',       component: () => import('./views/Moderacao.vue'),        meta: { requiresAuth: true, requiresModeration: true } },
   { path: '/reset-password',  name: 'reset-password',  component: () => import('./views/ResetPassword.vue') },
@@ -68,7 +72,9 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {
-    return { name: 'login' }
+    // Preserve where they were headed so the login flow can return them there
+    // (e.g. a /produto/:id link opened while logged out).
+    return { name: 'login', query: { redirect: to.fullPath } }
   }
   if (to.meta.requiresAdmin && !authStore.isAdmin) {
     return { name: 'perfil' }

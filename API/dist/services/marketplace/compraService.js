@@ -30,14 +30,10 @@ const compraSelect = {
     total_amount: true,
     timestamp: true,
     paid_at: true,
-    cancelled_at: true,
-    cancelled_by: true,
-    separado_por: true,
-    separado_at: true,
-    conferido_por: true,
-    conferido_at: true,
-    entregue_por: true,
-    entregue_at: true,
+    eventos: {
+        select: { de_status: true, para_status: true, acao: true, ator_id: true, nota: true, criado_em: true },
+        orderBy: { criado_em: 'asc' },
+    },
     itens: {
         select: {
             id: true,
@@ -69,14 +65,24 @@ const compraSelect = {
     },
 };
 async function toCompra(c) {
+    const eventos = c.eventos ?? [];
     const map = await (0, marketplaceUtils_1.fetchUserProfiles)([
         c.usuario_comprador_id,
         c.usuario_vendedor_id,
-        c.separado_por,
-        c.conferido_por,
-        c.entregue_por,
-        c.cancelled_by,
+        ...eventos.map((e) => e.ator_id),
     ]);
+    // The latest event that reached a given status drives the per-step who/when.
+    // (Latest, not first, so a re-advance after an undo shows the current actor.)
+    const latestPara = (status) => {
+        for (let i = eventos.length - 1; i >= 0; i--)
+            if (eventos[i].para_status === status)
+                return eventos[i];
+        return null;
+    };
+    const wfStep = (status) => {
+        const e = latestPara(status);
+        return { at: e?.criado_em ?? null, por: e?.ator_id ? (map.get(e.ator_id) ?? null) : null };
+    };
     let qr_code_base64 = null;
     const copia = c.pagamento?.qr_code_text;
     if (copia && c.pagamento?.pix_status !== 'paid') {
@@ -89,17 +95,30 @@ async function toCompra(c) {
         total: (0, marketplaceUtils_1.decToNum)(c.total_amount),
         criado_em: c.timestamp,
         pago_em: c.paid_at,
-        cancelado_em: c.cancelled_at,
+        cancelado_em: latestPara('cancelado')?.criado_em ?? null,
         comprador: map.get(c.usuario_comprador_id) ?? null,
         vendedor: c.usuario_vendedor_id ? map.get(c.usuario_vendedor_id) ?? null : null,
+        // Per-step summary (latest event per status), kept for back-compat with
+        // existing consumers. The full ordered timeline — including reverts — is
+        // `eventos` below.
         workflow: {
             criado: { at: c.timestamp, por: map.get(c.usuario_comprador_id) ?? null },
-            pago: { at: c.paid_at ?? null, por: c.paid_at ? (map.get(c.usuario_comprador_id) ?? null) : null },
-            separado: { at: c.separado_at ?? null, por: c.separado_por ? (map.get(c.separado_por) ?? null) : null },
-            conferido: { at: c.conferido_at ?? null, por: c.conferido_por ? (map.get(c.conferido_por) ?? null) : null },
-            entregue: { at: c.entregue_at ?? null, por: c.entregue_por ? (map.get(c.entregue_por) ?? null) : null },
-            cancelado: { at: c.cancelled_at ?? null, por: c.cancelled_by ? (map.get(c.cancelled_by) ?? null) : null },
+            pago: wfStep('pago'),
+            separado: wfStep('separado'),
+            conferido: wfStep('conferido'),
+            entregue: wfStep('entregue'),
+            cancelado: wfStep('cancelado'),
         },
+        // Append-only audit timeline (oldest → newest), each entry resolved to
+        // the acting profile. `acao: 'reverter'` rows are the undos.
+        eventos: eventos.map((e) => ({
+            acao: e.acao,
+            de_status: e.de_status,
+            para_status: e.para_status,
+            por: e.ator_id ? (map.get(e.ator_id) ?? null) : null,
+            at: e.criado_em,
+            nota: e.nota ?? null,
+        })),
         itens: (c.itens ?? []).map((i) => ({
             id: i.id,
             produto_unidade_tipo_id: i.produto_unidade_tipo_id,
@@ -264,6 +283,7 @@ class CompraService {
                 },
                 select: { id: true },
             });
+            await this.logEvento(tx, c.id, null, 'pending', 'criar', userId);
             const cp = await tx.compraProduto.create({
                 data: {
                     compra_id: c.id,
@@ -406,6 +426,7 @@ class CompraService {
                     },
                     select: { id: true },
                 });
+                await this.logEvento(tx, c.id, null, 'pending', 'criar', userId);
                 for (const item of plan.itens) {
                     const unitIds = await claimUnits(tx, item.tipo.id, item.quantidade, userId);
                     if (unitIds.length < item.quantidade) {
@@ -473,26 +494,70 @@ class CompraService {
         });
         return Promise.all(rows.map(toCompra));
     }
+    /**
+     * Append one row to compra_status_evento. Takes a Prisma client OR a
+     * transaction client (structural type) so callers can log inside the same
+     * tx that mutates the order. `atorId` NULL = a system/webhook event.
+     */
+    static async logEvento(db, compraId, deStatus, paraStatus, acao, atorId, nota = null) {
+        await db.compraStatusEvento.create({
+            data: { compra_id: compraId, de_status: deStatus, para_status: paraStatus, acao, ator_id: atorId, nota },
+        });
+    }
+    /**
+     * Update compra.status (the cache) and append the matching audit event in one
+     * transaction. Reads the current status inside the tx so the event's
+     * de_status is accurate. Used by the simple status transitions.
+     */
+    static async transicionar(id, paraStatus, acao, atorId) {
+        await prismaClient_1.prisma.$transaction(async (tx) => {
+            const cur = await tx.compra.findUnique({ where: { id }, select: { status: true } });
+            if (!cur)
+                throw new errorHandler_1.NotFoundError('Pedido');
+            await tx.compra.update({ where: { id }, data: { status: paraStatus } });
+            await this.logEvento(tx, id, cur.status, paraStatus, acao, atorId);
+        });
+    }
     static async marcarSeparado(id, userId) {
         await this.assertSeller(id, userId);
-        await prismaClient_1.prisma.compra.update({ where: { id }, data: { status: 'separado', separado_por: userId, separado_at: new Date() } });
+        await this.transicionar(id, 'separado', 'separar', userId);
         const res = await this.getById(id, userId);
         await this.notify(res.comprador?.id, userId, 'pedido_separado', 'Pedido separado', 'Seu pedido foi separado pelo vendedor.', id);
         return res;
     }
     static async marcarConferido(id, userId) {
         await this.assertSeller(id, userId);
-        await prismaClient_1.prisma.compra.update({ where: { id }, data: { status: 'conferido', conferido_por: userId, conferido_at: new Date() } });
+        await this.transicionar(id, 'conferido', 'conferir', userId);
         const res = await this.getById(id, userId);
         await this.notify(res.comprador?.id, userId, 'pedido_conferido', 'Pedido conferido', 'Seu pedido foi conferido e está pronto.', id);
         return res;
     }
     static async marcarEntregue(id, userId) {
         await this.assertSeller(id, userId);
-        await prismaClient_1.prisma.compra.update({ where: { id }, data: { status: 'entregue', entregue_por: userId, entregue_at: new Date() } });
+        await this.transicionar(id, 'entregue', 'entregar', userId);
         const res = await this.getById(id, userId);
         await this.notify(res.comprador?.id, userId, 'pedido_entregue', 'Pedido entregue', 'Seu pedido foi marcado como entregue.', id);
         return res;
+    }
+    /**
+     * Undo the last seller workflow step (entregue→conferido→separado→pago) so a
+     * seller can correct a mis-tick. `pago` is the floor — it's owned by the PIX
+     * webhook and never reverted here. The undo is recorded as a `reverter` event
+     * (not a column wipe), so the audit timeline keeps the full history.
+     * Buyer-reported `nao_entregue` flags are left untouched: reverting a
+     * delivery mark shouldn't erase what the buyer reported.
+     */
+    static async reverterStatus(id, userId) {
+        await this.assertSeller(id, userId);
+        const c = await prismaClient_1.prisma.compra.findUnique({ where: { id }, select: { status: true } });
+        if (!c)
+            throw new errorHandler_1.NotFoundError('Pedido');
+        const PREV = { separado: 'pago', conferido: 'separado', entregue: 'conferido' };
+        const prev = PREV[c.status];
+        if (!prev)
+            throw new errorHandler_1.ValidationError('Esta etapa não pode ser desfeita');
+        await this.transicionar(id, prev, 'reverter', userId);
+        return this.getById(id, userId);
     }
     /**
      * Cancel an unpaid order. Releases the reserved units back to disponivel
@@ -512,10 +577,8 @@ class CompraService {
             throw new errorHandler_1.ValidationError('Pedido não pode mais ser cancelado');
         }
         await prismaClient_1.prisma.$transaction(async (tx) => {
-            await tx.compra.update({
-                where: { id },
-                data: { status: 'cancelado', cancelled_by: userId, cancelled_at: new Date() },
-            });
+            await tx.compra.update({ where: { id }, data: { status: 'cancelado' } });
+            await this.logEvento(tx, id, c.status, 'cancelado', 'cancelar', userId);
             const itens = await tx.compraProduto.findMany({ where: { compra_id: id }, select: { id: true } });
             for (const it of itens) {
                 await transitionCompraProdutoUnits(tx, it.id, ['reservado'], 'disponivel');
@@ -601,6 +664,7 @@ class CompraService {
                 },
             });
             await tx.compra.update({ where: { id: compraId }, data: { status: 'reembolsado' } });
+            await this.logEvento(tx, compraId, compra.status, 'reembolsado', 'reembolsar', userId);
             const itens = await tx.compraProduto.findMany({ where: { compra_id: compraId }, select: { id: true } });
             for (const it of itens) {
                 await transitionCompraProdutoUnits(tx, it.id, ['vendido', 'reservado'], 'devolvido');
@@ -659,6 +723,9 @@ class CompraService {
                 },
             });
             await tx.compra.update({ where: { id: pag.compra_id }, data: { status: 'pago', paid_at: new Date() } });
+            // System/webhook event (ator_id NULL). The only path into 'pago' is
+            // a pending order being confirmed, so de_status is 'pending'.
+            await this.logEvento(tx, pag.compra_id, 'pending', 'pago', 'pagar', null);
             // Flip every reserved unit on this order to 'vendido'.
             const itens = await tx.compraProduto.findMany({
                 where: { compra_id: pag.compra_id },

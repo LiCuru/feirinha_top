@@ -37,6 +37,7 @@ model Usuario {
   two_factor_used_backup_codes String?   @db.Text
   two_factor_recovery_token    String?   @db.VarChar(64)
   two_factor_recovery_expires  DateTime? @db.Timestamp(3)
+  perfil_publico               Boolean   @default(false)
   created_at                   DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
@@ -1448,23 +1449,37 @@ model Compra {
   payment_method       String?   @db.VarChar(50)
   total_amount         Decimal?  @db.Decimal(14, 4)
   paid_at              DateTime? @db.Timestamp(3)
-  cancelled_at         DateTime? @db.Timestamp(3)
-  cancelled_by         String?   @db.Uuid
-  separado_por         String?   @db.Uuid
-  separado_at          DateTime? @db.Timestamp(3)
-  conferido_por        String?   @db.Uuid
-  conferido_at         DateTime? @db.Timestamp(3)
-  entregue_por         String?   @db.Uuid
-  entregue_at          DateTime? @db.Timestamp(3)
 
   itens     CompraProduto[]
   pagamento PagamentoPix?
-  endereco  Endereco?       @relation(fields: [endereco_id], references: [id], onDelete: SetNull)
+  endereco  Endereco?            @relation(fields: [endereco_id], references: [id], onDelete: SetNull)
+  eventos   CompraStatusEvento[]
 
   @@index([usuario_comprador_id])
   @@index([usuario_vendedor_id])
   @@index([status])
   @@map("compra")
+}
+
+// Append-only audit log of compra status transitions (forward steps, payment,
+// cancel, refund, and reverts). Source of truth for the order's workflow
+// history; Compra.status is the denormalized current-state cache. `ator_id` is
+// a plain column (resolved to a profile in the service, not a Prisma relation)
+// so we avoid a back-reference on Usuario; NULL means a system/webhook event.
+model CompraStatusEvento {
+  id          String   @id @default(uuid()) @db.Uuid
+  compra_id   String   @db.Uuid
+  de_status   String?  @db.VarChar(50)
+  para_status String   @db.VarChar(50)
+  acao        String   @db.VarChar(20)
+  ator_id     String?  @db.Uuid
+  nota        String?  @db.Text
+  criado_em   DateTime @default(now()) @db.Timestamp(3)
+
+  compra Compra @relation(fields: [compra_id], references: [id], onDelete: Cascade)
+
+  @@index([compra_id, criado_em])
+  @@map("compra_status_evento")
 }
 
 model CompraProduto {

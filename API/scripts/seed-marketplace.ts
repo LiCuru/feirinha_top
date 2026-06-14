@@ -22,6 +22,9 @@
  *   • Phase 7 — both buyers have a delivery `endereco` linked to their account;
  *     some orders attach it.
  *   • Phase 6 — one multi-seller cart checkout (two compras, one PIX each).
+ *   • Batch orders — single-seller multi-item purchases (one Compra carrying
+ *     several itens, across a few statuses) so "Compras feitas" shows multi-line
+ *     batch cards a buyer can expand to the full listing.
  *   • Phase 9 + 8 + workflow — orders are placed across every reachable status:
  *     pending, pago, separado, conferido, entregue, entregue+não-recebi,
  *     reembolsado, cancelado.
@@ -157,7 +160,7 @@ const counters = {
     usuarios: 0, bios: 0, listings: 0, imagens: 0, enderecos: 0,
     compras_pending: 0, compras_paid: 0, compras_separado: 0, compras_conferido: 0,
     compras_entregue: 0, compras_nao_entregue: 0, compras_reembolsado: 0,
-    compras_cancelado: 0, compras_cart: 0,
+    compras_cancelado: 0, compras_cart: 0, compras_multi_item: 0,
     reviews_produto: 0, reviews_vendedor: 0, comentarios: 0,
     chats: 0, mensagens: 0,
 };
@@ -295,21 +298,16 @@ async function defaultTipoId(produtoId: string): Promise<string> {
     return tipo.id;
 }
 
-/** Wraps create + webhook + workflow so each order can be seeded in one call. */
-async function seedOrder(opts: {
-    buyerId: string;
-    produtoId: string;
-    quantidade: number;
-    enderecoId?: string | null;
-    target: 'pending' | 'pago' | 'separado' | 'conferido' | 'entregue' | 'entregue_nao_recebi' | 'reembolsado' | 'cancelado';
-    sellerId: string;  // needed for workflow calls
-}): Promise<string> {
-    const tipoId = await defaultTipoId(opts.produtoId);
-    const compra = await CompraService.create(opts.buyerId, {
-        produto_unidade_tipo_id: tipoId, quantidade: opts.quantidade, endereco_id: opts.enderecoId ?? null,
-    });
-    const compraId = compra.id;
+type SeedTarget = 'pending' | 'pago' | 'separado' | 'conferido' | 'entregue' | 'entregue_nao_recebi' | 'reembolsado' | 'cancelado';
 
+/**
+ * Walks a freshly-created (pending) compra forward to `target`, bumping the
+ * matching status counter. Shared by single-item (`seedOrder`) and multi-item
+ * batch (`seedBatchOrder`) seeding so the workflow logic lives in one place.
+ */
+async function advanceOrder(compraId: string, pixTxid: string | null, opts: {
+    buyerId: string; sellerId: string; target: SeedTarget;
+}): Promise<string> {
     if (opts.target === 'pending') { counters.compras_pending++; return compraId; }
     if (opts.target === 'cancelado') {
         await CompraService.cancelar(compraId, opts.buyerId);
@@ -317,7 +315,7 @@ async function seedOrder(opts: {
     }
 
     // Everything else needs to walk forward from 'pago'.
-    await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E' + randomUUID().replace(/-/g, '').slice(0, 16) }] });
+    await CompraService.handleWebhook({ pix: [{ txid: pixTxid!, endToEndId: 'E' + randomUUID().replace(/-/g, '').slice(0, 16) }] });
     if (opts.target === 'pago') { counters.compras_paid++; return compraId; }
     if (opts.target === 'reembolsado') {
         await CompraService.refund(compraId, opts.sellerId);
@@ -339,6 +337,55 @@ async function seedOrder(opts: {
         counters.compras_nao_entregue++; return compraId;
     }
     return compraId;
+}
+
+/** Wraps create + webhook + workflow so each single-item order seeds in one call. */
+async function seedOrder(opts: {
+    buyerId: string;
+    produtoId: string;
+    quantidade: number;
+    enderecoId?: string | null;
+    target: SeedTarget;
+    sellerId: string;  // needed for workflow calls
+}): Promise<string> {
+    const tipoId = await defaultTipoId(opts.produtoId);
+    const compra = await CompraService.create(opts.buyerId, {
+        produto_unidade_tipo_id: tipoId, quantidade: opts.quantidade, endereco_id: opts.enderecoId ?? null,
+    });
+    return advanceOrder(compra.id, compra.pix?.txid ?? null, {
+        buyerId: opts.buyerId, sellerId: opts.sellerId, target: opts.target,
+    });
+}
+
+/**
+ * Seeds a multi-item "batch": several listings from the SAME seller bought
+ * together in one Compra. `createFromCart` groups cart lines by seller, so a
+ * single-seller cart yields exactly one compra carrying many `itens` — which is
+ * what populates the multi-line batch cards in "Compras feitas". The order is
+ * then walked to `target` like any other.
+ */
+async function seedBatchOrder(opts: {
+    buyerId: string;
+    sellerId: string;
+    items: Array<{ produtoId: string; quantidade: number }>;
+    enderecoId?: string | null;
+    target: SeedTarget;
+}): Promise<string> {
+    const cart = await Promise.all(opts.items.map(async (it) => ({
+        produto_unidade_tipo_id: await defaultTipoId(it.produtoId),
+        quantidade: it.quantidade,
+    })));
+    const compras = await CompraService.createFromCart(opts.buyerId, cart, opts.enderecoId ?? null);
+    // Every item shares one seller, so the per-seller cart split returns exactly
+    // one compra. Anything else means a produto here belongs to another seller.
+    if (compras.length !== 1) {
+        throw new Error(`seedBatchOrder expected 1 compra (single seller) but got ${compras.length} — are all items from sellerId?`);
+    }
+    counters.compras_multi_item++;
+    const compra = compras[0];
+    return advanceOrder(compra.id, compra.pix?.txid ?? null, {
+        buyerId: opts.buyerId, sellerId: opts.sellerId, target: opts.target,
+    });
 }
 
 async function seedChat(compraId: string, buyerId: string, sellerId: string, script: Array<{ from: 'buyer' | 'seller'; msg: string }>): Promise<void> {
@@ -541,6 +588,43 @@ async function main(): Promise<void> {
         target: 'entregue',     sellerId: ana, enderecoId: liaEndereco,
     });
 
+    // ─── Multi-item batches — one Compra holding several units from the SAME
+    // seller, so "Compras feitas" renders multi-line batch cards (a buyer taps
+    // a batch to see seller, total, date, state and the full item listing).
+    // createFromCart groups by seller, so every items[] list below is from one
+    // seller. Spread across statuses + both buyers so the new UI is populated
+    // from first login.
+    //
+    // Pedro — delivered grocery batch from Maria (3 distinct items).
+    await seedBatchOrder({
+        buyerId: pedro, sellerId: maria,
+        items: [
+            { produtoId: produtos['Tomate Orgânico'],  quantidade: 2 },
+            { produtoId: produtos['Alface Crespa'],     quantidade: 3 },
+            { produtoId: produtos['Cenoura Brasília'],  quantidade: 1 },
+        ],
+        target: 'entregue', enderecoId: pedroEndereco,
+    });
+    // Lia — paid (awaiting separation) pantry batch from José.
+    await seedBatchOrder({
+        buyerId: lia, sellerId: jose,
+        items: [
+            { produtoId: produtos['Café Especial'], quantidade: 1 },
+            { produtoId: produtos['Ovos Caipira'],  quantidade: 1 },
+            { produtoId: produtos['Mel Silvestre'], quantidade: 1 },
+        ],
+        target: 'pago', enderecoId: liaEndereco,
+    });
+    // Pedro — separated batch from Ana (mixes produce + a root vegetable).
+    await seedBatchOrder({
+        buyerId: pedro, sellerId: ana,
+        items: [
+            { produtoId: produtos['Banana Prata'],     quantidade: 2 },
+            { produtoId: produtos['Mandioca Amarela'],  quantidade: 1 },
+        ],
+        target: 'separado', enderecoId: pedroEndereco,
+    });
+
     // Phase 6 — multi-seller cart (one compra per seller, both PIX). The cart
     // transacts on variants now; for the seed we resolve each listing to its
     // default variant.
@@ -624,6 +708,7 @@ function printSummary(): void {
     console.log(`       reembolsado          : ${counters.compras_reembolsado}`);
     console.log(`       cancelado            : ${counters.compras_cancelado}`);
     console.log(`       carrinho (multi-vend): ${counters.compras_cart}`);
+    console.log(`       batch (vários itens) : ${counters.compras_multi_item}`);
     console.log(`    avaliações de produto   : ${counters.reviews_produto}`);
     console.log(`    avaliações de vendedor  : ${counters.reviews_vendedor}`);
     console.log(`    comentários em review   : ${counters.comentarios}`);

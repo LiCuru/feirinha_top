@@ -198,6 +198,13 @@ const route = useRoute()
 const authStore = useAuthStore()
 const message = useMessage()
 
+// True when the viewer is looking at *their own* /u/:slug profile.
+const ehDonoDoPerfil = computed(() =>
+  route.name === 'user-profile'
+  && !!authStore.user?.username_slug
+  && route.params.slug === authStore.user.username_slug,
+)
+
 const activeTab = computed(() => {
   if (route.name === 'seguranca') return 'seguranca'
   if (route.name === 'moderacao') return 'moderacao'
@@ -208,7 +215,11 @@ const activeTab = computed(() => {
   // `/perfil-especie/*` is the same: "plantas".
   if (route.name === 'plantas' || route.name === 'atualizar-planta'
       || route.name === 'perfil-especie') return 'plantas'
-  if (route.name === 'mercado') return 'mercado'
+  // Your own profile lives under the Perfil cluster (reached via the "Meu
+  // perfil" bottom-menu option), so the Perfil tab highlights there. Other
+  // sellers' profiles and single-product pages are part of the marketplace.
+  if (route.name === 'user-profile') return ehDonoDoPerfil.value ? 'perfil' : 'mercado'
+  if (route.name === 'mercado' || route.name === 'produto') return 'mercado'
   // `grupos` / `atualizar-grupo` are sub-tabs of AtualizarPerfil, so the
   // top-level highlight is "perfil" for the whole Perfil-tab cluster.
   return 'perfil'

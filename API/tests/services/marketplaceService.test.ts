@@ -11,6 +11,8 @@ import { NotificacaoService } from '../../src/services/marketplace/notificacaoSe
 import { ChatService } from '../../src/services/marketplace/chatService';
 import { RealtimeBus } from '../../src/services/marketplace/realtimeBus';
 import { EfiPixService } from '../../src/services/marketplace/efiPixService';
+import request from 'supertest';
+import { app } from '../test-app';
 
 // ── About this suite ─────────────────────────────────────────────────────────
 // Runs against the real test database. EFI PIX is mocked (no credentials/network)
@@ -127,6 +129,38 @@ describe('ProdutoVendaService', () => {
         expect(miss.items.some((x) => x.id === p.id)).toBe(false);
     });
 
+    it('public search omits the per-viewer rating; authed search attaches it', async () => {
+        const p = await novoProduto();
+        // The buyer needs a (non-cancelled) compra on the produto to be allowed
+        // to rate it, so the "minha_nota" path has something to surface.
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid! }] });
+        await AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 5 });
+
+        // Public storefront path: no viewer → no personal rating leaked.
+        const publico = (await ProdutoVendaService.search({})).items.find((x) => x.id === p.id) as any;
+        expect(publico).toBeTruthy();
+        expect(publico.minha_nota ?? null).toBeNull();
+
+        // Authed path: the viewer's own rating is surfaced for the card.
+        const autenticado = (await ProdutoVendaService.search({ forUserId: comprador.id })).items.find((x) => x.id === p.id) as any;
+        expect(autenticado.minha_nota).toBe(5);
+    });
+
+    it('GET /produtos is public (no auth); GET /auth/produtos still requires a session', async () => {
+        const p = await novoProduto();
+
+        const publico = await request(app).get('/produtos');
+        expect(publico.status).toBe(200);
+        const items = publico.body.items ?? publico.body;
+        expect(Array.isArray(items)).toBe(true);
+        expect(items.some((x: any) => x.id === p.id)).toBe(true);
+
+        // The authed mirror is not public.
+        const authed = await request(app).get('/auth/produtos');
+        expect(authed.status).toBe(401);
+    });
+
     it('update appends a new price (history) and the latest becomes current', async () => {
         const p = await novoProduto();
         await ProdutoVendaService.update(p.id, vendedor.id, {
@@ -197,6 +231,47 @@ describe('CompraService + PIX', () => {
 
         const outra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
         expect((await CompraService.cancelar(outra.id, comprador.id)).status).toBe('cancelado');
+    });
+
+    it('records a status event for every transition and supports undo (reverter)', async () => {
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid! }] });
+        await CompraService.marcarSeparado(compra.id, vendedor.id);
+        await CompraService.marcarConferido(compra.id, vendedor.id);
+        expect((await CompraService.marcarEntregue(compra.id, vendedor.id)).status).toBe('entregue');
+
+        // Undo the last step → back to conferido, recorded rather than erased.
+        expect((await CompraService.reverterStatus(compra.id, vendedor.id)).status).toBe('conferido');
+
+        const eventos = await prisma.compraStatusEvento.findMany({
+            where: { compra_id: compra.id },
+            orderBy: { criado_em: 'asc' },
+            select: { acao: true, de_status: true, para_status: true, ator_id: true },
+        });
+        expect(eventos.map((e) => e.acao)).toEqual(['criar', 'pagar', 'separar', 'conferir', 'entregar', 'reverter']);
+        expect(eventos[eventos.length - 1]).toMatchObject({
+            acao: 'reverter', de_status: 'entregue', para_status: 'conferido', ator_id: vendedor.id,
+        });
+        // The payment event is system-driven (PIX webhook), so it has no actor.
+        expect(eventos.find((e) => e.acao === 'pagar')?.ator_id).toBeNull();
+
+        // getById exposes the same ordered timeline to buyer/seller clients.
+        const payload: any = await CompraService.getById(compra.id, vendedor.id);
+        expect(payload.eventos.map((e: any) => e.acao)).toEqual(['criar', 'pagar', 'separar', 'conferir', 'entregar', 'reverter']);
+    });
+
+    it('refuses to undo past the pago floor, and only the seller may undo', async () => {
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid! }] });
+
+        // pago is the floor — the PIX webhook owns it, so it can't be reverted.
+        await expect(CompraService.reverterStatus(compra.id, vendedor.id)).rejects.toThrow(/desfeita/i);
+
+        // After advancing, a non-seller cannot undo.
+        await CompraService.marcarSeparado(compra.id, vendedor.id);
+        await expect(CompraService.reverterStatus(compra.id, comprador.id)).rejects.toThrow();
     });
 
     // ── SKIP LOCKED concurrency ─────────────────────────────────────────────

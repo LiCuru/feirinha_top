@@ -170,12 +170,36 @@ describe('UserService — read / update / delete', () => {
       const fetched = await UserService.getUserByUsernameSlug(slug);
       expect(fetched.id).toBe(user.id);
       expect(fetched.username_slug).toBe(slug);
+      // The public by-slug lookup exposes the opt-in storefront flag; default off.
+      expect(fetched.perfil_publico).toBe(false);
     });
 
     it('throws NotFoundError for an unknown slug', async () => {
       await expect(
         UserService.getUserByUsernameSlug(`missing-slug-${Date.now()}`),
       ).rejects.toThrow('não encontrado');
+    });
+  });
+
+  describe('setPerfilPublico', () => {
+    it('toggles the public-profile flag on and off, persisting each change', async () => {
+      const user = await track(UserService.createUser({
+        email: uniqueEmail('publico'), senha: 'TestPass123@', username_slug: `publico-slug-${Date.now()}`,
+      }));
+
+      // New users start private.
+      const fresh = await prisma.usuario.findUnique({ where: { id: user.id }, select: { perfil_publico: true } });
+      expect(fresh!.perfil_publico).toBe(false);
+
+      const on = await UserService.setPerfilPublico(user.id, true);
+      expect(on.perfil_publico).toBe(true);
+      expect((await prisma.usuario.findUnique({ where: { id: user.id }, select: { perfil_publico: true } }))!.perfil_publico).toBe(true);
+      // The public by-slug lookup now reports it as public.
+      expect((await UserService.getUserByUsernameSlug(on.username_slug!)).perfil_publico).toBe(true);
+
+      const off = await UserService.setPerfilPublico(user.id, false);
+      expect(off.perfil_publico).toBe(false);
+      expect((await prisma.usuario.findUnique({ where: { id: user.id }, select: { perfil_publico: true } }))!.perfil_publico).toBe(false);
     });
   });
 

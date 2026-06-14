@@ -505,6 +505,9 @@ taskRouter.get('/auth/zarc/municipios', ...A, geo_controllers_1.searchZarcMunici
 taskRouter.get('/auth/zarc/culturas', ...A, geo_controllers_1.searchZarcCulturas);
 taskRouter.get('/auth/zarc/risco-anual', ...A, geo_controllers_1.getZarcRiscoAnual);
 // ── Marketplace (produto_venda + compra + pagamento PIX via Efí + avaliações) ─
+// Public storefront — no auth, so logged-out visitors can browse on the login
+// screen. Buying still requires login (the client routes the buy through auth).
+taskRouter.get('/produtos', marketplace_controllers_1.searchProdutosPublic);
 taskRouter.get('/auth/produtos', ...A, marketplace_controllers_1.searchProdutos);
 taskRouter.get('/auth/produtos/meus', ...A, marketplace_controllers_1.listMeusProdutos);
 taskRouter.post('/auth/produtos', ...A, (0, validation_1.validateBody)(validationPerfil_1.createProdutoBody), marketplace_controllers_1.createProduto);
@@ -552,6 +555,7 @@ taskRouter.get('/auth/compras/:compraId', ...A, (0, validation_1.validateParams)
 taskRouter.post('/auth/compras/:compraId/separar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.separarCompra);
 taskRouter.post('/auth/compras/:compraId/conferir', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.conferirCompra);
 taskRouter.post('/auth/compras/:compraId/entregar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.entregarCompra);
+taskRouter.post('/auth/compras/:compraId/reverter', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.reverterCompra);
 taskRouter.post('/auth/compras/:compraId/cancelar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.cancelarCompra);
 taskRouter.post('/auth/compras/:compraId/reembolsar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.reembolsarCompra);
 taskRouter.post('/auth/compras/:compraId/itens/:itemId/nao-entregue', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraItemParams), (0, validation_1.validateBody)(validationPerfil_1.naoEntregueBody), marketplace_controllers_1.reportarNaoEntregue);
@@ -673,6 +677,8 @@ taskRouter.post('/usuarios', threatDetection_1.monitorThreats, createUserLimiter
 taskRouter.get('/usuarios', threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarios);
 taskRouter.get('/usuarios/:id', (0, validation_1.validateParams)(validation_1.uuidSchema), threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarioById);
 taskRouter.get('/usuarios/username/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarioByUsernameSlug);
+// Owner-only: toggle whether your own profile/storefront is public.
+taskRouter.patch('/usuarios/me/perfil-publico', ...A, usuarios_controllers_1.setMeuPerfilPublico);
 // ─── Security dashboard routes (admin only) ───────────────────────────────────
 taskRouter.get('/admin/security/overview', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSystemOverview);
 taskRouter.get('/admin/security/risk-users', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTopRiskUsers);

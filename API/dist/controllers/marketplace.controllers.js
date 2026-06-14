@@ -33,8 +33,8 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.fileDenunciaProduto = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.entregarCompra = exports.conferirCompra = exports.separarCompra = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
-exports.reviewDenuncia = exports.listDenuncias = void 0;
+exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.entregarCompra = exports.conferirCompra = exports.separarCompra = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
+exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.revokeSementesAutorizacao = void 0;
 const produtoVendaService_1 = require("../services/marketplace/produtoVendaService");
 const compraService_1 = require("../services/marketplace/compraService");
 const carrinhoService_1 = require("../services/marketplace/carrinhoService");
@@ -131,6 +131,31 @@ const searchProdutos = async (req, res) => {
     }
 };
 exports.searchProdutos = searchProdutos;
+// Public storefront listing (no auth) — powers the logged-out product browse on
+// the login screen. Same as searchProdutos but with no viewer, so no per-user
+// "minha_nota" is attached. Buying still requires logging in (the buy action
+// routes through the auth flow).
+const searchProdutosPublic = async (req, res) => {
+    try {
+        const num = (v) => (typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v)) ? Number(v) : null);
+        res.json(await produtoVendaService_1.ProdutoVendaService.search({
+            q: typeof req.query.q === 'string' ? req.query.q : null,
+            especieId: typeof req.query.especie_id === 'string' ? req.query.especie_id : null,
+            unidade: typeof req.query.unidade === 'string' ? req.query.unidade : null,
+            precoMin: num(req.query.preco_min),
+            precoMax: num(req.query.preco_max),
+            ordenar: typeof req.query.ordenar === 'string' ? req.query.ordenar : null,
+            page: num(req.query.page),
+            pageSize: num(req.query.page_size),
+            vendedorSlug: typeof req.query.vendedor_slug === 'string' ? req.query.vendedor_slug : null,
+            forUserId: null,
+        }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.searchProdutosPublic = searchProdutosPublic;
 const getProduto = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
@@ -377,6 +402,18 @@ const entregarCompra = async (req, res) => {
     }
 };
 exports.entregarCompra = entregarCompra;
+const reverterCompra = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await compraService_1.CompraService.reverterStatus(req.params.compraId, userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.reverterCompra = reverterCompra;
 const cancelarCompra = async (req, res) => {
     try {
         const userId = requireAuth(req, res);

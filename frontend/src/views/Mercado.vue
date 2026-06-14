@@ -98,10 +98,10 @@
             <n-empty v-else-if="produtos.length === 0" description="Nenhum produto à venda" />
             <div v-else class="grid">
               <!--
-                Each card is no longer a single big "open modal" button — it now
-                hosts interactive controls (quantity + add-to-cart + expandable
-                reviews) directly. Only the title and the photo carousel slides
-                trigger `abrirProduto`; everything else is its own affordance.
+                Each card hosts interactive controls (quantity + add-to-cart +
+                expandable reviews) directly. The title and the photo carousel
+                slides navigate to the product's dedicated page (`verProduto`);
+                everything else is its own affordance.
               -->
               <div v-for="p in produtos" :key="p.id" class="produto-card">
                 <!--
@@ -181,17 +181,17 @@
                     v-for="img in p.imagens"
                     :key="img.id"
                     class="produto-carousel-slide"
-                    @click="abrirProduto(p)"
+                    @click="verProduto(p.id)"
                   >
                     <img :src="img.imagem_url ?? ''" :alt="p.titulo ?? 'Produto'" />
                   </div>
                 </n-carousel>
-                <div v-else class="produto-carousel produto-carousel-empty" @click="abrirProduto(p)">
+                <div v-else class="produto-carousel produto-carousel-empty" @click="verProduto(p.id)">
                   <span class="produto-emoji">🧺</span>
                 </div>
 
                 <div class="produto-info">
-                  <div class="produto-titulo clickable" @click="abrirProduto(p)">
+                  <div class="produto-titulo clickable" @click="verProduto(p.id)">
                     {{ p.titulo ?? 'Produto' }}
                   </div>
                   <div class="produto-preco">
@@ -296,7 +296,7 @@
                         size="small"
                         type="primary"
                         :disabled="p.quantidade_disponivel < 1"
-                        @click="abrirProduto(p)"
+                        @click="verProduto(p.id)"
                       >
                         Ver opções ({{ p.variantes.length }})
                       </n-button>
@@ -330,24 +330,72 @@
           <n-spin v-if="loadingPedidos" />
           <n-empty v-else-if="compras.length === 0" description="Você ainda não comprou nada" />
           <div v-else class="lista">
-            <div v-for="c in compras" :key="c.id" class="pedido-row">
-              <div class="pedido-topo">
-                <span class="pedido-titulo">{{ tituloPedido(c) }}</span>
-                <n-tag size="small" :type="statusType(c.status)" round>{{ statusLabel(c.status) }}</n-tag>
+            <!--
+              Each Compra is a "batch": one purchase from one vendor that can
+              hold many units (groceries are bought in mixed quantities/units).
+              The header is the tap-target and always shows the seller, amount
+              paid, date and the batch's state; expanding it reveals the whole
+              item listing plus the per-order actions (incl. Conversar).
+            -->
+            <div
+              v-for="c in compras"
+              :key="c.id"
+              class="batch-card"
+              :class="{ aberto: comprasExpandidas[c.id] }"
+            >
+              <div
+                class="batch-header"
+                role="button"
+                tabindex="0"
+                :aria-expanded="!!comprasExpandidas[c.id]"
+                @click="toggleCompra(c.id)"
+                @keydown.enter.prevent="toggleCompra(c.id)"
+                @keydown.space.prevent="toggleCompra(c.id)"
+              >
+                <div class="pedido-topo">
+                  <span class="pedido-titulo">{{ nomeUser(c.vendedor) }}</span>
+                  <n-tag size="small" :type="statusType(c.status)" round>{{ statusLabel(c.status) }}</n-tag>
+                </div>
+                <div class="pedido-sub">
+                  {{ formatBRL(c.total) }} · {{ formatData(c.criado_em) }} ·
+                  {{ c.itens?.length ?? 0 }} {{ (c.itens?.length ?? 0) === 1 ? 'item' : 'itens' }}
+                  <span class="batch-chevron">{{ comprasExpandidas[c.id] ? '▴' : '▾' }}</span>
+                </div>
               </div>
-              <div class="pedido-sub">{{ formatBRL(c.total) }} · {{ formatData(c.criado_em) }} · de {{ nomeUser(c.vendedor) }}</div>
-              <div v-if="c.endereco" class="pedido-sub">📦 {{ c.endereco.resumo }}</div>
-              <div class="pedido-acoes">
-                <n-button v-if="c.pix && c.status === 'pending'" size="tiny" type="primary" @click="reabrirPix(c)">Ver PIX</n-button>
-                <n-button v-if="['pending'].includes(c.status)" size="tiny" tertiary @click="cancelar(c)">Cancelar</n-button>
-                <!--
-                  "Não recebi" only while the order is entregue *and* the
-                  buyer hasn't already reported. Routes through a confirm
-                  modal — see `naoRecebi` / `confirmarNaoRecebi`.
-                -->
-                <n-button v-if="c.status === 'entregue' && !temNaoEntregue(c)" size="tiny" tertiary type="error" @click="naoRecebi(c)">Não recebi</n-button>
-                <n-tag v-else-if="c.status === 'entregue' && temNaoEntregue(c)" size="small" type="warning" round>Aguardando vendedor</n-tag>
-                <n-button size="tiny" tertiary @click="conversarPedido(c)">💬 Conversar</n-button>
+
+              <div v-if="comprasExpandidas[c.id]" class="batch-body">
+                <div class="pedido-sub">Vendedor: {{ nomeUser(c.vendedor) }}</div>
+                <div v-if="c.endereco" class="pedido-sub">📦 {{ c.endereco.resumo }}</div>
+
+                <!-- The whole listing: every unit bought in this batch. -->
+                <ul class="batch-itens">
+                  <li v-for="it in c.itens" :key="it.id" class="batch-item">
+                    <span class="batch-item-nome">{{ it.titulo || 'Item' }}</span>
+                    <span class="batch-item-qtd">
+                      {{ it.quantidade }}{{ it.unidade ? ' ' + it.unidade : '' }} × {{ formatBRL(it.preco_unitario) }}
+                    </span>
+                    <span class="batch-item-sub">{{ formatBRL((it.preco_unitario ?? 0) * it.quantidade) }}</span>
+                    <n-tag v-if="it.nao_entregue" size="tiny" type="error" round>não recebido</n-tag>
+                  </li>
+                </ul>
+
+                <div class="batch-total-linha">
+                  <span>Total pago</span>
+                  <strong>{{ formatBRL(c.total) }}</strong>
+                </div>
+
+                <div class="pedido-acoes">
+                  <n-button v-if="c.pix && c.status === 'pending'" size="tiny" type="primary" @click="reabrirPix(c)">Ver PIX</n-button>
+                  <n-button v-if="['pending'].includes(c.status)" size="tiny" tertiary @click="cancelar(c)">Cancelar</n-button>
+                  <!--
+                    "Não recebi" only while the order is entregue *and* the
+                    buyer hasn't already reported. Routes through a confirm
+                    modal — see `naoRecebi` / `confirmarNaoRecebi`.
+                  -->
+                  <n-button v-if="c.status === 'entregue' && !temNaoEntregue(c)" size="tiny" tertiary type="error" @click="naoRecebi(c)">Não recebi</n-button>
+                  <n-tag v-else-if="c.status === 'entregue' && temNaoEntregue(c)" size="small" type="warning" round>Aguardando vendedor</n-tag>
+                  <n-button size="tiny" tertiary @click="conversarPedido(c)">💬 Conversar</n-button>
+                </div>
               </div>
             </div>
           </div>
@@ -458,52 +506,102 @@
           <n-spin v-if="loadingPedidos" />
           <n-empty v-else-if="vendasFiltradas.length === 0" :description="vendasStatusFiltro ? 'Nenhuma venda nesse status' : 'Nenhuma venda ainda'" />
           <div v-else class="lista">
-            <div v-for="c in vendasFiltradas" :key="c.id" class="pedido-row">
-              <!--
-                Title + status/dispute tags. Clicking this header opens the
-                workflow audit modal (`abrirAuditoria`) — separate from the
-                tick-row below so the clicks don't fight each other. The
-                action UI below stops propagation so checking a tick doesn't
-                also open the modal.
-              -->
-              <div class="pedido-topo pedido-topo-clickable" @click="abrirAuditoria(c)">
-                <span class="pedido-titulo">{{ tituloPedido(c) }}</span>
-                <span class="status-tags">
-                  <n-tag size="small" :type="statusType(c.status)" round>{{ statusLabel(c.status) }}</n-tag>
-                  <n-tag v-if="temNaoEntregue(c)" size="small" type="error" round>Comprador não recebeu</n-tag>
-                </span>
-              </div>
-              <div class="pedido-sub">{{ formatBRL(c.total) }} · {{ formatData(c.criado_em) }} · para {{ nomeUser(c.comprador) }}</div>
-              <div v-if="c.endereco" class="pedido-sub">📦 {{ c.endereco.resumo }}</div>
-              <div v-if="temNaoEntregue(c)" class="pedido-sub pedido-sub-warn">
-                ⚠ {{ c.itens.find((i) => i.nao_entregue)?.nao_entregue_note || 'Comprador reportou não recebimento' }}
+            <!--
+              Same batch layout as "Compras feitas": each sale is one Compra
+              (a batch of units bought together by one buyer). The header is the
+              tap-target showing buyer, total, date, state — and a batch-level
+              "Comprador não recebeu" tag whenever any unit is flagged, so a
+              non-delivery report reads as the *batch* being disputed rather than
+              a single line. Expanding reveals the whole listing (with per-unit
+              flags) plus the seller's workflow ticks and actions.
+            -->
+            <div
+              v-for="c in vendasFiltradas"
+              :key="c.id"
+              class="batch-card"
+              :class="{ aberto: vendasExpandidas[c.id] }"
+            >
+              <div
+                class="batch-header"
+                role="button"
+                tabindex="0"
+                :aria-expanded="!!vendasExpandidas[c.id]"
+                @click="toggleVenda(c.id)"
+                @keydown.enter.prevent="toggleVenda(c.id)"
+                @keydown.space.prevent="toggleVenda(c.id)"
+              >
+                <div class="pedido-topo">
+                  <span class="pedido-titulo">{{ nomeUser(c.comprador) }}</span>
+                  <span class="status-tags">
+                    <n-tag size="small" :type="statusType(c.status)" round>{{ statusLabel(c.status) }}</n-tag>
+                    <n-tag v-if="temNaoEntregue(c)" size="small" type="error" round>Comprador não recebeu</n-tag>
+                  </span>
+                </div>
+                <div class="pedido-sub">
+                  {{ formatBRL(c.total) }} · {{ formatData(c.criado_em) }} ·
+                  {{ c.itens?.length ?? 0 }} {{ (c.itens?.length ?? 0) === 1 ? 'item' : 'itens' }}
+                  <span class="batch-chevron">{{ vendasExpandidas[c.id] ? '▴' : '▾' }}</span>
+                </div>
               </div>
 
-              <!--
-                Workflow tick row. Each step is a checkbox: the ones whose
-                state has been reached are checked + disabled (history is
-                immutable here — no "uncheck" path on the backend), the very
-                next reachable step is unchecked + enabled (clicking ticks
-                it and fires the action), and any future steps are unchecked
-                + disabled until their turn. Terminal states (cancelado /
-                reembolsado) suppress the row entirely — there's nothing
-                useful to tick on a refunded order.
-              -->
-              <div v-if="!['cancelado', 'reembolsado'].includes(c.status)" class="workflow-row" @click.stop>
-                <n-checkbox
-                  v-for="step in workflowSteps"
-                  :key="step.key"
-                  :checked="isStepDone(c, step.key)"
-                  :disabled="!isStepActionable(c, step.key) || acaoVendaPendente === c.id"
-                  @update:checked="(v: boolean) => v && tickVenda(c, step.action)"
+              <div v-if="vendasExpandidas[c.id]" class="batch-body">
+                <div class="pedido-sub">Comprador: {{ nomeUser(c.comprador) }}</div>
+                <div v-if="c.endereco" class="pedido-sub">📦 {{ c.endereco.resumo }}</div>
+
+                <!-- One warn line per flagged unit, so the seller sees exactly
+                     which items in the batch the buyer reported. -->
+                <div
+                  v-for="it in c.itens.filter((i) => i.nao_entregue)"
+                  :key="'nr-' + it.id"
+                  class="pedido-sub pedido-sub-warn"
                 >
-                  {{ step.label }}
-                </n-checkbox>
-              </div>
+                  ⚠ {{ it.titulo || 'Item' }}: {{ it.nao_entregue_note || 'Comprador reportou não recebimento' }}
+                </div>
 
-              <div class="pedido-acoes">
-                <n-button v-if="['pago', 'separado', 'conferido'].includes(c.status)" size="tiny" type="error" tertiary @click="reembolsar(c)">Reembolsar</n-button>
-                <n-button size="tiny" tertiary @click="conversarPedido(c)">💬 Conversar</n-button>
+                <!-- The whole listing; each unit shows its own não-recebido flag. -->
+                <ul class="batch-itens">
+                  <li v-for="it in c.itens" :key="it.id" class="batch-item">
+                    <span class="batch-item-nome">{{ it.titulo || 'Item' }}</span>
+                    <span class="batch-item-qtd">
+                      {{ it.quantidade }}{{ it.unidade ? ' ' + it.unidade : '' }} × {{ formatBRL(it.preco_unitario) }}
+                    </span>
+                    <span class="batch-item-sub">{{ formatBRL((it.preco_unitario ?? 0) * it.quantidade) }}</span>
+                    <n-tag v-if="it.nao_entregue" size="tiny" type="error" round>não recebido</n-tag>
+                  </li>
+                </ul>
+
+                <div class="batch-total-linha">
+                  <span>Total</span>
+                  <strong>{{ formatBRL(c.total) }}</strong>
+                </div>
+
+                <!--
+                  Workflow tick row. Reached steps are checked; the next
+                  reachable step is enabled and, when ticked, opens a
+                  confirmation modal (`pedirAvanco`) before advancing. To undo,
+                  the seller unchecks the *current* (latest) step — that opens
+                  the same confirmation (`pedirDesfazer`) and steps the order
+                  back one. Earlier steps stay locked (you can only undo the most
+                  recent one); `pago` is never uncheckable (the PIX webhook owns
+                  it). Terminal states (cancelado / reembolsado) hide the row.
+                -->
+                <div v-if="!['cancelado', 'reembolsado'].includes(c.status)" class="workflow-row" @click.stop>
+                  <n-checkbox
+                    v-for="step in workflowSteps"
+                    :key="step.key"
+                    :checked="isStepDone(c, step.key)"
+                    :disabled="!(isStepActionable(c, step.key) || isStepUndoable(c, step.key)) || acaoVendaPendente === c.id"
+                    @update:checked="(v: boolean) => v ? pedirAvanco(c, step) : pedirDesfazer(c)"
+                  >
+                    {{ step.label }}
+                  </n-checkbox>
+                </div>
+
+                <div class="pedido-acoes">
+                  <n-button size="tiny" tertiary @click="abrirAuditoria(c)">🕘 Histórico</n-button>
+                  <n-button v-if="['pago', 'separado', 'conferido'].includes(c.status)" size="tiny" type="error" tertiary @click="reembolsar(c)">Reembolsar</n-button>
+                  <n-button size="tiny" tertiary @click="conversarPedido(c)">💬 Conversar</n-button>
+                </div>
               </div>
             </div>
           </div>
@@ -560,102 +658,6 @@
         </button>
       </div>
 
-      <!-- ══════════════ PRODUTO / COMPRAR MODAL ══════════════ -->
-      <n-modal v-model:show="showProdutoModal" preset="card" :title="produtoSel?.titulo ?? 'Produto'" style="width: 92vw; max-width: 460px;">
-        <template v-if="produtoSel">
-          <div class="modal-foto" :style="fotoStyle(produtoSel)"><span v-if="!fotoUrl(produtoSel)">🧺</span></div>
-          <p v-if="produtoSel.descricao" class="modal-desc">{{ produtoSel.descricao }}</p>
-
-          <!--
-            Phase A variant picker. When the listing has multiple variants
-            (different pack sizes / prices), we surface a radio row per
-            variant and bind the stepper + Adicionar / Comprar buttons to
-            the selected one. Single-variant listings hide the picker and
-            keep the original single-price line so nothing changes for the
-            common case.
-          -->
-          <div v-if="(produtoSel.variantes?.length ?? 0) > 1" class="campo variante-picker">
-            <label class="campo-label">Escolha a variante</label>
-            <n-radio-group v-model:value="varianteSelId" size="small">
-              <n-space vertical :size="6" style="width: 100%;">
-                <n-radio
-                  v-for="v in produtoSel.variantes"
-                  :key="v.id"
-                  :value="v.id"
-                  :disabled="v.disponivel < 1 || !v.ativo"
-                  style="width: 100%;"
-                >
-                  <span class="variante-row">
-                    <span class="variante-label">
-                      {{ v.rotulo ?? (v.quantidade_por_unidade != null ? `${v.quantidade_por_unidade} ${v.unidade}` : v.unidade) }}
-                    </span>
-                    <span class="variante-preco">{{ formatBRL(v.preco) }}</span>
-                    <span class="variante-stock">{{ v.disponivel }} em estoque</span>
-                  </span>
-                </n-radio>
-              </n-space>
-            </n-radio-group>
-          </div>
-          <div v-else class="modal-preco">{{ formatBRL(produtoSel.preco) }} / {{ produtoSel.unidade }}</div>
-
-          <div class="modal-sub">Vendido por {{ nomeUser(produtoSel.vendedor) }} · {{ (variantSel?.disponivel ?? produtoSel.quantidade_disponivel) }} em estoque</div>
-          <div v-if="produtoSel.vendedor_avaliacao_count" class="modal-sub">Vendedor: ★ {{ produtoSel.vendedor_avaliacao_media?.toFixed(1) }} ({{ produtoSel.vendedor_avaliacao_count }} avaliações)</div>
-
-          <div class="campo">
-            <label class="campo-label">Quantidade</label>
-            <n-input-number
-              v-model:value="quantidade"
-              :min="1"
-              :max="variantSel?.disponivel ?? produtoSel.quantidade_disponivel"
-              style="width: 100%;"
-            />
-          </div>
-          <div v-if="enderecos.length" class="campo">
-            <label class="campo-label">Endereço de entrega (opcional)</label>
-            <n-select v-model:value="enderecoSel" :options="enderecoOptions" />
-          </div>
-          <n-button
-            block tertiary
-            :disabled="(variantSel?.disponivel ?? produtoSel.quantidade_disponivel) < 1"
-            style="margin-bottom: 8px;"
-            @click="addToCart"
-          >
-            + Adicionar ao carrinho
-          </n-button>
-          <n-button
-            type="primary" block :loading="comprando"
-            :disabled="!pixConfigurado || (variantSel?.disponivel ?? produtoSel.quantidade_disponivel) < 1"
-            @click="comprar"
-          >
-            Comprar com PIX · {{ formatBRL((variantSel?.preco ?? produtoSel.preco ?? 0) * (quantidade || 1)) }}
-          </n-button>
-
-          <!-- Avaliações -->
-          <n-divider style="margin: 12px 0 8px;">Avaliações</n-divider>
-          <div class="avaliar-linha">
-            <span>Sua nota:</span>
-            <n-rate v-model:value="minhaNota" @update:value="avaliar" />
-          </div>
-          <div v-if="avaliacoes && avaliacoes.total > 0" class="avaliacoes-resumo">
-            ★ {{ avaliacoes.media?.toFixed(1) }} ({{ avaliacoes.total }} avaliações)
-          </div>
-          <div v-if="avaliacoes && avaliacoes.avaliacoes.length" class="avaliacoes-lista">
-            <div v-for="a in avaliacoes.avaliacoes" :key="a.id" class="avaliacao-item">
-              <div class="avaliacao-topo">
-                <span class="avaliacao-estrelas">{{ '★'.repeat(a.nota) }}{{ '☆'.repeat(5 - a.nota) }}</span>
-                <span class="avaliacao-autor">{{ nomeUser(a.autor) }}</span>
-              </div>
-              <div v-for="c in a.comentarios" :key="c.id" class="avaliacao-comentario">
-                <strong>{{ nomeUser(c.autor) }}:</strong> {{ c.comentario }}
-              </div>
-              <div class="avaliacao-responder">
-                <n-input v-model:value="comentarioInputs[a.id]" size="small" placeholder="Responder…" @keyup.enter="comentar(a.id)" />
-                <n-button size="small" tertiary :disabled="!comentarioInputs[a.id]" @click="comentar(a.id)">Enviar</n-button>
-              </div>
-            </div>
-          </div>
-        </template>
-      </n-modal>
 
       <!-- ══════════════ PIX MODAL ══════════════ -->
       <n-modal v-model:show="showPixModal" preset="card" title="Pagamento PIX" style="width: 92vw; max-width: 420px;">
@@ -1118,6 +1120,35 @@
         </p>
       </n-modal>
 
+      <!--
+        Seller workflow confirmation — guards every status change in "Vendas
+        feitas" (separar / conferir / entregar) and the undo, so a mis-tap on
+        the tick row can't silently advance or revert an order. `workflowPrompt`
+        carries the kind + labels; either button or the mask clears it.
+      -->
+      <n-modal
+        :show="workflowPrompt !== null"
+        preset="dialog"
+        :type="workflowPrompt?.kind === 'undo' ? 'warning' : 'info'"
+        :title="workflowPrompt?.kind === 'undo' ? 'Desfazer etapa?' : 'Confirmar etapa?'"
+        :content="workflowPrompt
+          ? (workflowPrompt.kind === 'undo'
+              ? `Voltar este pedido de “${workflowPrompt.fromLabel}” para “${workflowPrompt.toLabel}”?`
+              : `Marcar este pedido como “${workflowPrompt.label}”? O comprador será notificado.`)
+          : ''"
+        :positive-text="workflowPrompt?.kind === 'undo' ? 'Sim, desfazer' : 'Sim, confirmar'"
+        negative-text="Cancelar"
+        :positive-button-props="{
+          type: workflowPrompt?.kind === 'undo' ? 'warning' : 'primary',
+          loading: acaoVendaPendente !== null,
+          disabled: acaoVendaPendente !== null,
+        }"
+        @positive-click="confirmarWorkflow"
+        @negative-click="cancelarWorkflow"
+        @close="cancelarWorkflow"
+        @mask-click="cancelarWorkflow"
+      />
+
       <!-- ══════════════ CHECKOUT (multi-PIX) MODAL ══════════════ -->
       <n-modal v-model:show="showCheckoutModal" preset="card" title="Pagamento PIX" style="width: 92vw; max-width: 440px;">
         <p class="modal-sub">{{ checkoutCompras.length }} pagamento(s) — um por vendedor.</p>
@@ -1354,13 +1385,20 @@ interface CompraWorkflow {
   criado: WorkflowStep; pago: WorkflowStep; separado: WorkflowStep;
   conferido: WorkflowStep; entregue: WorkflowStep; cancelado: WorkflowStep;
 }
+// One row of the append-only status history (compra_status_evento). `acao`
+// includes 'reverter' for undos; `por` is null for system/webhook events (pago).
+interface CompraEvento {
+  acao: string; de_status: string | null; para_status: string;
+  por: UserRef | null; at: string; nota: string | null;
+}
 interface Compra {
   id: string; status: string; total: number | null; criado_em: string;
   comprador: UserRef | null; vendedor: UserRef | null; itens: CompraItem[]; pix: PixInfo | null;
   endereco: EnderecoResumo | null;
-  // Phase 8 — audit of who did each workflow step and when. Fed into the
-  // detail modal that opens when the seller taps a venda row.
+  // Per-step summary (latest event per status); the full ordered timeline,
+  // including reverts, is `eventos`. Both feed the seller's audit modal.
   workflow: CompraWorkflow;
+  eventos: CompraEvento[];
 }
 interface AvalComentario { id: string; comentario: string; autor: UserRef | null; created_at: string }
 interface AvalItem { id: string; nota: number; autor: UserRef | null; comentarios: AvalComentario[] }
@@ -1428,34 +1466,22 @@ const meusAnuncios = ref<Produto[]>([])
 const loadingPedidos = ref(false)
 const loadingAnuncios = ref(false)
 
-// Produto / comprar modal
-const showProdutoModal = ref(false)
-const produtoSel = ref<Produto | null>(null)
-// Phase A multi-variant picker: which variant of `produtoSel` the buyer is
-// currently looking at. Initialized to the listing's first (and usually only)
-// variant when the modal opens — see abrirProduto(). The stepper, the
-// Adicionar/Comprar buttons and the cart all key off this.
-const variantSel = ref<ProdutoVariante | null>(null)
+// "Compras feitas" shows each order as a collapsible *batch* (one purchase from
+// a vendor, holding many units). Tapping a batch header expands its full item
+// listing + the per-order actions. Keyed by compra id; several can be open.
+const comprasExpandidas = ref<Record<string, boolean>>({})
+function toggleCompra(id: string) {
+  comprasExpandidas.value[id] = !comprasExpandidas.value[id]
+}
 
-// 2-way bridge for n-radio-group — radios bind to the *id*, but everything
-// downstream wants the full variant object. The getter returns the current
-// variant's id (or null); the setter looks it up in produtoSel.variantes
-// and assigns the object. Reset to null when the modal closes elsewhere.
-const varianteSelId = computed<string | null>({
-  get: () => variantSel.value?.id ?? null,
-  set: (id) => {
-    const found = (produtoSel.value?.variantes ?? []).find((v) => v.id === id) ?? null
-    variantSel.value = found
-    // Clamp the qty stepper to the new variant's stock so a "9 packs"
-    // selection on a 50-stock variant doesn't carry over to a 3-stock one.
-    if (found && quantidade.value > found.disponivel) quantidade.value = Math.max(1, found.disponivel)
-  },
-})
-const quantidade = ref(1)
-const comprando = ref(false)
-const avaliacoes = ref<Avaliacoes | null>(null)
-const minhaNota = ref(0)
-const comentarioInputs = ref<Record<string, string>>({})
+// "Vendas feitas" mirrors the batch layout: each sale is a collapsible batch
+// (one order from a buyer, holding many units). Separate map from the buyer
+// side so the two lists expand independently.
+const vendasExpandidas = ref<Record<string, boolean>>({})
+function toggleVenda(id: string) {
+  vendasExpandidas.value[id] = !vendasExpandidas.value[id]
+}
+
 
 // PIX modal
 const showPixModal = ref(false)
@@ -1905,10 +1931,6 @@ function goToVendedor(u: UserRef | null) {
 function fotoUrl(p: Produto): string | null {
   return p.imagens?.find((i) => i.principal)?.imagem_url ?? p.imagens?.[0]?.imagem_url ?? null
 }
-function fotoStyle(p: Produto) {
-  const u = fotoUrl(p)
-  return u ? { backgroundImage: `url(${u})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}
-}
 function tituloPedido(c: Compra): string {
   return c.itens?.[0]?.titulo ?? 'Pedido'
 }
@@ -1974,39 +1996,10 @@ async function loadProdutos() {
     }
   } catch { produtos.value = []; produtosTotal.value = 0 } finally { loadingProdutos.value = false }
 }
-async function abrirProduto(p: Produto) {
-  produtoSel.value = p
-  // Default to the cheapest in-stock variant so the buyer sees the most
-  // attractive option first. Falls back to the first variant if none have
-  // stock (the buy/cart buttons disable in that case anyway).
-  const inStock = (p.variantes ?? []).filter((v) => v.disponivel > 0)
-  const candidates = inStock.length > 0 ? inStock : (p.variantes ?? [])
-  variantSel.value = candidates.length > 0
-    ? candidates.reduce((a, b) => ((a.preco ?? Infinity) <= (b.preco ?? Infinity) ? a : b))
-    : null
-  quantidade.value = 1
-  minhaNota.value = 0
-  avaliacoes.value = null
-  showProdutoModal.value = true
-  try {
-    const res = await api.get(`/auth/produtos/${p.id}/avaliacoes`)
-    if (res.ok) avaliacoes.value = await res.json()
-  } catch { /* ignore */ }
-}
-async function comprar() {
-  if (!produtoSel.value) return
-  comprando.value = true
-  try {
-    // Phase A: the buyer transacts on the variant they picked in the modal.
-    const tipoId = variantSel.value?.id ?? produtoSel.value.variantes?.[0]?.id ?? null
-    if (!tipoId) { message.error('Selecione uma variante'); return }
-    const res = await api.post('/auth/compras', { produto_unidade_tipo_id: tipoId, quantidade: quantidade.value, endereco_id: enderecoSel.value })
-    if (res.status === 503) { message.error('Pagamento PIX não está configurado neste servidor'); return }
-    if (!res.ok) { message.error('Não foi possível criar o pedido'); return }
-    pixCompra.value = await res.json()
-    showProdutoModal.value = false
-    showPixModal.value = true
-  } catch { message.error('Erro de conexão') } finally { comprando.value = false }
+// Clicking a produto now navigates to its dedicated, shareable page
+// (/produto/:id) instead of opening a modal — see ProdutoDetalhe.vue.
+function verProduto(id: string) {
+  router.push({ name: 'produto', params: { id } })
 }
 async function atualizarPix() {
   if (!pixCompra.value) return
@@ -2042,29 +2035,6 @@ function onCardStepperChange(produto: Produto, v: number | null) {
   )
 }
 
-function addToCart() {
-  if (!produtoSel.value) return
-  // Phase A: cart lines key on the variant selected in the modal picker.
-  const variante = variantSel.value ?? produtoSel.value.variantes?.[0]
-  if (!variante) { message.error('Selecione uma variante'); return }
-  const current = cartStore.quantityOf(variante.id)
-  const cartVar = {
-    id: variante.id,
-    unidade: variante.unidade,
-    quantidade_por_unidade: variante.quantidade_por_unidade,
-    rotulo: variante.rotulo,
-    preco: variante.preco,
-    disponivel: variante.disponivel,
-  }
-  const cartProd = {
-    id: produtoSel.value.id,
-    titulo: produtoSel.value.titulo,
-    vendedor: produtoSel.value.vendedor,
-  }
-  cartStore.setQuantity(cartProd, cartVar, current + quantidade.value)
-  showProdutoModal.value = false
-  message.success('Adicionado ao carrinho')
-}
 // The single "finalizar everything" function was replaced by the per-seller
 // `finalizarVendedor` (see above) when the cart was grouped by seller.
 async function copiar(text: string | null) {
@@ -2072,29 +2042,6 @@ async function copiar(text: string | null) {
   try { await navigator.clipboard.writeText(text); message.success('Código copiado') } catch { /* ignore */ }
 }
 
-// ── Avaliar / comentar ───────────────────────────────────────────────────────
-async function recarregarAvaliacoes() {
-  if (!produtoSel.value) return
-  try {
-    const res = await api.get(`/auth/produtos/${produtoSel.value.id}/avaliacoes`)
-    if (res.ok) avaliacoes.value = await res.json()
-  } catch { /* ignore */ }
-}
-async function avaliar(nota: number) {
-  if (!produtoSel.value || !nota) return
-  try {
-    const res = await api.post(`/auth/produtos/${produtoSel.value.id}/avaliacoes`, { nota })
-    if (res.ok) { avaliacoes.value = await res.json(); message.success('Avaliação registrada') }
-    else message.error('Não foi possível avaliar')
-  } catch { message.error('Erro de conexão') }
-}
-async function comentar(avaliacaoId: string) {
-  const texto = (comentarioInputs.value[avaliacaoId] ?? '').trim()
-  if (!texto) return
-  const r = await api.post(`/auth/avaliacoes/${avaliacaoId}/comentarios`, { comentario: texto })
-  if (r.ok) { comentarioInputs.value[avaliacaoId] = ''; await recarregarAvaliacoes() }
-  else message.error('Falha ao comentar')
-}
 
 // ── Pedidos / vendas ─────────────────────────────────────────────────────────
 /** Silent loader for the buyer's orders — used both by the "Minhas compras" */
@@ -2160,16 +2107,26 @@ function cancelarNaoRecebi() {
 }
 async function confirmarNaoRecebi() {
   const c = compraNaoRecebi.value
-  const item = c?.itens?.[0]
-  if (!c || !item) return
+  if (!c) return
+  // "Não recebi" reports the whole *batch*, so flag every item still unflagged.
+  // Reporting only the first item (as before) made the seller see a single line
+  // marked instead of the batch as "Comprador não recebeu".
+  const itens = (c.itens ?? []).filter((i) => !i.nao_entregue)
+  if (itens.length === 0) { compraNaoRecebi.value = null; return }
   enviandoNaoRecebi.value = true
   try {
-    const r = await api.post(`/auth/compras/${c.id}/itens/${item.id}/nao-entregue`, { note: 'Não recebido' })
-    if (r.ok) {
+    const results = await Promise.all(
+      itens.map((item) =>
+        api.post(`/auth/compras/${c.id}/itens/${item.id}/nao-entregue`, { note: 'Não recebido' }),
+      ),
+    )
+    if (results.every((r) => r.ok)) {
       message.success('Reportado ao vendedor')
-      compraNaoRecebi.value = null
-      irMinhasCompras()
-    } else message.error('Falha ao reportar')
+    } else {
+      message.warning('Alguns itens não puderam ser reportados')
+    }
+    compraNaoRecebi.value = null
+    irMinhasCompras()
   } finally { enviandoNaoRecebi.value = false }
 }
 // ── Minhas vendas — tick row + audit modal + status filter ─────────────────
@@ -2209,14 +2166,53 @@ function isStepActionable(c: Compra, step: WorkflowKey): boolean {
   return want === curr + 1
 }
 
-async function tickVenda(c: Compra, action: WorkflowAction | null) {
-  if (!action || acaoVendaPendente.value) return
-  acaoVendaPendente.value = c.id
+// A pending workflow change awaiting confirmation in the modal — either a
+// forward step (separar/conferir/entregar) or an undo of the current step.
+type PendingWorkflow =
+  | { kind: 'forward'; compra: Compra; action: WorkflowAction; label: string }
+  | { kind: 'undo'; compra: Compra; fromLabel: string; toLabel: string }
+const workflowPrompt = ref<PendingWorkflow | null>(null)
+
+// Statuses a seller can undo (pago is owned by the PIX webhook, never reverted).
+const STATUS_REVERTIVEL = ['separado', 'conferido', 'entregue']
+function podeDesfazer(c: Compra): boolean { return STATUS_REVERTIVEL.includes(c.status) }
+function labelDoStatus(s: string): string { return workflowSteps.find((w) => w.key === s)?.label ?? s }
+function statusAnterior(s: string): string {
+  const order = ['pago', 'separado', 'conferido', 'entregue']
+  const i = order.indexOf(s)
+  return i > 0 ? order[i - 1] : s
+}
+
+/** Only the current (latest) step is uncheckable, to undo it; earlier steps
+ *  stay locked and `pago` is never undoable. Drives the checkbox `:disabled`. */
+function isStepUndoable(c: Compra, step: WorkflowKey): boolean {
+  return podeDesfazer(c) && c.status === step
+}
+/** Checkbox tick on the next step → ask before advancing. */
+function pedirAvanco(c: Compra, step: typeof workflowSteps[number]) {
+  if (acaoVendaPendente.value || !step.action || !isStepActionable(c, step.key)) return
+  workflowPrompt.value = { kind: 'forward', compra: c, action: step.action, label: step.label }
+}
+/** Unchecking the current step → ask before stepping the status back one. */
+function pedirDesfazer(c: Compra) {
+  if (acaoVendaPendente.value || !podeDesfazer(c)) return
+  workflowPrompt.value = { kind: 'undo', compra: c, fromLabel: labelDoStatus(c.status), toLabel: labelDoStatus(statusAnterior(c.status)) }
+}
+function cancelarWorkflow() { workflowPrompt.value = null }
+
+/** Runs the confirmed change — forward (separar/conferir/entregar) or undo. */
+async function confirmarWorkflow() {
+  const p = workflowPrompt.value
+  if (!p || acaoVendaPendente.value) return
+  acaoVendaPendente.value = p.compra.id
   try {
-    const r = await api.post(`/auth/compras/${c.id}/${action}`, {})
-    if (r.ok) { message.success('Pedido atualizado'); await irMinhasVendas() }
+    const url = p.kind === 'forward'
+      ? `/auth/compras/${p.compra.id}/${p.action}`
+      : `/auth/compras/${p.compra.id}/reverter`
+    const r = await api.post(url, {})
+    if (r.ok) { message.success(p.kind === 'forward' ? 'Pedido atualizado' : 'Etapa desfeita'); await irMinhasVendas() }
     else message.error('Falha ao atualizar')
-  } finally { acaoVendaPendente.value = null }
+  } finally { acaoVendaPendente.value = null; workflowPrompt.value = null }
 }
 
 // ── Status filter chips above the vendas list ──────────────────────────────
@@ -2257,16 +2253,35 @@ function abrirAuditoria(c: Compra) {
 /** included if its timestamp is set, so a healthy order doesn't show a */
 /** ghost "—" row. Reembolsado isn't in workflow_at form on the backend, */
 /** so we synthesise it from `c.status` + the venda's vendedor. */
+const ACAO_LABEL: Record<string, string> = {
+  criar: 'Pedido criado', pagar: 'Pago', separar: 'Separado',
+  conferir: 'Conferido', entregar: 'Entregue', cancelar: 'Cancelado', reembolsar: 'Reembolsado',
+}
+const ACAO_TONE: Record<string, 'ok' | 'error' | 'muted'> = {
+  criar: 'ok', pagar: 'ok', separar: 'ok', conferir: 'ok', entregar: 'ok',
+  reverter: 'muted', cancelar: 'error', reembolsar: 'muted',
+}
+const STATUS_LABEL_PT: Record<string, string> = {
+  pending: 'Pendente', pago: 'Pago', separado: 'Separado', conferido: 'Conferido',
+  entregue: 'Entregue', cancelado: 'Cancelado', reembolsado: 'Reembolsado',
+}
+// The audit timeline now renders the full append-only event history (oldest →
+// newest), so undos appear as their own "Desfeito" rows rather than silently
+// rewinding the earlier steps.
 function auditoriaRows(c: Compra): Array<{ key: string; label: string; at: string | null; por: UserRef | null; tone: 'ok' | 'error' | 'muted' }> {
-  const rows: Array<{ key: string; label: string; at: string | null; por: UserRef | null; tone: 'ok' | 'error' | 'muted' }> = []
-  rows.push({ key: 'criado',    label: 'Pedido criado',      at: c.workflow.criado.at,    por: c.workflow.criado.por,    tone: 'ok' })
-  if (c.workflow.pago.at)       rows.push({ key: 'pago',      label: 'Pago',               at: c.workflow.pago.at,       por: c.workflow.pago.por,       tone: 'ok' })
-  if (c.workflow.separado.at)   rows.push({ key: 'separado',  label: 'Separado',           at: c.workflow.separado.at,   por: c.workflow.separado.por,   tone: 'ok' })
-  if (c.workflow.conferido.at)  rows.push({ key: 'conferido', label: 'Conferido',          at: c.workflow.conferido.at,  por: c.workflow.conferido.por,  tone: 'ok' })
-  if (c.workflow.entregue.at)   rows.push({ key: 'entregue',  label: 'Entregue',           at: c.workflow.entregue.at,   por: c.workflow.entregue.por,   tone: 'ok' })
-  if (c.workflow.cancelado.at)  rows.push({ key: 'cancelado', label: 'Cancelado',          at: c.workflow.cancelado.at,  por: c.workflow.cancelado.por,  tone: 'error' })
-  if (c.status === 'reembolsado') rows.push({ key: 'reembolsado', label: 'Reembolsado',    at: c.workflow.pago.at ?? c.criado_em, por: c.vendedor,        tone: 'muted' })
-  return rows
+  const evs = c.eventos ?? []
+  if (evs.length === 0) {
+    return [{ key: 'criado', label: 'Pedido criado', at: c.criado_em, por: c.comprador, tone: 'ok' }]
+  }
+  return evs.map((e, i) => ({
+    key: `${e.acao}-${i}`,
+    label: e.acao === 'reverter'
+      ? `Desfeito — voltou para ${STATUS_LABEL_PT[e.para_status] ?? e.para_status}`
+      : (ACAO_LABEL[e.acao] ?? e.para_status),
+    at: e.at,
+    por: e.por,
+    tone: ACAO_TONE[e.acao] ?? 'ok',
+  }))
 }
 async function reembolsar(c: Compra) {
   const r = await api.post(`/auth/compras/${c.id}/reembolsar`, {})
@@ -2586,6 +2601,9 @@ async function handleDeepLink() {
   const conversaCompraId = typeof route.query.conversa === 'string' ? route.query.conversa : null
   const compraId = typeof route.query.compra === 'string' ? route.query.compra : null
   const produtoId = typeof route.query.produto === 'string' ? route.query.produto : null
+  // `?aba=produtos|compras` opens a specific comprar sub-tab (used by the
+  // sub-tab strip the user-profile page teleports into the TopMenu).
+  const aba = typeof route.query.aba === 'string' ? route.query.aba : null
   if (conversaCompraId) {
     const conv = await chatStore.openCompra(conversaCompraId)
     if (conv) showChat.value = true
@@ -2595,16 +2613,13 @@ async function handleDeepLink() {
     comprarView.value = 'compras'
     router.replace({ query: { ...route.query, compra: undefined } })
   } else if (produtoId) {
+    // Deep-link to a single product → its dedicated, shareable page.
+    router.replace({ name: 'produto', params: { id: produtoId } })
+  } else if (aba === 'compras' || aba === 'produtos') {
     modo.value = 'comprar'
-    comprarView.value = 'produtos'
-    try {
-      const r = await api.get(`/auth/produtos/${produtoId}`)
-      if (r.ok) {
-        const p = await r.json() as Produto
-        await abrirProduto(p)
-      }
-    } catch { /* ignore — silently leave on the produtos view */ }
-    router.replace({ query: { ...route.query, produto: undefined } })
+    if (aba === 'compras') await irMinhasCompras()
+    else comprarView.value = 'produtos'
+    router.replace({ query: { ...route.query, aba: undefined } })
   }
 }
 watch(() => route.query, () => { handleDeepLink() })
@@ -3098,6 +3113,73 @@ $tablet: 640px
   display: flex
   gap: 8px
   margin-top: 8px
+
+// "Compras feitas" batch card — same surface as .pedido-row, but the header is
+// a tap-target that toggles the item listing below it.
+.batch-card
+  background-color: rgba(255, 255, 255, 0.04)
+  border-radius: 8px
+  overflow: hidden
+  &.aberto
+    background-color: rgba(255, 255, 255, 0.06)
+
+.batch-header
+  padding: 10px 12px
+  cursor: pointer
+  transition: background-color 0.15s
+  &:hover
+    background-color: rgba(255, 255, 255, 0.05)
+  &:focus-visible
+    outline: 2px solid rgba(255, 255, 255, 0.35)
+    outline-offset: -2px
+
+.batch-chevron
+  margin-left: 4px
+  color: rgba(255, 255, 255, 0.5)
+
+.batch-body
+  padding: 0 12px 12px
+  border-top: 1px solid rgba(255, 255, 255, 0.06)
+  padding-top: 8px
+
+// The whole listing of units inside a batch.
+.batch-itens
+  list-style: none
+  margin: 8px 0 0
+  padding: 0
+  display: flex
+  flex-direction: column
+  gap: 6px
+
+.batch-item
+  display: grid
+  grid-template-columns: 1fr auto auto
+  align-items: center
+  gap: 8px
+  font-size: 0.85rem
+  color: rgba(255, 255, 255, 0.82)
+
+.batch-item-nome
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.batch-item-qtd
+  color: rgba(255, 255, 255, 0.6)
+  font-size: 0.8rem
+
+.batch-item-sub
+  font-variant-numeric: tabular-nums
+
+.batch-total-linha
+  display: flex
+  justify-content: space-between
+  align-items: baseline
+  margin-top: 10px
+  padding-top: 8px
+  border-top: 1px solid rgba(255, 255, 255, 0.06)
+  font-size: 0.9rem
+  color: rgba(255, 255, 255, 0.82)
 
 // Title row turned into a tap-target for the audit modal — cursor + a
 // hover wash so it reads as clickable without changing the layout. Only

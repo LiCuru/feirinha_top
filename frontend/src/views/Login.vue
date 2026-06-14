@@ -1,5 +1,24 @@
 <template>
-  <div class="login-container">
+  <div class="login-container" :class="{ 'tab-produtos': tab === 'produtos' }">
+    <!-- Tabs: sign in, or browse the public storefront before signing up. Same
+         dark n-tabs strip used by TopMenu so the app reads consistently. -->
+    <n-config-provider :theme="darkTheme">
+      <div class="login-navtabs">
+        <n-tabs
+          :value="tab"
+          type="line"
+          justify-content="space-evenly"
+          @update:value="(v: string | number) => tab = v as 'entrar' | 'produtos'"
+        >
+          <n-tab-pane name="entrar" tab="Entrar" />
+          <n-tab-pane name="produtos" tab="Produtos" />
+        </n-tabs>
+      </div>
+    </n-config-provider>
+
+    <PublicProdutos v-if="tab === 'produtos'" @comprar="onComprarPublic" />
+
+    <div v-show="tab === 'entrar'">
     <n-card class="login-card" title="Fazer Login" size="large">
       <template #cover>
         <img src="/logo.png" alt="Feirinha de Sementes" class="site-logo" />
@@ -79,6 +98,7 @@
         />
       </n-form>
     </n-card>
+    </div>
 
     <!-- Forgot Password Modal -->
     <n-modal v-model:show="showForgot" @after-leave="forgotCleanup">
@@ -523,10 +543,11 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useMessage } from 'naive-ui'
+import { useMessage, darkTheme } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import { useAuthStore } from '../stores/AuthStore'
 import { api } from '../utils/api'
+import PublicProdutos from '../components/PublicProdutos.vue'
 
 // Cloudflare Turnstile type declaration
 declare global {
@@ -564,6 +585,17 @@ if (!turnstileSiteKey || turnstileSiteKey === 'undefined') {
 
 const authStore = useAuthStore();
 const message = useMessage();
+
+// Login screen tab: 'entrar' (the form) or 'produtos' (public storefront).
+const tab = ref<'entrar' | 'produtos'>('entrar');
+// A logged-out visitor tapped "buy" on a public product → switch to the login
+// form and remember the destination, so after authenticating goAfterLogin sends
+// them straight to that product's page.
+function onComprarPublic(id: string) {
+  router.replace({ name: 'login', query: { redirect: `/produto/${id}` } });
+  tab.value = 'entrar';
+  message.info('Entre ou cadastre-se para concluir a compra.');
+}
 const formRef = ref<FormInst | null>(null);
 const registerFormRef = ref<FormInst | null>(null);
 const forgotFormRef = ref<FormInst | null>(null);
@@ -646,6 +678,10 @@ const openedViaExpiredLink = ref(false);
 const route = useRoute();
 const router = useRouter();
 
+// Allow deep-linking straight to the Produtos tab (e.g. from the nav on a
+// logged-out profile page).
+if (route.query.tab === 'produtos') tab.value = 'produtos';
+
 // After login, send user to the consent gate (/termos) when they haven't
 // signed the current Termos / Política, otherwise to /perfil.
 async function goAfterLogin() {
@@ -653,9 +689,17 @@ async function goAfterLogin() {
   const cs = authStore.consentStatus;
   if (cs && cs.consentRequired) {
     router.push({ name: 'termos' });
-  } else {
-    router.push({ name: 'perfil' });
+    return;
   }
+  // Honor a post-login redirect (e.g. a product the user tried to buy while
+  // logged out → its dedicated page). Only internal absolute paths are allowed,
+  // so a crafted ?redirect= can't bounce the user to an external site.
+  const redirect = route.query.redirect;
+  if (typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')) {
+    router.push(redirect);
+    return;
+  }
+  router.push({ name: 'perfil' });
 }
 const formData = ref({
   email: '',
@@ -1249,10 +1293,25 @@ onUnmounted(() => {
   min-height: 100vh
   width: 100%
   display: flex
+  flex-direction: column
   align-items: center
   justify-content: center
   background: #101014
   padding: 2rem
+  // On the products tab the grid can be taller than the viewport, so top-align
+  // it (centering would clip the top and break scrolling).
+  &.tab-produtos
+    justify-content: flex-start
+
+.login-navtabs
+  width: 100%
+  max-width: 400px
+  margin: 0 auto 12px
+
+  // Space the "Entrar" / "Produtos" tabs apart so they don't read as crowded.
+  :deep(.n-tabs-tab)
+    padding-left: 28px
+    padding-right: 28px
 
 .site-logo
   display: block

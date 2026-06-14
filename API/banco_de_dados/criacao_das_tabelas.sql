@@ -34,6 +34,9 @@ CREATE TABLE usuario (
     expert_verified BOOLEAN DEFAULT FALSE,
     expert_verified_by UUID,
     expert_verified_at TIMESTAMP(3),
+    -- Opt-in public storefront profile. When TRUE, /u/<slug> is viewable by
+    -- logged-out visitors (their listings storefront). Default private.
+    perfil_publico BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -2025,22 +2028,29 @@ CREATE TABLE compra (
     status VARCHAR(50) DEFAULT 'pending',
     payment_method VARCHAR(50),
     total_amount DECIMAL(14,4),
-    paid_at TIMESTAMP(3),
-    cancelled_at TIMESTAMP(3),
-    cancelled_by UUID,
-    separado_por UUID,
-    separado_at TIMESTAMP(3),
-    conferido_por UUID,
-    conferido_at TIMESTAMP(3),
-    entregue_por UUID,
-    entregue_at TIMESTAMP(3)
+    paid_at TIMESTAMP(3)
 );
 
-COMMENT ON TABLE compra IS 'Customer orders with workflow tracking';
-COMMENT ON COLUMN compra.status IS 'Order status: pending, confirmed, paid, preparing, shipped, delivered, cancelled';
-COMMENT ON COLUMN compra.separado_por IS 'User who separated/picked the order';
-COMMENT ON COLUMN compra.conferido_por IS 'User who checked/verified the order';
-COMMENT ON COLUMN compra.entregue_por IS 'User who delivered the order';
+COMMENT ON TABLE compra IS 'Customer orders. Current state is `status` (denormalized cache); the full who/when transition history — including reverts — lives in compra_status_evento.';
+COMMENT ON COLUMN compra.status IS 'Current order status (cache of the latest compra_status_evento): pending, pago, separado, conferido, entregue, cancelado, reembolsado.';
+
+-- compra_status_evento (append-only audit log of every status transition).
+-- Source of truth for the order workflow history: each forward step, payment,
+-- cancellation, refund AND revert appends one immutable row, so undoing a step
+-- is recorded rather than erasing it. `compra.status` mirrors the latest row.
+CREATE TABLE compra_status_evento (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    compra_id UUID NOT NULL,
+    de_status VARCHAR(50),                 -- NULL on the 'criar' (creation) event
+    para_status VARCHAR(50) NOT NULL,
+    acao VARCHAR(20) NOT NULL,             -- criar|pagar|separar|conferir|entregar|reverter|cancelar|reembolsar
+    ator_id UUID,                          -- usuario who triggered it; NULL = PIX webhook/system
+    nota TEXT,
+    criado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_compra_status_evento_compra ON compra_status_evento (compra_id, criado_em);
+
+COMMENT ON TABLE compra_status_evento IS 'Append-only history of compra status transitions (forward, revert, cancel, refund). Source of truth for the order audit timeline; compra.status is the cache.';
 
 -- compra_produto (order line items — one row per cart line, per variant)
 -- post_id is the produto_venda (listing) snapshot at purchase time;
@@ -4124,29 +4134,17 @@ ADD CONSTRAINT fk_compra_endereco_id
     REFERENCES endereco(id)
     ON DELETE CASCADE;
 
-ALTER TABLE compra
-ADD CONSTRAINT fk_compra_cancelled_by
-    FOREIGN KEY (cancelled_by)
-    REFERENCES usuario(id)
+ALTER TABLE compra_status_evento
+ADD CONSTRAINT fk_compra_status_evento_compra_id
+    FOREIGN KEY (compra_id)
+    REFERENCES compra(id)
     ON DELETE CASCADE;
 
-ALTER TABLE compra
-ADD CONSTRAINT fk_compra_separado_por
-    FOREIGN KEY (separado_por)
+ALTER TABLE compra_status_evento
+ADD CONSTRAINT fk_compra_status_evento_ator_id
+    FOREIGN KEY (ator_id)
     REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE compra
-ADD CONSTRAINT fk_compra_conferido_por
-    FOREIGN KEY (conferido_por)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE compra
-ADD CONSTRAINT fk_compra_entregue_por
-    FOREIGN KEY (entregue_por)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
+    ON DELETE SET NULL;
 
 ALTER TABLE compra
 ADD CONSTRAINT fk_compra_usuario_vendedor_id

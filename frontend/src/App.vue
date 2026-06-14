@@ -2,25 +2,33 @@
   <n-config-provider :theme="darkTheme">
     <n-message-provider>
       <n-dialog-provider>
-        <template v-if="route.meta.requiresAuth">
+        <!--
+          Show the app shell (TopMenu + spacing) whenever the user is logged in,
+          rather than keying off `route.meta.requiresAuth`. Some authed-relevant
+          routes are intentionally public (e.g. /u/:slug, viewable logged-out);
+          gating on auth keeps the menu present for logged-in users there while
+          logged-out visitors still get the bare public view.
+        -->
+        <template v-if="authStore.isAuthenticated">
           <TopMenu />
           <div class="filler" />
         </template>
-        <div :class="{ telaPrincipal: route.meta.requiresAuth }">
+        <div :class="{ telaPrincipal: authStore.isAuthenticated }">
           <RouterView />
         </div>
-        <div v-if="route.meta.requiresAuth" class="bottom-filler" />
+        <div v-if="authStore.isAuthenticated" class="bottom-filler" />
       </n-dialog-provider>
     </n-message-provider>
   </n-config-provider>
 </template>
 
 <script setup lang="ts">
-import { useRoute, RouterView } from 'vue-router'
+import { RouterView } from 'vue-router'
 import TopMenu from './components/TopMenu.vue'
 import { darkTheme } from 'naive-ui'
+import { useAuthStore } from './stores/AuthStore'
 
-const route = useRoute()
+const authStore = useAuthStore()
 </script>
 
 <style scoped lang="sass">

@@ -34,6 +34,11 @@ const router = useRouter()
 const message = useMessage()
 const cartStore = useCartStore()
 
+// Cart stepper updates only via the +/- buttons. `readonly` on the native input
+// suppresses the mobile soft-keyboard (and free typing) while keeping the
+// component's own `readonly` prop false so the buttons stay live.
+const noKeyboardInput = { readonly: true, inputmode: 'none' } as const
+
 const produto = ref<Produto | null>(null)
 const avaliacoes = ref<Avaliacoes | null>(null)
 const loading = ref(true)
@@ -221,6 +226,7 @@ watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
             :disabled="estoque < 1"
             :show-button="true"
             button-placement="both"
+            :input-props="noKeyboardInput"
             size="small"
             style="width: 140px;"
             @update:value="setCartQty"

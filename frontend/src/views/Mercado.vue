@@ -309,6 +309,7 @@
                       :disabled="p.quantidade_disponivel < 1"
                       :show-button="true"
                       button-placement="both"
+                      :input-props="noKeyboardInput"
                       size="small"
                       style="width: 130px;"
                       @update:value="(v) => onCardStepperChange(p, v)"
@@ -1046,6 +1047,7 @@
                   :max="Math.max(0, item.variante.disponivel)"
                   :show-button="true"
                   button-placement="both"
+                  :input-props="noKeyboardInput"
                   size="small"
                   style="width: 130px;"
                   @update:value="(v) => cartStore.setQuantity(item.produto, item.variante, v)"
@@ -1511,6 +1513,12 @@ async function loadEnderecos() {
 // view share the same source of truth. `showCartModal` is destructured as a
 // ref so v-model:show + useBackButtonClose can both bind to it.
 const cartStore = useCartStore()
+
+// Cart steppers update only via the +/- buttons. `readonly` on the native input
+// keeps the mobile soft-keyboard from popping up (and blocks free typing) while
+// leaving the component's own `readonly` prop false, so the buttons stay live.
+// `inputmode: none` is a belt-and-suspenders hint for browsers that ignore it.
+const noKeyboardInput = { readonly: true, inputmode: 'none' } as const
 const { showModal: showCartModal } = storeToRefs(cartStore)
 // Mobile back button / browser back closes the cart instead of navigating away,
 // using the same composable that handles the bell + chat popovers.

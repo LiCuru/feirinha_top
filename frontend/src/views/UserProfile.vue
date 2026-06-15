@@ -196,6 +196,7 @@
                 :disabled="p.quantidade_disponivel < 1"
                 :show-button="true"
                 button-placement="both"
+                :input-props="noKeyboardInput"
                 size="small"
                 style="width: 130px;"
                 @update:value="(v) => onCardStepperChange(p, v)"
@@ -265,6 +266,11 @@ interface Avaliacoes { media: number | null; total: number; avaliacoes: AvalItem
 const route = useRoute()
 const router = useRouter()
 const cartStore = useCartStore()
+
+// Cart steppers update only via the +/- buttons. `readonly` on the native input
+// suppresses the mobile soft-keyboard (and free typing) while keeping the
+// component's own `readonly` prop false so the buttons stay live.
+const noKeyboardInput = { readonly: true, inputmode: 'none' } as const
 const authStore = useAuthStore()
 
 // Public-profile state. `perfilPublico` is this profile's opt-in flag (fetched

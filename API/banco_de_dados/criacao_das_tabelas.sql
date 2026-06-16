@@ -1406,6 +1406,13 @@ CREATE TABLE produto_venda (
     usuario_origem_id UUID,
     especie_id UUID,
     variedade_id UUID,
+    -- Optional provenance links: the seller may tie a crioula-seed listing to
+    -- the plantio (planting) and/or colheita (harvest) the seeds came from, so
+    -- the produto card can link to that record. Buyers can only open the linked
+    -- record when it is super_public — the link flow promotes it on linking.
+    -- ON DELETE SET NULL so deleting a plantio/colheita just unlinks the listing.
+    plantio_id UUID,
+    colheita_id UUID,
     ativo BOOLEAN NOT NULL DEFAULT TRUE,
     destaque BOOLEAN NOT NULL DEFAULT FALSE,
     -- Seed-listing flags. `semente_crioula` is the buyer-facing tick from
@@ -3655,6 +3662,15 @@ ADD CONSTRAINT fk_produto_especie_id
 ALTER TABLE produto_venda
 ADD CONSTRAINT fk_produto_variedade_id
     FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
+
+-- Provenance links — deleting the plantio/colheita unlinks the listing.
+ALTER TABLE produto_venda
+ADD CONSTRAINT fk_produto_plantio_id
+    FOREIGN KEY (plantio_id) REFERENCES plantio(id) ON DELETE SET NULL;
+
+ALTER TABLE produto_venda
+ADD CONSTRAINT fk_produto_colheita_id
+    FOREIGN KEY (colheita_id) REFERENCES colheita(id) ON DELETE SET NULL;
 
 -- unidade_id moved to produto_unidade_tipo — no FK on produto_venda for it.
 

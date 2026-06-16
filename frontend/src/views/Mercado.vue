@@ -73,7 +73,7 @@
           <!-- View title — same shape EspecieProfile uses (centered .container -->
           <!-- wrapper, `view-titulo` matches that view's h1 styling). -->
           <div class="container">
-            <h1 class="view-titulo">Sementes & Produtos</h1>
+            <h1 class="view-titulo">Sementes</h1>
           </div>
           <div class="container search-container">
             <n-input v-model:value="busca" placeholder="Buscar produtos…" clearable @update:value="onBuscaInput" />
@@ -283,6 +283,20 @@
                   </div>
 
                   <!--
+                    Provenance links — if the seller tied this crioula seed to
+                    a plantio/colheita, surface a link to view that record.
+                    `.stop` so tapping the link doesn't also open the product.
+                  -->
+                  <div v-if="p.plantio || p.colheita" class="produto-provenancia">
+                    <n-button v-if="p.plantio" text size="tiny" class="provenancia-link" @click.stop="verPlantio(p.plantio.id)">
+                      🌱 Ver plantio
+                    </n-button>
+                    <n-button v-if="p.colheita" text size="tiny" class="provenancia-link" @click.stop="verColheita(p.colheita.id)">
+                      🧺 Ver colheita
+                    </n-button>
+                  </div>
+
+                  <!--
                     Single-variant listings keep the inline stepper: its
                     value is the current cart quantity (0 = not added),
                     `[-]` / `[+]` decrement / increment and a 0 deletes
@@ -471,8 +485,13 @@
                 <n-tag size="small" :type="p.ativo ? 'success' : 'default'" round>{{ p.ativo ? 'ativo' : 'inativo' }}</n-tag>
               </div>
               <div class="pedido-sub">{{ formatBRL(p.preco) }} / {{ p.unidade }} · {{ p.quantidade_disponivel }} em estoque</div>
+              <div v-if="p.plantio || p.colheita" class="pedido-sub provenancia-tags">
+                <span v-if="p.plantio">🌱 plantio vinculado</span>
+                <span v-if="p.colheita">🧺 colheita vinculada</span>
+              </div>
               <div class="pedido-acoes">
                 <n-button size="tiny" tertiary @click="alternarAtivo(p)">{{ p.ativo ? 'Pausar' : 'Reativar' }}</n-button>
+                <n-button size="tiny" tertiary @click="abrirVincular(p)">Vincular plantio/colheita</n-button>
                 <n-button size="tiny" type="error" tertiary @click="removerAnuncio(p)">Remover</n-button>
               </div>
             </div>
@@ -787,19 +806,19 @@
         </div>
 
         <!--
-          Seed / donation tick boxes. `semente_crioula` flips the listing
-          into the family-farmer exempt track on the backend (Lei 11.326/2006
-          + Decreto 10.586/2020, instead of commercial RENASEM-regulated
-          sales); `is_doacao` removes the preço > 0 gate and turns this into
-          a free exchange (the canonical use case for sementes crioulas). The
-          compliance-attestation tick only appears when `semente_crioula` is
-          true — it carries no legal meaning on non-seed listings, so showing
-          it for, say, "Tomate Orgânico" would just create checkbox fatigue.
+          MVP scope: the marketplace is crioula-seeds-only, so `semente_crioula`
+          is locked on (the backend forces it regardless). It is shown as a
+          checked+disabled line so the seller understands every listing is a
+          semente crioula on the family-farmer exempt track (Lei 11.326/2006 +
+          Decreto 10.586/2020). `is_doacao` stays a free choice: it removes the
+          preço > 0 gate and turns the listing into a free exchange (the
+          canonical troca/doação use case). The compliance-attestation tick
+          below always applies, since every listing is a semente crioula.
         -->
         <div class="campo">
           <n-space vertical size="small">
-            <n-checkbox v-model:checked="novoForm.semente_crioula">
-              É uma semente crioula (Lei 11.326/2006 — agricultor familiar)
+            <n-checkbox :checked="true" disabled>
+              Semente crioula (Lei 11.326/2006 — agricultor familiar)
             </n-checkbox>
             <n-checkbox v-model:checked="novoForm.is_doacao">
               É uma doação (sem preço — comum para troca de sementes crioulas)
@@ -846,7 +865,54 @@
           </n-button>
         </div>
 
+        <!--
+          Provenance links — optionally tie this listing to the plantio and/or
+          colheita the seeds came from. Both optional. Linking a record makes it
+          publicly viewable (super_public) so buyers can open it from the card,
+          which the hint spells out. Options come from the seller's own records.
+        -->
+        <div class="campo">
+          <label class="campo-label">Vincular plantio (opcional)</label>
+          <n-select
+            v-model:value="novoForm.plantio_id"
+            :options="plantioOptions"
+            placeholder="Selecione um plantio seu"
+            clearable
+          />
+        </div>
+        <div class="campo">
+          <label class="campo-label">Vincular colheita (opcional)</label>
+          <n-select
+            v-model:value="novoForm.colheita_id"
+            :options="colheitaOptions"
+            placeholder="Selecione uma colheita sua"
+            clearable
+          />
+          <p v-if="novoForm.plantio_id || novoForm.colheita_id" class="provenancia-hint">
+            Ao vincular, o registro fica <strong>público</strong> para que compradores
+            possam ver o plantio/colheita desta semente.
+          </p>
+        </div>
+
         <n-button type="primary" block :loading="criando" :disabled="!podeAnunciar" @click="criarProduto">Publicar anúncio</n-button>
+      </n-modal>
+
+      <!-- ══════════════ VINCULAR PLANTIO / COLHEITA (edit existing) ══════════════ -->
+      <n-modal v-model:show="showVincularModal" preset="card" title="Vincular plantio / colheita" style="width: 92vw; max-width: 460px;">
+        <div class="campo">
+          <label class="campo-label">Plantio</label>
+          <n-select v-model:value="vincularForm.plantio_id" :options="plantioOptions" placeholder="Selecione um plantio seu" clearable />
+        </div>
+        <div class="campo">
+          <label class="campo-label">Colheita</label>
+          <n-select v-model:value="vincularForm.colheita_id" :options="colheitaOptions" placeholder="Selecione uma colheita sua" clearable />
+        </div>
+        <p class="provenancia-hint">
+          Vincular um registro o torna <strong>público</strong> para que compradores
+          possam vê-lo. Limpar o campo desfaz o vínculo (a visibilidade do registro
+          permanece pública).
+        </p>
+        <n-button type="primary" block :loading="salvandoVinculo" @click="salvarVinculo">Salvar vínculos</n-button>
       </n-modal>
 
       <!-- ══════════════ SOLICITAR AUTORIZAÇÃO MODAL ══════════════ -->
@@ -1372,7 +1438,14 @@ interface Produto {
   // Viewer's own rating, if any. Backend attaches this per request (server
   // side: `ProdutoVendaService.attachMinhaNota`). Null = not rated yet.
   minha_nota: number | null;
+  // Provenance links to the seller's plantio/colheita for this crioula seed.
+  plantio_id: string | null; colheita_id: string | null;
+  plantio: ProvenanciaRef | null; colheita: ProvenanciaRef | null;
 }
+// Lightweight provenance record surfaced on a listing (plantio or colheita).
+interface ProvenanciaRef { id: string; data_plantio?: string | null; data_colheita?: string | null; especie_nome: string | null }
+// One selectable plantio/colheita in the link picker (from /auth/plantios|colheitas).
+interface ProvenanciaOpcao { id: string; especie_nome: string | null; data: string | null; visibility: string }
 interface PixInfo { status: string; copia_cola: string | null; qr_code_base64: string | null; txid: string | null; valor: number | null }
 interface CompraItem {
   id: string; titulo: string | null; unidade: string | null; quantidade: number; preco_unitario: number | null
@@ -1830,10 +1903,14 @@ const novoForm = ref<{
   titulo: string; descricao: string;
   unidades_tipo: NovaVariante[];
   semente_crioula: boolean; is_doacao: boolean; compliance_attested: boolean;
+  plantio_id: string | null; colheita_id: string | null;
 }>({
   titulo: '', descricao: '',
   unidades_tipo: [blankVariante()],
-  semente_crioula: false, is_doacao: false, compliance_attested: false,
+  // MVP: crioula-seeds-only — defaults to a semente crioula listing.
+  semente_crioula: true, is_doacao: false, compliance_attested: false,
+  // Optional provenance links (plantio/colheita this seed came from).
+  plantio_id: null, colheita_id: null,
 })
 
 function addVariante() {
@@ -1847,6 +1924,78 @@ const novoImagemIds = ref<string[]>([])
 const novoImagemPreviews = ref<string[]>([])
 const uploadingImg = ref(false)
 const unidadeOptions = ['kg', 'g', 'unidade', 'dúzia', 'maço', 'l', 'ml', 'caixa', 'pacote', 'envelope', 'vaso'].map((u) => ({ label: u, value: u }))
+
+// ── Provenance links (plantio / colheita) ───────────────────────────────────
+// The seller can tie a crioula-seed listing to the plantio (planting) and/or
+// colheita (harvest) the seeds came from. These lists are the seller's own
+// records (GET /auth/plantios|colheitas), loaded when the create/edit modal
+// opens. Linking promotes the chosen record to super_public server-side so
+// buyers can open it — the modal copy makes that explicit.
+const meusPlantios = ref<ProvenanciaOpcao[]>([])
+const meusColheitas = ref<ProvenanciaOpcao[]>([])
+const provenanciaCarregada = ref(false)
+function rotuloProvenancia(especie: string | null, data: string | null): string {
+  const nome = especie?.trim() || 'Espécie não informada'
+  return data ? `${nome} — ${formatData(data)}` : nome
+}
+async function carregarProvenancia() {
+  if (provenanciaCarregada.value) return
+  try {
+    const [rp, rc] = await Promise.all([api.get('/auth/plantios'), api.get('/auth/colheitas')])
+    if (rp.ok) {
+      const rows = await rp.json()
+      meusPlantios.value = (Array.isArray(rows) ? rows : []).map((p: any) => ({
+        id: p.id, especie_nome: p.especie?.nome_cientifico ?? null, data: p.data_plantio ?? null, visibility: p.visibility,
+      }))
+    }
+    if (rc.ok) {
+      const rows = await rc.json()
+      meusColheitas.value = (Array.isArray(rows) ? rows : []).map((c: any) => ({
+        id: c.id, especie_nome: c.especie?.nome_cientifico ?? null, data: c.data_colheita ?? null, visibility: c.visibility,
+      }))
+    }
+  } catch { /* non-fatal — the selects just stay empty */ }
+  finally { provenanciaCarregada.value = true }
+}
+const plantioOptions = computed(() =>
+  meusPlantios.value.map((p) => ({ label: rotuloProvenancia(p.especie_nome, p.data), value: p.id })),
+)
+const colheitaOptions = computed(() =>
+  meusColheitas.value.map((c) => ({ label: rotuloProvenancia(c.especie_nome, c.data), value: c.id })),
+)
+
+// Edit provenance links on an existing listing (from "Meus anúncios"). Opens a
+// small modal pre-filled with the listing's current links; saving PUTs the new
+// (or cleared) links and refreshes the list.
+const showVincularModal = ref(false)
+const vincularProduto = ref<Produto | null>(null)
+const vincularForm = ref<{ plantio_id: string | null; colheita_id: string | null }>({ plantio_id: null, colheita_id: null })
+const salvandoVinculo = ref(false)
+function abrirVincular(p: Produto) {
+  vincularProduto.value = p
+  vincularForm.value = { plantio_id: p.plantio_id ?? null, colheita_id: p.colheita_id ?? null }
+  provenanciaCarregada.value = false
+  void carregarProvenancia()
+  showVincularModal.value = true
+}
+async function salvarVinculo() {
+  if (!vincularProduto.value) return
+  salvandoVinculo.value = true
+  try {
+    const res = await api.put(`/auth/produtos/${vincularProduto.value.id}`, {
+      plantio_id: vincularForm.value.plantio_id,
+      colheita_id: vincularForm.value.colheita_id,
+    })
+    if (res.ok) {
+      message.success('Vínculos atualizados!')
+      showVincularModal.value = false
+      irMeusAnuncios()
+    } else {
+      const body = await res.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível atualizar')
+    }
+  } catch { message.error('Erro de conexão') } finally { salvandoVinculo.value = false }
+}
 
 // ── Sementes crioulas authorization gate ────────────────────────────────────
 // Cached "is this user authorized to sell sementes crioulas?" check. Lazily
@@ -2008,6 +2157,12 @@ async function loadProdutos() {
 // (/produto/:id) instead of opening a modal — see ProdutoDetalhe.vue.
 function verProduto(id: string) {
   router.push({ name: 'produto', params: { id } })
+}
+function verPlantio(id: string) {
+  router.push({ name: 'plantio-detail', params: { plantioId: id } })
+}
+function verColheita(id: string) {
+  router.push({ name: 'colheita-detail', params: { colheitaId: id } })
 }
 async function atualizarPix() {
   if (!pixCompra.value) return
@@ -2308,12 +2463,19 @@ function abrirNovoProduto() {
   novoForm.value = {
     titulo: '', descricao: '',
     unidades_tipo: [blankVariante()],
-    semente_crioula: false, is_doacao: false, compliance_attested: false,
+    // MVP: crioula-seeds-only marketplace — every listing is a semente crioula,
+    // so the flag is on (and locked in the template). is_doacao stays optional.
+    semente_crioula: true, is_doacao: false, compliance_attested: false,
+    plantio_id: null, colheita_id: null,
   }
-  // Force a fresh authorization check the next time the seller ticks the
-  // semente box (the user may have been approved between modal opens).
+  provenanciaCarregada.value = false
+  void carregarProvenancia()
+  // Force a fresh authorization check on every open (the user may have been
+  // approved between opens). Because `semente_crioula` now starts true, the
+  // toggle-watch won't fire — so kick the check off here directly.
   sementesAuthChecked.value = false
   sementesAuthorized.value = false
+  void ensureSementesAuthChecked()
   novoImagemIds.value = []
   novoImagemPreviews.value = []
   showNovoModal.value = true
@@ -2473,6 +2635,10 @@ async function criarProduto() {
       // `compliance_attested = true` on non-semente listings).
       compliance_attested: f.semente_crioula && f.compliance_attested,
       imagem_ids: novoImagemIds.value,
+      // Optional provenance links. Linking promotes the record to super_public
+      // server-side so buyers can open it from the produto card.
+      plantio_id: f.plantio_id,
+      colheita_id: f.colheita_id,
     })
     if (res.ok) { message.success('Anúncio publicado!'); showNovoModal.value = false; irMeusAnuncios() }
     else {
@@ -3379,6 +3545,29 @@ $tablet: 640px
   line-height: 1.4
   color: rgba(255, 255, 255, 0.55)
   margin: 8px 0 0 26px
+
+// Provenance ("Ver plantio/colheita") link row on a product card.
+.produto-provenancia
+  display: flex
+  flex-wrap: wrap
+  gap: 12px
+  margin: 4px 0 6px
+
+.provenancia-link
+  font-size: 0.8rem
+  color: #63e2b7
+
+.provenancia-hint
+  font-size: 0.75rem
+  line-height: 1.4
+  color: rgba(255, 255, 255, 0.55)
+  margin: 6px 0 0
+
+// "plantio/colheita vinculado" tags under a listing in Meus anúncios.
+.provenancia-tags
+  display: flex
+  gap: 12px
+  color: #63e2b7
 
 .modal-foto
   height: 140px

@@ -451,16 +451,38 @@ exports.addProdutoImagemBody = joi_1.default.object({
 exports.naoEntregueBody = joi_1.default.object({
     note: joi_1.default.string().trim().max(2000).allow('', null),
 });
+// One variant in the multi-variant create shape (mirrors VariantInput on the
+// service). preco allows 0 because doação listings coerce every price to 0.
+const produtoVarianteItem = joi_1.default.object({
+    unidade: joi_1.default.string().trim().max(50).required(),
+    quantidade_por_unidade: joi_1.default.number().positive().required(),
+    rotulo: joi_1.default.string().trim().max(120).allow('', null),
+    preco: joi_1.default.number().min(0).precision(2).required(),
+    quantidade_inicial: joi_1.default.number().integer().min(0).required(),
+});
 exports.createProdutoBody = joi_1.default.object({
     titulo: joi_1.default.string().trim().min(2).max(255).required(),
     descricao: joi_1.default.string().trim().allow('', null).max(5000),
     especie_id: joi_1.default.string().guid({ version: ['uuidv4'] }).allow(null),
     variedade_id: joi_1.default.string().guid({ version: ['uuidv4'] }).allow(null),
-    preco: joi_1.default.number().positive().precision(2).required(),
+    // Multi-variant shape (preferred) — N packs in one request.
+    unidades_tipo: joi_1.default.array().items(produtoVarianteItem).min(1).max(20),
+    // Legacy single-variant top-level fields (controller folds these into one
+    // default variant when `unidades_tipo` is absent).
+    preco: joi_1.default.number().positive().precision(2),
     unidade: joi_1.default.string().trim().max(50),
+    quantidade_por_unidade: joi_1.default.number().positive(),
+    rotulo: joi_1.default.string().trim().max(120).allow('', null),
     quantidade_disponivel: joi_1.default.number().integer().min(0),
+    // Crioula-seed flags (MVP marketplace).
+    semente_crioula: joi_1.default.boolean(),
+    is_doacao: joi_1.default.boolean(),
+    compliance_attested: joi_1.default.boolean(),
     imagem_ids: joi_1.default.array().items(joi_1.default.string().guid({ version: ['uuidv4'] })).max(10),
-});
+    // Optional provenance links to the seller's plantio/colheita.
+    plantio_id: joi_1.default.string().guid({ version: ['uuidv4'] }).allow(null),
+    colheita_id: joi_1.default.string().guid({ version: ['uuidv4'] }).allow(null),
+}).or('unidades_tipo', 'preco');
 exports.updateProdutoBody = joi_1.default.object({
     titulo: joi_1.default.string().trim().min(2).max(255),
     descricao: joi_1.default.string().trim().allow('', null).max(5000),
@@ -469,6 +491,9 @@ exports.updateProdutoBody = joi_1.default.object({
     quantidade_disponivel: joi_1.default.number().integer().min(0),
     ativo: joi_1.default.boolean(),
     destaque: joi_1.default.boolean(),
+    // Provenance links — null clears, a uuid links (and publishes the record).
+    plantio_id: joi_1.default.string().guid({ version: ['uuidv4'] }).allow(null),
+    colheita_id: joi_1.default.string().guid({ version: ['uuidv4'] }).allow(null),
 }).min(1);
 exports.createCompraBody = joi_1.default.object({
     produto_id: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),

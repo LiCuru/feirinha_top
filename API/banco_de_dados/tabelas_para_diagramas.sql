@@ -987,6 +987,8 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers.
   usuario_origem_id uuid [ref: > usuario.id]
   especie_id uuid [ref: > especie.id, note: 'Optional link to species']
   variedade_id uuid [ref: > variedade.id, note: 'Optional link to variety']
+  plantio_id uuid [ref: > plantio.id, note: 'Optional provenance: the planting these seeds came from. Linking promotes it to super_public so buyers can view it.']
+  colheita_id uuid [ref: > colheita.id, note: 'Optional provenance: the harvest these seeds came from. Linking promotes it to super_public so buyers can view it.']
   ativo boolean [not null, default: true]
   destaque boolean [not null, default: false, note: 'Featured product']
   semente_crioula boolean [not null, default: false, note: 'Listing is a semente crioula (Lei 11.326/2006 family-farmer exemption; gated by usuario_sementes_autorizacao)']

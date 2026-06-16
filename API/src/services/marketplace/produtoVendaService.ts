@@ -4,6 +4,8 @@ import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware
 import { fetchUserProfiles, resolveUnidadeId, decToNum } from './marketplaceUtils';
 import { AvaliacaoVendedorService } from './avaliacaoVendedorService';
 import { SementesAutorizacaoService } from './sementesAutorizacaoService';
+import { PlantioService } from '../plantio/plantioService';
+import { ColheitaService } from '../colheita/colheitaService';
 
 // One variant offered for a listing — granularity + unit + price + initial
 // stock. The seller defines N of these when creating the listing; each becomes
@@ -33,6 +35,12 @@ interface CreateProdutoInput {
     unidades_tipo: VariantInput[];
     /** ids of already-uploaded `imagem` rows to link, in display order. */
     imagem_ids?: string[] | null;
+    /**
+     * Optional provenance links. Each must be a plantio/colheita created by the
+     * seller; linking promotes the record to super_public so buyers can open it.
+     */
+    plantio_id?: string | null;
+    colheita_id?: string | null;
 }
 
 interface UpdateProdutoInput {
@@ -52,6 +60,12 @@ interface UpdateProdutoInput {
         quantidade_inicial?: number | null;
         ativo?: boolean | null;
     }>;
+    /**
+     * Provenance links. `undefined` leaves the current link untouched; a string
+     * links (and promotes the record to super_public); `null` clears the link.
+     */
+    plantio_id?: string | null;
+    colheita_id?: string | null;
 }
 
 /**
@@ -114,6 +128,12 @@ const listingSelect = {
     compliance_attested_at: true,
     denunciado: true,
     created_at: true,
+    // Provenance links — id + date + species name so the card can render a
+    // readable "Ver plantio/colheita" label without a second query.
+    plantio_id: true,
+    colheita_id: true,
+    plantio: { select: { id: true, data_plantio: true, especie: { select: { nome_cientifico: true } } } },
+    colheita: { select: { id: true, data_colheita: true, especie: { select: { nome_cientifico: true } } } },
     titulos: { orderBy: { created_at: 'desc' as const }, take: 1, select: { titulo: true } },
     descricoes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { descricao: true } },
     imagens: {
@@ -197,6 +217,15 @@ function summarize(p: any, vendedores: Map<string, any>, counts: Map<string, num
         denunciado: p.denunciado,
         especie_id: p.especie_id,
         variedade_id: p.variedade_id,
+        // Provenance links for the produto card / detail page.
+        plantio_id: p.plantio_id,
+        colheita_id: p.colheita_id,
+        plantio: p.plantio
+            ? { id: p.plantio.id, data_plantio: p.plantio.data_plantio, especie_nome: p.plantio.especie?.nome_cientifico ?? null }
+            : null,
+        colheita: p.colheita
+            ? { id: p.colheita.id, data_colheita: p.colheita.data_colheita, especie_nome: p.colheita.especie?.nome_cientifico ?? null }
+            : null,
         created_at: p.created_at,
         usuario_vendedor_id: p.usuario_vendedor_id,
         vendedor: p.usuario_vendedor_id ? vendedores.get(p.usuario_vendedor_id) ?? null : null,
@@ -245,7 +274,12 @@ export class ProdutoVendaService {
     static async create(userId: string, input: CreateProdutoInput) {
         const titulo = (input.titulo ?? '').trim();
         if (titulo.length < 2) throw new ValidationError('Título do produto é obrigatório');
-        const isSementeCrioula = input.semente_crioula === true;
+        // MVP scope: the marketplace is crioula-seeds-only. Every listing is a
+        // semente crioula regardless of what the client sends, so the
+        // authorization + compliance gate below applies to *all* listings.
+        // `is_doacao` stays caller-controlled — sale and donation/troca are both
+        // supported.
+        const isSementeCrioula = true;
         const isDoacao = input.is_doacao === true;
 
         if (!Array.isArray(input.unidades_tipo) || input.unidades_tipo.length === 0) {
@@ -271,6 +305,13 @@ export class ProdutoVendaService {
         }
         const complianceAttestedAt = isSementeCrioula && input.compliance_attested === true ? new Date() : null;
 
+        // Validate ownership of any provenance links and promote those records
+        // to super_public (so buyers can open them) *before* the transaction —
+        // setVisibility runs its own transaction and asserts ownership.
+        const plantioId = input.plantio_id || null;
+        const colheitaId = input.colheita_id || null;
+        await this.linkProvenance(userId, plantioId, colheitaId);
+
         // Resolve each variant's unidade label to its id ahead of the
         // transaction so the tx body stays short.
         const unidadeIds = await Promise.all(variants.map((v) => resolveUnidadeId(v.unidade)));
@@ -281,6 +322,8 @@ export class ProdutoVendaService {
                     usuario_vendedor_id: userId,
                     especie_id: input.especie_id || null,
                     variedade_id: input.variedade_id || null,
+                    plantio_id: plantioId,
+                    colheita_id: colheitaId,
                     ativo: true,
                     destaque: false,
                     semente_crioula: isSementeCrioula,
@@ -392,6 +435,11 @@ export class ProdutoVendaService {
         const rows = await prisma.produtoVenda.findMany({
             where: {
                 ativo: true,
+                // MVP scope: crioula-seeds-only marketplace. Creation forces
+                // `semente_crioula = true`, but this filter is defensive — it
+                // also keeps any legacy/seeded non-crioula rows out of both the
+                // authed and public storefronts (both routes call this method).
+                semente_crioula: true,
                 // A listing is "available" when at least one of its variants
                 // has at least one disponivel unit. Cheap subquery via the
                 // variant-tipo relation.
@@ -452,12 +500,42 @@ export class ProdutoVendaService {
     }
 
     /**
+     * Validate that the seller owns the linked plantio/colheita and promote each
+     * to super_public so buyers viewing the listing can open the record
+     * (PlantioAuthService.canView only grants non-owners access to super_public).
+     * Reuses the setVisibility services, which assert ownership (ForbiddenError
+     * if the record isn't the seller's), write the visibility audit row, and are
+     * idempotent when the record is already super_public.
+     */
+    private static async linkProvenance(
+        userId: string,
+        plantioId?: string | null,
+        colheitaId?: string | null,
+    ): Promise<void> {
+        if (plantioId) await PlantioService.setVisibility(plantioId, userId, 'super_public');
+        if (colheitaId) await ColheitaService.setVisibility(colheitaId, userId, 'super_public');
+    }
+
+    /**
      * Update a listing — title/desc append history rows; ativo/destaque patch
      * in place; variants are mutated through `unidades_tipo_patch` (each entry
      * is one variant to create/update by id).
      */
     static async update(id: string, userId: string, input: UpdateProdutoInput) {
         await this.assertOwner(id, userId);
+
+        // Provenance links — `undefined` leaves the link untouched, a string
+        // links (promoting the record to super_public), `null` clears it.
+        // Validate + promote outside the transaction (setVisibility owns its own).
+        const linkPatch: Record<string, unknown> = {};
+        if (input.plantio_id !== undefined) {
+            await this.linkProvenance(userId, input.plantio_id || null, null);
+            linkPatch.plantio_id = input.plantio_id || null;
+        }
+        if (input.colheita_id !== undefined) {
+            await this.linkProvenance(userId, null, input.colheita_id || null);
+            linkPatch.colheita_id = input.colheita_id || null;
+        }
 
         await prisma.$transaction(async (tx) => {
             if (input.titulo != null && input.titulo.trim()) {
@@ -470,7 +548,7 @@ export class ProdutoVendaService {
                     data: { produto_id: id, descricao: input.descricao.trim(), created_by: userId },
                 });
             }
-            const patch: Record<string, unknown> = { updated_at: new Date() };
+            const patch: Record<string, unknown> = { updated_at: new Date(), ...linkPatch };
             if (input.ativo != null) patch.ativo = input.ativo;
             if (input.destaque != null) patch.destaque = input.destaque;
             await tx.produtoVenda.update({ where: { id }, data: patch });

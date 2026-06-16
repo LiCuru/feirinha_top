@@ -1201,6 +1201,11 @@ model ProdutoVenda {
   usuario_origem_id      String?   @db.Uuid
   especie_id             String?   @db.Uuid
   variedade_id           String?   @db.Uuid
+  // Optional provenance links to the plantio/colheita the crioula seeds came
+  // from. Buyers can only open the linked record once it is super_public; the
+  // link flow promotes it. ON DELETE SET NULL → deleting the record unlinks.
+  plantio_id             String?   @db.Uuid
+  colheita_id            String?   @db.Uuid
   ativo                  Boolean   @default(true)
   destaque               Boolean   @default(false)
   // Semente-crioula flag — narrows the listing to the family-farmer exemption
@@ -1222,6 +1227,9 @@ model ProdutoVenda {
   created_at             DateTime  @default(now()) @db.Timestamp(3)
   updated_at             DateTime  @default(now()) @db.Timestamp(3)
 
+  plantio        Plantio?  @relation(fields: [plantio_id], references: [id], onDelete: SetNull)
+  colheita       Colheita? @relation(fields: [colheita_id], references: [id], onDelete: SetNull)
+
   unidades_tipo  ProdutoUnidadeTipo[]
   titulos        ProdutoTitulo[]
   descricoes     ProdutoDescricao[]
@@ -1233,6 +1241,8 @@ model ProdutoVenda {
   @@index([usuario_vendedor_id])
   @@index([especie_id])
   @@index([ativo])
+  @@index([plantio_id])
+  @@index([colheita_id])
   @@map("produto_venda")
 }
 
@@ -1855,6 +1865,7 @@ model Plantio {
   plantio_comentarios PlantioComentario[]
   public_changes      PlantioPublic[]
   colheitas           Colheita[]
+  produtos_vinculados ProdutoVenda[]
 
   @@index([created_by])
   @@index([especie_id])
@@ -1964,6 +1975,7 @@ model Colheita {
   colheita_imagens     ColheitaImagem[]
   colheita_comentarios ColheitaComentario[]
   public_changes       ColheitaPublic[]
+  produtos_vinculados  ProdutoVenda[]
 
   @@index([created_by])
   @@index([plantio_id])

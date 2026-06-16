@@ -516,16 +516,39 @@ export const naoEntregueBody = Joi.object({
     note: Joi.string().trim().max(2000).allow('', null),
 });
 
+// One variant in the multi-variant create shape (mirrors VariantInput on the
+// service). preco allows 0 because doação listings coerce every price to 0.
+const produtoVarianteItem = Joi.object({
+    unidade:                Joi.string().trim().max(50).required(),
+    quantidade_por_unidade: Joi.number().positive().required(),
+    rotulo:                 Joi.string().trim().max(120).allow('', null),
+    preco:                  Joi.number().min(0).precision(2).required(),
+    quantidade_inicial:     Joi.number().integer().min(0).required(),
+});
+
 export const createProdutoBody = Joi.object({
     titulo:                Joi.string().trim().min(2).max(255).required(),
     descricao:             Joi.string().trim().allow('', null).max(5000),
     especie_id:            Joi.string().guid({ version: ['uuidv4'] }).allow(null),
     variedade_id:          Joi.string().guid({ version: ['uuidv4'] }).allow(null),
-    preco:                 Joi.number().positive().precision(2).required(),
+    // Multi-variant shape (preferred) — N packs in one request.
+    unidades_tipo:         Joi.array().items(produtoVarianteItem).min(1).max(20),
+    // Legacy single-variant top-level fields (controller folds these into one
+    // default variant when `unidades_tipo` is absent).
+    preco:                 Joi.number().positive().precision(2),
     unidade:               Joi.string().trim().max(50),
+    quantidade_por_unidade: Joi.number().positive(),
+    rotulo:                Joi.string().trim().max(120).allow('', null),
     quantidade_disponivel: Joi.number().integer().min(0),
+    // Crioula-seed flags (MVP marketplace).
+    semente_crioula:       Joi.boolean(),
+    is_doacao:             Joi.boolean(),
+    compliance_attested:   Joi.boolean(),
     imagem_ids:            Joi.array().items(Joi.string().guid({ version: ['uuidv4'] })).max(10),
-});
+    // Optional provenance links to the seller's plantio/colheita.
+    plantio_id:            Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    colheita_id:           Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+}).or('unidades_tipo', 'preco');
 
 export const updateProdutoBody = Joi.object({
     titulo:                Joi.string().trim().min(2).max(255),
@@ -535,6 +558,9 @@ export const updateProdutoBody = Joi.object({
     quantidade_disponivel: Joi.number().integer().min(0),
     ativo:                 Joi.boolean(),
     destaque:              Joi.boolean(),
+    // Provenance links — null clears, a uuid links (and publishes the record).
+    plantio_id:            Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    colheita_id:           Joi.string().guid({ version: ['uuidv4'] }).allow(null),
 }).min(1);
 
 export const createCompraBody = Joi.object({

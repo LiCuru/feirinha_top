@@ -23,7 +23,11 @@ interface Produto {
   ativo: boolean; vendedor: UserRef | null; imagens: ProdutoImg[];
   avaliacao_media: number | null; avaliacao_count: number;
   vendedor_avaliacao_media: number | null; vendedor_avaliacao_count: number;
+  // Provenance links to the plantio/colheita this crioula seed came from.
+  plantio_id: string | null; colheita_id: string | null;
+  plantio: ProvenanciaRef | null; colheita: ProvenanciaRef | null;
 }
+interface ProvenanciaRef { id: string; data_plantio?: string | null; data_colheita?: string | null; especie_nome: string | null }
 interface PixInfo { status: string; copia_cola: string | null; valor: number | null }
 interface AvalComentario { id: string; comentario: string; autor: UserRef | null; created_at: string }
 interface AvalItem { id: string; nota: number; autor: UserRef | null; comentarios: AvalComentario[] }
@@ -60,6 +64,11 @@ function initials(u: UserRef | null): string {
 function verVendedor(u: UserRef | null) {
   if (u?.username_slug) router.push({ name: 'user-profile', params: { slug: u.username_slug } })
 }
+function formatData(s: string | null | undefined): string {
+  return s ? new Date(s).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
+}
+function verPlantio(id: string) { router.push({ name: 'plantio-detail', params: { plantioId: id } }) }
+function verColheita(id: string) { router.push({ name: 'colheita-detail', params: { colheitaId: id } }) }
 
 const variantSel = computed<ProdutoVariante | null>(() => {
   const vs = produto.value?.variantes ?? []
@@ -192,6 +201,16 @@ watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
         </div>
 
         <p v-if="produto.descricao" class="produto-descricao">{{ produto.descricao }}</p>
+
+        <!-- Provenance — links to the plantio/colheita this seed came from. -->
+        <div v-if="produto.plantio || produto.colheita" class="produto-provenancia">
+          <n-button v-if="produto.plantio" text size="small" class="provenancia-link" @click="verPlantio(produto.plantio.id)">
+            🌱 Ver plantio{{ produto.plantio.data_plantio ? ` (${formatData(produto.plantio.data_plantio)})` : '' }}
+          </n-button>
+          <n-button v-if="produto.colheita" text size="small" class="provenancia-link" @click="verColheita(produto.colheita.id)">
+            🧺 Ver colheita{{ produto.colheita.data_colheita ? ` (${formatData(produto.colheita.data_colheita)})` : '' }}
+          </n-button>
+        </div>
 
         <div class="produto-rating-row">
           <span v-if="produto.avaliacao_count" class="produto-nota">★ {{ produto.avaliacao_media?.toFixed(1) }} ({{ produto.avaliacao_count }})</span>
@@ -370,6 +389,15 @@ watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
   color: rgba(255, 255, 255, 0.72)
   font-size: 0.88rem
   margin: 0
+
+.produto-provenancia
+  display: flex
+  flex-wrap: wrap
+  gap: 14px
+
+.provenancia-link
+  color: #63e2b7
+  font-size: 0.85rem
 
 .produto-rating-row
   font-size: 0.82rem

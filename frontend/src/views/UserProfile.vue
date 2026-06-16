@@ -183,6 +183,16 @@
               <div v-else class="muted">Sem avaliações.</div>
             </div>
 
+            <!-- Provenance — links to the plantio/colheita this seed came from. -->
+            <div v-if="p.plantio || p.colheita" class="produto-provenancia">
+              <n-button v-if="p.plantio" text size="tiny" class="provenancia-link" @click.stop="verPlantio(p.plantio.id)">
+                🌱 Ver plantio
+              </n-button>
+              <n-button v-if="p.colheita" text size="tiny" class="provenancia-link" @click.stop="verColheita(p.colheita.id)">
+                🧺 Ver colheita
+              </n-button>
+            </div>
+
             <!--
               Same `[ − ] N [ + ]` cart-line stepper as Mercado: 0 removes, any
               positive value upserts the cart line, capped at stock. Writes to
@@ -258,7 +268,11 @@ interface Produto {
   imagens: ProdutoImg[]
   avaliacao_media: number | null
   avaliacao_count: number
+  // Provenance links to the plantio/colheita this crioula seed came from.
+  plantio_id: string | null; colheita_id: string | null
+  plantio: ProvenanciaRef | null; colheita: ProvenanciaRef | null
 }
+interface ProvenanciaRef { id: string; data_plantio?: string | null; data_colheita?: string | null; especie_nome: string | null }
 interface AvalComentario { id: string; comentario: string; autor: UserRef | null; created_at: string }
 interface AvalItem { id: string; nota: number; autor: UserRef | null; comentarios: AvalComentario[] }
 interface Avaliacoes { media: number | null; total: number; avaliacoes: AvalItem[] }
@@ -424,6 +438,9 @@ function onNavTab(v: string | number) {
 function irConfiguracoes() {
   router.push({ name: 'perfil' })
 }
+
+function verPlantio(id: string) { router.push({ name: 'plantio-detail', params: { plantioId: id } }) }
+function verColheita(id: string) { router.push({ name: 'colheita-detail', params: { colheitaId: id } }) }
 
 // A non-owner profile is nested under Mercado's "Sementes & Produtos" sub-tab;
 // these strip buttons jump back into the marketplace's comprar sub-views.
@@ -673,6 +690,16 @@ $tablet: 640px
   font-size: 0.82rem
   color: rgba(255, 255, 255, 0.8)
   margin-top: 4px
+
+.produto-provenancia
+  display: flex
+  flex-wrap: wrap
+  gap: 12px
+  margin: 4px 0 6px
+
+.provenancia-link
+  color: #63e2b7
+  font-size: 0.8rem
 
 .produto-acoes-inline
   display: flex

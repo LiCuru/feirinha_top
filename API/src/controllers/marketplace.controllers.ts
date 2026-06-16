@@ -50,6 +50,8 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
       is_doacao: b.is_doacao === true,
       compliance_attested: b.compliance_attested === true,
       imagem_ids: Array.isArray(b.imagem_ids) ? b.imagem_ids : null,
+      plantio_id: b.plantio_id ?? null,
+      colheita_id: b.colheita_id ?? null,
       unidades_tipo,
     }));
   } catch (e) { handleServiceError(e, res); }

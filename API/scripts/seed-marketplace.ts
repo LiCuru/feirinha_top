@@ -82,6 +82,9 @@ import { AvaliacaoService } from '../src/services/marketplace/avaliacaoService';
 import { AvaliacaoVendedorService } from '../src/services/marketplace/avaliacaoVendedorService';
 import { ChatService } from '../src/services/marketplace/chatService';
 import { EfiPixService } from '../src/services/marketplace/efiPixService';
+import { PlantaService } from '../src/services/planta/plantaService';
+import { PlantioService } from '../src/services/plantio/plantioService';
+import { ColheitaService } from '../src/services/colheita/colheitaService';
 
 const RESET = process.argv.includes('--reset');
 const WITH_EFI = process.argv.includes('--with-efi');
@@ -157,7 +160,7 @@ const LISTINGS: SeedListing[] = [
 // Tracks every entity the seed created so the final summary can be honest about
 // "created" vs "skipped (already existed)".
 const counters = {
-    usuarios: 0, bios: 0, listings: 0, imagens: 0, enderecos: 0,
+    usuarios: 0, bios: 0, listings: 0, listings_vinculados: 0, imagens: 0, enderecos: 0,
     compras_pending: 0, compras_paid: 0, compras_separado: 0, compras_conferido: 0,
     compras_entregue: 0, compras_nao_entregue: 0, compras_reembolsado: 0,
     compras_cancelado: 0, compras_cart: 0, compras_multi_item: 0,
@@ -227,6 +230,31 @@ async function ensureEndereco(userId: string, cep: string, logradouro: string, b
     return e.id;
 }
 
+/**
+ * Grant a seller standing authorization to list sementes crioulas. The MVP
+ * marketplace is crioula-seeds-only, so `produtoVendaService.create` rejects any
+ * listing from a seller without an approved `usuario_sementes_autorizacao` row.
+ * Real sellers go through document upload + the moderation queue; the seed
+ * shortcuts that by inserting an already-`aprovada` row directly. Idempotent:
+ * skips if the seller already has an approved authorization.
+ */
+async function ensureSementesAutorizado(userId: string): Promise<void> {
+    const existing = await prisma.usuarioSementesAutorizacao.findFirst({
+        where: { usuario_id: userId, status: 'aprovada' },
+        select: { id: true },
+    });
+    if (existing) return;
+    await prisma.usuarioSementesAutorizacao.create({
+        data: {
+            usuario_id: userId,
+            categoria: 'assentado',
+            status: 'aprovada',
+            reviewed_at: new Date(),
+            observacao: 'Autorização semeada automaticamente (MVP crioula-only).',
+        },
+    });
+}
+
 async function ensureListings(byEmail: Record<string, string>): Promise<Record<string, string>> {
     const idByTitulo: Record<string, string> = {};
     for (const l of LISTINGS) {
@@ -266,6 +294,12 @@ async function ensureListings(byEmail: Record<string, string>): Promise<Record<s
             titulo: l.titulo,
             descricao: l.descricao,
             imagem_ids: imagemIds,
+            // MVP: crioula-seeds-only marketplace. `create` forces
+            // semente_crioula and gates on authorization + attestation, so the
+            // seeded sellers are pre-authorized (see ensureSementesAutorizado)
+            // and we pass the compliance attestation here.
+            semente_crioula: true,
+            compliance_attested: true,
             // Phase A — single default variant per seeded listing.
             // Granularity = 1 (one pack of one base-unit), price = the legacy
             // per-base-unit price, quantidade_inicial = the legacy stock count.
@@ -281,6 +315,40 @@ async function ensureListings(byEmail: Record<string, string>): Promise<Record<s
         counters.listings++;
     }
     return idByTitulo;
+}
+
+/**
+ * Wire up a sample provenance link. Builds a proper planta → plantio → colheita
+ * chain for the seller so the records show up grouped under the plant in Minhas
+ * Plantas (MinhasPlantas.vue is planta-centric: it lists plantios/colheitas
+ * nested under a `planta`, so a standalone especie-only plantio would never
+ * appear there). The plantio is created under the planta and the colheita under
+ * the plantio, then both are linked to the "Sementes de Tomate Cereja" listing —
+ * ProdutoVendaService.update promotes them to super_public so buyers can open
+ * them. Idempotent: skips if the listing already carries a plantio link.
+ */
+async function ensureProvenanciaLink(sellerId: string, produtoId: string | undefined): Promise<void> {
+    if (!produtoId) return;
+    const ja = await prisma.produtoVenda.findUnique({ where: { id: produtoId }, select: { plantio_id: true } });
+    if (ja?.plantio_id) return; // already linked on a previous run
+
+    const planta: { id: string } = await PlantaService.create(sellerId, {
+        nome: 'Tomate Cereja Crioulo',
+        especie_nome_cientifico: 'Solanum lycopersicum',
+        descricao: 'Variedade crioula de tomate cereja mantida pela Ana — fonte das sementes vendidas na feirinha.',
+    } as any);
+    const plantio: { id: string } = await PlantioService.create(sellerId, {
+        planta_ou_semente_id: planta.id,
+        data_plantio: '2026-02-15',
+        descricao: 'Semeadura do tomate cereja crioulo em canteiro suspenso, mudas próprias.',
+    } as any);
+    const colheita: { id: string } = await ColheitaService.create(sellerId, {
+        plantio_id: plantio.id,
+        data_colheita: '2026-05-20',
+        descricao: 'Colheita do tomate cereja — frutos selecionados para extração das sementes.',
+    } as any);
+    await ProdutoVendaService.update(produtoId, sellerId, { plantio_id: plantio.id, colheita_id: colheita.id });
+    counters.listings_vinculados++;
 }
 
 /**
@@ -459,12 +527,21 @@ async function main(): Promise<void> {
     const pedro = byEmail['pedro.buyer@example.com'];
     const lia   = byEmail['lia.buyer@example.com'];
 
+    // Phase 0b — authorize the seed sellers to list sementes crioulas (the MVP
+    // marketplace is crioula-only, so ensureListings → create would otherwise
+    // be rejected by the authorization gate).
+    for (const sellerId of [maria, jose, ana]) await ensureSementesAutorizado(sellerId);
+
     // Phase 7 — buyer addresses
     const pedroEndereco = await ensureEndereco(pedro, '01310-100', 'Av Paulista 1000', 'Bela Vista');
     const liaEndereco   = await ensureEndereco(lia,   '04567-001', 'Rua das Flores 42','Vila Mariana');
 
     // Phase 1 + 4 — listings (with one image each)
     const produtos = await ensureListings(byEmail);
+
+    // Phase 4b — sample provenance link: Ana's crioula tomato seeds point at the
+    // plantio + colheita they came from (promotes those records to super_public).
+    await ensureProvenanciaLink(ana, produtos['Sementes de Tomate Cereja']);
 
     // Bail out of the order/review/chat block if any compra already exists for
     // these buyers — that means a previous run already covered all of this.

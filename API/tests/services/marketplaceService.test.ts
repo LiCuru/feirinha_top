@@ -3,6 +3,8 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
+import { PlantioService } from '../../src/services/plantio/plantioService';
+import { ColheitaService } from '../../src/services/colheita/colheitaService';
 import { CompraService } from '../../src/services/marketplace/compraService';
 import { CarrinhoService } from '../../src/services/marketplace/carrinhoService';
 import { AvaliacaoService } from '../../src/services/marketplace/avaliacaoService';
@@ -47,6 +49,18 @@ async function cleanMarketplace(ids: string[]): Promise<void> {
     });
 }
 
+// Grant a seller standing authorization to list sementes crioulas. The MVP
+// marketplace is crioula-seeds-only, so ProdutoVendaService.create gates every
+// listing on an approved usuario_sementes_autorizacao row. We insert an
+// already-`aprovada` row directly (skipping the doc-upload + moderation queue).
+// onDelete:Cascade on the usuario relation means deleting the user cleans these
+// up, so no explicit teardown is needed.
+async function autorizarSementes(userId: string): Promise<void> {
+    await prisma.usuarioSementesAutorizacao.create({
+        data: { usuario_id: userId, categoria: 'assentado', status: 'aprovada', reviewed_at: new Date() },
+    });
+}
+
 // Helper for the new variant-based shape. The shim exposes default_tipo_id +
 // the default-variant's preco/unidade/disponivel at the top level so existing
 // tests keep their old assertion idioms — only the truly variant-specific
@@ -72,6 +86,10 @@ async function novoProduto(extra: Record<string, unknown> = {}) {
             preco: legacyPreco ?? 10.5,
             quantidade_inicial: legacyQuantidade ?? 5,
         }],
+        // MVP: crioula-seeds-only — create forces semente_crioula and requires
+        // the compliance attestation (vendedor is authorized in beforeAll).
+        semente_crioula: true,
+        compliance_attested: true,
         ...extra,
     } as any);
     const variant = (created as any).variantes[0];
@@ -87,6 +105,10 @@ async function novoProduto(extra: Record<string, unknown> = {}) {
 beforeAll(async () => {
     vendedor = await createUserWithPassword({ email: `vend-${randomUUID()}@example.com`, senha: 'Senha123!' });
     comprador = await createUserWithPassword({ email: `comp-${randomUUID()}@example.com`, senha: 'Senha123!' });
+    // Crioula-only marketplace: the lister must be authorized for every create.
+    // cleanMarketplace (beforeEach) doesn't touch authorization rows, so this
+    // single grant persists across the whole suite.
+    await autorizarSementes(vendedor.id);
 });
 
 afterAll(async () => {
@@ -127,6 +149,43 @@ describe('ProdutoVendaService', () => {
         expect(hit.items.some((x) => x.id === p.id)).toBe(true);
         const miss = await ProdutoVendaService.search({ q: 'zzz-nao-existe' });
         expect(miss.items.some((x) => x.id === p.id)).toBe(false);
+    });
+
+    // ── Crioula-seeds-only MVP ────────────────────────────────────────────────
+    it('MVP: every listing is forced to semente_crioula even if the client says otherwise', async () => {
+        // Client explicitly passes false; the service overrides to true.
+        const p = await novoProduto({ semente_crioula: false } as any);
+        expect((p as any).semente_crioula).toBe(true);
+    });
+
+    it('MVP: rejects creation from a seller without sementes authorization', async () => {
+        const semAuth = await createUserWithPassword({ email: `noauth-${randomUUID()}@example.com`, senha: 'Senha123!' });
+        try {
+            await expect(ProdutoVendaService.create(semAuth.id, {
+                titulo: 'Milho Crioulo',
+                compliance_attested: true,
+                unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 8, quantidade_inicial: 3 }],
+            } as any)).rejects.toThrow();
+        } finally {
+            await prisma.usuario.deleteMany({ where: { id: semAuth.id } });
+        }
+    });
+
+    it('MVP: rejects creation without the compliance attestation', async () => {
+        await expect(ProdutoVendaService.create(vendedor.id, {
+            titulo: 'Feijão Crioulo',
+            // compliance_attested omitted — required now that every listing is crioula
+            unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 8, quantidade_inicial: 3 }],
+        } as any)).rejects.toThrow();
+    });
+
+    it('MVP: search hides non-crioula rows (defensive filter)', async () => {
+        const p = await novoProduto();
+        // Flip the row to non-crioula directly in the DB to simulate a legacy
+        // listing; the search filter must drop it from the storefront.
+        await prisma.produtoVenda.update({ where: { id: p.id }, data: { semente_crioula: false } });
+        const res = await ProdutoVendaService.search({ q: 'tomate' });
+        expect(res.items.some((x) => x.id === p.id)).toBe(false);
     });
 
     it('public search omits the per-viewer rating; authed search attaches it', async () => {
@@ -181,6 +240,42 @@ describe('ProdutoVendaService', () => {
         const p = await novoProduto();
         await ProdutoVendaService.remove(p.id, vendedor.id);
         expect((await ProdutoVendaService.getById(p.id)).ativo).toBe(false);
+    });
+});
+
+describe('Provenance links (plantio / colheita)', () => {
+    it('links a plantio on create and promotes it to super_public', async () => {
+        const plantio: any = await PlantioService.create(vendedor.id, {
+            especie_nome_cientifico: 'Zea mays', data_plantio: '2026-01-10',
+        } as any);
+        const p = await novoProduto({ plantio_id: plantio.id } as any);
+        expect((p as any).plantio_id).toBe(plantio.id);
+        expect((p as any).plantio?.id).toBe(plantio.id);
+        // Linking must make the record viewable to buyers (non-owners).
+        const after = await prisma.plantio.findUnique({ where: { id: plantio.id }, select: { visibility: true } });
+        expect(after?.visibility).toBe('super_public');
+    });
+
+    it('rejects linking a plantio the seller does not own', async () => {
+        const outro = await createUserWithPassword({ email: `outro-${randomUUID()}@example.com`, senha: 'Senha123!' });
+        try {
+            const alheio: any = await PlantioService.create(outro.id, { especie_nome_cientifico: 'Phaseolus vulgaris' } as any);
+            await expect(novoProduto({ plantio_id: alheio.id } as any)).rejects.toThrow();
+        } finally {
+            await prisma.usuario.deleteMany({ where: { id: outro.id } });
+        }
+    });
+
+    it('update links and then unlinks a colheita', async () => {
+        const colheita: any = await ColheitaService.create(vendedor.id, { especie_nome_cientifico: 'Cucurbita moschata' } as any);
+        const p = await novoProduto();
+        await ProdutoVendaService.update(p.id, vendedor.id, { colheita_id: colheita.id } as any);
+        let r: any = await ProdutoVendaService.getById(p.id);
+        expect(r.colheita_id).toBe(colheita.id);
+        expect(r.colheita?.id).toBe(colheita.id);
+        await ProdutoVendaService.update(p.id, vendedor.id, { colheita_id: null } as any);
+        r = await ProdutoVendaService.getById(p.id);
+        expect(r.colheita_id).toBeNull();
     });
 });
 
@@ -492,10 +587,11 @@ describe('Listing images (Phase 4)', () => {
 describe('Multi-item cart (Phase 6)', () => {
     it('groups cart items by seller into one order each', async () => {
         const vendedor2 = await createUserWithPassword({ email: `vend2-${randomUUID()}@example.com`, senha: 'Senha123!' });
+        await autorizarSementes(vendedor2.id);
         try {
-            const pA = await ProdutoVendaService.create(vendedor.id, { titulo: 'Alface', unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 10, quantidade_inicial: 5 }] });
-            const pB = await ProdutoVendaService.create(vendedor.id, { titulo: 'Beterraba', unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 5 }] });
-            const pC = await ProdutoVendaService.create(vendedor2.id, { titulo: 'Cenoura', unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 7, quantidade_inicial: 5 }] });
+            const pA = await ProdutoVendaService.create(vendedor.id, { titulo: 'Alface', semente_crioula: true, compliance_attested: true, unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 10, quantidade_inicial: 5 }] });
+            const pB = await ProdutoVendaService.create(vendedor.id, { titulo: 'Beterraba', semente_crioula: true, compliance_attested: true, unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 5 }] });
+            const pC = await ProdutoVendaService.create(vendedor2.id, { titulo: 'Cenoura', semente_crioula: true, compliance_attested: true, unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 7, quantidade_inicial: 5 }] });
 
             const compras = await CompraService.createFromCart(comprador.id, [
                 { produto_unidade_tipo_id: pA.variantes[0].id, quantidade: 2 },
@@ -585,7 +681,7 @@ describe('CarrinhoService — persistent shopping cart', () => {
 
     it('removeItem drops one line, leaves the rest in place', async () => {
         const pA = await novoProduto({ quantidade_disponivel: 5 });
-        const pB = await ProdutoVendaService.create(vendedor.id, { titulo: 'Cenoura', unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 5 }] });
+        const pB = await ProdutoVendaService.create(vendedor.id, { titulo: 'Cenoura', semente_crioula: true, compliance_attested: true, unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 5 }] });
         await CarrinhoService.setItem(comprador.id, pA.variantes[0].id, 1);
         await CarrinhoService.setItem(comprador.id, pB.variantes[0].id, 2);
 
@@ -896,8 +992,9 @@ describe('Search — extra filters (Phase 1)', () => {
         try {
             const mine = await novoProduto({ titulo: 'Pera Williams', preco: 9 });
             const v2 = await createUserWithPassword({ email: `vend2-${randomUUID()}@example.com`, senha: 'Senha123!' });
+            await autorizarSementes(v2.id);
             try {
-                await ProdutoVendaService.create(v2.id, { titulo: 'Pera Packham', unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 9, quantidade_inicial: 5 }] });
+                await ProdutoVendaService.create(v2.id, { titulo: 'Pera Packham', semente_crioula: true, compliance_attested: true, unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 9, quantidade_inicial: 5 }] });
 
                 const onlyMine = await ProdutoVendaService.search({ vendedorSlug: slug });
                 expect(onlyMine.items.some((x) => x.id === mine.id)).toBe(true);

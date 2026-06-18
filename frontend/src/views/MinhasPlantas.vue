@@ -710,6 +710,124 @@
                                 </n-button>
                             </div>
 
+                            <!-- Processamentos — same pattern as Colheitas above. A
+                                 processamento hangs off a colheita, so it's created from
+                                 within a colheita (no "+" here); the card lists them. -->
+                            <div class="plantios-list" style="margin-top: 12px;">
+                                <div class="plantios-list-header">
+                                    <span style="display: flex; align-items: center; gap: 6px;">
+                                        <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg>
+                                        <span>Processamentos{{ isViewingDeletedProcessamentosForPlanta(p.id) ? ' excluídos' : '' }}
+                                        ({{ isViewingDeletedProcessamentosForPlanta(p.id)
+                                            ? (deletedProcessamentosByPlanta[p.id]?.length ?? 0)
+                                            : (processamentosByPlanta[p.id]?.length ?? 0) }})</span>
+                                    </span>
+                                    <n-button
+                                        text
+                                        size="tiny"
+                                        :loading="deletedProcessamentosByPlantaLoading.includes(p.id)"
+                                        @click="toggleDeletedProcessamentosViewForPlanta(p.id)"
+                                    >
+                                        {{ isViewingDeletedProcessamentosForPlanta(p.id) ? '↩ Ver ativos' : '🗑 Ver excluídos' }}
+                                    </n-button>
+                                </div>
+
+                                <!-- ACTIVE processamentos -->
+                                <template v-if="!isViewingDeletedProcessamentosForPlanta(p.id)">
+                                    <n-spin v-if="processamentosByPlantaLoading.includes(p.id)" size="small" />
+                                    <n-empty
+                                        v-else-if="(processamentosByPlanta[p.id]?.length ?? 0) === 0"
+                                        description="Nenhum processamento cadastrado"
+                                        size="small"
+                                        style="padding: 8px 0;"
+                                    />
+                                    <div
+                                        v-for="pr in processamentosByPlanta[p.id] ?? []"
+                                        :key="pr.id"
+                                        class="plantio-row plantio-row-clickable"
+                                        role="button"
+                                        tabindex="0"
+                                        @click="openProcessamentoDetail(pr)"
+                                        @keyup.enter="openProcessamentoDetail(pr)"
+                                    >
+                                        <div v-if="pr.imagem_url" class="plantio-row-thumb">
+                                            <img :src="pr.imagem_url" alt="" />
+                                        </div>
+                                        <n-icon v-else :size="20" style="align-self: center; flex-shrink: 0; opacity: 0.5;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon>
+                                        <div class="plantio-row-body">
+                                            <div class="plantio-row-meta">
+                                                <span class="plantio-row-date">{{ procTipoLabel(pr.tipo) }}</span>
+                                                <span v-if="pr.taxa_germinacao != null" class="colheita-qty">{{ pr.taxa_germinacao }}% germ.</span>
+                                                <UserChip v-if="pr.creator" :user="pr.creator" />
+                                            </div>
+                                            <div class="plantio-row-desc">
+                                                {{ pr.data_processamento
+                                                    ? new Date(pr.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                    : 'Data não informada' }}<template v-if="pr.lote"> · lote {{ pr.lote }}</template>
+                                            </div>
+                                        </div>
+                                        <svg class="plantio-row-action" :title="VIS_LABELS_M[pr.visibility]" viewBox="0 0 24 24" style="width: 14px; height: 14px; opacity: 0.6;">
+                                            <path v-if="pr.visibility === 'private'" fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/>
+                                            <path v-else-if="pr.visibility === 'public'" fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
+                                            <path v-else fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/>
+                                        </svg>
+                                        <n-button
+                                            text
+                                            size="tiny"
+                                            type="error"
+                                            class="plantio-row-action"
+                                            title="Excluir processamento"
+                                            :loading="processamentoActionId === pr.id"
+                                            @click.stop="confirmDeleteProcessamento(pr.id, p.id)"
+                                        >
+                                            <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
+                                        </n-button>
+                                    </div>
+                                </template>
+
+                                <!-- DELETED processamentos -->
+                                <template v-else>
+                                    <n-empty
+                                        v-if="(deletedProcessamentosByPlanta[p.id]?.length ?? 0) === 0"
+                                        description="Nenhum processamento excluído"
+                                        size="small"
+                                        style="padding: 8px 0;"
+                                    />
+                                    <div
+                                        v-for="pr in deletedProcessamentosByPlanta[p.id] ?? []"
+                                        :key="pr.id"
+                                        class="plantio-row plantio-row-deleted"
+                                    >
+                                        <div v-if="pr.imagem_url" class="plantio-row-thumb">
+                                            <img :src="pr.imagem_url" alt="" />
+                                        </div>
+                                        <n-icon v-else :size="20" style="align-self: center; flex-shrink: 0; opacity: 0.5;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon>
+                                        <div class="plantio-row-body">
+                                            <div class="plantio-row-meta">
+                                                <span class="plantio-row-date">{{ procTipoLabel(pr.tipo) }}</span>
+                                                <span v-if="pr.taxa_germinacao != null" class="colheita-qty">{{ pr.taxa_germinacao }}% germ.</span>
+                                            </div>
+                                            <div class="plantio-row-desc">
+                                                {{ pr.data_processamento
+                                                    ? new Date(pr.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                    : 'Data não informada' }}<template v-if="pr.lote"> · lote {{ pr.lote }}</template>
+                                            </div>
+                                        </div>
+                                        <n-button
+                                            text
+                                            size="tiny"
+                                            type="success"
+                                            class="plantio-row-action"
+                                            title="Restaurar processamento"
+                                            :loading="processamentoActionId === pr.id"
+                                            @click="restoreProcessamentoForPlanta(p.id, pr.id)"
+                                        >
+                                            ↩ Restaurar
+                                        </n-button>
+                                    </div>
+                                </template>
+                            </div>
+
                             <!-- LGPD voting panel — shown when an open proposal exists -->
                             <n-alert
                                 v-if="visibilityProposalsByPlanta[p.id]"
@@ -1484,6 +1602,57 @@
                             </n-button>
                         </div>
                     </div>
+
+                    <!-- Processamentos section (seed processing of this harvest) -->
+                    <div class="plantios-list-header" style="margin-top: 85px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 14px;">
+                        <span style="display: flex; align-items: center; gap: 6px;">
+                            <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg>
+                            Processamento vinculado ({{ (processamentosByColheita[colheitaDetail.id] ?? []).length }})
+                        </span>
+                    </div>
+                    <n-spin v-if="processamentosLoadingId === colheitaDetail.id" size="small" />
+                    <template v-else>
+                        <n-empty
+                            v-if="(processamentosByColheita[colheitaDetail.id] ?? []).length === 0"
+                            description="Nenhum processamento cadastrado"
+                            size="small"
+                        />
+                        <div v-else>
+                            <div
+                                v-for="pr in processamentosByColheita[colheitaDetail.id]"
+                                :key="pr.id"
+                                class="plantio-row plantio-row-clickable"
+                                role="button"
+                                tabindex="0"
+                                @click="openProcessamentoDetail(pr)"
+                                @keyup.enter="openProcessamentoDetail(pr)"
+                            >
+                                <div class="plantio-row-thumb">
+                                    <img v-if="pr.imagem_url" :src="pr.imagem_url" alt="" />
+                                    <n-icon v-else :size="28" class="plantio-row-emoji-icon"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon>
+                                </div>
+                                <div class="plantio-row-body">
+                                    <div class="plantio-row-meta">
+                                        <span class="plantio-row-date">{{ procTipoLabel(pr.tipo) }}</span>
+                                        <span v-if="pr.taxa_germinacao != null" class="colheita-qty">{{ pr.taxa_germinacao }}% germ.</span>
+                                    </div>
+                                    <div class="plantio-row-desc">
+                                        {{ pr.data_processamento
+                                            ? new Date(pr.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                            : 'Data não informada' }}<template v-if="pr.lote"> · lote {{ pr.lote }}</template>
+                                    </div>
+                                </div>
+                                <svg class="plantio-row-action" :title="VIS_LABELS_M[pr.visibility]" viewBox="0 0 24 24" style="width: 14px; height: 14px; opacity: 0.6;">
+                                    <path v-if="pr.visibility === 'private'" fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/>
+                                    <path v-else-if="pr.visibility === 'public'" fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
+                                    <path v-else fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/>
+                                </svg>
+                            </div>
+                        </div>
+                        <n-button type="primary" block style="margin-top: 8px;" @click="openProcessamentoCreateForColheita(colheitaDetail.id)">
+                            <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon><span style="font-weight: bold;">+ processamento</span>
+                        </n-button>
+                    </template>
                 </n-space>
             </n-card>
         </n-modal>
@@ -2141,6 +2310,245 @@
                 </n-space>
             </n-card>
         </n-modal>
+
+        <!-- ── Processamento detail modal ────────────────────────────────── -->
+        <n-modal v-model:show="showProcessamentoDetail" @after-leave="onProcessamentoDetailAfterLeave">
+            <n-card
+                v-if="processamentoDetail"
+                class="detail-modal-card"
+                style="width: 560px; max-width: 100vw;"
+                :bordered="false"
+                size="huge"
+                :content-style="detailModalContentStyle"
+                :header-style="detailModalHeaderStyle"
+                role="dialog"
+                aria-modal="true"
+                closable
+                @close="closeProcessamentoDetail"
+            >
+                <template #header>
+                    <div class="modal-title-header">
+                        <span class="modal-title-text" style="display: flex; align-items: center; gap: 8px;">
+                            <svg viewBox="0 0 24 24" style="width: 20px; height: 20px;"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg>
+                            <span>Processamento</span>
+                        </span>
+                        <div v-if="processamentoDetail.creator" class="modal-creator-chip">
+                            <UserChip :user="processamentoDetail.creator" />
+                        </div>
+                    </div>
+                </template>
+
+                <n-space vertical size="medium">
+                    <div class="visibility-share-row">
+                        <n-button text size="small" title="Compartilhar este processamento" @click="shareProcessamento(processamentoDetail.id)">
+                            <template #icon>
+                                <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg></n-icon>
+                            </template>
+                            Compartilhar
+                        </n-button>
+                        <n-dropdown
+                            trigger="click"
+                            :options="visibilityMenuOptions(processamentoDetail.visibility)"
+                            @select="(level) => changeProcDetailVisibility(level as Visibility)"
+                        >
+                            <n-button text size="small" :loading="procDetailVisSaving">
+                                <template #icon>
+                                    <n-icon :size="16">
+                                        <svg v-if="processamentoDetail.visibility === 'private'" viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/></svg>
+                                        <svg v-else-if="processamentoDetail.visibility === 'public'" viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+                                        <svg v-else viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/></svg>
+                                    </n-icon>
+                                </template>
+                            </n-button>
+                        </n-dropdown>
+                    </div>
+
+                    <div v-if="processamentoDetail.descricao" class="plantio-detail-desc">{{ processamentoDetail.descricao }}</div>
+
+                    <!-- Image carousel -->
+                    <n-spin v-if="processamentoImagensLoading" />
+                    <template v-else>
+                        <div v-if="processamentoImagens.length > 0" class="plantio-detail-gallery" :style="isMobileViewport ? 'margin: 0 -10px; width: calc(100% + 20px); border-radius: 0;' : ''">
+                            <n-carousel :show-dots="processamentoImagens.length > 1" :show-arrow="processamentoImagens.length > 1" :autoplay="false" class="plantio-detail-carousel">
+                                <div v-for="img in processamentoImagens" :key="img.id" class="plantio-detail-slide">
+                                    <img :src="img.imagem.imagem_url" alt="" />
+                                    <div class="plantio-detail-slide-date">
+                                        {{ new Date(img.data_da_imagem ?? processamentoDetail?.data_processamento ?? img.created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) }}
+                                        <div v-if="img.creator" class="plantio-detail-slide-author"><UserChip :user="img.creator" /></div>
+                                    </div>
+                                    <n-button circle size="small" type="error" class="plantio-detail-slide-delete" :loading="procImagemDeletingId === img.id" title="Excluir foto" @click="removeProcImage(img.id)">
+                                        <template #icon><n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon></template>
+                                    </n-button>
+                                </div>
+                            </n-carousel>
+                        </div>
+                        <div v-else class="plantio-detail-photo-empty">🧪 Nenhuma foto ainda</div>
+                    </template>
+
+                    <input ref="procDetailFileInputRef" type="file" accept="image/*" multiple style="display: none;" @change="onProcDetailFileSelected" />
+                    <div v-if="procDetailFiles.length > 0" class="plantio-detail-add-photo">
+                        <div class="multi-photo-preview">
+                            <div v-for="(f, i) in procDetailFiles" :key="i" class="multi-photo-thumb">
+                                <img :src="procDetailFilePreviews[i]" alt="" />
+                                <n-button circle size="tiny" type="error" :disabled="procDetailUploading" class="multi-photo-remove" @click="removeProcDetailFileAt(i)">✕</n-button>
+                            </div>
+                            <n-button class="multi-photo-add" :disabled="procDetailUploading" @click="triggerProcDetailFilePicker">+</n-button>
+                        </div>
+                        <n-space vertical size="small" style="margin-top: 8px;">
+                            <n-date-picker v-model:value="procDetailFileDate" type="date" :disabled="procDetailUploading" format="dd/MM/yyyy" clearable />
+                            <n-space justify="end">
+                                <n-button size="small" :disabled="procDetailUploading" @click="clearProcDetailFile">Cancelar</n-button>
+                                <n-button size="small" type="primary" :loading="procDetailUploading" @click="handleAddProcDetailPhotos">Enviar</n-button>
+                            </n-space>
+                        </n-space>
+                    </div>
+                    <div v-else style="display: flex; justify-content: center;">
+                        <n-button type="primary" :disabled="procDetailUploading" @click="triggerProcDetailFilePicker">
+                            + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
+                        </n-button>
+                    </div>
+
+                    <!-- Tipo / germination / lote — inline editable. -->
+                    <template v-if="!editingProcFields">
+                        <div class="modal-date-stamp" style="justify-content: flex-start;">
+                            <span class="modal-date-stamp-label">Tipo:</span>
+                            <span class="colheita-detail-value">{{ procTipoLabel(processamentoDetail.tipo) }}</span>
+                        </div>
+                        <div class="modal-date-stamp" style="justify-content: flex-start;">
+                            <span class="modal-date-stamp-label">Taxa de germinação:</span>
+                            <span class="colheita-detail-value">{{ processamentoDetail.taxa_germinacao != null ? `${processamentoDetail.taxa_germinacao}%` : '—' }}</span>
+                        </div>
+                        <div class="modal-date-stamp" style="justify-content: flex-start;">
+                            <span class="modal-date-stamp-label">Lote:</span>
+                            <span class="colheita-detail-value">{{ processamentoDetail.lote ?? '—' }}</span>
+                            <n-button text size="tiny" class="inline-edit-pencil" title="Editar" @click="startEditProcFields">
+                                <template #icon><n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon></template>
+                            </n-button>
+                        </div>
+                    </template>
+                    <template v-else>
+                        <n-select v-model:value="procTipoInput" :options="PROCESSAMENTO_TIPOS" size="small" placeholder="Tipo" clearable :disabled="savingProcFields" />
+                        <n-space :wrap="false" style="gap: 4px;">
+                            <n-input v-model:value="procTaxaInput" size="small" placeholder="Germinação % (ex: 95)" :disabled="savingProcFields" />
+                            <n-input v-model:value="procLoteInput" size="small" placeholder="Lote" :disabled="savingProcFields" />
+                        </n-space>
+                        <n-space justify="center" style="gap: 4px;">
+                            <n-button size="tiny" type="primary" :loading="savingProcFields" @click="saveProcFields">Salvar</n-button>
+                            <n-button size="tiny" :disabled="savingProcFields" @click="cancelEditProcFields">Cancelar</n-button>
+                        </n-space>
+                        <n-text v-if="procTipoInput !== (processamentoDetail.tipo ?? null)" depth="3" style="font-size: 0.72rem;">
+                            (O tipo é definido na criação e não é alterado aqui.)
+                        </n-text>
+                    </template>
+                    <div class="modal-date-stamp" style="justify-content: flex-start;">
+                        <span class="modal-date-stamp-label">Data do Processamento:</span>
+                        <span class="colheita-detail-value">
+                            {{ processamentoDetail.data_processamento
+                                ? new Date(processamentoDetail.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                : 'sem data' }}
+                        </span>
+                    </div>
+
+                    <!-- Anotações -->
+                    <div class="plantios-list-header" style="margin-top: 85px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 14px;">
+                        <span style="display: flex; align-items: center; gap: 6px;">
+                            <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M20,2H4A2,2 0 0,0 2,4V22L6,18H20A2,2 0 0,0 22,16V4A2,2 0 0,0 20,2Z"/></svg>
+                            Anotações ({{ processamentoComentarios.length }})
+                        </span>
+                    </div>
+                    <n-spin v-if="processamentoComentariosLoading" />
+                    <template v-else>
+                        <n-empty v-if="processamentoComentarios.length === 0" description="Nenhuma anotação ainda" size="small" />
+                        <div v-else class="plantio-comentarios-list">
+                            <div v-for="cm in processamentoComentarios" :key="cm.id" class="plantio-comentario-row">
+                                <div class="plantio-comentario-meta">
+                                    <UserChip :user="cm.creator" />
+                                    <span v-if="cm.data_do_comentario" class="plantio-comentario-date">{{ new Date(cm.data_do_comentario).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) }}</span>
+                                    <span v-else class="plantio-comentario-date-empty">sem data</span>
+                                    <n-button circle size="tiny" type="error" title="Excluir anotação" :loading="procComentarioDeletingId === cm.id" @click="removeProcComentario(cm.id)">
+                                        <template #icon><n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon></template>
+                                    </n-button>
+                                </div>
+                                <div class="plantio-comentario-text">{{ cm.comentario }}</div>
+                            </div>
+                        </div>
+                    </template>
+                    <div style="display: flex; justify-content: center; margin-top: 12px;">
+                        <n-button size="small" type="primary" @click="showProcAnotacaoModal = true">+ anotação</n-button>
+                    </div>
+
+                    <div style="display: flex; justify-content: center; margin-top: 12px;">
+                        <n-button size="small" type="error" tertiary @click="removeProcessamento">Excluir processamento</n-button>
+                    </div>
+                </n-space>
+            </n-card>
+        </n-modal>
+
+        <!-- ── Processamento create modal (scoped to a colheita) ─────────── -->
+        <n-modal v-model:show="showProcessamentoCreateModal" :mask-closable="!processamentoCreating" @after-leave="onProcessamentoCreateAfterLeave">
+            <n-card style="width: 480px" :bordered="false" size="huge" role="dialog" aria-modal="true">
+                <template #header>
+                    <span style="display: flex; align-items: center; gap: 6px;">
+                        <n-icon :size="18"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon>
+                        <span>+ processamento</span>
+                    </span>
+                </template>
+                <template #header-extra>
+                    <n-button text :disabled="processamentoCreating" @click="cancelProcessamentoCreate">
+                        <span style="font-size: 2rem; line-height: 1; font-weight: 300;">✕</span>
+                    </n-button>
+                </template>
+                <n-space vertical size="medium">
+                    <n-text depth="3" style="font-size: 0.85rem;">Tipo de processamento</n-text>
+                    <n-select v-model:value="processamentoForm.tipo" :options="PROCESSAMENTO_TIPOS" :disabled="processamentoCreating" placeholder="Selecione (opcional)" clearable />
+                    <n-date-picker v-model:value="processamentoForm.data" type="date" :disabled="processamentoCreating" format="dd/MM/yyyy" clearable placeholder="Data do processamento" />
+                    <n-text depth="3" style="font-size: 0.85rem;">Taxa de germinação (%) e lote (opcional)</n-text>
+                    <n-space :wrap="false" style="gap: 4px;">
+                        <n-input v-model:value="processamentoForm.taxa" placeholder="Ex: 95" :disabled="processamentoCreating" />
+                        <n-input v-model:value="processamentoForm.lote" placeholder="Lote" :disabled="processamentoCreating" />
+                    </n-space>
+                    <n-input v-model:value="processamentoForm.descricao" type="textarea" placeholder="Descrição (opcional)" :disabled="processamentoCreating" :autosize="{ minRows: 2, maxRows: 6 }" maxlength="5000" />
+
+                    <input ref="processamentoFileInputRef" type="file" accept="image/*" multiple style="display: none;" @change="onProcessamentoFileSelected" />
+                    <div v-if="processamentoFiles.length > 0" class="multi-photo-preview">
+                        <div v-for="(f, i) in processamentoFiles" :key="i" class="multi-photo-thumb">
+                            <img :src="processamentoFilePreviews[i]" alt="" />
+                            <n-button circle size="tiny" type="error" :disabled="processamentoCreating" class="multi-photo-remove" @click="removeProcessamentoFileAt(i)">✕</n-button>
+                        </div>
+                        <n-button class="multi-photo-add" :disabled="processamentoCreating" @click="triggerProcessamentoFilePicker">+</n-button>
+                    </div>
+                    <div v-else style="display: flex; justify-content: center;">
+                        <n-button :disabled="processamentoCreating" @click="triggerProcessamentoFilePicker">
+                            + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
+                        </n-button>
+                    </div>
+
+                    <n-button type="primary" block :loading="processamentoCreating" @click="handleCreateProcessamento">
+                        <span style="font-weight: bold;">+ processamento</span>
+                    </n-button>
+                </n-space>
+            </n-card>
+        </n-modal>
+
+        <!-- ── Processamento anotação modal ──────────────────────────────── -->
+        <n-modal v-model:show="showProcAnotacaoModal" :mask-closable="!procComentarioPosting">
+            <n-card style="width: 440px;" :bordered="false" size="huge" role="dialog" aria-modal="true">
+                <template #header>
+                    <span style="font-size: 1rem; font-weight: 600;">+ anotação</span>
+                </template>
+                <template #header-extra>
+                    <n-button text :disabled="procComentarioPosting" @click="showProcAnotacaoModal = false">
+                        <span style="font-size: 2rem; line-height: 1; font-weight: 300;">✕</span>
+                    </n-button>
+                </template>
+                <n-space vertical size="medium">
+                    <n-date-picker v-model:value="newProcComentarioDate" type="date" :disabled="procComentarioPosting" format="dd/MM/yyyy" placeholder="Data da anotação (opcional)" clearable />
+                    <n-input v-model:value="newProcComentarioText" type="textarea" placeholder="Escreva uma anotação sobre este processamento..." :disabled="procComentarioPosting" :autosize="{ minRows: 3, maxRows: 8 }" maxlength="5000" show-count />
+                    <n-button type="primary" block :loading="procComentarioPosting" :disabled="!newProcComentarioText.trim()" @click="postProcComentario">+ anotação</n-button>
+                </n-space>
+            </n-card>
+        </n-modal>
+
         <!-- ── New species modal ─────────────────────────────────────────── -->
         <n-modal v-model:show="showNovaEspecieModal" :mask-closable="!novaEspecieCreating">
             <n-card style="width: 460px" title="Cadastrar nova espécie" :bordered="false" size="huge" role="dialog" aria-modal="true">
@@ -2401,7 +2809,6 @@ interface PlantaListItem {
   /** @deprecated derived from visibility — kept for back-compat in some helpers */
   public: boolean
   denounced: boolean
-  allowed: boolean
   created_at: string
   /** Plant owner — used to attribute scientific-name (Especie has no creator). */
   creator: { id: string; username_slug: string | null; nome: string | null } | null
@@ -2519,6 +2926,12 @@ function handleDetailModalPopstate() {
     } else if (showColheitaCreateModal.value) {
         closingDetailModalViaBack = true
         showColheitaCreateModal.value = false
+    } else if (showProcessamentoCreateModal.value) {
+        closingDetailModalViaBack = true
+        showProcessamentoCreateModal.value = false
+    } else if (showProcessamentoDetail.value) {
+        closingDetailModalViaBack = true
+        showProcessamentoDetail.value = false
     } else if (showColheitaDetail.value) {
         closingDetailModalViaBack = true
         showColheitaDetail.value = false
@@ -2685,6 +3098,8 @@ async function loadPlantas() {
     // Fetch colheitas in parallel after the plant list is loaded — they're a
     // separate endpoint per plant (plantio-linked + standalone via espécie).
     loadColheitasForAllPlantas()
+    // Processamentos per plant (hang off the plant's colheitas).
+    loadProcessamentosForAllPlantas()
     // For plants with external contributors, peek for an open visibility
     // proposal so the card can render the voting panel right away.
     for (const p of plantas.value) {
@@ -4517,6 +4932,100 @@ async function restoreColheitaForPlanta(plantaId: string, colheitaId: string) {
   finally { colheitaActionId.value = null }
 }
 
+// ── Processamentos in the plant card (mirrors the colheitas-by-planta block) ─
+const processamentosByPlanta        = ref<Record<string, ProcessamentoSummary[]>>({})
+const processamentosByPlantaLoading = ref<string[]>([])
+const processamentoActionId         = ref<string | null>(null)
+const viewingDeletedProcessamentosFor    = ref<string[]>([])
+const deletedProcessamentosByPlanta      = ref<Record<string, ProcessamentoSummary[]>>({})
+const deletedProcessamentosByPlantaLoading = ref<string[]>([])
+
+async function loadProcessamentosForPlanta(plantaId: string) {
+  if (processamentosByPlantaLoading.value.includes(plantaId)) return
+  processamentosByPlantaLoading.value = [...processamentosByPlantaLoading.value, plantaId]
+  try {
+    const res = await api.get(`/auth/plantas/${plantaId}/processamentos`)
+    if (res.ok) {
+      processamentosByPlanta.value = { ...processamentosByPlanta.value, [plantaId]: await res.json() }
+    }
+  } catch { /* silent */ }
+  finally {
+    processamentosByPlantaLoading.value = processamentosByPlantaLoading.value.filter((id) => id !== plantaId)
+  }
+}
+
+async function loadProcessamentosForAllPlantas() {
+  await Promise.all(plantas.value.map((p) => loadProcessamentosForPlanta(p.id)))
+}
+
+function isViewingDeletedProcessamentosForPlanta(plantaId: string) {
+  return viewingDeletedProcessamentosFor.value.includes(plantaId)
+}
+
+async function toggleDeletedProcessamentosViewForPlanta(plantaId: string) {
+  if (isViewingDeletedProcessamentosForPlanta(plantaId)) {
+    viewingDeletedProcessamentosFor.value = viewingDeletedProcessamentosFor.value.filter((id) => id !== plantaId)
+    return
+  }
+  deletedProcessamentosByPlantaLoading.value = [...deletedProcessamentosByPlantaLoading.value, plantaId]
+  try {
+    const res = await api.get(`/auth/plantas/${plantaId}/processamentos/deleted`)
+    if (!res.ok) { message.error('Erro ao carregar processamentos excluídos'); return }
+    deletedProcessamentosByPlanta.value = { ...deletedProcessamentosByPlanta.value, [plantaId]: await res.json() }
+    viewingDeletedProcessamentosFor.value = [...viewingDeletedProcessamentosFor.value, plantaId]
+  } catch { message.error('Erro de conexão') }
+  finally {
+    deletedProcessamentosByPlantaLoading.value = deletedProcessamentosByPlantaLoading.value.filter((id) => id !== plantaId)
+  }
+}
+
+async function confirmDeleteProcessamento(processamentoId: string, plantaId: string) {
+  const ok = await new Promise<boolean>((resolve) => {
+    dialog.warning({
+      title: 'Excluir processamento?',
+      content: 'O processamento será movido para "excluídos" e poderá ser recuperado depois.',
+      positiveText: 'Excluir', negativeText: 'Cancelar',
+      onPositiveClick: () => resolve(true), onNegativeClick: () => resolve(false), onClose: () => resolve(false),
+    })
+  })
+  if (!ok) return
+  processamentoActionId.value = processamentoId
+  try {
+    const res = await api.delete(`/auth/processamentos/${processamentoId}`)
+    if (!res.ok) { message.error('Erro ao excluir processamento'); return }
+    message.success('Processamento excluído (pode ser recuperado)')
+    await loadProcessamentosForPlanta(plantaId)
+    if (isViewingDeletedProcessamentosForPlanta(plantaId)) {
+      const r = await api.get(`/auth/plantas/${plantaId}/processamentos/deleted`)
+      if (r.ok) deletedProcessamentosByPlanta.value = { ...deletedProcessamentosByPlanta.value, [plantaId]: await r.json() }
+    }
+  } catch { message.error('Erro de conexão') }
+  finally { processamentoActionId.value = null }
+}
+
+async function restoreProcessamentoForPlanta(plantaId: string, processamentoId: string) {
+  processamentoActionId.value = processamentoId
+  try {
+    const res = await api.put(`/auth/processamentos/${processamentoId}/restore`)
+    if (!res.ok) { message.error('Erro ao restaurar processamento'); return }
+    message.success('Processamento restaurado')
+    const cached = deletedProcessamentosByPlanta.value[plantaId]
+    if (cached) {
+      deletedProcessamentosByPlanta.value = {
+        ...deletedProcessamentosByPlanta.value,
+        [plantaId]: cached.filter((pr) => pr.id !== processamentoId),
+      }
+    }
+    const [r1, r2] = await Promise.all([
+      api.get(`/auth/plantas/${plantaId}/processamentos`),
+      api.get(`/auth/plantas/${plantaId}/processamentos/deleted`),
+    ])
+    if (r1.ok) processamentosByPlanta.value = { ...processamentosByPlanta.value, [plantaId]: await r1.json() }
+    if (r2.ok) deletedProcessamentosByPlanta.value = { ...deletedProcessamentosByPlanta.value, [plantaId]: await r2.json() }
+  } catch { message.error('Erro de conexão') }
+  finally { processamentoActionId.value = null }
+}
+
 // Unit-of-measure catalog. Loaded once on mount.
 const unidades                = ref<UnidadeOption[]>([])
 const unidadeSelectOptions    = computed(() =>
@@ -4566,6 +5075,71 @@ const newColheitaComentarioDate     = ref<number | null>(null)
 const colheitaComentarioPosting     = ref(false)
 const colheitaComentarioDeletingId  = ref<string | null>(null)
 const colheitaUnlinkingPlantio      = ref(false)
+
+// ── Processamento (seed processing) — nested under a colheita ───────────────
+interface ProcessamentoSummary {
+  id: string
+  colheita_id: string | null
+  tipo: string | null
+  data_processamento: string | null
+  taxa_germinacao: number | string | null
+  lote: string | null
+  descricao: string | null
+  visibility: Visibility
+  imagem_url: string | null
+  creator: { id: string; username_slug: string | null; nome: string | null } | null
+}
+const PROCESSAMENTO_TIPOS = [
+  { label: 'Extração',      value: 'extracao' },
+  { label: 'Fermentação',   value: 'fermentacao' },
+  { label: 'Secagem',       value: 'secagem' },
+  { label: 'Limpeza',       value: 'limpeza' },
+  { label: 'Tratamento',    value: 'tratamento' },
+  { label: 'Armazenamento', value: 'armazenamento' },
+  { label: 'Outro',         value: 'outro' },
+]
+const PROCESSAMENTO_TIPO_LABELS: Record<string, string> = Object.fromEntries(
+  PROCESSAMENTO_TIPOS.map((t) => [t.value, t.label]),
+)
+// Per-colheita cache of its processamentos, loaded when a colheita modal opens.
+const processamentosByColheita = ref<Record<string, ProcessamentoSummary[]>>({})
+const processamentosLoadingId  = ref<string | null>(null)
+
+// Create modal (scoped to a colheita)
+const showProcessamentoCreateModal = ref(false)
+const processamentoCreating        = ref(false)
+const processamentoCreateColheitaId = ref<string | null>(null)
+const processamentoForm = ref<{ tipo: string | null; data: number | null; taxa: string; lote: string; descricao: string }>(
+  { tipo: null, data: null, taxa: '', lote: '', descricao: '' },
+)
+const processamentoFileInputRef  = ref<HTMLInputElement | null>(null)
+const processamentoFiles         = ref<File[]>([])
+const processamentoFilePreviews  = ref<string[]>([])
+
+// Detail modal
+const showProcessamentoDetail   = ref(false)
+const processamentoDetail       = ref<any | null>(null)
+const processamentoImagens      = ref<any[]>([])
+const processamentoImagensLoading = ref(false)
+const processamentoComentarios  = ref<any[]>([])
+const processamentoComentariosLoading = ref(false)
+const procDetailFileInputRef    = ref<HTMLInputElement | null>(null)
+const procDetailFiles           = ref<File[]>([])
+const procDetailFilePreviews    = ref<string[]>([])
+const procDetailFileDate        = ref<number | null>(null)
+const procDetailUploading       = ref(false)
+const procImagemDeletingId      = ref<string | null>(null)
+const procDetailVisSaving       = ref(false)
+const editingProcFields         = ref(false)
+const procTipoInput             = ref<string | null>(null)
+const procTaxaInput             = ref('')
+const procLoteInput             = ref('')
+const savingProcFields          = ref(false)
+const showProcAnotacaoModal     = ref(false)
+const newProcComentarioText     = ref('')
+const newProcComentarioDate     = ref<number | null>(null)
+const procComentarioPosting     = ref(false)
+const procComentarioDeletingId  = ref<string | null>(null)
 
 const linkPlantioSelectedId         = ref<string | null>(null)
 const linkingPlantio                = ref(false)
@@ -4961,7 +5535,7 @@ async function openColheitaDetail(c: ColheitaSummary) {
   // Push a history entry so the system back button closes the modal first.
   history.pushState({ detailModal: 'colheita' }, '')
   fetchColheitaDetail(c.id)
-  const tasks: Promise<unknown>[] = [loadColheitaImagens(c.id), loadColheitaComentarios(c.id)]
+  const tasks: Promise<unknown>[] = [loadColheitaImagens(c.id), loadColheitaComentarios(c.id), loadProcessamentosForColheita(c.id)]
   if (!c.plantio) tasks.push(loadLinkablePlantios(c.especie_id))
   await Promise.all(tasks)
 }
@@ -5222,6 +5796,345 @@ async function removeColheitaComentario(comentarioId: string) {
     message.success('Comentário excluído')
   } catch { message.error('Erro de conexão') }
   finally { colheitaComentarioDeletingId.value = null }
+}
+
+// ── Processamento handlers (nested under a colheita) ─────────────────────────
+function procTipoLabel(tipo: string | null | undefined): string {
+  return tipo ? (PROCESSAMENTO_TIPO_LABELS[tipo] ?? tipo) : '—'
+}
+
+async function loadProcessamentosForColheita(colheitaId: string) {
+  processamentosLoadingId.value = colheitaId
+  try {
+    const res = await api.get(`/auth/colheitas/${colheitaId}/processamentos`)
+    if (res.ok) {
+      processamentosByColheita.value = { ...processamentosByColheita.value, [colheitaId]: await res.json() }
+    }
+  } catch { /* silent */ }
+  finally { processamentosLoadingId.value = null }
+}
+
+function openProcessamentoCreateForColheita(colheitaId: string) {
+  closingDetailModalViaBack = false
+  processamentoCreateColheitaId.value = colheitaId
+  processamentoForm.value = { tipo: null, data: null, taxa: '', lote: '', descricao: '' }
+  clearProcessamentoCreateFiles()
+  showProcessamentoCreateModal.value = true
+  history.pushState({ modal: 'processamento-create' }, '')
+}
+function cancelProcessamentoCreate() {
+  // Just close — onProcessamentoCreateAfterLeave handles cleanup + history.
+  showProcessamentoCreateModal.value = false
+}
+// Stacked on the colheita detail modal, so consume our own history entry on a
+// non-back close without cascade-closing the colheita modal underneath.
+function onProcessamentoCreateAfterLeave() {
+  clearProcessamentoCreateFiles()
+  if (closingDetailModalViaBack) closingDetailModalViaBack = false
+  else { suppressPopstateClose = true; history.back() }
+}
+function triggerProcessamentoFilePicker() { processamentoFileInputRef.value?.click() }
+async function onProcessamentoFileSelected(e: Event) {
+  const target = e.target as HTMLInputElement
+  const picked = target.files
+  if (!picked || picked.length === 0) return
+  target.value = ''
+  for (let i = 0; i < picked.length; i++) {
+    try {
+      const compressed = await compressImage(picked[i])
+      processamentoFiles.value.push(compressed)
+      processamentoFilePreviews.value.push(URL.createObjectURL(compressed))
+    } catch { message.error(`Erro ao processar "${picked[i].name}"`) }
+  }
+}
+function removeProcessamentoFileAt(idx: number) {
+  const u = processamentoFilePreviews.value[idx]
+  if (u) URL.revokeObjectURL(u)
+  processamentoFiles.value.splice(idx, 1)
+  processamentoFilePreviews.value.splice(idx, 1)
+}
+function clearProcessamentoCreateFiles() {
+  for (const u of processamentoFilePreviews.value) URL.revokeObjectURL(u)
+  processamentoFiles.value = []
+  processamentoFilePreviews.value = []
+  if (processamentoFileInputRef.value) processamentoFileInputRef.value.value = ''
+}
+
+async function handleCreateProcessamento() {
+  const colheitaId = processamentoCreateColheitaId.value
+  if (!colheitaId) return
+  processamentoCreating.value = true
+  try {
+    const imagemIds: string[] = []
+    for (const f of processamentoFiles.value) {
+      try { imagemIds.push(await uploadOneImage(f)) }
+      catch (err) { message.error(`"${f.name}": ${(err as Error).message ?? 'falha no envio'}`) }
+    }
+    const body: Record<string, unknown> = { colheita_id: colheitaId }
+    if (processamentoForm.value.tipo) body.tipo = processamentoForm.value.tipo
+    if (processamentoForm.value.data) body.data_processamento = new Date(processamentoForm.value.data).toISOString().slice(0, 10)
+    if (processamentoForm.value.taxa.trim()) body.taxa_germinacao = processamentoForm.value.taxa.trim()
+    if (processamentoForm.value.lote.trim()) body.lote = processamentoForm.value.lote.trim()
+    if (processamentoForm.value.descricao.trim()) body.descricao = processamentoForm.value.descricao.trim()
+    if (imagemIds.length) body.imagem_ids = imagemIds
+    const res = await api.post('/auth/processamentos', body)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Erro ao criar processamento'); return }
+    message.success('Processamento criado!')
+    showProcessamentoCreateModal.value = false // onProcessamentoCreateAfterLeave clears files + history
+    await loadProcessamentosForColheita(colheitaId)
+    loadProcessamentosForAllPlantas() // keep the plant-card lists in sync
+  } catch { message.error('Erro de conexão') }
+  finally { processamentoCreating.value = false }
+}
+
+async function openProcessamentoDetail(p: ProcessamentoSummary) {
+  closingDetailModalViaBack = false
+  processamentoDetail.value = p
+  showProcessamentoDetail.value = true
+  processamentoImagens.value = []
+  processamentoComentarios.value = []
+  newProcComentarioText.value = ''
+  newProcComentarioDate.value = null
+  editingProcFields.value = false
+  clearProcDetailFile()
+  // Push a history entry so the system back button closes this nested modal
+  // first (it sits on top of the still-open colheita detail modal).
+  history.pushState({ detailModal: 'processamento' }, '')
+  fetchProcessamentoDetail(p.id)
+  await Promise.all([loadProcessamentoImagens(p.id), loadProcessamentoComentarios(p.id)])
+}
+// Cleanup + back-button bookkeeping. Because the processamento modal is stacked
+// on the colheita detail modal, a non-back close consumes its own history entry
+// via `suppressPopstateClose` so the colheita modal underneath stays open.
+function onProcessamentoDetailAfterLeave() {
+  processamentoDetail.value = null
+  processamentoImagens.value = []
+  processamentoComentarios.value = []
+  clearProcDetailFile()
+  newProcComentarioText.value = ''
+  newProcComentarioDate.value = null
+  editingProcFields.value = false
+  if (closingDetailModalViaBack) closingDetailModalViaBack = false
+  else { suppressPopstateClose = true; history.back() }
+}
+async function fetchProcessamentoDetail(id: string) {
+  try {
+    const res = await api.get(`/auth/processamentos/${id}`)
+    if (!res.ok) return
+    const full = await res.json()
+    if (processamentoDetail.value && processamentoDetail.value.id === id) {
+      processamentoDetail.value = { ...processamentoDetail.value, ...full }
+    }
+  } catch { /* silent */ }
+}
+function closeProcessamentoDetail() { showProcessamentoDetail.value = false }
+
+async function loadProcessamentoImagens(id: string) {
+  processamentoImagensLoading.value = true
+  try {
+    const res = await api.get(`/auth/processamentos/${id}/imagens`)
+    if (res.ok) processamentoImagens.value = await res.json()
+  } catch { /* silent */ }
+  finally { processamentoImagensLoading.value = false }
+}
+async function loadProcessamentoComentarios(id: string) {
+  processamentoComentariosLoading.value = true
+  try {
+    const res = await api.get(`/auth/processamentos/${id}/comentarios`)
+    if (res.ok) processamentoComentarios.value = await res.json()
+  } catch { /* silent */ }
+  finally { processamentoComentariosLoading.value = false }
+}
+
+function triggerProcDetailFilePicker() { procDetailFileInputRef.value?.click() }
+async function onProcDetailFileSelected(e: Event) {
+  const target = e.target as HTMLInputElement
+  const picked = target.files
+  if (!picked || picked.length === 0) return
+  target.value = ''
+  for (let i = 0; i < picked.length; i++) {
+    try {
+      const compressed = await compressImage(picked[i])
+      procDetailFiles.value.push(compressed)
+      procDetailFilePreviews.value.push(URL.createObjectURL(compressed))
+    } catch { message.error(`Erro ao processar "${picked[i].name}"`) }
+  }
+}
+function removeProcDetailFileAt(idx: number) {
+  const u = procDetailFilePreviews.value[idx]
+  if (u) URL.revokeObjectURL(u)
+  procDetailFiles.value.splice(idx, 1)
+  procDetailFilePreviews.value.splice(idx, 1)
+}
+function clearProcDetailFile() {
+  for (const u of procDetailFilePreviews.value) URL.revokeObjectURL(u)
+  procDetailFiles.value = []
+  procDetailFilePreviews.value = []
+  procDetailFileDate.value = null
+  if (procDetailFileInputRef.value) procDetailFileInputRef.value.value = ''
+}
+async function handleAddProcDetailPhotos() {
+  if (procDetailFiles.value.length === 0 || !processamentoDetail.value) return
+  procDetailUploading.value = true
+  let added = 0
+  try {
+    for (const f of procDetailFiles.value) {
+      let imagemId: string
+      try { imagemId = await uploadOneImage(f) }
+      catch (err) { message.error(`"${f.name}": ${(err as Error).message ?? 'falha no envio'}`); continue }
+      const dateMillis = procDetailFileDate.value ?? Date.now()
+      const linkRes = await api.post(`/auth/processamentos/${processamentoDetail.value.id}/imagens`, {
+        imagem_id: imagemId,
+        data_da_imagem: new Date(dateMillis).toISOString().slice(0, 10),
+      })
+      if (linkRes.ok) added++
+      else message.error(`"${f.name}": falha ao vincular`)
+    }
+    clearProcDetailFile()
+    await loadProcessamentoImagens(processamentoDetail.value.id)
+    if (added > 0) message.success(`${added} ${added === 1 ? 'foto adicionada' : 'fotos adicionadas'}`)
+  } catch { message.error('Erro de conexão') }
+  finally { procDetailUploading.value = false }
+}
+async function removeProcImage(imagemId: string) {
+  if (!processamentoDetail.value) return
+  const ok = await new Promise<boolean>((resolve) => {
+    dialog.warning({
+      title: 'Excluir foto?', content: 'Esta foto será removida do processamento.',
+      positiveText: 'Excluir', negativeText: 'Cancelar',
+      onPositiveClick: () => resolve(true), onNegativeClick: () => resolve(false), onClose: () => resolve(false),
+    })
+  })
+  if (!ok) return
+  procImagemDeletingId.value = imagemId
+  try {
+    const res = await api.delete(`/auth/processamentos/${processamentoDetail.value.id}/imagens/${imagemId}`)
+    if (!res.ok) { message.error('Erro ao excluir foto'); return }
+    processamentoImagens.value = processamentoImagens.value.filter((i) => i.id !== imagemId)
+    message.success('Foto excluída')
+  } catch { message.error('Erro de conexão') }
+  finally { procImagemDeletingId.value = null }
+}
+async function postProcComentario() {
+  if (!processamentoDetail.value) return
+  const text = newProcComentarioText.value.trim()
+  if (!text) return
+  procComentarioPosting.value = true
+  try {
+    const body: Record<string, unknown> = { comentario: text }
+    if (newProcComentarioDate.value) body.data_do_comentario = new Date(newProcComentarioDate.value).toISOString().slice(0, 10)
+    const res = await api.post(`/auth/processamentos/${processamentoDetail.value.id}/comentarios`, body)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Erro ao adicionar comentário'); return }
+    processamentoComentarios.value = [...processamentoComentarios.value, data]
+    newProcComentarioText.value = ''
+    newProcComentarioDate.value = null
+    showProcAnotacaoModal.value = false
+    message.success('Comentário adicionado')
+  } catch { message.error('Erro de conexão') }
+  finally { procComentarioPosting.value = false }
+}
+async function removeProcComentario(comentarioId: string) {
+  if (!processamentoDetail.value) return
+  procComentarioDeletingId.value = comentarioId
+  try {
+    const res = await api.delete(`/auth/processamentos/${processamentoDetail.value.id}/comentarios/${comentarioId}`)
+    if (!res.ok) { message.error('Erro ao excluir comentário'); return }
+    processamentoComentarios.value = processamentoComentarios.value.filter((c) => c.id !== comentarioId)
+    message.success('Comentário excluído')
+  } catch { message.error('Erro de conexão') }
+  finally { procComentarioDeletingId.value = null }
+}
+function startEditProcFields() {
+  if (!processamentoDetail.value) return
+  editingProcFields.value = true
+  procTipoInput.value = processamentoDetail.value.tipo ?? null
+  procTaxaInput.value = processamentoDetail.value.taxa_germinacao == null ? '' : String(processamentoDetail.value.taxa_germinacao)
+  procLoteInput.value = processamentoDetail.value.lote ?? ''
+}
+function cancelEditProcFields() { editingProcFields.value = false }
+async function saveProcFields() {
+  if (!processamentoDetail.value) return
+  const taxa = procTaxaInput.value.trim()
+  if (taxa && !/^\d+(\.\d+)?$/.test(taxa)) { message.warning('Taxa de germinação deve ser um número (ex: 95)'); return }
+  savingProcFields.value = true
+  try {
+    const id = processamentoDetail.value.id
+    // tipo lives on the record; persist via a full PUT? There's no generic tipo
+    // endpoint — tipo is set at creation. We persist taxa + lote here (the
+    // buyer-facing fields) via their dedicated endpoints.
+    const taxaRes = await api.put(`/auth/processamentos/${id}/germinacao`, { taxa_germinacao: taxa })
+    const taxaData = await taxaRes.json().catch(() => ({}))
+    if (!taxaRes.ok) { message.error(taxaData?.error ?? 'Erro ao salvar taxa'); return }
+    processamentoDetail.value.taxa_germinacao = taxaData.taxa_germinacao
+    const loteRes = await api.put(`/auth/processamentos/${id}/lote`, { lote: procLoteInput.value.trim() })
+    const loteData = await loteRes.json().catch(() => ({}))
+    if (!loteRes.ok) { message.error(loteData?.error ?? 'Erro ao salvar lote'); return }
+    processamentoDetail.value.lote = loteData.lote
+    editingProcFields.value = false
+    message.success('Processamento atualizado')
+    if (processamentoDetail.value.colheita_id) await loadProcessamentosForColheita(processamentoDetail.value.colheita_id)
+  } catch { message.error('Erro de conexão') }
+  finally { savingProcFields.value = false }
+}
+async function changeProcDetailVisibility(next: Visibility) {
+  if (!processamentoDetail.value) return
+  if (next === processamentoDetail.value.visibility) return
+  const current = processamentoDetail.value.visibility
+  const isSharingMore =
+    (current === 'private' && (next === 'public' || next === 'super_public')) ||
+    (current === 'public'  && next === 'super_public')
+  if (isSharingMore) {
+    const ok = await new Promise<boolean>((resolve) => {
+      dialog.warning({
+        title: `Mudar visibilidade do processamento para "${VIS_LABELS[next]}"?`,
+        content: VIS_DESCRIPTIONS[next] + ' Você pode reverter a qualquer momento.',
+        positiveText: 'Confirmar', negativeText: 'Cancelar',
+        onPositiveClick: () => resolve(true), onNegativeClick: () => resolve(false), onClose: () => resolve(false),
+      })
+    })
+    if (!ok) return
+  }
+  procDetailVisSaving.value = true
+  try {
+    const res = await api.put(`/auth/processamentos/${processamentoDetail.value.id}/visibility`, { visibility: next })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Erro ao alterar visibilidade'); return }
+    const newVis = (data.visibility ?? next) as Visibility
+    processamentoDetail.value.visibility = newVis
+    message.success(`Processamento agora é ${VIS_LABELS[newVis].toLowerCase()}`)
+  } catch { message.error('Erro de conexão') }
+  finally { procDetailVisSaving.value = false }
+}
+async function removeProcessamento() {
+  if (!processamentoDetail.value) return
+  const ok = await new Promise<boolean>((resolve) => {
+    dialog.warning({
+      title: 'Excluir processamento?', content: 'O registro será movido para a lixeira.',
+      positiveText: 'Excluir', negativeText: 'Cancelar',
+      onPositiveClick: () => resolve(true), onNegativeClick: () => resolve(false), onClose: () => resolve(false),
+    })
+  })
+  if (!ok) return
+  try {
+    const colheitaId = processamentoDetail.value.colheita_id
+    const res = await api.delete(`/auth/processamentos/${processamentoDetail.value.id}`)
+    if (!res.ok) { message.error('Erro ao excluir processamento'); return }
+    message.success('Processamento excluído')
+    showProcessamentoDetail.value = false
+    if (colheitaId) await loadProcessamentosForColheita(colheitaId)
+    loadProcessamentosForAllPlantas() // keep the plant-card lists in sync
+  } catch { message.error('Erro de conexão') }
+}
+async function shareProcessamento(id: string) {
+  const url = window.location.origin + router.resolve({ name: 'processamento-detail', params: { processamentoId: id } }).href
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try { await navigator.share({ title: 'Processamento', url }); return }
+    catch (err) { if ((err as Error)?.name === 'AbortError') return }
+  }
+  try { await navigator.clipboard.writeText(url); message.success(`Link copiado: ${url}`) }
+  catch { message.info(url, { duration: 8000 }) }
 }
 
 // ── Colheita quantity + unidade inline edit ────────────────────────────────

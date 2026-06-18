@@ -4,6 +4,7 @@ import { PlantaAuthService } from '../planta/plantaAuthService';
 import { PlantioAuthService } from './plantioAuthService';
 import { Visibility, isValidVisibility, visibilityFromBoolean } from '../social/socialGraphService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
+import { DENUNCIA_ATIVA } from '../social/denunciaService';
 import { ZarcService } from '../geo/zarcService';
 
 interface CreatePlantioInput {
@@ -194,7 +195,7 @@ export class PlantioService {
                 // For non-owners we still respect each plantio's own privacy.
                 OR: [
                     { created_by: viewerId },
-                    { visibility: 'super_public', denounced: false },
+                    { visibility: 'super_public', denuncias: { none: DENUNCIA_ATIVA } },
                 ],
             },
             orderBy: { created_at: 'desc' },
@@ -225,7 +226,7 @@ export class PlantioService {
         const plantios = await prisma.plantio.findMany({
             where: {
                 visibility: 'super_public',
-                denounced: false,
+                denuncias: { none: DENUNCIA_ATIVA },
                 deleted: false,
                 created_by: { not: viewerId },
             },
@@ -250,8 +251,7 @@ export class PlantioService {
                 data_plantio: true,
                 descricao: true,
                 visibility: true,
-                denounced: true,
-                allowed: true,
+                denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 },
                 created_by: true,
                 created_at: true,
                 especie: { select: { id: true, nome_cientifico: true, genero: true, familia: true } },
@@ -285,10 +285,11 @@ export class PlantioService {
         });
 
         const isOwner = plantio.created_by === viewerId;
-        const { plantio_imagens, planta_ou_semente, public_changes, ...rest } = plantio;
+        const { plantio_imagens, planta_ou_semente, public_changes, denuncias, ...rest } = plantio;
         return {
             ...rest,
             zarc,
+            denounced: (denuncias?.length ?? 0) > 0,
             creator: toUserProfile(rest.creator),
             visibility_creator: toUserProfile(public_changes[0]?.public_changer ?? null),
             // Back-compat: also expose `public` boolean for existing frontends.
@@ -377,8 +378,7 @@ export class PlantioService {
         data_plantio: true,
         descricao: true,
         visibility: true,
-        denounced: true,
-        allowed: true,
+        denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 },
         created_by: true,
         created_at: true,
         especie: { select: { id: true, nome_cientifico: true } },
@@ -400,8 +400,7 @@ export class PlantioService {
         descricao: p.descricao,
         visibility: p.visibility,
         public: p.visibility === 'super_public', // back-compat
-        denounced: p.denounced,
-        allowed: p.allowed,
+        denounced: (p.denuncias?.length ?? 0) > 0,
         created_by: p.created_by,
         created_at: p.created_at,
         especie: p.especie,

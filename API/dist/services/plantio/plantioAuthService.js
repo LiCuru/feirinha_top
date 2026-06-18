@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.PlantioAuthService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
+const denunciaService_1 = require("../social/denunciaService");
 const socialGraphService_1 = require("../social/socialGraphService");
 /**
  * Authorization helper for plantio (planting record). Same visibility-aware
@@ -36,7 +37,7 @@ class PlantioAuthService {
     static async canView(usuarioId, plantioId) {
         const plantio = await prismaClient_1.prisma.plantio.findUnique({
             where: { id: plantioId },
-            select: { created_by: true, visibility: true, denounced: true },
+            select: { created_by: true, visibility: true, denuncias: { where: denunciaService_1.DENUNCIA_ATIVA, select: { id: true }, take: 1 } },
         });
         if (!plantio)
             return false;
@@ -44,8 +45,8 @@ class PlantioAuthService {
             return true;
         if (await this.isRootAdmin(usuarioId))
             return true;
-        if (plantio.denounced)
-            return false;
+        if (plantio.denuncias.length > 0)
+            return false; // denounced (derived)
         if (await socialGraphService_1.SocialGraphService.isBlocked(usuarioId, plantio.created_by))
             return false;
         if (plantio.visibility === 'super_public')

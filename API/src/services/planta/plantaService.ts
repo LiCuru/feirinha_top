@@ -3,6 +3,7 @@ import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { PlantaAuthService } from './plantaAuthService';
 import { Visibility, isValidVisibility, visibilityFromBoolean } from '../social/socialGraphService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
+import { DENUNCIA_ATIVA } from '../social/denunciaService';
 
 interface CreatePlantaInput {
     /** Optional: existing especie_id. */
@@ -229,7 +230,7 @@ export class PlantaService {
         const plantas = await prisma.plantaOuSemente.findMany({
             where: {
                 visibility: 'super_public',
-                denounced: false,
+                denuncias: { none: DENUNCIA_ATIVA },
                 created_by: { not: viewerId },
                 deleted_at: null,
             },
@@ -252,8 +253,7 @@ export class PlantaService {
                 especie_id: true,
                 grupo_id: true,
                 visibility: true,
-                denounced: true,
-                allowed: true,
+                denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 },
                 created_by: true,
                 created_at: true,
                 especie: { select: { id: true, nome_cientifico: true, genero: true, familia: true } },
@@ -264,12 +264,13 @@ export class PlantaService {
         if (!planta) throw new NotFoundError('Planta');
 
         const isOwner = planta.created_by === viewerId;
-        const { planta_nomes, planta_descricoes, ...rest } = planta;
+        const { planta_nomes, planta_descricoes, denuncias, ...rest } = planta;
         const canShare = isOwner
             ? !(await this.hasExternalContributions(plantaId, planta.created_by))
             : false;
         return {
             ...rest,
+            denounced: (denuncias?.length ?? 0) > 0,
             // Back-compat: also expose a boolean `public` derived from visibility,
             // so the existing frontend (which still reads `p.public`) keeps working.
             public: rest.visibility === 'super_public',
@@ -481,8 +482,7 @@ export class PlantaService {
         especie_id: true,
         grupo_id: true,
         visibility: true,
-        denounced: true,
-        allowed: true,
+        denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 },
         created_by: true,
         created_at: true,
         deleted_at: true,
@@ -531,7 +531,7 @@ export class PlantaService {
                 data_plantio: true,
                 descricao: true,
                 visibility: true,
-                denounced: true,
+                denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 },
                 created_at: true,
                 creator: { select: userProfileSelect },
                 plantio_imagens: {
@@ -551,8 +551,7 @@ export class PlantaService {
         visibility: p.visibility,
         // Back-compat boolean for existing frontends still reading p.public.
         public: p.visibility === 'super_public',
-        denounced: p.denounced,
-        allowed: p.allowed,
+        denounced: (p.denuncias?.length ?? 0) > 0,
         created_by: p.created_by,
         created_at: p.created_at,
         deleted_at: p.deleted_at ?? null,
@@ -583,7 +582,7 @@ export class PlantaService {
             descricao: pl.descricao,
             visibility: pl.visibility,
             public: pl.visibility === 'super_public', // back-compat
-            denounced: pl.denounced,
+            denounced: (pl.denuncias?.length ?? 0) > 0,
             created_at: pl.created_at,
             imagem_url: pl.plantio_imagens[0]?.imagem?.imagem_url ?? null,
             creator: toUserProfile(pl.creator),

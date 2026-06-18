@@ -85,6 +85,7 @@ import { EfiPixService } from '../src/services/marketplace/efiPixService';
 import { PlantaService } from '../src/services/planta/plantaService';
 import { PlantioService } from '../src/services/plantio/plantioService';
 import { ColheitaService } from '../src/services/colheita/colheitaService';
+import { ProcessamentoService } from '../src/services/processamento/processamentoService';
 
 const RESET = process.argv.includes('--reset');
 const WITH_EFI = process.argv.includes('--with-efi');
@@ -161,6 +162,7 @@ const LISTINGS: SeedListing[] = [
 // "created" vs "skipped (already existed)".
 const counters = {
     usuarios: 0, bios: 0, listings: 0, listings_vinculados: 0, imagens: 0, enderecos: 0,
+    plantas: 0, plantios: 0, colheitas: 0, processamentos: 0,
     compras_pending: 0, compras_paid: 0, compras_separado: 0, compras_conferido: 0,
     compras_entregue: 0, compras_nao_entregue: 0, compras_reembolsado: 0,
     compras_cancelado: 0, compras_cart: 0, compras_multi_item: 0,
@@ -318,14 +320,30 @@ async function ensureListings(byEmail: Record<string, string>): Promise<Record<s
 }
 
 /**
- * Wire up a sample provenance link. Builds a proper planta → plantio → colheita
- * chain for the seller so the records show up grouped under the plant in Minhas
- * Plantas (MinhasPlantas.vue is planta-centric: it lists plantios/colheitas
- * nested under a `planta`, so a standalone especie-only plantio would never
- * appear there). The plantio is created under the planta and the colheita under
- * the plantio, then both are linked to the "Sementes de Tomate Cereja" listing —
- * ProdutoVendaService.update promotes them to super_public so buyers can open
- * them. Idempotent: skips if the listing already carries a plantio link.
+ * Mint `imagem` rows from LoremFlickr keywords (one photo per keyword), owned by
+ * `uploaderId` so the plantio/colheita/processamento image services accept them
+ * (they validate `uploaded_by === creator`). `lockBase` keeps the per-gallery
+ * `lock=<n>` values distinct so each shot in a gallery resolves to a different
+ * photo and re-runs stay stable. Returns the created imagem ids in order.
+ */
+async function seedImagens(uploaderId: string, keywords: string[], lockBase = 1): Promise<string[]> {
+    const ids: string[] = [];
+    for (let i = 0; i < keywords.length; i++) {
+        const url = `https://loremflickr.com/600/400/${keywords[i]}?lock=${lockBase + i}`;
+        const img = await prisma.imagem.create({ data: { imagem_url: url, uploaded_by: uploaderId } });
+        ids.push(img.id);
+        counters.imagens++;
+    }
+    return ids;
+}
+
+/**
+ * Wire up the listing-linked provenance chain. Builds a proper planta → plantio
+ * → colheita → processamento chain for the seller (each record carrying photos)
+ * so they show up grouped under the plant in Minhas Plantas, then links all
+ * three to the "Sementes de Tomate Cereja" listing — ProdutoVendaService.update
+ * promotes them to super_public so buyers can open them. Idempotent: skips if
+ * the listing already carries a plantio link.
  */
 async function ensureProvenanciaLink(sellerId: string, produtoId: string | undefined): Promise<void> {
     if (!produtoId) return;
@@ -337,18 +355,189 @@ async function ensureProvenanciaLink(sellerId: string, produtoId: string | undef
         especie_nome_cientifico: 'Solanum lycopersicum',
         descricao: 'Variedade crioula de tomate cereja mantida pela Ana — fonte das sementes vendidas na feirinha.',
     } as any);
+    counters.plantas++;
     const plantio: { id: string } = await PlantioService.create(sellerId, {
         planta_ou_semente_id: planta.id,
         data_plantio: '2026-02-15',
         descricao: 'Semeadura do tomate cereja crioulo em canteiro suspenso, mudas próprias.',
+        imagem_ids: await seedImagens(sellerId, ['tomato', 'seedling', 'garden'], 1000),
     } as any);
+    counters.plantios++;
     const colheita: { id: string } = await ColheitaService.create(sellerId, {
         plantio_id: plantio.id,
         data_colheita: '2026-05-20',
         descricao: 'Colheita do tomate cereja — frutos selecionados para extração das sementes.',
+        imagem_ids: await seedImagens(sellerId, ['tomato', 'harvest'], 1010),
     } as any);
-    await ProdutoVendaService.update(produtoId, sellerId, { plantio_id: plantio.id, colheita_id: colheita.id });
+    counters.colheitas++;
+    const processamento: { id: string } = await ProcessamentoService.create(sellerId, {
+        colheita_id: colheita.id,
+        tipo: 'fermentacao',
+        data_processamento: '2026-05-25',
+        taxa_germinacao: 95,
+        lote: 'TC-2026-01',
+        descricao: 'Fermentação da polpa por 3 dias, lavagem, secagem à sombra e teste de germinação (95%).',
+        imagem_ids: await seedImagens(sellerId, ['seeds', 'drying'], 1020),
+    } as any);
+    counters.processamentos++;
+    await ProdutoVendaService.update(produtoId, sellerId, {
+        plantio_id: plantio.id,
+        colheita_id: colheita.id,
+        processamento_id: processamento.id,
+    });
     counters.listings_vinculados++;
+}
+
+// ─── Provenance chains (many plantas/plantios/colheitas/processamentos) ──────
+// Standalone (not listing-linked) chains that populate Minhas Plantas richly for
+// each seller, with photos on every plantio/colheita/processamento. Each planta
+// is created once (idempotency keys on planta_nome + created_by).
+interface SeedProcessamento { tipo: string; data: string; taxa?: number; lote?: string; descricao: string; fotos: string[] }
+interface SeedColheita { data: string; quantidade?: number; descricao: string; fotos: string[]; processamentos: SeedProcessamento[] }
+interface SeedPlantio { data: string; descricao: string; fotos: string[]; colheitas: SeedColheita[] }
+interface SeedChain {
+    sellerEmail: string;
+    plantaNome: string;
+    especie: string;
+    plantaDescricao: string;
+    plantios: SeedPlantio[];
+}
+const PROVENANCE_CHAINS: SeedChain[] = [
+    // ── Maria ──────────────────────────────────────────────────────────────
+    {
+        sellerEmail: 'maria.seller@example.com', plantaNome: 'Alface Crespa Crioula',
+        especie: 'Lactuca sativa', plantaDescricao: 'Alface crespa de polinização aberta, sementes próprias há 5 safras.',
+        plantios: [{
+            data: '2026-01-10', descricao: 'Semeadura em bandeja, transplante após 21 dias.', fotos: ['lettuce', 'seedling'],
+            colheitas: [{
+                data: '2026-03-05', quantidade: 2, descricao: 'Plantas mães deixadas para subir a semente (pendoamento).', fotos: ['lettuce', 'harvest'],
+                processamentos: [
+                    { tipo: 'limpeza', data: '2026-03-20', taxa: 90, lote: 'AL-01', descricao: 'Trilhagem manual e peneiramento das sementes.', fotos: ['seeds', 'gardening'] },
+                    { tipo: 'secagem', data: '2026-03-22', taxa: 90, lote: 'AL-01', descricao: 'Secagem à sombra por 7 dias.', fotos: ['seeds', 'drying'] },
+                ],
+            }],
+        }],
+    },
+    {
+        sellerEmail: 'maria.seller@example.com', plantaNome: 'Cenoura Brasília',
+        especie: 'Daucus carota', plantaDescricao: 'Cenoura Brasília adaptada ao calor, produção de semente no 2º ano.',
+        plantios: [
+            {
+                data: '2026-01-15', descricao: 'Canteiro a pleno sol, desbaste após germinação.', fotos: ['carrot', 'garden'],
+                colheitas: [{
+                    data: '2026-04-20', quantidade: 5, descricao: 'Raízes-mãe selecionadas para replantio e umbelas.', fotos: ['carrot', 'harvest'],
+                    processamentos: [{ tipo: 'limpeza', data: '2026-04-25', taxa: 85, lote: 'CE-02', descricao: 'Debulha das umbelas e remoção das aristas.', fotos: ['seeds', 'sprout'] }],
+                }],
+            },
+            {
+                data: '2026-02-01', descricao: 'Segundo plantio escalonado para semente.', fotos: ['carrot', 'vegetable'],
+                colheitas: [{
+                    data: '2026-05-10', quantidade: 4, descricao: 'Colheita das umbelas maduras.', fotos: ['carrot', 'farm'],
+                    processamentos: [{ tipo: 'secagem', data: '2026-05-15', taxa: 87, lote: 'CE-03', descricao: 'Secagem e ensaque em saco de papel.', fotos: ['seeds', 'drying'] }],
+                }],
+            },
+        ],
+    },
+    // ── José ───────────────────────────────────────────────────────────────
+    {
+        sellerEmail: 'jose.seller@example.com', plantaNome: 'Milho Crioulo Palha Roxa',
+        especie: 'Zea mays', plantaDescricao: 'Milho crioulo de palha roxa, mantido pela família há gerações.',
+        plantios: [{
+            data: '2025-10-01', descricao: 'Plantio direto no início das águas, 1 m entre fileiras.', fotos: ['corn', 'field'],
+            colheitas: [{
+                data: '2026-02-15', quantidade: 30, descricao: 'Espigas selecionadas das melhores plantas para semente.', fotos: ['corn', 'harvest'],
+                processamentos: [
+                    { tipo: 'secagem', data: '2026-02-20', taxa: 92, lote: 'MI-04', descricao: 'Secagem das espigas no paiol por 30 dias.', fotos: ['corn', 'seeds'] },
+                    { tipo: 'armazenamento', data: '2026-03-22', taxa: 92, lote: 'MI-04', descricao: 'Debulha e armazenamento em garrafa com cinza.', fotos: ['seeds', 'storage'] },
+                ],
+            }],
+        }],
+    },
+    {
+        sellerEmail: 'jose.seller@example.com', plantaNome: 'Feijão Carioca Crioulo',
+        especie: 'Phaseolus vulgaris', plantaDescricao: 'Feijão carioquinha de ciclo curto, resistente na seca.',
+        plantios: [{
+            data: '2025-11-10', descricao: 'Semeadura adensada para boa produção de vagem.', fotos: ['beans', 'plant'],
+            colheitas: [{
+                data: '2026-02-28', quantidade: 12, descricao: 'Arranquio das plantas com vagens secas.', fotos: ['beans', 'harvest'],
+                processamentos: [{ tipo: 'limpeza', data: '2026-03-05', taxa: 88, lote: 'FE-05', descricao: 'Batção em saco e ventilação para tirar a palha.', fotos: ['beans', 'seeds'] }],
+            }],
+        }],
+    },
+    // ── Ana ────────────────────────────────────────────────────────────────
+    {
+        sellerEmail: 'ana.seller@example.com', plantaNome: 'Abóbora Moranga',
+        especie: 'Cucurbita maxima', plantaDescricao: 'Moranga de mesa, frutos grandes e doces para extração de semente.',
+        plantios: [{
+            data: '2025-09-20', descricao: 'Covas adubadas com esterco curtido, condução rasteira.', fotos: ['pumpkin', 'garden'],
+            colheitas: [{
+                data: '2026-02-10', quantidade: 8, descricao: 'Frutos maduros colhidos com cabo seco.', fotos: ['pumpkin', 'harvest'],
+                processamentos: [
+                    { tipo: 'extracao', data: '2026-02-12', descricao: 'Abertura dos frutos e separação das sementes da polpa.', fotos: ['seeds', 'pumpkin'] },
+                    { tipo: 'secagem', data: '2026-02-18', taxa: 94, lote: 'AB-06', descricao: 'Lavagem e secagem em tela por 10 dias.', fotos: ['seeds', 'drying'] },
+                ],
+            }],
+        }],
+    },
+    {
+        sellerEmail: 'ana.seller@example.com', plantaNome: 'Pimenta Dedo-de-Moça',
+        especie: 'Capsicum baccatum', plantaDescricao: 'Pimenta dedo-de-moça de cheiro forte, ótima para conserva e semente.',
+        plantios: [{
+            data: '2025-12-05', descricao: 'Mudas em copo, transplante após 40 dias.', fotos: ['chili', 'seedling'],
+            colheitas: [{
+                data: '2026-04-01', quantidade: 3, descricao: 'Frutos vermelhos maduros colhidos para semente.', fotos: ['chili', 'pepper'],
+                processamentos: [{ tipo: 'fermentacao', data: '2026-04-05', taxa: 80, lote: 'PI-07', descricao: 'Extração, breve fermentação, lavagem e secagem.', fotos: ['seeds', 'chili'] }],
+            }],
+        }],
+    },
+];
+
+/**
+ * Create the standalone provenance chains above (plantas/plantios/colheitas/
+ * processamentos with photos). Idempotent per-planta: skips a chain whose planta
+ * (nome + creator) already exists.
+ */
+async function ensureProvenanceChains(byEmail: Record<string, string>): Promise<void> {
+    let lock = 2000; // distinct LoremFlickr locks across all galleries
+    for (const chain of PROVENANCE_CHAINS) {
+        const sellerId = byEmail[chain.sellerEmail];
+        if (!sellerId) continue;
+        const existing = await prisma.plantaNome.findFirst({
+            where: { nome: chain.plantaNome, created_by: sellerId }, select: { id: true },
+        });
+        if (existing) continue; // already seeded on a previous run
+
+        const planta: { id: string } = await PlantaService.create(sellerId, {
+            nome: chain.plantaNome, especie_nome_cientifico: chain.especie, descricao: chain.plantaDescricao,
+        } as any);
+        counters.plantas++;
+
+        for (const pl of chain.plantios) {
+            const plantio: { id: string } = await PlantioService.create(sellerId, {
+                planta_ou_semente_id: planta.id, data_plantio: pl.data, descricao: pl.descricao,
+                imagem_ids: await seedImagens(sellerId, pl.fotos, lock),
+            } as any);
+            lock += 10; counters.plantios++;
+
+            for (const co of pl.colheitas) {
+                const colheita: { id: string } = await ColheitaService.create(sellerId, {
+                    plantio_id: plantio.id, data_colheita: co.data,
+                    quantidade_colhida: co.quantidade ?? null, descricao: co.descricao,
+                    imagem_ids: await seedImagens(sellerId, co.fotos, lock),
+                } as any);
+                lock += 10; counters.colheitas++;
+
+                for (const pr of co.processamentos) {
+                    await ProcessamentoService.create(sellerId, {
+                        colheita_id: colheita.id, tipo: pr.tipo, data_processamento: pr.data,
+                        taxa_germinacao: pr.taxa ?? null, lote: pr.lote ?? null, descricao: pr.descricao,
+                        imagem_ids: await seedImagens(sellerId, pr.fotos, lock),
+                    } as any);
+                    lock += 10; counters.processamentos++;
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -540,8 +729,11 @@ async function main(): Promise<void> {
     const produtos = await ensureListings(byEmail);
 
     // Phase 4b — sample provenance link: Ana's crioula tomato seeds point at the
-    // plantio + colheita they came from (promotes those records to super_public).
+    // plantio + colheita + processamento they came from (promotes those records
+    // to super_public). Then a broader set of plantas/plantios/colheitas/
+    // processamentos (with photos) across all sellers populates Minhas Plantas.
     await ensureProvenanciaLink(ana, produtos['Sementes de Tomate Cereja']);
+    await ensureProvenanceChains(byEmail);
 
     // Bail out of the order/review/chat block if any compra already exists for
     // these buyers — that means a previous run already covered all of this.
@@ -773,7 +965,12 @@ function printSummary(): void {
     console.log(`    usuários criados        : ${counters.usuarios}  (login: <email>/${PASS})`);
     console.log(`    bios criadas            : ${counters.bios}`);
     console.log(`    listings criados        : ${counters.listings}`);
+    console.log(`    listings c/ proveniência: ${counters.listings_vinculados}`);
     console.log(`    imagens placeholder     : ${counters.imagens}`);
+    console.log(`    plantas criadas         : ${counters.plantas}`);
+    console.log(`    plantios criados        : ${counters.plantios}`);
+    console.log(`    colheitas criadas       : ${counters.colheitas}`);
+    console.log(`    processamentos criados  : ${counters.processamentos}`);
     console.log(`    endereços de entrega    : ${counters.enderecos}`);
     console.log( '    compras por status:');
     console.log(`       pending              : ${counters.compras_pending}`);

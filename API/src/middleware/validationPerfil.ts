@@ -403,6 +403,79 @@ export const linkColheitaPlantioBody = Joi.object({
     plantio_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
 });
 
+// ── Processamento (seed processing / beneficiamento) ────────────────────────
+const PROCESSAMENTO_TIPOS = ['extracao', 'fermentacao', 'secagem', 'limpeza', 'tratamento', 'armazenamento', 'outro'];
+
+export const processamentoIdParams = Joi.object({
+    processamentoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const processamentoImagemParams = Joi.object({
+    processamentoId:       Joi.string().guid({ version: ['uuidv4'] }).required(),
+    processamentoImagemId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const processamentoComentarioParams = Joi.object({
+    processamentoId:           Joi.string().guid({ version: ['uuidv4'] }).required(),
+    processamentoComentarioId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const createProcessamentoBody = Joi.object({
+    colheita_id:              Joi.string().guid({ version: ['uuidv4'] }).optional(),
+    especie_id:               Joi.string().guid({ version: ['uuidv4'] }).optional(),
+    especie_nome_cientifico:  Joi.string().trim().min(2).max(255).optional().allow('', null),
+    grupo_id:                 Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+    tipo:                     Joi.string().valid(...PROCESSAMENTO_TIPOS).optional().allow('', null),
+    data_processamento:       Joi.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_processamento deve estar no formato ISO (YYYY-MM-DD)',
+    }),
+    taxa_germinacao:          Joi.alternatives()
+        .try(Joi.number().min(0).max(100), Joi.string().pattern(/^\d+(\.\d+)?$/))
+        .optional()
+        .allow('', null),
+    lote:                     Joi.string().trim().max(120).optional().allow('', null),
+    descricao:                Joi.string().trim().max(5000).optional().allow('', null),
+    imagem_id:                Joi.string().guid({ version: ['uuidv4'] }).optional(),
+    imagem_ids:               Joi.array()
+        .items(Joi.string().guid({ version: ['uuidv4'] }))
+        .max(20)
+        .optional(),
+});
+
+export const setProcessamentoPublicBody = Joi.object({
+    public: Joi.boolean().required(),
+});
+
+export const setProcessamentoVisibilityBody = Joi.object({
+    visibility: Joi.string().valid('private', 'public', 'super_public').required(),
+});
+
+export const setProcessamentoTaxaBody = Joi.object({
+    taxa_germinacao: Joi.alternatives()
+        .try(Joi.number().min(0).max(100), Joi.string().pattern(/^\d+(\.\d+)?$/))
+        .optional()
+        .allow('', null),
+});
+
+export const setProcessamentoLoteBody = Joi.object({
+    lote: Joi.string().trim().max(120).optional().allow('', null),
+});
+
+export const addProcessamentoImagemBody = Joi.object({
+    imagem_id:      Joi.string().guid({ version: ['uuidv4'] }).required(),
+    principal:      Joi.boolean().optional(),
+    data_da_imagem: Joi.string().isoDate().optional().allow('', null),
+});
+
+export const addProcessamentoComentarioBody = Joi.object({
+    comentario:         Joi.string().trim().min(1).max(5000).required(),
+    data_do_comentario: Joi.string().isoDate().optional().allow('', null),
+});
+
+export const linkProcessamentoColheitaBody = Joi.object({
+    colheita_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+});
+
 export const addPlantaImagemBody = Joi.object({
     imagem_id: Joi.string().guid({ version: ['uuidv4'] }).required().messages({
         'any.required': 'imagem_id é obrigatório',
@@ -545,9 +618,10 @@ export const createProdutoBody = Joi.object({
     is_doacao:             Joi.boolean(),
     compliance_attested:   Joi.boolean(),
     imagem_ids:            Joi.array().items(Joi.string().guid({ version: ['uuidv4'] })).max(10),
-    // Optional provenance links to the seller's plantio/colheita.
+    // Optional provenance links to the seller's plantio/colheita/processamento.
     plantio_id:            Joi.string().guid({ version: ['uuidv4'] }).allow(null),
     colheita_id:           Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    processamento_id:      Joi.string().guid({ version: ['uuidv4'] }).allow(null),
 }).or('unidades_tipo', 'preco');
 
 export const updateProdutoBody = Joi.object({
@@ -561,6 +635,7 @@ export const updateProdutoBody = Joi.object({
     // Provenance links — null clears, a uuid links (and publishes the record).
     plantio_id:            Joi.string().guid({ version: ['uuidv4'] }).allow(null),
     colheita_id:           Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    processamento_id:      Joi.string().guid({ version: ['uuidv4'] }).allow(null),
 }).min(1);
 
 export const createCompraBody = Joi.object({
@@ -600,4 +675,27 @@ export const conversaIdParams = Joi.object({
 
 export const enviarMensagemBody = Joi.object({
     corpo: Joi.string().trim().min(1).max(4000).required(),
+});
+
+// conversaId + mensagemId — for deleting a message.
+export const mensagemParams = Joi.object({
+    conversaId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    mensagemId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+// ── Report an abusive user (denúncia de usuário) ─────────────────────────────
+export const reportUserBody = Joi.object({
+    motivo:      Joi.string().valid('ofensivo', 'assedio', 'spam', 'golpe', 'outro').required(),
+    detalhe:     Joi.string().trim().max(2000).allow('', null),
+    mensagem_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    conversa_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+});
+
+export const denunciaUsuarioIdParams = Joi.object({
+    denunciaId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const reviewDenunciaUsuarioBody = Joi.object({
+    status:       Joi.string().valid('procedente', 'improcedente').required(),
+    action_taken: Joi.string().trim().max(40).allow('', null),
 });

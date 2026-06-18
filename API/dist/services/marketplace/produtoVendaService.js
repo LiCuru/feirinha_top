@@ -8,6 +8,8 @@ const avaliacaoVendedorService_1 = require("./avaliacaoVendedorService");
 const sementesAutorizacaoService_1 = require("./sementesAutorizacaoService");
 const plantioService_1 = require("../plantio/plantioService");
 const colheitaService_1 = require("../colheita/colheitaService");
+const processamentoService_1 = require("../processamento/processamentoService");
+const denunciaService_1 = require("../social/denunciaService");
 /**
  * Validate + normalize a variant input. Throws on bad shape so the
  * transaction never opens.
@@ -64,14 +66,44 @@ const listingSelect = {
     semente_crioula: true,
     is_doacao: true,
     compliance_attested_at: true,
-    denunciado: true,
+    denuncias: { where: denunciaService_1.DENUNCIA_ATIVA, select: { id: true }, take: 1 },
     created_at: true,
     // Provenance links — id + date + species name so the card can render a
     // readable "Ver plantio/colheita" label without a second query.
     plantio_id: true,
     colheita_id: true,
-    plantio: { select: { id: true, data_plantio: true, especie: { select: { nome_cientifico: true } } } },
-    colheita: { select: { id: true, data_colheita: true, especie: { select: { nome_cientifico: true } } } },
+    processamento_id: true,
+    plantio: {
+        select: {
+            id: true, data_plantio: true, especie: { select: { nome_cientifico: true } },
+            plantio_imagens: {
+                where: { deleted: false },
+                orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
+                take: 1, select: { imagem: { select: { imagem_url: true } } },
+            },
+        },
+    },
+    colheita: {
+        select: {
+            id: true, data_colheita: true, especie: { select: { nome_cientifico: true } },
+            colheita_imagens: {
+                where: { deleted: false },
+                orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
+                take: 1, select: { imagem: { select: { imagem_url: true } } },
+            },
+        },
+    },
+    processamento: {
+        select: {
+            id: true, tipo: true, data_processamento: true, taxa_germinacao: true, lote: true,
+            especie: { select: { nome_cientifico: true } },
+            processamento_imagens: {
+                where: { deleted: false },
+                orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
+                take: 1, select: { imagem: { select: { imagem_url: true } } },
+            },
+        },
+    },
     titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } },
     descricoes: { orderBy: { created_at: 'desc' }, take: 1, select: { descricao: true } },
     imagens: {
@@ -147,17 +179,37 @@ function summarize(p, vendedores, counts) {
         semente_crioula: p.semente_crioula,
         is_doacao: p.is_doacao,
         compliance_attested_at: p.compliance_attested_at,
-        denunciado: p.denunciado,
+        denunciado: (p.denuncias?.length ?? 0) > 0,
         especie_id: p.especie_id,
         variedade_id: p.variedade_id,
         // Provenance links for the produto card / detail page.
         plantio_id: p.plantio_id,
         colheita_id: p.colheita_id,
         plantio: p.plantio
-            ? { id: p.plantio.id, data_plantio: p.plantio.data_plantio, especie_nome: p.plantio.especie?.nome_cientifico ?? null }
+            ? {
+                id: p.plantio.id, data_plantio: p.plantio.data_plantio,
+                especie_nome: p.plantio.especie?.nome_cientifico ?? null,
+                imagem_url: p.plantio.plantio_imagens?.[0]?.imagem?.imagem_url ?? null,
+            }
             : null,
         colheita: p.colheita
-            ? { id: p.colheita.id, data_colheita: p.colheita.data_colheita, especie_nome: p.colheita.especie?.nome_cientifico ?? null }
+            ? {
+                id: p.colheita.id, data_colheita: p.colheita.data_colheita,
+                especie_nome: p.colheita.especie?.nome_cientifico ?? null,
+                imagem_url: p.colheita.colheita_imagens?.[0]?.imagem?.imagem_url ?? null,
+            }
+            : null,
+        processamento_id: p.processamento_id,
+        processamento: p.processamento
+            ? {
+                id: p.processamento.id,
+                tipo: p.processamento.tipo,
+                data_processamento: p.processamento.data_processamento,
+                taxa_germinacao: p.processamento.taxa_germinacao,
+                lote: p.processamento.lote,
+                especie_nome: p.processamento.especie?.nome_cientifico ?? null,
+                imagem_url: p.processamento.processamento_imagens?.[0]?.imagem?.imagem_url ?? null,
+            }
             : null,
         created_at: p.created_at,
         usuario_vendedor_id: p.usuario_vendedor_id,
@@ -237,7 +289,8 @@ class ProdutoVendaService {
         // setVisibility runs its own transaction and asserts ownership.
         const plantioId = input.plantio_id || null;
         const colheitaId = input.colheita_id || null;
-        await this.linkProvenance(userId, plantioId, colheitaId);
+        const processamentoId = input.processamento_id || null;
+        await this.linkProvenance(userId, plantioId, colheitaId, processamentoId);
         // Resolve each variant's unidade label to its id ahead of the
         // transaction so the tx body stays short.
         const unidadeIds = await Promise.all(variants.map((v) => (0, marketplaceUtils_1.resolveUnidadeId)(v.unidade)));
@@ -249,6 +302,7 @@ class ProdutoVendaService {
                     variedade_id: input.variedade_id || null,
                     plantio_id: plantioId,
                     colheita_id: colheitaId,
+                    processamento_id: processamentoId,
                     ativo: true,
                     destaque: false,
                     semente_crioula: isSementeCrioula,
@@ -307,6 +361,13 @@ class ProdutoVendaService {
                 });
             }
             return produto;
+        }, {
+            // A listing mints one inventory row per pack across all variants, so a
+            // high-stock listing runs many sequential INSERTs. Prisma's default 5s
+            // interactive-transaction timeout is fine locally but trips against a
+            // remote DB (e.g. seeding staging) where round-trip latency adds up.
+            timeout: 30000,
+            maxWait: 15000,
         });
         return this.getById(created.id);
     }
@@ -410,11 +471,13 @@ class ProdutoVendaService {
      * if the record isn't the seller's), write the visibility audit row, and are
      * idempotent when the record is already super_public.
      */
-    static async linkProvenance(userId, plantioId, colheitaId) {
+    static async linkProvenance(userId, plantioId, colheitaId, processamentoId) {
         if (plantioId)
             await plantioService_1.PlantioService.setVisibility(plantioId, userId, 'super_public');
         if (colheitaId)
             await colheitaService_1.ColheitaService.setVisibility(colheitaId, userId, 'super_public');
+        if (processamentoId)
+            await processamentoService_1.ProcessamentoService.setVisibility(processamentoId, userId, 'super_public');
     }
     /**
      * Update a listing — title/desc append history rows; ativo/destaque patch
@@ -434,6 +497,10 @@ class ProdutoVendaService {
         if (input.colheita_id !== undefined) {
             await this.linkProvenance(userId, null, input.colheita_id || null);
             linkPatch.colheita_id = input.colheita_id || null;
+        }
+        if (input.processamento_id !== undefined) {
+            await this.linkProvenance(userId, null, null, input.processamento_id || null);
+            linkPatch.processamento_id = input.processamento_id || null;
         }
         await prismaClient_1.prisma.$transaction(async (tx) => {
             if (input.titulo != null && input.titulo.trim()) {

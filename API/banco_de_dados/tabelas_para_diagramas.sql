@@ -989,17 +989,12 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers.
   variedade_id uuid [ref: > variedade.id, note: 'Optional link to variety']
   plantio_id uuid [ref: > plantio.id, note: 'Optional provenance: the planting these seeds came from. Linking promotes it to super_public so buyers can view it.']
   colheita_id uuid [ref: > colheita.id, note: 'Optional provenance: the harvest these seeds came from. Linking promotes it to super_public so buyers can view it.']
+  processamento_id uuid [ref: > processamento.id, note: 'Optional provenance: the processing (beneficiamento) of these seeds. Linking promotes it to super_public so buyers can view it.']
   ativo boolean [not null, default: true]
   destaque boolean [not null, default: false, note: 'Featured product']
   semente_crioula boolean [not null, default: false, note: 'Listing is a semente crioula (Lei 11.326/2006 family-farmer exemption; gated by usuario_sementes_autorizacao)']
   is_doacao boolean [not null, default: false, note: 'Listing is a donation (no PIX), typically combined with semente_crioula for troca entre agricultores']
   compliance_attested_at timestamp(3) [note: 'When the seller declared this listing complies with Lei 10.711/2003 (required when semente_crioula=true)']
-  denunciado boolean [not null, default: false]
-  denunciado_by uuid [ref: > usuario.id]
-  denunciado_at timestamp(3)
-  allowed boolean [not null, default: false]
-  allowed_by uuid [ref: > usuario.id]
-  allowed_at timestamp(3)
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 
@@ -1060,11 +1055,18 @@ Table documento_imagem [headercolor: #2ECC71, note: 'Image-backed documents atta
   }
 }
 
-Table denuncia_produto [headercolor: #E74C3C, note: 'Reports against produto_venda listings (offensive content or illegal seed sales per Lei 10.711/2003).'] {
+Table denuncia [headercolor: #E74C3C, note: 'Generic moderation reports. Replaces denuncia_produto + denuncia_usuario. Exactly one target FK set (exclusive arc): produto/usuario/plantio/colheita/processamento/planta. A target is "denounced" while it has a row with status pendente|procedente (derived — no inline column). mensagem_id/conversa_id optionally cite an offending chat message.'] {
   id uuid [pk]
-  produto_id uuid [not null, ref: > produto_venda.id]
+  produto_id uuid [ref: > produto_venda.id]
+  usuario_id uuid [ref: > usuario.id, note: 'Reported user']
+  plantio_id uuid [ref: > plantio.id]
+  colheita_id uuid [ref: > colheita.id]
+  processamento_id uuid [ref: > processamento.id]
+  planta_ou_semente_id uuid [ref: > planta_ou_semente.id]
   denunciante_id uuid [not null, ref: > usuario.id]
-  motivo varchar(40) [not null, note: 'ofensivo | sementes_ilegais | outro']
+  mensagem_id uuid [ref: > mensagem.id, note: 'Optional cited chat message']
+  conversa_id uuid [ref: > conversa.id]
+  motivo varchar(40) [not null, note: 'ofensivo | sementes_ilegais | assedio | spam | golpe | outro']
   detalhe text
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   status varchar(20) [not null, default: 'pendente', note: 'pendente | procedente | improcedente']
@@ -1073,9 +1075,9 @@ Table denuncia_produto [headercolor: #E74C3C, note: 'Reports against produto_ven
   action_taken varchar(40) [note: 'remover_produto | banir_usuario | avisar_vendedor | nenhuma']
 
   indexes {
-    (status, created_at) [name: 'idx_denuncia_produto_status']
-    produto_id [name: 'idx_denuncia_produto_produto']
-    (produto_id, denunciante_id) [unique, name: 'uq_denuncia_produto_user_produto']
+    (status, created_at) [name: 'idx_denuncia_status']
+    (produto_id, denunciante_id) [unique, name: 'uq_denuncia_produto_user', note: 'partial WHERE produto_id IS NOT NULL']
+    (usuario_id, denunciante_id) [unique, name: 'uq_denuncia_usuario_user', note: 'partial WHERE usuario_id IS NOT NULL']
   }
 }
 
@@ -1089,12 +1091,6 @@ Table plantio [headercolor: #e67e22, note: 'Planting records. public=FALSE by de
   data_plantio date
   descricao text
   visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
-  denounced boolean [not null, default: false]
-  denounced_by uuid [ref: > usuario.id]
-  denounced_at timestamp(3)
-  allowed boolean [not null, default: false]
-  allowed_by uuid [ref: > usuario.id]
-  allowed_at timestamp(3)
   deleted boolean [not null, default: false]
   deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
@@ -1102,7 +1098,7 @@ Table plantio [headercolor: #e67e22, note: 'Planting records. public=FALSE by de
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 
   indexes {
-    created_at [name: 'idx_plantio_public_feed', note: 'WHERE public AND NOT denounced AND NOT deleted']
+    created_at [name: 'idx_plantio_public_feed', note: 'WHERE super_public AND NOT deleted']
     (planta_ou_semente_id, created_at) [name: 'idx_plantio_planta_active', note: 'WHERE NOT deleted']
     (planta_ou_semente_id, deleted_at) [name: 'idx_plantio_planta_deleted', note: 'WHERE deleted']
   }
@@ -1126,12 +1122,6 @@ Table planta_ou_semente [headercolor: #e67e22, note: 'Individual plant or seed i
   variedade_id uuid [ref: > variedade.id]
   grupo_id uuid [ref: > grupo.id]
   visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
-  denounced boolean [not null, default: false]
-  denounced_by uuid [ref: > usuario.id]
-  denounced_at timestamp(3)
-  allowed boolean [not null, default: false]
-  allowed_by uuid [ref: > usuario.id]
-  allowed_at timestamp(3)
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted_at timestamp(3) [note: 'Set = soft-deleted (hidden but recoverable); null = active']
@@ -1203,12 +1193,6 @@ Table colheita [headercolor: #e67e22, note: 'Harvest records. public=FALSE by de
   unidade_id uuid [ref: > unidade.id]
   descricao text
   visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
-  denounced boolean [not null, default: false]
-  denounced_by uuid [ref: > usuario.id]
-  denounced_at timestamp(3)
-  allowed boolean [not null, default: false]
-  allowed_by uuid [ref: > usuario.id]
-  allowed_at timestamp(3)
   deleted boolean [not null, default: false]
   deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
@@ -1217,7 +1201,7 @@ Table colheita [headercolor: #e67e22, note: 'Harvest records. public=FALSE by de
   colhido_por uuid [ref: > usuario.id]
 
   indexes {
-    created_at [name: 'idx_colheita_public_feed', note: 'WHERE public AND NOT denounced AND NOT deleted']
+    created_at [name: 'idx_colheita_public_feed', note: 'WHERE super_public AND NOT deleted']
   }
 }
 
@@ -1328,6 +1312,74 @@ Table colheita_comentario [headercolor: #34495E, note: 'Dated user comments on a
 
   indexes {
     (colheita_id, data_do_comentario, created_at) [name: 'idx_colheita_comentario_colheita_id']
+  }
+}
+
+Table processamento [headercolor: #e67e22, note: 'Post-harvest seed processing (beneficiamento) linked to a colheita: extraction, fermentation, drying, cleaning, treatment, storage. taxa_germinacao + lote are the buyer-facing trust data for sementes crioulas. visibility=private by default.'] {
+  id uuid [pk]
+  colheita_id uuid [ref: > colheita.id, note: 'Parent harvest these seeds came from']
+  especie_id uuid [ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
+  grupo_id uuid [ref: > grupo.id]
+  tipo varchar(30) [note: 'extracao | fermentacao | secagem | limpeza | tratamento | armazenamento | outro']
+  data_processamento date
+  taxa_germinacao "decimal(5,2)" [note: 'Germination-test result as a percentage (0-100)']
+  lote varchar(120)
+  descricao text
+  visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    created_by [name: 'idx_processamento_created_by']
+    colheita_id [name: 'idx_processamento_colheita_id']
+    variedade_id [name: 'idx_processamento_variedade_id']
+  }
+}
+
+Table processamento_public [headercolor: #e67e22, note: 'History of visibility changes for processing records'] {
+  id uuid [pk]
+  processamento_id uuid [not null, ref: > processamento.id]
+  visibility varchar(20) [not null, note: 'private | public | super_public']
+  public_by uuid [not null, ref: > usuario.id]
+  public_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table processamento_imagem [headercolor: #000000, note: 'Images of a processing event (drying racks, germination test, packaging/lote).'] {
+  id uuid [pk]
+  processamento_id uuid [not null, ref: > processamento.id]
+  imagem_id uuid [not null, ref: > imagem.id]
+  ordem int [not null, default: 0]
+  principal boolean [not null, default: false, note: 'Main image for this processing']
+  data_da_imagem date [note: 'Optional date the photo was taken (separate from upload time)']
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+
+  indexes {
+    processamento_id [name: 'idx_processamento_imagem_processamento_id']
+    (processamento_id, ordem) [name: 'idx_processamento_imagem_ordem']
+  }
+}
+
+Table processamento_comentario [headercolor: #34495E, note: 'Dated user comments on a processing (observation log).'] {
+  id uuid [pk]
+  processamento_id uuid [not null, ref: > processamento.id]
+  comentario text [not null]
+  data_do_comentario date [note: 'Optional date the comment refers to']
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+
+  indexes {
+    (processamento_id, data_do_comentario, created_at) [name: 'idx_processamento_comentario_processamento_id']
   }
 }
 
@@ -1535,6 +1587,9 @@ Table mensagem [headercolor: #9b59b6, note: 'Single chat message inside a conver
   lida boolean [not null, default: false, note: 'Read by the recipient']
   lida_at timestamp(3)
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false, note: 'Soft-deleted by the sender (only within 15 min of created_at)']
+  deleted_at timestamp(3)
+  deleted_by uuid [ref: > usuario.id]
 
   indexes {
     (conversa_id, created_at) [name: 'idx_mensagem_conversa']

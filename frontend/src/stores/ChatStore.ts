@@ -30,6 +30,7 @@ export interface Mensagem {
     corpo: string;
     lida: boolean;
     created_at: string;
+    deleted?: boolean;
 }
 
 export const useChatStore = defineStore('chat', () => {
@@ -71,6 +72,34 @@ export const useChatStore = defineStore('chat', () => {
         currentConversa.value = conv;
         await loadMensagens(conv.id);
         return conv;
+    }
+
+    /**
+     * Open a direct (orderless) thread with a seller — "Falar com o vendedor" on
+     * a product card. Get-or-create the thread + load messages.
+     */
+    async function openComVendedor(vendedorId: string): Promise<Conversa | null> {
+        const r = await api.get(`/auth/vendedores/${vendedorId}/conversa`);
+        if (!r.ok) return null;
+        const conv: Conversa = await r.json();
+        currentConversa.value = conv;
+        await loadMensagens(conv.id);
+        if (!conversas.value.find((x) => x.id === conv.id)) refreshConversas().catch(() => null);
+        return conv;
+    }
+
+    /** Soft-delete one of my own messages (server enforces sender + 15 min). */
+    async function deleteMensagem(mensagemId: string): Promise<boolean> {
+        const conv = currentConversa.value;
+        if (!conv) return false;
+        const r = await api.delete(`/auth/conversas/${conv.id}/mensagens/${mensagemId}`);
+        if (!r.ok) return false;
+        currentMensagens.value = currentMensagens.value.map((x) =>
+            x.id === mensagemId ? { ...x, deleted: true, corpo: '' } : x,
+        );
+        const c = conversas.value.find((x) => x.id === conv.id);
+        if (c?.ultima_mensagem?.id === mensagemId) c.ultima_mensagem.corpo = '🚫 mensagem removida';
+        return true;
     }
 
     async function loadMensagens(conversaId: string) {
@@ -145,6 +174,14 @@ export const useChatStore = defineStore('chat', () => {
                 }
             }
         });
+        // The other side deleted a message → reflect it live if the thread is open.
+        onRealtime('mensagem_deletada', (payload: { conversa_id: string; mensagem_id: string }) => {
+            if (currentConversa.value?.id === payload.conversa_id) {
+                currentMensagens.value = currentMensagens.value.map((x) =>
+                    x.id === payload.mensagem_id ? { ...x, deleted: true, corpo: '' } : x,
+                );
+            }
+        });
     }
 
     function reset() {
@@ -157,7 +194,7 @@ export const useChatStore = defineStore('chat', () => {
     return {
         conversas, unreadTotal, loadingConversas,
         currentConversa, currentMensagens, loadingMensagens, sending,
-        refreshUnread, refreshConversas, openCompra, loadMensagens, send, closeCurrent,
+        refreshUnread, refreshConversas, openCompra, openComVendedor, loadMensagens, send, deleteMensagem, closeCurrent,
         init, reset,
     };
 });

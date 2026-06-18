@@ -372,7 +372,6 @@ interface Planta {
   especie: { id: string; nome_cientifico: string | null } | null
   public: boolean
   denounced: boolean
-  allowed: boolean
   is_owner: boolean
   created_by: string
   created_at: string

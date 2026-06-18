@@ -6,6 +6,7 @@ const errorHandler_1 = require("../../middleware/errorHandler");
 const plantaAuthService_1 = require("./plantaAuthService");
 const socialGraphService_1 = require("../social/socialGraphService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
+const denunciaService_1 = require("../social/denunciaService");
 /**
  * Plant CRUD. Privacy-first per LGPD:
  *   - Plants are created with `public = false`. Owner explicitly opts in via
@@ -202,7 +203,7 @@ class PlantaService {
         const plantas = await prismaClient_1.prisma.plantaOuSemente.findMany({
             where: {
                 visibility: 'super_public',
-                denounced: false,
+                denuncias: { none: denunciaService_1.DENUNCIA_ATIVA },
                 created_by: { not: viewerId },
                 deleted_at: null,
             },
@@ -223,8 +224,7 @@ class PlantaService {
                 especie_id: true,
                 grupo_id: true,
                 visibility: true,
-                denounced: true,
-                allowed: true,
+                denuncias: { where: denunciaService_1.DENUNCIA_ATIVA, select: { id: true }, take: 1 },
                 created_by: true,
                 created_at: true,
                 especie: { select: { id: true, nome_cientifico: true, genero: true, familia: true } },
@@ -235,12 +235,13 @@ class PlantaService {
         if (!planta)
             throw new errorHandler_1.NotFoundError('Planta');
         const isOwner = planta.created_by === viewerId;
-        const { planta_nomes, planta_descricoes, ...rest } = planta;
+        const { planta_nomes, planta_descricoes, denuncias, ...rest } = planta;
         const canShare = isOwner
             ? !(await this.hasExternalContributions(plantaId, planta.created_by))
             : false;
         return {
             ...rest,
+            denounced: (denuncias?.length ?? 0) > 0,
             // Back-compat: also expose a boolean `public` derived from visibility,
             // so the existing frontend (which still reads `p.public`) keeps working.
             public: rest.visibility === 'super_public',
@@ -431,8 +432,7 @@ PlantaService.summarySelect = {
     especie_id: true,
     grupo_id: true,
     visibility: true,
-    denounced: true,
-    allowed: true,
+    denuncias: { where: denunciaService_1.DENUNCIA_ATIVA, select: { id: true }, take: 1 },
     created_by: true,
     created_at: true,
     deleted_at: true,
@@ -481,7 +481,7 @@ PlantaService.summarySelect = {
             data_plantio: true,
             descricao: true,
             visibility: true,
-            denounced: true,
+            denuncias: { where: denunciaService_1.DENUNCIA_ATIVA, select: { id: true }, take: 1 },
             created_at: true,
             creator: { select: userProfileSelect_1.userProfileSelect },
             plantio_imagens: {
@@ -500,8 +500,7 @@ PlantaService.toSummary = (p, canShare = true) => ({
     visibility: p.visibility,
     // Back-compat boolean for existing frontends still reading p.public.
     public: p.visibility === 'super_public',
-    denounced: p.denounced,
-    allowed: p.allowed,
+    denounced: (p.denuncias?.length ?? 0) > 0,
     created_by: p.created_by,
     created_at: p.created_at,
     deleted_at: p.deleted_at ?? null,
@@ -532,7 +531,7 @@ PlantaService.toSummary = (p, canShare = true) => ({
         descricao: pl.descricao,
         visibility: pl.visibility,
         public: pl.visibility === 'super_public', // back-compat
-        denounced: pl.denounced,
+        denounced: (pl.denuncias?.length ?? 0) > 0,
         created_at: pl.created_at,
         imagem_url: pl.plantio_imagens[0]?.imagem?.imagem_url ?? null,
         creator: (0, userProfileSelect_1.toUserProfile)(pl.creator),

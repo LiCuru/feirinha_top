@@ -6,6 +6,9 @@ const errorHandler_1 = require("../../middleware/errorHandler");
 const marketplaceUtils_1 = require("./marketplaceUtils");
 const notificacaoService_1 = require("./notificacaoService");
 const realtimeBus_1 = require("./realtimeBus");
+const socialGraphService_1 = require("../social/socialGraphService");
+// A sender can delete their own message only within this window of sending it.
+const DELETE_WINDOW_MS = 15 * 60 * 1000;
 /**
  * Buyer<->seller chat scoped to an order (Phase 11b). One thread per `compra`
  * (compra_id UNIQUE); participants are its buyer and seller. Authorization just
@@ -55,6 +58,42 @@ class ChatService {
         });
         return this.toConversaView(row, userId);
     }
+    /**
+     * Get-or-create a *direct* (orderless) buyer→seller thread, used by "message
+     * the seller" on a product card. Keyed by (buyer, seller) with compra_id
+     * NULL — the `uq_conversa_direct` partial unique keeps it race-safe. Blocked
+     * either-way → refused.
+     */
+    static async getOrCreateDirectConversa(buyerId, vendedorId) {
+        if (!vendedorId)
+            throw new errorHandler_1.ValidationError('Vendedor inválido');
+        if (buyerId === vendedorId)
+            throw new errorHandler_1.ValidationError('Você não pode conversar consigo mesmo');
+        const seller = await prismaClient_1.prisma.usuario.findUnique({
+            where: { id: vendedorId },
+            select: { id: true, deleted: true },
+        });
+        if (!seller || seller.deleted)
+            throw new errorHandler_1.NotFoundError('Vendedor');
+        if (await socialGraphService_1.SocialGraphService.isBlocked(buyerId, vendedorId)) {
+            throw new errorHandler_1.ForbiddenError('Conversa indisponível — há um bloqueio entre vocês.');
+        }
+        const where = { compra_id: null, usuario_comprador_id: buyerId, usuario_vendedor_id: vendedorId };
+        const existing = await prismaClient_1.prisma.conversa.findFirst({ where });
+        if (existing)
+            return this.toConversaView(existing, buyerId);
+        try {
+            const created = await prismaClient_1.prisma.conversa.create({ data: where });
+            return this.toConversaView(created, buyerId);
+        }
+        catch {
+            // Lost a create race on the partial unique — re-read the winner.
+            const row = await prismaClient_1.prisma.conversa.findFirst({ where });
+            if (row)
+                return this.toConversaView(row, buyerId);
+            throw new errorHandler_1.ValidationError('Não foi possível abrir a conversa');
+        }
+    }
     /** List all threads where the user participates, newest activity first. */
     static async listConversas(userId) {
         const rows = await prismaClient_1.prisma.conversa.findMany({
@@ -101,7 +140,7 @@ class ChatService {
                 ultima_mensagem: last
                     ? {
                         id: last.id,
-                        corpo: last.corpo,
+                        corpo: last.deleted ? '🚫 mensagem removida' : last.corpo,
                         do_outro: last.remetente_id !== userId,
                         created_at: last.created_at,
                     }
@@ -148,6 +187,10 @@ class ChatService {
         if (corpo.length > MAX_CORPO)
             throw new errorHandler_1.ValidationError(`Mensagem muito longa (máx ${MAX_CORPO} caracteres)`);
         const conv = await this.loadParticipantConversa(conversaId, userId);
+        const recipientCheck = conv.usuario_comprador_id === userId ? conv.usuario_vendedor_id : conv.usuario_comprador_id;
+        if (await socialGraphService_1.SocialGraphService.isBlocked(userId, recipientCheck)) {
+            throw new errorHandler_1.ForbiddenError('Não é possível enviar — há um bloqueio entre vocês.');
+        }
         const mensagem = await prismaClient_1.prisma.$transaction(async (tx) => {
             const m = await tx.mensagem.create({
                 data: { conversa_id: conv.id, remetente_id: userId, corpo },
@@ -180,6 +223,37 @@ class ChatService {
         }
         const [view] = await this.toMensagemViews([mensagem]);
         return view;
+    }
+    /**
+     * Soft-delete one of the caller's own messages. Allowed only by the sender
+     * and only within 15 minutes of sending. The row stays (deleted=true) so the
+     * thread shows a "mensagem removida" placeholder; a realtime event tells the
+     * other side to update live.
+     */
+    static async deleteMessage(conversaId, mensagemId, userId) {
+        const conv = await this.loadParticipantConversa(conversaId, userId);
+        const m = await prismaClient_1.prisma.mensagem.findUnique({ where: { id: mensagemId } });
+        if (!m || m.conversa_id !== conv.id)
+            throw new errorHandler_1.NotFoundError('Mensagem');
+        if (m.deleted)
+            return { ok: true }; // idempotent
+        if (m.remetente_id !== userId)
+            throw new errorHandler_1.ForbiddenError('Você só pode apagar suas próprias mensagens');
+        if (Date.now() - new Date(m.created_at).getTime() > DELETE_WINDOW_MS) {
+            throw new errorHandler_1.ForbiddenError('Mensagens só podem ser apagadas em até 15 minutos após o envio');
+        }
+        await prismaClient_1.prisma.mensagem.update({
+            where: { id: mensagemId },
+            data: { deleted: true, deleted_at: new Date(), deleted_by: userId },
+        });
+        const recipientId = conv.usuario_comprador_id === userId ? conv.usuario_vendedor_id : conv.usuario_comprador_id;
+        try {
+            realtimeBus_1.RealtimeBus.emit(recipientId, 'mensagem_deletada', { conversa_id: conv.id, mensagem_id: mensagemId });
+        }
+        catch (e) {
+            console.error('RealtimeBus emit (mensagem_deletada) falhou:', e);
+        }
+        return { ok: true };
     }
     /** Mark every incoming message in a thread as read (idempotent). */
     static async markThreadRead(conversaId, userId) {
@@ -235,7 +309,9 @@ class ChatService {
             id: r.id,
             conversa_id: r.conversa_id,
             remetente: profiles.get(r.remetente_id) ?? null,
-            corpo: r.corpo,
+            // Deleted messages keep their slot but never leak the original text.
+            corpo: r.deleted ? '' : r.corpo,
+            deleted: r.deleted,
             lida: r.lida,
             lida_at: r.lida_at,
             created_at: r.created_at,

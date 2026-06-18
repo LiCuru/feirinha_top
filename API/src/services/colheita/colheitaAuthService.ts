@@ -1,5 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ForbiddenError, NotFoundError } from '../../middleware/errorHandler';
+import { DENUNCIA_ATIVA } from '../social/denunciaService';
 import { SocialGraphService } from '../social/socialGraphService';
 
 /**
@@ -32,12 +33,12 @@ export class ColheitaAuthService {
     static async canView(usuarioId: string, colheitaId: string): Promise<boolean> {
         const colheita = await prisma.colheita.findUnique({
             where: { id: colheitaId },
-            select: { created_by: true, visibility: true, denounced: true },
+            select: { created_by: true, visibility: true, denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 } },
         });
         if (!colheita) return false;
         if (colheita.created_by === usuarioId) return true;
         if (await this.isRootAdmin(usuarioId)) return true;
-        if (colheita.denounced) return false;
+        if (colheita.denuncias.length > 0) return false; // denounced (derived)
 
         if (await SocialGraphService.isBlocked(usuarioId, colheita.created_by)) return false;
 

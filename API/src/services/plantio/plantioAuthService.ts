@@ -1,5 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ForbiddenError, NotFoundError } from '../../middleware/errorHandler';
+import { DENUNCIA_ATIVA } from '../social/denunciaService';
 import { SocialGraphService } from '../social/socialGraphService';
 
 /**
@@ -33,12 +34,12 @@ export class PlantioAuthService {
     static async canView(usuarioId: string, plantioId: string): Promise<boolean> {
         const plantio = await prisma.plantio.findUnique({
             where: { id: plantioId },
-            select: { created_by: true, visibility: true, denounced: true },
+            select: { created_by: true, visibility: true, denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 } },
         });
         if (!plantio) return false;
         if (plantio.created_by === usuarioId) return true;
         if (await this.isRootAdmin(usuarioId)) return true;
-        if (plantio.denounced) return false;
+        if (plantio.denuncias.length > 0) return false; // denounced (derived)
 
         if (await SocialGraphService.isBlocked(usuarioId, plantio.created_by)) return false;
 

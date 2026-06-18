@@ -184,12 +184,15 @@
             </div>
 
             <!-- Provenance — links to the plantio/colheita this seed came from. -->
-            <div v-if="p.plantio || p.colheita" class="produto-provenancia">
+            <div v-if="p.plantio || p.colheita || p.processamento" class="produto-provenancia">
               <n-button v-if="p.plantio" text size="tiny" class="provenancia-link" @click.stop="verPlantio(p.plantio.id)">
                 🌱 Ver plantio
               </n-button>
               <n-button v-if="p.colheita" text size="tiny" class="provenancia-link" @click.stop="verColheita(p.colheita.id)">
                 🧺 Ver colheita
+              </n-button>
+              <n-button v-if="p.processamento" text size="tiny" class="provenancia-link" @click.stop="verProcessamento(p.processamento.id)">
+                🧪 Ver processamento
               </n-button>
             </div>
 
@@ -268,11 +271,11 @@ interface Produto {
   imagens: ProdutoImg[]
   avaliacao_media: number | null
   avaliacao_count: number
-  // Provenance links to the plantio/colheita this crioula seed came from.
-  plantio_id: string | null; colheita_id: string | null
-  plantio: ProvenanciaRef | null; colheita: ProvenanciaRef | null
+  // Provenance links to the plantio/colheita/processamento this seed came from.
+  plantio_id: string | null; colheita_id: string | null; processamento_id: string | null
+  plantio: ProvenanciaRef | null; colheita: ProvenanciaRef | null; processamento: ProvenanciaRef | null
 }
-interface ProvenanciaRef { id: string; data_plantio?: string | null; data_colheita?: string | null; especie_nome: string | null }
+interface ProvenanciaRef { id: string; data_plantio?: string | null; data_colheita?: string | null; data_processamento?: string | null; especie_nome: string | null }
 interface AvalComentario { id: string; comentario: string; autor: UserRef | null; created_at: string }
 interface AvalItem { id: string; nota: number; autor: UserRef | null; comentarios: AvalComentario[] }
 interface Avaliacoes { media: number | null; total: number; avaliacoes: AvalItem[] }
@@ -441,6 +444,7 @@ function irConfiguracoes() {
 
 function verPlantio(id: string) { router.push({ name: 'plantio-detail', params: { plantioId: id } }) }
 function verColheita(id: string) { router.push({ name: 'colheita-detail', params: { colheitaId: id } }) }
+function verProcessamento(id: string) { router.push({ name: 'processamento-detail', params: { processamentoId: id } }) }
 
 // A non-owner profile is nested under Mercado's "Sementes & Produtos" sub-tab;
 // these strip buttons jump back into the marketplace's comprar sub-views.

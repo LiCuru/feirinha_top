@@ -5,6 +5,7 @@ import { PlantaAuthService } from '../planta/plantaAuthService';
 import { ColheitaAuthService } from './colheitaAuthService';
 import { Visibility, isValidVisibility, visibilityFromBoolean } from '../social/socialGraphService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
+import { DENUNCIA_ATIVA } from '../social/denunciaService';
 
 interface CreateColheitaInput {
     /** Optional: link to a specific plantio. If provided, especie is inherited. */
@@ -201,7 +202,7 @@ export class ColheitaService {
             // Linked via a plantio of this plant.
             {
                 plantio: { planta_ou_semente_id: plantaId },
-                ...(isOwner ? {} : { visibility: 'super_public', denounced: false }),
+                ...(isOwner ? {} : { visibility: 'super_public', denuncias: { none: DENUNCIA_ATIVA } }),
             },
         ];
         // Standalone matching espécie — only visible to the owner.
@@ -231,7 +232,7 @@ export class ColheitaService {
                 deleted: false,
                 OR: [
                     { created_by: viewerId },
-                    { visibility: 'super_public', denounced: false },
+                    { visibility: 'super_public', denuncias: { none: DENUNCIA_ATIVA } },
                 ],
             },
             orderBy: { created_at: 'desc' },
@@ -283,7 +284,7 @@ export class ColheitaService {
         const colheitas = await prisma.colheita.findMany({
             where: {
                 visibility: 'super_public',
-                denounced: false,
+                denuncias: { none: DENUNCIA_ATIVA },
                 deleted: false,
                 created_by: { not: viewerId },
             },
@@ -309,8 +310,7 @@ export class ColheitaService {
                 unidade_id: true,
                 descricao: true,
                 visibility: true,
-                denounced: true,
-                allowed: true,
+                denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 },
                 created_by: true,
                 created_at: true,
                 colhido_por: true,
@@ -346,9 +346,10 @@ export class ColheitaService {
         if (!colheita) throw new NotFoundError('Colheita');
 
         const isOwner = colheita.created_by === viewerId;
-        const { colheita_imagens, public_changes, ...rest } = colheita;
+        const { colheita_imagens, public_changes, denuncias, ...rest } = colheita;
         return {
             ...rest,
+            denounced: (denuncias?.length ?? 0) > 0,
             creator: toUserProfile(rest.creator),
             visibility_creator: toUserProfile(public_changes[0]?.public_changer ?? null),
             plantio: rest.plantio
@@ -475,8 +476,7 @@ export class ColheitaService {
         unidade_id: true,
         descricao: true,
         visibility: true,
-        denounced: true,
-        allowed: true,
+        denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 },
         created_by: true,
         created_at: true,
         especie: { select: { id: true, nome_cientifico: true } },
@@ -502,8 +502,7 @@ export class ColheitaService {
         descricao: c.descricao,
         visibility: c.visibility,
         public: c.visibility === 'super_public',
-        denounced: c.denounced,
-        allowed: c.allowed,
+        denounced: (c.denuncias?.length ?? 0) > 0,
         created_by: c.created_by,
         created_at: c.created_at,
         especie: c.especie,

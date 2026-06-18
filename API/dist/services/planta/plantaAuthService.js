@@ -4,6 +4,7 @@ exports.PlantaAuthService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const socialGraphService_1 = require("../social/socialGraphService");
+const denunciaService_1 = require("../social/denunciaService");
 /**
  * Authorization helper for planta_ou_semente.
  *
@@ -42,7 +43,7 @@ class PlantaAuthService {
     static async canView(usuarioId, plantaId) {
         const planta = await prismaClient_1.prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
-            select: { created_by: true, visibility: true, denounced: true },
+            select: { created_by: true, visibility: true, denuncias: { where: denunciaService_1.DENUNCIA_ATIVA, select: { id: true }, take: 1 } },
         });
         if (!planta)
             return false;
@@ -50,8 +51,8 @@ class PlantaAuthService {
             return true;
         if (await this.isRootAdmin(usuarioId))
             return true;
-        if (planta.denounced)
-            return false;
+        if (planta.denuncias.length > 0)
+            return false; // denounced (derived)
         // Either side blocking the other hides content from the viewer.
         if (await socialGraphService_1.SocialGraphService.isBlocked(usuarioId, planta.created_by))
             return false;

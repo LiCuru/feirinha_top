@@ -5,6 +5,7 @@ import { createUserWithPassword } from '../helpers/testHelpers';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { PlantioService } from '../../src/services/plantio/plantioService';
 import { ColheitaService } from '../../src/services/colheita/colheitaService';
+import { ProcessamentoService } from '../../src/services/processamento/processamentoService';
 import { CompraService } from '../../src/services/marketplace/compraService';
 import { CarrinhoService } from '../../src/services/marketplace/carrinhoService';
 import { AvaliacaoService } from '../../src/services/marketplace/avaliacaoService';
@@ -276,6 +277,49 @@ describe('Provenance links (plantio / colheita)', () => {
         await ProdutoVendaService.update(p.id, vendedor.id, { colheita_id: null } as any);
         r = await ProdutoVendaService.getById(p.id);
         expect(r.colheita_id).toBeNull();
+    });
+
+    it('links a processamento on create and promotes it to super_public', async () => {
+        const colheita: any = await ColheitaService.create(vendedor.id, { especie_nome_cientifico: 'Solanum lycopersicum' } as any);
+        const proc: any = await ProcessamentoService.create(vendedor.id, {
+            colheita_id: colheita.id, tipo: 'fermentacao', taxa_germinacao: 95, lote: 'L1',
+        } as any);
+        const p = await novoProduto({ processamento_id: proc.id } as any);
+        expect((p as any).processamento_id).toBe(proc.id);
+        expect((p as any).processamento?.id).toBe(proc.id);
+        const after = await prisma.processamento.findUnique({ where: { id: proc.id }, select: { visibility: true } });
+        expect(after?.visibility).toBe('super_public');
+    });
+});
+
+describe('ProcessamentoService', () => {
+    it('creates a processamento under a colheita and inherits its espécie', async () => {
+        const colheita: any = await ColheitaService.create(vendedor.id, { especie_nome_cientifico: 'Zea mays' } as any);
+        const proc: any = await ProcessamentoService.create(vendedor.id, {
+            colheita_id: colheita.id, tipo: 'secagem', taxa_germinacao: 88, lote: 'Z-1',
+        } as any);
+        expect(proc.colheita_id).toBe(colheita.id);
+        expect(proc.especie_id).toBe(colheita.especie_id);
+        expect(Number(proc.taxa_germinacao)).toBe(88);
+        expect(proc.visibility).toBe('private');
+    });
+
+    it('lists processamentos by colheita and rejects an out-of-range germination rate', async () => {
+        const colheita: any = await ColheitaService.create(vendedor.id, { especie_nome_cientifico: 'Phaseolus vulgaris' } as any);
+        const proc: any = await ProcessamentoService.create(vendedor.id, { colheita_id: colheita.id, tipo: 'limpeza' } as any);
+        const list = await ProcessamentoService.listByColheita(vendedor.id, colheita.id);
+        expect(list.some((x: any) => x.id === proc.id)).toBe(true);
+        await expect(ProcessamentoService.create(vendedor.id, {
+            colheita_id: colheita.id, taxa_germinacao: 150,
+        } as any)).rejects.toThrow();
+    });
+
+    it('soft-deletes a processamento (drops it from listByColheita)', async () => {
+        const colheita: any = await ColheitaService.create(vendedor.id, { especie_nome_cientifico: 'Daucus carota' } as any);
+        const proc: any = await ProcessamentoService.create(vendedor.id, { colheita_id: colheita.id, tipo: 'tratamento' } as any);
+        await ProcessamentoService.remove(proc.id, vendedor.id);
+        const list = await ProcessamentoService.listByColheita(vendedor.id, colheita.id);
+        expect(list.some((x: any) => x.id === proc.id)).toBe(false);
     });
 });
 

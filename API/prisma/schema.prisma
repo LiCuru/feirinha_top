@@ -120,8 +120,6 @@ model Usuario {
   usuario_politicas                    UsuarioPoliticaDePrivacidade[]     @relation("UsuarioPoliticaDePrivacidade")
   // Plantas (Stage 1)
   plantas_ou_sementes_criadas          PlantaOuSemente[]                  @relation("PlantaOuSementeCreator")
-  plantas_ou_sementes_denounced        PlantaOuSemente[]                  @relation("PlantaOuSementeDenouncer")
-  plantas_ou_sementes_allowed          PlantaOuSemente[]                  @relation("PlantaOuSementeAllower")
   plantas_ou_sementes_public_changes   PlantaOuSementePublic[]            @relation("PlantaOuSementePublicChanger")
   planta_visibility_proposals_made     PlantaVisibilityProposal[]         @relation("PlantaVisibilityProposalProposer")
   planta_visibility_proposals_resolved PlantaVisibilityProposal[]         @relation("PlantaVisibilityProposalResolver")
@@ -132,8 +130,6 @@ model Usuario {
   planta_imagens_deletadas             PlantaImagem[]                     @relation("PlantaImagemDeleter")
   // Plantios (Stage 2)
   plantios_criados                     Plantio[]                          @relation("PlantioCreator")
-  plantios_denounced                   Plantio[]                          @relation("PlantioDenouncer")
-  plantios_allowed                     Plantio[]                          @relation("PlantioAllower")
   plantios_deleted                     Plantio[]                          @relation("PlantioDeleter")
   plantios_public_changes              PlantioPublic[]                    @relation("PlantioPublicChanger")
   plantio_imagens_criadas              PlantioImagem[]                    @relation("PlantioImagemCreator")
@@ -142,8 +138,6 @@ model Usuario {
   plantio_comentarios_deletados        PlantioComentario[]                @relation("PlantioComentarioDeleter")
   // Colheitas (Stage 3)
   colheitas_criadas                    Colheita[]                         @relation("ColheitaCreator")
-  colheitas_denounced                  Colheita[]                         @relation("ColheitaDenouncer")
-  colheitas_allowed                    Colheita[]                         @relation("ColheitaAllower")
   colheitas_deleted                    Colheita[]                         @relation("ColheitaDeleter")
   colheitas_harvested                  Colheita[]                         @relation("ColheitaHarvester")
   colheitas_public_changes             ColheitaPublic[]                   @relation("ColheitaPublicChanger")
@@ -151,6 +145,13 @@ model Usuario {
   colheita_imagens_deletadas           ColheitaImagem[]                   @relation("ColheitaImagemDeleter")
   colheita_comentarios_criados         ColheitaComentario[]               @relation("ColheitaComentarioCreator")
   colheita_comentarios_deletados       ColheitaComentario[]               @relation("ColheitaComentarioDeleter")
+  processamentos_criados               Processamento[]                    @relation("ProcessamentoCreator")
+  processamentos_deleted               Processamento[]                    @relation("ProcessamentoDeleter")
+  processamentos_public_changes        ProcessamentoPublic[]              @relation("ProcessamentoPublicChanger")
+  processamento_imagens_criadas        ProcessamentoImagem[]              @relation("ProcessamentoImagemCreator")
+  processamento_imagens_deletadas      ProcessamentoImagem[]              @relation("ProcessamentoImagemDeleter")
+  processamento_comentarios_criados    ProcessamentoComentario[]          @relation("ProcessamentoComentarioCreator")
+  processamento_comentarios_deletados  ProcessamentoComentario[]          @relation("ProcessamentoComentarioDeleter")
   // Social graph
   follows_outgoing                     UsuarioFollow[]                    @relation("UsuarioFollower")
   follows_incoming                     UsuarioFollow[]                    @relation("UsuarioFollowed")
@@ -165,9 +166,10 @@ model Usuario {
   // Seed-seller authorization queue (Lei 10.711/2003)
   sementes_autorizacoes_requested      UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoRequester")
   sementes_autorizacoes_reviewed       UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoReviewer")
-  // Marketplace denúncias (produto reports)
-  denuncias_feitas                     DenunciaProduto[]                  @relation("DenunciaProdutoReporter")
-  denuncias_revisadas                  DenunciaProduto[]                  @relation("DenunciaProdutoReviewer")
+  // Moderation denúncias (generic — any target type)
+  denuncias_feitas                     Denuncia[]                         @relation("DenunciaReporter")
+  denuncias_revisadas                  Denuncia[]                         @relation("DenunciaReviewer")
+  denuncias_recebidas                  Denuncia[]                         @relation("DenunciaUsuarioAlvo")
 
   @@map("usuario")
 }
@@ -784,6 +786,7 @@ model Grupo {
   plantas_ou_sementes   PlantaOuSemente[]
   plantios              Plantio[]
   colheitas             Colheita[]
+  processamentos        Processamento[]
 
   @@map("grupo")
 }
@@ -1055,6 +1058,7 @@ model Especie {
   plantas_ou_sementes PlantaOuSemente[]
   plantios            Plantio[]
   colheitas           Colheita[]
+  processamentos      Processamento[]
   variedades          Variedade[]
   nomes_populares     EspecieNomePopular[]
 
@@ -1115,6 +1119,7 @@ model Variedade {
   plantas_ou_sementes PlantaOuSemente[]
   plantios            Plantio[]
   colheitas           Colheita[]
+  processamentos      Processamento[]
 
   @@index([especie_id])
   @@map("variedade")
@@ -1176,6 +1181,7 @@ model Imagem {
   planta_imagens   PlantaImagem[]
   plantio_imagens  PlantioImagem[]
   colheita_imagens ColheitaImagem[]
+  processamento_imagens ProcessamentoImagem[]
   documentos       DocumentoImagem[]
 
   @@map("imagem")
@@ -1206,6 +1212,7 @@ model ProdutoVenda {
   // link flow promotes it. ON DELETE SET NULL → deleting the record unlinks.
   plantio_id             String?   @db.Uuid
   colheita_id            String?   @db.Uuid
+  processamento_id       String?   @db.Uuid
   ativo                  Boolean   @default(true)
   destaque               Boolean   @default(false)
   // Semente-crioula flag — narrows the listing to the family-farmer exemption
@@ -1218,17 +1225,12 @@ model ProdutoVenda {
   // when semente_crioula=true; null = never attested. Stored as a timestamp so
   // the row also captures *when* the seller declared compliance.
   compliance_attested_at DateTime? @db.Timestamp(3)
-  denunciado             Boolean   @default(false)
-  denunciado_by          String?   @db.Uuid
-  denunciado_at          DateTime? @db.Timestamp(3)
-  allowed                Boolean   @default(false)
-  allowed_by             String?   @db.Uuid
-  allowed_at             DateTime? @db.Timestamp(3)
   created_at             DateTime  @default(now()) @db.Timestamp(3)
   updated_at             DateTime  @default(now()) @db.Timestamp(3)
 
   plantio        Plantio?  @relation(fields: [plantio_id], references: [id], onDelete: SetNull)
   colheita       Colheita? @relation(fields: [colheita_id], references: [id], onDelete: SetNull)
+  processamento  Processamento? @relation(fields: [processamento_id], references: [id], onDelete: SetNull)
 
   unidades_tipo  ProdutoUnidadeTipo[]
   titulos        ProdutoTitulo[]
@@ -1236,13 +1238,14 @@ model ProdutoVenda {
   imagens        ProdutoImagem[]
   avaliacoes     AvaliacaoProduto[]
   fornece        GrupoOuUsuarioFornece[]
-  denuncias      DenunciaProduto[]
+  denuncias      Denuncia[]                @relation("DenunciaProdutoAlvo")
 
   @@index([usuario_vendedor_id])
   @@index([especie_id])
   @@index([ativo])
   @@index([plantio_id])
   @@index([colheita_id])
+  @@index([processamento_id])
   @@map("produto_venda")
 }
 
@@ -1358,32 +1361,50 @@ model DocumentoImagem {
   @@map("documento_imagem")
 }
 
-// One report per (produto, denunciante). Distinct from the boolean
-// produto_venda.denunciado rollup so the moderation queue carries the full
-// history of reports + their motives + reviewer decisions.
-model DenunciaProduto {
-  id             String    @id @default(uuid()) @db.Uuid
-  produto_id     String    @db.Uuid
-  denunciante_id String    @db.Uuid
-  // Aligned with the Mercado.vue denúncia modal: ofensivo | sementes_ilegais | outro.
-  motivo         String    @db.VarChar(40)
-  detalhe        String?   @db.Text
-  created_at     DateTime  @default(now()) @db.Timestamp(3)
+// Generic moderation report. Exactly one target FK is set (exclusive arc,
+// enforced by a DB CHECK). A target is "denounced" while it has a row with
+// status pendente|procedente — the per-entity services derive that from the
+// `denuncias` relation instead of an inline column. The partial UNIQUE indexes
+// (one report per (target, denunciante)) live in criacao_das_tabelas.sql.
+model Denuncia {
+  id                   String    @id @default(uuid()) @db.Uuid
+  produto_id           String?   @db.Uuid
+  usuario_id           String?   @db.Uuid
+  plantio_id           String?   @db.Uuid
+  colheita_id          String?   @db.Uuid
+  processamento_id     String?   @db.Uuid
+  planta_ou_semente_id String?   @db.Uuid
+  denunciante_id       String    @db.Uuid
+  mensagem_id          String?   @db.Uuid
+  conversa_id          String?   @db.Uuid
+  // ofensivo | sementes_ilegais | assedio | spam | golpe | outro
+  motivo               String    @db.VarChar(40)
+  detalhe              String?   @db.Text
+  created_at           DateTime  @default(now()) @db.Timestamp(3)
   // pendente | procedente | improcedente
-  status         String    @default("pendente") @db.VarChar(20)
-  reviewed_by    String?   @db.Uuid
-  reviewed_at    DateTime? @db.Timestamp(3)
+  status               String    @default("pendente") @db.VarChar(20)
+  reviewed_by          String?   @db.Uuid
+  reviewed_at          DateTime? @db.Timestamp(3)
   // remover_produto | banir_usuario | avisar_vendedor | nenhuma
-  action_taken   String?   @db.VarChar(40)
+  action_taken         String?   @db.VarChar(40)
 
-  produto     ProdutoVenda @relation(fields: [produto_id], references: [id], onDelete: Cascade)
-  denunciante Usuario      @relation("DenunciaProdutoReporter", fields: [denunciante_id], references: [id], onDelete: Cascade)
-  reviewer    Usuario?     @relation("DenunciaProdutoReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
+  produto       ProdutoVenda?    @relation("DenunciaProdutoAlvo", fields: [produto_id], references: [id], onDelete: Cascade)
+  usuario       Usuario?         @relation("DenunciaUsuarioAlvo", fields: [usuario_id], references: [id], onDelete: Cascade)
+  plantio       Plantio?         @relation("DenunciaPlantioAlvo", fields: [plantio_id], references: [id], onDelete: Cascade)
+  colheita      Colheita?        @relation("DenunciaColheitaAlvo", fields: [colheita_id], references: [id], onDelete: Cascade)
+  processamento Processamento?   @relation("DenunciaProcessamentoAlvo", fields: [processamento_id], references: [id], onDelete: Cascade)
+  planta        PlantaOuSemente? @relation("DenunciaPlantaAlvo", fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
+  denunciante   Usuario          @relation("DenunciaReporter", fields: [denunciante_id], references: [id], onDelete: Cascade)
+  reviewer      Usuario?         @relation("DenunciaReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
 
-  @@unique([produto_id, denunciante_id], map: "uq_denuncia_produto_user_produto")
   @@index([status, created_at])
   @@index([produto_id])
-  @@map("denuncia_produto")
+  @@index([usuario_id])
+  @@index([plantio_id])
+  @@index([colheita_id])
+  @@index([processamento_id])
+  @@index([planta_ou_semente_id])
+  @@map("denuncia")
 }
 
 model ProdutoTitulo {
@@ -1669,6 +1690,10 @@ model Mensagem {
   lida         Boolean   @default(false)
   lida_at      DateTime? @db.Timestamp(3)
   created_at   DateTime  @default(now()) @db.Timestamp(3)
+  // Soft-delete (sender-only, within 15 min). Scalar FK like remetente_id.
+  deleted      Boolean   @default(false)
+  deleted_at   DateTime? @db.Timestamp(3)
+  deleted_by   String?   @db.Uuid
 
   conversa Conversa @relation(fields: [conversa_id], references: [id], onDelete: Cascade)
 
@@ -1690,12 +1715,6 @@ model PlantaOuSemente {
   variedade_id String?   @db.Uuid
   grupo_id     String?   @db.Uuid
   visibility   String    @default("private") @db.VarChar(20)
-  denounced    Boolean   @default(false)
-  denounced_by String?   @db.Uuid
-  denounced_at DateTime? @db.Timestamp(3)
-  allowed      Boolean   @default(false)
-  allowed_by   String?   @db.Uuid
-  allowed_at   DateTime? @db.Timestamp(3)
   created_by   String    @db.Uuid
   created_at   DateTime  @default(now()) @db.Timestamp(3)
   // Soft-delete: when set, the plant card is hidden from listings but recoverable.
@@ -1707,8 +1726,7 @@ model PlantaOuSemente {
   variedade            Variedade?                 @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
   grupo                Grupo?                     @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
   creator              Usuario                    @relation("PlantaOuSementeCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  denouncer            Usuario?                   @relation("PlantaOuSementeDenouncer", fields: [denounced_by], references: [id], onDelete: SetNull)
-  allower              Usuario?                   @relation("PlantaOuSementeAllower", fields: [allowed_by], references: [id], onDelete: SetNull)
+  denuncias            Denuncia[]                 @relation("DenunciaPlantaAlvo")
   planta_nomes         PlantaNome[]
   planta_descricoes    PlantaDescricao[]
   planta_imagens       PlantaImagem[]
@@ -1840,12 +1858,6 @@ model Plantio {
   data_plantio         DateTime? @db.Date
   descricao            String?   @db.Text
   visibility           String    @default("private") @db.VarChar(20)
-  denounced            Boolean   @default(false)
-  denounced_by         String?   @db.Uuid
-  denounced_at         DateTime? @db.Timestamp(3)
-  allowed              Boolean   @default(false)
-  allowed_by           String?   @db.Uuid
-  allowed_at           DateTime? @db.Timestamp(3)
   deleted              Boolean   @default(false)
   deleted_by           String?   @db.Uuid
   deleted_at           DateTime? @db.Timestamp(3)
@@ -1858,9 +1870,8 @@ model Plantio {
   planta_ou_semente   PlantaOuSemente?       @relation(fields: [planta_ou_semente_id], references: [id], onDelete: SetNull)
   localizacao         ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
   creator             Usuario                @relation("PlantioCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  denouncer           Usuario?               @relation("PlantioDenouncer", fields: [denounced_by], references: [id], onDelete: SetNull)
-  allower             Usuario?               @relation("PlantioAllower", fields: [allowed_by], references: [id], onDelete: SetNull)
   deleter             Usuario?               @relation("PlantioDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  denuncias           Denuncia[]             @relation("DenunciaPlantioAlvo")
   plantio_imagens     PlantioImagem[]
   plantio_comentarios PlantioComentario[]
   public_changes      PlantioPublic[]
@@ -1949,12 +1960,6 @@ model Colheita {
   unidade_id         String?   @db.Uuid
   descricao          String?   @db.Text
   visibility         String    @default("private") @db.VarChar(20)
-  denounced          Boolean   @default(false)
-  denounced_by       String?   @db.Uuid
-  denounced_at       DateTime? @db.Timestamp(3)
-  allowed            Boolean   @default(false)
-  allowed_by         String?   @db.Uuid
-  allowed_at         DateTime? @db.Timestamp(3)
   deleted            Boolean   @default(false)
   deleted_by         String?   @db.Uuid
   deleted_at         DateTime? @db.Timestamp(3)
@@ -1968,14 +1973,14 @@ model Colheita {
   grupo                Grupo?               @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
   unidade              PostUnidade?         @relation(fields: [unidade_id], references: [id], onDelete: SetNull)
   creator              Usuario              @relation("ColheitaCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  denouncer            Usuario?             @relation("ColheitaDenouncer", fields: [denounced_by], references: [id], onDelete: SetNull)
-  allower              Usuario?             @relation("ColheitaAllower", fields: [allowed_by], references: [id], onDelete: SetNull)
   deleter              Usuario?             @relation("ColheitaDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
   harvester            Usuario?             @relation("ColheitaHarvester", fields: [colhido_por], references: [id], onDelete: SetNull)
+  denuncias            Denuncia[]           @relation("DenunciaColheitaAlvo")
   colheita_imagens     ColheitaImagem[]
   colheita_comentarios ColheitaComentario[]
   public_changes       ColheitaPublic[]
   produtos_vinculados  ProdutoVenda[]
+  processamentos       Processamento[]
 
   @@index([created_by])
   @@index([plantio_id])
@@ -2037,6 +2042,98 @@ model ColheitaComentario {
 
   @@index([colheita_id, data_do_comentario, created_at])
   @@map("colheita_comentario")
+}
+
+model Processamento {
+  id                 String    @id @default(uuid()) @db.Uuid
+  colheita_id        String?   @db.Uuid
+  especie_id         String?   @db.Uuid
+  variedade_id       String?   @db.Uuid
+  grupo_id           String?   @db.Uuid
+  tipo               String?   @db.VarChar(30)
+  data_processamento DateTime? @db.Date
+  taxa_germinacao    Decimal?  @db.Decimal(5, 2)
+  lote               String?   @db.VarChar(120)
+  descricao          String?   @db.Text
+  visibility         String    @default("private") @db.VarChar(20)
+  deleted            Boolean   @default(false)
+  deleted_by         String?   @db.Uuid
+  deleted_at         DateTime? @db.Timestamp(3)
+  created_by         String    @db.Uuid
+  created_at         DateTime  @default(now()) @db.Timestamp(3)
+
+  colheita                 Colheita?                @relation(fields: [colheita_id], references: [id], onDelete: SetNull)
+  especie                  Especie?                 @relation(fields: [especie_id], references: [id], onDelete: SetNull)
+  variedade                Variedade?               @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
+  grupo                    Grupo?                   @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
+  creator                  Usuario                  @relation("ProcessamentoCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter                  Usuario?                 @relation("ProcessamentoDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  denuncias                Denuncia[]               @relation("DenunciaProcessamentoAlvo")
+  processamento_imagens    ProcessamentoImagem[]
+  processamento_comentarios ProcessamentoComentario[]
+  public_changes           ProcessamentoPublic[]
+  produtos_vinculados      ProdutoVenda[]
+
+  @@index([created_by])
+  @@index([colheita_id])
+  @@index([variedade_id])
+  @@map("processamento")
+}
+
+model ProcessamentoImagem {
+  id               String    @id @default(uuid()) @db.Uuid
+  processamento_id String    @db.Uuid
+  imagem_id        String    @db.Uuid
+  ordem            Int       @default(0)
+  principal        Boolean   @default(false)
+  data_da_imagem   DateTime? @db.Date
+  created_by       String    @db.Uuid
+  created_at       DateTime  @default(now()) @db.Timestamp(3)
+  deleted          Boolean   @default(false)
+  deleted_by       String?   @db.Uuid
+  deleted_at       DateTime? @db.Timestamp(3)
+
+  processamento Processamento @relation(fields: [processamento_id], references: [id], onDelete: Cascade)
+  imagem        Imagem        @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+  creator       Usuario       @relation("ProcessamentoImagemCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter       Usuario?      @relation("ProcessamentoImagemDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+
+  @@index([processamento_id])
+  @@index([processamento_id, ordem])
+  @@map("processamento_imagem")
+}
+
+model ProcessamentoPublic {
+  id               String   @id @default(uuid()) @db.Uuid
+  processamento_id String   @db.Uuid
+  visibility       String   @db.VarChar(20)
+  public_by        String   @db.Uuid
+  public_at        DateTime @default(now()) @db.Timestamp(3)
+
+  processamento  Processamento @relation(fields: [processamento_id], references: [id], onDelete: Cascade)
+  public_changer Usuario       @relation("ProcessamentoPublicChanger", fields: [public_by], references: [id], onDelete: Cascade)
+
+  @@index([processamento_id, public_at])
+  @@map("processamento_public")
+}
+
+model ProcessamentoComentario {
+  id                 String    @id @default(uuid()) @db.Uuid
+  processamento_id   String    @db.Uuid
+  comentario         String    @db.Text
+  data_do_comentario DateTime? @db.Date
+  created_by         String    @db.Uuid
+  created_at         DateTime  @default(now()) @db.Timestamp(3)
+  deleted            Boolean   @default(false)
+  deleted_by         String?   @db.Uuid
+  deleted_at         DateTime? @db.Timestamp(3)
+
+  processamento Processamento @relation(fields: [processamento_id], references: [id], onDelete: Cascade)
+  creator       Usuario       @relation("ProcessamentoComentarioCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter       Usuario?      @relation("ProcessamentoComentarioDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+
+  @@index([processamento_id, data_do_comentario, created_at])
+  @@map("processamento_comentario")
 }
 
 // =============================================================================

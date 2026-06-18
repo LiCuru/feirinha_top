@@ -1,6 +1,7 @@
 import { prisma } from '../../prismaClient';
 import { ForbiddenError, NotFoundError } from '../../middleware/errorHandler';
 import { SocialGraphService } from '../social/socialGraphService';
+import { DENUNCIA_ATIVA } from '../social/denunciaService';
 
 /**
  * Authorization helper for planta_ou_semente.
@@ -39,12 +40,12 @@ export class PlantaAuthService {
     static async canView(usuarioId: string, plantaId: string): Promise<boolean> {
         const planta = await prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
-            select: { created_by: true, visibility: true, denounced: true },
+            select: { created_by: true, visibility: true, denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 } },
         });
         if (!planta) return false;
         if (planta.created_by === usuarioId) return true;
         if (await this.isRootAdmin(usuarioId)) return true;
-        if (planta.denounced) return false;
+        if (planta.denuncias.length > 0) return false; // denounced (derived)
 
         // Either side blocking the other hides content from the viewer.
         if (await SocialGraphService.isBlocked(usuarioId, planta.created_by)) return false;

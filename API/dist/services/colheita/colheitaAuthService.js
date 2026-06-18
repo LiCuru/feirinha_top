@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.ColheitaAuthService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
+const denunciaService_1 = require("../social/denunciaService");
 const socialGraphService_1 = require("../social/socialGraphService");
 /**
  * Authorization helper for colheita (harvest record). Mirrors PlantioAuthService.
@@ -35,7 +36,7 @@ class ColheitaAuthService {
     static async canView(usuarioId, colheitaId) {
         const colheita = await prismaClient_1.prisma.colheita.findUnique({
             where: { id: colheitaId },
-            select: { created_by: true, visibility: true, denounced: true },
+            select: { created_by: true, visibility: true, denuncias: { where: denunciaService_1.DENUNCIA_ATIVA, select: { id: true }, take: 1 } },
         });
         if (!colheita)
             return false;
@@ -43,8 +44,8 @@ class ColheitaAuthService {
             return true;
         if (await this.isRootAdmin(usuarioId))
             return true;
-        if (colheita.denounced)
-            return false;
+        if (colheita.denuncias.length > 0)
+            return false; // denounced (derived)
         if (await socialGraphService_1.SocialGraphService.isBlocked(usuarioId, colheita.created_by))
             return false;
         if (colheita.visibility === 'super_public')

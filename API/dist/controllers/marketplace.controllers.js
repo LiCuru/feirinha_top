@@ -33,8 +33,8 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.entregarCompra = exports.conferirCompra = exports.separarCompra = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
-exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.revokeSementesAutorizacao = void 0;
+exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.deletarMensagem = exports.getOrCreateConversaComVendedor = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.entregarCompra = exports.conferirCompra = exports.separarCompra = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
+exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = void 0;
 const produtoVendaService_1 = require("../services/marketplace/produtoVendaService");
 const compraService_1 = require("../services/marketplace/compraService");
 const carrinhoService_1 = require("../services/marketplace/carrinhoService");
@@ -45,7 +45,7 @@ const chatService_1 = require("../services/marketplace/chatService");
 const realtimeBus_1 = require("../services/marketplace/realtimeBus");
 const efiPixService_1 = require("../services/marketplace/efiPixService");
 const sementesAutorizacaoService_1 = require("../services/marketplace/sementesAutorizacaoService");
-const denunciaProdutoService_1 = require("../services/marketplace/denunciaProdutoService");
+const denunciaService_1 = require("../services/social/denunciaService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
 const requireAuth = (req, res) => {
@@ -87,6 +87,7 @@ const createProduto = async (req, res) => {
             imagem_ids: Array.isArray(b.imagem_ids) ? b.imagem_ids : null,
             plantio_id: b.plantio_id ?? null,
             colheita_id: b.colheita_id ?? null,
+            processamento_id: b.processamento_id ?? null,
             unidades_tipo,
         }));
     }
@@ -594,6 +595,32 @@ const listConversas = async (req, res) => {
     }
 };
 exports.listConversas = listConversas;
+// "Falar com o vendedor" from a product card — opens (or reuses) a direct,
+// orderless thread between the buyer and the seller.
+const getOrCreateConversaComVendedor = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await chatService_1.ChatService.getOrCreateDirectConversa(userId, req.params.vendedorId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getOrCreateConversaComVendedor = getOrCreateConversaComVendedor;
+const deletarMensagem = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await chatService_1.ChatService.deleteMessage(req.params.conversaId, req.params.mensagemId, userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.deletarMensagem = deletarMensagem;
 const listMensagens = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
@@ -828,9 +855,7 @@ const fileDenunciaProduto = async (req, res) => {
         if (!userId)
             return;
         const b = req.body ?? {};
-        res.status(201).json(await denunciaProdutoService_1.DenunciaProdutoService.file({
-            produtoId: req.params.produtoId,
-            denuncianteId: userId,
+        res.status(201).json(await denunciaService_1.DenunciaService.file(userId, 'produto', req.params.produtoId, {
             motivo: b.motivo,
             detalhe: typeof b.detalhe === 'string' ? b.detalhe : null,
         }));
@@ -846,9 +871,9 @@ const listDenuncias = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await denunciaProdutoService_1.DenunciaProdutoService.list({
+        res.json(await denunciaService_1.DenunciaService.list({
             status: typeof req.query.status === 'string' ? req.query.status : null,
-            produtoId: typeof req.query.produto_id === 'string' ? req.query.produto_id : null,
+            tipo: 'produto',
         }));
     }
     catch (e) {
@@ -861,10 +886,7 @@ const reviewDenuncia = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await denunciaProdutoService_1.DenunciaProdutoService.review(req.params.denunciaId, userId, {
-            status: req.body?.status,
-            action_taken: req.body?.action_taken ?? null,
-        }));
+        res.json(await denunciaService_1.DenunciaService.review(req.params.denunciaId, userId, req.body?.status, req.body?.action_taken ?? null));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

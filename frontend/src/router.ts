@@ -42,6 +42,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/risco-zarc-especie', name: 'risco-zarc-especie', component: () => import('./views/RiscoZarcEspecie.vue'), meta: { requiresAuth: true } },
   { path: '/plantios/:plantioId',  name: 'plantio-detail',  component: () => import('./views/PlantioDetail.vue'),  meta: { requiresAuth: true } },
   { path: '/colheitas/:colheitaId', name: 'colheita-detail', component: () => import('./views/ColheitaDetail.vue'), meta: { requiresAuth: true } },
+  { path: '/processamentos/:processamentoId', name: 'processamento-detail', component: () => import('./views/ProcessamentoDetail.vue'), meta: { requiresAuth: true } },
   // Public: a seller storefront is viewable logged-out when its owner set it
   // public (the page itself enforces the private/public gate). Logged-in users
   // see the full experience.

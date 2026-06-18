@@ -17,7 +17,7 @@
 
 import ENDERECO_DE_REDE_DA_API from '../environment/environment';
 
-type EventName = 'notificacao' | 'mensagem';
+type EventName = 'notificacao' | 'mensagem' | 'mensagem_deletada';
 type Handler = (data: any) => void;
 
 let source: EventSource | null = null;
@@ -25,6 +25,7 @@ let connectedToken: string | null = null;
 const handlers: Record<EventName, Set<Handler>> = {
     notificacao: new Set(),
     mensagem: new Set(),
+    mensagem_deletada: new Set(),
 };
 
 /**
@@ -50,8 +51,9 @@ export function ensureConnection(token: string | null): void {
     }
     connectedToken = token;
 
-    source.addEventListener('notificacao', (e) => dispatch('notificacao', (e as MessageEvent).data));
-    source.addEventListener('mensagem',    (e) => dispatch('mensagem',    (e as MessageEvent).data));
+    source.addEventListener('notificacao',       (e) => dispatch('notificacao',       (e as MessageEvent).data));
+    source.addEventListener('mensagem',          (e) => dispatch('mensagem',          (e as MessageEvent).data));
+    source.addEventListener('mensagem_deletada', (e) => dispatch('mensagem_deletada', (e as MessageEvent).data));
     // Native error handling is just for logs — EventSource auto-reconnects on
     // transport errors. A persistent 401 means the token went bad; clean up.
     source.addEventListener('error', () => {

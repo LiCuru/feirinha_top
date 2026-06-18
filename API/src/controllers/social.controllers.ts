@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { UsuarioFollowService } from '../services/social/usuarioFollowService';
 import { UsuarioBlockService } from '../services/social/usuarioBlockService';
+import { DenunciaService } from '../services/social/denunciaService';
 import { handleServiceError } from '../middleware/errorHandler';
 import '../middleware/sessionAuth';
 
@@ -74,5 +75,40 @@ export const listBlocked = async (req: Request, res: Response): Promise<void> =>
         const userId = requireAuth(req, res);
         if (!userId) return;
         res.json(await UsuarioBlockService.listBlocked(userId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Report (denúncia de usuário) ──────────────────────────────────────────────
+
+export const reportUser = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const b = req.body ?? {};
+        const r = await DenunciaService.file(userId, 'usuario', req.params.targetUserId, {
+            motivo: b.motivo,
+            detalhe: typeof b.detalhe === 'string' ? b.detalhe : null,
+            mensagemId: typeof b.mensagem_id === 'string' ? b.mensagem_id : null,
+            conversaId: typeof b.conversa_id === 'string' ? b.conversa_id : null,
+        });
+        res.status(201).json(r);
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const listDenunciasUsuario = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const status = typeof req.query.status === 'string' ? req.query.status : null;
+        res.json(await DenunciaService.list({ status, tipo: 'usuario' }));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const reviewDenunciaUsuario = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const b = req.body ?? {};
+        res.json(await DenunciaService.review(req.params.denunciaId, userId, b.status, b.action_taken ?? null));
     } catch (e) { handleServiceError(e, res); }
 };

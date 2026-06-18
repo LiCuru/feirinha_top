@@ -171,9 +171,9 @@
                   the image (the slide) opens the product modal.
                 -->
                 <n-carousel
-                  v-if="p.imagens.length > 0"
-                  :show-dots="p.imagens.length > 1"
-                  :show-arrow="p.imagens.length > 1"
+                  v-if="p.imagens.length > 0 || provSlides(p).length > 0"
+                  :show-dots="(p.imagens.length + provSlides(p).length) > 1"
+                  :show-arrow="(p.imagens.length + provSlides(p).length) > 1"
                   :autoplay="false"
                   class="produto-carousel"
                 >
@@ -184,6 +184,29 @@
                     @click="verProduto(p.id)"
                   >
                     <img :src="img.imagem_url ?? ''" :alt="p.titulo ?? 'Produto'" />
+                  </div>
+                  <!--
+                    Provenance slides — appended after the product photos. Each
+                    previews the linked record's first photo behind a shaded
+                    overlay, with the matching MinhasPlantas icon + a big white
+                    "Ver …" label centered. Tapping opens that record's page.
+                  -->
+                  <div
+                    v-for="s in provSlides(p)"
+                    :key="s.kind"
+                    class="produto-carousel-slide produto-prov-slide"
+                    @click="verProvenancia(s.kind, s.id)"
+                  >
+                    <img v-if="s.imagem_url" :src="s.imagem_url" :alt="s.label" />
+                    <div v-else class="produto-prov-noimg" />
+                    <div class="produto-prov-overlay">
+                      <n-icon :size="52" class="produto-prov-icon">
+                        <svg v-if="s.kind === 'plantio'" viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg>
+                        <svg v-else-if="s.kind === 'colheita'" viewBox="0 0 128 128"><path fill="currentColor" d="M0 0 C3.296875 0.53515625 3.296875 0.53515625 5.296875 2.53515625 C6.26689678 7.83420087 4.20562207 10.75519272 1.33789062 14.95898438 C0.54415039 16.07950195 0.54415039 16.07950195 -0.265625 17.22265625 C-1.31780329 18.72013369 -2.36125556 20.22379261 -3.39453125 21.734375 C-3.86060791 22.39268311 -4.32668457 23.05099121 -4.80688477 23.72924805 C-6.04367848 25.68849159 -6.04367848 25.68849159 -4.703125 28.53515625 C-0.47145016 28.66011485 3.75920673 28.75012102 7.9921875 28.80981445 C9.42759948 28.8347348 10.86288757 28.868685 12.29785156 28.91235352 C25.53128917 29.30455791 33.86228461 26.3863335 43.671875 17.34765625 C52.37477225 9.47315294 52.37477225 9.47315294 58.171875 9.66015625 C62.29874084 10.32478258 65.1506234 11.70352981 68.296875 14.53515625 C68.93335292 17.25013239 68.63727469 18.91913196 67.29101562 21.35546875 C65.85224102 23.50627926 64.34371888 25.58571743 62.796875 27.66015625 C62.24950684 28.41135742 61.70213867 29.16255859 61.13818359 29.93652344 C60.03897308 31.44369836 58.93535465 32.9476693 57.82714844 34.44824219 C56.50208242 36.25530414 55.20684312 38.07693263 53.9296875 39.91796875 C47.5956538 48.96306746 42.13234268 53.61030565 31.296875 56.53515625 C28.47085627 56.99695269 25.63923737 57.29300967 22.7890625 57.5625 C22.02224152 57.63509033 21.25542053 57.70768066 20.46536255 57.7824707 C18.86073154 57.93251733 17.25607604 58.08230234 15.65139771 58.23184204 C-0.74420368 59.82420245 -12.76137474 63.15726692 -26.88671875 71.8671875 C-29.86338268 73.61717112 -32.05640008 74.63217729 -35.4296875 75.55859375 C-40.95663784 73.83059734 -42.86770046 69.18356025 -45.640625 64.34765625 C-46.22908203 63.38794922 -46.81753906 62.42824219 -47.42382812 61.43945312 C-52.42343259 53.04871159 -52.42343259 53.04871159 -51.703125 48.53515625 C-50.26293945 46.92553711 -50.26293945 46.92553711 -48.25390625 45.5625 C-47.52123535 45.05702637 -46.78856445 44.55155273 -46.03369141 44.03076172 C-43.09937538 42.14770914 -40.13651605 40.31750478 -37.15844727 38.50463867 C-27.06440065 32.2421787 -21.0608848 25.4174582 -14.703125 15.53515625 C-12.82457551 12.69486755 -10.89912176 9.89200214 -8.953125 7.09765625 C-8.529104 6.44047607 -8.10508301 5.7832959 -7.66821289 5.10620117 C-5.2822736 1.67061477 -4.2163401 0.60932341 0 0 Z" transform="translate(55.703125,53.46484375)"/><path fill="currentColor" d="M0 0 C5.43175149 0.94065488 7.86614484 5.27657509 11 9.51953125 C14.49885549 14.63854642 17.7951369 20.12283291 17 26.51953125 C15.22818943 31.72169653 12.7935934 36.02945213 8.75 39.76953125 C5.71438937 42.80514188 5.20049389 44.30915953 5 48.51953125 C6.27875 48.60203125 7.5575 48.68453125 8.875 48.76953125 C17.24658476 49.71725783 24.59656966 53.09053596 31 58.51953125 C31 59.50953125 31 60.49953125 31 61.51953125 C23.21231787 69.16164922 13.58622993 77.6899558 2.234375 77.6171875 C1.34492187 77.61396484 0.45546875 77.61074219 -0.4609375 77.60742188 C-1.84152344 77.59485352 -1.84152344 77.59485352 -3.25 77.58203125 C-4.18585938 77.57751953 -5.12171875 77.57300781 -6.0859375 77.56835938 C-8.39069041 77.55660043 -10.69531227 77.54016551 -13 77.51953125 C-11.77425668 74.23567939 -10.39720122 71.42105903 -8.4375 68.51953125 C-5.76279896 64.34121571 -5.76279896 64.34121571 -5 59.51953125 C-5.66129705 57.41502617 -6.43063704 55.4103499 -7.30859375 53.38671875 C-8 51.51953125 -8 51.51953125 -8 48.51953125 C-6.68 48.51953125 -5.36 48.51953125 -4 48.51953125 C-4.86819364 43.7926992 -5.89178446 41.31839318 -9.4375 38.01953125 C-13.89745051 33.85691078 -15.57509207 30.33454629 -16.5 24.20703125 C-15.40026686 16.09649934 -8.72731844 1.51137155 0 0 Z" transform="translate(72,-0.51953125)"/></svg>
+                        <svg v-else viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg>
+                      </n-icon>
+                      <span class="produto-prov-label">{{ s.label }}</span>
+                    </div>
                   </div>
                 </n-carousel>
                 <div v-else class="produto-carousel produto-carousel-empty" @click="verProduto(p.id)">
@@ -204,6 +227,17 @@
                     </template>
                   </div>
                   <p v-if="p.descricao" class="produto-descricao">{{ p.descricao }}</p>
+
+                  <!-- Message the seller — opens a direct chat thread. -->
+                  <n-button
+                    v-if="podeFalarComVendedor(p)"
+                    size="tiny"
+                    tertiary
+                    class="falar-vendedor"
+                    @click.stop="conversarVendedor(p)"
+                  >
+                    💬 Falar com vendedor
+                  </n-button>
 
                   <!-- Rating summary + expand toggle (lazy loads the full list). -->
                   <div class="produto-rating-row">
@@ -280,20 +314,6 @@
                       </div>
                     </template>
                     <div v-else class="muted">Sem avaliações.</div>
-                  </div>
-
-                  <!--
-                    Provenance links — if the seller tied this crioula seed to
-                    a plantio/colheita, surface a link to view that record.
-                    `.stop` so tapping the link doesn't also open the product.
-                  -->
-                  <div v-if="p.plantio || p.colheita" class="produto-provenancia">
-                    <n-button v-if="p.plantio" text size="tiny" class="provenancia-link" @click.stop="verPlantio(p.plantio.id)">
-                      🌱 Ver plantio
-                    </n-button>
-                    <n-button v-if="p.colheita" text size="tiny" class="provenancia-link" @click.stop="verColheita(p.colheita.id)">
-                      🧺 Ver colheita
-                    </n-button>
                   </div>
 
                   <!--
@@ -485,9 +505,10 @@
                 <n-tag size="small" :type="p.ativo ? 'success' : 'default'" round>{{ p.ativo ? 'ativo' : 'inativo' }}</n-tag>
               </div>
               <div class="pedido-sub">{{ formatBRL(p.preco) }} / {{ p.unidade }} · {{ p.quantidade_disponivel }} em estoque</div>
-              <div v-if="p.plantio || p.colheita" class="pedido-sub provenancia-tags">
+              <div v-if="p.plantio || p.colheita || p.processamento" class="pedido-sub provenancia-tags">
                 <span v-if="p.plantio">🌱 plantio vinculado</span>
                 <span v-if="p.colheita">🧺 colheita vinculada</span>
+                <span v-if="p.processamento">🧪 processamento vinculado</span>
               </div>
               <div class="pedido-acoes">
                 <n-button size="tiny" tertiary @click="alternarAtivo(p)">{{ p.ativo ? 'Pausar' : 'Reativar' }}</n-button>
@@ -888,7 +909,16 @@
             placeholder="Selecione uma colheita sua"
             clearable
           />
-          <p v-if="novoForm.plantio_id || novoForm.colheita_id" class="provenancia-hint">
+        </div>
+        <div class="campo">
+          <label class="campo-label">Vincular processamento (opcional)</label>
+          <n-select
+            v-model:value="novoForm.processamento_id"
+            :options="processamentoOptions"
+            placeholder="Selecione um processamento seu"
+            clearable
+          />
+          <p v-if="novoForm.plantio_id || novoForm.colheita_id || novoForm.processamento_id" class="provenancia-hint">
             Ao vincular, o registro fica <strong>público</strong> para que compradores
             possam ver o plantio/colheita desta semente.
           </p>
@@ -906,6 +936,10 @@
         <div class="campo">
           <label class="campo-label">Colheita</label>
           <n-select v-model:value="vincularForm.colheita_id" :options="colheitaOptions" placeholder="Selecione uma colheita sua" clearable />
+        </div>
+        <div class="campo">
+          <label class="campo-label">Processamento</label>
+          <n-select v-model:value="vincularForm.processamento_id" :options="processamentoOptions" placeholder="Selecione um processamento seu" clearable />
         </div>
         <p class="provenancia-hint">
           Vincular um registro o torna <strong>público</strong> para que compradores
@@ -1438,13 +1472,19 @@ interface Produto {
   // Viewer's own rating, if any. Backend attaches this per request (server
   // side: `ProdutoVendaService.attachMinhaNota`). Null = not rated yet.
   minha_nota: number | null;
-  // Provenance links to the seller's plantio/colheita for this crioula seed.
-  plantio_id: string | null; colheita_id: string | null;
-  plantio: ProvenanciaRef | null; colheita: ProvenanciaRef | null;
+  // Provenance links to the seller's plantio/colheita/processamento for this seed.
+  plantio_id: string | null; colheita_id: string | null; processamento_id: string | null;
+  plantio: ProvenanciaRef | null; colheita: ProvenanciaRef | null; processamento: ProvenanciaRef | null;
 }
-// Lightweight provenance record surfaced on a listing (plantio or colheita).
-interface ProvenanciaRef { id: string; data_plantio?: string | null; data_colheita?: string | null; especie_nome: string | null }
-// One selectable plantio/colheita in the link picker (from /auth/plantios|colheitas).
+// Lightweight provenance record surfaced on a listing (plantio/colheita/processamento).
+interface ProvenanciaRef {
+  id: string; especie_nome: string | null; imagem_url?: string | null;
+  data_plantio?: string | null; data_colheita?: string | null; data_processamento?: string | null;
+  tipo?: string | null; taxa_germinacao?: number | string | null; lote?: string | null
+}
+// One provenance "slide" appended to a product card's gallery.
+interface ProvSlide { kind: 'plantio' | 'colheita' | 'processamento'; id: string; imagem_url: string | null; label: string }
+// One selectable record in the link picker (from /auth/plantios|colheitas|processamentos).
 interface ProvenanciaOpcao { id: string; especie_nome: string | null; data: string | null; visibility: string }
 interface PixInfo { status: string; copia_cola: string | null; qr_code_base64: string | null; txid: string | null; valor: number | null }
 interface CompraItem {
@@ -1491,6 +1531,20 @@ const router = useRouter()
 const showChat = ref(false)
 async function conversarPedido(c: Compra) {
   const conv = await chatStore.openCompra(c.id)
+  if (!conv) {
+    message.error('Não foi possível abrir a conversa')
+    return
+  }
+  showChat.value = true
+}
+// "Falar com o vendedor" from a product card — opens a direct (orderless)
+// thread with the seller. Hidden for the seller's own listings.
+function podeFalarComVendedor(p: Produto): boolean {
+  return !!p.vendedor?.id && p.vendedor.id !== authStore.user?.id
+}
+async function conversarVendedor(p: Produto) {
+  if (!p.vendedor?.id) return
+  const conv = await chatStore.openComVendedor(p.vendedor.id)
   if (!conv) {
     message.error('Não foi possível abrir a conversa')
     return
@@ -1903,14 +1957,14 @@ const novoForm = ref<{
   titulo: string; descricao: string;
   unidades_tipo: NovaVariante[];
   semente_crioula: boolean; is_doacao: boolean; compliance_attested: boolean;
-  plantio_id: string | null; colheita_id: string | null;
+  plantio_id: string | null; colheita_id: string | null; processamento_id: string | null;
 }>({
   titulo: '', descricao: '',
   unidades_tipo: [blankVariante()],
   // MVP: crioula-seeds-only — defaults to a semente crioula listing.
   semente_crioula: true, is_doacao: false, compliance_attested: false,
-  // Optional provenance links (plantio/colheita this seed came from).
-  plantio_id: null, colheita_id: null,
+  // Optional provenance links (plantio/colheita/processamento this seed came from).
+  plantio_id: null, colheita_id: null, processamento_id: null,
 })
 
 function addVariante() {
@@ -1933,6 +1987,7 @@ const unidadeOptions = ['kg', 'g', 'unidade', 'dúzia', 'maço', 'l', 'ml', 'cai
 // buyers can open it — the modal copy makes that explicit.
 const meusPlantios = ref<ProvenanciaOpcao[]>([])
 const meusColheitas = ref<ProvenanciaOpcao[]>([])
+const meusProcessamentos = ref<ProvenanciaOpcao[]>([])
 const provenanciaCarregada = ref(false)
 function rotuloProvenancia(especie: string | null, data: string | null): string {
   const nome = especie?.trim() || 'Espécie não informada'
@@ -1941,7 +1996,9 @@ function rotuloProvenancia(especie: string | null, data: string | null): string 
 async function carregarProvenancia() {
   if (provenanciaCarregada.value) return
   try {
-    const [rp, rc] = await Promise.all([api.get('/auth/plantios'), api.get('/auth/colheitas')])
+    const [rp, rc, rpr] = await Promise.all([
+      api.get('/auth/plantios'), api.get('/auth/colheitas'), api.get('/auth/processamentos'),
+    ])
     if (rp.ok) {
       const rows = await rp.json()
       meusPlantios.value = (Array.isArray(rows) ? rows : []).map((p: any) => ({
@@ -1954,6 +2011,12 @@ async function carregarProvenancia() {
         id: c.id, especie_nome: c.especie?.nome_cientifico ?? null, data: c.data_colheita ?? null, visibility: c.visibility,
       }))
     }
+    if (rpr.ok) {
+      const rows = await rpr.json()
+      meusProcessamentos.value = (Array.isArray(rows) ? rows : []).map((p: any) => ({
+        id: p.id, especie_nome: p.especie?.nome_cientifico ?? null, data: p.data_processamento ?? null, visibility: p.visibility,
+      }))
+    }
   } catch { /* non-fatal — the selects just stay empty */ }
   finally { provenanciaCarregada.value = true }
 }
@@ -1963,17 +2026,20 @@ const plantioOptions = computed(() =>
 const colheitaOptions = computed(() =>
   meusColheitas.value.map((c) => ({ label: rotuloProvenancia(c.especie_nome, c.data), value: c.id })),
 )
+const processamentoOptions = computed(() =>
+  meusProcessamentos.value.map((p) => ({ label: rotuloProvenancia(p.especie_nome, p.data), value: p.id })),
+)
 
 // Edit provenance links on an existing listing (from "Meus anúncios"). Opens a
 // small modal pre-filled with the listing's current links; saving PUTs the new
 // (or cleared) links and refreshes the list.
 const showVincularModal = ref(false)
 const vincularProduto = ref<Produto | null>(null)
-const vincularForm = ref<{ plantio_id: string | null; colheita_id: string | null }>({ plantio_id: null, colheita_id: null })
+const vincularForm = ref<{ plantio_id: string | null; colheita_id: string | null; processamento_id: string | null }>({ plantio_id: null, colheita_id: null, processamento_id: null })
 const salvandoVinculo = ref(false)
 function abrirVincular(p: Produto) {
   vincularProduto.value = p
-  vincularForm.value = { plantio_id: p.plantio_id ?? null, colheita_id: p.colheita_id ?? null }
+  vincularForm.value = { plantio_id: p.plantio_id ?? null, colheita_id: p.colheita_id ?? null, processamento_id: p.processamento_id ?? null }
   provenanciaCarregada.value = false
   void carregarProvenancia()
   showVincularModal.value = true
@@ -1985,6 +2051,7 @@ async function salvarVinculo() {
     const res = await api.put(`/auth/produtos/${vincularProduto.value.id}`, {
       plantio_id: vincularForm.value.plantio_id,
       colheita_id: vincularForm.value.colheita_id,
+      processamento_id: vincularForm.value.processamento_id,
     })
     if (res.ok) {
       message.success('Vínculos atualizados!')
@@ -2163,6 +2230,23 @@ function verPlantio(id: string) {
 }
 function verColheita(id: string) {
   router.push({ name: 'colheita-detail', params: { colheitaId: id } })
+}
+function verProcessamento(id: string) {
+  router.push({ name: 'processamento-detail', params: { processamentoId: id } })
+}
+// Provenance entries rendered as extra carousel slides at the end of a product
+// card (each previews the linked record's first photo under a shaded overlay).
+function provSlides(p: Produto): ProvSlide[] {
+  const out: ProvSlide[] = []
+  if (p.plantio) out.push({ kind: 'plantio', id: p.plantio.id, imagem_url: p.plantio.imagem_url ?? null, label: 'Ver plantio' })
+  if (p.colheita) out.push({ kind: 'colheita', id: p.colheita.id, imagem_url: p.colheita.imagem_url ?? null, label: 'Ver colheita' })
+  if (p.processamento) out.push({ kind: 'processamento', id: p.processamento.id, imagem_url: p.processamento.imagem_url ?? null, label: 'Ver processamento' })
+  return out
+}
+function verProvenancia(kind: ProvSlide['kind'], id: string) {
+  if (kind === 'plantio') verPlantio(id)
+  else if (kind === 'colheita') verColheita(id)
+  else verProcessamento(id)
 }
 async function atualizarPix() {
   if (!pixCompra.value) return
@@ -2466,7 +2550,7 @@ function abrirNovoProduto() {
     // MVP: crioula-seeds-only marketplace — every listing is a semente crioula,
     // so the flag is on (and locked in the template). is_doacao stays optional.
     semente_crioula: true, is_doacao: false, compliance_attested: false,
-    plantio_id: null, colheita_id: null,
+    plantio_id: null, colheita_id: null, processamento_id: null,
   }
   provenanciaCarregada.value = false
   void carregarProvenancia()
@@ -2639,6 +2723,7 @@ async function criarProduto() {
       // server-side so buyers can open it from the produto card.
       plantio_id: f.plantio_id,
       colheita_id: f.colheita_id,
+      processamento_id: f.processamento_id,
     })
     if (res.ok) { message.success('Anúncio publicado!'); showNovoModal.value = false; irMeusAnuncios() }
     else {
@@ -2999,6 +3084,36 @@ $tablet: 640px
   .produto-emoji
     font-size: 3rem
 
+// Provenance slide — the linked plantio/colheita/processamento's first photo
+// under a dark shade, with a big centered white icon + "Ver …" label.
+.produto-prov-noimg
+  width: 100%
+  height: 200px
+  background-color: rgba(255, 255, 255, 0.06)
+
+.produto-prov-overlay
+  position: absolute
+  inset: 0
+  display: flex
+  flex-direction: column
+  align-items: center
+  justify-content: center
+  gap: 10px
+  text-align: center
+  background: rgba(0, 0, 0, 0.5)
+
+.produto-prov-icon
+  color: #fff
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.6))
+
+.produto-prov-label
+  color: #fff
+  font-weight: 800
+  font-size: 1.7rem
+  line-height: 1.1
+  letter-spacing: 0.3px
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7)
+
 .produto-info
   padding: 8px 10px
 
@@ -3080,6 +3195,9 @@ $tablet: 640px
   -webkit-line-clamp: 4
   -webkit-box-orient: vertical
   overflow: hidden
+
+.falar-vendedor
+  margin: 2px 0 6px
 
 .produto-nota
   font-size: 0.78rem

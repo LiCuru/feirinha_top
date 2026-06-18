@@ -58,13 +58,18 @@ import {
     createColheitaBody, setColheitaPublicBody, setColheitaVisibilityBody,
     setColheitaQuantidadeBody, setColheitaUnidadeBody,
     addColheitaImagemBody, addColheitaComentarioBody, linkColheitaPlantioBody,
+    processamentoIdParams, processamentoImagemParams, processamentoComentarioParams,
+    createProcessamentoBody, setProcessamentoPublicBody, setProcessamentoVisibilityBody,
+    setProcessamentoTaxaBody, setProcessamentoLoteBody,
+    addProcessamentoImagemBody, addProcessamentoComentarioBody, linkProcessamentoColheitaBody,
     createEspecieBody, especieIdParams, createVariedadeBody,
     mergeEspeciesBody, unificacaoIdParams,
     createLocalizacaoBody, localizacaoIdParams, koppenCodeParams,
     produtoIdParams, compraIdParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
     produtoImagemParams, addProdutoImagemBody, notificacaoIdParams,
     createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, setCarrinhoItemBody,
-    conversaIdParams, enviarMensagemBody,
+    conversaIdParams, enviarMensagemBody, mensagemParams,
+    reportUserBody, denunciaUsuarioIdParams, reviewDenunciaUsuarioBody,
 } from './middleware/validationPerfil';
 import {
     createPlanta, listMyPlantas, listPublicPlantas, getPlanta,
@@ -96,7 +101,7 @@ import {
     addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, reembolsarCompra,
     getCarrinho, setCarrinhoItem, removeCarrinhoItem, clearCarrinho,
     listNotificacoes, countNotificacoes, marcarNotificacaoLida, marcarTodasNotificacoesLidas,
-    getOrCreateConversa, listConversas, listMensagens, enviarMensagem, marcarConversaLida, countMensagens, streamEvents,
+    getOrCreateConversa, getOrCreateConversaComVendedor, listConversas, listMensagens, enviarMensagem, deletarMensagem, marcarConversaLida, countMensagens, streamEvents,
     requestSementesAutorizacao, listMinhasSementesAutorizacoes, getSementesAutorizacaoStatus,
     listSementesAutorizacoes, approveSementesAutorizacao, rejectSementesAutorizacao, revokeSementesAutorizacao,
     fileDenunciaProduto, listDenuncias, reviewDenuncia,
@@ -114,6 +119,7 @@ import {
 import {
     followUser, unfollowUser, listFollowing, listFollowers,
     blockUser, unblockUser, listBlocked,
+    reportUser, listDenunciasUsuario, reviewDenunciaUsuario,
 } from './controllers/social.controllers';
 import {
     createColheita, listMyColheitas, listPublicColheitas, listColheitasByPlantio, listColheitasByPlanta, listDeletedColheitasByPlanta, listDeletedColheitasByPlantio,
@@ -122,6 +128,14 @@ import {
     listColheitaImagens, addColheitaImagem, setColheitaImagemPrincipal, removeColheitaImagem,
     listColheitaComentarios, addColheitaComentario, removeColheitaComentario,
 } from './controllers/colheita.controllers';
+import {
+    createProcessamento, listMyProcessamentos, listPublicProcessamentos, listProcessamentosByColheita, listDeletedProcessamentosByColheita,
+    listProcessamentosByPlanta, listDeletedProcessamentosByPlanta,
+    getProcessamento, setProcessamentoPublic, setProcessamentoVisibility, setProcessamentoTaxa, setProcessamentoLote,
+    removeProcessamento, restoreProcessamento, linkProcessamentoColheita, unlinkProcessamentoColheita,
+    listProcessamentoImagens, addProcessamentoImagem, setProcessamentoImagemPrincipal, removeProcessamentoImagem,
+    listProcessamentoComentarios, addProcessamentoComentario, removeProcessamentoComentario,
+} from './controllers/processamento.controllers';
 import {
     listFuncionalidadesAuth, listAcessosAuth,
     listGrupoMembers, searchGrupoUserCandidates,
@@ -809,8 +823,11 @@ taskRouter.post  ('/auth/notificacoes/:notificacaoId/lida', ...A, validateParams
 taskRouter.get   ('/auth/conversas',                                  ...A,                                                                   listConversas);
 taskRouter.get   ('/auth/conversas/mensagens/count',                  ...A,                                                                   countMensagens);
 taskRouter.get   ('/auth/compras/:compraId/conversa',                 ...A, validateParams(compraIdParams),                                   getOrCreateConversa);
+// Direct (orderless) thread with a seller — "Falar com o vendedor" on a card.
+taskRouter.get   ('/auth/vendedores/:vendedorId/conversa',            ...A, validateParams(vendedorIdParams),                                 getOrCreateConversaComVendedor);
 taskRouter.get   ('/auth/conversas/:conversaId/mensagens',            ...A, validateParams(conversaIdParams),                                 listMensagens);
 taskRouter.post  ('/auth/conversas/:conversaId/mensagens',            ...A, validateParams(conversaIdParams), validateBody(enviarMensagemBody), enviarMensagemLimiter, enviarMensagem);
+taskRouter.delete('/auth/conversas/:conversaId/mensagens/:mensagemId',...A, validateParams(mensagemParams),                                   deletarMensagem);
 taskRouter.post  ('/auth/conversas/:conversaId/ler',                  ...A, validateParams(conversaIdParams),                                 marcarConversaLida);
 
 // Realtime SSE (Phase 11c) — uses authenticateStream (token via ?token=) because
@@ -854,6 +871,12 @@ taskRouter.get   ('/auth/block',                                   ...A,        
 taskRouter.post  ('/auth/block/:targetUserId',                     ...A, validateParams(targetUserIdParams),     validateBody(blockUserBody),                    blockUser);
 taskRouter.delete('/auth/block/:targetUserId',                     ...A, validateParams(targetUserIdParams),                                                     unblockUser);
 
+// Report an abusive user (offensive chat, harassment, scams). Moderators
+// (moderacao/gerenciar) list + review them.
+taskRouter.post  ('/auth/usuarios/:targetUserId/denuncias',        ...A, validateParams(targetUserIdParams),     validateBody(reportUserBody),                   reportUser);
+taskRouter.get   ('/auth/denuncias-usuarios',                      ...A, requireGrant('moderacao', 'gerenciar'),                                                 listDenunciasUsuario);
+taskRouter.post  ('/auth/denuncias-usuarios/:denunciaId/review',   ...A, requireGrant('moderacao', 'gerenciar'), validateParams(denunciaUsuarioIdParams), validateBody(reviewDenunciaUsuarioBody), reviewDenunciaUsuario);
+
 // ── Colheitas (Stage 3) ────────────────────────────────────────────────────
 // Same LGPD private-by-default + 3-tier visibility + soft-delete pattern as plantios.
 taskRouter.post  ('/auth/colheitas',                                 ...A, validateBody(createColheitaBody),                                  createColheita);
@@ -887,6 +910,39 @@ taskRouter.get   ('/auth/plantios/:plantioId/colheitas/deleted',                
 // Planta-scoped helper (plant card view)
 taskRouter.get   ('/auth/plantas/:plantaId/colheitas',                                    ...A, validateParams(plantaIdParams),                                               listColheitasByPlanta);
 taskRouter.get   ('/auth/plantas/:plantaId/colheitas/deleted',                            ...A, validateParams(plantaIdParams),                                               listDeletedColheitasByPlanta);
+
+// ── Processamentos (seed processing / beneficiamento) ──────────────────────
+// Same LGPD private-by-default + 3-tier visibility + soft-delete pattern as colheitas.
+taskRouter.post  ('/auth/processamentos',                            ...A, validateBody(createProcessamentoBody),                                  createProcessamento);
+taskRouter.get   ('/auth/processamentos',                            ...A,                                                                       listMyProcessamentos);
+taskRouter.get   ('/auth/processamentos/public',                     ...A,                                                                       listPublicProcessamentos);
+taskRouter.get   ('/auth/processamentos/:processamentoId',           ...A, validateParams(processamentoIdParams),                                  getProcessamento);
+taskRouter.put   ('/auth/processamentos/:processamentoId/public',    ...A, validateParams(processamentoIdParams), validateBody(setProcessamentoPublicBody),     setProcessamentoPublic);
+taskRouter.put   ('/auth/processamentos/:processamentoId/visibility',...A, validateParams(processamentoIdParams), validateBody(setProcessamentoVisibilityBody), setProcessamentoVisibility);
+taskRouter.put   ('/auth/processamentos/:processamentoId/germinacao',...A, validateParams(processamentoIdParams), validateBody(setProcessamentoTaxaBody),       setProcessamentoTaxa);
+taskRouter.put   ('/auth/processamentos/:processamentoId/lote',      ...A, validateParams(processamentoIdParams), validateBody(setProcessamentoLoteBody),       setProcessamentoLote);
+taskRouter.delete('/auth/processamentos/:processamentoId',           ...A, validateParams(processamentoIdParams),                                  removeProcessamento);
+taskRouter.put   ('/auth/processamentos/:processamentoId/restore',   ...A, validateParams(processamentoIdParams),                                  restoreProcessamento);
+taskRouter.put   ('/auth/processamentos/:processamentoId/colheita',  ...A, validateParams(processamentoIdParams), validateBody(linkProcessamentoColheitaBody),  linkProcessamentoColheita);
+taskRouter.delete('/auth/processamentos/:processamentoId/colheita',  ...A, validateParams(processamentoIdParams),                                  unlinkProcessamentoColheita);
+
+// Imagens
+taskRouter.get   ('/auth/processamentos/:processamentoId/imagens',                                   ...A, validateParams(processamentoIdParams),                                       listProcessamentoImagens);
+taskRouter.post  ('/auth/processamentos/:processamentoId/imagens',                                   ...A, validateParams(processamentoIdParams), validateBody(addProcessamentoImagemBody),    addProcessamentoImagem);
+taskRouter.put   ('/auth/processamentos/:processamentoId/imagens/:processamentoImagemId/principal',  ...A, validateParams(processamentoImagemParams),                                   setProcessamentoImagemPrincipal);
+taskRouter.delete('/auth/processamentos/:processamentoId/imagens/:processamentoImagemId',            ...A, validateParams(processamentoImagemParams),                                   removeProcessamentoImagem);
+
+// Comentários
+taskRouter.get   ('/auth/processamentos/:processamentoId/comentarios',                               ...A, validateParams(processamentoIdParams),                                       listProcessamentoComentarios);
+taskRouter.post  ('/auth/processamentos/:processamentoId/comentarios',                               ...A, validateParams(processamentoIdParams), validateBody(addProcessamentoComentarioBody), addProcessamentoComentario);
+taskRouter.delete('/auth/processamentos/:processamentoId/comentarios/:processamentoComentarioId',    ...A, validateParams(processamentoComentarioParams),                               removeProcessamentoComentario);
+
+// Colheita-scoped helpers
+taskRouter.get   ('/auth/colheitas/:colheitaId/processamentos',                                      ...A, validateParams(colheitaIdParams),                                            listProcessamentosByColheita);
+taskRouter.get   ('/auth/colheitas/:colheitaId/processamentos/deleted',                              ...A, validateParams(colheitaIdParams),                                            listDeletedProcessamentosByColheita);
+// Planta-scoped helpers (plant card view)
+taskRouter.get   ('/auth/plantas/:plantaId/processamentos',                                          ...A, validateParams(plantaIdParams),                                              listProcessamentosByPlanta);
+taskRouter.get   ('/auth/plantas/:plantaId/processamentos/deleted',                                  ...A, validateParams(plantaIdParams),                                              listDeletedProcessamentosByPlanta);
 
 taskRouter.put('/auth/change-password',
     authenticateSession,

@@ -66,6 +66,7 @@ const plantaVisibilityProposal_controllers_1 = require("./controllers/plantaVisi
 const plantio_controllers_1 = require("./controllers/plantio.controllers");
 const social_controllers_1 = require("./controllers/social.controllers");
 const colheita_controllers_1 = require("./controllers/colheita.controllers");
+const processamento_controllers_1 = require("./controllers/processamento.controllers");
 const grupoMember_controllers_1 = require("./controllers/grupoMember.controllers");
 // Import 2FA specific controllers
 const twoFactor_controllers_1 = require("./controllers/twoFactor.controllers");
@@ -571,8 +572,11 @@ taskRouter.post('/auth/notificacoes/:notificacaoId/lida', ...A, (0, validation_1
 taskRouter.get('/auth/conversas', ...A, marketplace_controllers_1.listConversas);
 taskRouter.get('/auth/conversas/mensagens/count', ...A, marketplace_controllers_1.countMensagens);
 taskRouter.get('/auth/compras/:compraId/conversa', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.getOrCreateConversa);
+// Direct (orderless) thread with a seller — "Falar com o vendedor" on a card.
+taskRouter.get('/auth/vendedores/:vendedorId/conversa', ...A, (0, validation_1.validateParams)(validationPerfil_1.vendedorIdParams), marketplace_controllers_1.getOrCreateConversaComVendedor);
 taskRouter.get('/auth/conversas/:conversaId/mensagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.conversaIdParams), marketplace_controllers_1.listMensagens);
 taskRouter.post('/auth/conversas/:conversaId/mensagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.conversaIdParams), (0, validation_1.validateBody)(validationPerfil_1.enviarMensagemBody), enviarMensagemLimiter, marketplace_controllers_1.enviarMensagem);
+taskRouter.delete('/auth/conversas/:conversaId/mensagens/:mensagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.mensagemParams), marketplace_controllers_1.deletarMensagem);
 taskRouter.post('/auth/conversas/:conversaId/ler', ...A, (0, validation_1.validateParams)(validationPerfil_1.conversaIdParams), marketplace_controllers_1.marcarConversaLida);
 // Realtime SSE (Phase 11c) — uses authenticateStream (token via ?token=) because
 // EventSource can't set custom auth headers.
@@ -608,6 +612,11 @@ taskRouter.delete('/auth/follow/:targetUserId', ...A, (0, validation_1.validateP
 taskRouter.get('/auth/block', ...A, social_controllers_1.listBlocked);
 taskRouter.post('/auth/block/:targetUserId', ...A, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), (0, validation_1.validateBody)(validationPerfil_1.blockUserBody), social_controllers_1.blockUser);
 taskRouter.delete('/auth/block/:targetUserId', ...A, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), social_controllers_1.unblockUser);
+// Report an abusive user (offensive chat, harassment, scams). Moderators
+// (moderacao/gerenciar) list + review them.
+taskRouter.post('/auth/usuarios/:targetUserId/denuncias', ...A, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), (0, validation_1.validateBody)(validationPerfil_1.reportUserBody), social_controllers_1.reportUser);
+taskRouter.get('/auth/denuncias-usuarios', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), social_controllers_1.listDenunciasUsuario);
+taskRouter.post('/auth/denuncias-usuarios/:denunciaId/review', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.denunciaUsuarioIdParams), (0, validation_1.validateBody)(validationPerfil_1.reviewDenunciaUsuarioBody), social_controllers_1.reviewDenunciaUsuario);
 // ── Colheitas (Stage 3) ────────────────────────────────────────────────────
 // Same LGPD private-by-default + 3-tier visibility + soft-delete pattern as plantios.
 taskRouter.post('/auth/colheitas', ...A, (0, validation_1.validateBody)(validationPerfil_1.createColheitaBody), colheita_controllers_1.createColheita);
@@ -638,6 +647,35 @@ taskRouter.get('/auth/plantios/:plantioId/colheitas/deleted', ...A, (0, validati
 // Planta-scoped helper (plant card view)
 taskRouter.get('/auth/plantas/:plantaId/colheitas', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), colheita_controllers_1.listColheitasByPlanta);
 taskRouter.get('/auth/plantas/:plantaId/colheitas/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), colheita_controllers_1.listDeletedColheitasByPlanta);
+// ── Processamentos (seed processing / beneficiamento) ──────────────────────
+// Same LGPD private-by-default + 3-tier visibility + soft-delete pattern as colheitas.
+taskRouter.post('/auth/processamentos', ...A, (0, validation_1.validateBody)(validationPerfil_1.createProcessamentoBody), processamento_controllers_1.createProcessamento);
+taskRouter.get('/auth/processamentos', ...A, processamento_controllers_1.listMyProcessamentos);
+taskRouter.get('/auth/processamentos/public', ...A, processamento_controllers_1.listPublicProcessamentos);
+taskRouter.get('/auth/processamentos/:processamentoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.getProcessamento);
+taskRouter.put('/auth/processamentos/:processamentoId/public', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.setProcessamentoPublicBody), processamento_controllers_1.setProcessamentoPublic);
+taskRouter.put('/auth/processamentos/:processamentoId/visibility', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.setProcessamentoVisibilityBody), processamento_controllers_1.setProcessamentoVisibility);
+taskRouter.put('/auth/processamentos/:processamentoId/germinacao', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.setProcessamentoTaxaBody), processamento_controllers_1.setProcessamentoTaxa);
+taskRouter.put('/auth/processamentos/:processamentoId/lote', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.setProcessamentoLoteBody), processamento_controllers_1.setProcessamentoLote);
+taskRouter.delete('/auth/processamentos/:processamentoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.removeProcessamento);
+taskRouter.put('/auth/processamentos/:processamentoId/restore', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.restoreProcessamento);
+taskRouter.put('/auth/processamentos/:processamentoId/colheita', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.linkProcessamentoColheitaBody), processamento_controllers_1.linkProcessamentoColheita);
+taskRouter.delete('/auth/processamentos/:processamentoId/colheita', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.unlinkProcessamentoColheita);
+// Imagens
+taskRouter.get('/auth/processamentos/:processamentoId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.listProcessamentoImagens);
+taskRouter.post('/auth/processamentos/:processamentoId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.addProcessamentoImagemBody), processamento_controllers_1.addProcessamentoImagem);
+taskRouter.put('/auth/processamentos/:processamentoId/imagens/:processamentoImagemId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoImagemParams), processamento_controllers_1.setProcessamentoImagemPrincipal);
+taskRouter.delete('/auth/processamentos/:processamentoId/imagens/:processamentoImagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoImagemParams), processamento_controllers_1.removeProcessamentoImagem);
+// Comentários
+taskRouter.get('/auth/processamentos/:processamentoId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.listProcessamentoComentarios);
+taskRouter.post('/auth/processamentos/:processamentoId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.addProcessamentoComentarioBody), processamento_controllers_1.addProcessamentoComentario);
+taskRouter.delete('/auth/processamentos/:processamentoId/comentarios/:processamentoComentarioId', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoComentarioParams), processamento_controllers_1.removeProcessamentoComentario);
+// Colheita-scoped helpers
+taskRouter.get('/auth/colheitas/:colheitaId/processamentos', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), processamento_controllers_1.listProcessamentosByColheita);
+taskRouter.get('/auth/colheitas/:colheitaId/processamentos/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), processamento_controllers_1.listDeletedProcessamentosByColheita);
+// Planta-scoped helpers (plant card view)
+taskRouter.get('/auth/plantas/:plantaId/processamentos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), processamento_controllers_1.listProcessamentosByPlanta);
+taskRouter.get('/auth/plantas/:plantaId/processamentos/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), processamento_controllers_1.listDeletedProcessamentosByPlanta);
 taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
 taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, auth_controllers_1.forceChangePassword);
 taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);

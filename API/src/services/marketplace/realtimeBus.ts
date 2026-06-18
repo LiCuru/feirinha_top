@@ -12,7 +12,7 @@ import { EventEmitter } from 'events';
  * locally — every SSE stream then receives the event regardless of which node
  * persisted it.
  */
-export type RealtimeEventName = 'notificacao' | 'mensagem';
+export type RealtimeEventName = 'notificacao' | 'mensagem' | 'mensagem_deletada';
 
 export interface RealtimePayload {
     event: RealtimeEventName;

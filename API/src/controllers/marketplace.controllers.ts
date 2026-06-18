@@ -9,7 +9,7 @@ import { ChatService } from '../services/marketplace/chatService';
 import { RealtimeBus, RealtimePayload } from '../services/marketplace/realtimeBus';
 import { EfiPixService } from '../services/marketplace/efiPixService';
 import { SementesAutorizacaoService } from '../services/marketplace/sementesAutorizacaoService';
-import { DenunciaProdutoService } from '../services/marketplace/denunciaProdutoService';
+import { DenunciaService } from '../services/social/denunciaService';
 import { handleServiceError } from '../middleware/errorHandler';
 import '../middleware/sessionAuth';
 
@@ -52,6 +52,7 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
       imagem_ids: Array.isArray(b.imagem_ids) ? b.imagem_ids : null,
       plantio_id: b.plantio_id ?? null,
       colheita_id: b.colheita_id ?? null,
+      processamento_id: b.processamento_id ?? null,
       unidades_tipo,
     }));
   } catch (e) { handleServiceError(e, res); }
@@ -387,6 +388,22 @@ export const listConversas = async (req: Request, res: Response): Promise<void> 
   } catch (e) { handleServiceError(e, res); }
 };
 
+// "Falar com o vendedor" from a product card — opens (or reuses) a direct,
+// orderless thread between the buyer and the seller.
+export const getOrCreateConversaComVendedor = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await ChatService.getOrCreateDirectConversa(userId, req.params.vendedorId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const deletarMensagem = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await ChatService.deleteMessage(req.params.conversaId, req.params.mensagemId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 export const listMensagens = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
@@ -561,9 +578,7 @@ export const fileDenunciaProduto = async (req: Request, res: Response): Promise<
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     const b = req.body ?? {};
-    res.status(201).json(await DenunciaProdutoService.file({
-      produtoId: req.params.produtoId,
-      denuncianteId: userId,
+    res.status(201).json(await DenunciaService.file(userId, 'produto', req.params.produtoId, {
       motivo: b.motivo,
       detalhe: typeof b.detalhe === 'string' ? b.detalhe : null,
     }));
@@ -574,9 +589,9 @@ export const fileDenunciaProduto = async (req: Request, res: Response): Promise<
 export const listDenuncias = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await DenunciaProdutoService.list({
+    res.json(await DenunciaService.list({
       status: typeof req.query.status === 'string' ? req.query.status : null,
-      produtoId: typeof req.query.produto_id === 'string' ? req.query.produto_id : null,
+      tipo: 'produto',
     }));
   } catch (e) { handleServiceError(e, res); }
 };
@@ -584,9 +599,6 @@ export const listDenuncias = async (req: Request, res: Response): Promise<void> 
 export const reviewDenuncia = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await DenunciaProdutoService.review(req.params.denunciaId, userId, {
-      status: req.body?.status,
-      action_taken: req.body?.action_taken ?? null,
-    }));
+    res.json(await DenunciaService.review(req.params.denunciaId, userId, req.body?.status, req.body?.action_taken ?? null));
   } catch (e) { handleServiceError(e, res); }
 };

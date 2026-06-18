@@ -23,11 +23,14 @@ interface Produto {
   ativo: boolean; vendedor: UserRef | null; imagens: ProdutoImg[];
   avaliacao_media: number | null; avaliacao_count: number;
   vendedor_avaliacao_media: number | null; vendedor_avaliacao_count: number;
-  // Provenance links to the plantio/colheita this crioula seed came from.
-  plantio_id: string | null; colheita_id: string | null;
-  plantio: ProvenanciaRef | null; colheita: ProvenanciaRef | null;
+  // Provenance links to the plantio/colheita/processamento this seed came from.
+  plantio_id: string | null; colheita_id: string | null; processamento_id: string | null;
+  plantio: ProvenanciaRef | null; colheita: ProvenanciaRef | null; processamento: ProvenanciaRef | null;
 }
-interface ProvenanciaRef { id: string; data_plantio?: string | null; data_colheita?: string | null; especie_nome: string | null }
+interface ProvenanciaRef {
+  id: string; especie_nome: string | null;
+  data_plantio?: string | null; data_colheita?: string | null; data_processamento?: string | null
+}
 interface PixInfo { status: string; copia_cola: string | null; valor: number | null }
 interface AvalComentario { id: string; comentario: string; autor: UserRef | null; created_at: string }
 interface AvalItem { id: string; nota: number; autor: UserRef | null; comentarios: AvalComentario[] }
@@ -69,6 +72,7 @@ function formatData(s: string | null | undefined): string {
 }
 function verPlantio(id: string) { router.push({ name: 'plantio-detail', params: { plantioId: id } }) }
 function verColheita(id: string) { router.push({ name: 'colheita-detail', params: { colheitaId: id } }) }
+function verProcessamento(id: string) { router.push({ name: 'processamento-detail', params: { processamentoId: id } }) }
 
 const variantSel = computed<ProdutoVariante | null>(() => {
   const vs = produto.value?.variantes ?? []
@@ -203,12 +207,15 @@ watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
         <p v-if="produto.descricao" class="produto-descricao">{{ produto.descricao }}</p>
 
         <!-- Provenance — links to the plantio/colheita this seed came from. -->
-        <div v-if="produto.plantio || produto.colheita" class="produto-provenancia">
+        <div v-if="produto.plantio || produto.colheita || produto.processamento" class="produto-provenancia">
           <n-button v-if="produto.plantio" text size="small" class="provenancia-link" @click="verPlantio(produto.plantio.id)">
             🌱 Ver plantio{{ produto.plantio.data_plantio ? ` (${formatData(produto.plantio.data_plantio)})` : '' }}
           </n-button>
           <n-button v-if="produto.colheita" text size="small" class="provenancia-link" @click="verColheita(produto.colheita.id)">
             🧺 Ver colheita{{ produto.colheita.data_colheita ? ` (${formatData(produto.colheita.data_colheita)})` : '' }}
+          </n-button>
+          <n-button v-if="produto.processamento" text size="small" class="provenancia-link" @click="verProcessamento(produto.processamento.id)">
+            🧪 Ver processamento{{ produto.processamento.data_processamento ? ` (${formatData(produto.processamento.data_processamento)})` : '' }}
           </n-button>
         </div>
 

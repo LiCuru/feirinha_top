@@ -1413,6 +1413,7 @@ CREATE TABLE produto_venda (
     -- ON DELETE SET NULL so deleting a plantio/colheita just unlinks the listing.
     plantio_id UUID,
     colheita_id UUID,
+    processamento_id UUID,
     ativo BOOLEAN NOT NULL DEFAULT TRUE,
     destaque BOOLEAN NOT NULL DEFAULT FALSE,
     -- Seed-listing flags. `semente_crioula` is the buyer-facing tick from
@@ -1439,12 +1440,6 @@ CREATE TABLE produto_venda (
     -- proves "this user may sell sementes", the attestation proves "the seller
     -- declared that this specific listing complies".
     compliance_attested_at TIMESTAMP(3),
-    denunciado BOOLEAN NOT NULL DEFAULT FALSE,
-    denunciado_by UUID,
-    denunciado_at TIMESTAMP(3),
-    allowed BOOLEAN NOT NULL DEFAULT FALSE,
-    allowed_by UUID,
-    allowed_at TIMESTAMP(3),
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -1643,18 +1638,26 @@ CREATE INDEX idx_documento_imagem_autorizacao ON documento_imagem (autorizacao_i
 
 COMMENT ON TABLE documento_imagem IS 'Image-backed verification documents attached to a usuario_sementes_autorizacao request.';
 
--- denuncia_produto
--- One row per "report this produto" submission. Distinct from
--- `produto_venda.denunciado` (a single boolean rollup flag) so the moderation
--- queue can hold multiple reports per produto, each with its own motive and
--- review. Motives align with the user-facing tick options in Mercado.vue's
--- denúncia modal: offensive content and illegal seed sales (Lei 10.711/2003).
-CREATE TABLE denuncia_produto (
+-- denuncia — generic moderation report against any moderatable target. Replaces
+-- the old denuncia_produto + denuncia_usuario. Exactly one target FK is set
+-- (exclusive arc): produto / usuario / plantio / colheita / processamento /
+-- planta_ou_semente. There is NO inline denounced/allowed column on those
+-- tables anymore — a target is "denounced" while it has a denúncia row with
+-- status pendente|procedente (derived in the services). mensagem_id/conversa_id
+-- optionally cite the offending chat message for user reports.
+CREATE TABLE denuncia (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    produto_id UUID NOT NULL,
+    produto_id UUID,
+    usuario_id UUID,
+    plantio_id UUID,
+    colheita_id UUID,
+    processamento_id UUID,
+    planta_ou_semente_id UUID,
     denunciante_id UUID NOT NULL,
+    mensagem_id UUID,
+    conversa_id UUID,
     motivo VARCHAR(40) NOT NULL
-        CHECK (motivo IN ('ofensivo', 'sementes_ilegais', 'outro')),
+        CHECK (motivo IN ('ofensivo', 'sementes_ilegais', 'assedio', 'spam', 'golpe', 'outro')),
     detalhe TEXT,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     status VARCHAR(20) NOT NULL DEFAULT 'pendente'
@@ -1662,19 +1665,35 @@ CREATE TABLE denuncia_produto (
     reviewed_by UUID,
     reviewed_at TIMESTAMP(3),
     -- e.g. 'remover_produto', 'banir_usuario', 'avisar_vendedor', 'nenhuma'
-    action_taken VARCHAR(40)
+    action_taken VARCHAR(40),
+    -- Exactly one target FK must be set (exclusive arc).
+    CONSTRAINT denuncia_alvo_unico CHECK (
+        (produto_id IS NOT NULL)::int
+      + (usuario_id IS NOT NULL)::int
+      + (plantio_id IS NOT NULL)::int
+      + (colheita_id IS NOT NULL)::int
+      + (processamento_id IS NOT NULL)::int
+      + (planta_ou_semente_id IS NOT NULL)::int = 1
+    )
 );
 
-CREATE INDEX idx_denuncia_produto_status ON denuncia_produto (status, created_at);
-CREATE INDEX idx_denuncia_produto_produto ON denuncia_produto (produto_id);
--- One denúncia per (produto, denunciante) so a user can't spam-report the
--- same listing — re-submitting hits this UNIQUE.
-CREATE UNIQUE INDEX uq_denuncia_produto_user_produto
-    ON denuncia_produto (produto_id, denunciante_id);
+CREATE INDEX idx_denuncia_status ON denuncia (status, created_at);
+-- Per-target-type indexes back the "is this target denounced?" derivation.
+CREATE INDEX idx_denuncia_produto       ON denuncia (produto_id, status)            WHERE produto_id IS NOT NULL;
+CREATE INDEX idx_denuncia_usuario       ON denuncia (usuario_id, status)            WHERE usuario_id IS NOT NULL;
+CREATE INDEX idx_denuncia_plantio       ON denuncia (plantio_id, status)            WHERE plantio_id IS NOT NULL;
+CREATE INDEX idx_denuncia_colheita      ON denuncia (colheita_id, status)           WHERE colheita_id IS NOT NULL;
+CREATE INDEX idx_denuncia_processamento ON denuncia (processamento_id, status)      WHERE processamento_id IS NOT NULL;
+CREATE INDEX idx_denuncia_planta        ON denuncia (planta_ou_semente_id, status)  WHERE planta_ou_semente_id IS NOT NULL;
+-- One denúncia per (target, denunciante) — re-reporting the same target hits these.
+CREATE UNIQUE INDEX uq_denuncia_produto_user       ON denuncia (produto_id, denunciante_id)            WHERE produto_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_denuncia_usuario_user       ON denuncia (usuario_id, denunciante_id)            WHERE usuario_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_denuncia_plantio_user       ON denuncia (plantio_id, denunciante_id)            WHERE plantio_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_denuncia_colheita_user      ON denuncia (colheita_id, denunciante_id)           WHERE colheita_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_denuncia_processamento_user ON denuncia (processamento_id, denunciante_id)      WHERE processamento_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_denuncia_planta_user        ON denuncia (planta_ou_semente_id, denunciante_id)  WHERE planta_ou_semente_id IS NOT NULL;
 
-COMMENT ON TABLE denuncia_produto IS 'User reports against produto_venda listings (offensive content or illegal seed sales, per Lei 10.711/2003).';
-COMMENT ON COLUMN denuncia_produto.motivo IS 'Reason taxonomy aligned with the Mercado.vue denúncia modal options.';
-COMMENT ON COLUMN denuncia_produto.action_taken IS 'Moderator decision when status moves out of pendente.';
+COMMENT ON TABLE denuncia IS 'Generic moderation reports. Exactly one target FK set; per-entity denounced state derives from rows with status pendente|procedente.';
 
 -- plantio (planting records)
 -- visibility defaults to 'private': planting records are personal by default;
@@ -1682,8 +1701,8 @@ COMMENT ON COLUMN denuncia_produto.action_taken IS 'Moderator decision when stat
 --   'private'      → only the creator can view
 --   'public'       → friends (mutual followers) can view; non-friends cannot
 --   'super_public' → anyone can view (subject to blocks)
--- denounced/allowed are the moderation pair (matches planta_ou_semente / produto_venda).
--- Visibility changes are tracked in plantio_public for audit.
+-- Moderation state ("denounced") is derived from the `denuncia` table, not an
+-- inline column. Visibility changes are tracked in plantio_public for audit.
 CREATE TABLE plantio (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
@@ -1695,12 +1714,6 @@ CREATE TABLE plantio (
     descricao TEXT,
     visibility VARCHAR(20) NOT NULL DEFAULT 'private'
         CHECK (visibility IN ('private', 'public', 'super_public')),
-    denounced BOOLEAN NOT NULL DEFAULT FALSE,
-    denounced_by UUID,
-    denounced_at TIMESTAMP(3),
-    allowed BOOLEAN NOT NULL DEFAULT FALSE,
-    allowed_by UUID,
-    allowed_at TIMESTAMP(3),
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
     deleted_by UUID,
     deleted_at TIMESTAMP(3),
@@ -1738,12 +1751,6 @@ CREATE TABLE planta_ou_semente (
     grupo_id UUID,
     visibility VARCHAR(20) NOT NULL DEFAULT 'private'
         CHECK (visibility IN ('private', 'public', 'super_public')),
-    denounced BOOLEAN NOT NULL DEFAULT FALSE,
-    denounced_by UUID,
-    denounced_at TIMESTAMP(3),
-    allowed BOOLEAN NOT NULL DEFAULT FALSE,
-    allowed_by UUID,
-    allowed_at TIMESTAMP(3),
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMP(3),
@@ -1879,12 +1886,6 @@ CREATE TABLE colheita (
     descricao TEXT,
     visibility VARCHAR(20) NOT NULL DEFAULT 'private'
         CHECK (visibility IN ('private', 'public', 'super_public')),
-    denounced BOOLEAN NOT NULL DEFAULT FALSE,
-    denounced_by UUID,
-    denounced_at TIMESTAMP(3),
-    allowed BOOLEAN NOT NULL DEFAULT FALSE,
-    allowed_by UUID,
-    allowed_at TIMESTAMP(3),
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
     deleted_by UUID,
     deleted_at TIMESTAMP(3),
@@ -2022,6 +2023,84 @@ CREATE TABLE colheita_comentario (
 
 COMMENT ON TABLE colheita_comentario IS 'Dated user comments on a harvest (observation log).';
 COMMENT ON COLUMN colheita_comentario.data_do_comentario IS 'Optional date the comment refers to (separate from when it was written).';
+
+-- processamento (post-harvest seed processing / beneficiamento)
+-- Links to the colheita whose seeds were processed: extraction, fermentation,
+-- drying, cleaning, treatment, storage. Carries the buyer-facing trust data for
+-- sementes crioulas (germination rate + lote). Same moderation + 3-tier
+-- visibility + soft-delete pattern as colheita.
+CREATE TABLE processamento (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    colheita_id UUID,
+    especie_id UUID,
+    variedade_id UUID,
+    grupo_id UUID,
+    tipo VARCHAR(30)
+        CHECK (tipo IN ('extracao', 'fermentacao', 'secagem', 'limpeza', 'tratamento', 'armazenamento', 'outro')),
+    data_processamento DATE,
+    taxa_germinacao DECIMAL(5,2),
+    lote VARCHAR(120),
+    descricao TEXT,
+    visibility VARCHAR(20) NOT NULL DEFAULT 'private'
+        CHECK (visibility IN ('private', 'public', 'super_public')),
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3),
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE processamento IS 'Post-harvest seed processing (beneficiamento) linked to a colheita. taxa_germinacao + lote are the buyer-facing trust data for sementes crioulas.';
+COMMENT ON COLUMN processamento.tipo IS 'extracao | fermentacao | secagem | limpeza | tratamento | armazenamento | outro';
+COMMENT ON COLUMN processamento.taxa_germinacao IS 'Germination-test result as a percentage (0–100).';
+COMMENT ON COLUMN processamento.visibility IS 'private | public | super_public — same enforcement as colheita.';
+
+-- processamento_public (visibility-change history for processamento)
+CREATE TABLE processamento_public (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    processamento_id UUID NOT NULL,
+    visibility VARCHAR(20) NOT NULL
+        CHECK (visibility IN ('private', 'public', 'super_public')),
+    public_by UUID NOT NULL,
+    public_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE processamento_public IS 'History of visibility changes for processing records';
+
+-- processamento_imagem (processing-event images)
+CREATE TABLE processamento_imagem (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    processamento_id UUID NOT NULL,
+    imagem_id UUID NOT NULL,
+    ordem INTEGER NOT NULL DEFAULT 0,
+    principal BOOLEAN NOT NULL DEFAULT FALSE,
+    data_da_imagem DATE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
+);
+
+COMMENT ON TABLE processamento_imagem IS 'Images of a processing event (drying racks, germination test, packaging/lote).';
+COMMENT ON COLUMN processamento_imagem.principal IS 'Main/primary image for this processing.';
+COMMENT ON COLUMN processamento_imagem.data_da_imagem IS 'Optional date the photo was taken (distinct from upload time in created_at).';
+
+-- processamento_comentario (dated user comments on a processing)
+CREATE TABLE processamento_comentario (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    processamento_id UUID NOT NULL,
+    comentario TEXT NOT NULL,
+    data_do_comentario DATE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
+);
+
+COMMENT ON TABLE processamento_comentario IS 'Dated user comments on a processing (observation log).';
+COMMENT ON COLUMN processamento_comentario.data_do_comentario IS 'Optional date the comment refers to (separate from when it was written).';
 
 -- compra (orders/purchases)
 CREATE TABLE compra (
@@ -2253,6 +2332,13 @@ COMMENT ON TABLE conversa IS 'Buyer<->seller chat thread scoped to an order (one
 
 CREATE INDEX idx_conversa_comprador ON conversa (usuario_comprador_id, last_message_at DESC);
 CREATE INDEX idx_conversa_vendedor  ON conversa (usuario_vendedor_id, last_message_at DESC);
+-- Direct (orderless) buyer<->seller threads have compra_id IS NULL. Allow only
+-- one such thread per (buyer, seller) pair so "message the seller" from a
+-- product card is get-or-create and race-safe. Order-scoped threads keep their
+-- own uniqueness via conversa_compra_unica.
+CREATE UNIQUE INDEX uq_conversa_direct
+    ON conversa (usuario_comprador_id, usuario_vendedor_id)
+    WHERE compra_id IS NULL;
 
 -- mensagem (Phase 11b) — one chat message; remetente_id is one of the thread's two
 -- participants; `lida` is set when the recipient reads it.
@@ -2263,12 +2349,21 @@ CREATE TABLE mensagem (
     corpo TEXT NOT NULL,
     lida BOOLEAN NOT NULL DEFAULT FALSE,
     lida_at TIMESTAMP(3),
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- Soft-delete. The sender may delete their own message within 15 minutes of
+    -- sending it (enforced in ChatService); the row stays so the thread keeps a
+    -- placeholder ("mensagem removida") instead of leaving a gap.
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_at TIMESTAMP(3),
+    deleted_by UUID
 );
 
 COMMENT ON TABLE mensagem IS 'A single chat message within a conversa.';
+COMMENT ON COLUMN mensagem.deleted IS 'Soft-deleted by the sender (only allowed within 15 min of created_at).';
 
 CREATE INDEX idx_mensagem_conversa ON mensagem (conversa_id, created_at);
+
+-- (User reports now live in the generic `denuncia` table via usuario_id.)
 
 -- Badges and achievements for gamification
 CREATE TABLE contributor_badge (
@@ -3672,19 +3767,11 @@ ALTER TABLE produto_venda
 ADD CONSTRAINT fk_produto_colheita_id
     FOREIGN KEY (colheita_id) REFERENCES colheita(id) ON DELETE SET NULL;
 
+ALTER TABLE produto_venda
+ADD CONSTRAINT fk_produto_processamento_id
+    FOREIGN KEY (processamento_id) REFERENCES processamento(id) ON DELETE SET NULL;
+
 -- unidade_id moved to produto_unidade_tipo — no FK on produto_venda for it.
-
-ALTER TABLE produto_venda
-ADD CONSTRAINT fk_produto_denunciado_by
-    FOREIGN KEY (denunciado_by)
-    REFERENCES usuario(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE produto_venda
-ADD CONSTRAINT fk_produto_allowed_by
-    FOREIGN KEY (allowed_by)
-    REFERENCES usuario(id)
-    ON DELETE SET NULL;
 
 ALTER TABLE produto_imagem
 ADD CONSTRAINT fk_produto_imagem_produto_id
@@ -3736,24 +3823,39 @@ ADD CONSTRAINT fk_documento_imagem_imagem_id
     REFERENCES imagem(id)
     ON DELETE CASCADE;
 
--- denuncia_produto FKs
-ALTER TABLE denuncia_produto
-ADD CONSTRAINT fk_denuncia_produto_produto_id
-    FOREIGN KEY (produto_id)
-    REFERENCES produto_venda(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE denuncia_produto
-ADD CONSTRAINT fk_denuncia_produto_denunciante_id
-    FOREIGN KEY (denunciante_id)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE denuncia_produto
-ADD CONSTRAINT fk_denuncia_produto_reviewed_by
-    FOREIGN KEY (reviewed_by)
-    REFERENCES usuario(id)
-    ON DELETE SET NULL;
+-- denuncia FKs — one per possible target, all ON DELETE CASCADE so a denúncia
+-- disappears with its target. Plus denunciante/reviewer (usuario) and the
+-- optional cited message/conversa.
+ALTER TABLE denuncia
+ADD CONSTRAINT fk_denuncia_produto_id
+    FOREIGN KEY (produto_id) REFERENCES produto_venda(id) ON DELETE CASCADE;
+ALTER TABLE denuncia
+ADD CONSTRAINT fk_denuncia_usuario_id
+    FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE denuncia
+ADD CONSTRAINT fk_denuncia_plantio_id
+    FOREIGN KEY (plantio_id) REFERENCES plantio(id) ON DELETE CASCADE;
+ALTER TABLE denuncia
+ADD CONSTRAINT fk_denuncia_colheita_id
+    FOREIGN KEY (colheita_id) REFERENCES colheita(id) ON DELETE CASCADE;
+ALTER TABLE denuncia
+ADD CONSTRAINT fk_denuncia_processamento_id
+    FOREIGN KEY (processamento_id) REFERENCES processamento(id) ON DELETE CASCADE;
+ALTER TABLE denuncia
+ADD CONSTRAINT fk_denuncia_planta_ou_semente_id
+    FOREIGN KEY (planta_ou_semente_id) REFERENCES planta_ou_semente(id) ON DELETE CASCADE;
+ALTER TABLE denuncia
+ADD CONSTRAINT fk_denuncia_denunciante_id
+    FOREIGN KEY (denunciante_id) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE denuncia
+ADD CONSTRAINT fk_denuncia_mensagem_id
+    FOREIGN KEY (mensagem_id) REFERENCES mensagem(id) ON DELETE SET NULL;
+ALTER TABLE denuncia
+ADD CONSTRAINT fk_denuncia_conversa_id
+    FOREIGN KEY (conversa_id) REFERENCES conversa(id) ON DELETE SET NULL;
+ALTER TABLE denuncia
+ADD CONSTRAINT fk_denuncia_reviewed_by
+    FOREIGN KEY (reviewed_by) REFERENCES usuario(id) ON DELETE SET NULL;
 
 -- plantio_imagem FKs
 ALTER TABLE plantio_imagem
@@ -3861,19 +3963,6 @@ ADD CONSTRAINT fk_plantio_planta_ou_semente_id
 
 CREATE INDEX IF NOT EXISTS idx_plantio_planta_ou_semente_id ON plantio(planta_ou_semente_id);
 
--- plantio: moderation FKs
-ALTER TABLE plantio
-ADD CONSTRAINT fk_plantio_denounced_by
-    FOREIGN KEY (denounced_by)
-    REFERENCES usuario(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE plantio
-ADD CONSTRAINT fk_plantio_allowed_by
-    FOREIGN KEY (allowed_by)
-    REFERENCES usuario(id)
-    ON DELETE SET NULL;
-
 ALTER TABLE plantio
 ADD CONSTRAINT fk_plantio_deleted_by
     FOREIGN KEY (deleted_by)
@@ -3907,18 +3996,6 @@ ALTER TABLE planta_ou_semente
 ADD CONSTRAINT fk_planta_ou_semente_grupo_id
     FOREIGN KEY (grupo_id)
     REFERENCES grupo(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE planta_ou_semente
-ADD CONSTRAINT fk_planta_ou_semente_denounced_by
-    FOREIGN KEY (denounced_by)
-    REFERENCES usuario(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE planta_ou_semente
-ADD CONSTRAINT fk_planta_ou_semente_allowed_by
-    FOREIGN KEY (allowed_by)
-    REFERENCES usuario(id)
     ON DELETE SET NULL;
 
 ALTER TABLE planta_ou_semente
@@ -4046,19 +4123,6 @@ ADD CONSTRAINT fk_colheita_grupo_id
     REFERENCES grupo(id)
     ON DELETE SET NULL;
 
--- colheita: moderation FKs
-ALTER TABLE colheita
-ADD CONSTRAINT fk_colheita_denounced_by
-    FOREIGN KEY (denounced_by)
-    REFERENCES usuario(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE colheita
-ADD CONSTRAINT fk_colheita_allowed_by
-    FOREIGN KEY (allowed_by)
-    REFERENCES usuario(id)
-    ON DELETE SET NULL;
-
 ALTER TABLE colheita
 ADD CONSTRAINT fk_colheita_deleted_by
     FOREIGN KEY (deleted_by)
@@ -4077,6 +4141,59 @@ ADD CONSTRAINT fk_colheita_public_public_by
     FOREIGN KEY (public_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
+
+-- processamento FKs
+ALTER TABLE processamento
+ADD CONSTRAINT fk_processamento_colheita_id
+    FOREIGN KEY (colheita_id) REFERENCES colheita(id) ON DELETE SET NULL;
+ALTER TABLE processamento
+ADD CONSTRAINT fk_processamento_especie_id
+    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE SET NULL;
+ALTER TABLE processamento
+ADD CONSTRAINT fk_processamento_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
+ALTER TABLE processamento
+ADD CONSTRAINT fk_processamento_grupo_id
+    FOREIGN KEY (grupo_id) REFERENCES grupo(id) ON DELETE SET NULL;
+ALTER TABLE processamento
+ADD CONSTRAINT fk_processamento_created_by
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE processamento
+ADD CONSTRAINT fk_processamento_deleted_by
+    FOREIGN KEY (deleted_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
+-- processamento_imagem FKs
+ALTER TABLE processamento_imagem
+ADD CONSTRAINT fk_processamento_imagem_processamento_id
+    FOREIGN KEY (processamento_id) REFERENCES processamento(id) ON DELETE CASCADE;
+ALTER TABLE processamento_imagem
+ADD CONSTRAINT fk_processamento_imagem_imagem_id
+    FOREIGN KEY (imagem_id) REFERENCES imagem(id) ON DELETE CASCADE;
+ALTER TABLE processamento_imagem
+ADD CONSTRAINT fk_processamento_imagem_created_by
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE processamento_imagem
+ADD CONSTRAINT fk_processamento_imagem_deleted_by
+    FOREIGN KEY (deleted_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
+-- processamento_comentario FKs
+ALTER TABLE processamento_comentario
+ADD CONSTRAINT fk_processamento_comentario_processamento_id
+    FOREIGN KEY (processamento_id) REFERENCES processamento(id) ON DELETE CASCADE;
+ALTER TABLE processamento_comentario
+ADD CONSTRAINT fk_processamento_comentario_created_by
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE processamento_comentario
+ADD CONSTRAINT fk_processamento_comentario_deleted_by
+    FOREIGN KEY (deleted_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
+-- processamento_public FKs
+ALTER TABLE processamento_public
+ADD CONSTRAINT fk_processamento_public_processamento_id
+    FOREIGN KEY (processamento_id) REFERENCES processamento(id) ON DELETE CASCADE;
+ALTER TABLE processamento_public
+ADD CONSTRAINT fk_processamento_public_public_by
+    FOREIGN KEY (public_by) REFERENCES usuario(id) ON DELETE CASCADE;
 
 ALTER TABLE planta_nome
 ADD CONSTRAINT fk_planta_nome_planta_ou_semente_id
@@ -4293,6 +4410,10 @@ ADD CONSTRAINT fk_mensagem_conversa_id
 ALTER TABLE mensagem
 ADD CONSTRAINT fk_mensagem_remetente_id
     FOREIGN KEY (remetente_id) REFERENCES usuario(id) ON DELETE CASCADE;
+
+ALTER TABLE mensagem
+ADD CONSTRAINT fk_mensagem_deleted_by
+    FOREIGN KEY (deleted_by) REFERENCES usuario(id) ON DELETE SET NULL;
 
 ALTER TABLE user_activity_log
 ADD CONSTRAINT fk_user_activity_log_sessao_detail_id
@@ -4800,16 +4921,18 @@ CREATE INDEX IF NOT EXISTS idx_plantio_comentario_plantio_id   ON plantio_coment
 CREATE INDEX IF NOT EXISTS idx_colheita_comentario_colheita_id ON colheita_comentario(colheita_id, data_do_comentario DESC NULLS LAST, created_at DESC);
 
 -- Public-feed indexes: support "show me super-public plantings/harvests, newest first"
--- queries. Partial indexes (WHERE visibility='super_public' AND NOT denounced) keep them small.
+-- queries. Partial indexes keep them small. The "not denounced" condition is no
+-- longer a column (moderation state derives from the `denuncia` table), so it's
+-- applied in the query, not the index predicate.
 -- Note: 'public' (friends-only) content does NOT live in these indexes — that
 -- query path is per-friend and goes through the application's friend lookup.
 CREATE INDEX IF NOT EXISTS idx_plantio_public_feed
     ON plantio(created_at DESC)
-    WHERE visibility = 'super_public' AND denounced = FALSE AND deleted = FALSE;
+    WHERE visibility = 'super_public' AND deleted = FALSE;
 
 CREATE INDEX IF NOT EXISTS idx_colheita_public_feed
     ON colheita(created_at DESC)
-    WHERE visibility = 'super_public' AND denounced = FALSE AND deleted = FALSE;
+    WHERE visibility = 'super_public' AND deleted = FALSE;
 
 -- Soft-delete filter indexes: fast "active plantios for this plant".
 CREATE INDEX IF NOT EXISTS idx_plantio_planta_active
@@ -4968,7 +5091,7 @@ INSERT INTO tabela (nome) VALUES
     ('produto_imagem'),
     ('usuario_sementes_autorizacao'),
     ('documento_imagem'),
-    ('denuncia_produto'),
+    ('denuncia'),
     ('compra'),
     ('compra_produto'),
     ('compra_produto_imagem_snapshot'),

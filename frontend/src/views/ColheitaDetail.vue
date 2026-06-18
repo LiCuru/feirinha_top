@@ -169,6 +169,51 @@
             </svg>
           </div>
         </div>
+
+        <!-- Processamento vinculado section — same row UI as "Plantio vinculado",
+             but a colheita can have several processamentos so it's a list. -->
+        <div class="plantios-list-header" style="margin-top: 85px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 14px;">
+          <span style="display: flex; align-items: center; gap: 6px;">
+            <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg>
+            Processamento vinculado ({{ processamentos.length }})
+          </span>
+        </div>
+        <n-spin v-if="processamentosLoading" size="small" />
+        <template v-else>
+          <n-empty v-if="processamentos.length === 0" description="Nenhum processamento vinculado" size="small" />
+          <div v-else>
+            <div
+              v-for="pr in processamentos"
+              :key="pr.id"
+              class="plantio-row plantio-row-clickable"
+              role="button"
+              tabindex="0"
+              @click="goToProcessamento(pr.id)"
+              @keyup.enter="goToProcessamento(pr.id)"
+            >
+              <div class="plantio-row-thumb">
+                <img v-if="pr.imagem_url" :src="pr.imagem_url" alt="" />
+                <n-icon v-else :size="32" class="plantio-row-emoji-icon"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon>
+              </div>
+              <div class="plantio-row-body">
+                <div class="plantio-row-meta">
+                  <span class="plantio-row-date">{{ tipoLabel(pr.tipo) }}</span>
+                  <UserChip v-if="pr.creator" :user="pr.creator" />
+                </div>
+                <div class="plantio-row-desc">
+                  {{ pr.data_processamento
+                      ? new Date(pr.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                      : 'Data não informada' }}<template v-if="pr.taxa_germinacao != null"> · {{ pr.taxa_germinacao }}% germ.</template><template v-if="pr.lote"> · lote {{ pr.lote }}</template>
+                </div>
+              </div>
+              <svg v-if="pr.visibility" class="plantio-row-action" :title="VIS_LABELS_M[pr.visibility]" viewBox="0 0 24 24" style="width: 14px; height: 14px; opacity: 0.6;">
+                <path v-if="pr.visibility === 'private'" fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/>
+                <path v-else-if="pr.visibility === 'public'" fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
+                <path v-else fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/>
+              </svg>
+            </div>
+          </div>
+        </template>
       </n-space>
     </n-card>
   </div>
@@ -225,12 +270,29 @@ interface ColheitaComentarioItem {
   creator: UserChipShape | null
 }
 
+interface ProcessamentoSummary {
+  id: string
+  tipo: string | null
+  data_processamento: string | null
+  taxa_germinacao: number | string | null
+  lote: string | null
+  descricao: string | null
+  visibility: Visibility
+  imagem_url: string | null
+  creator: UserChipShape | null
+}
+
 // Same visibility labels the modal uses for the read-only indicator/title.
 const VIS_LABELS_M: Record<Visibility, string> = {
   private:      'Privado',
   public:       'Amigos',
   super_public: 'Público',
 }
+const TIPO_LABELS: Record<string, string> = {
+  extracao: 'Extração', fermentacao: 'Fermentação', secagem: 'Secagem',
+  limpeza: 'Limpeza', tratamento: 'Tratamento', armazenamento: 'Armazenamento', outro: 'Outro',
+}
+function tipoLabel(t: string | null | undefined): string { return t ? (TIPO_LABELS[t] ?? t) : 'Processamento' }
 
 const route = useRoute()
 const router = useRouter()
@@ -242,6 +304,8 @@ const imagens = ref<ColheitaImagemFull[]>([])
 const imagensLoading = ref(false)
 const comentarios = ref<ColheitaComentarioItem[]>([])
 const comentariosLoading = ref(false)
+const processamentos = ref<ProcessamentoSummary[]>([])
+const processamentosLoading = ref(false)
 
 // Drives the modal's mobile padding tweaks so the page matches it 1:1.
 const isMobileViewport = ref(typeof window !== 'undefined' && window.innerWidth <= 640)
@@ -270,11 +334,21 @@ async function loadAll(colheitaId: string) {
     colheita.value = await res.json()
     loadImagens(colheitaId)
     loadComentarios(colheitaId)
+    loadProcessamentos(colheitaId)
   } catch {
     message.error('Erro de conexão')
   } finally {
     loading.value = false
   }
+}
+
+async function loadProcessamentos(colheitaId: string) {
+  processamentosLoading.value = true
+  try {
+    const res = await api.get(`/auth/colheitas/${colheitaId}/processamentos`)
+    if (res.ok) processamentos.value = await res.json()
+  } catch { /* silent */ }
+  finally { processamentosLoading.value = false }
 }
 
 async function loadImagens(colheitaId: string) {
@@ -302,6 +376,9 @@ function goBack() {
 function goToPlantas() { router.push('/plantas') }
 function goToPlantio(id: string) {
   router.push({ name: 'plantio-detail', params: { plantioId: id } })
+}
+function goToProcessamento(id: string) {
+  router.push({ name: 'processamento-detail', params: { processamentoId: id } })
 }
 
 async function share() {

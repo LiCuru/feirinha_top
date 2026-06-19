@@ -67,6 +67,7 @@ const plantio_controllers_1 = require("./controllers/plantio.controllers");
 const social_controllers_1 = require("./controllers/social.controllers");
 const colheita_controllers_1 = require("./controllers/colheita.controllers");
 const processamento_controllers_1 = require("./controllers/processamento.controllers");
+const gasto_controllers_1 = require("./controllers/gasto.controllers");
 const grupoMember_controllers_1 = require("./controllers/grupoMember.controllers");
 // Import 2FA specific controllers
 const twoFactor_controllers_1 = require("./controllers/twoFactor.controllers");
@@ -676,6 +677,20 @@ taskRouter.get('/auth/colheitas/:colheitaId/processamentos/deleted', ...A, (0, v
 // Planta-scoped helpers (plant card view)
 taskRouter.get('/auth/plantas/:plantaId/processamentos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), processamento_controllers_1.listProcessamentosByPlanta);
 taskRouter.get('/auth/plantas/:plantaId/processamentos/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), processamento_controllers_1.listDeletedProcessamentosByPlanta);
+// ── Gastos (expenses) — owner-only, attached to a plantio/colheita/processamento/planta ──
+taskRouter.get('/auth/gastos/resumo', ...A, gasto_controllers_1.getGastosResumo);
+taskRouter.get('/auth/plantios/:plantioId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), gasto_controllers_1.listPlantioGastos);
+taskRouter.post('/auth/plantios/:plantioId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addPlantioGasto);
+taskRouter.delete('/auth/plantios/:plantioId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioGastoParams), gasto_controllers_1.removePlantioGasto);
+taskRouter.get('/auth/colheitas/:colheitaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), gasto_controllers_1.listColheitaGastos);
+taskRouter.post('/auth/colheitas/:colheitaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addColheitaGasto);
+taskRouter.delete('/auth/colheitas/:colheitaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaGastoParams), gasto_controllers_1.removeColheitaGasto);
+taskRouter.get('/auth/processamentos/:processamentoId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), gasto_controllers_1.listProcessamentoGastos);
+taskRouter.post('/auth/processamentos/:processamentoId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addProcessamentoGasto);
+taskRouter.delete('/auth/processamentos/:processamentoId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoGastoParams), gasto_controllers_1.removeProcessamentoGasto);
+taskRouter.get('/auth/plantas/:plantaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), gasto_controllers_1.listPlantaGastos);
+taskRouter.post('/auth/plantas/:plantaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addPlantaGasto);
+taskRouter.delete('/auth/plantas/:plantaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), gasto_controllers_1.removePlantaGasto);
 taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
 taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, auth_controllers_1.forceChangePassword);
 taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);

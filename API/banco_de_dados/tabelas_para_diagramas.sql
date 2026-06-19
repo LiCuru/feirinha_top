@@ -1159,7 +1159,7 @@ Table planta_visibility_vote [headercolor: #e67e22, note: 'One yes/no vote per c
   voted_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Table gasto [headercolor: #f1c40f, note: 'Expense records, each attributed directly to a planting, harvest and/or plant (at least one). Replaces the old gasto + gasto_aplicado junction.'] {
+Table gasto [headercolor: #f1c40f, note: 'Expense records, each attributed directly to a planting, harvest, processing step and/or plant (at least one). Replaces the old gasto + gasto_aplicado junction.'] {
   id uuid [pk]
   nome varchar(255) [not null]
   valor decimal(14,4) [not null, note: 'Amount spent']
@@ -1167,6 +1167,7 @@ Table gasto [headercolor: #f1c40f, note: 'Expense records, each attributed direc
   data_gasto date [note: 'Optional date the expense refers to']
   plantio_id uuid [ref: > plantio.id, note: 'Nullable — what it was spent on']
   colheita_id uuid [ref: > colheita.id]
+  processamento_id uuid [ref: > processamento.id]
   planta_ou_semente_id uuid [ref: > planta_ou_semente.id]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -1177,6 +1178,7 @@ Table gasto [headercolor: #f1c40f, note: 'Expense records, each attributed direc
   indexes {
     plantio_id [name: 'idx_gasto_plantio_id']
     colheita_id [name: 'idx_gasto_colheita_id']
+    processamento_id [name: 'idx_gasto_processamento_id']
     planta_ou_semente_id [name: 'idx_gasto_planta_ou_semente_id']
     created_by [name: 'idx_gasto_created_by']
   }

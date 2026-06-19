@@ -549,6 +549,47 @@ export const plantioComentarioParams = Joi.object({
     plantioComentarioId: Joi.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
 
+// ── Gastos (expenses on plantio / colheita / processamento / planta) ─────────
+export const addGastoBody = Joi.object({
+    nome:       Joi.string().trim().min(1).max(255).required().messages({
+        'string.empty': 'Nome do gasto não pode ser vazio',
+        'string.max':   'Nome muito longo (máximo 255 caracteres)',
+        'any.required': 'Nome do gasto é obrigatório',
+    }),
+    valor:      Joi.number().positive().less(1e10).required().messages({
+        'number.base':     'Valor deve ser um número',
+        'number.positive': 'Valor deve ser maior que zero',
+        'number.less':     'Valor muito alto',
+        'any.required':    'Valor é obrigatório',
+    }),
+    descricao:  Joi.string().trim().max(2000).optional().allow('', null).messages({
+        'string.max': 'Descrição muito longa (máximo 2000 caracteres)',
+    }),
+    data_gasto: Joi.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_gasto deve estar no formato ISO (YYYY-MM-DD)',
+    }),
+});
+
+export const plantioGastoParams = Joi.object({
+    plantioId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    gastoId:   Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const colheitaGastoParams = Joi.object({
+    colheitaId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    gastoId:    Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const processamentoGastoParams = Joi.object({
+    processamentoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    gastoId:         Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const plantaGastoParams = Joi.object({
+    plantaId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    gastoId:  Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
 // ── Marketplace (produto_venda + compra + avaliação) ─────────────────────────
 export const produtoIdParams = Joi.object({
     produtoId: Joi.string().guid({ version: ['uuidv4'] }).required(),

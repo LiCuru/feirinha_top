@@ -170,6 +170,9 @@ model Usuario {
   denuncias_feitas                     Denuncia[]                         @relation("DenunciaReporter")
   denuncias_revisadas                  Denuncia[]                         @relation("DenunciaReviewer")
   denuncias_recebidas                  Denuncia[]                         @relation("DenunciaUsuarioAlvo")
+  // Expense records (gastos)
+  gastos_criados                       Gasto[]                            @relation("GastoCreator")
+  gastos_deletados                     Gasto[]                            @relation("GastoDeleter")
 
   @@map("usuario")
 }
@@ -1733,6 +1736,7 @@ model PlantaOuSemente {
   public_changes       PlantaOuSementePublic[]
   visibility_proposals PlantaVisibilityProposal[]
   plantios             Plantio[]
+  gastos               Gasto[]
 
   @@index([created_by])
   @@index([especie_id])
@@ -1877,6 +1881,7 @@ model Plantio {
   public_changes      PlantioPublic[]
   colheitas           Colheita[]
   produtos_vinculados ProdutoVenda[]
+  gastos              Gasto[]
 
   @@index([created_by])
   @@index([especie_id])
@@ -1981,6 +1986,7 @@ model Colheita {
   public_changes       ColheitaPublic[]
   produtos_vinculados  ProdutoVenda[]
   processamentos       Processamento[]
+  gastos               Gasto[]
 
   @@index([created_by])
   @@index([plantio_id])
@@ -2073,6 +2079,7 @@ model Processamento {
   processamento_comentarios ProcessamentoComentario[]
   public_changes           ProcessamentoPublic[]
   produtos_vinculados      ProdutoVenda[]
+  gastos                   Gasto[]
 
   @@index([created_by])
   @@index([colheita_id])
@@ -2134,6 +2141,41 @@ model ProcessamentoComentario {
 
   @@index([processamento_id, data_do_comentario, created_at])
   @@map("processamento_comentario")
+}
+
+// =============================================================================
+// GASTOS — expense records attributed to a planting / harvest / processing /
+// plant. At least one target FK is set (enforced by chk_gasto_alvo in SQL).
+// =============================================================================
+model Gasto {
+  id                   String    @id @default(uuid()) @db.Uuid
+  nome                 String    @db.VarChar(255)
+  valor                Decimal   @db.Decimal(14, 4)
+  descricao            String?   @db.Text
+  data_gasto           DateTime? @db.Date
+  plantio_id           String?   @db.Uuid
+  colheita_id          String?   @db.Uuid
+  processamento_id     String?   @db.Uuid
+  planta_ou_semente_id String?   @db.Uuid
+  created_by           String    @db.Uuid
+  created_at           DateTime  @default(now()) @db.Timestamp(3)
+  deleted              Boolean   @default(false)
+  deleted_by           String?   @db.Uuid
+  deleted_at           DateTime? @db.Timestamp(3)
+
+  plantio           Plantio?         @relation(fields: [plantio_id], references: [id], onDelete: Cascade)
+  colheita          Colheita?        @relation(fields: [colheita_id], references: [id], onDelete: Cascade)
+  processamento     Processamento?   @relation(fields: [processamento_id], references: [id], onDelete: Cascade)
+  planta_ou_semente PlantaOuSemente? @relation(fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
+  creator           Usuario          @relation("GastoCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter           Usuario?         @relation("GastoDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+
+  @@index([plantio_id])
+  @@index([colheita_id])
+  @@index([processamento_id])
+  @@index([planta_ou_semente_id])
+  @@index([created_by])
+  @@map("gasto")
 }
 
 // =============================================================================

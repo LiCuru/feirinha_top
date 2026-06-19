@@ -70,6 +70,7 @@ import {
     createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, setCarrinhoItemBody,
     conversaIdParams, enviarMensagemBody, mensagemParams,
     reportUserBody, denunciaUsuarioIdParams, reviewDenunciaUsuarioBody,
+    addGastoBody, plantioGastoParams, colheitaGastoParams, processamentoGastoParams, plantaGastoParams,
 } from './middleware/validationPerfil';
 import {
     createPlanta, listMyPlantas, listPublicPlantas, getPlanta,
@@ -136,6 +137,13 @@ import {
     listProcessamentoImagens, addProcessamentoImagem, setProcessamentoImagemPrincipal, removeProcessamentoImagem,
     listProcessamentoComentarios, addProcessamentoComentario, removeProcessamentoComentario,
 } from './controllers/processamento.controllers';
+import {
+    listPlantioGastos, addPlantioGasto, removePlantioGasto,
+    listColheitaGastos, addColheitaGasto, removeColheitaGasto,
+    listProcessamentoGastos, addProcessamentoGasto, removeProcessamentoGasto,
+    listPlantaGastos, addPlantaGasto, removePlantaGasto,
+    getGastosResumo,
+} from './controllers/gasto.controllers';
 import {
     listFuncionalidadesAuth, listAcessosAuth,
     listGrupoMembers, searchGrupoUserCandidates,
@@ -943,6 +951,25 @@ taskRouter.get   ('/auth/colheitas/:colheitaId/processamentos/deleted',         
 // Planta-scoped helpers (plant card view)
 taskRouter.get   ('/auth/plantas/:plantaId/processamentos',                                          ...A, validateParams(plantaIdParams),                                              listProcessamentosByPlanta);
 taskRouter.get   ('/auth/plantas/:plantaId/processamentos/deleted',                                  ...A, validateParams(plantaIdParams),                                              listDeletedProcessamentosByPlanta);
+
+// ── Gastos (expenses) — owner-only, attached to a plantio/colheita/processamento/planta ──
+taskRouter.get   ('/auth/gastos/resumo',                                                             ...A,                                                                              getGastosResumo);
+
+taskRouter.get   ('/auth/plantios/:plantioId/gastos',                                                ...A, validateParams(plantioIdParams),                                             listPlantioGastos);
+taskRouter.post  ('/auth/plantios/:plantioId/gastos',                                                ...A, validateParams(plantioIdParams),     validateBody(addGastoBody),             addPlantioGasto);
+taskRouter.delete('/auth/plantios/:plantioId/gastos/:gastoId',                                       ...A, validateParams(plantioGastoParams),                                          removePlantioGasto);
+
+taskRouter.get   ('/auth/colheitas/:colheitaId/gastos',                                              ...A, validateParams(colheitaIdParams),                                            listColheitaGastos);
+taskRouter.post  ('/auth/colheitas/:colheitaId/gastos',                                              ...A, validateParams(colheitaIdParams),    validateBody(addGastoBody),             addColheitaGasto);
+taskRouter.delete('/auth/colheitas/:colheitaId/gastos/:gastoId',                                     ...A, validateParams(colheitaGastoParams),                                         removeColheitaGasto);
+
+taskRouter.get   ('/auth/processamentos/:processamentoId/gastos',                                    ...A, validateParams(processamentoIdParams),                                       listProcessamentoGastos);
+taskRouter.post  ('/auth/processamentos/:processamentoId/gastos',                                    ...A, validateParams(processamentoIdParams), validateBody(addGastoBody),           addProcessamentoGasto);
+taskRouter.delete('/auth/processamentos/:processamentoId/gastos/:gastoId',                           ...A, validateParams(processamentoGastoParams),                                    removeProcessamentoGasto);
+
+taskRouter.get   ('/auth/plantas/:plantaId/gastos',                                                  ...A, validateParams(plantaIdParams),                                              listPlantaGastos);
+taskRouter.post  ('/auth/plantas/:plantaId/gastos',                                                  ...A, validateParams(plantaIdParams),      validateBody(addGastoBody),             addPlantaGasto);
+taskRouter.delete('/auth/plantas/:plantaId/gastos/:gastoId',                                         ...A, validateParams(plantaGastoParams),                                           removePlantaGasto);
 
 taskRouter.put('/auth/change-password',
     authenticateSession,

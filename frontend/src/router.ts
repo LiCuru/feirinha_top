@@ -36,6 +36,8 @@ const routes: RouteRecordRaw[] = [
   // the URL shape (and the `:especieId?` param) preserves existing deep
   // links (e.g. from `goToEspecieProfile` in Mercado/UserProfile).
   { path: '/perfil-especie/:especieId?', name: 'perfil-especie', component: () => import('./views/MinhasPlantas.vue'), meta: { requiresAuth: true } },
+  // Gastos (expenses) report — another sub-tab hosted inside MinhasPlantas.
+  { path: '/gastos',            name: 'gastos',            component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },
   { path: '/mercado',           name: 'mercado',           component: () => import('./views/Mercado.vue'),          meta: { requiresAuth: true } },
   { path: '/produto/:id',       name: 'produto',           component: () => import('./views/ProdutoDetalhe.vue'),   meta: { requiresAuth: true } },
   { path: '/o-que-plantar',     name: 'o-que-plantar',     component: () => import('./views/OQuePlantar.vue'),      meta: { requiresAuth: true } },

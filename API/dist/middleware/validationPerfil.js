@@ -4,7 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.addColheitaImagemBody = exports.setColheitaUnidadeBody = exports.setColheitaQuantidadeBody = exports.setColheitaVisibilityBody = exports.setColheitaPublicBody = exports.createColheitaBody = exports.colheitaComentarioParams = exports.colheitaImagemParams = exports.colheitaIdParams = exports.blockUserBody = exports.targetUserIdParams = exports.plantaVisibilityVoteBody = exports.plantaVisibilityProposalParams = exports.proposePlantaVisibilityBody = exports.setPlantioVisibilityBody = exports.setPlantaVisibilityBody = exports.setPlantaPublicBody = exports.updatePlantaVariedadeBody = exports.updatePlantaEspecieBody = exports.updatePlantaDescricaoBody = exports.updatePlantaNomeBody = exports.koppenCodeParams = exports.localizacaoIdParams = exports.createLocalizacaoBody = exports.unificacaoIdParams = exports.mergeEspeciesBody = exports.createVariedadeBody = exports.especieIdParams = exports.createEspecieBody = exports.createPlantaBody = exports.plantaImagemParams = exports.plantaIdParams = exports.grantAccessBody = exports.grupoGrantParams = exports.updateGrupoBody = exports.createGrupoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
-exports.reviewDenunciaUsuarioBody = exports.denunciaUsuarioIdParams = exports.reportUserBody = exports.mensagemParams = exports.enviarMensagemBody = exports.conversaIdParams = exports.comentarAvaliacaoBody = exports.setCarrinhoItemBody = exports.avaliarProdutoBody = exports.createCarrinhoBody = exports.createCompraBody = exports.updateProdutoBody = exports.createProdutoBody = exports.naoEntregueBody = exports.addProdutoImagemBody = exports.produtoImagemParams = exports.compraItemParams = exports.notificacaoIdParams = exports.vendedorIdParams = exports.avaliacaoIdParams = exports.compraIdParams = exports.produtoIdParams = exports.plantioComentarioParams = exports.addPlantioComentarioBody = exports.addPlantioImagemBody = exports.setPlantioPublicBody = exports.createPlantioBody = exports.plantioImagemParams = exports.plantioIdParams = exports.addPlantaImagemBody = exports.linkProcessamentoColheitaBody = exports.addProcessamentoComentarioBody = exports.addProcessamentoImagemBody = exports.setProcessamentoLoteBody = exports.setProcessamentoTaxaBody = exports.setProcessamentoVisibilityBody = exports.setProcessamentoPublicBody = exports.createProcessamentoBody = exports.processamentoComentarioParams = exports.processamentoImagemParams = exports.processamentoIdParams = exports.linkColheitaPlantioBody = exports.addColheitaComentarioBody = void 0;
+exports.reviewDenunciaUsuarioBody = exports.denunciaUsuarioIdParams = exports.reportUserBody = exports.mensagemParams = exports.enviarMensagemBody = exports.conversaIdParams = exports.comentarAvaliacaoBody = exports.setCarrinhoItemBody = exports.avaliarProdutoBody = exports.createCarrinhoBody = exports.createCompraBody = exports.updateProdutoBody = exports.createProdutoBody = exports.naoEntregueBody = exports.addProdutoImagemBody = exports.produtoImagemParams = exports.compraItemParams = exports.notificacaoIdParams = exports.vendedorIdParams = exports.avaliacaoIdParams = exports.compraIdParams = exports.produtoIdParams = exports.plantaGastoParams = exports.processamentoGastoParams = exports.colheitaGastoParams = exports.plantioGastoParams = exports.addGastoBody = exports.plantioComentarioParams = exports.addPlantioComentarioBody = exports.addPlantioImagemBody = exports.setPlantioPublicBody = exports.createPlantioBody = exports.plantioImagemParams = exports.plantioIdParams = exports.addPlantaImagemBody = exports.linkProcessamentoColheitaBody = exports.addProcessamentoComentarioBody = exports.addProcessamentoImagemBody = exports.setProcessamentoLoteBody = exports.setProcessamentoTaxaBody = exports.setProcessamentoVisibilityBody = exports.setProcessamentoPublicBody = exports.createProcessamentoBody = exports.processamentoComentarioParams = exports.processamentoImagemParams = exports.processamentoIdParams = exports.linkColheitaPlantioBody = exports.addColheitaComentarioBody = void 0;
 // Joi validation schemas for the /auth/profile and /auth/grupos endpoints.
 const joi_1 = __importDefault(require("joi"));
 const SLUG_REGEX = /^[a-z0-9-]+$/;
@@ -480,6 +480,42 @@ exports.addPlantioComentarioBody = joi_1.default.object({
 exports.plantioComentarioParams = joi_1.default.object({
     plantioId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
     plantioComentarioId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+// ── Gastos (expenses on plantio / colheita / processamento / planta) ─────────
+exports.addGastoBody = joi_1.default.object({
+    nome: joi_1.default.string().trim().min(1).max(255).required().messages({
+        'string.empty': 'Nome do gasto não pode ser vazio',
+        'string.max': 'Nome muito longo (máximo 255 caracteres)',
+        'any.required': 'Nome do gasto é obrigatório',
+    }),
+    valor: joi_1.default.number().positive().less(1e10).required().messages({
+        'number.base': 'Valor deve ser um número',
+        'number.positive': 'Valor deve ser maior que zero',
+        'number.less': 'Valor muito alto',
+        'any.required': 'Valor é obrigatório',
+    }),
+    descricao: joi_1.default.string().trim().max(2000).optional().allow('', null).messages({
+        'string.max': 'Descrição muito longa (máximo 2000 caracteres)',
+    }),
+    data_gasto: joi_1.default.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_gasto deve estar no formato ISO (YYYY-MM-DD)',
+    }),
+});
+exports.plantioGastoParams = joi_1.default.object({
+    plantioId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+    gastoId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+exports.colheitaGastoParams = joi_1.default.object({
+    colheitaId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+    gastoId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+exports.processamentoGastoParams = joi_1.default.object({
+    processamentoId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+    gastoId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+exports.plantaGastoParams = joi_1.default.object({
+    plantaId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+    gastoId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
 // ── Marketplace (produto_venda + compra + avaliação) ─────────────────────────
 exports.produtoIdParams = joi_1.default.object({

@@ -86,6 +86,7 @@ import { PlantaService } from '../src/services/planta/plantaService';
 import { PlantioService } from '../src/services/plantio/plantioService';
 import { ColheitaService } from '../src/services/colheita/colheitaService';
 import { ProcessamentoService } from '../src/services/processamento/processamentoService';
+import { GastoService } from '../src/services/gasto/gastoService';
 
 const RESET = process.argv.includes('--reset');
 const WITH_EFI = process.argv.includes('--with-efi');
@@ -162,7 +163,7 @@ const LISTINGS: SeedListing[] = [
 // "created" vs "skipped (already existed)".
 const counters = {
     usuarios: 0, bios: 0, listings: 0, listings_vinculados: 0, imagens: 0, enderecos: 0,
-    plantas: 0, plantios: 0, colheitas: 0, processamentos: 0,
+    plantas: 0, plantios: 0, colheitas: 0, processamentos: 0, gastos: 0,
     compras_pending: 0, compras_paid: 0, compras_separado: 0, compras_conferido: 0,
     compras_entregue: 0, compras_nao_entregue: 0, compras_reembolsado: 0,
     compras_cancelado: 0, compras_cart: 0, compras_multi_item: 0,
@@ -345,6 +346,26 @@ async function seedImagens(uploaderId: string, keywords: string[], lockBase = 1)
  * promotes them to super_public so buyers can open them. Idempotent: skips if
  * the listing already carries a plantio link.
  */
+/**
+ * Attach a handful of expense records (gastos) to a plantio/colheita/processamento.
+ * Goes through GastoService so it exercises the same owner-auth + validation path
+ * the app uses. Idempotent by construction: only ever called inside the
+ * first-run guards of the provenance seeders, so re-runs never duplicate.
+ */
+async function seedGastos(
+    sellerId: string,
+    tipo: 'plantio' | 'colheita' | 'processamento',
+    alvoId: string,
+    itens: { nome: string; valor: number; descricao?: string; data?: string }[],
+): Promise<void> {
+    for (const it of itens) {
+        await GastoService.add(sellerId, tipo, alvoId, {
+            nome: it.nome, valor: it.valor, descricao: it.descricao ?? null, data_gasto: it.data ?? null,
+        });
+        counters.gastos++;
+    }
+}
+
 async function ensureProvenanciaLink(sellerId: string, produtoId: string | undefined): Promise<void> {
     if (!produtoId) return;
     const ja = await prisma.produtoVenda.findUnique({ where: { id: produtoId }, select: { plantio_id: true } });
@@ -380,6 +401,16 @@ async function ensureProvenanciaLink(sellerId: string, produtoId: string | undef
         imagem_ids: await seedImagens(sellerId, ['seeds', 'drying'], 1020),
     } as any);
     counters.processamentos++;
+    await seedGastos(sellerId, 'plantio', plantio.id, [
+        { nome: 'Sementes matrizes', valor: 18, data: '2026-02-15' },
+        { nome: 'Substrato e adubo', valor: 32.5, descricao: 'preparo dos canteiros suspensos' },
+    ]);
+    await seedGastos(sellerId, 'colheita', colheita.id, [
+        { nome: 'Mão de obra (colheita)', valor: 60, data: '2026-05-20' },
+    ]);
+    await seedGastos(sellerId, 'processamento', processamento.id, [
+        { nome: 'Envelopes e etiquetas', valor: 14.9, data: '2026-05-25', descricao: 'embalagem das sementes' },
+    ]);
     await ProdutoVendaService.update(produtoId, sellerId, {
         plantio_id: plantio.id,
         colheita_id: colheita.id,
@@ -518,6 +549,10 @@ async function ensureProvenanceChains(byEmail: Record<string, string>): Promise<
                 imagem_ids: await seedImagens(sellerId, pl.fotos, lock),
             } as any);
             lock += 10; counters.plantios++;
+            await seedGastos(sellerId, 'plantio', plantio.id, [
+                { nome: 'Sementes / mudas', valor: 22, data: pl.data },
+                { nome: 'Preparo do solo', valor: 45, descricao: 'adubação e correção do canteiro' },
+            ]);
 
             for (const co of pl.colheitas) {
                 const colheita: { id: string } = await ColheitaService.create(sellerId, {
@@ -526,14 +561,20 @@ async function ensureProvenanceChains(byEmail: Record<string, string>): Promise<
                     imagem_ids: await seedImagens(sellerId, co.fotos, lock),
                 } as any);
                 lock += 10; counters.colheitas++;
+                await seedGastos(sellerId, 'colheita', colheita.id, [
+                    { nome: 'Mão de obra (colheita)', valor: 55, data: co.data },
+                ]);
 
                 for (const pr of co.processamentos) {
-                    await ProcessamentoService.create(sellerId, {
+                    const processamento: { id: string } = await ProcessamentoService.create(sellerId, {
                         colheita_id: colheita.id, tipo: pr.tipo, data_processamento: pr.data,
                         taxa_germinacao: pr.taxa ?? null, lote: pr.lote ?? null, descricao: pr.descricao,
                         imagem_ids: await seedImagens(sellerId, pr.fotos, lock),
                     } as any);
                     lock += 10; counters.processamentos++;
+                    await seedGastos(sellerId, 'processamento', processamento.id, [
+                        { nome: 'Embalagem e rotulagem', valor: 19.5, data: pr.data },
+                    ]);
                 }
             }
         }
@@ -971,6 +1012,7 @@ function printSummary(): void {
     console.log(`    plantios criados        : ${counters.plantios}`);
     console.log(`    colheitas criadas       : ${counters.colheitas}`);
     console.log(`    processamentos criados  : ${counters.processamentos}`);
+    console.log(`    gastos registrados      : ${counters.gastos}`);
     console.log(`    endereços de entrega    : ${counters.enderecos}`);
     console.log( '    compras por status:');
     console.log(`       pending              : ${counters.compras_pending}`);

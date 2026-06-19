@@ -33,6 +33,15 @@
                         </n-icon>
                     </template>
                 </n-tab-pane>
+                <n-tab-pane name="gastos">
+                    <template #tab>
+                        <n-icon :size="20" title="Meus gastos" style="vertical-align: middle;">
+                            <svg viewBox="0 0 24 24">
+                                <path fill="currentColor" d="M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4Z"/>
+                            </svg>
+                        </n-icon>
+                    </template>
+                </n-tab-pane>
             </n-tabs>
         </Teleport>
 
@@ -44,6 +53,7 @@
           stale DOM left over from a previous tab).
         -->
         <EspecieProfile v-if="activeSubTab === 'perfil-especie'" />
+        <GastosResumo v-else-if="activeSubTab === 'gastos'" />
         <template v-else>
         <div class="container">
             <h1 class="titulo">Minhas plantas</h1>
@@ -1147,6 +1157,8 @@
                         </n-button>
                     </div>
 
+                    <GastosSection v-if="plantioDetail" tipo="plantio" :alvo-id="plantioDetail.id" />
+
                     <!-- Colheitas section, now at the bottom. -->
                     <n-spin v-if="colheitasLoading" />
                     <template v-else>
@@ -1542,6 +1554,8 @@
                             + anotação
                         </n-button>
                     </div>
+
+                    <GastosSection v-if="colheitaDetail" tipo="colheita" :alvo-id="colheitaDetail.id" />
 
                     <!-- Plantio vinculado section -->
                     <div class="plantios-list-header" style="margin-top: 85px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 14px;">
@@ -2477,6 +2491,8 @@
                         <n-button size="small" type="primary" @click="showProcAnotacaoModal = true">+ anotação</n-button>
                     </div>
 
+                    <GastosSection v-if="processamentoDetail" tipo="processamento" :alvo-id="processamentoDetail.id" />
+
                     <div style="display: flex; justify-content: center; margin-top: 12px;">
                         <n-button size="small" type="error" tertiary @click="removeProcessamento">Excluir processamento</n-button>
                     </div>
@@ -2748,6 +2764,8 @@ import UserChip from '../components/UserChip.vue'
 // MinhasPlantas across both `/plantas` and `/perfil-especie/:especieId?`,
 // so this child mounts/unmounts only when the user switches sub-tabs.
 import EspecieProfile from './EspecieProfile.vue'
+import GastosSection from '../components/GastosSection.vue'
+import GastosResumo from '../components/GastosResumo.vue'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 
 interface PlantioInline {
@@ -2851,19 +2869,21 @@ const dialog    = useDialog()
 // tab @update:value handler below. Direct deep-links to either route open
 // with the correct sub-tab pre-selected because the computed reads from
 // `route` reactively, same way Mercado's `comprarView` works.
-const activeSubTab = computed<'plantas' | 'perfil-especie'>(() =>
-    route.name === 'perfil-especie' ? 'perfil-especie' : 'plantas',
+const activeSubTab = computed<'plantas' | 'perfil-especie' | 'gastos'>(() =>
+    route.name === 'perfil-especie' ? 'perfil-especie'
+        : route.name === 'gastos' ? 'gastos'
+        : 'plantas',
 )
 function onSubTabChange(name: string | number) {
-    const target = String(name) as 'plantas' | 'perfil-especie'
+    const target = String(name) as 'plantas' | 'perfil-especie' | 'gastos'
     if (target === activeSubTab.value) return  // already there
     router.push({ name: target })
 }
-// Sideways swipe between the two sub-tabs — same gesture Mercado uses for
+// Sideways swipe between the sub-tabs — same gesture Mercado uses for
 // Comprar/Vender, just route-driven here. Capture-phase listener so it
 // pre-empts TopMenu's bubble-phase route swipe.
 useSubTabSwipe({
-    subViews: () => ['plantas', 'perfil-especie'] as const,
+    subViews: () => ['plantas', 'perfil-especie', 'gastos'] as const,
     current: () => activeSubTab.value,
     onChange: (next) => router.push({ name: next }),
 })

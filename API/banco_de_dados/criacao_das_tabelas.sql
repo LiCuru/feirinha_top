@@ -1847,15 +1847,18 @@ CREATE TABLE gasto (
     data_gasto DATE,
     plantio_id UUID,
     colheita_id UUID,
+    processamento_id UUID,
     planta_ou_semente_id UUID,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
     deleted_by UUID,
     deleted_at TIMESTAMP(3),
-    -- An expense must point at least at one of: a planting, a harvest or a plant.
+    -- An expense must point at least at one of: a planting, a harvest, a
+    -- processing step or a plant.
     CONSTRAINT chk_gasto_alvo CHECK (
-        plantio_id IS NOT NULL OR colheita_id IS NOT NULL OR planta_ou_semente_id IS NOT NULL
+        plantio_id IS NOT NULL OR colheita_id IS NOT NULL
+        OR processamento_id IS NOT NULL OR planta_ou_semente_id IS NOT NULL
     )
 );
 
@@ -1867,6 +1870,7 @@ COMMENT ON COLUMN gasto.data_gasto IS 'Optional date the expense refers to (sepa
 -- "total gasto deste plantio/colheita/planta" stays cheap.
 CREATE INDEX idx_gasto_plantio_id ON gasto (plantio_id) WHERE plantio_id IS NOT NULL;
 CREATE INDEX idx_gasto_colheita_id ON gasto (colheita_id) WHERE colheita_id IS NOT NULL;
+CREATE INDEX idx_gasto_processamento_id ON gasto (processamento_id) WHERE processamento_id IS NOT NULL;
 CREATE INDEX idx_gasto_planta_ou_semente_id ON gasto (planta_ou_semente_id) WHERE planta_ou_semente_id IS NOT NULL;
 CREATE INDEX idx_gasto_created_by ON gasto (created_by);
 
@@ -4075,6 +4079,12 @@ ALTER TABLE gasto
 ADD CONSTRAINT fk_gasto_colheita_id
     FOREIGN KEY (colheita_id)
     REFERENCES colheita(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE gasto
+ADD CONSTRAINT fk_gasto_processamento_id
+    FOREIGN KEY (processamento_id)
+    REFERENCES processamento(id)
     ON DELETE CASCADE;
 
 ALTER TABLE gasto

@@ -625,11 +625,12 @@ export const setup2FA = async (req: Request, res: Response): Promise<void> => {
         const { deviceDetailId } = await getDeviceDetailFromRequest(req);
 
         // Fetch latest name for the authenticator account label
-        const nameRow = await prisma.$queryRawUnsafe<Array<{ nome: string }>>(
-            `SELECT nome FROM usuario_nome WHERE usuario_id = $1::uuid ORDER BY timestamp DESC LIMIT 1`,
-            String(req.user!.id)
-        );
-        const displayName = nameRow[0]?.nome || req.user.email;
+        const nameRow = await prisma.usuarioNome.findFirst({
+            where:   { usuario_id: String(req.user!.id) },
+            orderBy: { timestamp: 'desc' },
+            select:  { nome: true },
+        });
+        const displayName = nameRow?.nome || req.user.email;
 
         // Generate secret
         const secret = speakeasy.generateSecret({ length: 20 });

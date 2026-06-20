@@ -210,11 +210,11 @@ const activeTab = computed(() => {
   if (route.name === 'moderacao') return 'moderacao'
   if (route.name === 'admin-termos') return 'admin-termos'
   if (route.name === 'planta-admin') return 'planta-admin'
-  // `perfil-especie` is now a sub-tab inside MinhasPlantas, so the
-  // top-level tab that highlights for both `/plantas` and
-  // `/perfil-especie/*` is the same: "plantas".
+  // `perfil-especie` and `gastos` (Finanças) are sub-tabs inside MinhasPlantas,
+  // so the top-level tab that highlights for `/plantas`, `/perfil-especie/*`
+  // and `/gastos` is the same: "plantas".
   if (route.name === 'plantas' || route.name === 'atualizar-planta'
-      || route.name === 'perfil-especie') return 'plantas'
+      || route.name === 'perfil-especie' || route.name === 'gastos') return 'plantas'
   // Your own profile lives under the Perfil cluster (reached via the "Meu
   // perfil" bottom-menu option), so the Perfil tab highlights there. Other
   // sellers' profiles and single-product pages are part of the marketplace.
@@ -306,7 +306,7 @@ function onSwipeStart(e: TouchEvent) {
 // through to their own name via the `??` below.
 const SUB_RIGHTMOST: Record<string, string> = {
   perfil: 'grupos',
-  plantas: 'perfil-especie',
+  plantas: 'gastos',
 }
 
 function onSwipeEnd(e: TouchEvent) {

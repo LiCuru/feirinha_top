@@ -147,7 +147,7 @@
           >
             <div class="plantio-row-thumb">
               <img v-if="colheita.plantio.imagem_url" :src="colheita.plantio.imagem_url" alt="" />
-              <n-icon v-else :size="32" class="plantio-row-emoji-icon"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17.92 7.02C17.45 4.18 14.97 2 12 2c-2.97 0-5.45 2.18-5.92 5.02C4.97 7.55 3 9.75 3 12.5c0 3.31 2.69 6 6 6h8c3.31 0 6-2.69 6-6 0-2.75-1.97-5.02-4.08-5.48z"/></svg></n-icon>
+              <n-icon v-else :size="32" class="plantio-row-emoji-icon"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg></n-icon>
             </div>
             <div class="plantio-row-body">
               <div class="plantio-row-meta">
@@ -415,6 +415,8 @@ onBeforeUnmount(() => {
 
 .back-btn
   margin-bottom: 8px
+  @media (max-width: 640px)
+    display: none
 
 .detail-card
   width: 560px

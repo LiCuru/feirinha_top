@@ -38,130 +38,137 @@ class SecurityAlertService {
      * Get critical unreviewed suspicious activities
      */
     static async getCriticalUnreviewedActivities() {
-        const activities = await prismaClient_1.prisma.$queryRaw `
-      SELECT 
-        sal.id,
-        sal.risk_score,
-        sal.reason,
-        sal.created_at,
-        sal.device_detail_id,
-        s.ip_address,
-        u.id as usuario_id,
-        un.nome as usuario_nome
-      FROM suspicious_activity_log sal
-      LEFT JOIN sessao s ON sal.sessao_id = s.id
-      LEFT JOIN usuario u ON s.usuario_id = u.id
-      LEFT JOIN LATERAL (
-        SELECT nome 
-        FROM usuario_nome 
-        WHERE usuario_id = u.id 
-        ORDER BY timestamp DESC 
-        LIMIT 1
-      ) un ON true
-      WHERE sal.reviewed_by IS NULL
-        AND sal.risk_score >= 70
-      ORDER BY sal.risk_score DESC, sal.created_at DESC
-      LIMIT 50
-    `;
-        return activities.map(activity => ({
-            id: activity.id,
-            type: 'critical_unreviewed',
-            severity: activity.risk_score >= 85 ? 'critical' : 'warning',
-            title: `Atividade suspeita não revisada (Risco: ${activity.risk_score})`,
-            description: `${activity.reason || 'Atividade suspeita'} de ${activity.usuario_nome || 'Usuário desconhecido'} (IP: ${activity.ip_address || 'N/A'})`,
-            timestamp: new Date(activity.created_at),
-            relatedId: activity.id,
-            relatedTable: 'suspicious_activity_log',
-            metadata: {
-                riskScore: activity.risk_score,
-                reason: activity.reason,
-                ipAddress: activity.ip_address,
-                usuarioId: activity.usuario_id,
-                usuarioNome: activity.usuario_nome,
+        const rows = await prismaClient_1.prisma.suspiciousActivityLog.findMany({
+            where: { reviewed_by: null, risk_score: { gte: 70 } },
+            orderBy: [{ risk_score: 'desc' }, { created_at: 'desc' }],
+            take: 50,
+            select: {
+                id: true,
+                risk_score: true,
+                reason: true,
+                created_at: true,
+                device_detail_id: true,
+                sessao: {
+                    select: {
+                        ip_address: true,
+                        usuario: {
+                            select: {
+                                id: true,
+                                usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
+                            },
+                        },
+                    },
+                },
             },
-        }));
+        });
+        return rows.map(activity => {
+            const ip_address = activity.sessao?.ip_address ?? null;
+            const usuario_id = activity.sessao?.usuario?.id ?? null;
+            const usuario_nome = activity.sessao?.usuario?.usuario_nomes[0]?.nome ?? null;
+            const riskScore = activity.risk_score ?? 0;
+            return {
+                id: activity.id,
+                type: 'critical_unreviewed',
+                severity: riskScore >= 85 ? 'critical' : 'warning',
+                title: `Atividade suspeita não revisada (Risco: ${riskScore})`,
+                description: `${activity.reason || 'Atividade suspeita'} de ${usuario_nome || 'Usuário desconhecido'} (IP: ${ip_address || 'N/A'})`,
+                timestamp: new Date(activity.created_at),
+                relatedId: activity.id,
+                relatedTable: 'suspicious_activity_log',
+                metadata: {
+                    riskScore,
+                    reason: activity.reason,
+                    ipAddress: ip_address,
+                    usuarioId: usuario_id,
+                    usuarioNome: usuario_nome,
+                },
+            };
+        });
     }
     /**
      * Get failed auto-actions
      */
     static async getFailedAutoActions() {
-        const failedActions = await prismaClient_1.prisma.$queryRaw `
-      SELECT 
-        aal.id,
-        aal.action_type,
-        aal.action_status,
-        aal.error_message,
-        aal.risk_score,
-        aal.threat_reason,
-        aal.ip_address,
-        aal.executed_at,
-        u.id as usuario_id,
-        un.nome as usuario_nome
-      FROM auto_action_log aal
-      LEFT JOIN usuario u ON aal.usuario_id = u.id
-      LEFT JOIN LATERAL (
-        SELECT nome 
-        FROM usuario_nome 
-        WHERE usuario_id = u.id 
-        ORDER BY timestamp DESC 
-        LIMIT 1
-      ) un ON true
-      WHERE (aal.action_status != 'executed' OR aal.error_message IS NOT NULL)
-        AND aal.executed_at > NOW() - INTERVAL '7 days'
-      ORDER BY aal.executed_at DESC
-      LIMIT 30
-    `;
-        return failedActions.map(action => ({
-            id: action.id,
-            type: 'failed_action',
-            severity: 'warning',
-            title: `Ação automática falhou: ${action.action_type}`,
-            description: `${action.error_message || 'Erro na execução'} - ${action.threat_reason} (IP: ${action.ip_address || 'N/A'})`,
-            timestamp: new Date(action.executed_at),
-            relatedId: action.id,
-            relatedTable: 'auto_action_log',
-            metadata: {
-                actionType: action.action_type,
-                actionStatus: action.action_status,
-                errorMessage: action.error_message,
-                riskScore: action.risk_score,
-                threatReason: action.threat_reason,
-                ipAddress: action.ip_address,
-                usuarioId: action.usuario_id,
-                usuarioNome: action.usuario_nome,
+        const cutoff = new Date(Date.now() - 7 * 24 * 3600000);
+        const rows = await prismaClient_1.prisma.autoActionLog.findMany({
+            where: {
+                AND: [
+                    { OR: [{ action_status: { not: 'executed' } }, { error_message: { not: null } }] },
+                    { executed_at: { gt: cutoff } },
+                ],
             },
-        }));
+            orderBy: { executed_at: 'desc' },
+            take: 30,
+            select: {
+                id: true,
+                action_type: true,
+                action_status: true,
+                error_message: true,
+                risk_score: true,
+                threat_reason: true,
+                ip_address: true,
+                executed_at: true,
+                usuario: {
+                    select: {
+                        id: true,
+                        usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
+                    },
+                },
+            },
+        });
+        return rows.map(action => {
+            const usuario_id = action.usuario?.id ?? null;
+            const usuario_nome = action.usuario?.usuario_nomes[0]?.nome ?? null;
+            return {
+                id: action.id,
+                type: 'failed_action',
+                severity: 'warning',
+                title: `Ação automática falhou: ${action.action_type}`,
+                description: `${action.error_message || 'Erro na execução'} - ${action.threat_reason} (IP: ${action.ip_address || 'N/A'})`,
+                timestamp: new Date(action.executed_at),
+                relatedId: action.id,
+                relatedTable: 'auto_action_log',
+                metadata: {
+                    actionType: action.action_type,
+                    actionStatus: action.action_status,
+                    errorMessage: action.error_message,
+                    riskScore: action.risk_score,
+                    threatReason: action.threat_reason,
+                    ipAddress: action.ip_address,
+                    usuarioId: usuario_id,
+                    usuarioNome: usuario_nome,
+                },
+            };
+        });
     }
     /**
      * Get expiring IP blocks (within next 48 hours)
      */
     static async getExpiringIPBlocks() {
-        const expiringBlocks = await prismaClient_1.prisma.$queryRaw `
-      SELECT 
-        ib.id,
-        ib.ip_address,
-        ib.reason,
-        ib.risk_score,
-        ib.blocked_at,
-        ib.expires_at,
-        u.id as blocked_by_id,
-        un.nome as blocked_by_nome
-      FROM ip_block ib
-      LEFT JOIN usuario u ON ib.blocked_by = u.id
-      LEFT JOIN LATERAL (
-        SELECT nome 
-        FROM usuario_nome 
-        WHERE usuario_id = u.id 
-        ORDER BY timestamp DESC 
-        LIMIT 1
-      ) un ON true
-      WHERE ib.unblocked_at IS NULL
-        AND ib.expires_at > NOW()
-        AND ib.expires_at <= NOW() + INTERVAL '48 hours'
-      ORDER BY ib.expires_at ASC
-      LIMIT 30
-    `;
+        const now = new Date();
+        const in48h = new Date(now.getTime() + 48 * 3600000);
+        const expiringBlocks = await prismaClient_1.prisma.ipBlock.findMany({
+            where: { unblocked_at: null, expires_at: { gt: now, lte: in48h } },
+            orderBy: { expires_at: 'asc' },
+            take: 30,
+            select: {
+                id: true,
+                ip_address: true,
+                reason: true,
+                risk_score: true,
+                blocked_at: true,
+                expires_at: true,
+                blocked_by_user: {
+                    select: {
+                        id: true,
+                        usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
+                    },
+                },
+            },
+        });
         return expiringBlocks.map(block => {
+            const blocked_by_id = block.blocked_by_user?.id ?? null;
+            const blocked_by_nome = block.blocked_by_user?.usuario_nomes[0]?.nome ?? null;
             const hoursUntilExpiry = Math.round((new Date(block.expires_at).getTime() - Date.now()) / (1000 * 60 * 60));
             return {
                 id: block.id,
@@ -179,8 +186,8 @@ class SecurityAlertService {
                     blockedAt: block.blocked_at,
                     expiresAt: block.expires_at,
                     hoursUntilExpiry,
-                    blockedById: block.blocked_by_id,
-                    blockedByNome: block.blocked_by_nome,
+                    blockedById: blocked_by_id,
+                    blockedByNome: blocked_by_nome,
                 },
             };
         });
@@ -189,6 +196,10 @@ class SecurityAlertService {
      * Get repeated threats from same IP/device (multiple high-risk events in 24h)
      */
     static async getRepeatedThreats() {
+        // Kept as raw SQL: groups by columns from JOINed tables and uses
+        // STRING_AGG(DISTINCT ...) / AVG / HAVING — none expressible via
+        // prisma.groupBy (which only groups by the queried model's own columns
+        // and has no string-aggregation).
         const repeatedThreats = await prismaClient_1.prisma.$queryRaw `
       SELECT 
         COALESCE(s.ip_address, 'unknown') as ip_address,
@@ -234,6 +245,8 @@ class SecurityAlertService {
      * Get high-risk score clustering (many high-risk events in last hour)
      */
     static async getHighRiskClusters() {
+        // Kept as raw SQL: STRING_AGG(DISTINCT ...) + AVG + HAVING aggregate have
+        // no prisma.groupBy equivalent.
         const clusters = await prismaClient_1.prisma.$queryRaw `
       SELECT 
         COUNT(*) as event_count,
@@ -281,49 +294,57 @@ class SecurityAlertService {
      * Mark suspicious activity as reviewed
      */
     static async markActivityAsReviewed(activityId, reviewedBy) {
-        await prismaClient_1.prisma.$executeRaw `
-      UPDATE suspicious_activity_log
-      SET reviewed_by = ${reviewedBy}::uuid,
-          reviewed_at = NOW()
-      WHERE id = ${activityId}::uuid
-    `;
+        await prismaClient_1.prisma.suspiciousActivityLog.update({
+            where: { id: activityId },
+            data: { reviewed_by: reviewedBy, reviewed_at: new Date() },
+        });
     }
     /**
      * Extend IP block expiration
      */
     static async extendIPBlock(blockId, hoursToAdd) {
-        await prismaClient_1.prisma.$executeRaw `
-      UPDATE ip_block
-      SET expires_at = expires_at + (${hoursToAdd} || ' hours')::INTERVAL,
-          updated_at = NOW()
-      WHERE id = ${blockId}::uuid
-        AND unblocked_at IS NULL
-    `;
+        // `expires_at = expires_at + interval` is column arithmetic Prisma can't
+        // express, so read the current value then write the shifted one. This is a
+        // rare admin action, so the read-modify-write window is not a concern.
+        const block = await prismaClient_1.prisma.ipBlock.findFirst({
+            where: { id: blockId, unblocked_at: null },
+            select: { expires_at: true },
+        });
+        if (!block?.expires_at)
+            return;
+        await prismaClient_1.prisma.ipBlock.update({
+            where: { id: blockId },
+            data: {
+                expires_at: new Date(block.expires_at.getTime() + hoursToAdd * 3600000),
+                updated_at: new Date(),
+            },
+        });
     }
     /**
      * Get alert statistics for the dashboard
      */
     static async getAlertStatistics() {
+        const now = new Date();
+        const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 3600000);
+        const in48h = new Date(now.getTime() + 48 * 3600000);
         const [unreviewed, failedActions, expiringBlocks, repeatedThreats] = await Promise.all([
-            prismaClient_1.prisma.$queryRaw `
-        SELECT COUNT(*) as count
-        FROM suspicious_activity_log
-        WHERE reviewed_by IS NULL
-          AND risk_score >= 70
-      `,
-            prismaClient_1.prisma.$queryRaw `
-        SELECT COUNT(*) as count
-        FROM auto_action_log
-        WHERE (action_status != 'executed' OR error_message IS NOT NULL)
-          AND executed_at > NOW() - INTERVAL '7 days'
-      `,
-            prismaClient_1.prisma.$queryRaw `
-        SELECT COUNT(*) as count
-        FROM ip_block
-        WHERE unblocked_at IS NULL
-          AND expires_at > NOW()
-          AND expires_at <= NOW() + INTERVAL '48 hours'
-      `,
+            prismaClient_1.prisma.suspiciousActivityLog.count({
+                where: { reviewed_by: null, risk_score: { gte: 70 } },
+            }),
+            prismaClient_1.prisma.autoActionLog.count({
+                where: {
+                    AND: [
+                        { OR: [{ action_status: { not: 'executed' } }, { error_message: { not: null } }] },
+                        { executed_at: { gt: sevenDaysAgo } },
+                    ],
+                },
+            }),
+            prismaClient_1.prisma.ipBlock.count({
+                where: { unblocked_at: null, expires_at: { gt: now, lte: in48h } },
+            }),
+            // Grouping by columns from JOINed tables (sessao.ip_address +
+            // device_detail.fingerprint_hash) isn't expressible via prisma.groupBy,
+            // so this count of distinct repeat-offender pairs stays raw SQL.
             prismaClient_1.prisma.$queryRaw `
         SELECT COUNT(*) as count
         FROM (
@@ -339,9 +360,9 @@ class SecurityAlertService {
       `,
         ]);
         return {
-            unreviewedCount: Number(unreviewed[0]?.count || 0),
-            failedActionsCount: Number(failedActions[0]?.count || 0),
-            expiringBlocksCount: Number(expiringBlocks[0]?.count || 0),
+            unreviewedCount: unreviewed,
+            failedActionsCount: failedActions,
+            expiringBlocksCount: expiringBlocks,
             repeatedThreatsCount: Number(repeatedThreats[0]?.count || 0),
         };
     }

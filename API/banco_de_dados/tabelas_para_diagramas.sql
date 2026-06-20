@@ -884,6 +884,29 @@ Table especie_dias_plantio_colheita [headercolor: #27ae60, note: 'Marco Legal ta
   revisor_nota text
 }
 
+Table especie_dicas_cultivo [headercolor: #27ae60, note: 'Crowdsourced cultivation tips — a YouTube video link and/or a free-text tip. How-to guidance rather than a geo-located observation, so no localizacao_id. At least one of (video_url, texto) must be present. Marco Legal taxonomy via tipo_conhecimento.'] {
+  id uuid [pk]
+  especie_id uuid [not null, ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
+  video_url text [note: 'YouTube video link (optional if texto is present)']
+  texto text [note: 'Free-text cultivation tip (optional if video_url is present)']
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  tipo_conhecimento varchar(40) [not null, default: 'experiencia_pessoal', note: 'experiencia_pessoal | fonte_publicada — the CTA category was removed; see politica_conhecimento_tradicional.md §1.3']
+  fonte_citacao text
+  declaracao_marco_legal boolean [not null, default: false]
+  attestation_at timestamp(3)
+
+  revisor_id uuid [ref: > usuario.id, note: 'Credentialed reviewer (Phase 4 — revisor_botanico funcionalidade)']
+  revisor_validated_at timestamp(3)
+  revisor_nota text
+
+  indexes {
+    especie_id [name: 'idx_especie_dicas_cultivo_especie_id']
+  }
+}
+
 // =============================================================================
 // BOTANICAL DISCUSSION (Phase 6 of CROWDSOURCING_BOTANICAL_DATA_STRATEGY)
 // =============================================================================

@@ -2534,3 +2534,399 @@ model UsuarioPoliticaDePrivacidade {
 
   @@map("usuario_politica_de_privacidade")
 }
+
+// ============================================================================
+// Crowdsourced botanical profile (EspecieProfileService / DiscussaoBotanica /
+// EspecieUnificacao). Scalar-only models — relations are resolved in service
+// code via explicit lookups, mirroring how the rest of these services already
+// hydrate creators/reviewers. @@map keeps the snake_case table names.
+// ============================================================================
+
+// ── Reference vocabularies ──────────────────────────────────────────────────
+model HabitatNatural {
+  id              String    @id @default(uuid()) @db.Uuid
+  habitat_natural String    @unique @db.VarChar(150)
+  descricao_pt    String?   @db.Text
+  banned          Boolean   @default(false)
+  banned_by       String?   @db.Uuid
+  banned_at       DateTime? @db.Timestamp(3)
+  created_by      String    @db.Uuid
+  created_at      DateTime  @default(now()) @db.Timestamp(3)
+
+  @@map("habitat_natural")
+}
+
+model Luz {
+  id           String    @id @default(uuid()) @db.Uuid
+  luz          String    @unique @db.VarChar(100)
+  descricao_pt String?   @db.Text
+  banned       Boolean   @default(false)
+  banned_by    String?   @db.Uuid
+  banned_at    DateTime? @db.Timestamp(3)
+  created_by   String    @db.Uuid
+  created_at   DateTime  @default(now()) @db.Timestamp(3)
+
+  @@map("luz")
+}
+
+model NecessidadeAgua {
+  id               String    @id @default(uuid()) @db.Uuid
+  necessidade_agua String    @unique @db.VarChar(100)
+  descricao_pt     String?   @db.Text
+  banned           Boolean   @default(false)
+  banned_by        String?   @db.Uuid
+  banned_at        DateTime? @db.Timestamp(3)
+  created_by       String    @db.Uuid
+  created_at       DateTime  @default(now()) @db.Timestamp(3)
+
+  @@map("necessidade_agua")
+}
+
+model Propagacao {
+  id           String    @id @default(uuid()) @db.Uuid
+  propagacao   String    @unique @db.VarChar(100)
+  descricao_pt String?   @db.Text
+  banned       Boolean   @default(false)
+  banned_by    String?   @db.Uuid
+  banned_at    DateTime? @db.Timestamp(3)
+  created_by   String    @db.Uuid
+  created_at   DateTime  @default(now()) @db.Timestamp(3)
+
+  @@map("propagacao")
+}
+
+model Polinizacao {
+  id           String    @id @default(uuid()) @db.Uuid
+  polinizacao  String    @unique @db.VarChar(100)
+  descricao_pt String?   @db.Text
+  banned       Boolean   @default(false)
+  banned_by    String?   @db.Uuid
+  banned_at    DateTime? @db.Timestamp(3)
+  created_by   String    @db.Uuid
+  created_at   DateTime  @default(now()) @db.Timestamp(3)
+
+  @@map("polinizacao")
+}
+
+model UsoEconomico {
+  id            String    @id @default(uuid()) @db.Uuid
+  uso_economico String    @unique @db.VarChar(150)
+  descricao_pt  String?   @db.Text
+  banned        Boolean   @default(false)
+  banned_by     String?   @db.Uuid
+  banned_at     DateTime? @db.Timestamp(3)
+  created_by    String    @db.Uuid
+  created_at    DateTime  @default(now()) @db.Timestamp(3)
+
+  @@map("uso_economico")
+}
+
+model PropriedadeMedicinal {
+  id          String    @id @default(uuid()) @db.Uuid
+  propriedade String    @db.VarChar(255)
+  descricao   String?   @db.Text
+  created_by  String    @db.Uuid
+  created_at  DateTime  @default(now()) @db.Timestamp(3)
+  banned      Boolean   @default(false)
+  banned_by   String?   @db.Uuid
+  banned_at   DateTime? @db.Timestamp(3)
+
+  @@map("propriedade_medicinal")
+}
+
+model PropriedadeAgroecologica {
+  id         String    @id @default(uuid()) @db.Uuid
+  nome       String    @db.VarChar(255)
+  descricao  String?   @db.Text
+  created_by String    @db.Uuid
+  created_at DateTime  @default(now()) @db.Timestamp(3)
+  banned     Boolean   @default(false)
+  banned_by  String?   @db.Uuid
+  banned_at  DateTime? @db.Timestamp(3)
+
+  @@map("propriedade_agroecologica")
+}
+
+model ParteDaPlanta {
+  id              String    @id @default(uuid()) @db.Uuid
+  parte_da_planta String    @db.VarChar(100)
+  created_by      String    @db.Uuid
+  created_at      DateTime  @default(now()) @db.Timestamp(3)
+  banned          Boolean   @default(false)
+  banned_by       String?   @db.Uuid
+  banned_at       DateTime? @db.Timestamp(3)
+
+  @@map("parte_da_planta")
+}
+
+model DadoBotanico {
+  id   String @id @default(uuid()) @db.Uuid
+  nome String @unique @db.VarChar(100)
+
+  @@map("dado_botanico")
+}
+
+// ── especie_* contribution tables (Marco Legal taxonomy + reviewer cols) ─────
+model EspecieHabitatNatural {
+  id                     String    @id @default(uuid()) @db.Uuid
+  especie_id             String    @db.Uuid
+  variedade_id           String?   @db.Uuid
+  habitat_natural_id     String    @db.Uuid
+  localizacao_id         String?   @db.Uuid
+  created_by             String    @db.Uuid
+  created_at             DateTime  @default(now()) @db.Timestamp(3)
+  tipo_conhecimento      String    @default("experiencia_pessoal") @db.VarChar(40)
+  fonte_citacao          String?   @db.Text
+  declaracao_marco_legal Boolean   @default(false)
+  attestation_at         DateTime? @db.Timestamp(3)
+  revisor_id             String?   @db.Uuid
+  revisor_validated_at   DateTime? @db.Timestamp(3)
+  revisor_nota           String?   @db.Text
+
+  @@map("especie_habitat_natural")
+}
+
+model EspecieLuz {
+  id                     String    @id @default(uuid()) @db.Uuid
+  especie_id             String    @db.Uuid
+  variedade_id           String?   @db.Uuid
+  luz_id                 String    @db.Uuid
+  localizacao_id         String?   @db.Uuid
+  created_by             String    @db.Uuid
+  created_at             DateTime  @default(now()) @db.Timestamp(3)
+  tipo_conhecimento      String    @default("experiencia_pessoal") @db.VarChar(40)
+  fonte_citacao          String?   @db.Text
+  declaracao_marco_legal Boolean   @default(false)
+  attestation_at         DateTime? @db.Timestamp(3)
+  revisor_id             String?   @db.Uuid
+  revisor_validated_at   DateTime? @db.Timestamp(3)
+  revisor_nota           String?   @db.Text
+
+  @@map("especie_luz")
+}
+
+model EspecieNecessidadeAgua {
+  id                     String    @id @default(uuid()) @db.Uuid
+  especie_id             String    @db.Uuid
+  variedade_id           String?   @db.Uuid
+  necessidade_agua_id    String    @db.Uuid
+  localizacao_id         String?   @db.Uuid
+  created_by             String    @db.Uuid
+  created_at             DateTime  @default(now()) @db.Timestamp(3)
+  tipo_conhecimento      String    @default("experiencia_pessoal") @db.VarChar(40)
+  fonte_citacao          String?   @db.Text
+  declaracao_marco_legal Boolean   @default(false)
+  attestation_at         DateTime? @db.Timestamp(3)
+  revisor_id             String?   @db.Uuid
+  revisor_validated_at   DateTime? @db.Timestamp(3)
+  revisor_nota           String?   @db.Text
+
+  @@map("especie_necessidade_agua")
+}
+
+model EspeciePreferenciaSolo {
+  id                     String    @id @default(uuid()) @db.Uuid
+  especie_id             String    @db.Uuid
+  variedade_id           String?   @db.Uuid
+  preferencia_solo       String    @db.Text
+  localizacao_id         String?   @db.Uuid
+  created_by             String    @db.Uuid
+  created_at             DateTime  @default(now()) @db.Timestamp(3)
+  tipo_conhecimento      String    @default("experiencia_pessoal") @db.VarChar(40)
+  fonte_citacao          String?   @db.Text
+  declaracao_marco_legal Boolean   @default(false)
+  attestation_at         DateTime? @db.Timestamp(3)
+  revisor_id             String?   @db.Uuid
+  revisor_validated_at   DateTime? @db.Timestamp(3)
+  revisor_nota           String?   @db.Text
+
+  @@map("especie_preferencia_solo")
+}
+
+model EspeciePropagacao {
+  id                     String    @id @default(uuid()) @db.Uuid
+  especie_id             String    @db.Uuid
+  variedade_id           String?   @db.Uuid
+  propagacao_id          String    @db.Uuid
+  localizacao_id         String?   @db.Uuid
+  created_by             String    @db.Uuid
+  created_at             DateTime  @default(now()) @db.Timestamp(3)
+  tipo_conhecimento      String    @default("experiencia_pessoal") @db.VarChar(40)
+  fonte_citacao          String?   @db.Text
+  declaracao_marco_legal Boolean   @default(false)
+  attestation_at         DateTime? @db.Timestamp(3)
+  revisor_id             String?   @db.Uuid
+  revisor_validated_at   DateTime? @db.Timestamp(3)
+  revisor_nota           String?   @db.Text
+
+  @@map("especie_propagacao")
+}
+
+model EspeciePolinizacao {
+  id                     String    @id @default(uuid()) @db.Uuid
+  especie_id             String    @db.Uuid
+  variedade_id           String?   @db.Uuid
+  polinizacao_id         String    @db.Uuid
+  localizacao_id         String?   @db.Uuid
+  created_by             String    @db.Uuid
+  created_at             DateTime  @default(now()) @db.Timestamp(3)
+  tipo_conhecimento      String    @default("experiencia_pessoal") @db.VarChar(40)
+  fonte_citacao          String?   @db.Text
+  declaracao_marco_legal Boolean   @default(false)
+  attestation_at         DateTime? @db.Timestamp(3)
+  revisor_id             String?   @db.Uuid
+  revisor_validated_at   DateTime? @db.Timestamp(3)
+  revisor_nota           String?   @db.Text
+
+  @@map("especie_polinizacao")
+}
+
+model EspecieUsoEconomico {
+  id                     String    @id @default(uuid()) @db.Uuid
+  especie_id             String    @db.Uuid
+  variedade_id           String?   @db.Uuid
+  uso_economico_id       String    @db.Uuid
+  localizacao_id         String?   @db.Uuid
+  created_by             String    @db.Uuid
+  created_at             DateTime  @default(now()) @db.Timestamp(3)
+  tipo_conhecimento      String    @default("experiencia_pessoal") @db.VarChar(40)
+  fonte_citacao          String?   @db.Text
+  declaracao_marco_legal Boolean   @default(false)
+  attestation_at         DateTime? @db.Timestamp(3)
+  revisor_id             String?   @db.Uuid
+  revisor_validated_at   DateTime? @db.Timestamp(3)
+  revisor_nota           String?   @db.Text
+
+  @@map("especie_uso_economico")
+}
+
+model EspeciePropriedadeMedicinal {
+  id                       String    @id @default(uuid()) @db.Uuid
+  especie_id               String    @db.Uuid
+  variedade_id             String?   @db.Uuid
+  propriedade_medicinal_id String    @db.Uuid
+  localizacao_id           String?   @db.Uuid
+  created_by               String    @db.Uuid
+  created_at               DateTime  @default(now()) @db.Timestamp(3)
+  tipo_conhecimento        String    @default("experiencia_pessoal") @db.VarChar(40)
+  fonte_citacao            String?   @db.Text
+  declaracao_marco_legal   Boolean   @default(false)
+  attestation_at           DateTime? @db.Timestamp(3)
+  revisor_id               String?   @db.Uuid
+  revisor_validated_at     DateTime? @db.Timestamp(3)
+  revisor_nota             String?   @db.Text
+
+  @@map("especie_propriedade_medicinal")
+}
+
+model EspeciePropriedadeAgroecologica {
+  id                          String    @id @default(uuid()) @db.Uuid
+  especie_id                  String    @db.Uuid
+  variedade_id                String?   @db.Uuid
+  propriedade_agroecologica_id String   @db.Uuid
+  localizacao_id              String?   @db.Uuid
+  created_by                  String    @db.Uuid
+  created_at                  DateTime  @default(now()) @db.Timestamp(3)
+  tipo_conhecimento           String    @default("experiencia_pessoal") @db.VarChar(40)
+  fonte_citacao               String?   @db.Text
+  declaracao_marco_legal      Boolean   @default(false)
+  attestation_at              DateTime? @db.Timestamp(3)
+  revisor_id                  String?   @db.Uuid
+  revisor_validated_at        DateTime? @db.Timestamp(3)
+  revisor_nota                String?   @db.Text
+
+  @@map("especie_propriedade_agroecologica")
+}
+
+model EspecieMesEvento {
+  id                     String    @id @default(uuid()) @db.Uuid
+  especie_id             String    @db.Uuid
+  variedade_id           String?   @db.Uuid
+  tipo_evento            String    @db.VarChar(50)
+  mes                    Int
+  localizacao_id         String?   @db.Uuid
+  created_by             String    @db.Uuid
+  created_at             DateTime  @default(now()) @db.Timestamp(3)
+  tipo_conhecimento      String    @default("experiencia_pessoal") @db.VarChar(40)
+  fonte_citacao          String?   @db.Text
+  declaracao_marco_legal Boolean   @default(false)
+  attestation_at         DateTime? @db.Timestamp(3)
+  revisor_id             String?   @db.Uuid
+  revisor_validated_at   DateTime? @db.Timestamp(3)
+  revisor_nota           String?   @db.Text
+
+  @@unique([especie_id, variedade_id, tipo_evento, mes, created_by])
+  @@map("especie_mes_evento")
+}
+
+model EspecieDiasPlantioColheita {
+  id                     String    @id @default(uuid()) @db.Uuid
+  especie_id             String    @db.Uuid
+  variedade_id           String?   @db.Uuid
+  dias_min               Int?
+  dias_max               Int?
+  parte_da_planta_id     String?   @db.Uuid
+  localizacao_id         String?   @db.Uuid
+  created_by             String    @db.Uuid
+  created_at             DateTime  @default(now()) @db.Timestamp(3)
+  tipo_conhecimento      String    @default("experiencia_pessoal") @db.VarChar(40)
+  fonte_citacao          String?   @db.Text
+  declaracao_marco_legal Boolean   @default(false)
+  attestation_at         DateTime? @db.Timestamp(3)
+  revisor_id             String?   @db.Uuid
+  revisor_validated_at   DateTime? @db.Timestamp(3)
+  revisor_nota           String?   @db.Text
+
+  @@map("especie_dias_plantio_colheita")
+}
+
+model EspecieDicasCultivo {
+  id                     String    @id @default(uuid()) @db.Uuid
+  especie_id             String    @db.Uuid
+  variedade_id           String?   @db.Uuid
+  video_url              String?   @db.Text
+  texto                  String?   @db.Text
+  created_by             String    @db.Uuid
+  created_at             DateTime  @default(now()) @db.Timestamp(3)
+  tipo_conhecimento      String    @default("experiencia_pessoal") @db.VarChar(40)
+  fonte_citacao          String?   @db.Text
+  declaracao_marco_legal Boolean   @default(false)
+  attestation_at         DateTime? @db.Timestamp(3)
+  revisor_id             String?   @db.Uuid
+  revisor_validated_at   DateTime? @db.Timestamp(3)
+  revisor_nota           String?   @db.Text
+
+  @@map("especie_dicas_cultivo")
+}
+
+// ── Discussion + activity log ────────────────────────────────────────────────
+model BotanicalDiscussao {
+  id            String    @id @default(uuid()) @db.Uuid
+  especie_id    String    @db.Uuid
+  dimensao_tipo String    @db.VarChar(40)
+  regiao_chave  String?   @db.VarChar(40)
+  criado_por    String    @db.Uuid
+  criado_em     DateTime  @default(now()) @db.Timestamp(3)
+  corpo         String    @db.Text
+  em_resposta_a String?   @db.Uuid
+  removido      Boolean   @default(false)
+  removido_por  String?   @db.Uuid
+  removido_em   DateTime? @db.Timestamp(3)
+
+  @@map("botanical_discussao")
+}
+
+model EspecieVariedadeActivityLog {
+  id                  String   @id @default(uuid()) @db.Uuid
+  especie_id          String   @db.Uuid
+  variedade_id        String?  @db.Uuid
+  dado_botanico_id    String   @db.Uuid
+  id_no_dado_botanico String   @db.Uuid
+  activity_type       String   @db.VarChar(50)
+  activity_by         String   @db.Uuid
+  activity_at         DateTime @default(now()) @db.Timestamp(3)
+  modified_columns    String?  @db.Text
+  column_data         Json?
+
+  @@map("especie_variedade_activity_log")
+}

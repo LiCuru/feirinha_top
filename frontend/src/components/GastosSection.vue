@@ -1,20 +1,50 @@
 <template>
     <div class="gastos-section">
-        <div class="gastos-header">
+        <div class="gastos-header" role="button" tabindex="0" @click="expanded = !expanded" @keydown.enter="expanded = !expanded">
             <span class="gastos-header-title">
                 <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;">
                     <path fill="currentColor" d="M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4Z"/>
                 </svg>
-                {{ title }} ({{ gastos.length }})
+                {{ title }} ({{ filteredGastos.length }})
             </span>
-            <span v-if="!loading && gastos.length" class="gastos-total">{{ brl(total) }}</span>
+            <span class="gastos-header-right">
+                <span v-if="!loading && filteredGastos.length" class="gastos-total">{{ brl(total) }}</span>
+                <n-icon class="gastos-chevron" :class="{ open: expanded }" :size="16">
+                    <svg viewBox="0 0 24 24"><path fill="currentColor" d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg>
+                </n-icon>
+            </span>
+        </div>
+
+        <div v-show="expanded">
+        <!-- Filtro de período (sobre a lista já carregada) -->
+        <div v-if="!loading && gastos.length" class="gastos-filtro">
+            <div class="filtro-presets">
+                <n-button size="tiny" :type="preset === '7' ? 'primary' : 'default'" @click="applyPreset(7)">7 dias</n-button>
+                <n-button size="tiny" :type="preset === '30' ? 'primary' : 'default'" @click="applyPreset(30)">30 dias</n-button>
+                <n-button size="tiny" :type="preset === 'all' ? 'primary' : 'default'" @click="applyPreset('all')">Tudo</n-button>
+            </div>
+            <n-date-picker
+                v-model:value="range"
+                type="daterange"
+                size="tiny"
+                clearable
+                input-readonly
+                start-placeholder="Início"
+                end-placeholder="Fim"
+                style="width: 100%;"
+                @update:value="onRangeChange"
+            />
         </div>
 
         <n-spin v-if="loading" />
         <template v-else>
-            <n-empty v-if="gastos.length === 0" description="Nenhum gasto registrado" size="small" />
+            <n-empty
+                v-if="filteredGastos.length === 0"
+                :description="gastos.length ? 'Nenhum gasto no período' : 'Nenhum gasto registrado'"
+                size="small"
+            />
             <div v-else class="gastos-list">
-                <div v-for="g in gastos" :key="g.id" class="gasto-row">
+                <div v-for="g in filteredGastos" :key="g.id" class="gasto-row">
                     <div class="gasto-main">
                         <span class="gasto-nome">{{ g.nome }}</span>
                         <span class="gasto-valor">{{ brl(g.valor) }}</span>
@@ -40,6 +70,7 @@
                 </div>
             </div>
         </template>
+        </div>
 
         <div style="display: flex; justify-content: center; margin-top: 12px;">
             <n-button size="small" type="primary" @click="openAdd">+ gasto</n-button>
@@ -140,7 +171,41 @@ const baseUrl = computed(() => `/auth/${SEGMENT[props.tipo]}/${props.alvoId}/gas
 const gastos = ref<Gasto[]>([])
 const loading = ref(false)
 const deletingId = ref<string | null>(null)
-const total = computed(() => gastos.value.reduce((s, g) => s + Number(g.valor), 0))
+const expanded = ref(true) // whole list collapses under the header
+
+// Period filter — client-side over the already-loaded list. Effective date of an
+// expense is its data_gasto when set, else its created_at.
+type Preset = '7' | '30' | 'all' | 'custom'
+const preset = ref<Preset>('all')
+const range = ref<[number, number] | null>(null)
+const filteredGastos = computed(() => {
+    if (!range.value) return gastos.value
+    const [from, to] = range.value
+    return gastos.value.filter((g) => {
+        const eff = new Date(g.data_gasto ?? g.created_at).getTime()
+        return eff >= from && eff <= to
+    })
+})
+const total = computed(() => filteredGastos.value.reduce((s, g) => s + Number(g.valor), 0))
+
+function applyPreset(p: 7 | 30 | 'all') {
+    if (p === 'all') { preset.value = 'all'; range.value = null; return }
+    preset.value = String(p) as Preset
+    const end = new Date(); end.setHours(23, 59, 59, 999)
+    const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (p - 1))
+    range.value = [start.getTime(), end.getTime()]
+}
+function onRangeChange(val: [number, number] | null) {
+    if (val) {
+        const s = new Date(val[0]); s.setHours(0, 0, 0, 0)
+        const e = new Date(val[1]); e.setHours(23, 59, 59, 999)
+        range.value = [s.getTime(), e.getTime()]
+        preset.value = 'custom'
+    } else {
+        range.value = null
+        preset.value = 'all'
+    }
+}
 
 const showAdd = ref(false)
 const posting = ref(false)
@@ -152,6 +217,11 @@ const brlFmt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BR
 function brl(n: number): string { return brlFmt.format(Number(n) || 0) }
 function fmtDate(d: string): string {
     return new Date(d).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+}
+// Build YYYY-MM-DD from LOCAL components — toISOString() (UTC) shifts the day.
+function localISO(ms: number): string {
+    const d = new Date(ms)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 async function load() {
@@ -182,7 +252,7 @@ async function submit() {
         }
         if (form.descricao.trim()) body.descricao = form.descricao.trim()
         // n-date-picker yields an epoch ms timestamp — send as ISO date (YYYY-MM-DD).
-        if (form.data) body.data_gasto = new Date(form.data).toISOString().slice(0, 10)
+        if (form.data) body.data_gasto = localISO(form.data)
 
         const res = await api.post(baseUrl.value, body)
         if (res.ok) {
@@ -237,6 +307,9 @@ onMounted(load)
     margin-top: 18px;
     border-top: 1px solid rgba(255, 255, 255, 0.1);
     padding-top: 14px;
+    /* Light base text so the list reads on the dark surface regardless of where
+       this section is mounted (Naive's theme only colors its own components). */
+    color: rgba(255, 255, 255, 0.9);
 }
 /* Match the in-modal section headers ("Anotações", "Plantio vinculado") in
    MinhasPlantas.vue — .plantios-list-header: small, bold, muted white. */
@@ -249,15 +322,39 @@ onMounted(load)
     font-size: 0.8rem;
     font-weight: bold;
     color: rgba(255, 255, 255, 0.6);
+    cursor: pointer;
+    user-select: none;
 }
 .gastos-header-title {
     display: flex;
     align-items: center;
     gap: 6px;
 }
+.gastos-header-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.gastos-chevron {
+    transition: transform 0.2s ease;
+    opacity: 0.7;
+}
+.gastos-chevron.open {
+    transform: rotate(180deg);
+}
 .gastos-total {
     color: #63e2b7;
     font-variant-numeric: tabular-nums;
+}
+.gastos-filtro {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 4px 0 12px;
+}
+.filtro-presets {
+    display: flex;
+    gap: 6px;
 }
 .gastos-list {
     display: flex;
@@ -265,21 +362,29 @@ onMounted(load)
     gap: 8px;
 }
 .gasto-row {
+    position: relative;
     background: rgba(255, 255, 255, 0.04);
     border-radius: 8px;
     padding: 8px 10px;
 }
+/* Stack the fields (nome / valor / data) vertically and pin the delete button
+   to the row's top-right corner so nothing competes for horizontal space. */
 .gasto-main {
     display: flex;
-    align-items: center;
-    gap: 8px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding-right: 30px;
 }
 .gasto-nome {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    width: 100%;
+    white-space: normal;
+    word-break: break-word;
+}
+.gasto-main :deep(.n-button) {
+    position: absolute;
+    top: 6px;
+    right: 6px;
 }
 .gasto-valor {
     font-variant-numeric: tabular-nums;
@@ -299,23 +404,5 @@ onMounted(load)
     font-size: 0.88em;
     opacity: 0.8;
     white-space: pre-wrap;
-}
-
-/* Mobile: a single cramped row (nome + valor + data + lixeira) doesn't fit on
-   narrow screens, so let the name take the full first line (wrapping in full,
-   not truncated) and drop valor + data + delete onto a second line, with the
-   delete button pinned to the right. */
-@media (max-width: 640px) {
-    .gasto-main {
-        flex-wrap: wrap;
-        gap: 4px 8px;
-    }
-    .gasto-nome {
-        flex: 1 1 100%;
-        white-space: normal;
-    }
-    .gasto-main :deep(.n-button) {
-        margin-left: auto;
-    }
 }
 </style>

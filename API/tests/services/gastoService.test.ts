@@ -95,12 +95,28 @@ describe('GastoService.resumo', () => {
         expect(resumo.por_especie[0].total).toBeCloseTo(92.5, 4);
         expect(resumo.por_especie[0].count).toBe(3);
 
-        // One group per process; each carries its line items.
-        const tipos = resumo.por_processo.map((p) => p.tipo).sort();
+        // Processes are nested inside their species now; one group per process.
+        const procs = resumo.por_especie[0].processos;
+        const tipos = procs.map((p) => p.tipo).sort();
         expect(tipos).toEqual(['colheita', 'plantio', 'processamento']);
-        const plantioGroup = resumo.por_processo.find((p) => p.tipo === 'plantio')!;
+        const plantioGroup = procs.find((p) => p.tipo === 'plantio')!;
         expect(plantioGroup.total).toBeCloseTo(30, 4);
         expect(plantioGroup.itens.map((i) => i.nome)).toContain('Sementes');
+    });
+
+    it('filters by date range (effective date = data_gasto ?? created_at)', async () => {
+        // The processamento expense is the only one with an explicit data_gasto
+        // (2026-03-21); a tight window around it should isolate that expense.
+        const only = await GastoService.resumo(owner.id, { from: '2026-03-21', to: '2026-03-21' });
+        expect(only.total_geral).toBeCloseTo(12.5, 4);
+        const procs = only.por_especie[0]?.processos ?? [];
+        expect(procs.length).toBe(1);
+        expect(procs[0].tipo).toBe('processamento');
+
+        // A window entirely before any expense yields nothing.
+        const none = await GastoService.resumo(owner.id, { from: '2020-01-01', to: '2020-12-31' });
+        expect(none.total_geral).toBe(0);
+        expect(none.por_especie.length).toBe(0);
     });
 });
 

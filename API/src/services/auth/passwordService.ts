@@ -67,28 +67,21 @@ export class PasswordService {
 
     /**
      * Get the latest password for a user.
-     * Uses raw SQL so the is_one_time column is always included regardless of
-     * whether the running Prisma client has been regenerated after the migration.
      */
     static async getLatestPassword(userId: string) {
-        const rows = await prisma.$queryRawUnsafe<Array<{
-            id: string;
-            usuario_id: string;
-            senha_hash: string;
-            device_detail_id: string | null;
-            created_by: string;
-            is_one_time: boolean;
-            created_at: Date;
-        }>>(
-            `SELECT id, usuario_id, senha_hash, device_detail_id, created_by,
-                    COALESCE(is_one_time, FALSE) AS is_one_time, created_at
-             FROM usuario_password
-             WHERE usuario_id = $1::uuid
-             ORDER BY created_at DESC
-             LIMIT 1`,
-            userId,
-        );
-        return rows[0] ?? null;
+        return prisma.usuarioPassword.findFirst({
+            where:   { usuario_id: userId },
+            orderBy: { created_at: 'desc' },
+            select: {
+                id: true,
+                usuario_id: true,
+                senha_hash: true,
+                device_detail_id: true,
+                created_by: true,
+                is_one_time: true,
+                created_at: true,
+            },
+        });
     }
 
     /**
@@ -332,14 +325,15 @@ export class PasswordService {
         const hashedPassword = await this.hashPassword(temporaryPassword);
 
         await prisma.$transaction(async (tx) => {
-            // Insert the one-time password record via raw SQL (bypasses stale client validation)
-            await tx.$executeRawUnsafe(
-                `INSERT INTO usuario_password (usuario_id, senha_hash, created_by, is_one_time)
-                 VALUES ($1::uuid, $2, $3::uuid, TRUE)`,
-                targetUserId,
-                hashedPassword,
-                adminId,
-            );
+            // Insert the one-time password record.
+            await tx.usuarioPassword.create({
+                data: {
+                    usuario_id:  targetUserId,
+                    senha_hash:  hashedPassword,
+                    created_by:  adminId,
+                    is_one_time: true,
+                },
+            });
             // Clear 2FA so the user can log in with only the OTP.
             // They will need to re-enable 2FA themselves after changing their password.
             await tx.usuario.update({

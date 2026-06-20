@@ -720,6 +720,9 @@ export class ProdutoVendaService {
         await this.assertOwner(produtoId, userId);
         if (!Number.isInteger(n) || n < 1) throw new ValidationError('Quantidade inválida');
         const updated = await prisma.$transaction(async (tx) => {
+            // Kept as raw SQL on purpose: `FOR UPDATE SKIP LOCKED` has no Prisma
+            // query-builder equivalent and is what keeps this seller withdrawal
+            // from racing concurrent buyer claims.
             const picked = await tx.$queryRawUnsafe<{ id: string }[]>(
                 `WITH picked AS (
                      SELECT id FROM produto_unidade

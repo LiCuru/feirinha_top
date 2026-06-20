@@ -81,7 +81,9 @@ const getGastosResumo = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await gastoService_1.GastoService.resumo(userId));
+        const from = typeof req.query.from === 'string' ? req.query.from : null;
+        const to = typeof req.query.to === 'string' ? req.query.to : null;
+        res.json(await gastoService_1.GastoService.resumo(userId, { from, to }));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

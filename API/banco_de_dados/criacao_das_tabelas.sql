@@ -1260,6 +1260,39 @@ CREATE TABLE especie_dias_plantio_colheita (
     revisor_nota         TEXT
 );
 
+-- especie_dicas_cultivo (crowdsourced cultivation tips — a YouTube video link
+-- and/or a free-text tip on how to grow this species/variety). Unlike the other
+-- especie_* tables this is how-to guidance rather than a geo-located observation,
+-- so it carries no localizacao_id. Marco Legal taxonomy applies like every other
+-- contribution. At least one of (video_url, texto) must be present.
+CREATE TABLE especie_dicas_cultivo (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    especie_id UUID NOT NULL,
+    variedade_id UUID,
+    video_url TEXT,
+    texto TEXT,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    -- Marco Legal da Biodiversidade taxonomy. See politica_conhecimento_tradicional.md.
+    tipo_conhecimento      VARCHAR(40) NOT NULL DEFAULT 'experiencia_pessoal'
+        CHECK (tipo_conhecimento IN ('experiencia_pessoal', 'fonte_publicada')),
+    fonte_citacao          TEXT,
+    declaracao_marco_legal BOOLEAN NOT NULL DEFAULT FALSE,
+    attestation_at         TIMESTAMP(3),
+
+    -- Reviewer hierarchy (Phase 4 — revisor_botanico funcionalidade).
+    revisor_id           UUID,
+    revisor_validated_at TIMESTAMP(3),
+    revisor_nota         TEXT,
+
+    -- A dica must carry a video link, a text tip, or both — never empty.
+    CONSTRAINT chk_especie_dicas_cultivo_has_content
+        CHECK (video_url IS NOT NULL OR texto IS NOT NULL)
+);
+
+COMMENT ON TABLE especie_dicas_cultivo IS 'Crowdsourced cultivation tips (YouTube video and/or free text)';
+
 -- =============================================================================
 -- BOTANICAL DISCUSSION THREADS (Phase 6 of CROWDSOURCING_BOTANICAL_DATA_STRATEGY)
 -- =============================================================================
@@ -3406,6 +3439,16 @@ ALTER TABLE especie_dias_plantio_colheita
 ADD CONSTRAINT fk_especie_dias_plantio_colheita_created_by
     FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
 
+ALTER TABLE especie_dicas_cultivo
+ADD CONSTRAINT fk_especie_dicas_cultivo_especie_id
+    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
+ALTER TABLE especie_dicas_cultivo
+ADD CONSTRAINT fk_especie_dicas_cultivo_variedade_id
+    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
+ALTER TABLE especie_dicas_cultivo
+ADD CONSTRAINT fk_especie_dicas_cultivo_created_by
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
+
 ALTER TABLE usuario_badge
 ADD CONSTRAINT fk_usuario_badge_usuario_id
     FOREIGN KEY (usuario_id)
@@ -4871,6 +4914,9 @@ CREATE INDEX IF NOT EXISTS idx_especie_uso_economico_especie_id ON especie_uso_e
 -- especie_propagacao indexes
 CREATE INDEX IF NOT EXISTS idx_especie_propagacao_especie_id ON especie_propagacao(especie_id);
 
+-- especie_dicas_cultivo indexes
+CREATE INDEX IF NOT EXISTS idx_especie_dicas_cultivo_especie_id ON especie_dicas_cultivo(especie_id);
+
 -- variedade indexes
 CREATE INDEX IF NOT EXISTS idx_variedade_especie_id ON variedade(especie_id);
 
@@ -4886,6 +4932,7 @@ CREATE INDEX IF NOT EXISTS idx_especie_propriedade_medicinal_variedade_id    ON 
 CREATE INDEX IF NOT EXISTS idx_especie_propriedade_agroecologica_variedade_id ON especie_propriedade_agroecologica(variedade_id) WHERE variedade_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_especie_mes_evento_variedade_id               ON especie_mes_evento(variedade_id)               WHERE variedade_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_especie_dias_plantio_colheita_variedade_id    ON especie_dias_plantio_colheita(variedade_id)    WHERE variedade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_especie_dicas_cultivo_variedade_id            ON especie_dicas_cultivo(variedade_id)            WHERE variedade_id IS NOT NULL;
 
 -- entity variedade_id indexes (partial — most rows identify only species)
 CREATE INDEX IF NOT EXISTS idx_planta_ou_semente_variedade_id ON planta_ou_semente(variedade_id) WHERE variedade_id IS NOT NULL;
@@ -5079,6 +5126,7 @@ INSERT INTO tabela (nome) VALUES
     ('especie_propriedade_agroecologica'),
     ('especie_mes_evento'),
     ('especie_dias_plantio_colheita'),
+    ('especie_dicas_cultivo'),
     ('botanical_discussao'),
     ('contributor_badge'),
     ('usuario_badge'),
@@ -5130,7 +5178,8 @@ INSERT INTO dado_botanico (nome) VALUES
     ('especie_propriedade_medicinal'),
     ('especie_propriedade_agroecologica'),
     ('especie_mes_evento'),
-    ('especie_dias_plantio_colheita')
+    ('especie_dias_plantio_colheita'),
+    ('especie_dicas_cultivo')
 ON CONFLICT (nome) DO NOTHING;
 
 -- =============================================================================

@@ -543,7 +543,9 @@ const SKIP_SANITIZATION_FIELDS = new Set([
     'senha', 'senhaAtual', 'novaSenha', 'token', 'captchaToken',
     'website', 'social_profile',
     // Enum / closed-vocabulary fields — let Joi.valid() do the validation.
-    'visibility', 'proposed_visibility', 'vote',
+    // These hold underscored values (super_public, experiencia_pessoal, …) that
+    // the 'general' whitelist would corrupt by stripping the `_`.
+    'visibility', 'proposed_visibility', 'vote', 'tipo_conhecimento',
 ]);
 
 // Additional sanitization middleware

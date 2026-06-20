@@ -35,7 +35,7 @@
                 </n-tab-pane>
                 <n-tab-pane name="gastos">
                     <template #tab>
-                        <n-icon :size="20" title="Meus gastos" style="vertical-align: middle;">
+                        <n-icon :size="20" title="Minhas finanças" style="vertical-align: middle;">
                             <svg viewBox="0 0 24 24">
                                 <path fill="currentColor" d="M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4Z"/>
                             </svg>
@@ -56,7 +56,7 @@
         <GastosResumo v-else-if="activeSubTab === 'gastos'" />
         <template v-else>
         <div class="container">
-            <h1 class="titulo">Minhas plantas</h1>
+            <h1 class="titulo">Minha produção</h1>
         </div>
 
         <!-- ZARC discovery entry points — forward-looking "what should I plant?"
@@ -767,7 +767,6 @@
                                         <div class="plantio-row-body">
                                             <div class="plantio-row-meta">
                                                 <span class="plantio-row-date">{{ procTipoLabel(pr.tipo) }}</span>
-                                                <span v-if="pr.taxa_germinacao != null" class="colheita-qty">{{ pr.taxa_germinacao }}% germ.</span>
                                                 <UserChip v-if="pr.creator" :user="pr.creator" />
                                             </div>
                                             <div class="plantio-row-desc">
@@ -815,7 +814,6 @@
                                         <div class="plantio-row-body">
                                             <div class="plantio-row-meta">
                                                 <span class="plantio-row-date">{{ procTipoLabel(pr.tipo) }}</span>
-                                                <span v-if="pr.taxa_germinacao != null" class="colheita-qty">{{ pr.taxa_germinacao }}% germ.</span>
                                             </div>
                                             <div class="plantio-row-desc">
                                                 {{ pr.data_processamento
@@ -2768,6 +2766,17 @@ import GastosSection from '../components/GastosSection.vue'
 import GastosResumo from '../components/GastosResumo.vue'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 
+// n-date-picker yields an epoch (local midnight). toISOString() converts to UTC,
+// which shifts the calendar day in negative-offset timezones — so build the
+// YYYY-MM-DD string from LOCAL Y/M/D components instead.
+function localISO(ms: number): string {
+    const d = new Date(ms)
+    const y = d.getFullYear()
+    const mo = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    return `${y}-${mo}-${day}`
+}
+
 interface PlantioInline {
   id: string
   planta_ou_semente_id: string | null
@@ -3179,7 +3188,7 @@ function openCreateModal() {
   novaVariedadeForm.value = { nome: '', is_crioula: false }
   clearFile()
   showCreate.value = true
-  history.pushState({ modal: 'create' }, '')
+  history.pushState({ ...history.state, modal: 'create' }, '')
 }
 
 function cancelCreate() {
@@ -3392,7 +3401,7 @@ function selectGbifSuggestion(s: GbifSuggestion) {
   especieDropdownOpen.value = false
   gbifSuggestions.value = []
   showNovaEspecieModal.value = true
-  history.pushState({ modal: 'nova-especie' }, '')
+  history.pushState({ ...history.state, modal: 'nova-especie' }, '')
 }
 
 function selectEspecie(e: EspecieOption) {
@@ -3423,7 +3432,7 @@ function openNovaEspecieModal() {
   }
   especieDropdownOpen.value = false
   showNovaEspecieModal.value = true
-  history.pushState({ modal: 'nova-especie' }, '')
+  history.pushState({ ...history.state, modal: 'nova-especie' }, '')
 }
 
 function cancelNovaEspecie() {
@@ -3741,7 +3750,7 @@ async function openPlantioDetail(pl: PlantioInline) {
   newComentarioDate.value = null
   clearDetailFile()
   // Push a history entry so the system back button closes the modal first.
-  history.pushState({ detailModal: 'plantio' }, '')
+  history.pushState({ ...history.state, detailModal: 'plantio' }, '')
   // Pull the full record (which includes the creator profile) in parallel so
   // the modal's "@username" attributions can render without a second click.
   fetchPlantioDetail(pl.id)
@@ -3864,7 +3873,7 @@ async function handleAddDetailPhotos() {
       const dateMillis = detailFileDate.value ?? Date.now()
       const body: Record<string, unknown> = {
         imagem_id: imagemId,
-        data_da_imagem: new Date(dateMillis).toISOString().slice(0, 10),
+        data_da_imagem: localISO(dateMillis),
       }
       const linkRes = await api.post(`/auth/plantios/${plantioDetail.value.id}/imagens`, body)
       if (linkRes.ok) added++
@@ -3888,7 +3897,7 @@ async function postComentario() {
   try {
     const body: Record<string, unknown> = { comentario: text }
     if (newComentarioDate.value) {
-      body.data_do_comentario = new Date(newComentarioDate.value).toISOString().slice(0, 10)
+      body.data_do_comentario = localISO(newComentarioDate.value)
     }
     const res = await api.post(`/auth/plantios/${plantioDetail.value.id}/comentarios`, body)
     const data = await res.json().catch(() => ({}))
@@ -4034,7 +4043,7 @@ function openGlobalPlantioModal() {
   colheitaToLinkPlantioId.value = null
   clearPlantioFile()
   showPlantioModal.value = true
-  history.pushState({ modal: 'plantio-create' }, '')
+  history.pushState({ ...history.state, modal: 'plantio-create' }, '')
 }
 
 function openPlantioModal(p: PlantaListItem) {
@@ -4046,7 +4055,7 @@ function openPlantioModal(p: PlantaListItem) {
   linkExistingPlantioSelectedId.value = null
   clearPlantioFile()
   showPlantioModal.value = true
-  history.pushState({ modal: 'plantio-create' }, '')
+  history.pushState({ ...history.state, modal: 'plantio-create' }, '')
 }
 
 function cancelPlantioCreate() {
@@ -4116,7 +4125,7 @@ async function handleCreatePlantio() {
 
     const body: Record<string, unknown> = { planta_ou_semente_id: plantioPlanta.value.id }
     if (plantioForm.value.data) {
-      body.data_plantio = new Date(plantioForm.value.data).toISOString().slice(0, 10)
+      body.data_plantio = localISO(plantioForm.value.data)
     }
     if (plantioForm.value.descricao.trim()) body.descricao = plantioForm.value.descricao.trim()
     if (colheitaToLinkPlantioId.value) body.visibility = plantioForm.value.visibility
@@ -5363,7 +5372,7 @@ function openGlobalColheitaModal() {
   linkExistingColheitaSelectedId.value = null
   clearColheitaFiles()
   showColheitaCreateModal.value = true
-  history.pushState({ modal: 'colheita-create' }, '')
+  history.pushState({ ...history.state, modal: 'colheita-create' }, '')
   if (unidades.value.length === 0) loadUnidades()
 }
 
@@ -5386,7 +5395,7 @@ function openColheitaCreateModalForPlantio(plantioId: string, plantioDate: strin
   linkExistingColheitaSelectedId.value = null
   clearColheitaFiles()
   showColheitaCreateModal.value = true
-  history.pushState({ modal: 'colheita-create' }, '')
+  history.pushState({ ...history.state, modal: 'colheita-create' }, '')
   if (unidades.value.length === 0) loadUnidades()
   if (plantaId) loadColheitasForPlanta(plantaId)
 }
@@ -5398,7 +5407,7 @@ function openColheitaCreateModalForPlanta(plantaId: string, especieId: string, p
   colheitaForm.value = { data: null, quantidade: '', unidadeId: null, linkedPlantioId: null, descricao: '', visibility: 'private' as Visibility }
   clearColheitaFiles()
   showColheitaCreateModal.value = true
-  history.pushState({ modal: 'colheita-create' }, '')
+  history.pushState({ ...history.state, modal: 'colheita-create' }, '')
   if (unidades.value.length === 0) loadUnidades()
 }
 
@@ -5441,7 +5450,7 @@ async function handleCreateColheita() {
     }
     if (colheitaCreateContext.value?.kind === 'plantio') body.visibility = colheitaForm.value.visibility
     if (colheitaForm.value.data) {
-      body.data_colheita = new Date(colheitaForm.value.data).toISOString().slice(0, 10)
+      body.data_colheita = localISO(colheitaForm.value.data)
     }
     if (colheitaForm.value.quantidade.trim()) body.quantidade_colhida = colheitaForm.value.quantidade.trim()
     if (colheitaForm.value.unidadeId) body.unidade_id = colheitaForm.value.unidadeId
@@ -5553,7 +5562,7 @@ async function openColheitaDetail(c: ColheitaSummary) {
   linkablePlantios.value = []
   linkPlantioSelectedId.value = null
   // Push a history entry so the system back button closes the modal first.
-  history.pushState({ detailModal: 'colheita' }, '')
+  history.pushState({ ...history.state, detailModal: 'colheita' }, '')
   fetchColheitaDetail(c.id)
   const tasks: Promise<unknown>[] = [loadColheitaImagens(c.id), loadColheitaComentarios(c.id), loadProcessamentosForColheita(c.id)]
   if (!c.plantio) tasks.push(loadLinkablePlantios(c.especie_id))
@@ -5746,7 +5755,7 @@ async function handleAddColheitaDetailPhotos() {
       const dateMillis = colheitaDetailFileDate.value ?? Date.now()
       const body: Record<string, unknown> = {
         imagem_id: imagemId,
-        data_da_imagem: new Date(dateMillis).toISOString().slice(0, 10),
+        data_da_imagem: localISO(dateMillis),
       }
       const linkRes = await api.post(`/auth/colheitas/${colheitaDetail.value.id}/imagens`, body)
       if (linkRes.ok) added++
@@ -5792,7 +5801,7 @@ async function postColheitaComentario() {
   try {
     const body: Record<string, unknown> = { comentario: text }
     if (newColheitaComentarioDate.value) {
-      body.data_do_comentario = new Date(newColheitaComentarioDate.value).toISOString().slice(0, 10)
+      body.data_do_comentario = localISO(newColheitaComentarioDate.value)
     }
     const res = await api.post(`/auth/colheitas/${colheitaDetail.value.id}/comentarios`, body)
     const data = await res.json().catch(() => ({}))
@@ -5840,7 +5849,7 @@ function openProcessamentoCreateForColheita(colheitaId: string) {
   processamentoForm.value = { tipo: null, data: null, taxa: '', lote: '', descricao: '' }
   clearProcessamentoCreateFiles()
   showProcessamentoCreateModal.value = true
-  history.pushState({ modal: 'processamento-create' }, '')
+  history.pushState({ ...history.state, modal: 'processamento-create' }, '')
 }
 function cancelProcessamentoCreate() {
   // Just close — onProcessamentoCreateAfterLeave handles cleanup + history.
@@ -5892,7 +5901,7 @@ async function handleCreateProcessamento() {
     }
     const body: Record<string, unknown> = { colheita_id: colheitaId }
     if (processamentoForm.value.tipo) body.tipo = processamentoForm.value.tipo
-    if (processamentoForm.value.data) body.data_processamento = new Date(processamentoForm.value.data).toISOString().slice(0, 10)
+    if (processamentoForm.value.data) body.data_processamento = localISO(processamentoForm.value.data)
     if (processamentoForm.value.taxa.trim()) body.taxa_germinacao = processamentoForm.value.taxa.trim()
     if (processamentoForm.value.lote.trim()) body.lote = processamentoForm.value.lote.trim()
     if (processamentoForm.value.descricao.trim()) body.descricao = processamentoForm.value.descricao.trim()
@@ -5920,7 +5929,7 @@ async function openProcessamentoDetail(p: ProcessamentoSummary) {
   clearProcDetailFile()
   // Push a history entry so the system back button closes this nested modal
   // first (it sits on top of the still-open colheita detail modal).
-  history.pushState({ detailModal: 'processamento' }, '')
+  history.pushState({ ...history.state, detailModal: 'processamento' }, '')
   fetchProcessamentoDetail(p.id)
   await Promise.all([loadProcessamentoImagens(p.id), loadProcessamentoComentarios(p.id)])
 }
@@ -6006,7 +6015,7 @@ async function handleAddProcDetailPhotos() {
       const dateMillis = procDetailFileDate.value ?? Date.now()
       const linkRes = await api.post(`/auth/processamentos/${processamentoDetail.value.id}/imagens`, {
         imagem_id: imagemId,
-        data_da_imagem: new Date(dateMillis).toISOString().slice(0, 10),
+        data_da_imagem: localISO(dateMillis),
       })
       if (linkRes.ok) added++
       else message.error(`"${f.name}": falha ao vincular`)
@@ -6043,7 +6052,7 @@ async function postProcComentario() {
   procComentarioPosting.value = true
   try {
     const body: Record<string, unknown> = { comentario: text }
-    if (newProcComentarioDate.value) body.data_do_comentario = new Date(newProcComentarioDate.value).toISOString().slice(0, 10)
+    if (newProcComentarioDate.value) body.data_do_comentario = localISO(newProcComentarioDate.value)
     const res = await api.post(`/auth/processamentos/${processamentoDetail.value.id}/comentarios`, body)
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? 'Erro ao adicionar comentário'); return }

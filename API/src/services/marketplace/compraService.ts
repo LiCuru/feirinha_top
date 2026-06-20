@@ -178,6 +178,10 @@ async function claimUnits(
     n: number,
     reservadoPor: string,
 ): Promise<string[]> {
+    // Kept as raw SQL on purpose: `FOR UPDATE SKIP LOCKED` is the concurrency
+    // guard that lets parallel buyers claim distinct units without blocking or
+    // double-selling. Prisma's query builder has no equivalent, so converting
+    // this would reintroduce the race it exists to prevent.
     const picked = await tx.$queryRawUnsafe<{ id: string }[]>(
         `WITH picked AS (
              SELECT id FROM produto_unidade
@@ -206,10 +210,10 @@ async function linkUnitsToCompraProduto(
     compraProdutoId: string,
 ): Promise<void> {
     if (unitIds.length === 0) return;
-    await tx.$executeRawUnsafe(
-        `UPDATE produto_unidade SET compra_produto_id = $1::uuid WHERE id = ANY($2::uuid[])`,
-        compraProdutoId, unitIds,
-    );
+    await tx.produtoUnidade.updateMany({
+        where: { id: { in: unitIds } },
+        data:  { compra_produto_id: compraProdutoId },
+    });
 }
 
 /**
@@ -223,17 +227,17 @@ async function transitionCompraProdutoUnits(
     from: string[],
     to: string,
 ): Promise<number> {
-    const setClause = to === 'devolvido'
-        ? `status = $1, devolvido_em = NOW()`
-        : to === 'disponivel'
-        ? `status = $1, reservado_por = NULL, reservado_em = NULL, compra_produto_id = NULL`
-        : `status = $1`;
-    const updated = await tx.$executeRawUnsafe(
-        `UPDATE produto_unidade SET ${setClause}
-          WHERE compra_produto_id = $2::uuid AND status = ANY($3::text[])`,
-        to, compraProdutoId, from,
-    );
-    return Number(updated);
+    const data: Prisma.ProdutoUnidadeUncheckedUpdateManyInput =
+        to === 'devolvido'
+            ? { status: to, devolvido_em: new Date() }
+            : to === 'disponivel'
+            ? { status: to, reservado_por: null, reservado_em: null, compra_produto_id: null }
+            : { status: to };
+    const { count } = await tx.produtoUnidade.updateMany({
+        where: { compra_produto_id: compraProdutoId, status: { in: from } },
+        data,
+    });
+    return count;
 }
 
 export class CompraService {
@@ -807,16 +811,15 @@ export class CompraService {
      */
     static async expireStaleReservations(ttlMinutes = 60): Promise<{ liberados: number }> {
         const cutoff = new Date(Date.now() - ttlMinutes * 60_000);
-        const updated = await prisma.$executeRawUnsafe(
-            `UPDATE produto_unidade
-                SET status = 'disponivel',
-                    reservado_por = NULL,
-                    reservado_em = NULL,
-                    compra_produto_id = NULL
-              WHERE status = 'reservado'
-                AND reservado_em < $1::timestamp`,
-            cutoff,
-        );
-        return { liberados: Number(updated) };
+        const { count } = await prisma.produtoUnidade.updateMany({
+            where: { status: 'reservado', reservado_em: { lt: cutoff } },
+            data:  {
+                status: 'disponivel',
+                reservado_por: null,
+                reservado_em: null,
+                compra_produto_id: null,
+            },
+        });
+        return { liberados: count };
     }
 }

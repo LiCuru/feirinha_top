@@ -4,7 +4,7 @@ import { ValidationError, NotFoundError, ConflictError, ForbiddenError } from '.
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 
 /**
- * Crowdsourced species/variety profile. Eleven `especie_*` observation tables
+ * Crowdsourced species/variety profile. Twelve `especie_*` contribution tables
  * let users contribute botanical knowledge about a species — or about a
  * specific variety of it. None are modelled in Prisma, so this service uses
  * parameterised raw SQL — table and column names are hardcoded constants
@@ -15,7 +15,12 @@ import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
  * table name, and carrying the variedade_id when the entry is variety-scoped.
  */
 
-type Shape = 'ref' | 'texto' | 'mes_evento' | 'dias';
+type Shape = 'ref' | 'texto' | 'mes_evento' | 'dias' | 'dica_cultivo';
+
+// Accept the common YouTube URL forms (watch, youtu.be, embed, shorts) and
+// require an 11-char video id. Used to validate the optional video link on a
+// "Dicas de cultivo" contribution.
+const YOUTUBE_URL_RE = /^(?:https?:\/\/)?(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?:[?&#].*)?$/;
 
 interface Categoria {
     key: string;
@@ -23,26 +28,40 @@ interface Categoria {
     shape: Shape;
     /** especie_* table — also the dado_botanico.nome used for the activity log. */
     table: string;
+    /** Prisma delegate property for the especie_* table. */
+    model: string;
     /** ref-shape only: the vocabulary table and its columns. */
     refTable?: string;
     refIdCol?: string;
     refLabel?: string;
     refDesc?: string;
+    /** ref-shape only: Prisma delegate property for the vocabulary table. */
+    refModel?: string;
 }
 
 const CATEGORIAS: Categoria[] = [
-    { key: 'habitat_natural', label: 'Habitat natural', shape: 'ref', table: 'especie_habitat_natural', refTable: 'habitat_natural', refIdCol: 'habitat_natural_id', refLabel: 'habitat_natural', refDesc: 'descricao_pt' },
-    { key: 'luz', label: 'Luz', shape: 'ref', table: 'especie_luz', refTable: 'luz', refIdCol: 'luz_id', refLabel: 'luz', refDesc: 'descricao_pt' },
-    { key: 'necessidade_agua', label: 'Necessidade de água', shape: 'ref', table: 'especie_necessidade_agua', refTable: 'necessidade_agua', refIdCol: 'necessidade_agua_id', refLabel: 'necessidade_agua', refDesc: 'descricao_pt' },
-    { key: 'preferencia_solo', label: 'Preferência de solo', shape: 'texto', table: 'especie_preferencia_solo' },
-    { key: 'propagacao', label: 'Propagação', shape: 'ref', table: 'especie_propagacao', refTable: 'propagacao', refIdCol: 'propagacao_id', refLabel: 'propagacao', refDesc: 'descricao_pt' },
-    { key: 'polinizacao', label: 'Polinização', shape: 'ref', table: 'especie_polinizacao', refTable: 'polinizacao', refIdCol: 'polinizacao_id', refLabel: 'polinizacao', refDesc: 'descricao_pt' },
-    { key: 'mes_evento', label: 'Floração e frutificação', shape: 'mes_evento', table: 'especie_mes_evento' },
-    { key: 'dias_plantio_colheita', label: 'Dias do plantio à colheita', shape: 'dias', table: 'especie_dias_plantio_colheita' },
-    { key: 'uso_economico', label: 'Uso econômico', shape: 'ref', table: 'especie_uso_economico', refTable: 'uso_economico', refIdCol: 'uso_economico_id', refLabel: 'uso_economico', refDesc: 'descricao_pt' },
-    { key: 'propriedade_medicinal', label: 'Propriedade medicinal', shape: 'ref', table: 'especie_propriedade_medicinal', refTable: 'propriedade_medicinal', refIdCol: 'propriedade_medicinal_id', refLabel: 'propriedade', refDesc: 'descricao' },
-    { key: 'propriedade_agroecologica', label: 'Propriedade agroecológica', shape: 'ref', table: 'especie_propriedade_agroecologica', refTable: 'propriedade_agroecologica', refIdCol: 'propriedade_agroecologica_id', refLabel: 'nome', refDesc: 'descricao' },
+    { key: 'habitat_natural', label: 'Habitat natural', shape: 'ref', table: 'especie_habitat_natural', model: 'especieHabitatNatural', refTable: 'habitat_natural', refModel: 'habitatNatural', refIdCol: 'habitat_natural_id', refLabel: 'habitat_natural', refDesc: 'descricao_pt' },
+    { key: 'luz', label: 'Luz', shape: 'ref', table: 'especie_luz', model: 'especieLuz', refTable: 'luz', refModel: 'luz', refIdCol: 'luz_id', refLabel: 'luz', refDesc: 'descricao_pt' },
+    { key: 'necessidade_agua', label: 'Necessidade de água', shape: 'ref', table: 'especie_necessidade_agua', model: 'especieNecessidadeAgua', refTable: 'necessidade_agua', refModel: 'necessidadeAgua', refIdCol: 'necessidade_agua_id', refLabel: 'necessidade_agua', refDesc: 'descricao_pt' },
+    { key: 'preferencia_solo', label: 'Preferência de solo', shape: 'texto', table: 'especie_preferencia_solo', model: 'especiePreferenciaSolo' },
+    { key: 'propagacao', label: 'Propagação', shape: 'ref', table: 'especie_propagacao', model: 'especiePropagacao', refTable: 'propagacao', refModel: 'propagacao', refIdCol: 'propagacao_id', refLabel: 'propagacao', refDesc: 'descricao_pt' },
+    { key: 'polinizacao', label: 'Polinização', shape: 'ref', table: 'especie_polinizacao', model: 'especiePolinizacao', refTable: 'polinizacao', refModel: 'polinizacao', refIdCol: 'polinizacao_id', refLabel: 'polinizacao', refDesc: 'descricao_pt' },
+    { key: 'mes_evento', label: 'Floração e frutificação', shape: 'mes_evento', table: 'especie_mes_evento', model: 'especieMesEvento' },
+    { key: 'dias_plantio_colheita', label: 'Dias do plantio à colheita', shape: 'dias', table: 'especie_dias_plantio_colheita', model: 'especieDiasPlantioColheita' },
+    { key: 'uso_economico', label: 'Uso econômico', shape: 'ref', table: 'especie_uso_economico', model: 'especieUsoEconomico', refTable: 'uso_economico', refModel: 'usoEconomico', refIdCol: 'uso_economico_id', refLabel: 'uso_economico', refDesc: 'descricao_pt' },
+    { key: 'propriedade_medicinal', label: 'Propriedade medicinal', shape: 'ref', table: 'especie_propriedade_medicinal', model: 'especiePropriedadeMedicinal', refTable: 'propriedade_medicinal', refModel: 'propriedadeMedicinal', refIdCol: 'propriedade_medicinal_id', refLabel: 'propriedade', refDesc: 'descricao' },
+    { key: 'propriedade_agroecologica', label: 'Propriedade agroecológica', shape: 'ref', table: 'especie_propriedade_agroecologica', model: 'especiePropriedadeAgroecologica', refTable: 'propriedade_agroecologica', refModel: 'propriedadeAgroecologica', refIdCol: 'propriedade_agroecologica_id', refLabel: 'nome', refDesc: 'descricao' },
+    { key: 'dicas_cultivo', label: 'Dicas de cultivo', shape: 'dica_cultivo', table: 'especie_dicas_cultivo', model: 'especieDicasCultivo' },
 ];
+
+// Resolve a category's especie_* Prisma delegate (optionally on a tx client).
+type AnyClient = typeof prisma | Tx;
+function modelDelegate(c: Categoria, client: AnyClient = prisma): any {
+    return (client as any)[c.model];
+}
+function refDelegate(c: Categoria, client: AnyClient = prisma): any {
+    return c.refModel ? (client as any)[c.refModel] : null;
+}
 
 const BY_KEY: Record<string, Categoria> = Object.fromEntries(CATEGORIAS.map((c) => [c.key, c]));
 const TIPOS_EVENTO = ['floracao', 'frutificacao'] as const;
@@ -58,7 +77,7 @@ export class EspecieProfileService {
 
     /**
      * Same categoria registry exposed to siblings (e.g. DiscussaoBotanicaService)
-     * that key on `dimensao_tipo` matching the 11 categoria keys. Throws if the
+     * that key on `dimensao_tipo` matching the categoria keys. Throws if the
      * key isn't registered — saves callers from re-encoding the list.
      */
     static assertCategoria(key: string): void {
@@ -140,6 +159,9 @@ export class EspecieProfileService {
      * owner explicitly made public appears here.
      */
     static async getFotos(especieId: string): Promise<string[]> {
+        // Kept as raw SQL: `ORDER BY random() LIMIT 7` (DB-side random sampling)
+        // has no Prisma query-builder equivalent, and doing it in JS would mean
+        // fetching every matching image just to drop all but 7.
         const rows = await prisma.$queryRawUnsafe<{ imagem_url: string }[]>(
             `SELECT i.imagem_url
              FROM planta_imagem pi
@@ -181,52 +203,54 @@ export class EspecieProfileService {
     private static async listEntries(
         c: Categoria, especieId: string, variedadeId: string | null, viewerUf: string | null,
     ): Promise<unknown[]> {
+        // variedade_id: null → Prisma "IS NULL" (matches the old IS NOT DISTINCT FROM).
+        const baseWhere = { especie_id: especieId, variedade_id: variedadeId };
+        // Marco Legal + reviewer columns projected on every shape.
+        const common = (r: any) => ({
+            id: r.id, created_at: r.created_at, created_by: r.created_by,
+            tipo_conhecimento: r.tipo_conhecimento, fonte_citacao: r.fonte_citacao, attestation_at: r.attestation_at,
+            revisor_id: r.revisor_id, revisor_validated_at: r.revisor_validated_at, revisor_nota: r.revisor_nota,
+        });
+
         let rows: any[];
         if (c.shape === 'ref') {
-            rows = await prisma.$queryRawUnsafe(
-                `SELECT e.id, e.created_at, e.created_by,
-                        e.tipo_conhecimento, e.fonte_citacao, e.attestation_at,
-                        e.revisor_id, e.revisor_validated_at, e.revisor_nota,
-                        r.id AS ref_id, r.${c.refLabel} AS valor, r.${c.refDesc} AS descricao
-                 FROM ${c.table} e
-                 JOIN ${c.refTable} r ON r.id = e.${c.refIdCol}
-                 WHERE e.especie_id = $1::uuid AND e.variedade_id IS NOT DISTINCT FROM $2::uuid
-                 ORDER BY e.created_at DESC`,
-                especieId, variedadeId,
-            );
+            const raw: any[] = await modelDelegate(c).findMany({ where: baseWhere, orderBy: { created_at: 'desc' } });
+            const refIds = Array.from(new Set(raw.map((r) => r[c.refIdCol!]).filter(Boolean))) as string[];
+            const vocab: any[] = refIds.length
+                ? await refDelegate(c).findMany({
+                    where: { id: { in: refIds } },
+                    select: { id: true, [c.refLabel!]: true, [c.refDesc!]: true },
+                })
+                : [];
+            const vById = new Map<string, any>(vocab.map((v) => [v.id, v]));
+            rows = raw.map((r) => {
+                const v = vById.get(r[c.refIdCol!]);
+                return { ...common(r), ref_id: r[c.refIdCol!], valor: v ? v[c.refLabel!] : null, descricao: v ? v[c.refDesc!] : null };
+            });
         } else if (c.shape === 'texto') {
-            rows = await prisma.$queryRawUnsafe(
-                `SELECT id, preferencia_solo AS valor, created_at, created_by,
-                        tipo_conhecimento, fonte_citacao, attestation_at,
-                        revisor_id, revisor_validated_at, revisor_nota
-                 FROM especie_preferencia_solo
-                 WHERE especie_id = $1::uuid AND variedade_id IS NOT DISTINCT FROM $2::uuid
-                 ORDER BY created_at DESC`,
-                especieId, variedadeId,
-            );
+            const raw = await prisma.especiePreferenciaSolo.findMany({ where: baseWhere, orderBy: { created_at: 'desc' } });
+            rows = raw.map((r) => ({ ...common(r), valor: r.preferencia_solo }));
+        } else if (c.shape === 'dica_cultivo') {
+            const raw = await prisma.especieDicasCultivo.findMany({ where: baseWhere, orderBy: { created_at: 'desc' } });
+            rows = raw.map((r) => ({ ...common(r), video_url: r.video_url, valor: r.texto }));
         } else if (c.shape === 'mes_evento') {
-            rows = await prisma.$queryRawUnsafe(
-                `SELECT id, tipo_evento, mes, created_at, created_by,
-                        tipo_conhecimento, fonte_citacao, attestation_at,
-                        revisor_id, revisor_validated_at, revisor_nota
-                 FROM especie_mes_evento
-                 WHERE especie_id = $1::uuid AND variedade_id IS NOT DISTINCT FROM $2::uuid
-                   AND tipo_evento IN ('floracao', 'frutificacao')
-                 ORDER BY tipo_evento, mes, created_at DESC`,
-                especieId, variedadeId,
-            );
+            const raw = await prisma.especieMesEvento.findMany({
+                where:   { ...baseWhere, tipo_evento: { in: ['floracao', 'frutificacao'] } },
+                orderBy: [{ tipo_evento: 'asc' }, { mes: 'asc' }, { created_at: 'desc' }],
+            });
+            rows = raw.map((r) => ({ ...common(r), tipo_evento: r.tipo_evento, mes: r.mes }));
         } else {
-            rows = await prisma.$queryRawUnsafe(
-                `SELECT d.id, d.dias_min, d.dias_max, d.created_at, d.created_by,
-                        d.tipo_conhecimento, d.fonte_citacao, d.attestation_at,
-                        d.revisor_id, d.revisor_validated_at, d.revisor_nota,
-                        p.parte_da_planta AS parte
-                 FROM especie_dias_plantio_colheita d
-                 LEFT JOIN parte_da_planta p ON p.id = d.parte_da_planta_id
-                 WHERE d.especie_id = $1::uuid AND d.variedade_id IS NOT DISTINCT FROM $2::uuid
-                 ORDER BY d.created_at DESC`,
-                especieId, variedadeId,
-            );
+            const raw = await prisma.especieDiasPlantioColheita.findMany({ where: baseWhere, orderBy: { created_at: 'desc' } });
+            const parteIds = Array.from(new Set(raw.map((r) => r.parte_da_planta_id).filter(Boolean))) as string[];
+            const partes = parteIds.length
+                ? await prisma.parteDaPlanta.findMany({ where: { id: { in: parteIds } }, select: { id: true, parte_da_planta: true } })
+                : [];
+            const pById = new Map<string, string>(partes.map((p) => [p.id, p.parte_da_planta]));
+            rows = raw.map((r) => ({
+                ...common(r),
+                dias_min: r.dias_min, dias_max: r.dias_max,
+                parte: r.parte_da_planta_id ? (pById.get(r.parte_da_planta_id) ?? null) : null,
+            }));
         }
 
         // Phase 5: cluster + sort. Done before stripping created_by so the UF
@@ -248,6 +272,9 @@ export class EspecieProfileService {
             return `texto:${String(row.valor ?? '').toLowerCase().trim()}`;
         }
         if (c.shape === 'mes_evento') return `me:${row.tipo_evento}:${row.mes}`;
+        // Cultivation tips are free-form how-to content, not a repeatable claim —
+        // each stands alone, so it gets a unique cluster (no consensus rollup).
+        if (c.shape === 'dica_cultivo') return `dica:${row.id}`;
         return `dias:${row.dias_min ?? ''}|${row.dias_max ?? ''}|${row.parte ?? ''}`;
     }
 
@@ -332,15 +359,18 @@ export class EspecieProfileService {
      */
     private static async resolveContributorUfs(userIds: string[]): Promise<Map<string, string | null>> {
         if (userIds.length === 0) return new Map();
-        const rows = await prisma.$queryRawUnsafe<{ usuario_id: string; uf: string | null }[]>(
-            `SELECT DISTINCT ON (ue.usuario_id) ue.usuario_id, e.uf
-             FROM usuario_endereco ue
-             JOIN endereco e ON e.id = ue.endereco_id
-             WHERE ue.usuario_id = ANY($1::uuid[])
-             ORDER BY ue.usuario_id, ue.timestamp DESC`,
-            userIds,
-        );
-        return new Map(rows.map((r) => [r.usuario_id, r.uf]));
+        // Latest endereço per user: read newest-first, then keep the first row
+        // seen for each usuario_id (mirrors SQL's DISTINCT ON + ORDER BY desc).
+        const rows = await prisma.usuarioEndereco.findMany({
+            where:   { usuario_id: { in: userIds } },
+            orderBy: { timestamp: 'desc' },
+            select:  { usuario_id: true, endereco: { select: { uf: true } } },
+        });
+        const map = new Map<string, string | null>();
+        for (const r of rows) {
+            if (!map.has(r.usuario_id)) map.set(r.usuario_id, r.endereco?.uf ?? null);
+        }
+        return map;
     }
 
     /** Single-user convenience for the viewer's own UF (used by getProfile). */
@@ -395,21 +425,25 @@ export class EspecieProfileService {
     }
 
     /** Pickable options for a category's add form (vocabulary rows / plant parts). */
-    static getOpcoes(key: string): Promise<unknown[]> {
+    static async getOpcoes(key: string): Promise<unknown[]> {
         const c = this.getCategoria(key);
         if (c.shape === 'ref') {
-            return prisma.$queryRawUnsafe(
-                `SELECT id, ${c.refLabel} AS nome, ${c.refDesc} AS descricao
-                 FROM ${c.refTable} WHERE banned = FALSE ORDER BY ${c.refLabel}`,
-            );
+            const rows: any[] = await refDelegate(c).findMany({
+                where:   { banned: false },
+                orderBy: { [c.refLabel!]: 'asc' },
+                select:  { id: true, [c.refLabel!]: true, [c.refDesc!]: true },
+            });
+            return rows.map((r) => ({ id: r.id, nome: r[c.refLabel!], descricao: r[c.refDesc!] }));
         }
         if (c.key === 'dias_plantio_colheita') {
-            return prisma.$queryRawUnsafe(
-                `SELECT id, parte_da_planta AS nome FROM parte_da_planta
-                 WHERE banned = FALSE ORDER BY parte_da_planta`,
-            );
+            const rows = await prisma.parteDaPlanta.findMany({
+                where:   { banned: false },
+                orderBy: { parte_da_planta: 'asc' },
+                select:  { id: true, parte_da_planta: true },
+            });
+            return rows.map((r) => ({ id: r.id, nome: r.parte_da_planta }));
         }
-        return Promise.resolve([]);
+        return [];
     }
 
     /**
@@ -436,7 +470,11 @@ export class EspecieProfileService {
         fonte_citacao: string | null;
         attestation_at: Date;
     } {
-        const tipoRaw = String(payload?.tipo_conhecimento ?? 'experiencia_pessoal');
+        // Default to experiencia_pessoal when the field is omitted OR blank.
+        // `??` alone only catches null/undefined — an empty string (e.g. an
+        // unset radio) would otherwise fall through to the "inválido" reject
+        // below, which is the documented intent for "unspecified".
+        const tipoRaw = String(payload?.tipo_conhecimento ?? 'experiencia_pessoal').trim() || 'experiencia_pessoal';
         if (tipoRaw === 'conhecimento_tradicional') {
             throw new ValidationError(
                 'A categoria "conhecimento tradicional" não é suportada nesta plataforma. '
@@ -482,6 +520,15 @@ export class EspecieProfileService {
         // never opens in that case.
         const tx_meta = this.parseTaxonomy(payload);
 
+        // Marco Legal + ownership columns shared by every shape's INSERT.
+        const taxoData = {
+            created_by:             userId,
+            tipo_conhecimento:      tx_meta.tipo_conhecimento,
+            fonte_citacao:          tx_meta.fonte_citacao,
+            declaracao_marco_legal: true,
+            attestation_at:         tx_meta.attestation_at,
+        };
+
         return prisma.$transaction(async (tx) => {
             let rowId: string;
             let columnData: Record<string, unknown>;
@@ -492,29 +539,21 @@ export class EspecieProfileService {
                 // same option — that's the consensus signal ("N independent
                 // contributors said this"). The same user adding twice is
                 // still blocked.
-                const dup = await tx.$queryRawUnsafe<{ id: string }[]>(
-                    `SELECT id FROM ${c.table}
-                     WHERE especie_id = $1::uuid
-                       AND variedade_id IS NOT DISTINCT FROM $2::uuid
-                       AND ${c.refIdCol} = $3::uuid
-                       AND created_by = $4::uuid
-                     LIMIT 1`,
-                    especieId, variedadeId, refId, userId,
-                );
-                if (dup.length > 0) {
+                const dup = await modelDelegate(c, tx).findFirst({
+                    where: {
+                        especie_id: especieId, variedade_id: variedadeId,
+                        [c.refIdCol!]: refId, created_by: userId,
+                    },
+                    select: { id: true },
+                });
+                if (dup) {
                     throw new ConflictError('Você já adicionou esta opção');
                 }
-                rowId = await this.insertReturningId(
-                    tx,
-                    `INSERT INTO ${c.table}
-                       (especie_id, variedade_id, ${c.refIdCol}, created_by,
-                        tipo_conhecimento, fonte_citacao, declaracao_marco_legal, attestation_at)
-                     VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid,
-                             $5, $6, TRUE, $7::timestamp)
-                     RETURNING id`,
-                    [especieId, variedadeId, refId, userId,
-                     tx_meta.tipo_conhecimento, tx_meta.fonte_citacao, tx_meta.attestation_at],
-                );
+                const created = await modelDelegate(c, tx).create({
+                    data: { especie_id: especieId, variedade_id: variedadeId, [c.refIdCol!]: refId, ...taxoData },
+                    select: { id: true },
+                });
+                rowId = created.id;
                 columnData = {
                     variedade_id: variedadeId, [c.refIdCol!]: refId,
                     tipo_conhecimento: tx_meta.tipo_conhecimento,
@@ -524,29 +563,21 @@ export class EspecieProfileService {
                 if (!texto) throw new ValidationError('Informe a preferência de solo');
                 // Phase 5: per-USER dup check (case-insensitive). Different
                 // users may register the same preferência — consensus signal.
-                const dup = await tx.$queryRawUnsafe<{ id: string }[]>(
-                    `SELECT id FROM especie_preferencia_solo
-                     WHERE especie_id = $1::uuid
-                       AND variedade_id IS NOT DISTINCT FROM $2::uuid
-                       AND lower(preferencia_solo) = lower($3)
-                       AND created_by = $4::uuid
-                     LIMIT 1`,
-                    especieId, variedadeId, texto, userId,
-                );
-                if (dup.length > 0) {
+                const dup = await tx.especiePreferenciaSolo.findFirst({
+                    where: {
+                        especie_id: especieId, variedade_id: variedadeId,
+                        preferencia_solo: { equals: texto, mode: 'insensitive' }, created_by: userId,
+                    },
+                    select: { id: true },
+                });
+                if (dup) {
                     throw new ConflictError('Você já registrou essa preferência de solo');
                 }
-                rowId = await this.insertReturningId(
-                    tx,
-                    `INSERT INTO especie_preferencia_solo
-                       (especie_id, variedade_id, preferencia_solo, created_by,
-                        tipo_conhecimento, fonte_citacao, declaracao_marco_legal, attestation_at)
-                     VALUES ($1::uuid, $2::uuid, $3, $4::uuid,
-                             $5, $6, TRUE, $7::timestamp)
-                     RETURNING id`,
-                    [especieId, variedadeId, texto, userId,
-                     tx_meta.tipo_conhecimento, tx_meta.fonte_citacao, tx_meta.attestation_at],
-                );
+                const created = await tx.especiePreferenciaSolo.create({
+                    data: { especie_id: especieId, variedade_id: variedadeId, preferencia_solo: texto, ...taxoData },
+                    select: { id: true },
+                });
+                rowId = created.id;
                 columnData = {
                     variedade_id: variedadeId, preferencia_solo: texto,
                     tipo_conhecimento: tx_meta.tipo_conhecimento,
@@ -562,27 +593,54 @@ export class EspecieProfileService {
                 }
                 // Phase 5: per-USER dup check, matching the relaxed UNIQUE
                 // constraint on especie_mes_evento (now includes created_by).
-                const dup = await tx.$queryRawUnsafe<{ id: string }[]>(
-                    `SELECT id FROM especie_mes_evento
-                     WHERE especie_id = $1::uuid AND variedade_id IS NOT DISTINCT FROM $2::uuid
-                       AND tipo_evento = $3 AND mes = $4::int
-                       AND created_by = $5::uuid LIMIT 1`,
-                    especieId, variedadeId, tipo, mes, userId,
-                );
-                if (dup.length > 0) throw new ConflictError('Você já registrou esse mês para este evento');
-                rowId = await this.insertReturningId(
-                    tx,
-                    `INSERT INTO especie_mes_evento
-                       (especie_id, variedade_id, tipo_evento, mes, created_by,
-                        tipo_conhecimento, fonte_citacao, declaracao_marco_legal, attestation_at)
-                     VALUES ($1::uuid, $2::uuid, $3, $4::int, $5::uuid,
-                             $6, $7, TRUE, $8::timestamp)
-                     RETURNING id`,
-                    [especieId, variedadeId, tipo, mes, userId,
-                     tx_meta.tipo_conhecimento, tx_meta.fonte_citacao, tx_meta.attestation_at],
-                );
+                const dup = await tx.especieMesEvento.findFirst({
+                    where: {
+                        especie_id: especieId, variedade_id: variedadeId,
+                        tipo_evento: tipo, mes, created_by: userId,
+                    },
+                    select: { id: true },
+                });
+                if (dup) throw new ConflictError('Você já registrou esse mês para este evento');
+                const created = await tx.especieMesEvento.create({
+                    data: { especie_id: especieId, variedade_id: variedadeId, tipo_evento: tipo, mes, ...taxoData },
+                    select: { id: true },
+                });
+                rowId = created.id;
                 columnData = {
                     variedade_id: variedadeId, tipo_evento: tipo, mes,
+                    tipo_conhecimento: tx_meta.tipo_conhecimento,
+                };
+            } else if (c.shape === 'dica_cultivo') {
+                const video = typeof payload?.video_url === 'string' && payload.video_url.trim()
+                    ? payload.video_url.trim() : null;
+                const texto = typeof payload?.texto === 'string' && payload.texto.trim()
+                    ? payload.texto.trim() : null;
+                if (!video && !texto) {
+                    throw new ValidationError('Informe um vídeo do YouTube e/ou um texto com a dica');
+                }
+                if (video && !YOUTUBE_URL_RE.test(video)) {
+                    throw new ValidationError('O vídeo deve ser um link válido do YouTube');
+                }
+                // Phase 5: per-USER dup check — block the same user re-posting an
+                // identical tip (same video + same text). Different users adding
+                // similar tips is fine; tips don't cluster into consensus.
+                const dupDica = await tx.especieDicasCultivo.findFirst({
+                    where: {
+                        especie_id: especieId, variedade_id: variedadeId,
+                        video_url: video,
+                        texto: texto === null ? null : { equals: texto, mode: 'insensitive' },
+                        created_by: userId,
+                    },
+                    select: { id: true },
+                });
+                if (dupDica) throw new ConflictError('Você já adicionou esta dica');
+                const created = await tx.especieDicasCultivo.create({
+                    data: { especie_id: especieId, variedade_id: variedadeId, video_url: video, texto, ...taxoData },
+                    select: { id: true },
+                });
+                rowId = created.id;
+                columnData = {
+                    variedade_id: variedadeId, video_url: video, texto,
                     tipo_conhecimento: tx_meta.tipo_conhecimento,
                 };
             } else {
@@ -605,31 +663,26 @@ export class EspecieProfileService {
                 // double-register a slightly-different range either — that
                 // would be a contradiction with itself; consensus across
                 // contributors is the design goal, not self-consensus.
-                const dupDias = await tx.$queryRawUnsafe<{ id: string }[]>(
-                    `SELECT id FROM especie_dias_plantio_colheita
-                     WHERE especie_id = $1::uuid
-                       AND variedade_id IS NOT DISTINCT FROM $2::uuid
-                       AND parte_da_planta_id IS NOT DISTINCT FROM $3::uuid
-                       AND created_by = $4::uuid
-                     LIMIT 1`,
-                    especieId, variedadeId, parte, userId,
-                );
-                if (dupDias.length > 0) {
+                const dupDias = await tx.especieDiasPlantioColheita.findFirst({
+                    where: {
+                        especie_id: especieId, variedade_id: variedadeId,
+                        parte_da_planta_id: parte, created_by: userId,
+                    },
+                    select: { id: true },
+                });
+                if (dupDias) {
                     throw new ConflictError(parte
                         ? 'Você já registrou um intervalo de dias para esta parte da planta'
                         : 'Você já registrou um intervalo de dias');
                 }
-                rowId = await this.insertReturningId(
-                    tx,
-                    `INSERT INTO especie_dias_plantio_colheita
-                       (especie_id, variedade_id, dias_min, dias_max, parte_da_planta_id, created_by,
-                        tipo_conhecimento, fonte_citacao, declaracao_marco_legal, attestation_at)
-                     VALUES ($1::uuid, $2::uuid, $3::int, $4::int, $5::uuid, $6::uuid,
-                             $7, $8, TRUE, $9::timestamp)
-                     RETURNING id`,
-                    [especieId, variedadeId, min, max, parte, userId,
-                     tx_meta.tipo_conhecimento, tx_meta.fonte_citacao, tx_meta.attestation_at],
-                );
+                const created = await tx.especieDiasPlantioColheita.create({
+                    data: {
+                        especie_id: especieId, variedade_id: variedadeId,
+                        dias_min: min, dias_max: max, parte_da_planta_id: parte, ...taxoData,
+                    },
+                    select: { id: true },
+                });
+                rowId = created.id;
                 columnData = {
                     variedade_id: variedadeId, dias_min: min, dias_max: max, parte_da_planta_id: parte,
                     tipo_conhecimento: tx_meta.tipo_conhecimento,
@@ -651,18 +704,12 @@ export class EspecieProfileService {
         const c = this.getCategoria(key);
         return prisma.$transaction(async (tx) => {
             // Fetch the row first so we can verify ownership + scope, then
-            // delete it and write the activity log. Table/column names are
-            // hardcoded constants — never user input — so $queryRawUnsafe is
-            // safe here, matching the rest of this service.
-            const rows = await tx.$queryRawUnsafe<{
-                id: string; especie_id: string; variedade_id: string | null; created_by: string;
-            }[]>(
-                `SELECT id, especie_id, variedade_id, created_by
-                 FROM ${c.table} WHERE id = $1::uuid LIMIT 1`,
-                entryId,
-            );
-            if (rows.length === 0) throw new NotFoundError('Registro');
-            const row = rows[0];
+            // delete it and write the activity log.
+            const row = await modelDelegate(c, tx).findUnique({
+                where:  { id: entryId },
+                select: { id: true, especie_id: true, variedade_id: true, created_by: true },
+            });
+            if (!row) throw new NotFoundError('Registro');
             if (row.especie_id !== especieId) {
                 // Mismatched parent — pretend it doesn't exist, don't leak
                 // information about rows belonging to other species.
@@ -671,9 +718,7 @@ export class EspecieProfileService {
             if (row.created_by !== userId) {
                 throw new ForbiddenError('Apenas quem adicionou pode remover este registro');
             }
-            await tx.$executeRawUnsafe(
-                `DELETE FROM ${c.table} WHERE id = $1::uuid`, entryId,
-            );
+            await modelDelegate(c, tx).delete({ where: { id: entryId } });
             await this.logActivity(
                 tx, especieId, row.variedade_id, c.table, entryId, userId, 'delete', {},
             );
@@ -681,33 +726,28 @@ export class EspecieProfileService {
         });
     }
 
-    private static async insertReturningId(tx: Tx, sql: string, params: unknown[]): Promise<string> {
-        const rows = await tx.$queryRawUnsafe<{ id: string }[]>(sql, ...params);
-        return rows[0].id;
-    }
-
     /** Resolve a reference row id — an existing id, or a new name (created on the fly). */
     private static async resolveRefId(tx: Tx, c: Categoria, payload: any, userId: string): Promise<string> {
+        const ref = refDelegate(c, tx);
         const refId = typeof payload?.ref_id === 'string' ? payload.ref_id.trim() : '';
         if (refId) {
-            const found = await tx.$queryRawUnsafe<{ id: string }[]>(
-                `SELECT id FROM ${c.refTable} WHERE id = $1::uuid`, refId,
-            );
-            if (found.length === 0) throw new NotFoundError('Opção');
-            return found[0].id;
+            const found = await ref.findUnique({ where: { id: refId }, select: { id: true } });
+            if (!found) throw new NotFoundError('Opção');
+            return found.id;
         }
         const novoNome = typeof payload?.novo_nome === 'string' ? payload.novo_nome.trim() : '';
         if (!novoNome) throw new ValidationError('Selecione uma opção ou informe um novo nome');
         // Reuse a matching vocabulary row when one exists; otherwise create it.
-        const existing = await tx.$queryRawUnsafe<{ id: string }[]>(
-            `SELECT id FROM ${c.refTable} WHERE lower(${c.refLabel}) = lower($1) LIMIT 1`, novoNome,
-        );
-        if (existing.length > 0) return existing[0].id;
-        const created = await tx.$queryRawUnsafe<{ id: string }[]>(
-            `INSERT INTO ${c.refTable} (${c.refLabel}, created_by) VALUES ($1, $2::uuid) RETURNING id`,
-            novoNome, userId,
-        );
-        return created[0].id;
+        const existing = await ref.findFirst({
+            where:  { [c.refLabel!]: { equals: novoNome, mode: 'insensitive' } },
+            select: { id: true },
+        });
+        if (existing) return existing.id;
+        const created = await ref.create({
+            data:   { [c.refLabel!]: novoNome, created_by: userId },
+            select: { id: true },
+        });
+        return created.id;
     }
 
     /**
@@ -724,25 +764,19 @@ export class EspecieProfileService {
     ) {
         const c = this.getCategoria(key);
         return prisma.$transaction(async (tx) => {
-            const rows = await tx.$queryRawUnsafe<{
-                id: string; especie_id: string; variedade_id: string | null;
-            }[]>(
-                `SELECT id, especie_id, variedade_id FROM ${c.table} WHERE id = $1::uuid LIMIT 1`,
-                entryId,
-            );
-            if (rows.length === 0) throw new NotFoundError('Registro');
-            if (rows[0].especie_id !== especieId) throw new NotFoundError('Registro');
+            const row = await modelDelegate(c, tx).findUnique({
+                where:  { id: entryId },
+                select: { id: true, especie_id: true, variedade_id: true },
+            });
+            if (!row) throw new NotFoundError('Registro');
+            if (row.especie_id !== especieId) throw new NotFoundError('Registro');
             const cleanNota = typeof nota === 'string' && nota.trim() ? nota.trim() : null;
-            await tx.$executeRawUnsafe(
-                `UPDATE ${c.table}
-                   SET revisor_id = $2::uuid,
-                       revisor_validated_at = NOW(),
-                       revisor_nota = $3
-                 WHERE id = $1::uuid`,
-                entryId, reviewerId, cleanNota,
-            );
+            await modelDelegate(c, tx).update({
+                where: { id: entryId },
+                data:  { revisor_id: reviewerId, revisor_validated_at: new Date(), revisor_nota: cleanNota },
+            });
             await this.logActivity(
-                tx, especieId, rows[0].variedade_id, c.table, entryId, reviewerId,
+                tx, especieId, row.variedade_id, c.table, entryId, reviewerId,
                 'revisor_confirm', { revisor_nota: cleanNota },
             );
             return { id: entryId, categoria: c.key, confirmed: true };
@@ -765,28 +799,21 @@ export class EspecieProfileService {
             throw new ValidationError('Informe o motivo da remoção da confirmação (mínimo 10 caracteres)');
         }
         return prisma.$transaction(async (tx) => {
-            const rows = await tx.$queryRawUnsafe<{
-                id: string; especie_id: string; variedade_id: string | null; revisor_id: string | null;
-            }[]>(
-                `SELECT id, especie_id, variedade_id, revisor_id
-                 FROM ${c.table} WHERE id = $1::uuid LIMIT 1`,
-                entryId,
-            );
-            if (rows.length === 0) throw new NotFoundError('Registro');
-            if (rows[0].especie_id !== especieId) throw new NotFoundError('Registro');
-            if (rows[0].revisor_id == null) {
+            const row = await modelDelegate(c, tx).findUnique({
+                where:  { id: entryId },
+                select: { id: true, especie_id: true, variedade_id: true, revisor_id: true },
+            });
+            if (!row) throw new NotFoundError('Registro');
+            if (row.especie_id !== especieId) throw new NotFoundError('Registro');
+            if (row.revisor_id == null) {
                 throw new ConflictError('Este registro não está confirmado por um revisor');
             }
-            await tx.$executeRawUnsafe(
-                `UPDATE ${c.table}
-                   SET revisor_id = NULL,
-                       revisor_validated_at = NULL,
-                       revisor_nota = NULL
-                 WHERE id = $1::uuid`,
-                entryId,
-            );
+            await modelDelegate(c, tx).update({
+                where: { id: entryId },
+                data:  { revisor_id: null, revisor_validated_at: null, revisor_nota: null },
+            });
             await this.logActivity(
-                tx, especieId, rows[0].variedade_id, c.table, entryId, reviewerId,
+                tx, especieId, row.variedade_id, c.table, entryId, reviewerId,
                 'revisor_unconfirm', { motivo: cleanReason },
             );
             return { id: entryId, categoria: c.key, confirmed: false };
@@ -798,18 +825,23 @@ export class EspecieProfileService {
         tx: Tx, especieId: string, variedadeId: string | null, dadoBotanicoNome: string,
         rowId: string, userId: string, activityType: string, columnData: Record<string, unknown>,
     ): Promise<void> {
-        const db = await tx.$queryRawUnsafe<{ id: string }[]>(
-            `SELECT id FROM dado_botanico WHERE nome = $1`, dadoBotanicoNome,
-        );
+        const db = await tx.dadoBotanico.findUnique({
+            where:  { nome: dadoBotanicoNome },
+            select: { id: true },
+        });
         // The category should always be in the catalog; skip the log rather than
         // fail the contribution if it somehow is not.
-        if (db.length === 0) return;
-        await tx.$executeRawUnsafe(
-            `INSERT INTO especie_variedade_activity_log
-               (especie_id, variedade_id, dado_botanico_id, id_no_dado_botanico,
-                activity_type, activity_by, column_data)
-             VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6::uuid, $7::jsonb)`,
-            especieId, variedadeId, db[0].id, rowId, activityType, userId, JSON.stringify(columnData),
-        );
+        if (!db) return;
+        await tx.especieVariedadeActivityLog.create({
+            data: {
+                especie_id:          especieId,
+                variedade_id:        variedadeId,
+                dado_botanico_id:    db.id,
+                id_no_dado_botanico: rowId,
+                activity_type:       activityType,
+                activity_by:         userId,
+                column_data:         columnData as Prisma.InputJsonValue,
+            },
+        });
     }
 }

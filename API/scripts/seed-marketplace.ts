@@ -163,7 +163,7 @@ const LISTINGS: SeedListing[] = [
 // "created" vs "skipped (already existed)".
 const counters = {
     usuarios: 0, bios: 0, listings: 0, listings_vinculados: 0, imagens: 0, enderecos: 0,
-    plantas: 0, plantios: 0, colheitas: 0, processamentos: 0, gastos: 0,
+    plantas: 0, plantios: 0, colheitas: 0, processamentos: 0, gastos: 0, nomes_populares: 0,
     compras_pending: 0, compras_paid: 0, compras_separado: 0, compras_conferido: 0,
     compras_entregue: 0, compras_nao_entregue: 0, compras_reembolsado: 0,
     compras_cancelado: 0, compras_cart: 0, compras_multi_item: 0,
@@ -523,6 +523,133 @@ const PROVENANCE_CHAINS: SeedChain[] = [
     },
 ];
 
+// Popular (common) names for the seeded species, so the gastos "Por espécie"
+// bars can show a friendly name alongside the scientific one.
+const NOMES_POPULARES: Record<string, string> = {
+    'Lactuca sativa':       'alface',
+    'Daucus carota':        'cenoura',
+    'Zea mays':             'milho',
+    'Phaseolus vulgaris':   'feijão',
+    'Cucurbita maxima':     'abóbora (moranga)',
+    'Capsicum baccatum':    'pimenta dedo-de-moça',
+    'Solanum lycopersicum': 'tomate',
+};
+
+/**
+ * Attach one popular name to each seeded species (idempotent). Runs independently
+ * of the chain guards above so it backfills species created on earlier runs.
+ */
+async function seedNomesPopulares(byEmail: Record<string, string>): Promise<void> {
+    const fallbackUser = byEmail['ana.seller@example.com'] ?? Object.values(byEmail)[0];
+    for (const [nomeCientifico, nomePopular] of Object.entries(NOMES_POPULARES)) {
+        const esp = await prisma.especie.findFirst({
+            where: { nome_cientifico: nomeCientifico },
+            select: { id: true, created_by: true },
+        });
+        if (!esp) continue;
+        const ja = await prisma.especieNomePopular.findFirst({ where: { especie_id: esp.id }, select: { id: true } });
+        if (ja) continue;
+        await prisma.especieNomePopular.create({
+            data: { especie_id: esp.id, nome_popular: nomePopular, created_by: esp.created_by ?? fallbackUser },
+        });
+        counters.nomes_populares++;
+    }
+}
+
+// ─── Ana's marketplace earnings (Finanças → "Por espécie" ganhos) ────────────
+// Each entry builds a small planta→plantio→colheita→processamento chain for Ana,
+// mints a crioula-seed listing LINKED to that chain (so the product carries a
+// species via its provenance), then sells it across a couple of paid/delivered
+// orders. The Finanças report maps each sold product back to its species and
+// shows the green earnings bar + one "vendas" drawer per product. Several
+// species, a few with more than one product, so the report has real variety.
+interface AnaEarning {
+    especie: string;        // scientific name (reuses/creates the especie)
+    planta: string;         // distinct planta nome (idempotency key)
+    produto: string;        // listing title
+    preco: number;          // price per envelope
+    foto: string;           // LoremFlickr keyword
+    vendas: { buyer: 'pedro' | 'lia'; qty: number; target: SeedTarget }[];
+}
+const ANA_EARNINGS: AnaEarning[] = [
+    { especie: 'Solanum lycopersicum', planta: 'Tomate Cereja (lote vendas)', produto: 'Sementes Crioulas de Tomate Cereja',
+      preco: 7.0, foto: 'tomato', vendas: [{ buyer: 'pedro', qty: 4, target: 'entregue' }, { buyer: 'lia', qty: 6, target: 'pago' }] },
+    { especie: 'Solanum lycopersicum', planta: 'Tomate Italiano (lote vendas)', produto: 'Sementes Crioulas de Tomate Italiano',
+      preco: 7.5, foto: 'tomato', vendas: [{ buyer: 'lia', qty: 3, target: 'entregue' }] },
+    { especie: 'Cucurbita maxima', planta: 'Moranga (lote vendas)', produto: 'Sementes de Abóbora Moranga',
+      preco: 9.0, foto: 'pumpkin', vendas: [{ buyer: 'pedro', qty: 5, target: 'entregue' }, { buyer: 'lia', qty: 2, target: 'conferido' }] },
+    { especie: 'Capsicum baccatum', planta: 'Dedo-de-Moça (lote vendas)', produto: 'Sementes de Pimenta Dedo-de-Moça',
+      preco: 8.0, foto: 'chili', vendas: [{ buyer: 'pedro', qty: 3, target: 'pago' }] },
+    { especie: 'Phaseolus vulgaris', planta: 'Feijão Carioca (lote vendas)', produto: 'Sementes de Feijão Carioca',
+      preco: 6.0, foto: 'beans', vendas: [{ buyer: 'lia', qty: 8, target: 'entregue' }, { buyer: 'pedro', qty: 4, target: 'separado' }] },
+    { especie: 'Zea mays', planta: 'Milho Roxo (lote vendas)', produto: 'Sementes de Milho Crioulo Roxo',
+      preco: 5.5, foto: 'corn', vendas: [{ buyer: 'pedro', qty: 10, target: 'entregue' }] },
+    { especie: 'Daucus carota', planta: 'Cenoura (lote vendas)', produto: 'Sementes de Cenoura Brasília',
+      preco: 5.0, foto: 'carrot', vendas: [{ buyer: 'lia', qty: 7, target: 'pago' }] },
+];
+
+/**
+ * Seed Ana's earnings: provenance-linked crioula-seed listings sold through
+ * paid/delivered orders, spread across several species. Idempotent on the
+ * listing title; only seeds sales when it freshly creates the listing (the
+ * caller runs this on the fresh-seed path, so re-runs won't duplicate orders).
+ */
+async function seedAnaEarnings(anaId: string, buyers: { pedro: string; lia: string }): Promise<void> {
+    let lock = 3000;
+    for (const e of ANA_EARNINGS) {
+        const existing = await prisma.produtoTitulo.findFirst({
+            where: { titulo: e.produto, produto: { usuario_vendedor_id: anaId } },
+            select: { produto_id: true },
+        });
+        if (existing) continue; // already seeded
+
+        const planta: { id: string } = await PlantaService.create(anaId, {
+            nome: e.planta, especie_nome_cientifico: e.especie,
+            descricao: `Lote crioulo de ${e.planta} mantido pela Ana para produção de sementes.`,
+        } as any);
+        counters.plantas++;
+        const plantio: { id: string } = await PlantioService.create(anaId, {
+            planta_ou_semente_id: planta.id, data_plantio: '2025-10-05', descricao: 'Plantio para produção de sementes.',
+            imagem_ids: await seedImagens(anaId, [e.foto, 'seedling'], lock),
+        } as any);
+        counters.plantios++;
+        const colheita: { id: string } = await ColheitaService.create(anaId, {
+            plantio_id: plantio.id, data_colheita: '2026-01-20', descricao: 'Colheita das matrizes para semente.',
+            imagem_ids: await seedImagens(anaId, [e.foto, 'harvest'], lock + 2),
+        } as any);
+        counters.colheitas++;
+        const proc: { id: string } = await ProcessamentoService.create(anaId, {
+            colheita_id: colheita.id, tipo: 'secagem', data_processamento: '2026-01-28',
+            lote: 'VD-' + e.foto.toUpperCase(), descricao: 'Limpeza, secagem e ensaque das sementes.',
+            imagem_ids: await seedImagens(anaId, ['seeds', 'drying'], lock + 4),
+        } as any);
+        counters.processamentos++;
+
+        const imagemIds = await seedImagens(anaId, [e.foto, 'seeds'], lock + 6);
+        lock += 10;
+        const produto = await ProdutoVendaService.create(anaId, {
+            titulo: e.produto,
+            descricao: `Sementes crioulas de ${e.planta.replace(' (lote vendas)', '')}, colhidas e processadas na roça da Ana.`,
+            imagem_ids: imagemIds,
+            semente_crioula: true,
+            compliance_attested: true,
+            unidades_tipo: [{ unidade: 'envelope', quantidade_por_unidade: 1, preco: e.preco, quantidade_inicial: 300 }],
+        });
+        counters.listings++;
+        await ProdutoVendaService.update(produto.id, anaId, {
+            plantio_id: plantio.id, colheita_id: colheita.id, processamento_id: proc.id,
+        });
+        counters.listings_vinculados++;
+
+        for (const s of e.vendas) {
+            await seedOrder({
+                buyerId: buyers[s.buyer], produtoId: produto.id, quantidade: s.qty,
+                target: s.target, sellerId: anaId,
+            });
+        }
+    }
+}
+
 /**
  * Create the standalone provenance chains above (plantas/plantios/colheitas/
  * processamentos with photos). Idempotent per-planta: skips a chain whose planta
@@ -551,7 +678,7 @@ async function ensureProvenanceChains(byEmail: Record<string, string>): Promise<
             lock += 10; counters.plantios++;
             await seedGastos(sellerId, 'plantio', plantio.id, [
                 { nome: 'Sementes / mudas', valor: 22, data: pl.data },
-                { nome: 'Preparo do solo', valor: 45, descricao: 'adubação e correção do canteiro' },
+                { nome: 'Preparo do solo', valor: 45, data: pl.data, descricao: 'adubação e correção do canteiro' },
             ]);
 
             for (const co of pl.colheitas) {
@@ -775,6 +902,7 @@ async function main(): Promise<void> {
     // processamentos (with photos) across all sellers populates Minhas Plantas.
     await ensureProvenanciaLink(ana, produtos['Sementes de Tomate Cereja']);
     await ensureProvenanceChains(byEmail);
+    await seedNomesPopulares(byEmail);
 
     // Bail out of the order/review/chat block if any compra already exists for
     // these buyers — that means a previous run already covered all of this.
@@ -998,6 +1126,9 @@ async function main(): Promise<void> {
         { from: 'seller', msg: 'Obrigado, Pedro! Volte sempre.' },
     ]);
 
+    // Ana's earnings across many species (Finanças → ganhos por espécie).
+    await seedAnaEarnings(ana, { pedro, lia });
+
     printSummary();
 }
 
@@ -1013,6 +1144,7 @@ function printSummary(): void {
     console.log(`    colheitas criadas       : ${counters.colheitas}`);
     console.log(`    processamentos criados  : ${counters.processamentos}`);
     console.log(`    gastos registrados      : ${counters.gastos}`);
+    console.log(`    nomes populares         : ${counters.nomes_populares}`);
     console.log(`    endereços de entrega    : ${counters.enderecos}`);
     console.log( '    compras por status:');
     console.log(`       pending              : ${counters.compras_pending}`);

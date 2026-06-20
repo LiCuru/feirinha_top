@@ -48,14 +48,15 @@ class DiscussaoBotanicaService {
         if (!especie)
             throw new errorHandler_1.NotFoundError('Espécie');
         const regiao = this.normalizeRegiao(regiaoRaw);
-        const rows = await prismaClient_1.prisma.$queryRawUnsafe(`SELECT id, especie_id, dimensao_tipo, regiao_chave,
-                    criado_por, criado_em, corpo, em_resposta_a,
-                    removido, removido_em
-             FROM botanical_discussao
-             WHERE especie_id = $1::uuid
-               AND dimensao_tipo = $2
-               AND regiao_chave IS NOT DISTINCT FROM $3
-             ORDER BY criado_em ASC, id ASC`, especieId, dimensao, regiao);
+        const rows = await prismaClient_1.prisma.botanicalDiscussao.findMany({
+            where: { especie_id: especieId, dimensao_tipo: dimensao, regiao_chave: regiao },
+            orderBy: [{ criado_em: 'asc' }, { id: 'asc' }],
+            select: {
+                id: true, especie_id: true, dimensao_tipo: true, regiao_chave: true,
+                criado_por: true, criado_em: true, corpo: true, em_resposta_a: true,
+                removido: true, removido_em: true,
+            },
+        });
         return this.hydrate(rows);
     }
     /**
@@ -81,11 +82,12 @@ class DiscussaoBotanicaService {
         const emRespostaA = typeof emRespostaARaw === 'string' && emRespostaARaw.trim()
             ? emRespostaARaw.trim() : null;
         if (emRespostaA) {
-            const parent = await prismaClient_1.prisma.$queryRawUnsafe(`SELECT especie_id, dimensao_tipo, regiao_chave, removido
-                 FROM botanical_discussao WHERE id = $1::uuid`, emRespostaA);
-            if (parent.length === 0)
+            const p = await prismaClient_1.prisma.botanicalDiscussao.findUnique({
+                where: { id: emRespostaA },
+                select: { especie_id: true, dimensao_tipo: true, regiao_chave: true, removido: true },
+            });
+            if (!p)
                 throw new errorHandler_1.NotFoundError('Mensagem');
-            const p = parent[0];
             if (p.removido) {
                 throw new errorHandler_1.ConflictError('Mensagem removida; não pode receber respostas');
             }
@@ -95,11 +97,18 @@ class DiscussaoBotanicaService {
                 throw new errorHandler_1.ValidationError('Resposta fora do contexto da mensagem original');
             }
         }
-        const rows = await prismaClient_1.prisma.$queryRawUnsafe(`INSERT INTO botanical_discussao
-               (especie_id, dimensao_tipo, regiao_chave, criado_por, corpo, em_resposta_a)
-             VALUES ($1::uuid, $2, $3, $4::uuid, $5, $6::uuid)
-             RETURNING id`, especieId, dimensao, regiao, userId, body, emRespostaA);
-        return { id: rows[0].id };
+        const created = await prismaClient_1.prisma.botanicalDiscussao.create({
+            data: {
+                especie_id: especieId,
+                dimensao_tipo: dimensao,
+                regiao_chave: regiao,
+                criado_por: userId,
+                corpo: body,
+                em_resposta_a: emRespostaA,
+            },
+            select: { id: true },
+        });
+        return { id: created.id };
     }
     /**
      * Soft-delete a message. Authorization (author OR moderator) is enforced
@@ -107,16 +116,19 @@ class DiscussaoBotanicaService {
      * known to be permitted. Idempotent on already-removed messages.
      */
     static async remove(messageId, removedBy) {
-        const rows = await prismaClient_1.prisma.$queryRawUnsafe(`SELECT id, criado_por, removido
-             FROM botanical_discussao WHERE id = $1::uuid`, messageId);
-        if (rows.length === 0)
+        const msg = await prismaClient_1.prisma.botanicalDiscussao.findUnique({
+            where: { id: messageId },
+            select: { id: true, criado_por: true, removido: true },
+        });
+        if (!msg)
             throw new errorHandler_1.NotFoundError('Mensagem');
-        if (rows[0].removido) {
+        if (msg.removido) {
             throw new errorHandler_1.ConflictError('Mensagem já estava removida');
         }
-        await prismaClient_1.prisma.$executeRawUnsafe(`UPDATE botanical_discussao
-             SET removido = TRUE, removido_por = $2::uuid, removido_em = NOW()
-             WHERE id = $1::uuid`, messageId, removedBy);
+        await prismaClient_1.prisma.botanicalDiscussao.update({
+            where: { id: messageId },
+            data: { removido: true, removido_por: removedBy, removido_em: new Date() },
+        });
         return { id: messageId, removed: true };
     }
     /**
@@ -125,9 +137,10 @@ class DiscussaoBotanicaService {
      * in one file.
      */
     static async getAuthorAndStatus(messageId) {
-        const rows = await prismaClient_1.prisma.$queryRawUnsafe(`SELECT criado_por, removido
-             FROM botanical_discussao WHERE id = $1::uuid LIMIT 1`, messageId);
-        return rows[0] ?? null;
+        return prismaClient_1.prisma.botanicalDiscussao.findUnique({
+            where: { id: messageId },
+            select: { criado_por: true, removido: true },
+        });
     }
     /**
      * Hydrate each row with a `criador` UserChip-shape and redact the corpo

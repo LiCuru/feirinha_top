@@ -181,7 +181,28 @@
             />
             <ul v-else class="entry-list">
               <li v-for="(e, idx) in cat.entries" :key="e.id" class="entry">
-                <span class="entry-valor">{{ entryLabel(cat, e) }}</span>
+                <template v-if="cat.shape === 'dica_cultivo'">
+                  <div class="dica-entry">
+                    <div v-if="youtubeEmbedUrl(e.video_url)" class="dica-video">
+                      <iframe
+                        :src="youtubeEmbedUrl(e.video_url)!"
+                        title="Vídeo da dica de cultivo"
+                        frameborder="0"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowfullscreen
+                      />
+                    </div>
+                    <a
+                      v-else-if="e.video_url"
+                      :href="e.video_url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="dica-video-link"
+                    >▶ {{ e.video_url }}</a>
+                    <span v-if="e.valor" class="entry-valor dica-texto">{{ e.valor }}</span>
+                  </div>
+                </template>
+                <span v-else class="entry-valor">{{ entryLabel(cat, e) }}</span>
                 <span v-if="e.descricao" class="entry-desc">{{ e.descricao }}</span>
                 <!--
                   Phase 5 consensus signal: shown once per cluster, on the
@@ -303,6 +324,23 @@
                     placeholder="Descreva a preferência de solo"
                     maxlength="500"
                   />
+                </template>
+
+                <template v-else-if="cat.shape === 'dica_cultivo'">
+                  <div class="dica-form grow">
+                    <n-input
+                      v-model:value="forms[cat.key].video_url"
+                      placeholder="Link de um vídeo do YouTube (opcional)"
+                      clearable
+                    />
+                    <n-input
+                      v-model:value="forms[cat.key].texto"
+                      type="textarea"
+                      :autosize="{ minRows: 2, maxRows: 6 }"
+                      placeholder="Escreva uma dica de cultivo (opcional se houver vídeo)"
+                      maxlength="2000"
+                    />
+                  </div>
                 </template>
 
                 <template v-else-if="cat.shape === 'mes_evento'">
@@ -618,12 +656,14 @@ import { api } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import UserChip from '../components/UserChip.vue'
 
-type Shape = 'ref' | 'texto' | 'mes_evento' | 'dias'
+type Shape = 'ref' | 'texto' | 'mes_evento' | 'dias' | 'dica_cultivo'
 
 interface Entry {
   id: string
   valor?: string | null
   descricao?: string | null
+  /** dica_cultivo shape: optional YouTube link accompanying the tip text (valor). */
+  video_url?: string | null
   tipo_evento?: string
   mes?: number
   dias_min?: number | null
@@ -795,6 +835,8 @@ function blankForm() {
   return {
     ref: null, texto: '', tipo: null, mes: null,
     dias_min: null, dias_max: null, parte: null,
+    // dica_cultivo shape: optional YouTube link (texto above carries the tip).
+    video_url: '',
     // Marco Legal taxonomy fields — see Phase 3 in
     // API/docs/CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md
     tipo_conhecimento: 'experiencia_pessoal' as 'experiencia_pessoal' | 'fonte_publicada',
@@ -822,6 +864,18 @@ function entryLabel(cat: Categoria, e: Entry): string {
     return e.parte ? `${faixa} (${e.parte})` : faixa
   }
   return e.valor ?? '—'
+}
+
+/** Extract the 11-char YouTube video id from common URL forms; null if not one. */
+function youtubeVideoId(url: string | null | undefined): string | null {
+  if (!url) return null
+  const m = url.match(/(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/)
+  return m ? m[1] : null
+}
+/** Privacy-friendly embed URL for a YouTube link, or null when it isn't one. */
+function youtubeEmbedUrl(url: string | null | undefined): string | null {
+  const id = youtubeVideoId(url)
+  return id ? `https://www.youtube-nocookie.com/embed/${id}` : null
 }
 
 /**
@@ -1075,6 +1129,17 @@ function buildPayload(cat: Categoria): Record<string, unknown> | null {
   if (cat.shape === 'texto') {
     if (!f.texto.trim()) { message.warning('Preencha o campo'); return null }
     return { ...base, texto: f.texto.trim() }
+  }
+  if (cat.shape === 'dica_cultivo') {
+    const video = (f.video_url ?? '').trim()
+    const texto = (f.texto ?? '').trim()
+    if (!video && !texto) {
+      message.warning('Informe um vídeo do YouTube e/ou um texto com a dica'); return null
+    }
+    if (video && !youtubeVideoId(video)) {
+      message.warning('O vídeo deve ser um link válido do YouTube'); return null
+    }
+    return { ...base, video_url: video || null, texto: texto || null }
   }
   if (cat.shape === 'mes_evento') {
     if (!f.tipo || !f.mes) { message.warning('Escolha o evento e o mês'); return null }
@@ -1720,11 +1785,52 @@ h1
 .entry
   display: flex
   align-items: center
+  flex-wrap: wrap
   gap: 8px
   font-size: 0.9rem
 
 .entry-valor
   font-weight: 600
+
+// "Dicas de cultivo" entry: a YouTube embed and/or a text tip stacked in a
+// full-width block so the badges/author wrap onto the line below it.
+.dica-entry
+  display: flex
+  flex-direction: column
+  gap: 6px
+  width: 100%
+
+.dica-video
+  position: relative
+  width: 100%
+  max-width: 480px
+  aspect-ratio: 16 / 9
+  border-radius: 8px
+  overflow: hidden
+  background: rgba(0, 0, 0, 0.3)
+
+  iframe
+    width: 100%
+    height: 100%
+    display: block
+    border: 0
+
+.dica-video-link
+  color: #63e2b7
+  word-break: break-all
+  font-size: 0.82rem
+
+.dica-texto
+  font-weight: 400
+  white-space: pre-wrap
+  line-height: 1.45
+
+// Stacked inputs (YouTube link + textarea) in the dica add-form.
+.dica-form
+  display: flex
+  flex-direction: column
+  gap: 8px
+  width: 100%
 
 .entry-desc
   font-size: 0.78rem

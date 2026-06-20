@@ -42,23 +42,24 @@ const tabelaIdCache = new Map<string, string>();
 async function resolveTabelaId(tableName: string): Promise<string | null> {
   if (tabelaIdCache.has(tableName)) return tabelaIdCache.get(tableName)!;
   try {
-    const row = await prisma.$queryRaw<{ id: string }[]>`
-      SELECT id FROM tabela WHERE nome = ${tableName} LIMIT 1
-    `;
-    if (row.length > 0) {
-      tabelaIdCache.set(tableName, row[0].id);
-      return row[0].id;
+    const row = await prisma.tabela.findUnique({
+      where: { nome: tableName },
+      select: { id: true },
+    });
+    if (row) {
+      tabelaIdCache.set(tableName, row.id);
+      return row.id;
     }
-    // Not seeded yet — insert on the fly so logging never breaks.
-    const inserted = await prisma.$queryRaw<{ id: string }[]>`
-      INSERT INTO tabela (nome) VALUES (${tableName})
-      ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome
-      RETURNING id
-    `;
-    if (inserted.length > 0) {
-      tabelaIdCache.set(tableName, inserted[0].id);
-      return inserted[0].id;
-    }
+    // Not seeded yet — insert on the fly (atomic on the unique `nome`) so
+    // logging never breaks even if two requests race to create it.
+    const inserted = await prisma.tabela.upsert({
+      where:  { nome: tableName },
+      create: { nome: tableName },
+      update: {},
+      select: { id: true },
+    });
+    tabelaIdCache.set(tableName, inserted.id);
+    return inserted.id;
   } catch { /* non-fatal */ }
   return null;
 }
@@ -92,27 +93,24 @@ export class ActivityLogService {
         statusCode:     data.statusCode ?? null,
       };
 
-      const insertLog = async (tabelaModificadaId: string | null) =>
-        prisma.$queryRaw<{ id: string }[]>`
-          INSERT INTO user_activity_log
-            (sessao_detail_id, usuario_id, device_detail_id, ip_address,
-             http_method, endpoint, status_code, tabela_modificada_id)
-          VALUES
-            (${baseValues.sessaoDetailId}::uuid,
-             ${baseValues.usuarioId}::uuid,
-             ${baseValues.deviceDetailId}::uuid,
-             ${baseValues.ipAddress},
-             ${baseValues.httpMethod},
-             ${baseValues.endpoint},
-             ${baseValues.statusCode},
-             ${tabelaModificadaId}::uuid)
-          RETURNING id
-        `;
+      const insertLog = (tabelaModificadaId: string | null) =>
+        prisma.userActivityLog.create({
+          data: {
+            sessao_detail_id:     baseValues.sessaoDetailId,
+            usuario_id:           baseValues.usuarioId,
+            device_detail_id:     baseValues.deviceDetailId,
+            ip_address:           baseValues.ipAddress,
+            http_method:          baseValues.httpMethod,
+            endpoint:             baseValues.endpoint,
+            status_code:          baseValues.statusCode,
+            tabela_modificada_id: tabelaModificadaId,
+          },
+          select: { id: true },
+        });
 
       if (entries.length === 0) {
         // No tables touched — write one row with no table link.
-        const rows = await insertLog(null);
-        return rows[0] ?? null;
+        return insertLog(null);
       }
 
       // One log row per unique touched table.
@@ -126,21 +124,22 @@ export class ActivityLogService {
             rowId: entry.rowId,
             tabelaId,
           });
-          const tmRows = await prisma.$queryRaw<{ id: string }[]>`
-            INSERT INTO tabela_modificada (tabela_id, id_na_tabela_modificada)
-            VALUES (${tabelaId}::uuid, ${entry.rowId ?? null}::uuid)
-            RETURNING id
-          `;
-          tabelaModificadaId = tmRows[0]?.id ?? null;
+          const tm = await prisma.tabelaModificada.create({
+            data: {
+              tabela_id:               tabelaId,
+              id_na_tabela_modificada: entry.rowId ?? null,
+            },
+            select: { id: true },
+          });
+          tabelaModificadaId = tm.id;
           console.log(`[ActivityLogService] Created tabela_modificada:`, {
             tabelaModificadaId,
-            returnedRows: tmRows.length,
           });
         } else {
           console.warn(`[ActivityLogService] Could not resolve tabelaId for table: ${entry.tableName}`);
         }
-        const logRows = await insertLog(tabelaModificadaId);
-        if (!firstId && logRows[0]) firstId = logRows[0].id;
+        const logRow = await insertLog(tabelaModificadaId);
+        if (!firstId && logRow) firstId = logRow.id;
       }
 
       return { id: firstId };

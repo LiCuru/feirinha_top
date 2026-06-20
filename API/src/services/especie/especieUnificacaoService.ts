@@ -1,31 +1,40 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ConflictError } from '../../middleware/errorHandler';
 
-// Every table that holds an especie_id FK. On merge, all of these are
-// re-pointed from the duplicate especie to the canonical one. Table names are
-// hardcoded constants (never user input), so $executeRawUnsafe is safe here.
-const ESPECIE_CHILD_TABLES = [
-    'variedade',
-    'planta_ou_semente',
-    'plantio',
-    'colheita',
-    'produto',
-    'especie_nome_popular',
-    'especie_variedade_activity_log',
-    'especie_habitat_natural',
-    'especie_polinizacao',
-    'especie_preferencia_solo',
-    'especie_luz',
-    'especie_necessidade_agua',
-    'especie_uso_economico',
-    'especie_propagacao',
-    'especie_propriedade_medicinal',
-    'especie_propriedade_agroecologica',
-    'especie_mes_evento',
-    'especie_dias_plantio_colheita',
-] as const;
-
+// Every table that holds an especie_id FK, mapped to its Prisma model property.
+// On merge, all of these are re-pointed from the duplicate especie to the
+// canonical one. (The marketplace listing table is `produto_venda`; the
+// previous raw code referenced a non-existent `produto`, which would have made
+// any merge touching listings error — mapping it correctly here fixes that.)
+const ESPECIE_CHILD_MODELS: Record<string, string> = {
+    variedade:                        'variedade',
+    planta_ou_semente:                'plantaOuSemente',
+    plantio:                          'plantio',
+    colheita:                         'colheita',
+    produto_venda:                    'produtoVenda',
+    especie_nome_popular:             'especieNomePopular',
+    especie_variedade_activity_log:   'especieVariedadeActivityLog',
+    especie_habitat_natural:          'especieHabitatNatural',
+    especie_polinizacao:              'especiePolinizacao',
+    especie_preferencia_solo:         'especiePreferenciaSolo',
+    especie_luz:                      'especieLuz',
+    especie_necessidade_agua:         'especieNecessidadeAgua',
+    especie_uso_economico:            'especieUsoEconomico',
+    especie_propagacao:               'especiePropagacao',
+    especie_propriedade_medicinal:    'especiePropriedadeMedicinal',
+    especie_propriedade_agroecologica:'especiePropriedadeAgroecologica',
+    especie_mes_evento:               'especieMesEvento',
+    especie_dias_plantio_colheita:    'especieDiasPlantioColheita',
+};
+const ESPECIE_CHILD_TABLES = Object.keys(ESPECIE_CHILD_MODELS);
 const CHILD_TABLE_SET: ReadonlySet<string> = new Set(ESPECIE_CHILD_TABLES);
+
+/** Resolve a child table's Prisma delegate on the given transaction client. */
+function childDelegate(tx: Prisma.TransactionClient, table: string): any {
+    const prop = ESPECIE_CHILD_MODELS[table];
+    return prop ? (tx as any)[prop] : null;
+}
 
 /**
  * Species deduplication. When a user creates a duplicate `especie` via a typo
@@ -98,36 +107,38 @@ export class EspecieUnificacaoService {
             // exists on the canonical especie would violate it. Snapshot and delete
             // those colliding duplicate rows first — the snapshot lets undo restore
             // them. IS NOT DISTINCT FROM handles NULL variedade_id correctly.
-            const colliding = await tx.$queryRawUnsafe<Record<string, unknown>[]>(
-                `SELECT * FROM especie_mes_evento d
-                 WHERE d.especie_id = $1::uuid
-                 AND EXISTS (
-                   SELECT 1 FROM especie_mes_evento c
-                   WHERE c.especie_id = $2::uuid
-                   AND c.variedade_id IS NOT DISTINCT FROM d.variedade_id
-                   AND c.tipo_evento = d.tipo_evento
-                   AND c.mes = d.mes
-                 )`,
-                duplicada.id,
-                canonica.id,
-            );
+            const evKey = (r: { variedade_id: string | null; tipo_evento: string; mes: number }) =>
+                `${r.variedade_id ?? ''}|${r.tipo_evento}|${r.mes}`; // '' makes NULL==NULL
+            const canonEventos = await tx.especieMesEvento.findMany({
+                where:  { especie_id: canonica.id },
+                select: { variedade_id: true, tipo_evento: true, mes: true },
+            });
+            const canonKeys = new Set(canonEventos.map(evKey));
+            const dupEventos = await tx.especieMesEvento.findMany({ where: { especie_id: duplicada.id } });
+            const colliding = dupEventos.filter((d) => canonKeys.has(evKey(d)));
             if (colliding.length > 0) {
                 // Normalise Dates → ISO strings so the snapshot is plain JSON.
                 rowsRemovidas['especie_mes_evento'] = JSON.parse(JSON.stringify(colliding));
-                await tx.$executeRawUnsafe(
-                    `DELETE FROM especie_mes_evento WHERE id = ANY($1::uuid[])`,
-                    colliding.map((r) => r.id as string),
-                );
+                await tx.especieMesEvento.deleteMany({
+                    where: { id: { in: colliding.map((r) => r.id) } },
+                });
             }
 
-            // Re-point every child table, recording which rows moved.
+            // Re-point every child table, recording which rows moved. updateMany
+            // doesn't return ids, so capture them with a findMany first (same
+            // transaction, so the set can't change underneath us).
             for (const table of ESPECIE_CHILD_TABLES) {
-                const moved = await tx.$queryRawUnsafe<{ id: string }[]>(
-                    `UPDATE ${table} SET especie_id = $1::uuid WHERE especie_id = $2::uuid RETURNING id`,
-                    canonica.id,
-                    duplicada.id,
-                );
-                if (moved.length > 0) rowsMovidas[table] = moved.map((r) => r.id);
+                const delegate = childDelegate(tx, table);
+                if (!delegate) continue;
+                const rows: { id: string }[] = await delegate.findMany({
+                    where: { especie_id: duplicada.id }, select: { id: true },
+                });
+                if (rows.length === 0) continue;
+                const ids = rows.map((r) => r.id);
+                await delegate.updateMany({
+                    where: { id: { in: ids } }, data: { especie_id: canonica.id },
+                });
+                rowsMovidas[table] = ids;
             }
 
             await tx.especie.update({
@@ -207,13 +218,12 @@ export class EspecieUnificacaoService {
             // any row that has since been moved elsewhere.
             for (const [table, ids] of Object.entries(rowsMovidas)) {
                 if (!CHILD_TABLE_SET.has(table) || !ids?.length) continue;
-                await tx.$executeRawUnsafe(
-                    `UPDATE ${table} SET especie_id = $1::uuid
-                     WHERE id = ANY($2::uuid[]) AND especie_id = $3::uuid`,
-                    targetId,
-                    ids,
-                    u.especie_canonica_id,
-                );
+                const delegate = childDelegate(tx, table);
+                if (!delegate) continue;
+                await delegate.updateMany({
+                    where: { id: { in: ids }, especie_id: u.especie_canonica_id },
+                    data:  { especie_id: targetId },
+                });
             }
 
             // Restore especie_mes_evento rows deleted at merge time. Marco
@@ -223,21 +233,21 @@ export class EspecieUnificacaoService {
             // doesn't need to re-stamp them; the original submission's values
             // were preserved on the row that was soft-deleted at merge time.
             // expert_data (voting-design legacy) was dropped from the schema.
-            for (const row of rowsRemovidas['especie_mes_evento'] ?? []) {
-                await tx.$executeRawUnsafe(
-                    `INSERT INTO especie_mes_evento
-                       (id, especie_id, variedade_id, tipo_evento, mes, localizacao_id, created_by, created_at)
-                     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::int, $6::uuid, $7::uuid, $8::timestamp)
-                     ON CONFLICT (id) DO NOTHING`,
-                    row.id,
-                    targetId,
-                    row.variedade_id ?? null,
-                    row.tipo_evento,
-                    row.mes,
-                    row.localizacao_id ?? null,
-                    row.created_by,
-                    row.created_at,
-                );
+            const restoreRows = rowsRemovidas['especie_mes_evento'] ?? [];
+            if (restoreRows.length > 0) {
+                await tx.especieMesEvento.createMany({
+                    data: restoreRows.map((row) => ({
+                        id:             row.id as string,
+                        especie_id:     targetId,
+                        variedade_id:   (row.variedade_id ?? null) as string | null,
+                        tipo_evento:    row.tipo_evento as string,
+                        mes:            row.mes as number,
+                        localizacao_id: (row.localizacao_id ?? null) as string | null,
+                        created_by:     row.created_by as string,
+                        created_at:     new Date(row.created_at as string),
+                    })),
+                    skipDuplicates: true,
+                });
             }
 
             return tx.especieUnificacao.update({

@@ -171,7 +171,7 @@
             <span v-else> · nível da espécie</span>
           </p>
 
-          <div v-for="cat in profile.categorias" :key="cat.key" class="categoria">
+          <div v-for="cat in orderedCategorias" :key="cat.key" class="categoria">
             <div class="categoria-titulo">{{ cat.label }}</div>
 
             <n-empty
@@ -830,6 +830,15 @@ const replyingTo = reactive<Record<string, string | null>>({})
 const postingDiscussao = reactive<Record<string, boolean>>({})
 
 const escopoVariedade = computed(() => selectedVariedade.value?.nome ?? null)
+
+// Surface "Dicas de cultivo" first; the rest keep their backend order.
+const orderedCategorias = computed(() => {
+  const cats = profile.value?.categorias ?? []
+  return [
+    ...cats.filter((c) => c.key === 'dicas_cultivo'),
+    ...cats.filter((c) => c.key !== 'dicas_cultivo'),
+  ]
+})
 
 function blankForm() {
   return {

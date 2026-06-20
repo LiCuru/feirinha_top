@@ -76,14 +76,25 @@ function extractId(args: any, result: any): string | null {
 // (`NODE_ENV=production`) this branch is skipped so the runtime behaviour is
 // unchanged from the original.
 const globalForPrisma = globalThis as unknown as { __basePrismaClient?: PrismaClient };
+// Interactive-transaction defaults. Prisma's stock 5s `timeout` (and 2s
+// `maxWait` to acquire a connection) is fine for a low-latency local/prod DB but
+// trips against a high-latency remote (e.g. seeding a managed DigitalOcean DB
+// over SSL), where a handful of round-trips can exceed 5s. These are CEILINGS,
+// not fixed delays — fast transactions still commit in milliseconds — so a
+// generous budget is safe everywhere. Overridable via env for tuning.
+const txTimeout = Number(process.env.PRISMA_TX_TIMEOUT_MS) || 120_000;
+const txMaxWait = Number(process.env.PRISMA_TX_MAX_WAIT_MS) || 15_000;
+const transactionOptions = { timeout: txTimeout, maxWait: txMaxWait };
+
 const baseClient =
   globalForPrisma.__basePrismaClient ??
   (effectiveDatabaseUrl
     ? new PrismaClient({
         log: ['warn', 'error'],
         datasources: { db: { url: effectiveDatabaseUrl } } as any,
+        transactionOptions,
       })
-    : new PrismaClient({ log: ['warn', 'error'] }));
+    : new PrismaClient({ log: ['warn', 'error'], transactionOptions }));
 if (process.env.NODE_ENV !== 'production') {
   globalForPrisma.__basePrismaClient = baseClient;
 }

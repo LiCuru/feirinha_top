@@ -154,7 +154,7 @@ import {
 import { request2FARecovery, verify2FARecovery, get2FARecoveryStatus } from './controllers/twoFactor.controllers';
 
 // Import image controllers
-import { createImagem, deleteImagem, upload, getImagensByUserId } from './controllers/imagens.controllers';
+import { createImagem, createVideoImagem, deleteImagem, upload, getImagensByUserId } from './controllers/imagens.controllers';
 
 // Import security dashboard controllers
 import {
@@ -1234,12 +1234,20 @@ if (process.env.NODE_ENV === 'development') {
 
 // Image routes
 
-taskRouter.post('/imagens', 
+taskRouter.post('/imagens',
     authenticateSession,
     monitorThreats,
     uploadImageLimiter,
-    upload.single('file'), 
+    upload.single('file'),
     createImagem
+);
+// Create an image row from a YouTube link (no file upload). Returns the same
+// { imagem } shape so callers reuse the existing attach-by-imagem_id flow.
+taskRouter.post('/imagens/video',
+    authenticateSession,
+    monitorThreats,
+    uploadImageLimiter,
+    createVideoImagem
 );
 taskRouter.get('/imagens/user/:userId',
     validateParams(userIdSchema),

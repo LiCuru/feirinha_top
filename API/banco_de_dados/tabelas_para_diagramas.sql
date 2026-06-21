@@ -202,6 +202,7 @@ Table usuario_commission [headercolor: #4B82B0] {
 Table imagem [headercolor: #000000] {
   id uuid [pk]
   imagem_url varchar(255) [not null]
+  video_url text [note: 'Optional YouTube link; when set this row is a video (imagem_url = thumbnail).']
   uploaded_by uuid [not null]
   uploaded_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   file_size int

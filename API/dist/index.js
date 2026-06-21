@@ -821,6 +821,9 @@ if (process.env.NODE_ENV === 'development') {
 }
 // Image routes
 taskRouter.post('/imagens', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, uploadImageLimiter, imagens_controllers_1.upload.single('file'), imagens_controllers_1.createImagem);
+// Create an image row from a YouTube link (no file upload). Returns the same
+// { imagem } shape so callers reuse the existing attach-by-imagem_id flow.
+taskRouter.post('/imagens/video', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, uploadImageLimiter, imagens_controllers_1.createVideoImagem);
 taskRouter.get('/imagens/user/:userId', (0, validation_1.validateParams)(validation_1.userIdSchema), threatDetection_1.monitorThreats, imagens_controllers_1.getImagensByUserId);
 taskRouter.delete('/imagens/:id', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, deleteImageLimiter, (0, validation_1.validateParams)(validation_1.uuidSchema), imagens_controllers_1.deleteImagem);
 /* DISABLED - CEP routes need to be refactored for new Endereco schema

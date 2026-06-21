@@ -8,6 +8,7 @@ import {
 } from '../../middleware/errorHandler';
 import { SpacesService } from '../infra/spacesService';
 import { ModerationService } from './moderationService';
+import { youtubeVideoId, youtubeWatchUrl, youtubeThumbnailUrl } from '../../utils/youtube';
 
 // Types for image data
 export interface CreateImageData {
@@ -20,6 +21,7 @@ export interface ImageData {
   id: string;
   uploaded_by: string; // UUID
   imagem_url: string;
+  video_url?: string | null; // YouTube link when this row represents a video
   uploaded_at: Date;
   file_size: bigint | null;
   mime_type: string | null;
@@ -155,6 +157,32 @@ export class ImageService {
         mime_type: file.mimetype,
         ai_confidence: moderationResult.confidence,
       }
+    });
+
+    return novaImagem;
+  }
+
+  /**
+   * Create an "image" row that represents a YouTube video. No file is uploaded
+   * and no SightEngine moderation runs (it's an external link, not pixels we
+   * host): we validate the URL is YouTube, store the canonical watch URL in
+   * `video_url`, and use the YouTube thumbnail as `imagem_url` so it renders in
+   * existing carousels. The play overlay + link are added by the frontend.
+   */
+  static async createVideoImage(data: { videoUrl: string; userId: string }): Promise<ImageData> {
+    const { videoUrl, userId } = data;
+    const videoId = youtubeVideoId(videoUrl);
+    if (!videoId) {
+      throw new ValidationError('O vídeo deve ser um link válido do YouTube');
+    }
+
+    const novaImagem = await prisma.imagem.create({
+      data: {
+        imagem_url: youtubeThumbnailUrl(videoId),
+        video_url: youtubeWatchUrl(videoId),
+        uploaded_by: userId,
+        approved: true, // external YouTube link — nothing of ours to moderate
+      },
     });
 
     return novaImagem;

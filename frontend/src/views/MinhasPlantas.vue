@@ -1005,7 +1005,7 @@
                                     :key="img.id"
                                     class="plantio-detail-slide"
                                 >
-                                    <img :src="img.imagem.imagem_url" alt="" />
+                                    <ImagemOuVideo :imagem="img.imagem" />
                                     <div class="plantio-detail-slide-date">
                                         {{ new Date(img.data_da_imagem ?? plantioDetail?.data_plantio ?? img.created_at)
                                             .toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) }}
@@ -1095,6 +1095,14 @@
                             + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
                         </n-button>
                     </div>
+
+                    <!-- Or add a YouTube video; it shows up as an item in the carousel above. -->
+                    <AdicionarVideoDoYoutube
+                        v-if="plantioDetail"
+                        :attach-url="`/auth/plantios/${plantioDetail.id}/imagens`"
+                        :disabled="detailUploading"
+                        @added="loadDetailImagens(plantioDetail.id)"
+                    />
 
                     <!-- Plantio date stamp, sits right above the "Anotações" divider. -->
                     <div class="modal-date-stamp" style="justify-content: flex-start;">
@@ -1373,7 +1381,7 @@
                                 class="plantio-detail-carousel"
                             >
                                 <div v-for="img in colheitaImagens" :key="img.id" class="plantio-detail-slide">
-                                    <img :src="img.imagem.imagem_url" alt="" />
+                                    <ImagemOuVideo :imagem="img.imagem" />
                                     <div class="plantio-detail-slide-date">
                                         {{ new Date(img.data_da_imagem ?? colheitaDetail?.data_colheita ?? img.created_at)
                                             .toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) }}
@@ -1438,6 +1446,14 @@
                             + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
                         </n-button>
                     </div>
+
+                    <!-- Or add a YouTube video; it appears as an item in the carousel above. -->
+                    <AdicionarVideoDoYoutube
+                        v-if="colheitaDetail"
+                        :attach-url="`/auth/colheitas/${colheitaDetail.id}/imagens`"
+                        :disabled="colheitaDetailUploading"
+                        @added="loadColheitaImagens(colheitaDetail.id)"
+                    />
 
                     <!-- Quantity + unidade (inline editable), styled like the date stamp. -->
                     <div class="modal-date-stamp" style="justify-content: flex-start;">
@@ -2383,7 +2399,7 @@
                         <div v-if="processamentoImagens.length > 0" class="plantio-detail-gallery" :style="isMobileViewport ? 'margin: 0 -10px; width: calc(100% + 20px); border-radius: 0;' : ''">
                             <n-carousel :show-dots="processamentoImagens.length > 1" :show-arrow="processamentoImagens.length > 1" :autoplay="false" class="plantio-detail-carousel">
                                 <div v-for="img in processamentoImagens" :key="img.id" class="plantio-detail-slide">
-                                    <img :src="img.imagem.imagem_url" alt="" />
+                                    <ImagemOuVideo :imagem="img.imagem" />
                                     <div class="plantio-detail-slide-date">
                                         {{ new Date(img.data_da_imagem ?? processamentoDetail?.data_processamento ?? img.created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) }}
                                         <div v-if="img.creator" class="plantio-detail-slide-author"><UserChip :user="img.creator" /></div>
@@ -2419,6 +2435,14 @@
                             + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
                         </n-button>
                     </div>
+
+                    <!-- Or add a YouTube video; it appears as an item in the carousel above. -->
+                    <AdicionarVideoDoYoutube
+                        v-if="processamentoDetail"
+                        :attach-url="`/auth/processamentos/${processamentoDetail.id}/imagens`"
+                        :disabled="procDetailUploading"
+                        @added="loadProcessamentoImagens(processamentoDetail.id)"
+                    />
 
                     <!-- Tipo / germination / lote — inline editable. -->
                     <template v-if="!editingProcFields">
@@ -2757,6 +2781,8 @@ import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import UserChip from '../components/UserChip.vue'
+import ImagemOuVideo from '../components/ImagemOuVideo.vue'
+import AdicionarVideoDoYoutube from '../components/AdicionarVideoDoYoutube.vue'
 // EspecieProfile lives in its own file but is hosted as a sub-tab here so
 // the two views share TopMenu's icons-row teleport slot. Vue Router reuses
 // MinhasPlantas across both `/plantas` and `/perfil-especie/:especieId?`,
@@ -3706,7 +3732,7 @@ interface PlantioImagemFull {
   principal: boolean
   data_da_imagem: string | null
   created_at: string
-  imagem: { id: string; imagem_url: string }
+  imagem: { id: string; imagem_url: string; video_url?: string | null }
   creator: UserChip | null
 }
 
@@ -4876,7 +4902,7 @@ interface ColheitaImagemFull {
   principal: boolean
   data_da_imagem: string | null
   created_at: string
-  imagem: { id: string; imagem_url: string }
+  imagem: { id: string; imagem_url: string; video_url?: string | null }
   creator: UserChip | null
 }
 

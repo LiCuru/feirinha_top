@@ -6,6 +6,7 @@ const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const spacesService_1 = require("../infra/spacesService");
 const moderationService_1 = require("./moderationService");
+const youtube_1 = require("../../utils/youtube");
 // File signature validation - Magic numbers for image files
 const imageSignatures = {
     'image/jpeg': [
@@ -113,6 +114,29 @@ class ImageService {
                 mime_type: file.mimetype,
                 ai_confidence: moderationResult.confidence,
             }
+        });
+        return novaImagem;
+    }
+    /**
+     * Create an "image" row that represents a YouTube video. No file is uploaded
+     * and no SightEngine moderation runs (it's an external link, not pixels we
+     * host): we validate the URL is YouTube, store the canonical watch URL in
+     * `video_url`, and use the YouTube thumbnail as `imagem_url` so it renders in
+     * existing carousels. The play overlay + link are added by the frontend.
+     */
+    static async createVideoImage(data) {
+        const { videoUrl, userId } = data;
+        const videoId = (0, youtube_1.youtubeVideoId)(videoUrl);
+        if (!videoId) {
+            throw new errorHandler_1.ValidationError('O vídeo deve ser um link válido do YouTube');
+        }
+        const novaImagem = await prismaClient_1.prisma.imagem.create({
+            data: {
+                imagem_url: (0, youtube_1.youtubeThumbnailUrl)(videoId),
+                video_url: (0, youtube_1.youtubeWatchUrl)(videoId),
+                uploaded_by: userId,
+                approved: true, // external YouTube link — nothing of ours to moderate
+            },
         });
         return novaImagem;
     }

@@ -298,6 +298,10 @@ CREATE TABLE usuario_commission (
 CREATE TABLE imagem (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     imagem_url VARCHAR(255) NOT NULL,
+    -- Optional YouTube link. When set, this row is a video: imagem_url holds the
+    -- YouTube thumbnail (so existing carousels render it) and the UI overlays a
+    -- play button linking to video_url. NULL for ordinary uploaded photos.
+    video_url TEXT,
     uploaded_by UUID NOT NULL,
     uploaded_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     file_size BIGINT,

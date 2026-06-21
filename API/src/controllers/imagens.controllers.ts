@@ -120,6 +120,34 @@ export const createImagem = async (req: Request, res: Response): Promise<void> =
 };
 
 /**
+ * Create an image row from a YouTube link (no file upload).
+ * POST /imagens/video   body: { video_url }
+ * Returns the same { imagem } shape as createImagem so callers can reuse the
+ * existing "attach imagem_id to a post" flow.
+ */
+export const createVideoImagem = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!req.user) {
+      res.status(401).json({ error: 'Não autenticado', details: ['É necessário estar logado'] });
+      return;
+    }
+
+    const videoUrl = typeof req.body?.video_url === 'string' ? req.body.video_url : '';
+    const novaImagem = await ImageService.createVideoImage({
+      videoUrl,
+      userId: req.user!.id,
+    });
+
+    res.status(201).json({
+      message: 'Vídeo adicionado com sucesso',
+      imagem: serializeForJson(novaImagem),
+    });
+  } catch (error: any) {
+    handleServiceError(error, res);
+  }
+};
+
+/**
  * Get all images uploaded by a specific user
  * GET /imagens/user/:userId
  */

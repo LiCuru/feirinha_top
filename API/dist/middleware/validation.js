@@ -22,7 +22,17 @@ const TEXT_PATTERNS = {
     // General text: letters, numbers, spaces, common punctuation
     general: /[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-.()&]/g,
     // Description: same as general but allows more punctuation for longer text
-    description: /[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-.()&,;:!?]/g
+    description: /[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-.()&,;:!?]/g,
+    // URLs: keep the RFC-3986 URL character set so links survive intact (the
+    // 'general' whitelist would strip `:/?=&` and corrupt every URL). Still safe
+    // because sanitizeHtml() above already removes tags, `javascript:` and
+    // `on*=` handlers before this whitelist runs.
+    url: /[^A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]/g,
+    // Closed-vocabulary / enum values (visibility, vote, tipo_conhecimento…):
+    // letters, digits, underscore and hyphen. Preserves the `_` in values like
+    // `super_public` / `experiencia_pessoal` that 'general' would corrupt, while
+    // still stripping anything unexpected so Joi.valid() does the final check.
+    identifier: /[^A-Za-z0-9_-]/g
 };
 /**
  * Unified text sanitization function
@@ -485,20 +495,27 @@ const FIELD_TEXT_TYPES = {
     nome: 'name',
     // Description fields use 'description' type (allows more punctuation)
     descricao: 'description',
+    // URL fields use the URL-safe whitelist so links (e.g. YouTube video_url)
+    // survive sanitization instead of being mangled by the 'general' whitelist.
+    video_url: 'url',
+    website: 'url',
+    social_profile: 'url',
+    // Closed-vocabulary / enum fields use the identifier whitelist, which keeps
+    // the underscore in values like `super_public` / `experiencia_pessoal` so
+    // they still pass Joi.valid() (the 'general' whitelist would strip the `_`).
+    visibility: 'identifier',
+    proposed_visibility: 'identifier',
+    vote: 'identifier',
+    tipo_conhecimento: 'identifier',
     // All other text fields use 'general' type
 };
-// Fields that should NOT be sanitized (passwords, tokens, URLs, enum values).
-// Enum-style fields (visibility, vote, etc.) hold a fixed set of allowed
-// strings — Joi rejects anything outside that whitelist, so sanitization here
-// is at best redundant and at worst destructive: stripping `_` from
-// `super_public` produces `superpublic`, which then fails the enum check.
+// Fields that should NOT be sanitized at all (only trimmed). These are opaque
+// secrets whose exact bytes must reach the auth code unchanged — sanitizing a
+// password or token would silently corrupt it and break login/verification.
+// Everything else (URLs, enums, free text) IS sanitized, with a whitelist
+// tailored to the field via FIELD_TEXT_TYPES above.
 const SKIP_SANITIZATION_FIELDS = new Set([
     'senha', 'senhaAtual', 'novaSenha', 'token', 'captchaToken',
-    'website', 'social_profile',
-    // Enum / closed-vocabulary fields — let Joi.valid() do the validation.
-    // These hold underscored values (super_public, experiencia_pessoal, …) that
-    // the 'general' whitelist would corrupt by stripping the `_`.
-    'visibility', 'proposed_visibility', 'vote', 'tipo_conhecimento',
 ]);
 // Additional sanitization middleware
 const sanitizeBody = (req, res, next) => {

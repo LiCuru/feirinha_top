@@ -96,7 +96,7 @@
               class="plantio-detail-carousel"
             >
               <div v-for="img in imagens" :key="img.id" class="plantio-detail-slide">
-                <img :src="img.imagem.imagem_url" alt="" />
+                <ImagemOuVideo :imagem="img.imagem" />
                 <div class="plantio-detail-slide-date">
                   {{ new Date(img.data_da_imagem ?? plantio.data_plantio ?? img.created_at)
                       .toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) }}
@@ -210,6 +210,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import UserChip from '../components/UserChip.vue'
+import ImagemOuVideo from '../components/ImagemOuVideo.vue'
 
 type Visibility = 'private' | 'public' | 'super_public'
 
@@ -246,7 +247,7 @@ interface PlantioImagemFull {
   id: string
   data_da_imagem: string | null
   created_at: string
-  imagem: { id: string; imagem_url: string }
+  imagem: { id: string; imagem_url: string; video_url?: string | null }
   creator: UserChipShape | null
 }
 

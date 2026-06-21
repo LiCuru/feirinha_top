@@ -663,6 +663,13 @@ const emailOtpError = ref<string | null>(null);
 const captchaRef = ref<HTMLElement | null>(null);
 const captchaToken = ref<string | null>(null);
 let turnstileWidgetId: string | null = null;
+// Auto-recovery for transient Turnstile failures. The 6xxxxx codes (e.g.
+// 600010 "challenge failed to execute") are documented by Cloudflare as
+// retriable — they fire on flaky networks, browser quirks, or with DevTools
+// open. Instead of dead-ending the user, we reset the widget and let it try
+// again, capped so a genuinely broken environment doesn't loop forever.
+let captchaRetries = 0;
+const MAX_CAPTCHA_RETRIES = 3;
 
 const showRecovery = ref(false);
 const recoveryFormRef = ref<FormInst | null>(null);
@@ -1161,14 +1168,25 @@ function initCaptcha() {
   // Make callbacks globally available
   window.onCaptchaSuccess = (token: string) => {
     console.log('✅ Captcha token received:', token ? token.substring(0, 20) + '...' : 'EMPTY');
-    console.log('✅ Setting captchaToken.value');
     captchaToken.value = token;
-    console.log('✅ captchaToken.value is now:', captchaToken.value ? 'SET' : 'NULL');
+    captchaRetries = 0; // a success clears the transient-failure budget
   };
-  
+
   window.onCaptchaError = (error: any) => {
     console.error('❌ Captcha error:', error);
     captchaToken.value = null;
+    // The 6xxxxx family is retriable. Auto-reset the widget a few times before
+    // giving up, so transient failures (flaky network, DevTools open) recover
+    // without the user being stuck unable to log in.
+    const code = String(error ?? '');
+    const retriable = code.startsWith('6') || code.startsWith('3');
+    if (retriable && captchaRetries < MAX_CAPTCHA_RETRIES) {
+      captchaRetries += 1;
+      console.warn(`🔄 Turnstile ${code} — auto-retry ${captchaRetries}/${MAX_CAPTCHA_RETRIES}`);
+      setTimeout(() => resetCaptcha(), 800);
+    } else if (captchaRetries >= MAX_CAPTCHA_RETRIES) {
+      message.error('A verificação de segurança falhou repetidamente. Desative extensões/AdBlock ou feche o DevTools e recarregue a página.');
+    }
   };
 
   // Check if script is already loaded

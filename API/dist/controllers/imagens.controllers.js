@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.approveImagem = exports.disapproveImagem = exports.deleteImagem = exports.getImagensByProdutoId = exports.getImagensByUserId = exports.createImagem = exports.upload = void 0;
+exports.approveImagem = exports.disapproveImagem = exports.deleteImagem = exports.getImagensByProdutoId = exports.getImagensByUserId = exports.createVideoImagem = exports.createImagem = exports.upload = void 0;
 const imageService_1 = require("../services/content/imageService");
 const errorHandler_1 = require("../middleware/errorHandler");
 const jsonSerializer_1 = require("../utils/jsonSerializer");
@@ -107,6 +107,33 @@ const createImagem = async (req, res) => {
     }
 };
 exports.createImagem = createImagem;
+/**
+ * Create an image row from a YouTube link (no file upload).
+ * POST /imagens/video   body: { video_url }
+ * Returns the same { imagem } shape as createImagem so callers can reuse the
+ * existing "attach imagem_id to a post" flow.
+ */
+const createVideoImagem = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado', details: ['É necessário estar logado'] });
+            return;
+        }
+        const videoUrl = typeof req.body?.video_url === 'string' ? req.body.video_url : '';
+        const novaImagem = await imageService_1.ImageService.createVideoImage({
+            videoUrl,
+            userId: req.user.id,
+        });
+        res.status(201).json({
+            message: 'Vídeo adicionado com sucesso',
+            imagem: (0, jsonSerializer_1.serializeForJson)(novaImagem),
+        });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.createVideoImagem = createVideoImagem;
 /**
  * Get all images uploaded by a specific user
  * GET /imagens/user/:userId

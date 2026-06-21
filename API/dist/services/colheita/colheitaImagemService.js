@@ -53,7 +53,7 @@ class ColheitaImagemService {
                 principal: true,
                 data_da_imagem: true,
                 created_at: true,
-                imagem: { select: { id: true, imagem_url: true } },
+                imagem: { select: { id: true, imagem_url: true, video_url: true } },
             },
         });
     }
@@ -70,7 +70,7 @@ class ColheitaImagemService {
                 principal: true,
                 data_da_imagem: true,
                 created_at: true,
-                imagem: { select: { id: true, imagem_url: true } },
+                imagem: { select: { id: true, imagem_url: true, video_url: true } },
                 creator: { select: userProfileSelect_1.userProfileSelect },
             },
         });

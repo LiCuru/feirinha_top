@@ -6,7 +6,14 @@ const client_s3_1 = require("@aws-sdk/client-s3");
 const s3_request_presigner_1 = require("@aws-sdk/s3-request-presigner");
 const errorHandler_1 = require("../../middleware/errorHandler");
 // Object storage config — S3-compatible: DigitalOcean Spaces or Cloudflare R2.
-const spacesEndpoint = (process.env.SPACES_ENDPOINT || 'nyc3.digitaloceanspaces.com').replace(/^https?:\/\//, '');
+// Accept a bare host, a full URL, or one with a stray trailing path (e.g.
+// "<acct>.r2.cloudflarestorage.com/feirinha-bucket"). We only want the HOST:
+// the bucket is addressed separately via SPACES_BUCKET, and with path-style a
+// leftover path here gets prepended to every key (bucket name ends up doubled
+// into the object key, so the public CDN URL 404s). Strip protocol AND path.
+const spacesEndpoint = (process.env.SPACES_ENDPOINT || 'nyc3.digitaloceanspaces.com')
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '');
 // Cloudflare R2 is S3-compatible but differs from Spaces in three ways:
 //   1. no per-object ACLs (public access is bucket-level / via custom domain),
 //   2. the region must be 'auto',

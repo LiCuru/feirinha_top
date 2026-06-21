@@ -1,12 +1,13 @@
-# ZARC Import Guide — Loading the Maximum Crop Coverage
+# ZARC Import Guide — Loading the Current Crop Coverage
 
 How to use `scripts/import-zarc.ts` to populate `zarc_recomendacao` (and seed
-`municipio`) with **every crop MAPA has zoned** — the largest plant catalogue the
-ZARC feature can offer.
+`municipio`) with the crops MAPA has zoned **from this last year onward** — the
+safras that reflect the current and upcoming planting catalogue.
 
 > The companion `scripts/refresh-zarc.sh` only loads the *current + next* annual
-> safra plus the perennial file. That keeps the data fresh but **not maximal**.
-> This guide is for a one-time full backfill.
+> safra plus the perennial file. This guide loads a slightly wider window — the
+> last year's safra plus everything ahead of it — as a one-time import;
+> `refresh-zarc.sh` then keeps it current.
 
 ---
 
@@ -20,22 +21,22 @@ Two ways to give it a file:
 
 ```bash
 # (a) a CSV already on disk
-npx ts-node scripts/import-zarc.ts <path-to-csv>
+pnpm exec ts-node scripts/import-zarc.ts <path-to-csv>
 
 # (b) resolve + download a safra from the open-data catalog (CKAN)
-npx ts-node scripts/import-zarc.ts --download <safra>
+pnpm exec ts-node scripts/import-zarc.ts --download <safra>
 ```
 
 Each crop is published per **safra** (crop year). A single safra file only
-contains the crops zoned for that year, so loading **one** file gives you a
-fraction of the catalogue. To get the maximum, you import **all of them**.
+contains the crops zoned for that year, so you import the recent safras —
+**this last year and every safra ahead of it** — to cover the current catalogue.
 
 ---
 
 ## 2. Prerequisites
 
 1. **Run from the `API/` directory** (the script resolves `src/` paths relative
-   to itself, and `npx ts-node` needs `API/tsconfig.json`):
+   to itself, and `pnpm exec ts-node` needs `API/tsconfig.json`):
 
    ```bash
    cd "API"
@@ -57,7 +58,7 @@ fraction of the catalogue. To get the maximum, you import **all of them**.
    ```
 
    **Option B — local dev database** (`ecde_database`, from `API/.env` — used
-   when you run the API directly with `npm run dev`, not in Docker). The link is
+   when you run the API directly with `pnpm dev`, not in Docker). The link is
    fixed, so just export it literally:
 
    ```bash
@@ -82,13 +83,14 @@ fraction of the catalogue. To get the maximum, you import **all of them**.
 
 - The importer is **idempotent per safra**: re-running a file *replaces* only
   the safras inside it, never duplicating. Importing many files therefore
-  **accumulates** — `2024/2025`, then `2025/2026`, then `perene` all coexist.
-- Different safras include different crops (MAPA adds crops progressively).
+  **accumulates** — `2025/2026`, then `2026/2027`, then `perene` all coexist.
+- Different safras include different crops (MAPA adds crops progressively), so
+  importing this last year plus the ones ahead captures the current catalogue.
 - The perennial file (`perene`) is special: it carries the perennial,
   oleicultura and "sem safra" crops — three categories in one file. Any of the
   specs `perene`, `olericola`, `sem-safra` resolves to it.
 
-**Maximum coverage = every annual safra published + the perennial file.**
+**Target coverage = every safra from this last year onward + the perennial file.**
 
 ---
 
@@ -99,7 +101,7 @@ catalog what exists by passing a spec that matches nothing. The script fails and
 prints every CSV resource it found:
 
 ```bash
-npx ts-node scripts/import-zarc.ts --download list
+pnpm exec ts-node scripts/import-zarc.ts --download list
 ```
 
 Example output (the exact safras grow over time):
@@ -120,16 +122,15 @@ script never reaches the catalog without it.
 
 ---
 
-## 5. Step 2 — import everything
+## 5. Step 2 — import this last year and ahead
 
-Run one `--download` per safra found in Step 1, **plus `perene`**:
+Run one `--download` per safra from Step 1 whose start year is **this last year
+or later** (current year − 1 and ahead), **plus `perene`**. As of 2026 that is:
 
 ```bash
-npx ts-node scripts/import-zarc.ts --download 2023/2024
-npx ts-node scripts/import-zarc.ts --download 2024/2025
-npx ts-node scripts/import-zarc.ts --download 2025/2026
-npx ts-node scripts/import-zarc.ts --download 2026/2027
-npx ts-node scripts/import-zarc.ts --download perene
+pnpm exec ts-node scripts/import-zarc.ts --download 2025/2026
+pnpm exec ts-node scripts/import-zarc.ts --download 2026/2027
+pnpm exec ts-node scripts/import-zarc.ts --download perene
 ```
 
 `<safra>` accepts `2026/2027` or `2026-2027` (hyphen or slash).
@@ -149,11 +150,11 @@ After each file the script prints a summary:
 
 ## 6. One-command bulk import
 
-**Recommended default.** This block imports the **3 most recent annual safras**
-plus the perennial file (perene / olerícola / sem-safra) — four files in total.
-Recent safras carry the current crop catalogue; older ones are superseded
-zoning, rarely worth the extra import time. To load *every* safra ever
-published instead, import them individually per Section 5.
+**Recommended default.** This block imports **every annual safra from this last
+year onward** (start year ≥ current year − 1) plus the perennial file (perene /
+olerícola / sem-safra). Recent safras carry the current crop catalogue; older
+ones are superseded zoning and are skipped. To load *every* safra ever published
+instead, drop the year filter (see the comment in the block).
 
 Run it from `API/`. It is safe to paste into an interactive shell — it aborts
 cleanly (without closing your terminal) if anything is wrong:
@@ -162,10 +163,13 @@ cleanly (without closing your terminal) if anything is wrong:
 if [ -z "${DATABASE_URL:-}" ]; then
   echo "ERRO: exporte DATABASE_URL primeiro — veja a Seção 2." >&2
 else
-  # The 3 most recent annual safras: list them, sort ascending, keep the last
-  # 3. Drop `| tail -3` to load every safra the catalog publishes.
-  SAFRAS=$(npx ts-node scripts/import-zarc.ts --download list 2>&1 \
-    | grep -oE '[0-9]{4}/[0-9]{4}' | sort -u | tail -3)
+  # Keep only safras whose start year is this last year or later (current
+  # year − 1 and ahead), so the set always tracks "this last year and ahead"
+  # with no manual edits. Drop the `awk` filter to load every safra published.
+  CUTOFF=$(( $(date +%Y) - 1 ))
+  SAFRAS=$(pnpm exec ts-node scripts/import-zarc.ts --download list 2>&1 \
+    | grep -oE '[0-9]{4}/[0-9]{4}' | sort -u \
+    | awk -F/ -v c="$CUTOFF" '$1 >= c')
 
   if [ -z "$SAFRAS" ]; then
     echo "ERRO: nenhuma safra listada — catálogo fora do ar, ou DATABASE_URL inválida." >&2
@@ -175,7 +179,7 @@ else
     # argument. Reading line by line works the same in bash and zsh.
     printf '%s\nperene\n' "$SAFRAS" | while read -r S; do
       echo "=== importando $S ==="
-      npx ts-node scripts/import-zarc.ts --download "$S" \
+      pnpm exec ts-node scripts/import-zarc.ts --download "$S" \
         || echo "AVISO: '$S' falhou — veja o erro logo acima."
     done
   fi
@@ -242,8 +246,8 @@ feature.
 
 - Re-running any file is **safe** — the importer replaces that safra's rows.
 - For ongoing maintenance, `scripts/refresh-zarc.sh` (current + next + perene)
-  runs quarterly via host cron. The full backfill in this guide only needs to be
-  done once; after that, `refresh-zarc.sh` keeps recent safras current.
+  runs quarterly via host cron. The import in this guide only needs to be done
+  once; after that, `refresh-zarc.sh` keeps recent safras current.
 - No `prisma generate` or container restart is needed — this only loads **data**,
   not schema.
 

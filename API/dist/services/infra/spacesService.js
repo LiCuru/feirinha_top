@@ -5,18 +5,28 @@ exports.SpacesService = void 0;
 const client_s3_1 = require("@aws-sdk/client-s3");
 const s3_request_presigner_1 = require("@aws-sdk/s3-request-presigner");
 const errorHandler_1 = require("../../middleware/errorHandler");
-// DigitalOcean Spaces configuration
+// Object storage config — S3-compatible: DigitalOcean Spaces or Cloudflare R2.
 const spacesEndpoint = (process.env.SPACES_ENDPOINT || 'nyc3.digitaloceanspaces.com').replace(/^https?:\/\//, '');
-const spacesRegion = process.env.SPACES_REGION || 'nyc3';
+// Cloudflare R2 is S3-compatible but differs from Spaces in three ways:
+//   1. no per-object ACLs (public access is bucket-level / via custom domain),
+//   2. the region must be 'auto',
+//   3. objects are NOT served from the S3 API endpoint — public delivery is via
+//      the bucket's r2.dev URL or a custom domain (SPACES_CDN_URL).
+// Detected from the endpoint so no extra env/secret wiring is needed.
+const isR2 = /r2\.cloudflarestorage\.com/i.test(spacesEndpoint);
+const spacesRegion = process.env.SPACES_REGION || (isR2 ? 'auto' : 'nyc3');
 const spacesBucket = process.env.SPACES_BUCKET || 'ecde-images';
 const spacesAccessKey = process.env.SPACES_ACCESS_KEY;
 const spacesSecretKey = process.env.SPACES_SECRET_KEY;
-const spacesCdnUrl = process.env.SPACES_CDN_URL; // Optional CDN URL
+const spacesCdnUrl = process.env.SPACES_CDN_URL; // CDN / public base URL (required for R2)
 // Validate required environment variables
 if (!spacesAccessKey || !spacesSecretKey) {
-    console.warn('[SpacesService] WARNING: SPACES_ACCESS_KEY or SPACES_SECRET_KEY not configured. Spaces storage will not work.');
+    console.warn('[SpacesService] WARNING: SPACES_ACCESS_KEY or SPACES_SECRET_KEY not configured. Object storage will not work.');
 }
-// Initialize S3 client for DigitalOcean Spaces
+if (isR2 && !spacesCdnUrl) {
+    console.warn("[SpacesService] WARNING: R2 endpoint detected but SPACES_CDN_URL is unset — uploaded images will have no publicly reachable URL. Set it to the bucket's r2.dev URL or a custom domain.");
+}
+// Initialize the S3 client for the object store (Spaces or R2).
 const s3Client = new client_s3_1.S3Client({
     endpoint: `https://${spacesEndpoint}`,
     region: spacesRegion,
@@ -24,7 +34,12 @@ const s3Client = new client_s3_1.S3Client({
         accessKeyId: spacesAccessKey,
         secretAccessKey: spacesSecretKey,
     } : undefined,
-    forcePathStyle: false, // DigitalOcean Spaces uses virtual-hosted-style
+    // R2 requires path-style (<acct>.r2.cloudflarestorage.com/<bucket>/<key>).
+    // Its TLS cert is a single-level wildcard (*.r2.cloudflarestorage.com), so
+    // virtual-hosted-style (<bucket>.<acct>.r2.cloudflarestorage.com) fails the
+    // TLS handshake with "alert 40 / handshake failure". DO Spaces uses
+    // virtual-hosted-style, so only force path-style for R2.
+    forcePathStyle: isR2,
 });
 class SpacesService {
     /**
@@ -50,15 +65,17 @@ class SpacesService {
                 Key: key,
                 Body: buffer,
                 ContentType: mimetype,
-                ACL: isPublic ? 'public-read' : 'private',
+                // R2 has no per-object ACLs (it rejects/ignores the header);
+                // public access there is bucket-level. Only send ACL for Spaces.
+                ...(isR2 ? {} : { ACL: isPublic ? 'public-read' : 'private' }),
                 Metadata: {
                     'uploaded-at': new Date().toISOString(),
                 },
             });
             await s3Client.send(command);
-            // Generate URLs
-            const baseUrl = `https://${spacesBucket}.${spacesEndpoint}`;
-            const url = `${baseUrl}/${key}`;
+            // Public URL: CDN / custom domain when configured (always the case for
+            // R2), otherwise the direct Spaces virtual-hosted URL.
+            const url = this.getPublicUrl(key);
             const cdnUrl = spacesCdnUrl ? `${spacesCdnUrl}/${key}` : undefined;
             return {
                 url,

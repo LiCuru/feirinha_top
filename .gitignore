@@ -21,3 +21,4 @@ contratos_exemplo.txt
 # workspace level shouldn't reappear; ignoring them defensively keeps a
 # misdirected `npm install <pkg>` from polluting the repo.
 **/package-lock.json
+client-wg0.conf

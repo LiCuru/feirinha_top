@@ -171,6 +171,22 @@ const counters = {
     chats: 0, mensagens: 0,
 };
 
+// ─── Progress logging ───────────────────────────────────────────────────────
+// Each insert is a round-trip to the DB; against a remote (e.g. DigitalOcean)
+// instance that's slow, so without feedback the terminal looks frozen. `step`
+// prefixes every line with the elapsed seconds so it's obvious work is still
+// happening (and where the time goes). `substep` indents detail lines.
+const _t0 = Date.now();
+function elapsed(): string {
+    return `+${((Date.now() - _t0) / 1000).toFixed(1).padStart(6)}s`;
+}
+function step(msg: string): void {
+    console.log(`[seed ${elapsed()}] ${msg}`);
+}
+function substep(msg: string): void {
+    console.log(`[seed ${elapsed()}]    • ${msg}`);
+}
+
 // ─── EFI stubs ─────────────────────────────────────────────────────────────────
 // Same shape as `jest.spyOn` in marketplaceService.test.ts. Direct assignment is
 // fine here because the script is the only consumer for its lifetime.
@@ -194,7 +210,8 @@ function stubEfi(): void {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 async function findOrCreateUser(u: SeedUser): Promise<string> {
     const existing = await prisma.usuario.findUnique({ where: { email: u.email }, select: { id: true } });
-    if (existing) return existing.id;
+    if (existing) { substep(`${u.email} (já existe)`); return existing.id; }
+    substep(`criando ${u.email}…`);
 
     // Slug is UNIQUE — `findOrCreateUser` only runs after `findUnique(email)`
     // misses, so a colliding slug here means a previous half-finished seed; the
@@ -269,9 +286,11 @@ async function ensureListings(byEmail: Record<string, string>): Promise<Record<s
             select: { produto_id: true },
         });
         if (existing) {
+            substep(`anúncio "${l.titulo}" (já existe)`);
             idByTitulo[l.titulo] = existing.produto_id;
             continue;
         }
+        substep(`anúncio "${l.titulo}" (${l.fotoKeywords.length} foto[s])…`);
         // One imagem row per `fotoKeywords` entry → multiple photos in the
         // gallery + carousel, with each photo's content actually matching the
         // produto (was a picsum random-from-title URL that returned scenery /
@@ -601,8 +620,9 @@ async function seedAnaEarnings(anaId: string, buyers: { pedro: string; lia: stri
             where: { titulo: e.produto, produto: { usuario_vendedor_id: anaId } },
             select: { produto_id: true },
         });
-        if (existing) continue; // already seeded
+        if (existing) { substep(`${e.produto} (já existe)`); continue; }
 
+        substep(`${e.produto} — cadeia + anúncio + ${e.vendas.length} venda[s]…`);
         const planta: { id: string } = await PlantaService.create(anaId, {
             nome: e.planta, especie_nome_cientifico: e.especie,
             descricao: `Lote crioulo de ${e.planta} mantido pela Ana para produção de sementes.`,
@@ -663,8 +683,9 @@ async function ensureProvenanceChains(byEmail: Record<string, string>): Promise<
         const existing = await prisma.plantaNome.findFirst({
             where: { nome: chain.plantaNome, created_by: sellerId }, select: { id: true },
         });
-        if (existing) continue; // already seeded on a previous run
+        if (existing) { substep(`${chain.plantaNome} (já existe)`); continue; }
 
+        substep(`${chain.plantaNome} — planta + plantios/colheitas/processamentos…`);
         const planta: { id: string } = await PlantaService.create(sellerId, {
             nome: chain.plantaNome, especie_nome_cientifico: chain.especie, descricao: chain.plantaDescricao,
         } as any);
@@ -676,6 +697,7 @@ async function ensureProvenanceChains(byEmail: Record<string, string>): Promise<
                 imagem_ids: await seedImagens(sellerId, pl.fotos, lock),
             } as any);
             lock += 10; counters.plantios++;
+            substep(`  plantio ${pl.data} (${pl.colheitas.length} colheita[s])`);
             await seedGastos(sellerId, 'plantio', plantio.id, [
                 { nome: 'Sementes / mudas', valor: 22, data: pl.data },
                 { nome: 'Preparo do solo', valor: 45, data: pl.data, descricao: 'adubação e correção do canteiro' },
@@ -773,6 +795,7 @@ async function seedOrder(opts: {
     target: SeedTarget;
     sellerId: string;  // needed for workflow calls
 }): Promise<string> {
+    substep(`pedido [${opts.target}] x${opts.quantidade}`);
     const tipoId = await defaultTipoId(opts.produtoId);
     const compra = await CompraService.create(opts.buyerId, {
         produto_unidade_tipo_id: tipoId, quantidade: opts.quantidade, endereco_id: opts.enderecoId ?? null,
@@ -796,6 +819,7 @@ async function seedBatchOrder(opts: {
     enderecoId?: string | null;
     target: SeedTarget;
 }): Promise<string> {
+    substep(`lote [${opts.target}] ${opts.items.length} itens`);
     const cart = await Promise.all(opts.items.map(async (it) => ({
         produto_unidade_tipo_id: await defaultTipoId(it.produtoId),
         quantidade: it.quantidade,
@@ -875,6 +899,7 @@ async function main(): Promise<void> {
     stubEfi();
 
     // Phase 0 — users
+    step(`Fase 0: usuários (${USERS.length})…`);
     const byEmail: Record<string, string> = {};
     for (const u of USERS) byEmail[u.email] = await findOrCreateUser(u);
 
@@ -887,21 +912,27 @@ async function main(): Promise<void> {
     // Phase 0b — authorize the seed sellers to list sementes crioulas (the MVP
     // marketplace is crioula-only, so ensureListings → create would otherwise
     // be rejected by the authorization gate).
+    step('Fase 0b: autorização de sementes crioulas…');
     for (const sellerId of [maria, jose, ana]) await ensureSementesAutorizado(sellerId);
 
     // Phase 7 — buyer addresses
+    step('Fase 7: endereços de entrega…');
     const pedroEndereco = await ensureEndereco(pedro, '01310-100', 'Av Paulista 1000', 'Bela Vista');
     const liaEndereco   = await ensureEndereco(lia,   '04567-001', 'Rua das Flores 42','Vila Mariana');
 
     // Phase 1 + 4 — listings (with one image each)
+    step(`Fase 1+4: anúncios (${LISTINGS.length})…`);
     const produtos = await ensureListings(byEmail);
 
     // Phase 4b — sample provenance link: Ana's crioula tomato seeds point at the
     // plantio + colheita + processamento they came from (promotes those records
     // to super_public). Then a broader set of plantas/plantios/colheitas/
     // processamentos (with photos) across all sellers populates Minhas Plantas.
+    step('Fase 4b: proveniência das sementes de tomate da Ana…');
     await ensureProvenanciaLink(ana, produtos['Sementes de Tomate Cereja']);
+    step(`Cadeias de proveniência (${PROVENANCE_CHAINS.length} plantas)…`);
     await ensureProvenanceChains(byEmail);
+    step('Nomes populares das espécies…');
     await seedNomesPopulares(byEmail);
 
     // Bail out of the order/review/chat block if any compra already exists for
@@ -919,6 +950,7 @@ async function main(): Promise<void> {
     process.env.MARKETPLACE_COMMISSION_PCT = process.env.MARKETPLACE_COMMISSION_PCT ?? '10';
 
     // ─── Phase 9 + 8 + workflow — orders across every reachable status ────────
+    step('Fase 9: pedidos em todos os status (single-item)…');
     const pendingId = await seedOrder({
         buyerId: pedro, produtoId: produtos['Tomate Orgânico'], quantidade: 2,
         target: 'pending', sellerId: maria, enderecoId: pedroEndereco,
@@ -1033,6 +1065,7 @@ async function main(): Promise<void> {
     // seller. Spread across statuses + both buyers so the new UI is populated
     // from first login.
     //
+    step('Pedidos em lote (multi-item)…');
     // Pedro — delivered grocery batch from Maria (3 distinct items).
     await seedBatchOrder({
         buyerId: pedro, sellerId: maria,
@@ -1066,6 +1099,7 @@ async function main(): Promise<void> {
     // Phase 6 — multi-seller cart (one compra per seller, both PIX). The cart
     // transacts on variants now; for the seed we resolve each listing to its
     // default variant.
+    step('Fase 6: carrinho multi-vendedor…');
     const cartTipoTomate     = await defaultTipoId(produtos['Tomate Orgânico']);
     const cartTipoManjericao = await defaultTipoId(produtos['Manjericão Fresco']);
     const cartTipoMandioca   = await defaultTipoId(produtos['Mandioca Amarela']);
@@ -1093,6 +1127,7 @@ async function main(): Promise<void> {
     // Mix: Tomate Orgânico gets two reviewers (so média = (5 + 4)/2 = 4.5
     // exercises the average path), Banana Prata gets a low rating after
     // refund, plus a Maria reply so the comment thread isn't only on Café.
+    step('Fase 2/3: avaliações + comentários…');
     {
         const r = await AvaliacaoService.rate(pedro, { produto_id: produtos['Café Especial'], nota: 5 });
         await AvaliacaoService.comment(jose, r.avaliacoes[0].id, 'Que bom que gostou! Obrigado pela compra.');
@@ -1113,6 +1148,7 @@ async function main(): Promise<void> {
     await AvaliacaoVendedorService.rate(lia,   { vendedorId: ana,   nota: 3 }); counters.reviews_vendedor++;
 
     // Phase 11b — chat threads on three orders.
+    step('Fase 11b: conversas (chat)…');
     await seedChat(pendingId, pedro, maria, [
         { from: 'buyer',  msg: 'Oi Maria, posso retirar amanhã às 10h?' },
         { from: 'seller', msg: 'Claro Pedro! Vou separar e te aviso quando estiver pronto.' },
@@ -1127,8 +1163,10 @@ async function main(): Promise<void> {
     ]);
 
     // Ana's earnings across many species (Finanças → ganhos por espécie).
+    step(`Ganhos da Ana por espécie (${ANA_EARNINGS.length} lotes)…`);
     await seedAnaEarnings(ana, { pedro, lia });
 
+    step('Concluído — gerando resumo.');
     printSummary();
 }
 

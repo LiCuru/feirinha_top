@@ -2859,6 +2859,10 @@ onBeforeUnmount(() => {
   window.removeEventListener('scroll', onScroll)
   document.removeEventListener('touchstart', onMercadoSwipeStart, { capture: true })
   document.removeEventListener('touchend',   onMercadoSwipeEnd,   { capture: true })
+  // Leave with a clean cart-modal flag. It lives in the store (shared with the
+  // global CartIcon), so if we left it true on unmount the modal would silently
+  // re-open the next time Mercado mounts.
+  cartStore.showModal = false
 })
 
 /**
@@ -2870,12 +2874,20 @@ onBeforeUnmount(() => {
  */
 async function handleDeepLink() {
   const conversaCompraId = typeof route.query.conversa === 'string' ? route.query.conversa : null
+  // `?conversaId=<id>` opens any thread by its conversa id (chat list rows,
+  // including orderless direct chats). `?conversa=<compraId>` is the older
+  // order-keyed link used by bell/notification deep-links — both kept.
+  const conversaId = typeof route.query.conversaId === 'string' ? route.query.conversaId : null
   const compraId = typeof route.query.compra === 'string' ? route.query.compra : null
   const produtoId = typeof route.query.produto === 'string' ? route.query.produto : null
   // `?aba=produtos|compras` opens a specific comprar sub-tab (used by the
   // sub-tab strip the user-profile page teleports into the TopMenu).
   const aba = typeof route.query.aba === 'string' ? route.query.aba : null
-  if (conversaCompraId) {
+  if (conversaId) {
+    const conv = await chatStore.openConversaById(conversaId)
+    if (conv) showChat.value = true
+    router.replace({ query: { ...route.query, conversaId: undefined } })
+  } else if (conversaCompraId) {
     const conv = await chatStore.openCompra(conversaCompraId)
     if (conv) showChat.value = true
     router.replace({ query: { ...route.query, conversa: undefined } })

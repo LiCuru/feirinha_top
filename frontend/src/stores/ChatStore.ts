@@ -88,6 +88,24 @@ export const useChatStore = defineStore('chat', () => {
         return conv;
     }
 
+    /**
+     * Open an existing thread by its conversa id. Works for BOTH order-bound and
+     * orderless conversations (the chat list's rows), which `openCompra` can't do
+     * because it keys on compra_id (null for direct chats). Looks the row up in
+     * the already-loaded list, falling back to a refresh if needed.
+     */
+    async function openConversaById(conversaId: string): Promise<Conversa | null> {
+        let conv = conversas.value.find((x) => x.id === conversaId) ?? null;
+        if (!conv) {
+            await refreshConversas();
+            conv = conversas.value.find((x) => x.id === conversaId) ?? null;
+        }
+        if (!conv) return null;
+        currentConversa.value = conv;
+        await loadMensagens(conv.id);
+        return conv;
+    }
+
     /** Soft-delete one of my own messages (server enforces sender + 15 min). */
     async function deleteMensagem(mensagemId: string): Promise<boolean> {
         const conv = currentConversa.value;
@@ -194,7 +212,7 @@ export const useChatStore = defineStore('chat', () => {
     return {
         conversas, unreadTotal, loadingConversas,
         currentConversa, currentMensagens, loadingMensagens, sending,
-        refreshUnread, refreshConversas, openCompra, openComVendedor, loadMensagens, send, deleteMensagem, closeCurrent,
+        refreshUnread, refreshConversas, openCompra, openComVendedor, openConversaById, loadMensagens, send, deleteMensagem, closeCurrent,
         init, reset,
     };
 });

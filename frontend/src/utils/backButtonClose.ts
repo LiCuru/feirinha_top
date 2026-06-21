@@ -37,13 +37,18 @@ export function useBackButtonClose(open: Ref<boolean>): void {
         }
     }
 
+    // `immediate` so that a popover already open at mount time — e.g. the cart,
+    // which CartIcon sets open *before* navigating to Mercado, so the value is
+    // already true by the time this component mounts — still registers its
+    // back-button entry. Without it the initial `true` was missed (the watch
+    // only fired on later changes).
     watch(open, (isOpen) => {
         if (isOpen && !pushed) {
             // Push a marker entry with no URL change so vue-router stays quiet.
             history.pushState({ popoverOpen: true }, '')
             pushed = true
         }
-    })
+    }, { immediate: true })
 
     onMounted(() => {
         window.addEventListener('popstate', onPopState)

@@ -31,9 +31,16 @@ const router = useRouter()
 const cartStore = useCartStore()
 
 async function openCart() {
+  // Record the open intent synchronously, *before* any await. Previously the
+  // flag was set only after `await router.push(...)` resolved; if navigation was
+  // delayed or returned a navigation-failure the flag was never set, so the tap
+  // appeared to do nothing and the user had to tap repeatedly. Setting it first
+  // means the cart modal opens as soon as Mercado is mounted (its
+  // useBackButtonClose watch is `immediate`, so the back-button entry is still
+  // registered even though the value is already true at mount).
+  cartStore.showModal = true
   if (route.name !== 'mercado') {
     await router.push({ name: 'mercado' })
   }
-  cartStore.showModal = true
 }
 </script>

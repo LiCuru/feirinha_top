@@ -89,13 +89,15 @@ watch(popoverOpen, (isOpen) => {
 })
 
 function openConversa(c: Conversa) {
-  if (!c.compra_id) return
-  // Close the list modal before navigating. Two reasons: (1) when the route
-  // change re-mounts Mercado the per-thread `ChatModal` will overlap this
-  // one stacking-wise — closing first keeps the z-index/mask clean; (2) if
-  // the user navigates back, the list modal would otherwise still be open.
+  // Open by conversa id so it works for BOTH order-bound chats and orderless
+  // direct chats (the previous `compra_id`-only path silently did nothing for
+  // direct conversations — you could see the message but not open the thread).
+  // Close the list modal before navigating: (1) when the route change re-mounts
+  // Mercado the per-thread ChatModal would overlap this one stacking-wise —
+  // closing first keeps the z-index/mask clean; (2) if the user navigates back,
+  // the list modal would otherwise still be open.
   popoverOpen.value = false
-  router.push({ name: 'mercado', query: { conversa: c.compra_id } })
+  router.push({ name: 'mercado', query: { conversaId: c.id } })
 }
 </script>
 

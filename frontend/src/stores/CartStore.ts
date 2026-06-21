@@ -75,24 +75,30 @@ export const useCartStore = defineStore('cart', () => {
      * to `[0, disponivel]`. 0 deletes; positive upserts. Server response is
      * the new canonical cart.
      */
-    async function setQuantity(produto: CartProduto, variante: CartVariante, v: number | null): Promise<void> {
+    async function setQuantity(produto: CartProduto, variante: CartVariante, v: number | null): Promise<{ ok: boolean; error?: string }> {
         const desired = typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : 0
         const clamped = Math.max(0, Math.min(desired, variante.disponivel))
         syncing.value = true
         try {
             if (clamped === 0) {
                 const r = await api.delete(`/auth/carrinho/itens/${variante.id}`)
-                if (r.ok) items.value = (await r.json()) as CartItem[]
-                return
+                if (r.ok) { items.value = (await r.json()) as CartItem[]; return { ok: true } }
+                const err = await r.json().catch(() => null)
+                return { ok: false, error: err?.error }
             }
             const r = await api.put(`/auth/carrinho/itens/${variante.id}`, { quantidade: clamped })
             if (r.ok) {
                 items.value = (await r.json()) as CartItem[]
-                return
+                return { ok: true }
             }
-            const idx = items.value.findIndex((i) => i.variante.id === variante.id)
-            if (idx === -1) items.value.push({ produto, variante, quantidade: clamped })
-            else items.value[idx].quantidade = clamped
+            // The server authoritatively rejected the change (e.g. you can't add
+            // your own product, or it's out of stock). Do NOT optimistically add
+            // it locally — that creates a phantom cart line that exists only in
+            // the browser and silently disappears on the next server sync (and
+            // made a single delete look like it wiped the whole cart). Surface
+            // the error to the caller instead so it never enters local state.
+            const err = await r.json().catch(() => null)
+            return { ok: false, error: err?.error }
         } finally {
             syncing.value = false
         }
@@ -106,6 +112,9 @@ export const useCartStore = defineStore('cart', () => {
 
     /** Remove a cart line by its variant id. */
     async function removeByVariantId(tipoId: string): Promise<void> {
+        // Never call DELETE with an empty id — the backend would otherwise be
+        // asked to delete by an unfiltered column and could wipe the cart.
+        if (!tipoId) return
         syncing.value = true
         try {
             const r = await api.delete(`/auth/carrinho/itens/${tipoId}`)

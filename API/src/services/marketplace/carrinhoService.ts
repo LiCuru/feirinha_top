@@ -89,6 +89,9 @@ export class CarrinhoService {
      * count, clamped to [1, available stock]. Quantity <= 0 deletes the line.
      */
     static async setItem(userId: string, tipoId: string, quantidade: number) {
+        // Same footgun guard as removeItem: a missing id would make the
+        // delete-branch below clear the whole cart.
+        if (!tipoId) throw new ValidationError('Variante inválida');
         const desired = Math.floor(Number(quantidade));
         if (!Number.isFinite(desired)) throw new ValidationError('Quantidade inválida');
 
@@ -131,6 +134,11 @@ export class CarrinhoService {
 
     /** Remove a single line. */
     static async removeItem(userId: string, tipoId: string) {
+        // Guard against an empty/undefined id: Prisma treats
+        // `produto_unidade_tipo_id: undefined` as "no filter on this column",
+        // so a missing id would delete the user's ENTIRE cart instead of one
+        // line. Refuse it outright.
+        if (!tipoId) throw new ValidationError('Variante inválida');
         await prisma.carrinhoItem.deleteMany({
             where: { usuario_id: userId, produto_unidade_tipo_id: tipoId },
         });

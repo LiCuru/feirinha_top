@@ -2268,10 +2268,13 @@ function reabrirPix(c: Compra) { pixCompra.value = c; showPixModal.value = true 
  * its first (default) variant to set the absolute pack count on. For a
  * full per-variant UI a follow-up will route the click through a picker.
  */
-function onCardStepperChange(produto: Produto, v: number | null) {
+async function onCardStepperChange(produto: Produto, v: number | null) {
   const variante = produto.variantes?.[0]
   if (!variante) return
-  cartStore.setQuantity(
+  // Detect whether this change is an *addition* (quantity went up) so we only
+  // alert when the user actually adds, not on decrements/removals.
+  const anterior = cartStore.quantityOf(variante.id)
+  const res = await cartStore.setQuantity(
     { id: produto.id, titulo: produto.titulo, vendedor: produto.vendedor },
     {
       id: variante.id, unidade: variante.unidade,
@@ -2280,6 +2283,15 @@ function onCardStepperChange(produto: Produto, v: number | null) {
     },
     v,
   )
+  if (!res.ok) {
+    // Server rejected it (e.g. own product / out of stock). Tell the user
+    // instead of silently leaving the stepper in a half-changed state.
+    message.error(res.error ?? 'Não foi possível atualizar o carrinho')
+    return
+  }
+  if (typeof v === 'number' && Number.isFinite(v) && v > anterior) {
+    message.success(`"${produto.titulo ?? 'Item'}" adicionado ao carrinho`)
+  }
 }
 
 // The single "finalizar everything" function was replaced by the per-seller

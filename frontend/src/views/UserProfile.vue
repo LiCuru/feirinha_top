@@ -247,7 +247,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { darkTheme } from 'naive-ui'
+import { darkTheme, useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { useCartStore } from '../stores/CartStore'
 import { useAuthStore } from '../stores/AuthStore'
@@ -283,6 +283,7 @@ interface Avaliacoes { media: number | null; total: number; avaliacoes: AvalItem
 const route = useRoute()
 const router = useRouter()
 const cartStore = useCartStore()
+const message = useMessage()
 
 // Cart steppers update only via the +/- buttons. `readonly` on the native input
 // suppresses the mobile soft-keyboard (and free typing) while keeping the
@@ -456,10 +457,11 @@ function onMercadoSubtab(v: string | number) {
 // VARIANT id (produto_unidade_tipo), not the listing id, and setQuantity takes
 // (produto, variante, value). The old `setQuantity(p, v)` call was missing the
 // variante, so the write was invalid and the + button did nothing.
-function onCardStepperChange(produto: Produto, v: number | null) {
+async function onCardStepperChange(produto: Produto, v: number | null) {
   const variante = produto.variantes?.[0]
   if (!variante) return
-  cartStore.setQuantity(
+  const anterior = cartStore.quantityOf(variante.id)
+  const res = await cartStore.setQuantity(
     { id: produto.id, titulo: produto.titulo, vendedor: produto.vendedor },
     {
       id: variante.id, unidade: variante.unidade,
@@ -468,6 +470,10 @@ function onCardStepperChange(produto: Produto, v: number | null) {
     },
     v,
   )
+  if (!res.ok) { message.error(res.error ?? 'Não foi possível atualizar o carrinho'); return }
+  if (typeof v === 'number' && Number.isFinite(v) && v > anterior) {
+    message.success(`"${produto.titulo ?? 'Item'}" adicionado ao carrinho`)
+  }
 }
 
 watch(slug, init)

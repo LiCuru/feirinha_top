@@ -84,14 +84,19 @@ const precoUnit = computed(() => variantSel.value?.preco ?? produto.value?.preco
 // model — +/- updates the cart live). Buy-now uses at least 1.
 const cartQty = computed(() => (variantSel.value ? cartStore.quantityOf(variantSel.value.id) : 0))
 const buyQty = computed(() => Math.max(1, cartQty.value))
-function setCartQty(v: number | null) {
+async function setCartQty(v: number | null) {
   const p = produto.value; const variante = variantSel.value
   if (!p || !variante) return
-  cartStore.setQuantity(
+  const anterior = cartStore.quantityOf(variante.id)
+  const res = await cartStore.setQuantity(
     { id: p.id, titulo: p.titulo, vendedor: p.vendedor },
     { id: variante.id, unidade: variante.unidade, quantidade_por_unidade: variante.quantidade_por_unidade, rotulo: variante.rotulo, preco: variante.preco, disponivel: variante.disponivel },
     v,
   )
+  if (!res.ok) { message.error(res.error ?? 'Não foi possível atualizar o carrinho'); return }
+  if (typeof v === 'number' && Number.isFinite(v) && v > anterior) {
+    message.success(`"${p.titulo ?? 'Item'}" adicionado ao carrinho`)
+  }
 }
 
 async function carregar(id: string) {

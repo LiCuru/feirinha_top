@@ -343,7 +343,7 @@
                       :disabled="p.quantidade_disponivel < 1"
                       :show-button="true"
                       button-placement="both"
-                      :input-props="noKeyboardInput"
+                      :input-props="numericKeypadInput"
                       size="small"
                       style="width: 130px;"
                       @update:value="(v) => onCardStepperChange(p, v)"
@@ -1147,7 +1147,7 @@
                   :max="Math.max(0, item.variante.disponivel)"
                   :show-button="true"
                   button-placement="both"
-                  :input-props="noKeyboardInput"
+                  :input-props="numericKeypadInput"
                   size="small"
                   style="width: 130px;"
                   @update:value="(v) => cartStore.setQuantity(item.produto, item.variante, v)"
@@ -1641,11 +1641,11 @@ async function loadEnderecos() {
 // ref so v-model:show + useBackButtonClose can both bind to it.
 const cartStore = useCartStore()
 
-// Cart steppers update only via the +/- buttons. `readonly` on the native input
-// keeps the mobile soft-keyboard from popping up (and blocks free typing) while
-// leaving the component's own `readonly` prop false, so the buttons stay live.
-// `inputmode: none` is a belt-and-suspenders hint for browsers that ignore it.
-const noKeyboardInput = { readonly: true, inputmode: 'none' } as const
+// Cart steppers accept both the +/- buttons and direct typing. `inputmode:
+// 'numeric'` makes mobile pop the number pad when the field is tapped, so a
+// quantity can be entered straight from the keypad instead of tapping + many
+// times. (Not readonly — that's what used to block typing.)
+const numericKeypadInput = { inputmode: 'numeric' } as const
 const { showModal: showCartModal } = storeToRefs(cartStore)
 // Mobile back button / browser back closes the cart instead of navigating away,
 // using the same composable that handles the bell + chat popovers.

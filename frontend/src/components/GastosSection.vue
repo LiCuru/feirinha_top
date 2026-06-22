@@ -23,17 +23,31 @@
                 <n-button size="tiny" :type="preset === '30' ? 'primary' : 'default'" @click="applyPreset(30)">30 dias</n-button>
                 <n-button size="tiny" :type="preset === 'all' ? 'primary' : 'default'" @click="applyPreset('all')">Tudo</n-button>
             </div>
-            <n-date-picker
-                v-model:value="range"
-                type="daterange"
-                size="tiny"
-                clearable
-                input-readonly
-                start-placeholder="Início"
-                end-placeholder="Fim"
-                style="width: 100%;"
-                @update:value="onRangeChange"
-            />
+            <div class="filtro-datas">
+                <n-date-picker
+                    v-model:value="fromDate"
+                    type="date"
+                    size="tiny"
+                    clearable
+                    input-readonly
+                    format="dd/MM/yyyy"
+                    placeholder="Início"
+                    style="flex: 1;"
+                    @update:value="onDateChange"
+                />
+                <span class="filtro-sep">→</span>
+                <n-date-picker
+                    v-model:value="toDate"
+                    type="date"
+                    size="tiny"
+                    clearable
+                    input-readonly
+                    format="dd/MM/yyyy"
+                    placeholder="Fim"
+                    style="flex: 1;"
+                    @update:value="onDateChange"
+                />
+            </div>
         </div>
 
         <n-spin v-if="loading" />
@@ -175,12 +189,18 @@ const expanded = ref(true) // whole list collapses under the header
 
 // Period filter — client-side over the already-loaded list. Effective date of an
 // expense is its data_gasto when set, else its created_at.
+// Two independent single date pickers (Início / Fim) instead of a daterange
+// panel — the daterange's selecting-state machine collapsed both ends onto the
+// first picked date. Mirrors GastosResumo.vue.
 type Preset = '7' | '30' | 'all' | 'custom'
 const preset = ref<Preset>('all')
-const range = ref<[number, number] | null>(null)
+const fromDate = ref<number | null>(null)
+const toDate = ref<number | null>(null)
 const filteredGastos = computed(() => {
-    if (!range.value) return gastos.value
-    const [from, to] = range.value
+    if (fromDate.value == null && toDate.value == null) return gastos.value
+    // Inclusive day bounds: Início at 00:00, Fim at 23:59:59.999.
+    const from = fromDate.value != null ? new Date(fromDate.value).setHours(0, 0, 0, 0) : -Infinity
+    const to = toDate.value != null ? new Date(toDate.value).setHours(23, 59, 59, 999) : Infinity
     return gastos.value.filter((g) => {
         const eff = new Date(g.data_gasto ?? g.created_at).getTime()
         return eff >= from && eff <= to
@@ -189,22 +209,16 @@ const filteredGastos = computed(() => {
 const total = computed(() => filteredGastos.value.reduce((s, g) => s + Number(g.valor), 0))
 
 function applyPreset(p: 7 | 30 | 'all') {
-    if (p === 'all') { preset.value = 'all'; range.value = null; return }
+    if (p === 'all') { preset.value = 'all'; fromDate.value = null; toDate.value = null; return }
     preset.value = String(p) as Preset
-    const end = new Date(); end.setHours(23, 59, 59, 999)
+    const end = new Date(); end.setHours(0, 0, 0, 0)
     const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (p - 1))
-    range.value = [start.getTime(), end.getTime()]
+    fromDate.value = start.getTime()
+    toDate.value = end.getTime()
 }
-function onRangeChange(val: [number, number] | null) {
-    if (val) {
-        const s = new Date(val[0]); s.setHours(0, 0, 0, 0)
-        const e = new Date(val[1]); e.setHours(23, 59, 59, 999)
-        range.value = [s.getTime(), e.getTime()]
-        preset.value = 'custom'
-    } else {
-        range.value = null
-        preset.value = 'all'
-    }
+// Each single picker emits once per pick — just reclassify the preset label.
+function onDateChange() {
+    preset.value = (fromDate.value || toDate.value) ? 'custom' : 'all'
 }
 
 const showAdd = ref(false)
@@ -355,6 +369,16 @@ onMounted(load)
 .filtro-presets {
     display: flex;
     gap: 6px;
+    justify-content: space-around;
+}
+.filtro-datas {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.filtro-sep {
+    opacity: 0.5;
+    flex-shrink: 0;
 }
 .gastos-list {
     display: flex;

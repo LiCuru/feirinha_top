@@ -173,6 +173,9 @@
             <n-card class="plantas-card" size="small">
                 <n-spin v-if="loading" />
                 <template v-else>
+                    <n-button type="primary" style="width: max-content; display: block; margin: 0 auto 16px;" @click="openCreateModal">
+                        <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><span class="planta-solo-icon" /></n-icon><span style="font-weight: bold;">+ espécie plantada</span>
+                    </n-button>
                     <n-empty
                         v-if="plantas.length === 0"
                         description="Você ainda não cadastrou nenhuma planta"
@@ -183,7 +186,7 @@
                         :description="`Nenhuma planta encontrada para “${searchQuery}”`"
                         style="margin-bottom: 16px;"
                     />
-                    <n-space v-else-if="filteredPlantas.length > 0" vertical size="medium" style="margin-bottom: 16px;">
+                    <n-space v-else-if="filteredPlantas.length > 0" vertical :size="88" style="margin-bottom: 16px;">
                         <n-card v-for="p in filteredPlantas" :key="p.id" class="planta-card" size="small" :bordered="true">
                             <!-- Top row: espécie-profile link (left) + visibility / delete (right). -->
                             <div class="planta-card-top-actions">
@@ -721,8 +724,8 @@
                             </div>
 
                             <!-- Processamentos — same pattern as Colheitas above. A
-                                 processamento hangs off a colheita, so it's created from
-                                 within a colheita (no "+" here); the card lists them. -->
+                                 processamento hangs off a colheita; the "+ processamento"
+                                 button below opens the create modal with a colheita picker. -->
                             <div class="plantios-list" style="margin-top: 12px;">
                                 <div class="plantios-list-header">
                                     <span style="display: flex; align-items: center; gap: 6px;">
@@ -836,6 +839,19 @@
                                 </template>
                             </div>
 
+                            <!-- + processamento (centered, attached to its section). A
+                                 processamento hangs off a colheita, so this opens the create
+                                 modal with a picker of this planta's colheitas. -->
+                            <div style="display: flex; justify-content: center; margin-top: 8px;">
+                                <n-button
+                                    type="primary"
+                                    style="width: max-content;"
+                                    @click="openProcessamentoCreateForPlanta(p.id)"
+                                >
+                                    <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon><span style="font-weight: bold;">+ processamento</span>
+                                </n-button>
+                            </div>
+
                             <!-- LGPD voting panel — shown when an open proposal exists -->
                             <n-alert
                                 v-if="visibilityProposalsByPlanta[p.id]"
@@ -901,10 +917,6 @@
 
                         </n-card>
                     </n-space>
-
-                    <n-button type="primary" block @click="openCreateModal">
-                        <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><span class="planta-solo-icon" /></n-icon><span style="font-weight: bold;">+ planta</span>
-                    </n-button>
 
                     <div style="display: flex; justify-content: center; margin-top: 50px;">
                         <n-button text size="small" @click="openDeletedModal">
@@ -1280,8 +1292,7 @@
                         <n-button
                             v-if="!viewingDeletedColheitas"
                             type="primary"
-                            block
-                            style="margin-top: 8px;"
+                            style="width: max-content; display: block; margin: 8px auto 0;"
                             @click="openColheitaCreateModalForPlantio(
                                 plantioDetail!.id,
                                 plantioDetail!.data_plantio,
@@ -1677,7 +1688,7 @@
                                 </svg>
                             </div>
                         </div>
-                        <n-button type="primary" block style="margin-top: 8px;" @click="openProcessamentoCreateForColheita(colheitaDetail.id)">
+                        <n-button type="primary" style="width: max-content; display: block; margin: 8px auto 0;" @click="openProcessamentoCreateForColheita(colheitaDetail.id)">
                             <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon><span style="font-weight: bold;">+ processamento</span>
                         </n-button>
                     </template>
@@ -1706,8 +1717,8 @@
                     <template v-if="globalColheitaMode">
                         <div class="plantios-list-header">
                             <span style="display: flex; align-items: center; gap: 6px;">
-                                <svg viewBox="0 0 15 15" fill="none" style="width: 16px; height: 16px;"><path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor"/></svg>
-                                Selecionar planta
+                                <n-icon :size="16"><span class="planta-solo-icon" /></n-icon>
+                                Selecionar espécie plantada
                             </span>
                         </div>
                         <div style="max-height: 220px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column;">
@@ -1724,7 +1735,7 @@
                             >
                                 <div class="plantio-row-thumb">
                                     <img v-if="p.imagem_url" :src="p.imagem_url" alt="" />
-                                    <n-icon v-else :size="32" class="plantio-row-emoji-icon"><svg viewBox="0 0 15 15" fill="none"><path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor"/></svg></n-icon>
+                                    <n-icon v-else :size="32" class="plantio-row-emoji-icon"><span class="planta-solo-icon" /></n-icon>
                                 </div>
                                 <div class="plantio-row-body">
                                     <div class="plantio-row-meta">
@@ -1741,8 +1752,8 @@
                                 @click="openCreateModal"
                                 @keyup.enter="openCreateModal"
                             >
-                                <n-icon :size="20"><svg viewBox="0 0 15 15" fill="none"><path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor"/></svg></n-icon>
-                                <span style="font-size: 0.72rem;">+ planta</span>
+                                <n-icon :size="20"><span class="planta-solo-icon" /></n-icon>
+                                <span style="font-size: 0.72rem;">+ espécie plantada</span>
                             </div>
                         </div>
                     </template>
@@ -1846,7 +1857,7 @@
                                 + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
                             </n-button>
                         </div>
-                        <n-button type="primary" :block="true" :loading="colheitaCreating" @click="handleCreateColheita">
+                        <n-button type="primary" style="width: max-content; display: block; margin: 0 auto;" :loading="colheitaCreating" @click="handleCreateColheita">
                             <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 128 128"><path fill="currentColor" d="M0 0 C3.296875 0.53515625 3.296875 0.53515625 5.296875 2.53515625 C6.26689678 7.83420087 4.20562207 10.75519272 1.33789062 14.95898438 C0.54415039 16.07950195 0.54415039 16.07950195 -0.265625 17.22265625 C-1.31780329 18.72013369 -2.36125556 20.22379261 -3.39453125 21.734375 C-3.86060791 22.39268311 -4.32668457 23.05099121 -4.80688477 23.72924805 C-6.04367848 25.68849159 -6.04367848 25.68849159 -4.703125 28.53515625 C-0.47145016 28.66011485 3.75920673 28.75012102 7.9921875 28.80981445 C9.42759948 28.8347348 10.86288757 28.868685 12.29785156 28.91235352 C25.53128917 29.30455791 33.86228461 26.3863335 43.671875 17.34765625 C52.37477225 9.47315294 52.37477225 9.47315294 58.171875 9.66015625 C62.29874084 10.32478258 65.1506234 11.70352981 68.296875 14.53515625 C68.93335292 17.25013239 68.63727469 18.91913196 67.29101562 21.35546875 C65.85224102 23.50627926 64.34371888 25.58571743 62.796875 27.66015625 C62.24950684 28.41135742 61.70213867 29.16255859 61.13818359 29.93652344 C60.03897308 31.44369836 58.93535465 32.9476693 57.82714844 34.44824219 C56.50208242 36.25530414 55.20684312 38.07693263 53.9296875 39.91796875 C47.5956538 48.96306746 42.13234268 53.61030565 31.296875 56.53515625 C28.47085627 56.99695269 25.63923737 57.29300967 22.7890625 57.5625 C22.02224152 57.63509033 21.25542053 57.70768066 20.46536255 57.7824707 C18.86073154 57.93251733 17.25607604 58.08230234 15.65139771 58.23184204 C-0.74420368 59.82420245 -12.76137474 63.15726692 -26.88671875 71.8671875 C-29.86338268 73.61717112 -32.05640008 74.63217729 -35.4296875 75.55859375 C-40.95663784 73.83059734 -42.86770046 69.18356025 -45.640625 64.34765625 C-46.22908203 63.38794922 -46.81753906 62.42824219 -47.42382812 61.43945312 C-52.42343259 53.04871159 -52.42343259 53.04871159 -51.703125 48.53515625 C-50.26293945 46.92553711 -50.26293945 46.92553711 -48.25390625 45.5625 C-47.52123535 45.05702637 -46.78856445 44.55155273 -46.03369141 44.03076172 C-43.09937538 42.14770914 -40.13651605 40.31750478 -37.15844727 38.50463867 C-27.06440065 32.2421787 -21.0608848 25.4174582 -14.703125 15.53515625 C-12.82457551 12.69486755 -10.89912176 9.89200214 -8.953125 7.09765625 C-8.529104 6.44047607 -8.10508301 5.7832959 -7.66821289 5.10620117 C-5.2822736 1.67061477 -4.2163401 0.60932341 0 0 Z" transform="translate(55.703125,53.46484375)"/><path fill="currentColor" d="M0 0 C5.43175149 0.94065488 7.86614484 5.27657509 11 9.51953125 C14.49885549 14.63854642 17.7951369 20.12283291 17 26.51953125 C15.22818943 31.72169653 12.7935934 36.02945213 8.75 39.76953125 C5.71438937 42.80514188 5.20049389 44.30915953 5 48.51953125 C6.27875 48.60203125 7.5575 48.68453125 8.875 48.76953125 C17.24658476 49.71725783 24.59656966 53.09053596 31 58.51953125 C31 59.50953125 31 60.49953125 31 61.51953125 C23.21231787 69.16164922 13.58622993 77.6899558 2.234375 77.6171875 C1.34492187 77.61396484 0.45546875 77.61074219 -0.4609375 77.60742188 C-1.84152344 77.59485352 -1.84152344 77.59485352 -3.25 77.58203125 C-4.18585938 77.57751953 -5.12171875 77.57300781 -6.0859375 77.56835938 C-8.39069041 77.55660043 -10.69531227 77.54016551 -13 77.51953125 C-11.77425668 74.23567939 -10.39720122 71.42105903 -8.4375 68.51953125 C-5.76279896 64.34121571 -5.76279896 64.34121571 -5 59.51953125 C-5.66129705 57.41502617 -6.43063704 55.4103499 -7.30859375 53.38671875 C-8 51.51953125 -8 51.51953125 -8 48.51953125 C-6.68 48.51953125 -5.36 48.51953125 -4 48.51953125 C-4.86819364 43.7926992 -5.89178446 41.31839318 -9.4375 38.01953125 C-13.89745051 33.85691078 -15.57509207 30.33454629 -16.5 24.20703125 C-15.40026686 16.09649934 -8.72731844 1.51137155 0 0 Z" transform="translate(72,-0.51953125)"/></svg></n-icon><span style="font-weight: bold;">+ colheita</span>
                         </n-button>
                     </template>
@@ -1875,8 +1886,8 @@
                     <template v-if="globalPlantioMode">
                         <div class="plantios-list-header">
                             <span style="display: flex; align-items: center; gap: 6px;">
-                                <svg viewBox="0 0 15 15" fill="none" style="width: 16px; height: 16px;"><path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor"/></svg>
-                                Selecionar planta
+                                <n-icon :size="16"><span class="planta-solo-icon" /></n-icon>
+                                Selecionar espécie plantada
                             </span>
                         </div>
                         <div style="max-height: 220px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column;">
@@ -1893,7 +1904,7 @@
                             >
                                 <div class="plantio-row-thumb">
                                     <img v-if="p.imagem_url" :src="p.imagem_url" alt="" />
-                                    <n-icon v-else :size="32" class="plantio-row-emoji-icon"><svg viewBox="0 0 15 15" fill="none"><path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor"/></svg></n-icon>
+                                    <n-icon v-else :size="32" class="plantio-row-emoji-icon"><span class="planta-solo-icon" /></n-icon>
                                 </div>
                                 <div class="plantio-row-body">
                                     <div class="plantio-row-meta">
@@ -1910,8 +1921,8 @@
                                 @click="openCreateModal"
                                 @keyup.enter="openCreateModal"
                             >
-                                <n-icon :size="20"><svg viewBox="0 0 15 15" fill="none"><path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor"/></svg></n-icon>
-                                <span style="font-size: 0.72rem;">+ planta</span>
+                                <n-icon :size="20"><span class="planta-solo-icon" /></n-icon>
+                                <span style="font-size: 0.72rem;">+ espécie plantada</span>
                             </div>
                         </div>
                     </template>
@@ -2536,9 +2547,20 @@
                         <span style="font-size: 2rem; line-height: 1; font-weight: 300;">✕</span>
                     </n-button>
                 </template>
-                <n-space vertical size="medium">
+                <n-space vertical size="medium" align="stretch">
+                    <template v-if="processamentoCreatePickColheita">
+                        <n-text depth="3" style="font-size: 0.85rem;">Colheita de origem</n-text>
+                        <n-select
+                            v-model:value="processamentoCreateColheitaId"
+                            :options="processamentoCreateColheitaOptions"
+                            :disabled="processamentoCreating"
+                            placeholder="Selecione a colheita"
+                            :consistent-menu-width="true"
+                            :menu-props="{ class: 'proc-select-menu' }"
+                        />
+                    </template>
                     <n-text depth="3" style="font-size: 0.85rem;">Tipo de processamento</n-text>
-                    <n-select v-model:value="processamentoForm.tipo" :options="PROCESSAMENTO_TIPOS" :disabled="processamentoCreating" placeholder="Selecione (opcional)" clearable />
+                    <n-select v-model:value="processamentoForm.tipo" :options="PROCESSAMENTO_TIPOS" :disabled="processamentoCreating" placeholder="Selecione (opcional)" clearable :consistent-menu-width="true" :menu-props="{ class: 'proc-select-menu' }" />
                     <n-date-picker v-model:value="processamentoForm.data" type="date" :disabled="processamentoCreating" format="dd/MM/yyyy" clearable placeholder="Data do processamento" />
                     <n-text depth="3" style="font-size: 0.85rem;">Taxa de germinação (%) e lote (opcional)</n-text>
                     <n-space :wrap="false" style="gap: 4px;">
@@ -2561,7 +2583,7 @@
                         </n-button>
                     </div>
 
-                    <n-button type="primary" block :loading="processamentoCreating" @click="handleCreateProcessamento">
+                    <n-button type="primary" style="width: max-content; display: block; margin: 0 auto;" :loading="processamentoCreating" :disabled="processamentoCreatePickColheita && !processamentoCreateColheitaId" @click="handleCreateProcessamento">
                         <span style="font-weight: bold;">+ processamento</span>
                     </n-button>
                 </n-space>
@@ -2766,7 +2788,7 @@
                 <n-icon :size="20">
                     <span class="planta-solo-icon" />
                 </n-icon>
-                <span>+ planta</span>
+                <span>+ espécie plantada</span>
             </button>
         </div>
         </template>
@@ -5164,6 +5186,11 @@ const processamentosLoadingId  = ref<string | null>(null)
 const showProcessamentoCreateModal = ref(false)
 const processamentoCreating        = ref(false)
 const processamentoCreateColheitaId = ref<string | null>(null)
+// When the create modal is launched from the planta card (not from inside a
+// specific colheita) the user must pick which colheita the processamento hangs
+// off of, so we show a colheita picker populated from that planta's colheitas.
+const processamentoCreatePickColheita = ref(false)
+const processamentoCreateColheitaOptions = ref<{ label: string; value: string }[]>([])
 const processamentoForm = ref<{ tipo: string | null; data: number | null; taxa: string; lote: string; descricao: string }>(
   { tipo: null, data: null, taxa: '', lote: '', descricao: '' },
 )
@@ -5872,6 +5899,31 @@ async function loadProcessamentosForColheita(colheitaId: string) {
 function openProcessamentoCreateForColheita(colheitaId: string) {
   closingDetailModalViaBack = false
   processamentoCreateColheitaId.value = colheitaId
+  processamentoCreatePickColheita.value = false // colheita is already known
+  processamentoForm.value = { tipo: null, data: null, taxa: '', lote: '', descricao: '' }
+  clearProcessamentoCreateFiles()
+  showProcessamentoCreateModal.value = true
+  history.pushState({ ...history.state, modal: 'processamento-create' }, '')
+}
+
+/**
+ * Open the processamento create modal from the planta card. A processamento
+ * hangs off a colheita, so we surface a picker of this planta's colheitas (the
+ * card already loaded them). Pre-selects the only colheita when there's just one.
+ */
+function openProcessamentoCreateForPlanta(plantaId: string) {
+  const colheitas = colheitasByPlanta.value[plantaId] ?? []
+  if (colheitas.length === 0) {
+    message.warning('Crie uma colheita primeiro — o processamento é registrado a partir de uma colheita.')
+    return
+  }
+  closingDetailModalViaBack = false
+  processamentoCreateColheitaOptions.value = colheitas.map((c) => ({
+    label: c.data_colheita ? new Date(c.data_colheita).toLocaleDateString('pt-BR') : 'Colheita sem data',
+    value: c.id,
+  }))
+  processamentoCreatePickColheita.value = true
+  processamentoCreateColheitaId.value = colheitas.length === 1 ? colheitas[0].id : null
   processamentoForm.value = { tipo: null, data: null, taxa: '', lote: '', descricao: '' }
   clearProcessamentoCreateFiles()
   showProcessamentoCreateModal.value = true
@@ -5885,6 +5937,7 @@ function cancelProcessamentoCreate() {
 // non-back close without cascade-closing the colheita modal underneath.
 function onProcessamentoCreateAfterLeave() {
   clearProcessamentoCreateFiles()
+  processamentoCreatePickColheita.value = false
   if (closingDetailModalViaBack) closingDetailModalViaBack = false
   else { suppressPopstateClose = true; history.back() }
 }
@@ -7045,4 +7098,18 @@ h1
         font-size: 0.82rem
     :deep(.n-tab-pane)
         display: none
+</style>
+
+<!--
+  Global override for the processamento modal's select dropdowns. EspecieProfile.vue
+  ships an unscoped `.n-base-select-menu { min-width: 320px }` that leaks app-wide
+  and forces every select menu to ≥320px, so these dropdowns rendered wider than
+  their (narrower) triggers. The teleported menu can't be reached from a scoped
+  block, so we tag it via `menu-props` and reset min-width here — letting
+  `consistent-menu-width` size the menu to match its select.
+-->
+<style>
+.proc-select-menu {
+  min-width: 0 !important;
+}
 </style>

@@ -2147,6 +2147,13 @@ h1
 
   .categoria-titulo
     font-size: 0.95rem
+
+// Naive UI renders the card body as `.n-card > .n-card-content` (hyphen form,
+// not the BEM `__content` targeted above), with its padding driven by inline
+// CSS vars on the card root that outweigh class selectors — so override the
+// content child directly with :deep to remove the padding entirely.
+:deep(.n-card > .n-card-content)
+  padding: 0
 </style>
 
 <!--

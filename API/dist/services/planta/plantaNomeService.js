@@ -3,7 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.PlantaNomeService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
-const plantaAuthService_1 = require("./plantaAuthService");
+const resourceAuthService_1 = require("../auth/resourceAuthService");
 /**
  * Append-only name history for plantas. The latest row is the current name.
  * (Same shape as UserProfileService.updateNome / GrupoNomeService.update.)
@@ -16,7 +16,7 @@ const plantaAuthService_1 = require("./plantaAuthService");
  */
 class PlantaNomeService {
     static async update(plantaId, userId, nome) {
-        await plantaAuthService_1.PlantaAuthService.assertCanManage(userId, plantaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
         const trimmed = (nome ?? '').trim();
         if (trimmed.length < 2)
             throw new errorHandler_1.ValidationError('Nome deve ter ao menos 2 caracteres');

@@ -1,6 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
-import { PlantioAuthService } from './plantioAuthService';
+import { ResourceAuthService } from '../auth/resourceAuthService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 
 /**
@@ -31,7 +31,7 @@ export class PlantioComentarioService {
         comentario: string,
         dataDoComentario?: string | null,
     ) {
-        await PlantioAuthService.assertCanManage(userId, plantioId);
+        await ResourceAuthService.assertCanManage(userId, 'plantio', plantioId);
 
         const trimmed = (comentario ?? '').trim();
         if (!trimmed) throw new ValidationError('Comentário não pode ser vazio');
@@ -59,7 +59,7 @@ export class PlantioComentarioService {
     }
 
     static async list(userId: string, plantioId: string) {
-        await PlantioAuthService.assertCanView(userId, plantioId);
+        await ResourceAuthService.assertCanView(userId, 'plantio', plantioId);
 
         const rows = await prisma.plantioComentario.findMany({
             where: { plantio_id: plantioId, deleted: false },
@@ -92,10 +92,10 @@ export class PlantioComentarioService {
 
         // Either the comment author or someone who can manage the plantio.
         const isAuthor    = existing.created_by === userId;
-        const isManager   = !isAuthor && (await PlantioAuthService.canManage(userId, plantioId));
+        const isManager   = !isAuthor && (await ResourceAuthService.canManage(userId, 'plantio', plantioId));
         if (!isAuthor && !isManager) {
             // Use the same error path as canManage for consistent UX.
-            await PlantioAuthService.assertCanManage(userId, plantioId);
+            await ResourceAuthService.assertCanManage(userId, 'plantio', plantioId);
         }
 
         await prisma.plantioComentario.update({

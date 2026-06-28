@@ -3,10 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.GastoService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
-const plantioAuthService_1 = require("../plantio/plantioAuthService");
-const colheitaAuthService_1 = require("../colheita/colheitaAuthService");
-const processamentoAuthService_1 = require("../processamento/processamentoAuthService");
-const plantaAuthService_1 = require("../planta/plantaAuthService");
+const resourceAuthService_1 = require("../auth/resourceAuthService");
 // Maps a target type to its FK column on `gasto`.
 const ALVO_FIELD = {
     plantio: 'plantio_id',
@@ -17,22 +14,14 @@ const ALVO_FIELD = {
 const NOME_MAX = 255;
 const DESCRICAO_MAX = 2000;
 class GastoService {
-    // ── Authorization (owner-only; delegates to each entity's AuthService) ─────
+    // ── Authorization (owner-only) ──────────────────────────────────────────────
+    // A gasto's permission is "can you manage its target", so we defer to the
+    // shared ResourceAuthService. GastoAlvoTipo is the same union as ResourceTipo.
     static async assertCanManage(userId, tipo, alvoId) {
-        switch (tipo) {
-            case 'plantio': return plantioAuthService_1.PlantioAuthService.assertCanManage(userId, alvoId);
-            case 'colheita': return colheitaAuthService_1.ColheitaAuthService.assertCanManage(userId, alvoId);
-            case 'processamento': return processamentoAuthService_1.ProcessamentoAuthService.assertCanManage(userId, alvoId);
-            case 'planta': return plantaAuthService_1.PlantaAuthService.assertCanManage(userId, alvoId);
-        }
+        return resourceAuthService_1.ResourceAuthService.assertCanManage(userId, tipo, alvoId);
     }
     static async canManage(userId, tipo, alvoId) {
-        switch (tipo) {
-            case 'plantio': return plantioAuthService_1.PlantioAuthService.canManage(userId, alvoId);
-            case 'colheita': return colheitaAuthService_1.ColheitaAuthService.canManage(userId, alvoId);
-            case 'processamento': return processamentoAuthService_1.ProcessamentoAuthService.canManage(userId, alvoId);
-            case 'planta': return plantaAuthService_1.PlantaAuthService.canManage(userId, alvoId);
-        }
+        return resourceAuthService_1.ResourceAuthService.canManage(userId, tipo, alvoId);
     }
     static parseDate(d) {
         if (!d)

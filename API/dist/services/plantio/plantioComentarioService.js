@@ -3,7 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.PlantioComentarioService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
-const plantioAuthService_1 = require("./plantioAuthService");
+const resourceAuthService_1 = require("../auth/resourceAuthService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
 /**
  * Dated comments on a plantio. Many comments per plantio over time. Soft-delete
@@ -29,7 +29,7 @@ class PlantioComentarioService {
         return parsed;
     }
     static async add(userId, plantioId, comentario, dataDoComentario) {
-        await plantioAuthService_1.PlantioAuthService.assertCanManage(userId, plantioId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'plantio', plantioId);
         const trimmed = (comentario ?? '').trim();
         if (!trimmed)
             throw new errorHandler_1.ValidationError('Comentário não pode ser vazio');
@@ -55,7 +55,7 @@ class PlantioComentarioService {
         return { ...row, creator: (0, userProfileSelect_1.toUserProfile)(row.creator) };
     }
     static async list(userId, plantioId) {
-        await plantioAuthService_1.PlantioAuthService.assertCanView(userId, plantioId);
+        await resourceAuthService_1.ResourceAuthService.assertCanView(userId, 'plantio', plantioId);
         const rows = await prismaClient_1.prisma.plantioComentario.findMany({
             where: { plantio_id: plantioId, deleted: false },
             // Chronological (oldest first). Undated comments go at the end —
@@ -85,10 +85,10 @@ class PlantioComentarioService {
         }
         // Either the comment author or someone who can manage the plantio.
         const isAuthor = existing.created_by === userId;
-        const isManager = !isAuthor && (await plantioAuthService_1.PlantioAuthService.canManage(userId, plantioId));
+        const isManager = !isAuthor && (await resourceAuthService_1.ResourceAuthService.canManage(userId, 'plantio', plantioId));
         if (!isAuthor && !isManager) {
             // Use the same error path as canManage for consistent UX.
-            await plantioAuthService_1.PlantioAuthService.assertCanManage(userId, plantioId);
+            await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'plantio', plantioId);
         }
         await prismaClient_1.prisma.plantioComentario.update({
             where: { id: comentarioId },

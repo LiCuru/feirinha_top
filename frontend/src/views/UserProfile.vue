@@ -105,118 +105,15 @@
       <n-empty v-else-if="!podeVer" description="Este perfil é privado." />
       <n-empty v-else-if="produtos.length === 0" description="Este vendedor ainda não tem produtos à venda" />
       <div v-else class="grid">
-        <!--
-          Cards mirror the Mercado.vue listing: photo carousel + title + price +
-          description + expandable reviews + cart-line stepper. Only the title
-          and photo slides navigate to the product detail (in /mercado, where
-          the buy/PIX flow lives); the stepper and review toggle handle their
-          own clicks inline. The cart-line stepper writes to the same
-          CartStore as Mercado, so the badge in the top menu updates live.
-        -->
-        <div v-for="p in produtos" :key="p.id" class="produto-card">
-          <n-carousel
-            v-if="p.imagens.length > 0"
-            :show-dots="p.imagens.length > 1"
-            :show-arrow="p.imagens.length > 1"
-            :autoplay="false"
-            class="produto-carousel"
-          >
-            <div
-              v-for="img in p.imagens"
-              :key="img.id"
-              class="produto-carousel-slide"
-              @click="abrirNoMercado(p.id)"
-            >
-              <img :src="img.imagem_url ?? ''" :alt="p.titulo ?? 'Produto'" />
-            </div>
-          </n-carousel>
-          <div v-else class="produto-carousel produto-carousel-empty" @click="abrirNoMercado(p.id)">
-            <span class="produto-emoji">🧺</span>
-          </div>
-
-          <div class="produto-info">
-            <div class="produto-titulo clickable" @click="abrirNoMercado(p.id)">
-              {{ p.titulo ?? 'Produto' }}
-            </div>
-            <div class="produto-preco">
-              {{ formatBRL(p.preco) }}<span class="produto-unidade"> / {{ p.unidade ?? 'un' }}</span>
-            </div>
-            <p v-if="p.descricao" class="produto-descricao">{{ p.descricao }}</p>
-
-            <!-- Rating summary + expand toggle (lazy loads the full list). -->
-            <div class="produto-rating-row">
-              <span v-if="p.avaliacao_count" class="produto-nota">
-                ★ {{ p.avaliacao_media?.toFixed(1) }} ({{ p.avaliacao_count }})
-              </span>
-              <span v-else class="produto-nota muted">Sem avaliações</span>
-              <n-button
-                v-if="p.avaliacao_count > 0"
-                text size="tiny"
-                class="ver-avaliacoes"
-                @click="toggleAvaliacoes(p.id)"
-              >
-                {{ avaliacoesExpandidas[p.id] ? 'Ocultar avaliações ▴' : 'Ver avaliações ▾' }}
-              </n-button>
-            </div>
-
-            <!-- Inline reviews — fetched on first expand, cached per id. -->
-            <div v-if="avaliacoesExpandidas[p.id]" class="avaliacoes-inline">
-              <n-spin v-if="loadingAvaliacoes[p.id]" size="small" />
-              <template v-else-if="avaliacoesPorProduto[p.id]?.avaliacoes?.length">
-                <div
-                  v-for="a in avaliacoesPorProduto[p.id]!.avaliacoes"
-                  :key="a.id"
-                  class="avaliacao-item"
-                >
-                  <div class="avaliacao-topo">
-                    <span class="avaliacao-estrelas">{{ '★'.repeat(a.nota) }}{{ '☆'.repeat(5 - a.nota) }}</span>
-                    <span class="avaliacao-autor">{{ nomeUser(a.autor) }}</span>
-                  </div>
-                  <div
-                    v-for="c in a.comentarios" :key="c.id"
-                    class="avaliacao-comentario"
-                  >
-                    <strong>{{ nomeUser(c.autor) }}:</strong> {{ c.comentario }}
-                  </div>
-                </div>
-              </template>
-              <div v-else class="muted">Sem avaliações.</div>
-            </div>
-
-            <!-- Provenance — links to the plantio/colheita this seed came from. -->
-            <div v-if="p.plantio || p.colheita || p.processamento" class="produto-provenancia">
-              <n-button v-if="p.plantio" text size="tiny" class="provenancia-link" @click.stop="verPlantio(p.plantio.id)">
-                🌱 Ver plantio
-              </n-button>
-              <n-button v-if="p.colheita" text size="tiny" class="provenancia-link" @click.stop="verColheita(p.colheita.id)">
-                🧺 Ver colheita
-              </n-button>
-              <n-button v-if="p.processamento" text size="tiny" class="provenancia-link" @click.stop="verProcessamento(p.processamento.id)">
-                🧪 Ver processamento
-              </n-button>
-            </div>
-
-            <!--
-              Same `[ − ] N [ + ]` cart-line stepper as Mercado: 0 removes, any
-              positive value upserts the cart line, capped at stock. Writes to
-              the shared CartStore so the top-menu badge updates live.
-            -->
-            <div class="produto-acoes-inline">
-              <n-input-number
-                :value="cartStore.quantityOf(p.variantes?.[0]?.id ?? p.id)"
-                :min="0"
-                :max="Math.max(0, p.quantidade_disponivel)"
-                :disabled="p.quantidade_disponivel < 1"
-                :show-button="true"
-                button-placement="both"
-                :input-props="noKeyboardInput"
-                size="small"
-                style="width: 130px;"
-                @update:value="(v) => onCardStepperChange(p, v)"
-              />
-            </div>
-          </div>
-        </div>
+        <ProdutoCard
+          v-for="p in produtos"
+          :key="p.id"
+          :produto="p"
+          :is-own="p.vendedor?.id === authStore.user?.id"
+          @ver-produto="abrirNoMercado"
+          @ver-provenancia="onVerProvenancia"
+          @conversar="conversar"
+        />
       </div>
     </div>
 
@@ -241,6 +138,7 @@
         </button>
       </div>
     </template>
+    <ChatModal v-model:show="showChat" />
   </div>
 </template>
 
@@ -249,8 +147,10 @@ import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { darkTheme, useMessage } from 'naive-ui'
 import { api } from '../utils/api'
-import { useCartStore } from '../stores/CartStore'
 import { useAuthStore } from '../stores/AuthStore'
+import { useChatStore } from '../stores/ChatStore'
+import ProdutoCard from '../components/ProdutoCard.vue'
+import ChatModal from '../components/ChatModal.vue'
 import API_BASE from '../environment/environment'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
@@ -276,20 +176,22 @@ interface Produto {
   plantio: ProvenanciaRef | null; colheita: ProvenanciaRef | null; processamento: ProvenanciaRef | null
 }
 interface ProvenanciaRef { id: string; data_plantio?: string | null; data_colheita?: string | null; data_processamento?: string | null; especie_nome: string | null }
-interface AvalComentario { id: string; comentario: string; autor: UserRef | null; created_at: string }
-interface AvalItem { id: string; nota: number; autor: UserRef | null; comentarios: AvalComentario[] }
-interface Avaliacoes { media: number | null; total: number; avaliacoes: AvalItem[] }
 
 const route = useRoute()
 const router = useRouter()
-const cartStore = useCartStore()
 const message = useMessage()
-
-// Cart steppers update only via the +/- buttons. `readonly` on the native input
-// suppresses the mobile soft-keyboard (and free typing) while keeping the
-// component's own `readonly` prop false so the buttons stay live.
-const noKeyboardInput = { readonly: true, inputmode: 'none' } as const
 const authStore = useAuthStore()
+const chatStore = useChatStore()
+
+// Direct chat thread with this seller, opened from a card's "Falar com
+// vendedor" button. Reuses the same ChatModal drawer as the rest of the app.
+const showChat = ref(false)
+async function conversar(produto: { vendedor?: { id: string } | null }) {
+  if (!produto.vendedor?.id) return
+  const conv = await chatStore.openComVendedor(produto.vendedor.id)
+  if (!conv) { message.error('Não foi possível abrir a conversa'); return }
+  showChat.value = true
+}
 
 // Public-profile state. `perfilPublico` is this profile's opt-in flag (fetched
 // from the public by-slug endpoint). Logged-out visitors only see the storefront
@@ -343,31 +245,6 @@ const initials = computed(() => {
   const second = parts[1]?.[0] ?? ''
   return ((first + second) || first || '?').toUpperCase()
 })
-
-// Lazy-loaded reviews — only fetched the first time the user expands a card.
-const avaliacoesExpandidas = ref<Record<string, boolean>>({})
-const avaliacoesPorProduto = ref<Record<string, Avaliacoes>>({})
-const loadingAvaliacoes = ref<Record<string, boolean>>({})
-
-async function toggleAvaliacoes(produtoId: string) {
-  const open = !avaliacoesExpandidas.value[produtoId]
-  avaliacoesExpandidas.value[produtoId] = open
-  if (open && !avaliacoesPorProduto.value[produtoId]) {
-    loadingAvaliacoes.value[produtoId] = true
-    try {
-      const r = await api.get(`/auth/produtos/${produtoId}/avaliacoes`)
-      if (r.ok) avaliacoesPorProduto.value[produtoId] = await r.json()
-    } catch { /* swallow — the empty state will render */ }
-    finally { loadingAvaliacoes.value[produtoId] = false }
-  }
-}
-
-function formatBRL(v: number | null | undefined): string {
-  return v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-}
-function nomeUser(u: UserRef | null): string {
-  return u?.nome ?? u?.username_slug ?? 'usuário'
-}
 
 async function loadProdutos() {
   if (!slug.value) return
@@ -447,33 +324,17 @@ function verPlantio(id: string) { router.push({ name: 'plantio-detail', params: 
 function verColheita(id: string) { router.push({ name: 'colheita-detail', params: { colheitaId: id } }) }
 function verProcessamento(id: string) { router.push({ name: 'processamento-detail', params: { processamentoId: id } }) }
 
+// Maps the card's provenance-slide click to the right detail route.
+function onVerProvenancia(payload: { kind: 'plantio' | 'colheita' | 'processamento'; id: string }) {
+  if (payload.kind === 'plantio') verPlantio(payload.id)
+  else if (payload.kind === 'colheita') verColheita(payload.id)
+  else verProcessamento(payload.id)
+}
+
 // A non-owner profile is nested under Mercado's "Sementes & Produtos" sub-tab;
 // these strip buttons jump back into the marketplace's comprar sub-views.
 function onMercadoSubtab(v: string | number) {
   router.push({ name: 'mercado', query: { aba: v === 'compras' ? 'compras' : 'produtos' } })
-}
-
-// Cart stepper — same as Mercado's onCardStepperChange. Cart lines key on the
-// VARIANT id (produto_unidade_tipo), not the listing id, and setQuantity takes
-// (produto, variante, value). The old `setQuantity(p, v)` call was missing the
-// variante, so the write was invalid and the + button did nothing.
-async function onCardStepperChange(produto: Produto, v: number | null) {
-  const variante = produto.variantes?.[0]
-  if (!variante) return
-  const anterior = cartStore.quantityOf(variante.id)
-  const res = await cartStore.setQuantity(
-    { id: produto.id, titulo: produto.titulo, vendedor: produto.vendedor },
-    {
-      id: variante.id, unidade: variante.unidade,
-      quantidade_por_unidade: variante.quantidade_por_unidade,
-      rotulo: variante.rotulo, preco: variante.preco, disponivel: variante.disponivel,
-    },
-    v,
-  )
-  if (!res.ok) { message.error(res.error ?? 'Não foi possível atualizar o carrinho'); return }
-  if (typeof v === 'number' && Number.isFinite(v) && v > anterior) {
-    message.success(`"${produto.titulo ?? 'Item'}" adicionado ao carrinho`)
-  }
 }
 
 watch(slug, init)
@@ -574,7 +435,8 @@ $tablet: 640px
 
 .grid
   display: grid
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr))
+  // Match Mercado's grid exactly: two products per line, one per line on mobile.
+  grid-template-columns: repeat(2, 1fr)
   gap: 12px
   @media (max-width: $tablet)
     grid-template-columns: 1fr

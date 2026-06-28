@@ -97,260 +97,18 @@
             <n-spin v-if="loadingProdutos" />
             <n-empty v-else-if="produtos.length === 0" description="Nenhum produto à venda" />
             <div v-else class="grid">
-              <!--
-                Each card hosts interactive controls (quantity + add-to-cart +
-                expandable reviews) directly. The title and the photo carousel
-                slides navigate to the product's dedicated page (`verProduto`);
-                everything else is its own affordance.
-              -->
-              <div v-for="p in produtos" :key="p.id" class="produto-card">
-                <!--
-                  Denounce affordance — `n-button text type="error"` carrying a
-                  Material `alert-circle` glyph. Same shape MinhasPlantas uses
-                  for its trash-can affordances (text button, size="small",
-                  red icon via `type="error"`, SVG in the `#icon` slot at 16px).
-                  Pinned to the top-right corner of the card via the absolute-
-                  positioning wrapper below. Available to every authenticated
-                  user, including the seller themselves. `@click.stop` so a tap
-                  doesn't bubble into the card's other click handlers (carousel
-                  → produto modal; seller header → vendor profile).
-                -->
-                <n-button
-                  text
-                  size="small"
-                  type="error"
-                  class="denunciar-icon-btn"
-                  title="Denunciar este produto"
-                  @click.stop="abrirDenuncia(p)"
-                >
-                  <template #icon>
-                    <n-icon :size="22">
-                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M13,14H11V10H13M13,18H11V16H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z"/></svg>
-                    </n-icon>
-                  </template>
-                </n-button>
-                <!--
-                  Seller header — circular avatar (initials fallback) + name,
-                  clickable to the seller's public profile at `/u/<slug>` where
-                  all of their listings are shown.
-                -->
-                <div
-                  class="produto-seller"
-                  :class="{ 'is-link': !!p.vendedor?.username_slug }"
-                  @click="goToVendedor(p.vendedor)"
-                >
-                  <!--
-                    Conditional render: a default slot on `n-avatar` takes
-                    precedence over the `src` prop in Naive UI 2.43 (the slot
-                    becomes the avatar contents even when an image URL is set).
-                    So when the vendedor has an avatar URL, render the image-
-                    only variant; when they don't, render the initials slot.
-                    Same pattern is used in the cart-modal vendor header below
-                    and in UserProfile's seller-header.
-                  -->
-                  <n-avatar
-                    v-if="p.vendedor?.avatar_url"
-                    round
-                    :size="28"
-                    class="seller-avatar"
-                    :src="p.vendedor.avatar_url"
-                    object-fit="cover"
-                  />
-                  <n-avatar
-                    v-else
-                    round
-                    :size="28"
-                    class="seller-avatar"
-                  >{{ initialsFromUser(p.vendedor) }}</n-avatar>
-                  <span class="produto-seller-nome">{{ nomeUser(p.vendedor) }}</span>
-                </div>
-
-                <!--
-                  Photo carousel mirrors the MinhasPlantas pattern: dots + arrows
-                  only when there is more than one image, autoplay off. Tapping
-                  the image (the slide) opens the product modal.
-                -->
-                <n-carousel
-                  v-if="p.imagens.length > 0 || provSlides(p).length > 0"
-                  :show-dots="(p.imagens.length + provSlides(p).length) > 1"
-                  :show-arrow="(p.imagens.length + provSlides(p).length) > 1"
-                  :autoplay="false"
-                  class="produto-carousel"
-                >
-                  <div
-                    v-for="img in p.imagens"
-                    :key="img.id"
-                    class="produto-carousel-slide"
-                    @click="verProduto(p.id)"
-                  >
-                    <img :src="img.imagem_url ?? ''" :alt="p.titulo ?? 'Produto'" />
-                  </div>
-                  <!--
-                    Provenance slides — appended after the product photos. Each
-                    previews the linked record's first photo behind a shaded
-                    overlay, with the matching MinhasPlantas icon + a big white
-                    "Ver …" label centered. Tapping opens that record's page.
-                  -->
-                  <div
-                    v-for="s in provSlides(p)"
-                    :key="s.kind"
-                    class="produto-carousel-slide produto-prov-slide"
-                    @click="verProvenancia(s.kind, s.id)"
-                  >
-                    <img v-if="s.imagem_url" :src="s.imagem_url" :alt="s.label" />
-                    <div v-else class="produto-prov-noimg" />
-                    <div class="produto-prov-overlay">
-                      <n-icon :size="52" class="produto-prov-icon">
-                        <svg v-if="s.kind === 'plantio'" viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg>
-                        <svg v-else-if="s.kind === 'colheita'" viewBox="0 0 128 128"><path fill="currentColor" d="M0 0 C3.296875 0.53515625 3.296875 0.53515625 5.296875 2.53515625 C6.26689678 7.83420087 4.20562207 10.75519272 1.33789062 14.95898438 C0.54415039 16.07950195 0.54415039 16.07950195 -0.265625 17.22265625 C-1.31780329 18.72013369 -2.36125556 20.22379261 -3.39453125 21.734375 C-3.86060791 22.39268311 -4.32668457 23.05099121 -4.80688477 23.72924805 C-6.04367848 25.68849159 -6.04367848 25.68849159 -4.703125 28.53515625 C-0.47145016 28.66011485 3.75920673 28.75012102 7.9921875 28.80981445 C9.42759948 28.8347348 10.86288757 28.868685 12.29785156 28.91235352 C25.53128917 29.30455791 33.86228461 26.3863335 43.671875 17.34765625 C52.37477225 9.47315294 52.37477225 9.47315294 58.171875 9.66015625 C62.29874084 10.32478258 65.1506234 11.70352981 68.296875 14.53515625 C68.93335292 17.25013239 68.63727469 18.91913196 67.29101562 21.35546875 C65.85224102 23.50627926 64.34371888 25.58571743 62.796875 27.66015625 C62.24950684 28.41135742 61.70213867 29.16255859 61.13818359 29.93652344 C60.03897308 31.44369836 58.93535465 32.9476693 57.82714844 34.44824219 C56.50208242 36.25530414 55.20684312 38.07693263 53.9296875 39.91796875 C47.5956538 48.96306746 42.13234268 53.61030565 31.296875 56.53515625 C28.47085627 56.99695269 25.63923737 57.29300967 22.7890625 57.5625 C22.02224152 57.63509033 21.25542053 57.70768066 20.46536255 57.7824707 C18.86073154 57.93251733 17.25607604 58.08230234 15.65139771 58.23184204 C-0.74420368 59.82420245 -12.76137474 63.15726692 -26.88671875 71.8671875 C-29.86338268 73.61717112 -32.05640008 74.63217729 -35.4296875 75.55859375 C-40.95663784 73.83059734 -42.86770046 69.18356025 -45.640625 64.34765625 C-46.22908203 63.38794922 -46.81753906 62.42824219 -47.42382812 61.43945312 C-52.42343259 53.04871159 -52.42343259 53.04871159 -51.703125 48.53515625 C-50.26293945 46.92553711 -50.26293945 46.92553711 -48.25390625 45.5625 C-47.52123535 45.05702637 -46.78856445 44.55155273 -46.03369141 44.03076172 C-43.09937538 42.14770914 -40.13651605 40.31750478 -37.15844727 38.50463867 C-27.06440065 32.2421787 -21.0608848 25.4174582 -14.703125 15.53515625 C-12.82457551 12.69486755 -10.89912176 9.89200214 -8.953125 7.09765625 C-8.529104 6.44047607 -8.10508301 5.7832959 -7.66821289 5.10620117 C-5.2822736 1.67061477 -4.2163401 0.60932341 0 0 Z" transform="translate(55.703125,53.46484375)"/><path fill="currentColor" d="M0 0 C5.43175149 0.94065488 7.86614484 5.27657509 11 9.51953125 C14.49885549 14.63854642 17.7951369 20.12283291 17 26.51953125 C15.22818943 31.72169653 12.7935934 36.02945213 8.75 39.76953125 C5.71438937 42.80514188 5.20049389 44.30915953 5 48.51953125 C6.27875 48.60203125 7.5575 48.68453125 8.875 48.76953125 C17.24658476 49.71725783 24.59656966 53.09053596 31 58.51953125 C31 59.50953125 31 60.49953125 31 61.51953125 C23.21231787 69.16164922 13.58622993 77.6899558 2.234375 77.6171875 C1.34492187 77.61396484 0.45546875 77.61074219 -0.4609375 77.60742188 C-1.84152344 77.59485352 -1.84152344 77.59485352 -3.25 77.58203125 C-4.18585938 77.57751953 -5.12171875 77.57300781 -6.0859375 77.56835938 C-8.39069041 77.55660043 -10.69531227 77.54016551 -13 77.51953125 C-11.77425668 74.23567939 -10.39720122 71.42105903 -8.4375 68.51953125 C-5.76279896 64.34121571 -5.76279896 64.34121571 -5 59.51953125 C-5.66129705 57.41502617 -6.43063704 55.4103499 -7.30859375 53.38671875 C-8 51.51953125 -8 51.51953125 -8 48.51953125 C-6.68 48.51953125 -5.36 48.51953125 -4 48.51953125 C-4.86819364 43.7926992 -5.89178446 41.31839318 -9.4375 38.01953125 C-13.89745051 33.85691078 -15.57509207 30.33454629 -16.5 24.20703125 C-15.40026686 16.09649934 -8.72731844 1.51137155 0 0 Z" transform="translate(72,-0.51953125)"/></svg>
-                        <svg v-else viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg>
-                      </n-icon>
-                      <span class="produto-prov-label">{{ s.label }}</span>
-                    </div>
-                  </div>
-                </n-carousel>
-                <div v-else class="produto-carousel produto-carousel-empty" @click="verProduto(p.id)">
-                  <span class="produto-emoji">🧺</span>
-                </div>
-
-                <div class="produto-info">
-                  <div class="produto-titulo clickable" @click="verProduto(p.id)">
-                    {{ p.titulo ?? 'Produto' }}
-                  </div>
-                  <div class="produto-preco">
-                    <template v-if="(p.variantes?.length ?? 0) > 1">
-                      <span class="produto-preco-desde">desde</span>
-                      {{ formatBRL(p.preco_min) }}<span class="produto-unidade"> · {{ p.variantes.length }} opções</span>
-                    </template>
-                    <template v-else>
-                      {{ formatBRL(p.preco) }}<span class="produto-unidade"> / {{ p.unidade ?? 'un' }}</span>
-                    </template>
-                  </div>
-                  <p v-if="p.descricao" class="produto-descricao">{{ p.descricao }}</p>
-
-                  <!-- Message the seller — opens a direct chat thread. -->
-                  <n-button
-                    v-if="podeFalarComVendedor(p)"
-                    size="tiny"
-                    tertiary
-                    class="falar-vendedor"
-                    @click.stop="conversarVendedor(p)"
-                  >
-                    💬 Falar com vendedor
-                  </n-button>
-
-                  <!-- Rating summary + expand toggle (lazy loads the full list). -->
-                  <div class="produto-rating-row">
-                    <span v-if="p.avaliacao_count" class="produto-nota">
-                      ★ {{ p.avaliacao_media?.toFixed(1) }} ({{ p.avaliacao_count }})
-                    </span>
-                    <span v-else class="produto-nota muted">Sem avaliações</span>
-                    <n-button
-                      v-if="p.avaliacao_count > 0"
-                      text size="tiny"
-                      class="ver-avaliacoes"
-                      @click="toggleAvaliacoes(p.id)"
-                    >
-                      {{ avaliacoesExpandidas[p.id] ? 'Ocultar avaliações ▴' : 'Ver avaliações ▾' }}
-                    </n-button>
-                  </div>
-
-                  <!--
-                    Inline rating widget. The gate ("must have bought") is the
-                    same on both ends:
-                      • bought  → live n-rate (AvaliacaoService.rate is an
-                        upsert per (produto, usuário), so re-rating updates)
-                      • logged-in non-buyer → a small disabled hint so the
-                        gate is *discoverable* — silently hiding the widget
-                        made unbought cards look like the feature was missing
-                      • seller viewing own listing → render nothing (rating
-                        your own produto is blocked server-side too)
-                      • logged-out → render nothing (no useful action to show)
-                  -->
-                  <div
-                    v-if="!isOwnProduto(p) && (authStore.user || comprouProduto(p.id))"
-                    class="produto-avaliar-row"
-                    :class="{ 'is-disabled': !comprouProduto(p.id) }"
-                  >
-                    <template v-if="comprouProduto(p.id)">
-                      <span class="produto-avaliar-label">Sua nota:</span>
-                      <!--
-                        Clicking a star no longer fires the POST directly —
-                        it opens `abrirAvaliarModal` with the star count
-                        pre-seeded, so the user can write an optional
-                        comment alongside the rating. The modal handles
-                        the actual submit + (optional) comment-post.
-                      -->
-                      <n-rate
-                        size="small"
-                        :value="minhaNotaCard[p.id] ?? 0"
-                        @update:value="(v) => abrirAvaliarModal(p, v)"
-                      />
-                    </template>
-                    <template v-else>
-                      <span class="produto-avaliar-label">Só quem comprou pode avaliar</span>
-                    </template>
-                  </div>
-
-                  <!-- Inline reviews — fetched on first expand, cached per id. -->
-                  <div v-if="avaliacoesExpandidas[p.id]" class="avaliacoes-inline">
-                    <n-spin v-if="loadingAvaliacoes[p.id]" size="small" />
-                    <template v-else-if="avaliacoesPorProduto[p.id]?.avaliacoes?.length">
-                      <div
-                        v-for="a in avaliacoesPorProduto[p.id]!.avaliacoes"
-                        :key="a.id"
-                        class="avaliacao-item"
-                      >
-                        <div class="avaliacao-topo">
-                          <span class="avaliacao-estrelas">{{ '★'.repeat(a.nota) }}{{ '☆'.repeat(5 - a.nota) }}</span>
-                          <span class="avaliacao-autor">{{ nomeUser(a.autor) }}</span>
-                        </div>
-                        <div
-                          v-for="c in a.comentarios" :key="c.id"
-                          class="avaliacao-comentario"
-                        >
-                          <strong>{{ nomeUser(c.autor) }}:</strong> {{ c.comentario }}
-                        </div>
-                      </div>
-                    </template>
-                    <div v-else class="muted">Sem avaliações.</div>
-                  </div>
-
-                  <!--
-                    Single-variant listings keep the inline stepper: its
-                    value is the current cart quantity (0 = not added),
-                    `[-]` / `[+]` decrement / increment and a 0 deletes
-                    the line. Multi-variant listings can't be added
-                    inline (the user has to pick a variant first), so we
-                    render a "Ver opções" affordance that opens the modal.
-                  -->
-                  <div class="produto-acoes-inline">
-                    <template v-if="(p.variantes?.length ?? 0) > 1">
-                      <n-button
-                        size="small"
-                        type="primary"
-                        :disabled="p.quantidade_disponivel < 1"
-                        @click="verProduto(p.id)"
-                      >
-                        Ver opções ({{ p.variantes.length }})
-                      </n-button>
-                    </template>
-                    <n-input-number
-                      v-else
-                      :value="cartStore.quantityOf(p.variantes?.[0]?.id ?? p.id)"
-                      :min="0"
-                      :max="Math.max(0, p.quantidade_disponivel)"
-                      :disabled="p.quantidade_disponivel < 1"
-                      :show-button="true"
-                      button-placement="both"
-                      :input-props="numericKeypadInput"
-                      size="small"
-                      style="width: 130px;"
-                      @update:value="(v) => onCardStepperChange(p, v)"
-                    />
-                  </div>
-                </div>
-              </div>
+              <ProdutoCard
+                v-for="p in produtos"
+                :key="p.id"
+                :produto="p"
+                :comprou="comprouProduto(p.id)"
+                :is-own="isOwnProduto(p)"
+                :minha-nota="p.minha_nota ?? 0"
+                @ver-produto="verProduto"
+                @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id)"
+                @go-vendedor="goToVendedor"
+                @conversar="conversarVendedor"
+              />
             </div>
             <div v-if="produtosTotal > pageSize" class="pager">
               <n-button size="small" :disabled="page <= 1" @click="mudarPagina(-1)">Anterior</n-button>
@@ -1309,118 +1067,7 @@
         </template>
       </n-modal>
 
-      <!-- ══════════════ AVALIAR PRODUTO MODAL ══════════════ -->
-      <!--
-        Two-field form: live n-rate (so the user can fine-tune the star
-        count they clicked on the card) + optional textarea for a comment.
-        Submitting with an empty textarea posts only the rating; non-empty
-        posts the rating *and* appends a comment to the resulting avaliacao
-        row. Auto-sizes to 3–6 rows so it fits on a phone but expands when
-        the user actually wants to write something.
-      -->
-      <n-modal
-        v-model:show="showAvaliarModal"
-        preset="card"
-        :title="`Avaliar — ${avaliarTarget?.titulo ?? ''}`"
-        style="width: 92vw; max-width: 440px;"
-      >
-        <div class="avaliar-modal-row">
-          <span class="avaliar-modal-label">Sua nota</span>
-          <!--
-            Explicit `:value` + `@update:value` instead of `v-model:value`.
-            Same shape Vue's v-model desugars to, but easier to reason about
-            here because the modal teleports out of the card tree — wiring
-            the write-back by hand makes the click-to-state path obvious if
-            the rating ever stops reflecting in submit.
-          -->
-          <n-rate
-            :value="avaliarNota"
-            size="large"
-            :allow-half="false"
-            @update:value="(v) => (avaliarNota = v ?? 0)"
-          />
-        </div>
-        <div class="avaliar-modal-row stacked">
-          <span class="avaliar-modal-label">
-            Comentário <span class="avaliar-modal-opt">(opcional)</span>
-          </span>
-          <n-input
-            v-model:value="avaliarComentario"
-            type="textarea"
-            placeholder="Conte o que achou do produto…"
-            :autosize="{ minRows: 3, maxRows: 6 }"
-            :maxlength="600"
-            show-count
-          />
-        </div>
-        <template #footer>
-          <div class="avaliar-modal-actions">
-            <n-button @click="showAvaliarModal = false">Cancelar</n-button>
-            <n-button
-              type="primary"
-              :disabled="!avaliarNota"
-              :loading="enviandoAvaliacao"
-              @click="confirmarAvaliacao"
-            >
-              Enviar avaliação
-            </n-button>
-          </div>
-        </template>
-      </n-modal>
 
-      <!--
-        Denúncia modal — fires against `/auth/produtos/:id/denuncias`. Motives
-        align with the backend `denuncia_produto.motivo` CHECK enum:
-        'ofensivo' / 'sementes_ilegais' / 'outro'. Detalhe is optional but
-        becomes mandatory for 'outro' so a moderator has something to read.
-      -->
-      <n-modal
-        v-model:show="showDenunciaModal"
-        preset="card"
-        :title="`Denunciar ${denunciaProduto?.titulo ?? 'produto'}`"
-        style="width: 92vw; max-width: 460px;"
-      >
-        <template v-if="denunciaProduto">
-          <p class="modal-sub" style="margin-bottom: 12px;">
-            Denúncias são revisadas pela moderação. Use esta opção quando o anúncio
-            for ofensivo ou estiver desrespeitando a legislação brasileira de
-            sementes (Lei nº 10.711/2003).
-          </p>
-          <n-form-item label="Motivo" :show-feedback="false" style="margin-bottom: 12px;">
-            <n-radio-group v-model:value="denunciaMotivo">
-              <n-space vertical>
-                <n-radio value="ofensivo">Conteúdo ofensivo</n-radio>
-                <n-radio value="sementes_ilegais">Venda ilegal de sementes (Lei 10.711/2003)</n-radio>
-                <n-radio value="outro">Outro</n-radio>
-              </n-space>
-            </n-radio-group>
-          </n-form-item>
-          <n-form-item
-            :label="denunciaMotivo === 'outro' ? 'Detalhamento (obrigatório)' : 'Detalhamento (opcional)'"
-            :show-feedback="false"
-          >
-            <n-input
-              v-model:value="denunciaDetalhe"
-              type="textarea"
-              :rows="3"
-              maxlength="2000"
-              show-count
-              placeholder="O que você quer relatar?"
-            />
-          </n-form-item>
-          <n-space justify="end" style="margin-top: 16px;">
-            <n-button @click="showDenunciaModal = false">Cancelar</n-button>
-            <n-button
-              type="error"
-              :loading="denunciando"
-              :disabled="!denunciaMotivo || (denunciaMotivo === 'outro' && !denunciaDetalhe.trim())"
-              @click="confirmarDenuncia"
-            >
-              Enviar denúncia
-            </n-button>
-          </n-space>
-        </template>
-      </n-modal>
     </div>
   </n-dialog-provider>
 </template>
@@ -1433,6 +1080,7 @@ import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import { useChatStore } from '../stores/ChatStore'
 import ChatModal from '../components/ChatModal.vue'
+import ProdutoCard from '../components/ProdutoCard.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useCartStore } from '../stores/CartStore'
 import { storeToRefs } from 'pinia'
@@ -1515,9 +1163,6 @@ interface Compra {
   workflow: CompraWorkflow;
   eventos: CompraEvento[];
 }
-interface AvalComentario { id: string; comentario: string; autor: UserRef | null; created_at: string }
-interface AvalItem { id: string; nota: number; autor: UserRef | null; comentarios: AvalComentario[] }
-interface Avaliacoes { media: number | null; total: number; avaliacoes: AvalItem[] }
 
 const message = useMessage()
 const authStore = useAuthStore()
@@ -1539,10 +1184,7 @@ async function conversarPedido(c: Compra) {
 }
 // "Falar com o vendedor" from a product card — opens a direct (orderless)
 // thread with the seller. Hidden for the seller's own listings.
-function podeFalarComVendedor(p: Produto): boolean {
-  return !!p.vendedor?.id && p.vendedor.id !== authStore.user?.id
-}
-async function conversarVendedor(p: Produto) {
+async function conversarVendedor(p: { vendedor?: UserRef | null }) {
   if (!p.vendedor?.id) return
   const conv = await chatStore.openComVendedor(p.vendedor.id)
   if (!conv) {
@@ -1650,45 +1292,6 @@ const { showModal: showCartModal } = storeToRefs(cartStore)
 // Mobile back button / browser back closes the cart instead of navigating away,
 // using the same composable that handles the bell + chat popovers.
 useBackButtonClose(showCartModal)
-
-// ── Denúncia modal ───────────────────────────────────────────────────────────
-// One-shot modal for filing a denúncia against a produto. State lives here
-// (not on each card) so the modal markup is rendered once. Backend enforces
-// UNIQUE(produto, denunciante) — re-opening on a previously-reported produto
-// will return a friendly 409 from the API.
-const showDenunciaModal = ref(false)
-const denunciaProduto = ref<Produto | null>(null)
-const denunciaMotivo = ref<'ofensivo' | 'sementes_ilegais' | 'outro' | null>(null)
-const denunciaDetalhe = ref('')
-const denunciando = ref(false)
-useBackButtonClose(showDenunciaModal)
-function abrirDenuncia(p: Produto) {
-  denunciaProduto.value = p
-  denunciaMotivo.value = null
-  denunciaDetalhe.value = ''
-  showDenunciaModal.value = true
-}
-async function confirmarDenuncia() {
-  if (!denunciaProduto.value || !denunciaMotivo.value) return
-  denunciando.value = true
-  try {
-    const res = await api.post(`/auth/produtos/${denunciaProduto.value.id}/denuncias`, {
-      motivo: denunciaMotivo.value,
-      detalhe: denunciaDetalhe.value.trim() || null,
-    })
-    if (res.ok) {
-      message.success('Denúncia enviada. Obrigado pela contribuição.')
-      showDenunciaModal.value = false
-    } else {
-      const body = await res.json().catch(() => ({}))
-      message.error(body?.error ?? 'Não foi possível enviar a denúncia')
-    }
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    denunciando.value = false
-  }
-}
 
 const showCheckoutModal = ref(false)
 const checkoutCompras = ref<Compra[]>([])
@@ -1801,34 +1404,6 @@ async function finalizarVendedor(grupo: CartGrupo) {
   finally { finalizandoVendedorKey.value = null }
 }
 
-// Inline reviews (Phase 3 surfaced on the listing). Lazy-loaded — a card only
-// hits `/auth/produtos/:id/avaliacoes` after the user opens its accordion, so
-// a page of 24 listings doesn't fire 24 extra requests on load.
-const avaliacoesExpandidas = ref<Record<string, boolean>>({})
-const avaliacoesPorProduto = ref<Record<string, Avaliacoes>>({})
-const loadingAvaliacoes = ref<Record<string, boolean>>({})
-
-async function toggleAvaliacoes(produtoId: string) {
-  const open = !avaliacoesExpandidas.value[produtoId]
-  avaliacoesExpandidas.value[produtoId] = open
-  if (open && !avaliacoesPorProduto.value[produtoId]) {
-    loadingAvaliacoes.value[produtoId] = true
-    try {
-      const r = await api.get(`/auth/produtos/${produtoId}/avaliacoes`)
-      if (r.ok) {
-        const data = await r.json() as Avaliacoes
-        avaliacoesPorProduto.value[produtoId] = data
-        // Hydrate the card's "Sua nota" widget from whatever the user has
-        // already rated, so the stars reflect their existing pick instead
-        // of starting at 0 every visit.
-        const mine = data.avaliacoes.find((a) => a.autor?.id === authStore.user?.id)
-        if (mine) minhaNotaCard.value[produtoId] = mine.nota
-      }
-    } catch { /* swallow — the empty state will render */ }
-    finally { loadingAvaliacoes.value[produtoId] = false }
-  }
-}
-
 // ── Inline product rating (Phase 2/3, surfaced on the card) ─────────────────
 // Set of product ids the user has bought at least once. Anchors the "Sua
 // nota" widget — only buyers see it. Cancelled orders are excluded so a
@@ -1855,85 +1430,6 @@ function comprouProduto(produtoId: string): boolean {
 // hint — which would be confusing on your own listing.
 function isOwnProduto(p: Produto): boolean {
   return !!authStore.user?.id && p.vendedor?.id === authStore.user.id
-}
-
-const minhaNotaCard = ref<Record<string, number>>({})
-
-// ── "Avaliar produto" modal ────────────────────────────────────────────────
-// Two-step flow: clicking a star on the card opens this modal pre-filled
-// with the clicked nota, so the user can adjust the rating *and* add a
-// short comment in the same gesture. Comment is optional — if the textarea
-// is empty we only POST the rating. The previous one-click-submit was
-// frictionless but didn't give the user a way to say *why* without diving
-// into the inline reviews accordion, which is the actual ask here.
-//
-// `avaliarTarget` is the produto being rated (we hold the ref directly so
-// avaliacao_media / avaliacao_count can be patched in-place on confirm).
-// `useBackButtonClose` mirrors the cart modal so Android back simply
-// closes instead of leaving the route.
-const showAvaliarModal = ref(false)
-const avaliarTarget = ref<Produto | null>(null)
-const avaliarNota = ref(0)
-const avaliarComentario = ref('')
-const enviandoAvaliacao = ref(false)
-useBackButtonClose(showAvaliarModal)
-
-function abrirAvaliarModal(p: Produto, nota: number) {
-  if (!nota) return
-  avaliarTarget.value = p
-  avaliarNota.value = nota
-  avaliarComentario.value = ''
-  showAvaliarModal.value = true
-}
-
-/**
- * Submit the rating (and the optional comment if non-empty). The backend
- * `AvaliacaoService.rate` upserts by (produto, usuário), so re-rating just
- * updates — no need to track first-time vs change-rating. We patch the
- * card's `★ X (Y)` summary in place from the returned aggregate, then
- * find the just-created/updated avaliacao by author === current user so we
- * can append the comment to *that* row's id (each comment is its own row
- * server-side, so re-rating with a new comment never overwrites the old
- * one). Cached reviews for this produto are dropped so the next
- * "Ver avaliações ▾" expand re-fetches with the new entry inline.
- */
-async function confirmarAvaliacao() {
-  const p = avaliarTarget.value
-  const nota = avaliarNota.value
-  if (!p || !nota) return
-  enviandoAvaliacao.value = true
-  try {
-    const res = await api.post(`/auth/produtos/${p.id}/avaliacoes`, { nota })
-    if (!res.ok) { message.error('Não foi possível avaliar'); return }
-    const updated = await res.json() as Avaliacoes
-    minhaNotaCard.value[p.id] = nota
-    p.avaliacao_media = updated.media
-    p.avaliacao_count = updated.total
-    delete avaliacoesPorProduto.value[p.id]
-
-    const texto = avaliarComentario.value.trim()
-    if (texto) {
-      const mine = updated.avaliacoes.find((a) => a.autor?.id === authStore.user?.id)
-      if (mine) {
-        const r = await api.post(`/auth/avaliacoes/${mine.id}/comentarios`, { comentario: texto })
-        if (!r.ok) { message.warning('Avaliação salva, mas o comentário falhou'); return }
-      }
-    }
-    // Show the *saved* nota in the toast — makes the upsert obvious. If the
-    // user is re-rating a produto they already evaluated, the total count
-    // won't change (server-side it's an upsert per (produto, usuário)), so
-    // we surface the resulting média alongside so they can see *something*
-    // moved. The stars emoji repeats `nota` times for a quick visual.
-    const stars = '★'.repeat(nota)
-    const mediaTxt = updated.media != null ? ` — média ${updated.media.toFixed(1)} (${updated.total})` : ''
-    message.success(
-      texto
-        ? `${stars} salvo com comentário${mediaTxt}`
-        : `${stars} salvo${mediaTxt}`,
-    )
-    showAvaliarModal.value = false
-  } catch { message.error('Erro de conexão') }
-  finally { enviandoAvaliacao.value = false }
 }
 
 // Novo produto modal
@@ -2208,16 +1704,6 @@ async function loadProdutos() {
     const data = res.ok ? await res.json() : { items: [], total: 0 }
     produtos.value = data.items ?? []
     produtosTotal.value = data.total ?? 0
-    // Seed the per-card "Sua nota" stars from each item's `minha_nota` so the
-    // user sees their existing rating immediately. Without this, re-rating a
-    // produto they already evaluated looks like a no-op — the card starts at
-    // 0★, they click 4★, the modal opens, the POST upserts (count stays the
-    // same since it was already 1), and they conclude their rating wasn't
-    // saved. With it, the card shows e.g. 5★ from the seed and they can see
-    // they're *changing* their nota.
-    for (const p of produtos.value) {
-      if (p.minha_nota != null) minhaNotaCard.value[p.id] = p.minha_nota
-    }
   } catch { produtos.value = []; produtosTotal.value = 0 } finally { loadingProdutos.value = false }
 }
 // Clicking a produto now navigates to its dedicated, shareable page
@@ -2233,15 +1719,6 @@ function verColheita(id: string) {
 }
 function verProcessamento(id: string) {
   router.push({ name: 'processamento-detail', params: { processamentoId: id } })
-}
-// Provenance entries rendered as extra carousel slides at the end of a product
-// card (each previews the linked record's first photo under a shaded overlay).
-function provSlides(p: Produto): ProvSlide[] {
-  const out: ProvSlide[] = []
-  if (p.plantio) out.push({ kind: 'plantio', id: p.plantio.id, imagem_url: p.plantio.imagem_url ?? null, label: 'Ver plantio' })
-  if (p.colheita) out.push({ kind: 'colheita', id: p.colheita.id, imagem_url: p.colheita.imagem_url ?? null, label: 'Ver colheita' })
-  if (p.processamento) out.push({ kind: 'processamento', id: p.processamento.id, imagem_url: p.processamento.imagem_url ?? null, label: 'Ver processamento' })
-  return out
 }
 function verProvenancia(kind: ProvSlide['kind'], id: string) {
   if (kind === 'plantio') verPlantio(id)
@@ -2263,36 +1740,6 @@ async function atualizarPix() {
 function reabrirPix(c: Compra) { pixCompra.value = c; showPixModal.value = true }
 
 // ── Carrinho (Phase 6) — all backed by the shared CartStore ────────────────
-/**
- * Card-level stepper change: card UI exposes only the listing, so we pick
- * its first (default) variant to set the absolute pack count on. For a
- * full per-variant UI a follow-up will route the click through a picker.
- */
-async function onCardStepperChange(produto: Produto, v: number | null) {
-  const variante = produto.variantes?.[0]
-  if (!variante) return
-  // Detect whether this change is an *addition* (quantity went up) so we only
-  // alert when the user actually adds, not on decrements/removals.
-  const anterior = cartStore.quantityOf(variante.id)
-  const res = await cartStore.setQuantity(
-    { id: produto.id, titulo: produto.titulo, vendedor: produto.vendedor },
-    {
-      id: variante.id, unidade: variante.unidade,
-      quantidade_por_unidade: variante.quantidade_por_unidade,
-      rotulo: variante.rotulo, preco: variante.preco, disponivel: variante.disponivel,
-    },
-    v,
-  )
-  if (!res.ok) {
-    // Server rejected it (e.g. own product / out of stock). Tell the user
-    // instead of silently leaving the stepper in a half-changed state.
-    message.error(res.error ?? 'Não foi possível atualizar o carrinho')
-    return
-  }
-  if (typeof v === 'number' && Number.isFinite(v) && v > anterior) {
-    message.success(`"${produto.titulo ?? 'Item'}" adicionado ao carrinho`)
-  }
-}
 
 // The single "finalizar everything" function was replaced by the per-seller
 // `finalizarVendedor` (see above) when the cart was grouped by seller.

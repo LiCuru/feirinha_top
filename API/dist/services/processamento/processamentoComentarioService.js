@@ -3,7 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.ProcessamentoComentarioService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
-const processamentoAuthService_1 = require("./processamentoAuthService");
+const resourceAuthService_1 = require("../auth/resourceAuthService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
 /** Dated comments on a processamento. Mirrors ColheitaComentarioService. */
 class ProcessamentoComentarioService {
@@ -19,7 +19,7 @@ class ProcessamentoComentarioService {
         return parsed;
     }
     static async add(userId, processamentoId, comentario, dataDoComentario) {
-        await processamentoAuthService_1.ProcessamentoAuthService.assertCanManage(userId, processamentoId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
         const trimmed = (comentario ?? '').trim();
         if (!trimmed)
             throw new errorHandler_1.ValidationError('Comentário não pode ser vazio');
@@ -45,7 +45,7 @@ class ProcessamentoComentarioService {
         return { ...row, creator: (0, userProfileSelect_1.toUserProfile)(row.creator) };
     }
     static async list(userId, processamentoId) {
-        await processamentoAuthService_1.ProcessamentoAuthService.assertCanView(userId, processamentoId);
+        await resourceAuthService_1.ResourceAuthService.assertCanView(userId, 'processamento', processamentoId);
         const rows = await prismaClient_1.prisma.processamentoComentario.findMany({
             where: { processamento_id: processamentoId, deleted: false },
             orderBy: [
@@ -72,9 +72,9 @@ class ProcessamentoComentarioService {
             throw new errorHandler_1.NotFoundError('Comentário');
         }
         const isAuthor = existing.created_by === userId;
-        const isManager = !isAuthor && (await processamentoAuthService_1.ProcessamentoAuthService.canManage(userId, processamentoId));
+        const isManager = !isAuthor && (await resourceAuthService_1.ResourceAuthService.canManage(userId, 'processamento', processamentoId));
         if (!isAuthor && !isManager) {
-            await processamentoAuthService_1.ProcessamentoAuthService.assertCanManage(userId, processamentoId);
+            await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
         }
         await prismaClient_1.prisma.processamentoComentario.update({
             where: { id: comentarioId },

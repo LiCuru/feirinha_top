@@ -1,6 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError } from '../../middleware/errorHandler';
-import { PlantaAuthService } from './plantaAuthService';
+import { ResourceAuthService } from '../auth/resourceAuthService';
 
 /**
  * Append-only name history for plantas. The latest row is the current name.
@@ -14,7 +14,7 @@ import { PlantaAuthService } from './plantaAuthService';
  */
 export class PlantaNomeService {
     static async update(plantaId: string, userId: string, nome: string) {
-        await PlantaAuthService.assertCanManage(userId, plantaId);
+        await ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
 
         const trimmed = (nome ?? '').trim();
         if (trimmed.length < 2) throw new ValidationError('Nome deve ter ao menos 2 caracteres');

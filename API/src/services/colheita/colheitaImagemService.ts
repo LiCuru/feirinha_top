@@ -1,6 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
-import { ColheitaAuthService } from './colheitaAuthService';
+import { ResourceAuthService } from '../auth/resourceAuthService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 
 /** Mirrors PlantioImagemService — soft-delete, principal toggle, dated photos. */
@@ -11,7 +11,7 @@ export class ColheitaImagemService {
         imagemId: string,
         opts: { makePrincipal?: boolean; dataDaImagem?: string | null } = {},
     ) {
-        await ColheitaAuthService.assertCanManage(userId, colheitaId);
+        await ResourceAuthService.assertCanManage(userId, 'colheita', colheitaId);
         if (!imagemId) throw new ValidationError('imagem_id é obrigatório');
 
         const imagem = await prisma.imagem.findUnique({
@@ -64,7 +64,7 @@ export class ColheitaImagemService {
     }
 
     static async list(userId: string, colheitaId: string) {
-        await ColheitaAuthService.assertCanView(userId, colheitaId);
+        await ResourceAuthService.assertCanView(userId, 'colheita', colheitaId);
 
         const rows = await prisma.colheitaImagem.findMany({
             where: { colheita_id: colheitaId, deleted: false },
@@ -85,7 +85,7 @@ export class ColheitaImagemService {
     }
 
     static async setPrincipal(userId: string, colheitaId: string, colheitaImagemId: string) {
-        await ColheitaAuthService.assertCanManage(userId, colheitaId);
+        await ResourceAuthService.assertCanManage(userId, 'colheita', colheitaId);
 
         const target = await prisma.colheitaImagem.findUnique({
             where: { id: colheitaImagemId },
@@ -105,7 +105,7 @@ export class ColheitaImagemService {
     }
 
     static async remove(userId: string, colheitaId: string, colheitaImagemId: string) {
-        await ColheitaAuthService.assertCanManage(userId, colheitaId);
+        await ResourceAuthService.assertCanManage(userId, 'colheita', colheitaId);
 
         const result = await prisma.colheitaImagem.updateMany({
             where: { id: colheitaImagemId, colheita_id: colheitaId, deleted: false },

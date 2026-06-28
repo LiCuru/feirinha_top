@@ -1,6 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
-import { ColheitaAuthService } from './colheitaAuthService';
+import { ResourceAuthService } from '../auth/resourceAuthService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 
 /** Dated comments on a colheita. Mirrors PlantioComentarioService. */
@@ -20,7 +20,7 @@ export class ColheitaComentarioService {
         comentario: string,
         dataDoComentario?: string | null,
     ) {
-        await ColheitaAuthService.assertCanManage(userId, colheitaId);
+        await ResourceAuthService.assertCanManage(userId, 'colheita', colheitaId);
 
         const trimmed = (comentario ?? '').trim();
         if (!trimmed) throw new ValidationError('Comentário não pode ser vazio');
@@ -48,7 +48,7 @@ export class ColheitaComentarioService {
     }
 
     static async list(userId: string, colheitaId: string) {
-        await ColheitaAuthService.assertCanView(userId, colheitaId);
+        await ResourceAuthService.assertCanView(userId, 'colheita', colheitaId);
 
         const rows = await prisma.colheitaComentario.findMany({
             where: { colheita_id: colheitaId, deleted: false },
@@ -77,9 +77,9 @@ export class ColheitaComentarioService {
             throw new NotFoundError('Comentário');
         }
         const isAuthor  = existing.created_by === userId;
-        const isManager = !isAuthor && (await ColheitaAuthService.canManage(userId, colheitaId));
+        const isManager = !isAuthor && (await ResourceAuthService.canManage(userId, 'colheita', colheitaId));
         if (!isAuthor && !isManager) {
-            await ColheitaAuthService.assertCanManage(userId, colheitaId);
+            await ResourceAuthService.assertCanManage(userId, 'colheita', colheitaId);
         }
         await prisma.colheitaComentario.update({
             where: { id: comentarioId },

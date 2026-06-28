@@ -3,12 +3,12 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.ColheitaImagemService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
-const colheitaAuthService_1 = require("./colheitaAuthService");
+const resourceAuthService_1 = require("../auth/resourceAuthService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
 /** Mirrors PlantioImagemService — soft-delete, principal toggle, dated photos. */
 class ColheitaImagemService {
     static async add(userId, colheitaId, imagemId, opts = {}) {
-        await colheitaAuthService_1.ColheitaAuthService.assertCanManage(userId, colheitaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'colheita', colheitaId);
         if (!imagemId)
             throw new errorHandler_1.ValidationError('imagem_id é obrigatório');
         const imagem = await prismaClient_1.prisma.imagem.findUnique({
@@ -58,7 +58,7 @@ class ColheitaImagemService {
         });
     }
     static async list(userId, colheitaId) {
-        await colheitaAuthService_1.ColheitaAuthService.assertCanView(userId, colheitaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanView(userId, 'colheita', colheitaId);
         const rows = await prismaClient_1.prisma.colheitaImagem.findMany({
             where: { colheita_id: colheitaId, deleted: false },
             orderBy: [
@@ -77,7 +77,7 @@ class ColheitaImagemService {
         return rows.map((r) => ({ ...r, creator: (0, userProfileSelect_1.toUserProfile)(r.creator) }));
     }
     static async setPrincipal(userId, colheitaId, colheitaImagemId) {
-        await colheitaAuthService_1.ColheitaAuthService.assertCanManage(userId, colheitaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'colheita', colheitaId);
         const target = await prismaClient_1.prisma.colheitaImagem.findUnique({
             where: { id: colheitaImagemId },
             select: { colheita_id: true, deleted: true },
@@ -94,7 +94,7 @@ class ColheitaImagemService {
         ]);
     }
     static async remove(userId, colheitaId, colheitaImagemId) {
-        await colheitaAuthService_1.ColheitaAuthService.assertCanManage(userId, colheitaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'colheita', colheitaId);
         const result = await prismaClient_1.prisma.colheitaImagem.updateMany({
             where: { id: colheitaImagemId, colheita_id: colheitaId, deleted: false },
             data: { deleted: true, deleted_by: userId, deleted_at: new Date() },

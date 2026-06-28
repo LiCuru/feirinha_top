@@ -3,7 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.PlantaVisibilityProposalService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
-const plantaAuthService_1 = require("./plantaAuthService");
+const resourceAuthService_1 = require("../auth/resourceAuthService");
 const plantaService_1 = require("./plantaService");
 const socialGraphService_1 = require("../social/socialGraphService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
@@ -54,7 +54,7 @@ class PlantaVisibilityProposalService {
     }
     /** Open proposal (pending) with votes enriched by user profile. Null when none. */
     static async getOpenProposal(viewerId, plantaId) {
-        await plantaAuthService_1.PlantaAuthService.assertCanView(viewerId, plantaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanView(viewerId, 'planta', plantaId);
         const proposal = await prismaClient_1.prisma.plantaVisibilityProposal.findFirst({
             where: { planta_ou_semente_id: plantaId, status: 'pending' },
             orderBy: { proposed_at: 'desc' },
@@ -118,7 +118,7 @@ class PlantaVisibilityProposalService {
         if (visibility === 'private') {
             throw new errorHandler_1.ValidationError('Use a alteração direta de visibilidade para tornar a planta privada (não há nada a votar).');
         }
-        await plantaAuthService_1.PlantaAuthService.assertCanManage(userId, plantaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
         const planta = await prismaClient_1.prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
             select: { id: true, created_by: true, visibility: true },
@@ -176,7 +176,7 @@ class PlantaVisibilityProposalService {
         if (proposal.status !== 'pending') {
             throw new errorHandler_1.ValidationError('Esta proposta já foi resolvida.');
         }
-        await plantaAuthService_1.PlantaAuthService.assertCanView(userId, proposal.planta_ou_semente_id);
+        await resourceAuthService_1.ResourceAuthService.assertCanView(userId, 'planta', proposal.planta_ou_semente_id);
         const contributors = await this.listContributors(proposal.planta_ou_semente_id);
         if (!contributors.includes(userId)) {
             throw new errorHandler_1.ForbiddenError('Você não contribuiu com dados desta planta — apenas contribuintes podem votar.');

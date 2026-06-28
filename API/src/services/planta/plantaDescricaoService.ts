@@ -1,6 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError } from '../../middleware/errorHandler';
-import { PlantaAuthService } from './plantaAuthService';
+import { ResourceAuthService } from '../auth/resourceAuthService';
 
 /**
  * Append-only description history. Latest row is the current description.
@@ -8,7 +8,7 @@ import { PlantaAuthService } from './plantaAuthService';
  */
 export class PlantaDescricaoService {
     static async update(plantaId: string, userId: string, descricao: string) {
-        await PlantaAuthService.assertCanManage(userId, plantaId);
+        await ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
 
         const trimmed = (descricao ?? '').trim();
         if (trimmed.length > 5000) throw new ValidationError('Descrição muito longa (máximo 5000 caracteres)');

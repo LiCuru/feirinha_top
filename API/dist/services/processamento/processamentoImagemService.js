@@ -3,12 +3,12 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.ProcessamentoImagemService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
-const processamentoAuthService_1 = require("./processamentoAuthService");
+const resourceAuthService_1 = require("../auth/resourceAuthService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
 /** Mirrors ColheitaImagemService — soft-delete, principal toggle, dated photos. */
 class ProcessamentoImagemService {
     static async add(userId, processamentoId, imagemId, opts = {}) {
-        await processamentoAuthService_1.ProcessamentoAuthService.assertCanManage(userId, processamentoId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
         if (!imagemId)
             throw new errorHandler_1.ValidationError('imagem_id é obrigatório');
         const imagem = await prismaClient_1.prisma.imagem.findUnique({
@@ -58,7 +58,7 @@ class ProcessamentoImagemService {
         });
     }
     static async list(userId, processamentoId) {
-        await processamentoAuthService_1.ProcessamentoAuthService.assertCanView(userId, processamentoId);
+        await resourceAuthService_1.ResourceAuthService.assertCanView(userId, 'processamento', processamentoId);
         const rows = await prismaClient_1.prisma.processamentoImagem.findMany({
             where: { processamento_id: processamentoId, deleted: false },
             orderBy: [
@@ -77,7 +77,7 @@ class ProcessamentoImagemService {
         return rows.map((r) => ({ ...r, creator: (0, userProfileSelect_1.toUserProfile)(r.creator) }));
     }
     static async setPrincipal(userId, processamentoId, processamentoImagemId) {
-        await processamentoAuthService_1.ProcessamentoAuthService.assertCanManage(userId, processamentoId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
         const target = await prismaClient_1.prisma.processamentoImagem.findUnique({
             where: { id: processamentoImagemId },
             select: { processamento_id: true, deleted: true },
@@ -94,7 +94,7 @@ class ProcessamentoImagemService {
         ]);
     }
     static async remove(userId, processamentoId, processamentoImagemId) {
-        await processamentoAuthService_1.ProcessamentoAuthService.assertCanManage(userId, processamentoId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
         const result = await prismaClient_1.prisma.processamentoImagem.updateMany({
             where: { id: processamentoImagemId, processamento_id: processamentoId, deleted: false },
             data: { deleted: true, deleted_by: userId, deleted_at: new Date() },

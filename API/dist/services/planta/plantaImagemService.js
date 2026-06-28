@@ -3,7 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.PlantaImagemService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
-const plantaAuthService_1 = require("./plantaAuthService");
+const resourceAuthService_1 = require("../auth/resourceAuthService");
 /**
  * Plant images (planta_imagem). Soft-delete via deleted/deleted_by/deleted_at.
  * Only one image is "principal" at a time per plant.
@@ -14,7 +14,7 @@ class PlantaImagemService {
      * The first image for a plant is automatically set as principal.
      */
     static async add(userId, plantaId, imagemId, makePrincipal = false) {
-        await plantaAuthService_1.PlantaAuthService.assertCanManage(userId, plantaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
         if (!imagemId)
             throw new errorHandler_1.ValidationError('imagem_id é obrigatório');
         const imagem = await prismaClient_1.prisma.imagem.findUnique({
@@ -53,7 +53,7 @@ class PlantaImagemService {
         });
     }
     static async list(userId, plantaId) {
-        await plantaAuthService_1.PlantaAuthService.assertCanView(userId, plantaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanView(userId, 'planta', plantaId);
         return prismaClient_1.prisma.plantaImagem.findMany({
             where: { planta_ou_semente_id: plantaId, deleted: false },
             orderBy: [{ principal: 'desc' }, { created_at: 'asc' }],
@@ -66,7 +66,7 @@ class PlantaImagemService {
         });
     }
     static async setPrincipal(userId, plantaId, plantaImagemId) {
-        await plantaAuthService_1.PlantaAuthService.assertCanManage(userId, plantaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
         const target = await prismaClient_1.prisma.plantaImagem.findUnique({
             where: { id: plantaImagemId },
             select: { planta_ou_semente_id: true, deleted: true },
@@ -83,7 +83,7 @@ class PlantaImagemService {
         ]);
     }
     static async remove(userId, plantaId, plantaImagemId) {
-        await plantaAuthService_1.PlantaAuthService.assertCanManage(userId, plantaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
         const result = await prismaClient_1.prisma.plantaImagem.updateMany({
             where: { id: plantaImagemId, planta_ou_semente_id: plantaId, deleted: false },
             data: { deleted: true, deleted_by: userId, deleted_at: new Date() },

@@ -1,8 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
-import { ColheitaAuthService } from '../colheita/colheitaAuthService';
-import { PlantaAuthService } from '../planta/plantaAuthService';
-import { ProcessamentoAuthService } from './processamentoAuthService';
+import { ResourceAuthService } from '../auth/resourceAuthService';
 import { DENUNCIA_ATIVA } from '../social/denunciaService';
 import { Visibility, isValidVisibility, visibilityFromBoolean } from '../social/socialGraphService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
@@ -41,7 +39,7 @@ export class ProcessamentoService {
     ): Promise<string | null> {
         // Inherit from a linked colheita when present.
         if (input.colheita_id) {
-            await ColheitaAuthService.assertCanManage(creatorId, input.colheita_id);
+            await ResourceAuthService.assertCanManage(creatorId, 'colheita', input.colheita_id);
             const colheita = await prisma.colheita.findUnique({
                 where: { id: input.colheita_id },
                 select: { especie_id: true },
@@ -188,7 +186,7 @@ export class ProcessamentoService {
 
     /** Active processamentos linked to a specific colheita. */
     static async listByColheita(viewerId: string, colheitaId: string) {
-        await ColheitaAuthService.assertCanView(viewerId, colheitaId);
+        await ResourceAuthService.assertCanView(viewerId, 'colheita', colheitaId);
 
         const rows = await prisma.processamento.findMany({
             where: {
@@ -213,7 +211,7 @@ export class ProcessamentoService {
      * ColheitaService.listByPlanta, one relation level deeper.
      */
     static async listByPlanta(viewerId: string, plantaId: string) {
-        await PlantaAuthService.assertCanView(viewerId, plantaId);
+        await ResourceAuthService.assertCanView(viewerId, 'planta', plantaId);
 
         const planta = await prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
@@ -243,7 +241,7 @@ export class ProcessamentoService {
 
     /** Soft-deleted processamentos of a planta. Owner-only recovery view. */
     static async listDeletedByPlanta(viewerId: string, plantaId: string) {
-        await PlantaAuthService.assertCanManage(viewerId, plantaId);
+        await ResourceAuthService.assertCanManage(viewerId, 'planta', plantaId);
 
         const planta = await prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
@@ -269,7 +267,7 @@ export class ProcessamentoService {
 
     /** Soft-deleted processamentos linked to a colheita. Owner-only recovery view. */
     static async listDeletedByColheita(viewerId: string, colheitaId: string) {
-        await ColheitaAuthService.assertCanManage(viewerId, colheitaId);
+        await ResourceAuthService.assertCanManage(viewerId, 'colheita', colheitaId);
         const rows = await prisma.processamento.findMany({
             where: { colheita_id: colheitaId, deleted: true, created_by: viewerId },
             orderBy: { deleted_at: 'desc' },
@@ -294,7 +292,7 @@ export class ProcessamentoService {
     }
 
     static async getById(processamentoId: string, viewerId: string) {
-        await ProcessamentoAuthService.assertCanView(viewerId, processamentoId);
+        await ResourceAuthService.assertCanView(viewerId, 'processamento', processamentoId);
 
         const proc = await prisma.processamento.findUnique({
             where: { id: processamentoId },
@@ -367,8 +365,8 @@ export class ProcessamentoService {
 
     /** Link this processamento to a colheita (sets colheita_id and inherits especie). */
     static async linkColheita(processamentoId: string, userId: string, colheitaId: string) {
-        await ProcessamentoAuthService.assertCanManage(userId, processamentoId);
-        await ColheitaAuthService.assertCanManage(userId, colheitaId);
+        await ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
+        await ResourceAuthService.assertCanManage(userId, 'colheita', colheitaId);
         const colheita = await prisma.colheita.findUnique({
             where: { id: colheitaId },
             select: { especie_id: true },
@@ -382,7 +380,7 @@ export class ProcessamentoService {
 
     /** Remove the link between this processamento and its colheita. */
     static async unlinkColheita(processamentoId: string, userId: string) {
-        await ProcessamentoAuthService.assertCanManage(userId, processamentoId);
+        await ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
         await prisma.processamento.update({
             where: { id: processamentoId },
             data: { colheita_id: null },
@@ -391,7 +389,7 @@ export class ProcessamentoService {
 
     /** Update just the germination rate. Pass null/'' to clear. */
     static async setTaxaGerminacao(processamentoId: string, userId: string, taxa: number | string | null | undefined) {
-        await ProcessamentoAuthService.assertCanManage(userId, processamentoId);
+        await ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
         const value = this.parseTaxa(taxa);
         await prisma.processamento.update({
             where: { id: processamentoId },
@@ -402,7 +400,7 @@ export class ProcessamentoService {
 
     /** Update just the lote. Pass null/'' to clear. */
     static async setLote(processamentoId: string, userId: string, lote: string | null | undefined) {
-        await ProcessamentoAuthService.assertCanManage(userId, processamentoId);
+        await ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
         const value = this.parseLote(lote);
         await prisma.processamento.update({
             where: { id: processamentoId },
@@ -415,7 +413,7 @@ export class ProcessamentoService {
         if (!isValidVisibility(visibility)) {
             throw new ValidationError('Visibilidade inválida (private | public | super_public)');
         }
-        await ProcessamentoAuthService.assertCanManage(userId, processamentoId);
+        await ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
 
         const current = await prisma.processamento.findUnique({
             where: { id: processamentoId },
@@ -440,7 +438,7 @@ export class ProcessamentoService {
     }
 
     static async remove(processamentoId: string, userId: string) {
-        await ProcessamentoAuthService.assertCanManage(userId, processamentoId);
+        await ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
         const result = await prisma.processamento.updateMany({
             where: { id: processamentoId, deleted: false },
             data: { deleted: true, deleted_by: userId, deleted_at: new Date() },

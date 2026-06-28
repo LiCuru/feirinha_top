@@ -1,6 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
-import { PlantaAuthService } from './plantaAuthService';
+import { ResourceAuthService } from '../auth/resourceAuthService';
 
 /**
  * Plant images (planta_imagem). Soft-delete via deleted/deleted_by/deleted_at.
@@ -12,7 +12,7 @@ export class PlantaImagemService {
      * The first image for a plant is automatically set as principal.
      */
     static async add(userId: string, plantaId: string, imagemId: string, makePrincipal = false) {
-        await PlantaAuthService.assertCanManage(userId, plantaId);
+        await ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
         if (!imagemId) throw new ValidationError('imagem_id é obrigatório');
 
         const imagem = await prisma.imagem.findUnique({
@@ -54,7 +54,7 @@ export class PlantaImagemService {
     }
 
     static async list(userId: string, plantaId: string) {
-        await PlantaAuthService.assertCanView(userId, plantaId);
+        await ResourceAuthService.assertCanView(userId, 'planta', plantaId);
 
         return prisma.plantaImagem.findMany({
             where: { planta_ou_semente_id: plantaId, deleted: false },
@@ -69,7 +69,7 @@ export class PlantaImagemService {
     }
 
     static async setPrincipal(userId: string, plantaId: string, plantaImagemId: string) {
-        await PlantaAuthService.assertCanManage(userId, plantaId);
+        await ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
 
         const target = await prisma.plantaImagem.findUnique({
             where: { id: plantaImagemId },
@@ -89,7 +89,7 @@ export class PlantaImagemService {
     }
 
     static async remove(userId: string, plantaId: string, plantaImagemId: string) {
-        await PlantaAuthService.assertCanManage(userId, plantaId);
+        await ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
 
         const result = await prisma.plantaImagem.updateMany({
             where: { id: plantaImagemId, planta_ou_semente_id: plantaId, deleted: false },

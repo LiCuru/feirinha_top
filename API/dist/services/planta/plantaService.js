@@ -3,7 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.PlantaService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
-const plantaAuthService_1 = require("./plantaAuthService");
+const resourceAuthService_1 = require("../auth/resourceAuthService");
 const socialGraphService_1 = require("../social/socialGraphService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
 const denunciaService_1 = require("../social/denunciaService");
@@ -216,7 +216,7 @@ class PlantaService {
         return plantas.map((p) => this.toSummary(p, false));
     }
     static async getById(plantaId, viewerId) {
-        await plantaAuthService_1.PlantaAuthService.assertCanView(viewerId, plantaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanView(viewerId, 'planta', plantaId);
         const planta = await prismaClient_1.prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
             select: {
@@ -262,7 +262,7 @@ class PlantaService {
      * orphaned but are preserved (other rows may still reference them).
      */
     static async setEspecieByName(plantaId, userId, nomeCientifico) {
-        await plantaAuthService_1.PlantaAuthService.assertCanManage(userId, plantaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
         const planta = await prismaClient_1.prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
             select: { especie: { select: { id: true, nome_cientifico: true } } },
@@ -293,7 +293,7 @@ class PlantaService {
      * variedade row by crafting a request.
      */
     static async setVariedade(plantaId, userId, variedadeId) {
-        await plantaAuthService_1.PlantaAuthService.assertCanManage(userId, plantaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
         const planta = await prismaClient_1.prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
             select: { id: true, especie_id: true },
@@ -358,7 +358,7 @@ class PlantaService {
         if (!(0, socialGraphService_1.isValidVisibility)(visibility)) {
             throw new errorHandler_1.ValidationError('Visibilidade inválida (private | public | super_public)');
         }
-        await plantaAuthService_1.PlantaAuthService.assertCanManage(userId, plantaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
         const current = await prismaClient_1.prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
             select: { visibility: true, created_by: true },
@@ -398,7 +398,7 @@ class PlantaService {
      * so it can be restored via {@link restore}.
      */
     static async remove(plantaId, userId) {
-        await plantaAuthService_1.PlantaAuthService.assertCanManage(userId, plantaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
         await prismaClient_1.prisma.plantaOuSemente.update({
             where: { id: plantaId },
             data: { deleted_at: new Date(), deleted_by: userId },
@@ -406,7 +406,7 @@ class PlantaService {
     }
     /** Restore a soft-deleted plant card back into the owner's listing. */
     static async restore(plantaId, userId) {
-        await plantaAuthService_1.PlantaAuthService.assertCanManage(userId, plantaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
         await prismaClient_1.prisma.plantaOuSemente.update({
             where: { id: plantaId },
             data: { deleted_at: null, deleted_by: null },

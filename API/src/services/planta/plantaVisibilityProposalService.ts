@@ -1,6 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
-import { PlantaAuthService } from './plantaAuthService';
+import { ResourceAuthService } from '../auth/resourceAuthService';
 import { PlantaService } from './plantaService';
 import { Visibility, isValidVisibility } from '../social/socialGraphService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
@@ -54,7 +54,7 @@ export class PlantaVisibilityProposalService {
 
     /** Open proposal (pending) with votes enriched by user profile. Null when none. */
     static async getOpenProposal(viewerId: string, plantaId: string) {
-        await PlantaAuthService.assertCanView(viewerId, plantaId);
+        await ResourceAuthService.assertCanView(viewerId, 'planta', plantaId);
 
         const proposal = await prisma.plantaVisibilityProposal.findFirst({
             where: { planta_ou_semente_id: plantaId, status: 'pending' },
@@ -121,7 +121,7 @@ export class PlantaVisibilityProposalService {
         if (visibility === 'private') {
             throw new ValidationError('Use a alteração direta de visibilidade para tornar a planta privada (não há nada a votar).');
         }
-        await PlantaAuthService.assertCanManage(userId, plantaId);
+        await ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
 
         const planta = await prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
@@ -185,7 +185,7 @@ export class PlantaVisibilityProposalService {
             throw new ValidationError('Esta proposta já foi resolvida.');
         }
 
-        await PlantaAuthService.assertCanView(userId, proposal.planta_ou_semente_id);
+        await ResourceAuthService.assertCanView(userId, 'planta', proposal.planta_ou_semente_id);
 
         const contributors = await this.listContributors(proposal.planta_ou_semente_id);
         if (!contributors.includes(userId)) {

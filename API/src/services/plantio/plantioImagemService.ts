@@ -1,6 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
-import { PlantioAuthService } from './plantioAuthService';
+import { ResourceAuthService } from '../auth/resourceAuthService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 
 /**
@@ -14,7 +14,7 @@ export class PlantioImagemService {
         imagemId: string,
         opts: { makePrincipal?: boolean; dataDaImagem?: string | null } = {},
     ) {
-        await PlantioAuthService.assertCanManage(userId, plantioId);
+        await ResourceAuthService.assertCanManage(userId, 'plantio', plantioId);
         if (!imagemId) throw new ValidationError('imagem_id é obrigatório');
 
         const imagem = await prisma.imagem.findUnique({
@@ -69,7 +69,7 @@ export class PlantioImagemService {
     }
 
     static async list(userId: string, plantioId: string) {
-        await PlantioAuthService.assertCanView(userId, plantioId);
+        await ResourceAuthService.assertCanView(userId, 'plantio', plantioId);
 
         const rows = await prisma.plantioImagem.findMany({
             where: { plantio_id: plantioId, deleted: false },
@@ -94,7 +94,7 @@ export class PlantioImagemService {
     }
 
     static async setPrincipal(userId: string, plantioId: string, plantioImagemId: string) {
-        await PlantioAuthService.assertCanManage(userId, plantioId);
+        await ResourceAuthService.assertCanManage(userId, 'plantio', plantioId);
 
         const target = await prisma.plantioImagem.findUnique({
             where: { id: plantioImagemId },
@@ -114,7 +114,7 @@ export class PlantioImagemService {
     }
 
     static async remove(userId: string, plantioId: string, plantioImagemId: string) {
-        await PlantioAuthService.assertCanManage(userId, plantioId);
+        await ResourceAuthService.assertCanManage(userId, 'plantio', plantioId);
 
         const result = await prisma.plantioImagem.updateMany({
             where: { id: plantioImagemId, plantio_id: plantioId, deleted: false },

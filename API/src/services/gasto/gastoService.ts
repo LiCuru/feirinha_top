@@ -1,9 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
-import { PlantioAuthService } from '../plantio/plantioAuthService';
-import { ColheitaAuthService } from '../colheita/colheitaAuthService';
-import { ProcessamentoAuthService } from '../processamento/processamentoAuthService';
-import { PlantaAuthService } from '../planta/plantaAuthService';
+import { ResourceAuthService } from '../auth/resourceAuthService';
 
 /**
  * Expense records (gastos). A single `gasto` table attributes each expense to
@@ -30,23 +27,15 @@ const NOME_MAX = 255;
 const DESCRICAO_MAX = 2000;
 
 export class GastoService {
-    // ── Authorization (owner-only; delegates to each entity's AuthService) ─────
+    // ── Authorization (owner-only) ──────────────────────────────────────────────
+    // A gasto's permission is "can you manage its target", so we defer to the
+    // shared ResourceAuthService. GastoAlvoTipo is the same union as ResourceTipo.
     private static async assertCanManage(userId: string, tipo: GastoAlvoTipo, alvoId: string): Promise<void> {
-        switch (tipo) {
-            case 'plantio':       return PlantioAuthService.assertCanManage(userId, alvoId);
-            case 'colheita':      return ColheitaAuthService.assertCanManage(userId, alvoId);
-            case 'processamento': return ProcessamentoAuthService.assertCanManage(userId, alvoId);
-            case 'planta':        return PlantaAuthService.assertCanManage(userId, alvoId);
-        }
+        return ResourceAuthService.assertCanManage(userId, tipo, alvoId);
     }
 
     private static async canManage(userId: string, tipo: GastoAlvoTipo, alvoId: string): Promise<boolean> {
-        switch (tipo) {
-            case 'plantio':       return PlantioAuthService.canManage(userId, alvoId);
-            case 'colheita':      return ColheitaAuthService.canManage(userId, alvoId);
-            case 'processamento': return ProcessamentoAuthService.canManage(userId, alvoId);
-            case 'planta':        return PlantaAuthService.canManage(userId, alvoId);
-        }
+        return ResourceAuthService.canManage(userId, tipo, alvoId);
     }
 
     private static parseDate(d: string | null | undefined): Date | null {

@@ -1,6 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
-import { ProcessamentoAuthService } from './processamentoAuthService';
+import { ResourceAuthService } from '../auth/resourceAuthService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 
 /** Mirrors ColheitaImagemService — soft-delete, principal toggle, dated photos. */
@@ -11,7 +11,7 @@ export class ProcessamentoImagemService {
         imagemId: string,
         opts: { makePrincipal?: boolean; dataDaImagem?: string | null } = {},
     ) {
-        await ProcessamentoAuthService.assertCanManage(userId, processamentoId);
+        await ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
         if (!imagemId) throw new ValidationError('imagem_id é obrigatório');
 
         const imagem = await prisma.imagem.findUnique({
@@ -64,7 +64,7 @@ export class ProcessamentoImagemService {
     }
 
     static async list(userId: string, processamentoId: string) {
-        await ProcessamentoAuthService.assertCanView(userId, processamentoId);
+        await ResourceAuthService.assertCanView(userId, 'processamento', processamentoId);
 
         const rows = await prisma.processamentoImagem.findMany({
             where: { processamento_id: processamentoId, deleted: false },
@@ -85,7 +85,7 @@ export class ProcessamentoImagemService {
     }
 
     static async setPrincipal(userId: string, processamentoId: string, processamentoImagemId: string) {
-        await ProcessamentoAuthService.assertCanManage(userId, processamentoId);
+        await ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
 
         const target = await prisma.processamentoImagem.findUnique({
             where: { id: processamentoImagemId },
@@ -105,7 +105,7 @@ export class ProcessamentoImagemService {
     }
 
     static async remove(userId: string, processamentoId: string, processamentoImagemId: string) {
-        await ProcessamentoAuthService.assertCanManage(userId, processamentoId);
+        await ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
 
         const result = await prisma.processamentoImagem.updateMany({
             where: { id: processamentoImagemId, processamento_id: processamentoId, deleted: false },

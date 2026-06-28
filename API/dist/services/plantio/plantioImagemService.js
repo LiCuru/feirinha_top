@@ -3,7 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.PlantioImagemService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
-const plantioAuthService_1 = require("./plantioAuthService");
+const resourceAuthService_1 = require("../auth/resourceAuthService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
 /**
  * Plantio images. Soft-delete via deleted/deleted_by/deleted_at. One image is
@@ -11,7 +11,7 @@ const userProfileSelect_1 = require("../user/userProfileSelect");
  */
 class PlantioImagemService {
     static async add(userId, plantioId, imagemId, opts = {}) {
-        await plantioAuthService_1.PlantioAuthService.assertCanManage(userId, plantioId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'plantio', plantioId);
         if (!imagemId)
             throw new errorHandler_1.ValidationError('imagem_id é obrigatório');
         const imagem = await prismaClient_1.prisma.imagem.findUnique({
@@ -62,7 +62,7 @@ class PlantioImagemService {
         });
     }
     static async list(userId, plantioId) {
-        await plantioAuthService_1.PlantioAuthService.assertCanView(userId, plantioId);
+        await resourceAuthService_1.ResourceAuthService.assertCanView(userId, 'plantio', plantioId);
         const rows = await prismaClient_1.prisma.plantioImagem.findMany({
             where: { plantio_id: plantioId, deleted: false },
             // Strict chronological order. Photos without an explicit
@@ -85,7 +85,7 @@ class PlantioImagemService {
         return rows.map((r) => ({ ...r, creator: (0, userProfileSelect_1.toUserProfile)(r.creator) }));
     }
     static async setPrincipal(userId, plantioId, plantioImagemId) {
-        await plantioAuthService_1.PlantioAuthService.assertCanManage(userId, plantioId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'plantio', plantioId);
         const target = await prismaClient_1.prisma.plantioImagem.findUnique({
             where: { id: plantioImagemId },
             select: { plantio_id: true, deleted: true },
@@ -102,7 +102,7 @@ class PlantioImagemService {
         ]);
     }
     static async remove(userId, plantioId, plantioImagemId) {
-        await plantioAuthService_1.PlantioAuthService.assertCanManage(userId, plantioId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'plantio', plantioId);
         const result = await prismaClient_1.prisma.plantioImagem.updateMany({
             where: { id: plantioImagemId, plantio_id: plantioId, deleted: false },
             data: { deleted: true, deleted_by: userId, deleted_at: new Date() },

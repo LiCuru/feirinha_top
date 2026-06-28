@@ -1,8 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
-import { PlantioAuthService } from '../plantio/plantioAuthService';
-import { PlantaAuthService } from '../planta/plantaAuthService';
-import { ColheitaAuthService } from './colheitaAuthService';
+import { ResourceAuthService } from '../auth/resourceAuthService';
 import { Visibility, isValidVisibility, visibilityFromBoolean } from '../social/socialGraphService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 import { DENUNCIA_ATIVA } from '../social/denunciaService';
@@ -37,7 +35,7 @@ export class ColheitaService {
     ): Promise<string | null> {
         // Inherit from a linked plantio when present.
         if (input.plantio_id) {
-            await PlantioAuthService.assertCanManage(creatorId, input.plantio_id);
+            await ResourceAuthService.assertCanManage(creatorId, 'plantio', input.plantio_id);
             const plantio = await prisma.plantio.findUnique({
                 where: { id: input.plantio_id },
                 select: { especie_id: true },
@@ -188,7 +186,7 @@ export class ColheitaService {
      * Non-owners only see plantio-linked colheitas with super_public visibility.
      */
     static async listByPlanta(viewerId: string, plantaId: string) {
-        await PlantaAuthService.assertCanView(viewerId, plantaId);
+        await ResourceAuthService.assertCanView(viewerId, 'planta', plantaId);
 
         const planta = await prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
@@ -224,7 +222,7 @@ export class ColheitaService {
 
     /** Active colheitas linked to a specific plantio. */
     static async listByPlantio(viewerId: string, plantioId: string) {
-        await PlantioAuthService.assertCanView(viewerId, plantioId);
+        await ResourceAuthService.assertCanView(viewerId, 'plantio', plantioId);
 
         const colheitas = await prisma.colheita.findMany({
             where: {
@@ -246,7 +244,7 @@ export class ColheitaService {
      * Combines plantio-linked and standalone colheitas the same way listByPlanta does.
      */
     static async listDeletedByPlanta(viewerId: string, plantaId: string) {
-        await PlantaAuthService.assertCanManage(viewerId, plantaId);
+        await ResourceAuthService.assertCanManage(viewerId, 'planta', plantaId);
 
         const planta = await prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
@@ -271,7 +269,7 @@ export class ColheitaService {
 
     /** Soft-deleted colheitas linked to a plantio. Owner-only recovery view. */
     static async listDeletedByPlantio(viewerId: string, plantioId: string) {
-        await PlantioAuthService.assertCanManage(viewerId, plantioId);
+        await ResourceAuthService.assertCanManage(viewerId, 'plantio', plantioId);
         const colheitas = await prisma.colheita.findMany({
             where: { plantio_id: plantioId, deleted: true, created_by: viewerId },
             orderBy: { deleted_at: 'desc' },
@@ -296,7 +294,7 @@ export class ColheitaService {
     }
 
     static async getById(colheitaId: string, viewerId: string) {
-        await ColheitaAuthService.assertCanView(viewerId, colheitaId);
+        await ResourceAuthService.assertCanView(viewerId, 'colheita', colheitaId);
 
         const colheita = await prisma.colheita.findUnique({
             where: { id: colheitaId },
@@ -370,8 +368,8 @@ export class ColheitaService {
 
     /** Link this colheita to a plantio (sets plantio_id and inherits especie). */
     static async linkPlantio(colheitaId: string, userId: string, plantioId: string) {
-        await ColheitaAuthService.assertCanManage(userId, colheitaId);
-        await PlantioAuthService.assertCanManage(userId, plantioId);
+        await ResourceAuthService.assertCanManage(userId, 'colheita', colheitaId);
+        await ResourceAuthService.assertCanManage(userId, 'plantio', plantioId);
         const plantio = await prisma.plantio.findUnique({
             where: { id: plantioId },
             select: { especie_id: true },
@@ -385,7 +383,7 @@ export class ColheitaService {
 
     /** Remove the link between this colheita and its plantio (sets plantio_id = null). */
     static async unlinkPlantio(colheitaId: string, userId: string) {
-        await ColheitaAuthService.assertCanManage(userId, colheitaId);
+        await ResourceAuthService.assertCanManage(userId, 'colheita', colheitaId);
         await prisma.colheita.update({
             where: { id: colheitaId },
             data: { plantio_id: null },
@@ -394,7 +392,7 @@ export class ColheitaService {
 
     /** Update just the harvested quantity. Pass null/empty string to clear. */
     static async setQuantidade(colheitaId: string, userId: string, quantidade: number | string | null | undefined) {
-        await ColheitaAuthService.assertCanManage(userId, colheitaId);
+        await ResourceAuthService.assertCanManage(userId, 'colheita', colheitaId);
         const value = this.parseQuantity(quantidade);
         await prisma.colheita.update({
             where: { id: colheitaId },
@@ -405,7 +403,7 @@ export class ColheitaService {
 
     /** Update just the unit of measurement. Pass null/'' to clear. */
     static async setUnidade(colheitaId: string, userId: string, unidadeId: string | null | undefined) {
-        await ColheitaAuthService.assertCanManage(userId, colheitaId);
+        await ResourceAuthService.assertCanManage(userId, 'colheita', colheitaId);
         const value = await this.resolveUnidadeId(unidadeId);
         await prisma.colheita.update({
             where: { id: colheitaId },
@@ -418,7 +416,7 @@ export class ColheitaService {
         if (!isValidVisibility(visibility)) {
             throw new ValidationError('Visibilidade inválida (private | public | super_public)');
         }
-        await ColheitaAuthService.assertCanManage(userId, colheitaId);
+        await ResourceAuthService.assertCanManage(userId, 'colheita', colheitaId);
 
         const current = await prisma.colheita.findUnique({
             where: { id: colheitaId },
@@ -443,7 +441,7 @@ export class ColheitaService {
     }
 
     static async remove(colheitaId: string, userId: string) {
-        await ColheitaAuthService.assertCanManage(userId, colheitaId);
+        await ResourceAuthService.assertCanManage(userId, 'colheita', colheitaId);
         const result = await prisma.colheita.updateMany({
             where: { id: colheitaId, deleted: false },
             data: { deleted: true, deleted_by: userId, deleted_at: new Date() },

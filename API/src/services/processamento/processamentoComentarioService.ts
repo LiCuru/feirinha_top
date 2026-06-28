@@ -1,6 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
-import { ProcessamentoAuthService } from './processamentoAuthService';
+import { ResourceAuthService } from '../auth/resourceAuthService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 
 /** Dated comments on a processamento. Mirrors ColheitaComentarioService. */
@@ -20,7 +20,7 @@ export class ProcessamentoComentarioService {
         comentario: string,
         dataDoComentario?: string | null,
     ) {
-        await ProcessamentoAuthService.assertCanManage(userId, processamentoId);
+        await ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
 
         const trimmed = (comentario ?? '').trim();
         if (!trimmed) throw new ValidationError('Comentário não pode ser vazio');
@@ -48,7 +48,7 @@ export class ProcessamentoComentarioService {
     }
 
     static async list(userId: string, processamentoId: string) {
-        await ProcessamentoAuthService.assertCanView(userId, processamentoId);
+        await ResourceAuthService.assertCanView(userId, 'processamento', processamentoId);
 
         const rows = await prisma.processamentoComentario.findMany({
             where: { processamento_id: processamentoId, deleted: false },
@@ -77,9 +77,9 @@ export class ProcessamentoComentarioService {
             throw new NotFoundError('Comentário');
         }
         const isAuthor  = existing.created_by === userId;
-        const isManager = !isAuthor && (await ProcessamentoAuthService.canManage(userId, processamentoId));
+        const isManager = !isAuthor && (await ResourceAuthService.canManage(userId, 'processamento', processamentoId));
         if (!isAuthor && !isManager) {
-            await ProcessamentoAuthService.assertCanManage(userId, processamentoId);
+            await ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
         }
         await prisma.processamentoComentario.update({
             where: { id: comentarioId },

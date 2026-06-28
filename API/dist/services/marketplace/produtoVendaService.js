@@ -466,7 +466,7 @@ class ProdutoVendaService {
     /**
      * Validate that the seller owns the linked plantio/colheita and promote each
      * to super_public so buyers viewing the listing can open the record
-     * (PlantioAuthService.canView only grants non-owners access to super_public).
+     * (ResourceAuthService.canView only grants non-owners access to super_public).
      * Reuses the setVisibility services, which assert ownership (ForbiddenError
      * if the record isn't the seller's), write the visibility audit row, and are
      * idempotent when the record is already super_public.

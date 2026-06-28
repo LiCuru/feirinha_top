@@ -29,13 +29,13 @@ export default defineConfig(({ mode }) => {
     allowedHosts: [
       'localhost',
       '127.0.0.1',
-      '192.168.2.3',
+      '192.168.2.25',
       'www.esquerdacompra.com',
       'esquerdacompra.com'
     ],
     // Make HMR WebSocket stable when running inside Docker
     hmr: {
-      host: '192.168.2.3',   // Public host your browser uses to reach Vite
+      host: '192.168.2.25',   // Public host your browser uses to reach Vite
       clientPort: 5173,
       protocol: 'ws'
     }

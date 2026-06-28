@@ -3,8 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.PlantioService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
-const plantaAuthService_1 = require("../planta/plantaAuthService");
-const plantioAuthService_1 = require("./plantioAuthService");
+const resourceAuthService_1 = require("../auth/resourceAuthService");
 const socialGraphService_1 = require("../social/socialGraphService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
 const denunciaService_1 = require("../social/denunciaService");
@@ -27,7 +26,7 @@ class PlantioService {
             // The plant must exist, and the creator must be allowed to manage it
             // (so they can attach plantings — managing the plant gates the side
             // effect of attaching events to it).
-            await plantaAuthService_1.PlantaAuthService.assertCanManage(creatorId, input.planta_ou_semente_id);
+            await resourceAuthService_1.ResourceAuthService.assertCanManage(creatorId, 'planta', input.planta_ou_semente_id);
             const planta = await prismaClient_1.prisma.plantaOuSemente.findUnique({
                 where: { id: input.planta_ou_semente_id },
                 select: { especie_id: true },
@@ -161,7 +160,7 @@ class PlantioService {
     }
     /** Active plantios linked to a specific planta_ou_semente. */
     static async listByPlanta(viewerId, plantaId) {
-        await plantaAuthService_1.PlantaAuthService.assertCanView(viewerId, plantaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanView(viewerId, 'planta', plantaId);
         const plantios = await prismaClient_1.prisma.plantio.findMany({
             where: {
                 planta_ou_semente_id: plantaId,
@@ -180,7 +179,7 @@ class PlantioService {
     /** Soft-deleted plantios linked to a planta. Owner-only — the recovery view
      *  is private regardless of public flags. */
     static async listDeletedByPlanta(viewerId, plantaId) {
-        await plantaAuthService_1.PlantaAuthService.assertCanManage(viewerId, plantaId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(viewerId, 'planta', plantaId);
         const plantios = await prismaClient_1.prisma.plantio.findMany({
             where: {
                 planta_ou_semente_id: plantaId,
@@ -208,7 +207,7 @@ class PlantioService {
         return plantios.map(this.toSummary);
     }
     static async getById(plantioId, viewerId) {
-        await plantioAuthService_1.PlantioAuthService.assertCanView(viewerId, plantioId);
+        await resourceAuthService_1.ResourceAuthService.assertCanView(viewerId, 'plantio', plantioId);
         const plantio = await prismaClient_1.prisma.plantio.findUnique({
             where: { id: plantioId },
             select: {
@@ -275,7 +274,7 @@ class PlantioService {
         if (!(0, socialGraphService_1.isValidVisibility)(visibility)) {
             throw new errorHandler_1.ValidationError('Visibilidade inválida (private | public | super_public)');
         }
-        await plantioAuthService_1.PlantioAuthService.assertCanManage(userId, plantioId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'plantio', plantioId);
         const current = await prismaClient_1.prisma.plantio.findUnique({
             where: { id: plantioId },
             select: { visibility: true },
@@ -300,7 +299,7 @@ class PlantioService {
     /** Soft-delete: marks the plantio as deleted but keeps the row so the
      *  user can recover it via restore(). */
     static async remove(plantioId, userId) {
-        await plantioAuthService_1.PlantioAuthService.assertCanManage(userId, plantioId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'plantio', plantioId);
         const result = await prismaClient_1.prisma.plantio.updateMany({
             where: { id: plantioId, deleted: false },
             data: { deleted: true, deleted_by: userId, deleted_at: new Date() },

@@ -74,10 +74,10 @@
             style="margin-bottom: 20px; flex-direction: column; align-items: center; gap: 10px;"
         >
             <n-button
-                size="large"
+                size="medium"
                 tertiary
                 type="primary"
-                style="width: max-content;"
+                style="width: max-content; font-weight: 700;"
                 @click="router.push({ name: 'o-que-plantar' })"
             >
                 <template #icon>
@@ -90,10 +90,10 @@
                 Risco ZARC das espécies
             </n-button>
             <n-button
-                size="large"
+                size="medium"
                 tertiary
                 type="primary"
-                style="width: max-content;"
+                style="width: max-content; font-weight: 700;"
                 @click="router.push({ name: 'risco-zarc-especie' })"
             >
                 <template #icon>
@@ -173,9 +173,283 @@
             <n-card class="plantas-card" size="small">
                 <n-spin v-if="loading" />
                 <template v-else>
+                    <n-button type="primary" style="width: max-content; display: block; margin: 0 auto 16px;" @click="openProdutoCreateModal">
+                        <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5.5,21C4.72,21 4.04,20.55 3.71,19.9V19.9L1.1,12.44C1.04,12.31 1,12.16 1,12A1,1 0 0,1 2,11H8.58L11.18,2.43C11.31,2.18 11.57,2 11.88,2C12.19,2 12.45,2.18 12.58,2.43L15.42,11H22A1,1 0 0,1 23,12C23,12.16 22.96,12.31 22.9,12.44L20.29,19.9C19.96,20.55 19.28,21 18.5,21H5.5M12,15A1.5,1.5 0 0,0 13.5,13.5A1.5,1.5 0 0,0 12,12A1.5,1.5 0 0,0 10.5,13.5A1.5,1.5 0 0,0 12,15Z"/></svg></n-icon><span style="font-weight: bold;">+ produto artesanal</span>
+                    </n-button>
                     <n-button type="primary" style="width: max-content; display: block; margin: 0 auto 16px;" @click="openCreateModal">
                         <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><span class="planta-solo-icon" /></n-icon><span style="font-weight: bold;">+ espécie plantada</span>
                     </n-button>
+
+                    <!-- ── Produtos artesanais — handmade-product cards. Same card
+                         chrome as a planta, but without espécie/plantio/colheita:
+                         only photos, name, description, visibility + processamentos. -->
+                    <n-space v-if="produtos.length > 0" vertical :size="88" style="margin-bottom: 16px;">
+                        <n-card v-for="pr in produtos" :key="pr.id" class="planta-card" size="small" :bordered="true">
+                            <!-- Top row: visibility / delete (no espécie-profile link). -->
+                            <div class="planta-card-top-actions" style="justify-content: flex-end;">
+                                <div style="display: flex; align-items: center; gap: 8px;">
+                                <n-tag v-if="pr.denounced" type="error" size="small">Denunciado</n-tag>
+                                <n-dropdown
+                                    trigger="click"
+                                    :options="visibilityMenuOptions(pr.visibility, pr.can_share)"
+                                    @select="(level) => changeProdutoVisibility(pr, level as Visibility)"
+                                >
+                                    <n-button
+                                        text
+                                        size="small"
+                                        :loading="produtoPublicSavingId === pr.id"
+                                    >
+                                        <template #icon>
+                                            <n-icon :size="16">
+                                                <svg v-if="pr.visibility === 'private'" viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/></svg>
+                                                <svg v-else-if="pr.visibility === 'public'" viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+                                                <svg v-else viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/></svg>
+                                            </n-icon>
+                                        </template>
+                                    </n-button>
+                                </n-dropdown>
+                                <n-button
+                                    text
+                                    size="small"
+                                    type="error"
+                                    :loading="produtoDeletingId === pr.id"
+                                    title="Excluir produto"
+                                    @click="confirmDeleteProduto(pr)"
+                                >
+                                    <template #icon>
+                                        <n-icon :size="16">
+                                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg>
+                                        </n-icon>
+                                    </template>
+                                </n-button>
+                                </div>
+                            </div>
+                            <div v-if="pr.visibility_creator ?? pr.creator" style="display: flex; justify-content: flex-end; margin-top: -4px; margin-bottom: 4px;">
+                                <span class="visibility-creator-chip" title="Quem definiu a visibilidade atual">
+                                    <UserChip :user="(pr.visibility_creator ?? pr.creator)!" />
+                                </span>
+                            </div>
+
+                            <!-- Photo carousel with per-slide delete buttons -->
+                            <n-carousel
+                                v-if="pr.imagens.length > 0"
+                                :show-dots="pr.imagens.length > 1"
+                                :show-arrow="pr.imagens.length > 1"
+                                :autoplay="false"
+                                class="planta-carousel"
+                            >
+                                <div v-for="img in pr.imagens" :key="img.id" class="planta-carousel-slide">
+                                    <img :src="img.url" :alt="pr.nome ?? 'Produto'" />
+                                    <div v-if="img.creator" class="planta-carousel-author">
+                                        <UserChip :user="img.creator" />
+                                    </div>
+                                    <n-button
+                                        circle
+                                        size="small"
+                                        type="error"
+                                        class="planta-carousel-delete"
+                                        :loading="produtoImagemDeletingId === img.id"
+                                        title="Excluir foto"
+                                        @click="confirmDeleteProdutoImagem(pr, img.id)"
+                                    >
+                                        <template #icon>
+                                            <n-icon>
+                                                <svg viewBox="0 0 24 24">
+                                                    <path
+                                                        fill="currentColor"
+                                                        d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"
+                                                    />
+                                                </svg>
+                                            </n-icon>
+                                        </template>
+                                    </n-button>
+                                </div>
+                            </n-carousel>
+                            <div v-else class="planta-carousel planta-carousel-empty">
+                                <span class="planta-emoji">🧺</span>
+                            </div>
+
+                            <!-- Add photo (hidden input + button per produto) -->
+                            <input
+                                :ref="(el) => setProdutoPhotoInputRef(pr.id, el as HTMLInputElement | null)"
+                                type="file"
+                                accept="image/*"
+                                multiple
+                                style="display: none;"
+                                @change="(e) => onProdutoPhotoSelected(pr, e)"
+                            />
+                            <div style="display: flex; justify-content: center; margin-bottom: 50px; margin-top: 6px;">
+                                <n-button type="primary" :loading="produtoPhotoUploadingId === pr.id" @click="triggerProdutoPhotoPicker(pr.id)">
+                                    <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>  <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
+                                </n-button>
+                            </div>
+
+                            <!-- Editable name -->
+                            <div
+                                style="margin-top: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;"
+                            >
+                                <div style="flex: 1; min-width: 200px;">
+                                    <template v-if="editingProdutoNomeForId !== pr.id">
+                                        <n-text strong style="font-size: 1.3rem; font-weight: 700;">{{ pr.nome ?? '(sem nome)' }}</n-text>
+                                        <n-button
+                                            text
+                                            size="tiny"
+                                            class="inline-edit-pencil"
+                                            title="Editar nome"
+                                            @click="startEditProdutoNome(pr)"
+                                        >
+                                            <template #icon>
+                                                <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                            </template>
+                                        </n-button>
+                                        <span v-if="pr.nome_creator" style="margin-left: 6px;">
+                                            <UserChip :user="pr.nome_creator" />
+                                        </span>
+                                    </template>
+                                    <template v-else>
+                                        <n-input
+                                            v-model:value="produtoNomeEditInput"
+                                            size="small"
+                                            :disabled="savingProdutoNomeId === pr.id"
+                                            maxlength="255"
+                                            @keyup.enter="saveProdutoNome(pr)"
+                                            @keyup.escape="cancelEditProdutoNome"
+                                            style="max-width: 320px;"
+                                        />
+                                        <n-space style="margin-top: 4px; gap: 4px;">
+                                            <n-button
+                                                size="tiny"
+                                                type="primary"
+                                                :loading="savingProdutoNomeId === pr.id"
+                                                :disabled="!produtoNomeEditInput.trim() || produtoNomeEditInput.trim().length < 2"
+                                                @click="saveProdutoNome(pr)"
+                                            >
+                                                Salvar
+                                            </n-button>
+                                            <n-button size="tiny" :disabled="savingProdutoNomeId === pr.id" @click="cancelEditProdutoNome">
+                                                Cancelar
+                                            </n-button>
+                                        </n-space>
+                                    </template>
+                                </div>
+                            </div>
+
+                            <!-- Editable description -->
+                            <div style="margin-top: 8px;">
+                                <template v-if="editingProdutoDescricaoForId !== pr.id">
+                                    <n-text style="font-size: 0.9rem; white-space: pre-wrap;">{{ pr.descricao ?? '' }}</n-text>
+                                    <n-button
+                                        text
+                                        size="tiny"
+                                        class="inline-edit-pencil"
+                                        title="Editar descrição"
+                                        @click="startEditProdutoDescricao(pr)"
+                                    >
+                                        <template #icon>
+                                            <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                        </template>
+                                    </n-button>
+                                </template>
+                                <template v-else>
+                                    <n-input
+                                        v-model:value="produtoDescricaoEditInput"
+                                        type="textarea"
+                                        size="small"
+                                        :disabled="savingProdutoDescricaoId === pr.id"
+                                        maxlength="1000"
+                                        show-count
+                                        placeholder="Descrição (opcional)"
+                                        @keyup.escape="cancelEditProdutoDescricao"
+                                        style="max-width: 480px;"
+                                    />
+                                    <n-space style="margin-top: 4px; gap: 4px;">
+                                        <n-button
+                                            size="tiny"
+                                            type="primary"
+                                            :loading="savingProdutoDescricaoId === pr.id"
+                                            @click="saveProdutoDescricao(pr)"
+                                        >
+                                            Salvar
+                                        </n-button>
+                                        <n-button size="tiny" :disabled="savingProdutoDescricaoId === pr.id" @click="cancelEditProdutoDescricao">
+                                            Cancelar
+                                        </n-button>
+                                    </n-space>
+                                </template>
+                            </div>
+
+                            <!-- Processamentos — hang directly off the produto. -->
+                            <div class="plantios-list" style="margin-top: 12px;">
+                                <div class="plantios-list-header">
+                                    <span style="display: flex; align-items: center; gap: 6px;">
+                                        <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg>
+                                        <span>Processamentos ({{ processamentosByProduto[pr.id]?.length ?? 0 }})</span>
+                                    </span>
+                                </div>
+
+                                <n-spin v-if="processamentosByProdutoLoading.includes(pr.id)" size="small" />
+                                <n-empty
+                                    v-else-if="(processamentosByProduto[pr.id]?.length ?? 0) === 0"
+                                    description="Nenhum processamento cadastrado"
+                                    size="small"
+                                    style="padding: 8px 0;"
+                                />
+                                <div
+                                    v-for="proc in processamentosByProduto[pr.id] ?? []"
+                                    :key="proc.id"
+                                    class="plantio-row plantio-row-clickable"
+                                    role="button"
+                                    tabindex="0"
+                                    @click="openProcessamentoDetail(proc)"
+                                    @keyup.enter="openProcessamentoDetail(proc)"
+                                >
+                                    <div v-if="proc.imagem_url" class="plantio-row-thumb">
+                                        <img :src="proc.imagem_url" alt="" />
+                                    </div>
+                                    <n-icon v-else :size="20" style="align-self: center; flex-shrink: 0; opacity: 0.5;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon>
+                                    <div class="plantio-row-body">
+                                        <div class="plantio-row-meta">
+                                            <span class="plantio-row-date">{{ procTipoLabel(proc.tipo) }}</span>
+                                            <UserChip v-if="proc.creator" :user="proc.creator" />
+                                        </div>
+                                        <div class="plantio-row-desc">
+                                            {{ proc.data_processamento
+                                                ? new Date(proc.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                : 'Data não informada' }}<template v-if="proc.lote"> · lote {{ proc.lote }}</template>
+                                        </div>
+                                    </div>
+                                    <svg class="plantio-row-action" :title="VIS_LABELS_M[proc.visibility]" viewBox="0 0 24 24" style="width: 14px; height: 14px; opacity: 0.6;">
+                                        <path v-if="proc.visibility === 'private'" fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/>
+                                        <path v-else-if="proc.visibility === 'public'" fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
+                                        <path v-else fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/>
+                                    </svg>
+                                    <n-button
+                                        text
+                                        size="tiny"
+                                        type="error"
+                                        class="plantio-row-action"
+                                        title="Excluir processamento"
+                                        :loading="processamentoActionId === proc.id"
+                                        @click.stop="confirmDeleteProdutoProcessamento(proc.id, pr.id)"
+                                    >
+                                        <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
+                                    </n-button>
+                                </div>
+                            </div>
+
+                            <!-- + processamento (centered, attached to its section) -->
+                            <div style="display: flex; justify-content: center; margin-top: 8px;">
+                                <n-button
+                                    type="primary"
+                                    style="width: max-content;"
+                                    @click="openProcessamentoCreateForProduto(pr.id)"
+                                >
+                                    <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon><span style="font-weight: bold;">+ processamento</span>
+                                </n-button>
+                            </div>
+                        </n-card>
+                    </n-space>
+
                     <n-empty
                         v-if="plantas.length === 0"
                         description="Você ainda não cadastrou nenhuma planta"
@@ -296,7 +570,7 @@
                             />
                             <div style="display: flex; justify-content: center; margin-bottom: 50px; margin-top: 6px;">
                                 <n-button type="primary" :loading="plantaPhotoUploadingId === p.id" @click="triggerPlantaPhotoPicker(p.id)">
-                                    + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
+                                    <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>  <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
                                 </n-button>
                             </div>
 
@@ -1036,7 +1310,7 @@
                     </div>
                     <div v-else style="display: flex; justify-content: center;">
                         <n-button type="primary" :disabled="detailUploading" @click="triggerDetailFilePicker">
-                            + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
+                            <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon> <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
                         </n-button>
                     </div>
 
@@ -1244,7 +1518,7 @@
                     </div>
                     <div v-else style="display: flex; justify-content: center;">
                         <n-button type="primary" :disabled="colheitaDetailUploading" @click="triggerColheitaDetailFilePicker">
-                            + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
+                            <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon> <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
                         </n-button>
                     </div>
 
@@ -1531,7 +1805,7 @@
                         </div>
                         <div v-else style="display: flex; justify-content: center; margin-bottom: 50px;">
                             <n-button type="primary" :disabled="colheitaCreating" @click="triggerColheitaFilePicker">
-                                + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
+                                <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon> <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
                             </n-button>
                         </div>
                         <n-button type="primary" style="width: max-content; display: block; margin: 0 auto;" :loading="colheitaCreating" @click="handleCreateColheita">
@@ -1682,7 +1956,7 @@
                         </div>
                         <div v-else style="display: flex; justify-content: center; margin-bottom: 50px;">
                             <n-button type="primary" :disabled="plantioCreating" @click="triggerPlantioFilePicker">
-                                + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
+                                <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon> <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
                             </n-button>
                         </div>
                         <n-button type="primary" :block="true" :loading="plantioCreating" @click="handleCreatePlantio">
@@ -1917,7 +2191,7 @@
                     </div>
                     <div v-else style="display: flex; justify-content: center; margin-bottom: 50px;">
                         <n-button type="primary" :disabled="creating" @click="triggerFilePicker">
-                            + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
+                            <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon> <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
                         </n-button>
                     </div>
 
@@ -1929,6 +2203,90 @@
                             :loading="creating"
                             :disabled="!canSubmit"
                             @click="handleCreate"
+                        >
+                            Cadastrar
+                        </n-button>
+                    </n-space>
+                </n-space>
+            </n-card>
+        </n-modal>
+
+        <!-- ── Cadastrar produto artesanal modal ─────────────────────────── -->
+        <n-modal v-model:show="showProdutoCreate" :mask-closable="!produtoCreating">
+            <n-card style="width: 92vw; max-width: 460px;" :bordered="false" size="huge" role="dialog" aria-modal="true">
+                <template #header>
+                    <span style="display: flex; align-items: center; gap: 6px;">
+                        <n-icon :size="18"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5.5,21C4.72,21 4.04,20.55 3.71,19.9V19.9L1.1,12.44C1.04,12.31 1,12.16 1,12A1,1 0 0,1 2,11H8.58L11.18,2.43C11.31,2.18 11.57,2 11.88,2C12.19,2 12.45,2.18 12.58,2.43L15.42,11H22A1,1 0 0,1 23,12C23,12.16 22.96,12.31 22.9,12.44L20.29,19.9C19.96,20.55 19.28,21 18.5,21H5.5M12,15A1.5,1.5 0 0,0 13.5,13.5A1.5,1.5 0 0,0 12,12A1.5,1.5 0 0,0 10.5,13.5A1.5,1.5 0 0,0 12,15Z"/></svg></n-icon>
+                        <span>Cadastrar produto artesanal</span>
+                    </span>
+                </template>
+                <template #header-extra>
+                    <n-button text :disabled="produtoCreating" @click="cancelProdutoCreate">
+                        <span style="font-size: 2rem; line-height: 1; font-weight: 300;">✕</span>
+                    </n-button>
+                </template>
+                <n-space vertical size="medium" align="stretch">
+                    <n-input
+                        v-model:value="produtoForm.nome"
+                        placeholder="Nome do produto (ex: Geleia de pitanga)"
+                        :disabled="produtoCreating"
+                        maxlength="255"
+                        show-count
+                    />
+                    <n-input
+                        v-model:value="produtoForm.descricao"
+                        type="textarea"
+                        placeholder="Descrição (opcional)"
+                        :disabled="produtoCreating"
+                        :autosize="{ minRows: 3, maxRows: 6 }"
+                        maxlength="5000"
+                        show-count
+                    />
+
+                    <input
+                        ref="produtoFileInputRef"
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        style="display: none;"
+                        @change="onProdutoFileSelected"
+                    />
+                    <div v-if="produtoFiles.length > 0" class="multi-photo-preview">
+                        <div v-for="(f, i) in produtoFiles" :key="i" class="multi-photo-thumb">
+                            <img :src="produtoFilePreviews[i]" alt="Pré-visualização" />
+                            <n-button
+                                circle
+                                size="tiny"
+                                type="error"
+                                :disabled="produtoCreating"
+                                class="multi-photo-remove"
+                                title="Remover"
+                                @click="removeProdutoFileAt(i)"
+                            >
+                                ✕
+                            </n-button>
+                        </div>
+                        <n-button
+                            class="multi-photo-add"
+                            :disabled="produtoCreating"
+                            @click="triggerProdutoFilePicker"
+                        >
+                            +
+                        </n-button>
+                    </div>
+                    <div v-else style="display: flex; justify-content: center; margin-bottom: 50px;">
+                        <n-button type="primary" :disabled="produtoCreating" @click="triggerProdutoFilePicker">
+                            <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon> <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
+                        </n-button>
+                    </div>
+
+                    <n-space justify="end">
+                        <n-button :disabled="produtoCreating" @click="cancelProdutoCreate">Cancelar</n-button>
+                        <n-button
+                            type="primary"
+                            :loading="produtoCreating"
+                            :disabled="!canSubmitProduto"
+                            @click="handleCreateProduto"
                         >
                             Cadastrar
                         </n-button>
@@ -2086,7 +2444,7 @@
                     </div>
                     <div v-else style="display: flex; justify-content: center;">
                         <n-button type="primary" :disabled="procDetailUploading" @click="triggerProcDetailFilePicker">
-                            + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
+                            <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon> <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
                         </n-button>
                     </div>
 
@@ -2191,7 +2549,7 @@
                     </div>
                     <div v-else style="display: flex; justify-content: center;">
                         <n-button :disabled="processamentoCreating" @click="triggerProcessamentoFilePicker">
-                            + <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>
+                            <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon> <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
                         </n-button>
                     </div>
 
@@ -2409,6 +2767,8 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, h } from 'vue'
+import { persistRef } from '../utils/persistState'
+import { copyText, canWebShare } from '../utils/clipboard'
 import { useRouter, useRoute } from 'vue-router'
 import { useDialog, useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
@@ -2514,6 +2874,34 @@ interface PlantaListItem {
   plantios: PlantioInline[]
 }
 
+/**
+ * Handmade product ("produto artesanal") card — same collaborative shape as a
+ * planta, but with no espécie/plantio/colheita lineage. Only photos, an
+ * editable name + description, a visibility selector and a processamentos
+ * section hang off it.
+ */
+interface ProdutoArtesanalListItem {
+  id: string
+  nome: string | null
+  /** Whoever set the current name. */
+  nome_creator: { id: string; username_slug: string | null; nome: string | null } | null
+  descricao: string | null
+  imagem_url: string | null
+  imagem_urls: string[]
+  imagens: PlantaImagemItem[]
+  visibility: Visibility
+  /** @deprecated derived from visibility — kept for back-compat in some helpers */
+  public: boolean
+  denounced: boolean
+  created_at: string
+  /** Product owner. */
+  creator: { id: string; username_slug: string | null; nome: string | null } | null
+  /** Whoever last changed visibility — falls back to product creator on the backend. */
+  visibility_creator: { id: string; username_slug: string | null; nome: string | null } | null
+  /** Locks visibility to `private` when other users have contributed (LGPD). */
+  can_share: boolean
+}
+
 const VIS_LABELS: Record<Visibility, string> = {
   private:      'Privada',
   public:       'Amigos',
@@ -2606,6 +2994,9 @@ function handleDetailModalPopstate() {
     } else if (showCreate.value) {
         closingDetailModalViaBack = true
         showCreate.value = false
+    } else if (showProdutoCreate.value) {
+        closingDetailModalViaBack = true
+        showProdutoCreate.value = false
     } else if (showPlantioModal.value) {
         closingDetailModalViaBack = true
         showPlantioModal.value = false
@@ -2786,6 +3177,9 @@ async function loadPlantas() {
     loadColheitasForAllPlantas()
     // Processamentos per plant (hang off the plant's colheitas).
     loadProcessamentosForAllPlantas()
+    // Handmade products live alongside the plantas list — load them (and each
+    // product's processamentos) on the same pass so both lists populate together.
+    loadProdutos()
     // For plants with external contributors, peek for an open visibility
     // proposal so the card can render the voting panel right away.
     for (const p of plantas.value) {
@@ -2804,7 +3198,10 @@ function triggerFilePicker() {
 
 async function onFileSelected(e: Event) {
   const target = e.target as HTMLInputElement
-  const picked = target.files
+  // Snapshot into a static array up front: `target.files` is a *live* FileList in
+  // Chrome, so the `target.value = ''` reset below (which lets the same file be
+  // re-picked) would otherwise empty it before we've read the files.
+  const picked = Array.from(target.files ?? [])
   if (!picked || picked.length === 0) return
   target.value = ''
   for (let i = 0; i < picked.length; i++) {
@@ -2862,37 +3259,104 @@ function cancelCreate() {
 
 async function compressImage(file: File): Promise<File> {
   const MAX_BYTES = 3 * 1024 * 1024
-  if (file.size <= MAX_BYTES) return file
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    const url = URL.createObjectURL(file)
-    img.onload = () => {
-      URL.revokeObjectURL(url)
-      const MAX_DIM = 2048
-      let { width, height } = img
-      if (width > MAX_DIM || height > MAX_DIM) {
-        if (width >= height) { height = Math.round(height * MAX_DIM / width); width = MAX_DIM }
-        else { width = Math.round(width * MAX_DIM / height); height = MAX_DIM }
-      }
-      const canvas = document.createElement('canvas')
-      canvas.width = width
-      canvas.height = height
-      canvas.getContext('2d')!.drawImage(img, 0, 0, width, height)
-      const tryQuality = (q: number) => {
-        canvas.toBlob(blob => {
-          if (!blob) { reject(new Error('Falha ao comprimir imagem')); return }
-          if (blob.size <= MAX_BYTES || q <= 0.3) {
-            resolve(new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }))
-          } else {
-            tryQuality(Math.max(0.3, q - 0.15))
-          }
-        }, 'image/jpeg', q)
-      }
-      tryQuality(0.85)
+  // HEIC/HEIF (common on iPhones) the server can't accept, so always transcode
+  // those even when they're small; web-friendly images under the cap pass as-is.
+  const isHeic = /heic|heif/i.test(file.type) || /\.(heic|heif)$/i.test(file.name)
+  if (file.size <= MAX_BYTES && !isHeic) return file
+
+  // Downscale so the longest side fits a phone/desktop screen. We decode the
+  // image *already scaled down* (see decodeScaled) so the full-resolution bitmap
+  // is never held in memory — that full decode is what crashes the renderer on
+  // Chrome for Android with big phone photos.
+  const MAX_DIM = 2048
+  const bitmap = await decodeScaled(file, MAX_DIM)
+
+  const canvas = document.createElement('canvas')
+  canvas.width = bitmap.width
+  canvas.height = bitmap.height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) { bitmap.close(); throw new Error('Falha ao comprimir imagem') }
+  ctx.drawImage(bitmap, 0, 0)
+  bitmap.close()
+
+  // Reduce quality until under the size cap (or we hit the floor).
+  let quality = 0.85
+  for (;;) {
+    const blob = await encodeCanvas(canvas, quality)
+    if (blob && (blob.size <= MAX_BYTES || quality <= 0.3)) {
+      return new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' })
     }
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Falha ao carregar imagem')) }
-    img.src = url
+    if (quality <= 0.3) throw new Error('Falha ao comprimir imagem')
+    quality = Math.max(0.3, quality - 0.15)
+  }
+}
+
+/**
+ * Decode an image file into a bitmap whose longest side is at most `maxDim`,
+ * asking the browser to scale *during* decode so the full-resolution image is
+ * never materialised (which OOM-crashes the renderer on Chrome for Android).
+ *
+ * A cheap tiny probe first establishes orientation (so we can cap the correct
+ * axis), then the real scaled decode runs. Both are wrapped in timeouts so a
+ * stalled decode surfaces an error instead of hanging the upload forever.
+ */
+async function decodeScaled(file: File, maxDim: number): Promise<ImageBitmap> {
+  if (typeof createImageBitmap !== 'function') throw new Error('Navegador sem suporte a createImageBitmap')
+
+  const probe = await withTimeout(
+    createImageBitmap(file, { resizeWidth: 64, resizeQuality: 'low' }),
+    5000, 'probe',
+  )
+  const landscape = probe.width >= probe.height
+  probe.close()
+
+  const opts: ImageBitmapOptions = landscape
+    ? { resizeWidth: maxDim, resizeQuality: 'high' }
+    : { resizeHeight: maxDim, resizeQuality: 'high' }
+  return withTimeout(createImageBitmap(file, opts), 10000, 'decode')
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`tempo esgotado (${label})`)), ms)),
+  ])
+}
+
+/**
+ * Encode a canvas to a JPEG Blob. `canvas.toBlob` can return null — or, on some
+ * Chrome/Android builds, *never invoke its callback at all* for large canvases,
+ * which silently stalls the whole upload. So we race it against a watchdog and
+ * fall back to the synchronous `toDataURL` path, which is reliable everywhere.
+ */
+function encodeCanvas(canvas: HTMLCanvasElement, quality: number): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (b: Blob | null) => { if (!settled) { settled = true; resolve(b) } }
+    const fallback = () => finish(dataUrlToBlob(canvas.toDataURL('image/jpeg', quality)))
+    const timer = setTimeout(fallback, 2500)
+    try {
+      canvas.toBlob((b) => {
+        clearTimeout(timer)
+        if (b) finish(b)
+        else fallback()
+      }, 'image/jpeg', quality)
+    } catch {
+      clearTimeout(timer)
+      fallback()
+    }
   })
+}
+
+function dataUrlToBlob(dataUrl: string): Blob | null {
+  try {
+    const [head, b64] = dataUrl.split(',')
+    const mime = /:(.*?);/.exec(head)?.[1] ?? 'image/jpeg'
+    const bin = atob(b64)
+    const arr = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i)
+    return new Blob([arr], { type: mime })
+  } catch { return null }
 }
 
 async function uploadOneImage(f: File): Promise<string> {
@@ -3476,7 +3940,10 @@ function triggerDetailFilePicker() {
 
 async function onDetailFileSelected(e: Event) {
   const target = e.target as HTMLInputElement
-  const picked = target.files
+  // Snapshot into a static array up front: `target.files` is a *live* FileList in
+  // Chrome, so the `target.value = ''` reset below (which lets the same file be
+  // re-picked) would otherwise empty it before we've read the files.
+  const picked = Array.from(target.files ?? [])
   if (!picked || picked.length === 0) return
   target.value = ''
   for (let i = 0; i < picked.length; i++) {
@@ -3734,7 +4201,10 @@ function triggerPlantioFilePicker() {
 
 async function onPlantioFileSelected(e: Event) {
   const target = e.target as HTMLInputElement
-  const picked = target.files
+  // Snapshot into a static array up front: `target.files` is a *live* FileList in
+  // Chrome, so the `target.value = ''` reset below (which lets the same file be
+  // re-picked) would otherwise empty it before we've read the files.
+  const picked = Array.from(target.files ?? [])
   if (!picked || picked.length === 0) return
   target.value = ''
   for (let i = 0; i < picked.length; i++) {
@@ -3838,8 +4308,8 @@ function goToEspecieProfile(especieId: string | null | undefined) {
  */
 async function shareUrl(absoluteUrl: string, kind: 'plantio' | 'colheita') {
   const title = kind === 'plantio' ? 'Plantio' : 'Colheita'
-  // Prefer the native share sheet on mobile when available — otherwise copy.
-  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+  // Prefer the native share sheet on mobile when available (secure context only).
+  if (canWebShare()) {
     try {
       await navigator.share({ title, url: absoluteUrl })
       return
@@ -3848,14 +4318,9 @@ async function shareUrl(absoluteUrl: string, kind: 'plantio' | 'colheita') {
       if ((err as Error)?.name === 'AbortError') return
     }
   }
-  try {
-    await navigator.clipboard.writeText(absoluteUrl)
-    message.success(`Link copiado: ${absoluteUrl}`)
-  } catch {
-    // Clipboard blocked (insecure context, no permission) — show the URL so the
-    // user can copy manually.
-    message.info(absoluteUrl, { duration: 8000 })
-  }
+  // copyText falls back to execCommand so it also works over plain http (LAN).
+  if (await copyText(absoluteUrl)) message.success('Link copiado!')
+  else message.info(absoluteUrl, { duration: 10000 }) // couldn't copy — show it
 }
 
 function sharePlantio(plantioId: string) {
@@ -4358,8 +4823,11 @@ function triggerPlantaPhotoPicker(plantaId: string) {
 
 async function onPlantaPhotoSelected(p: PlantaListItem, e: Event) {
   const target = e.target as HTMLInputElement
-  const picked = target.files
-  if (!picked || picked.length === 0) return
+  // Snapshot into a static array up front: `target.files` is a *live* FileList in
+  // Chrome, so the `target.value = ''` reset below (which lets the same file be
+  // re-picked) would otherwise empty it before we've read the files.
+  const picked = Array.from(target.files ?? [])
+  if (picked.length === 0) return
 
   target.value = ''
   const validFiles: File[] = []
@@ -4477,6 +4945,425 @@ async function loadDeletedPlantas() {
 function openDeletedModal() {
   deletedModalVisible.value = true
   loadDeletedPlantas()
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Produtos artesanais (handmade products) — sibling of the plantas list.
+//  Mirrors the planta card minus espécie/plantio/colheita: photos, editable
+//  name + description, a visibility selector and a processamentos section.
+// ═══════════════════════════════════════════════════════════════════════════
+const produtos               = ref<ProdutoArtesanalListItem[]>([])
+const produtoDeletingId      = ref<string | null>(null)
+const produtoPublicSavingId  = ref<string | null>(null)
+
+// Create modal
+const showProdutoCreate      = ref(false)
+const produtoCreating        = ref(false)
+const produtoForm            = ref({ nome: '', descricao: '' })
+const produtoFileInputRef    = ref<HTMLInputElement | null>(null)
+const produtoFiles           = ref<File[]>([])
+const produtoFilePreviews    = ref<string[]>([])
+
+// Inline name editing on produto cards
+const editingProdutoNomeForId      = ref<string | null>(null)
+const produtoNomeEditInput         = ref('')
+const savingProdutoNomeId          = ref<string | null>(null)
+
+// Inline description editing on produto cards
+const editingProdutoDescricaoForId = ref<string | null>(null)
+const produtoDescricaoEditInput    = ref('')
+const savingProdutoDescricaoId     = ref<string | null>(null)
+
+// Photo add / delete on produto cards
+const produtoPhotoInputRefs   = ref<Record<string, HTMLInputElement | null>>({})
+const produtoPhotoUploadingId = ref<string | null>(null)
+const produtoImagemDeletingId = ref<string | null>(null)
+
+// Processamentos hanging off each produto (mirrors processamentosByPlanta).
+const processamentosByProduto        = ref<Record<string, ProcessamentoSummary[]>>({})
+const processamentosByProdutoLoading = ref<string[]>([])
+
+function setProdutoPhotoInputRef(produtoId: string, el: HTMLInputElement | null) {
+  if (el) produtoPhotoInputRefs.value[produtoId] = el
+  else    delete produtoPhotoInputRefs.value[produtoId]
+}
+
+// A produto needs a ≥2-char name; everything else is optional.
+const canSubmitProduto = computed(() => produtoForm.value.nome.trim().length >= 2)
+
+async function loadProdutos() {
+  try {
+    const res = await api.get('/auth/produtos-artesanais')
+    if (!res.ok) {
+      message.error('Erro ao carregar produtos artesanais')
+      return
+    }
+    produtos.value = await res.json()
+    // Processamentos per produto — same parallel pass the plantas list does.
+    loadProcessamentosForAllProdutos()
+  } catch {
+    message.error('Erro de conexão')
+  }
+}
+
+async function loadProcessamentosForProduto(produtoId: string) {
+  if (processamentosByProdutoLoading.value.includes(produtoId)) return
+  processamentosByProdutoLoading.value = [...processamentosByProdutoLoading.value, produtoId]
+  try {
+    const res = await api.get(`/auth/produtos-artesanais/${produtoId}/processamentos`)
+    if (res.ok) {
+      processamentosByProduto.value = { ...processamentosByProduto.value, [produtoId]: await res.json() }
+    }
+  } catch { /* silent */ }
+  finally {
+    processamentosByProdutoLoading.value = processamentosByProdutoLoading.value.filter((id) => id !== produtoId)
+  }
+}
+
+async function loadProcessamentosForAllProdutos() {
+  await Promise.all(produtos.value.map((pr) => loadProcessamentosForProduto(pr.id)))
+}
+
+// ── Create produto ──────────────────────────────────────────────────────────
+function triggerProdutoFilePicker() {
+  produtoFileInputRef.value?.click()
+}
+
+async function onProdutoFileSelected(e: Event) {
+  const target = e.target as HTMLInputElement
+  // Snapshot into a static array up front: `target.files` is a *live* FileList in
+  // Chrome, so the `target.value = ''` reset below (which lets the same file be
+  // re-picked) would otherwise empty it before we've read the files.
+  const picked = Array.from(target.files ?? [])
+  if (!picked || picked.length === 0) return
+  target.value = ''
+  for (let i = 0; i < picked.length; i++) {
+    try {
+      const compressed = await compressImage(picked[i])
+      produtoFiles.value.push(compressed)
+      produtoFilePreviews.value.push(URL.createObjectURL(compressed))
+    } catch { message.error(`Erro ao processar "${picked[i].name}"`) }
+  }
+}
+
+function removeProdutoFileAt(idx: number) {
+  const url = produtoFilePreviews.value[idx]
+  if (url) URL.revokeObjectURL(url)
+  produtoFiles.value.splice(idx, 1)
+  produtoFilePreviews.value.splice(idx, 1)
+}
+
+function clearProdutoFile() {
+  for (const url of produtoFilePreviews.value) URL.revokeObjectURL(url)
+  produtoFiles.value = []
+  produtoFilePreviews.value = []
+  if (produtoFileInputRef.value) produtoFileInputRef.value.value = ''
+}
+
+function openProdutoCreateModal() {
+  closingDetailModalViaBack = false
+  produtoForm.value = { nome: '', descricao: '' }
+  clearProdutoFile()
+  showProdutoCreate.value = true
+  history.pushState({ ...history.state, modal: 'produto-create' }, '')
+}
+
+function cancelProdutoCreate() {
+  showProdutoCreate.value = false
+  produtoForm.value = { nome: '', descricao: '' }
+  clearProdutoFile()
+  if (closingDetailModalViaBack) closingDetailModalViaBack = false
+  else history.back()
+}
+
+/** Upload the optional initial photos in sequence, returning their imagem_ids. */
+async function uploadProdutoInitialImages(): Promise<string[]> {
+  const ids: string[] = []
+  for (const f of produtoFiles.value) {
+    ids.push(await uploadOneImage(f))
+  }
+  return ids
+}
+
+async function handleCreateProduto() {
+  const nome = produtoForm.value.nome.trim()
+  if (nome.length < 2) {
+    message.warning('Nome deve ter ao menos 2 caracteres')
+    return
+  }
+  produtoCreating.value = true
+  try {
+    let imagemIds: string[] = []
+    try {
+      imagemIds = await uploadProdutoInitialImages()
+    } catch (err) {
+      message.error((err as Error).message ?? 'Erro ao enviar fotos')
+      return
+    }
+    const body: Record<string, unknown> = { nome }
+    if (produtoForm.value.descricao.trim()) body.descricao = produtoForm.value.descricao.trim()
+    if (imagemIds.length > 0) body.imagem_ids = imagemIds
+
+    const res = await api.post('/auth/produtos-artesanais', body)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar produto artesanal')
+      return
+    }
+    message.success('Produto artesanal cadastrado!')
+    cancelProdutoCreate()
+    await loadProdutos()
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    produtoCreating.value = false
+  }
+}
+
+// ── Produto visibility ──────────────────────────────────────────────────────
+async function changeProdutoVisibility(pr: ProdutoArtesanalListItem, next: Visibility) {
+  if (produtoPublicSavingId.value) return
+  if (next === pr.visibility) return
+
+  // Confirmation only when sharing more (private → friends, anything → super).
+  const sharingMore =
+    (pr.visibility === 'private' && (next === 'public' || next === 'super_public')) ||
+    (pr.visibility === 'public'  && next === 'super_public')
+  if (sharingMore) {
+    const ok = await new Promise<boolean>((resolve) => {
+      dialog.warning({
+        title:        `Mudar visibilidade para "${VIS_LABELS_M[next]}"?`,
+        content:      VIS_DESCRIPTIONS[next] + ' Você pode reverter a qualquer momento.',
+        positiveText: 'Confirmar',
+        negativeText: 'Cancelar',
+        onPositiveClick: () => resolve(true),
+        onNegativeClick: () => resolve(false),
+        onClose:         () => resolve(false),
+      })
+    })
+    if (!ok) return
+  }
+
+  produtoPublicSavingId.value = pr.id
+  try {
+    const res  = await api.put(`/auth/produtos-artesanais/${pr.id}/visibility`, { visibility: next })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao alterar visibilidade')
+      return
+    }
+    pr.visibility = data.visibility ?? next
+    pr.public     = pr.visibility === 'super_public'
+    message.success(`Produto agora é ${VIS_LABELS_M[pr.visibility].toLowerCase()}`)
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    produtoPublicSavingId.value = null
+  }
+}
+
+// ── Produto name editing ────────────────────────────────────────────────────
+function startEditProdutoNome(pr: ProdutoArtesanalListItem) {
+  editingProdutoNomeForId.value = pr.id
+  produtoNomeEditInput.value = pr.nome ?? ''
+}
+
+function cancelEditProdutoNome() {
+  editingProdutoNomeForId.value = null
+  produtoNomeEditInput.value = ''
+}
+
+async function saveProdutoNome(pr: ProdutoArtesanalListItem) {
+  const trimmed = produtoNomeEditInput.value.trim()
+  if (trimmed.length < 2) {
+    message.warning('Nome deve ter ao menos 2 caracteres')
+    return
+  }
+  if (trimmed === (pr.nome ?? '').trim()) {
+    cancelEditProdutoNome()
+    return
+  }
+  savingProdutoNomeId.value = pr.id
+  try {
+    const res = await api.put(`/auth/produtos-artesanais/${pr.id}/nome`, { nome: trimmed })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao salvar nome')
+      return
+    }
+    pr.nome = data.nome
+    message.success('Nome atualizado')
+    cancelEditProdutoNome()
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    savingProdutoNomeId.value = null
+  }
+}
+
+// ── Produto description editing ─────────────────────────────────────────────
+function startEditProdutoDescricao(pr: ProdutoArtesanalListItem) {
+  editingProdutoDescricaoForId.value = pr.id
+  produtoDescricaoEditInput.value = pr.descricao ?? ''
+}
+
+function cancelEditProdutoDescricao() {
+  editingProdutoDescricaoForId.value = null
+  produtoDescricaoEditInput.value = ''
+}
+
+async function saveProdutoDescricao(pr: ProdutoArtesanalListItem) {
+  const trimmed = produtoDescricaoEditInput.value.trim()
+  if (trimmed === (pr.descricao ?? '').trim()) {
+    cancelEditProdutoDescricao()
+    return
+  }
+  savingProdutoDescricaoId.value = pr.id
+  try {
+    const res = await api.put(`/auth/produtos-artesanais/${pr.id}/descricao`, { descricao: trimmed })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      const detail = Array.isArray(data?.details) ? data.details.join(', ') : null
+      message.error(detail ?? data?.error ?? 'Erro ao salvar descrição')
+      return
+    }
+    pr.descricao = data.descricao ?? (trimmed || null)
+    message.success('Descrição atualizada')
+    cancelEditProdutoDescricao()
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    savingProdutoDescricaoId.value = null
+  }
+}
+
+// ── Produto photo: add ──────────────────────────────────────────────────────
+function triggerProdutoPhotoPicker(produtoId: string) {
+  produtoPhotoInputRefs.value[produtoId]?.click()
+}
+
+async function onProdutoPhotoSelected(pr: ProdutoArtesanalListItem, e: Event) {
+  const target = e.target as HTMLInputElement
+  // Snapshot into a static array up front (see onPlantaPhotoSelected).
+  const picked = Array.from(target.files ?? [])
+  if (picked.length === 0) return
+
+  target.value = ''
+  const validFiles: File[] = []
+  for (let i = 0; i < picked.length; i++) {
+    try { validFiles.push(await compressImage(picked[i])) }
+    catch { message.error(`Erro ao processar "${picked[i].name}"`) }
+  }
+  if (validFiles.length === 0) return
+
+  produtoPhotoUploadingId.value = pr.id
+  let added = 0
+  try {
+    for (const f of validFiles) {
+      let imagemId: string
+      try {
+        imagemId = await uploadOneImage(f)
+      } catch (err) {
+        message.error(`"${f.name}": ${(err as Error).message ?? 'falha no envio'}`)
+        continue
+      }
+      const linkRes = await api.post(`/auth/produtos-artesanais/${pr.id}/imagens`, { imagem_id: imagemId })
+      if (linkRes.ok) added++
+      else message.error(`"${f.name}": falha ao vincular ao produto`)
+    }
+    if (added > 0) {
+      message.success(`${added} ${added === 1 ? 'foto adicionada' : 'fotos adicionadas'}`)
+      await loadProdutos()
+    }
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    produtoPhotoUploadingId.value = null
+  }
+}
+
+// ── Produto photo: delete ───────────────────────────────────────────────────
+async function confirmDeleteProdutoImagem(pr: ProdutoArtesanalListItem, produtoArtesanalImagemId: string) {
+  const ok = await new Promise<boolean>((resolve) => {
+    dialog.warning({
+      title:        'Excluir foto?',
+      content:      'Esta foto será removida do produto. Esta ação não pode ser desfeita.',
+      positiveText: 'Excluir',
+      negativeText: 'Cancelar',
+      onPositiveClick: () => resolve(true),
+      onNegativeClick: () => resolve(false),
+      onClose:         () => resolve(false),
+    })
+  })
+  if (!ok) return
+
+  produtoImagemDeletingId.value = produtoArtesanalImagemId
+  try {
+    const res = await api.delete(`/auth/produtos-artesanais/${pr.id}/imagens/${produtoArtesanalImagemId}`)
+    if (!res.ok) {
+      message.error('Erro ao excluir foto')
+      return
+    }
+    message.success('Foto excluída')
+    await loadProdutos()
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    produtoImagemDeletingId.value = null
+  }
+}
+
+// ── Produto: soft-delete the card ───────────────────────────────────────────
+async function confirmDeleteProduto(pr: ProdutoArtesanalListItem) {
+  const nome = pr.nome ?? 'este produto'
+  const ok = await new Promise<boolean>((resolve) => {
+    dialog.warning({
+      title:        'Excluir produto artesanal?',
+      content:      `“${nome}” será excluído. Você pode recuperá-lo depois.`,
+      positiveText: 'Excluir',
+      negativeText: 'Cancelar',
+      onPositiveClick: () => resolve(true),
+      onNegativeClick: () => resolve(false),
+      onClose:         () => resolve(false),
+    })
+  })
+  if (!ok) return
+
+  produtoDeletingId.value = pr.id
+  try {
+    const res = await api.delete(`/auth/produtos-artesanais/${pr.id}`)
+    if (!res.ok) {
+      message.error('Erro ao excluir produto')
+      return
+    }
+    message.success('Produto excluído')
+    await loadProdutos()
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    produtoDeletingId.value = null
+  }
+}
+
+// ── Produto processamento: delete (reloads the produto's processamentos) ─────
+async function confirmDeleteProdutoProcessamento(processamentoId: string, produtoId: string) {
+  const ok = await new Promise<boolean>((resolve) => {
+    dialog.warning({
+      title: 'Excluir processamento?',
+      content: 'O processamento será movido para "excluídos" e poderá ser recuperado depois.',
+      positiveText: 'Excluir', negativeText: 'Cancelar',
+      onPositiveClick: () => resolve(true), onNegativeClick: () => resolve(false), onClose: () => resolve(false),
+    })
+  })
+  if (!ok) return
+  processamentoActionId.value = processamentoId
+  try {
+    const res = await api.delete(`/auth/processamentos/${processamentoId}`)
+    if (!res.ok) { message.error('Erro ao excluir processamento'); return }
+    message.success('Processamento excluído (pode ser recuperado)')
+    await loadProcessamentosForProduto(produtoId)
+  } catch { message.error('Erro de conexão') }
+  finally { processamentoActionId.value = null }
 }
 
 async function restorePlantaCard(p: PlantaListItem) {
@@ -4802,6 +5689,10 @@ const processamentoCreateColheitaId = ref<string | null>(null)
 // off of, so we show a colheita picker populated from that planta's colheitas.
 const processamentoCreatePickColheita = ref(false)
 const processamentoCreateColheitaOptions = ref<{ label: string; value: string }[]>([])
+// When the create modal is launched from a produto-artesanal card the
+// processamento hangs off the produto instead of a colheita; this holds the
+// produto id for that path (mutually exclusive with the colheita id above).
+const processamentoCreateProdutoId   = ref<string | null>(null)
 const processamentoForm = ref<{ tipo: string | null; data: number | null; taxa: string; lote: string; descricao: string }>(
   { tipo: null, data: null, taxa: '', lote: '', descricao: '' },
 )
@@ -4919,7 +5810,10 @@ function triggerColheitaFilePicker() { colheitaFileInputRef.value?.click() }
 
 async function onColheitaFileSelected(e: Event) {
   const target = e.target as HTMLInputElement
-  const picked = target.files
+  // Snapshot into a static array up front: `target.files` is a *live* FileList in
+  // Chrome, so the `target.value = ''` reset below (which lets the same file be
+  // re-picked) would otherwise empty it before we've read the files.
+  const picked = Array.from(target.files ?? [])
   if (!picked || picked.length === 0) return
   target.value = ''
   for (let i = 0; i < picked.length; i++) {
@@ -4954,6 +5848,79 @@ type ColheitaCreateContext =
   | { kind: 'planta';  plantaId: string;  especieId: string;          plantaName: string | null }
 
 const colheitaCreateContext = ref<ColheitaCreateContext | null>(null)
+
+// ── Survive a page reload (sessionStorage) ──────────────────────────────────
+// Keep whatever modal the user had open — and everything typed/loaded into it —
+// across an F5. Detail modals persist their record + sub-data so they re-render
+// instantly; create/edit modals persist their form + parent context. The
+// matching history entries are re-pushed in onMounted so each modal's close-time
+// history.back() balances (see restoreOpenModalHistory below).
+// Detail modals + their data:
+persistRef('mp:plantioDetail:show', showPlantioDetail)
+persistRef('mp:plantioDetail:rec', plantioDetail)
+persistRef('mp:plantioDetail:imgs', plantioImagens)
+persistRef('mp:plantioDetail:coments', plantioComentarios)
+persistRef('mp:plantioDetail:colheitas', colheitas)
+persistRef('mp:colheitaDetail:show', showColheitaDetail)
+persistRef('mp:colheitaDetail:rec', colheitaDetail)
+persistRef('mp:colheitaDetail:imgs', colheitaImagens)
+persistRef('mp:colheitaDetail:coments', colheitaComentarios)
+persistRef('mp:colheitaDetail:procs', processamentosByColheita)
+persistRef('mp:procDetail:show', showProcessamentoDetail)
+persistRef('mp:procDetail:rec', processamentoDetail)
+persistRef('mp:procDetail:imgs', processamentoImagens)
+persistRef('mp:procDetail:coments', processamentoComentarios)
+// Anotação sub-modals (the text being typed):
+persistRef('mp:plantioAnotacao:show', showPlantioAnotacaoModal)
+persistRef('mp:colheitaAnotacao:show', showColheitaAnotacaoModal)
+persistRef('mp:colheitaAnotacao:text', newColheitaComentarioText)
+persistRef('mp:colheitaAnotacao:date', newColheitaComentarioDate)
+persistRef('mp:procAnotacao:show', showProcAnotacaoModal)
+persistRef('mp:procAnotacao:text', newProcComentarioText)
+persistRef('mp:procAnotacao:date', newProcComentarioDate)
+// Create / edit modals + their form + parent context:
+persistRef('mp:create:show', showCreate)
+persistRef('mp:create:form', form)
+persistRef('mp:create:especie', selectedEspecie)
+persistRef('mp:create:variedade', selectedVariedade)
+persistRef('mp:produtoCreate:show', showProdutoCreate)
+persistRef('mp:produtoCreate:form', produtoForm)
+persistRef('mp:plantioCreate:show', showPlantioModal)
+persistRef('mp:plantioCreate:planta', plantioPlanta)
+persistRef('mp:plantioCreate:form', plantioForm)
+persistRef('mp:colheitaCreate:show', showColheitaCreateModal)
+persistRef('mp:colheitaCreate:ctx', colheitaCreateContext)
+persistRef('mp:colheitaCreate:form', colheitaForm)
+persistRef('mp:procCreate:show', showProcessamentoCreateModal)
+persistRef('mp:procCreate:pick', processamentoCreatePickColheita)
+persistRef('mp:procCreate:colheitaId', processamentoCreateColheitaId)
+persistRef('mp:procCreate:form', processamentoForm)
+persistRef('mp:novaEspecie:show', showNovaEspecieModal)
+persistRef('mp:novaEspecie:form', novaEspecieForm)
+persistRef('mp:novaVariedade:show', showNovaVariedadeModal)
+persistRef('mp:novaVariedade:form', novaVariedadeForm)
+persistRef('mp:plantaNovaVariedade:show', showPlantaNovaVariedadeModal)
+persistRef('mp:plantaNovaVariedade:form', plantaNovaVariedadeForm)
+persistRef('mp:deleted:show', deletedModalVisible)
+
+// Each modal's open() pushes a history entry that its close() consumes via
+// history.back(); a reload restored the modal flags but not those entries, so
+// re-push one per restored-open modal to keep that bookkeeping balanced.
+function restoreOpenModalHistory() {
+  const openCount =
+    [
+      deletedModalVisible.value,
+      showCreate.value, showProdutoCreate.value, showNovaEspecieModal.value, showNovaVariedadeModal.value,
+      showPlantaNovaVariedadeModal.value,
+      showPlantioModal.value, showColheitaCreateModal.value, showProcessamentoCreateModal.value,
+      showPlantioDetail.value, showColheitaDetail.value, showProcessamentoDetail.value,
+      showPlantioAnotacaoModal.value, showColheitaAnotacaoModal.value, showProcAnotacaoModal.value,
+    ].filter(Boolean).length
+  for (let i = 0; i < openCount; i++) {
+    history.pushState({ ...history.state, modal: 'restored' }, '')
+  }
+}
+onMounted(restoreOpenModalHistory)
 
 /**
  * Plantios available for linking when the user opens the standalone (planta-context)
@@ -5379,7 +6346,10 @@ function triggerColheitaDetailFilePicker() { colheitaDetailFileInputRef.value?.c
 
 async function onColheitaDetailFileSelected(e: Event) {
   const target = e.target as HTMLInputElement
-  const picked = target.files
+  // Snapshot into a static array up front: `target.files` is a *live* FileList in
+  // Chrome, so the `target.value = ''` reset below (which lets the same file be
+  // re-picked) would otherwise empty it before we've read the files.
+  const picked = Array.from(target.files ?? [])
   if (!picked || picked.length === 0) return
   target.value = ''
   for (let i = 0; i < picked.length; i++) {
@@ -5509,6 +6479,7 @@ async function loadProcessamentosForColheita(colheitaId: string) {
 
 function openProcessamentoCreateForColheita(colheitaId: string) {
   closingDetailModalViaBack = false
+  processamentoCreateProdutoId.value = null
   processamentoCreateColheitaId.value = colheitaId
   processamentoCreatePickColheita.value = false // colheita is already known
   processamentoForm.value = { tipo: null, data: null, taxa: '', lote: '', descricao: '' }
@@ -5529,12 +6500,29 @@ function openProcessamentoCreateForPlanta(plantaId: string) {
     return
   }
   closingDetailModalViaBack = false
+  processamentoCreateProdutoId.value = null
   processamentoCreateColheitaOptions.value = colheitas.map((c) => ({
     label: c.data_colheita ? new Date(c.data_colheita).toLocaleDateString('pt-BR') : 'Colheita sem data',
     value: c.id,
   }))
   processamentoCreatePickColheita.value = true
   processamentoCreateColheitaId.value = colheitas.length === 1 ? colheitas[0].id : null
+  processamentoForm.value = { tipo: null, data: null, taxa: '', lote: '', descricao: '' }
+  clearProcessamentoCreateFiles()
+  showProcessamentoCreateModal.value = true
+  history.pushState({ ...history.state, modal: 'processamento-create' }, '')
+}
+
+/**
+ * Open the processamento create modal from a produto-artesanal card. No
+ * colheita picker — the processamento hangs directly off the produto, so we
+ * clear the colheita state and stash the produto id instead.
+ */
+function openProcessamentoCreateForProduto(produtoId: string) {
+  closingDetailModalViaBack = false
+  processamentoCreateProdutoId.value = produtoId
+  processamentoCreatePickColheita.value = false
+  processamentoCreateColheitaId.value = null
   processamentoForm.value = { tipo: null, data: null, taxa: '', lote: '', descricao: '' }
   clearProcessamentoCreateFiles()
   showProcessamentoCreateModal.value = true
@@ -5549,13 +6537,17 @@ function cancelProcessamentoCreate() {
 function onProcessamentoCreateAfterLeave() {
   clearProcessamentoCreateFiles()
   processamentoCreatePickColheita.value = false
+  processamentoCreateProdutoId.value = null
   if (closingDetailModalViaBack) closingDetailModalViaBack = false
   else { suppressPopstateClose = true; history.back() }
 }
 function triggerProcessamentoFilePicker() { processamentoFileInputRef.value?.click() }
 async function onProcessamentoFileSelected(e: Event) {
   const target = e.target as HTMLInputElement
-  const picked = target.files
+  // Snapshot into a static array up front: `target.files` is a *live* FileList in
+  // Chrome, so the `target.value = ''` reset below (which lets the same file be
+  // re-picked) would otherwise empty it before we've read the files.
+  const picked = Array.from(target.files ?? [])
   if (!picked || picked.length === 0) return
   target.value = ''
   for (let i = 0; i < picked.length; i++) {
@@ -5580,8 +6572,11 @@ function clearProcessamentoCreateFiles() {
 }
 
 async function handleCreateProcessamento() {
+  // A processamento hangs off EITHER a colheita (plant card) OR a produto
+  // artesanal (produto card) — exactly one of these is set when the modal opens.
+  const produtoId  = processamentoCreateProdutoId.value
   const colheitaId = processamentoCreateColheitaId.value
-  if (!colheitaId) return
+  if (!produtoId && !colheitaId) return
   processamentoCreating.value = true
   try {
     const imagemIds: string[] = []
@@ -5589,7 +6584,9 @@ async function handleCreateProcessamento() {
       try { imagemIds.push(await uploadOneImage(f)) }
       catch (err) { message.error(`"${f.name}": ${(err as Error).message ?? 'falha no envio'}`) }
     }
-    const body: Record<string, unknown> = { colheita_id: colheitaId }
+    const body: Record<string, unknown> = produtoId
+      ? { produto_artesanal_id: produtoId }
+      : { colheita_id: colheitaId }
     if (processamentoForm.value.tipo) body.tipo = processamentoForm.value.tipo
     if (processamentoForm.value.data) body.data_processamento = localISO(processamentoForm.value.data)
     if (processamentoForm.value.taxa.trim()) body.taxa_germinacao = processamentoForm.value.taxa.trim()
@@ -5601,8 +6598,12 @@ async function handleCreateProcessamento() {
     if (!res.ok) { message.error(data?.error ?? 'Erro ao criar processamento'); return }
     message.success('Processamento criado!')
     showProcessamentoCreateModal.value = false // onProcessamentoCreateAfterLeave clears files + history
-    await loadProcessamentosForColheita(colheitaId)
-    loadProcessamentosForAllPlantas() // keep the plant-card lists in sync
+    if (produtoId) {
+      await loadProcessamentosForProduto(produtoId)
+    } else {
+      await loadProcessamentosForColheita(colheitaId!)
+      loadProcessamentosForAllPlantas() // keep the plant-card lists in sync
+    }
   } catch { message.error('Erro de conexão') }
   finally { processamentoCreating.value = false }
 }
@@ -5669,7 +6670,10 @@ async function loadProcessamentoComentarios(id: string) {
 function triggerProcDetailFilePicker() { procDetailFileInputRef.value?.click() }
 async function onProcDetailFileSelected(e: Event) {
   const target = e.target as HTMLInputElement
-  const picked = target.files
+  // Snapshot into a static array up front: `target.files` is a *live* FileList in
+  // Chrome, so the `target.value = ''` reset below (which lets the same file be
+  // re-picked) would otherwise empty it before we've read the files.
+  const picked = Array.from(target.files ?? [])
   if (!picked || picked.length === 0) return
   target.value = ''
   for (let i = 0; i < picked.length; i++) {
@@ -5848,12 +6852,12 @@ async function removeProcessamento() {
 }
 async function shareProcessamento(id: string) {
   const url = window.location.origin + router.resolve({ name: 'processamento-detail', params: { processamentoId: id } }).href
-  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+  if (canWebShare()) {
     try { await navigator.share({ title: 'Processamento', url }); return }
     catch (err) { if ((err as Error)?.name === 'AbortError') return }
   }
-  try { await navigator.clipboard.writeText(url); message.success(`Link copiado: ${url}`) }
-  catch { message.info(url, { duration: 8000 }) }
+  if (await copyText(url)) message.success('Link copiado!')
+  else message.info(url, { duration: 10000 })
 }
 
 // ── Colheita quantity + unidade inline edit ────────────────────────────────

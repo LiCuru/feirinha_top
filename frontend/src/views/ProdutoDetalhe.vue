@@ -10,6 +10,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { useCartStore } from '../stores/CartStore'
+import { copyText, canWebShare } from '../utils/clipboard'
 import { useChatStore } from '../stores/ChatStore'
 import ProdutoCard from '../components/ProdutoCard.vue'
 import ChatModal from '../components/ChatModal.vue'
@@ -136,15 +137,20 @@ async function comprar() {
 
 async function copiarPix() {
   if (!pix.value?.copia_cola) return
-  try { await navigator.clipboard.writeText(pix.value.copia_cola); message.success('Código PIX copiado') }
-  catch { message.error('Não foi possível copiar') }
+  if (await copyText(pix.value.copia_cola)) message.success('Código PIX copiado')
+  else message.error('Não foi possível copiar')
 }
 async function compartilhar() {
   const url = window.location.href
-  try {
-    if (navigator.share) { await navigator.share({ title: produto.value?.titulo ?? 'Produto', url }) }
-    else { await navigator.clipboard.writeText(url); message.success('Link copiado') }
-  } catch { /* user dismissed the share sheet */ }
+  // Web Share only works in a secure context; over http it's unavailable, so
+  // fall back to copying (with a legacy fallback) and always tell the user.
+  if (canWebShare()) {
+    try { await navigator.share({ title: produto.value?.titulo ?? 'Produto', url }); return }
+    catch (err) { if ((err as Error)?.name === 'AbortError') return }
+  }
+  const ok = await copyText(url)
+  if (ok) message.success('Link copiado!')
+  else message.info(url, { duration: 10000 }) // couldn't copy — show it to copy manually
 }
 
 onMounted(() => carregar(String(route.params.id)))

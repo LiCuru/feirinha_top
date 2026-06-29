@@ -422,6 +422,7 @@ export const processamentoComentarioParams = Joi.object({
 
 export const createProcessamentoBody = Joi.object({
     colheita_id:              Joi.string().guid({ version: ['uuidv4'] }).optional(),
+    produto_artesanal_id:     Joi.string().guid({ version: ['uuidv4'] }).optional(),
     especie_id:               Joi.string().guid({ version: ['uuidv4'] }).optional(),
     especie_nome_cientifico:  Joi.string().trim().min(2).max(255).optional().allow('', null),
     grupo_id:                 Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
@@ -474,6 +475,51 @@ export const addProcessamentoComentarioBody = Joi.object({
 
 export const linkProcessamentoColheitaBody = Joi.object({
     colheita_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+});
+
+export const linkProcessamentoProdutoArtesanalBody = Joi.object({
+    produto_artesanal_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+});
+
+// ── Produto artesanal (handmade/processed products) ─────────────────────────
+export const produtoArtesanalIdParams = Joi.object({
+    produtoArtesanalId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const produtoArtesanalImagemParams = Joi.object({
+    produtoArtesanalId:       Joi.string().guid({ version: ['uuidv4'] }).required(),
+    produtoArtesanalImagemId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const createProdutoArtesanalBody = Joi.object({
+    nome:       Joi.string().trim().min(2).max(255).required(),
+    descricao:  Joi.string().trim().max(5000).optional().allow('', null),
+    imagem_id:  Joi.string().guid({ version: ['uuidv4'] }).optional(),
+    imagem_ids: Joi.array().items(Joi.string().guid({ version: ['uuidv4'] })).max(20).optional(),
+});
+
+export const updateProdutoArtesanalNomeBody = Joi.object({
+    nome: Joi.string().trim().min(2).max(255).required(),
+});
+
+export const updateProdutoArtesanalDescricaoBody = Joi.object({
+    descricao: Joi.string().trim().max(5000).required().allow(''),
+});
+
+export const setProdutoArtesanalPublicBody = Joi.object({
+    public: Joi.boolean().required(),
+});
+
+export const setProdutoArtesanalVisibilityBody = Joi.object({
+    visibility: Joi.string().valid('private', 'public', 'super_public').required(),
+});
+
+export const addProdutoArtesanalImagemBody = Joi.object({
+    imagem_id: Joi.string().guid({ version: ['uuidv4'] }).required().messages({
+        'any.required': 'imagem_id é obrigatório',
+        'string.guid':  'imagem_id deve ser um UUID válido',
+    }),
+    principal: Joi.boolean().optional(),
 });
 
 export const addPlantaImagemBody = Joi.object({

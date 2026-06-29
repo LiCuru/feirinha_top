@@ -18,11 +18,12 @@ export const createProcessamento = async (req: Request, res: Response): Promise<
         const userId = requireAuth(req, res);
         if (!userId) return;
         const {
-            colheita_id, especie_id, especie_nome_cientifico, grupo_id,
+            colheita_id, produto_artesanal_id, especie_id, especie_nome_cientifico, grupo_id,
             tipo, data_processamento, taxa_germinacao, lote, descricao, imagem_id, imagem_ids,
         } = req.body ?? {};
         const processamento = await ProcessamentoService.create(userId, {
             colheita_id: typeof colheita_id === 'string' ? colheita_id : undefined,
+            produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : undefined,
             especie_id: typeof especie_id === 'string' ? especie_id : undefined,
             especie_nome_cientifico: typeof especie_nome_cientifico === 'string' ? especie_nome_cientifico : undefined,
             grupo_id: grupo_id ?? null,
@@ -159,6 +160,41 @@ export const unlinkProcessamentoColheita = async (req: Request, res: Response): 
         if (!userId) return;
         await ProcessamentoService.unlinkColheita(req.params.processamentoId, userId);
         res.status(204).end();
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const linkProcessamentoProdutoArtesanal = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        await ProcessamentoService.linkProdutoArtesanal(req.params.processamentoId, userId, req.body?.produto_artesanal_id);
+        res.status(204).end();
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const unlinkProcessamentoProdutoArtesanal = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        await ProcessamentoService.unlinkProdutoArtesanal(req.params.processamentoId, userId);
+        res.status(204).end();
+    } catch (e) { handleServiceError(e, res); }
+};
+
+// Produto-artesanal-scoped processamento listings.
+export const listProcessamentosByProdutoArtesanal = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await ProcessamentoService.listByProdutoArtesanal(userId, req.params.produtoArtesanalId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const listDeletedProcessamentosByProdutoArtesanal = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await ProcessamentoService.listDeletedByProdutoArtesanal(userId, req.params.produtoArtesanalId));
     } catch (e) { handleServiceError(e, res); }
 };
 

@@ -1987,6 +1987,73 @@ CREATE TABLE planta_imagem (
 
 COMMENT ON TABLE planta_imagem IS 'Images associated with plants';
 
+-- =============================================================================
+-- PRODUTO ARTESANAL — handmade/processed products. Same core+history+image
+-- pattern as planta_ou_semente, but NOT linked to a species and with no
+-- plantio/colheita stages — only processamentos hang off it.
+-- =============================================================================
+CREATE TABLE produto_artesanal (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    visibility VARCHAR(20) NOT NULL DEFAULT 'private'
+        CHECK (visibility IN ('private', 'public', 'super_public')),
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMP(3),
+    deleted_by UUID
+);
+
+COMMENT ON TABLE produto_artesanal IS 'Handmade/artisanal products — same pattern as planta_ou_semente but with no species and only processamentos as children.';
+COMMENT ON COLUMN produto_artesanal.deleted_at IS 'Soft-delete marker — when set, the card is hidden but recoverable; NULL = active.';
+
+-- produto_artesanal_public (visibility-change history)
+CREATE TABLE produto_artesanal_public (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    produto_artesanal_id UUID NOT NULL,
+    visibility VARCHAR(20) NOT NULL
+        CHECK (visibility IN ('private', 'public', 'super_public')),
+    public_by UUID NOT NULL,
+    public_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE produto_artesanal_public IS 'History of visibility changes for artisanal products';
+
+-- produto_artesanal_nome (names/titles, append-only history)
+CREATE TABLE produto_artesanal_nome (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    produto_artesanal_id UUID NOT NULL,
+    nome VARCHAR(255) NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE produto_artesanal_nome IS 'Names/titles for artisanal products';
+
+-- produto_artesanal_descricao (descriptions, append-only history)
+CREATE TABLE produto_artesanal_descricao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    produto_artesanal_id UUID NOT NULL,
+    descricao TEXT NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE produto_artesanal_descricao IS 'Descriptions for artisanal products';
+
+-- produto_artesanal_imagem (product images)
+CREATE TABLE produto_artesanal_imagem (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    produto_artesanal_id UUID NOT NULL,
+    imagem_id UUID NOT NULL,
+    principal BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
+);
+
+COMMENT ON TABLE produto_artesanal_imagem IS 'Images associated with artisanal products';
+
 -- plantio_imagem (planting-event images)
 -- Captures the state of the field at the time of planting (bare soil, sowing,
 -- seedlings going in). Distinct from planta_imagem, which documents the plant
@@ -2073,6 +2140,8 @@ COMMENT ON COLUMN colheita_comentario.data_do_comentario IS 'Optional date the c
 CREATE TABLE processamento (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     colheita_id UUID,
+    -- A processamento can belong to a colheita OR to a produto_artesanal (or neither).
+    produto_artesanal_id UUID,
     especie_id UUID,
     variedade_id UUID,
     grupo_id UUID,
@@ -4204,6 +4273,9 @@ ALTER TABLE processamento
 ADD CONSTRAINT fk_processamento_colheita_id
     FOREIGN KEY (colheita_id) REFERENCES colheita(id) ON DELETE SET NULL;
 ALTER TABLE processamento
+ADD CONSTRAINT fk_processamento_produto_artesanal_id
+    FOREIGN KEY (produto_artesanal_id) REFERENCES produto_artesanal(id) ON DELETE SET NULL;
+ALTER TABLE processamento
 ADD CONSTRAINT fk_processamento_especie_id
     FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE SET NULL;
 ALTER TABLE processamento
@@ -4299,6 +4371,52 @@ ADD CONSTRAINT fk_planta_imagem_deleted_by
     FOREIGN KEY (deleted_by)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
+
+-- produto_artesanal FKs
+ALTER TABLE produto_artesanal
+ADD CONSTRAINT fk_produto_artesanal_created_by
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE produto_artesanal
+ADD CONSTRAINT fk_produto_artesanal_deleted_by
+    FOREIGN KEY (deleted_by) REFERENCES usuario(id) ON DELETE SET NULL;
+
+-- produto_artesanal_public FKs
+ALTER TABLE produto_artesanal_public
+ADD CONSTRAINT fk_produto_artesanal_public_produto_artesanal_id
+    FOREIGN KEY (produto_artesanal_id) REFERENCES produto_artesanal(id) ON DELETE CASCADE;
+ALTER TABLE produto_artesanal_public
+ADD CONSTRAINT fk_produto_artesanal_public_public_by
+    FOREIGN KEY (public_by) REFERENCES usuario(id) ON DELETE CASCADE;
+
+-- produto_artesanal_nome FKs
+ALTER TABLE produto_artesanal_nome
+ADD CONSTRAINT fk_produto_artesanal_nome_produto_artesanal_id
+    FOREIGN KEY (produto_artesanal_id) REFERENCES produto_artesanal(id) ON DELETE CASCADE;
+ALTER TABLE produto_artesanal_nome
+ADD CONSTRAINT fk_produto_artesanal_nome_created_by
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
+
+-- produto_artesanal_descricao FKs
+ALTER TABLE produto_artesanal_descricao
+ADD CONSTRAINT fk_produto_artesanal_descricao_produto_artesanal_id
+    FOREIGN KEY (produto_artesanal_id) REFERENCES produto_artesanal(id) ON DELETE CASCADE;
+ALTER TABLE produto_artesanal_descricao
+ADD CONSTRAINT fk_produto_artesanal_descricao_created_by
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
+
+-- produto_artesanal_imagem FKs
+ALTER TABLE produto_artesanal_imagem
+ADD CONSTRAINT fk_produto_artesanal_imagem_produto_artesanal_id
+    FOREIGN KEY (produto_artesanal_id) REFERENCES produto_artesanal(id) ON DELETE CASCADE;
+ALTER TABLE produto_artesanal_imagem
+ADD CONSTRAINT fk_produto_artesanal_imagem_imagem_id
+    FOREIGN KEY (imagem_id) REFERENCES imagem(id) ON DELETE CASCADE;
+ALTER TABLE produto_artesanal_imagem
+ADD CONSTRAINT fk_produto_artesanal_imagem_created_by
+    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE produto_artesanal_imagem
+ADD CONSTRAINT fk_produto_artesanal_imagem_deleted_by
+    FOREIGN KEY (deleted_by) REFERENCES usuario(id) ON DELETE SET NULL;
 
 ALTER TABLE compra
 ADD CONSTRAINT fk_compra_usuario_comprador_id
@@ -4937,6 +5055,14 @@ CREATE INDEX IF NOT EXISTS idx_especie_propriedade_agroecologica_variedade_id ON
 CREATE INDEX IF NOT EXISTS idx_especie_mes_evento_variedade_id               ON especie_mes_evento(variedade_id)               WHERE variedade_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_especie_dias_plantio_colheita_variedade_id    ON especie_dias_plantio_colheita(variedade_id)    WHERE variedade_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_especie_dicas_cultivo_variedade_id            ON especie_dicas_cultivo(variedade_id)            WHERE variedade_id IS NOT NULL;
+
+-- produto_artesanal indexes
+CREATE INDEX IF NOT EXISTS idx_produto_artesanal_created_by ON produto_artesanal(created_by);
+CREATE INDEX IF NOT EXISTS idx_produto_artesanal_nome_pid ON produto_artesanal_nome(produto_artesanal_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_produto_artesanal_descricao_pid ON produto_artesanal_descricao(produto_artesanal_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_produto_artesanal_imagem_pid ON produto_artesanal_imagem(produto_artesanal_id);
+CREATE INDEX IF NOT EXISTS idx_produto_artesanal_public_pid ON produto_artesanal_public(produto_artesanal_id, public_at);
+CREATE INDEX IF NOT EXISTS idx_processamento_produto_artesanal_id ON processamento(produto_artesanal_id) WHERE produto_artesanal_id IS NOT NULL;
 
 -- entity variedade_id indexes (partial — most rows identify only species)
 CREATE INDEX IF NOT EXISTS idx_planta_ou_semente_variedade_id ON planta_ou_semente(variedade_id) WHERE variedade_id IS NOT NULL;

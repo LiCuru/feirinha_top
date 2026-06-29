@@ -260,12 +260,12 @@ class ProdutoVendaService {
         const titulo = (input.titulo ?? '').trim();
         if (titulo.length < 2)
             throw new errorHandler_1.ValidationError('Título do produto é obrigatório');
-        // MVP scope: the marketplace is crioula-seeds-only. Every listing is a
-        // semente crioula regardless of what the client sends, so the
-        // authorization + compliance gate below applies to *all* listings.
+        // Whether this listing is a semente crioula is the seller's choice. Only
+        // crioula listings go through the family-farmer authorization + Lei
+        // 10.711/2003 compliance gate below; ordinary listings skip it.
         // `is_doacao` stays caller-controlled — sale and donation/troca are both
         // supported.
-        const isSementeCrioula = true;
+        const isSementeCrioula = input.semente_crioula === true;
         const isDoacao = input.is_doacao === true;
         if (!Array.isArray(input.unidades_tipo) || input.unidades_tipo.length === 0) {
             throw new errorHandler_1.ValidationError('Defina ao menos uma variante (unidade + quantidade + preço).');
@@ -403,11 +403,8 @@ class ProdutoVendaService {
         const rows = await prismaClient_1.prisma.produtoVenda.findMany({
             where: {
                 ativo: true,
-                // MVP scope: crioula-seeds-only marketplace. Creation forces
-                // `semente_crioula = true`, but this filter is defensive — it
-                // also keeps any legacy/seeded non-crioula rows out of both the
-                // authed and public storefronts (both routes call this method).
-                semente_crioula: true,
+                // Both semente-crioula and ordinary listings are shown in the
+                // storefront (the seller chooses the type at creation).
                 // A listing is "available" when at least one of its variants
                 // has at least one disponivel unit. Cheap subquery via the
                 // variant-tipo relation.

@@ -15,6 +15,12 @@ const TIPOS = ['extracao', 'fermentacao', 'secagem', 'limpeza', 'tratamento', 'a
  */
 class ProcessamentoService {
     static async resolveEspecieId(creatorId, input) {
+        // Produto artesanal has no species — just authorize the parent and skip
+        // espécie resolution entirely.
+        if (input.produto_artesanal_id) {
+            await resourceAuthService_1.ResourceAuthService.assertCanManage(creatorId, 'produto_artesanal', input.produto_artesanal_id);
+            return null;
+        }
         // Inherit from a linked colheita when present.
         if (input.colheita_id) {
             await resourceAuthService_1.ResourceAuthService.assertCanManage(creatorId, 'colheita', input.colheita_id);
@@ -133,6 +139,7 @@ class ProcessamentoService {
                 data: {
                     especie_id: especieId,
                     colheita_id: input.colheita_id ?? null,
+                    produto_artesanal_id: input.produto_artesanal_id ?? null,
                     grupo_id: input.grupo_id ?? null,
                     tipo,
                     data_processamento: dataProc,
@@ -179,6 +186,33 @@ class ProcessamentoService {
                 ],
             },
             orderBy: { created_at: 'desc' },
+            select: this.summarySelect,
+        });
+        return rows.map(this.toSummary);
+    }
+    /** Active processamentos linked to a specific produto artesanal. */
+    static async listByProdutoArtesanal(viewerId, produtoId) {
+        await resourceAuthService_1.ResourceAuthService.assertCanView(viewerId, 'produto_artesanal', produtoId);
+        const rows = await prismaClient_1.prisma.processamento.findMany({
+            where: {
+                produto_artesanal_id: produtoId,
+                deleted: false,
+                OR: [
+                    { created_by: viewerId },
+                    { visibility: 'super_public', denuncias: { none: denunciaService_1.DENUNCIA_ATIVA } },
+                ],
+            },
+            orderBy: { created_at: 'desc' },
+            select: this.summarySelect,
+        });
+        return rows.map(this.toSummary);
+    }
+    /** Soft-deleted processamentos of a produto artesanal. Owner-only recovery view. */
+    static async listDeletedByProdutoArtesanal(viewerId, produtoId) {
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(viewerId, 'produto_artesanal', produtoId);
+        const rows = await prismaClient_1.prisma.processamento.findMany({
+            where: { produto_artesanal_id: produtoId, deleted: true, created_by: viewerId },
+            orderBy: { deleted_at: 'desc' },
             select: this.summarySelect,
         });
         return rows.map(this.toSummary);
@@ -272,6 +306,7 @@ class ProcessamentoService {
                 id: true,
                 especie_id: true,
                 colheita_id: true,
+                produto_artesanal_id: true,
                 grupo_id: true,
                 tipo: true,
                 data_processamento: true,
@@ -357,6 +392,23 @@ class ProcessamentoService {
             data: { colheita_id: null },
         });
     }
+    /** Link this processamento to a produto artesanal (sets produto_artesanal_id). */
+    static async linkProdutoArtesanal(processamentoId, userId, produtoId) {
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'produto_artesanal', produtoId);
+        await prismaClient_1.prisma.processamento.update({
+            where: { id: processamentoId },
+            data: { produto_artesanal_id: produtoId },
+        });
+    }
+    /** Remove the link between this processamento and its produto artesanal. */
+    static async unlinkProdutoArtesanal(processamentoId, userId) {
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
+        await prismaClient_1.prisma.processamento.update({
+            where: { id: processamentoId },
+            data: { produto_artesanal_id: null },
+        });
+    }
     /** Update just the germination rate. Pass null/'' to clear. */
     static async setTaxaGerminacao(processamentoId, userId, taxa) {
         await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'processamento', processamentoId);
@@ -432,6 +484,7 @@ ProcessamentoService.summarySelect = {
     id: true,
     especie_id: true,
     colheita_id: true,
+    produto_artesanal_id: true,
     grupo_id: true,
     tipo: true,
     data_processamento: true,
@@ -442,7 +495,7 @@ ProcessamentoService.summarySelect = {
     denuncias: { where: denunciaService_1.DENUNCIA_ATIVA, select: { id: true }, take: 1 },
     created_by: true,
     created_at: true,
-    especie: { select: { id: true, nome_cientifico: true } },
+    especie: { select: { id: true, nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } },
     colheita: { select: { id: true, data_colheita: true, descricao: true } },
     creator: { select: userProfileSelect_1.userProfileSelect },
     processamento_imagens: {
@@ -456,6 +509,7 @@ ProcessamentoService.toSummary = (p) => ({
     id: p.id,
     especie_id: p.especie_id,
     colheita_id: p.colheita_id,
+    produto_artesanal_id: p.produto_artesanal_id,
     grupo_id: p.grupo_id,
     tipo: p.tipo,
     data_processamento: p.data_processamento,

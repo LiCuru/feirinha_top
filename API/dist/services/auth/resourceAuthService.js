@@ -37,6 +37,16 @@ const RESOURCES = {
         viewError: 'Você não tem acesso a esta planta',
         fetch: (id) => prismaClient_1.prisma.plantaOuSemente.findUnique({ where: { id }, select: AUTH_SELECT }).then(toAuthRow),
     },
+    // Produtos artesanais have no denúncia relation, so we synthesise an AuthRow
+    // with denouncedCount 0 (they are never denounce-able for now).
+    produto_artesanal: {
+        label: 'Produto artesanal',
+        manageError: 'Você não tem permissão para gerenciar este produto artesanal',
+        viewError: 'Você não tem acesso a este produto artesanal',
+        fetch: (id) => prismaClient_1.prisma.produtoArtesanal
+            .findUnique({ where: { id }, select: { created_by: true, visibility: true } })
+            .then((r) => r ? { created_by: r.created_by, visibility: r.visibility, denouncedCount: 0 } : null),
+    },
 };
 class ResourceAuthService {
     /** Root admins (the `seguranca / gerenciar` grant) can manage/view anything. */

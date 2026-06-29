@@ -5,6 +5,7 @@ import naive from 'naive-ui'
 import { createPinia } from 'pinia'
 import { router } from './router'
 import { initPostHog, capturePageview } from './posthog'
+import { setupDevConsole } from './utils/devConsole'
 const pinia = createPinia()
 const app = createApp(App);
 
@@ -26,3 +27,6 @@ window.addEventListener('app:consent-required', () => {
 });
 
 app.mount("#app");
+
+// Dev-only on-screen console (Eruda) for debugging on a phone — opt in via ?debug
+void setupDevConsole();

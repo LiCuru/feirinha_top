@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.removeProcessamentoComentario = exports.addProcessamentoComentario = exports.listProcessamentoComentarios = exports.removeProcessamentoImagem = exports.setProcessamentoImagemPrincipal = exports.addProcessamentoImagem = exports.listProcessamentoImagens = exports.unlinkProcessamentoColheita = exports.linkProcessamentoColheita = exports.restoreProcessamento = exports.removeProcessamento = exports.setProcessamentoLote = exports.setProcessamentoTaxa = exports.setProcessamentoVisibility = exports.setProcessamentoPublic = exports.getProcessamento = exports.listDeletedProcessamentosByPlanta = exports.listProcessamentosByPlanta = exports.listDeletedProcessamentosByColheita = exports.listProcessamentosByColheita = exports.listPublicProcessamentos = exports.listMyProcessamentos = exports.createProcessamento = void 0;
+exports.removeProcessamentoComentario = exports.addProcessamentoComentario = exports.listProcessamentoComentarios = exports.removeProcessamentoImagem = exports.setProcessamentoImagemPrincipal = exports.addProcessamentoImagem = exports.listProcessamentoImagens = exports.listDeletedProcessamentosByProdutoArtesanal = exports.listProcessamentosByProdutoArtesanal = exports.unlinkProcessamentoProdutoArtesanal = exports.linkProcessamentoProdutoArtesanal = exports.unlinkProcessamentoColheita = exports.linkProcessamentoColheita = exports.restoreProcessamento = exports.removeProcessamento = exports.setProcessamentoLote = exports.setProcessamentoTaxa = exports.setProcessamentoVisibility = exports.setProcessamentoPublic = exports.getProcessamento = exports.listDeletedProcessamentosByPlanta = exports.listProcessamentosByPlanta = exports.listDeletedProcessamentosByColheita = exports.listProcessamentosByColheita = exports.listPublicProcessamentos = exports.listMyProcessamentos = exports.createProcessamento = void 0;
 const processamentoService_1 = require("../services/processamento/processamentoService");
 const processamentoImagemService_1 = require("../services/processamento/processamentoImagemService");
 const processamentoComentarioService_1 = require("../services/processamento/processamentoComentarioService");
@@ -18,9 +18,10 @@ const createProcessamento = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        const { colheita_id, especie_id, especie_nome_cientifico, grupo_id, tipo, data_processamento, taxa_germinacao, lote, descricao, imagem_id, imagem_ids, } = req.body ?? {};
+        const { colheita_id, produto_artesanal_id, especie_id, especie_nome_cientifico, grupo_id, tipo, data_processamento, taxa_germinacao, lote, descricao, imagem_id, imagem_ids, } = req.body ?? {};
         const processamento = await processamentoService_1.ProcessamentoService.create(userId, {
             colheita_id: typeof colheita_id === 'string' ? colheita_id : undefined,
+            produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : undefined,
             especie_id: typeof especie_id === 'string' ? especie_id : undefined,
             especie_nome_cientifico: typeof especie_nome_cientifico === 'string' ? especie_nome_cientifico : undefined,
             grupo_id: grupo_id ?? null,
@@ -223,6 +224,57 @@ const unlinkProcessamentoColheita = async (req, res) => {
     }
 };
 exports.unlinkProcessamentoColheita = unlinkProcessamentoColheita;
+const linkProcessamentoProdutoArtesanal = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        await processamentoService_1.ProcessamentoService.linkProdutoArtesanal(req.params.processamentoId, userId, req.body?.produto_artesanal_id);
+        res.status(204).end();
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.linkProcessamentoProdutoArtesanal = linkProcessamentoProdutoArtesanal;
+const unlinkProcessamentoProdutoArtesanal = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        await processamentoService_1.ProcessamentoService.unlinkProdutoArtesanal(req.params.processamentoId, userId);
+        res.status(204).end();
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.unlinkProcessamentoProdutoArtesanal = unlinkProcessamentoProdutoArtesanal;
+// Produto-artesanal-scoped processamento listings.
+const listProcessamentosByProdutoArtesanal = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await processamentoService_1.ProcessamentoService.listByProdutoArtesanal(userId, req.params.produtoArtesanalId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listProcessamentosByProdutoArtesanal = listProcessamentosByProdutoArtesanal;
+const listDeletedProcessamentosByProdutoArtesanal = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await processamentoService_1.ProcessamentoService.listDeletedByProdutoArtesanal(userId, req.params.produtoArtesanalId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listDeletedProcessamentosByProdutoArtesanal = listDeletedProcessamentosByProdutoArtesanal;
 // ── Imagens ────────────────────────────────────────────────────────────────
 const listProcessamentoImagens = async (req, res) => {
     try {

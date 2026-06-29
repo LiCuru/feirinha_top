@@ -340,7 +340,7 @@ PlantioService.summarySelect = {
     denuncias: { where: denunciaService_1.DENUNCIA_ATIVA, select: { id: true }, take: 1 },
     created_by: true,
     created_at: true,
-    especie: { select: { id: true, nome_cientifico: true } },
+    especie: { select: { id: true, nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } },
     creator: { select: userProfileSelect_1.userProfileSelect },
     plantio_imagens: {
         where: { deleted: false },

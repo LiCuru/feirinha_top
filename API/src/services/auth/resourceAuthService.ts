@@ -24,7 +24,7 @@ import { SocialGraphService } from '../social/socialGraphService';
  * key, so user input never selects a Prisma model directly.
  */
 
-export type ResourceTipo = 'plantio' | 'colheita' | 'processamento' | 'planta';
+export type ResourceTipo = 'plantio' | 'colheita' | 'processamento' | 'planta' | 'produto_artesanal';
 type Visibility = 'private' | 'public' | 'super_public';
 
 interface AuthRow {
@@ -75,6 +75,19 @@ const RESOURCES: Record<ResourceTipo, ResourceAdapter> = {
         manageError: 'Você não tem permissão para gerenciar esta planta',
         viewError: 'Você não tem acesso a esta planta',
         fetch: (id) => prisma.plantaOuSemente.findUnique({ where: { id }, select: AUTH_SELECT }).then(toAuthRow),
+    },
+    // Produtos artesanais have no denúncia relation, so we synthesise an AuthRow
+    // with denouncedCount 0 (they are never denounce-able for now).
+    produto_artesanal: {
+        label: 'Produto artesanal',
+        manageError: 'Você não tem permissão para gerenciar este produto artesanal',
+        viewError: 'Você não tem acesso a este produto artesanal',
+        fetch: (id) =>
+            prisma.produtoArtesanal
+                .findUnique({ where: { id }, select: { created_by: true, visibility: true } })
+                .then((r) =>
+                    r ? { created_by: r.created_by, visibility: r.visibility as Visibility, denouncedCount: 0 } : null,
+                ),
     },
 };
 

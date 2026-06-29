@@ -252,28 +252,49 @@
             and placement changed.
           -->
           <div class="anunciar-row">
-            <n-button size="small" type="primary" @click="abrirNovoProduto">+ Anúncio</n-button>
+            <n-button size="small" type="primary" style="font-weight: 700; margin-bottom: 20px;" @click="abrirNovoProduto">+ Anunciar produto</n-button>
           </div>
           <n-spin v-if="loadingAnuncios" />
           <n-empty v-else-if="meusAnuncios.length === 0" description="Você ainda não anunciou nada" />
-          <div v-else class="lista">
-            <div v-for="p in meusAnuncios" :key="p.id" class="pedido-row">
-              <div class="pedido-topo">
-                <span class="pedido-titulo">{{ p.titulo }}</span>
-                <n-tag size="small" :type="p.ativo ? 'success' : 'default'" round>{{ p.ativo ? 'ativo' : 'inativo' }}</n-tag>
-              </div>
-              <div class="pedido-sub">{{ formatBRL(p.preco) }} / {{ p.unidade }} · {{ p.quantidade_disponivel }} em estoque</div>
-              <div v-if="p.plantio || p.colheita || p.processamento" class="pedido-sub provenancia-tags">
-                <span v-if="p.plantio">🌱 plantio vinculado</span>
-                <span v-if="p.colheita">🧺 colheita vinculada</span>
-                <span v-if="p.processamento">🧪 processamento vinculado</span>
-              </div>
-              <div class="pedido-acoes">
-                <n-button size="tiny" tertiary @click="alternarAtivo(p)">{{ p.ativo ? 'Pausar' : 'Reativar' }}</n-button>
-                <n-button size="tiny" tertiary @click="abrirVincular(p)">Vincular plantio/colheita</n-button>
-                <n-button size="tiny" type="error" tertiary @click="removerAnuncio(p)">Remover</n-button>
-              </div>
-            </div>
+          <!--
+            Same ProdutoCard as the storefront (single source of truth), but for
+            the seller's own listings: the buy stepper, "avaliar" and denúncia are
+            hidden (you don't buy/rate/report your own anúncio). Title, price and
+            the plantio/colheita/processamento provenance links stay; the listing-
+            management actions live in the card's footer slot. The provenance
+            slides navigate to the detail pages exactly like the storefront.
+          -->
+          <div v-else class="grid">
+            <ProdutoCard
+              v-for="p in meusAnuncios"
+              :key="p.id"
+              :produto="p"
+              :show-seller="false"
+              :show-denounce="false"
+              :show-avaliar="false"
+              :show-reviews="false"
+              :show-stepper="false"
+              @ver-produto="verProduto"
+              @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id)"
+            >
+              <template #footer>
+                <div class="anuncio-status">
+                  <n-tag size="small" :type="p.ativo ? 'success' : 'default'" round>{{ p.ativo ? 'ativo' : 'inativo' }}</n-tag>
+                  <span class="anuncio-estoque">{{ p.quantidade_disponivel }} em estoque</span>
+                </div>
+                <div class="anuncio-acoes">
+                  <n-button size="tiny" tertiary @click="alternarAtivo(p)">{{ p.ativo ? 'Pausar venda' : 'Reativar' }}</n-button>
+                  <n-button size="tiny" tertiary @click="abrirVincular(p)">Vincular produção</n-button>
+                  <n-button text size="small" type="error" title="Remover anúncio" @click="removerAnuncio(p)">
+                    <template #icon>
+                      <n-icon :size="16">
+                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg>
+                      </n-icon>
+                    </template>
+                  </n-button>
+                </div>
+              </template>
+            </ProdutoCard>
           </div>
         </div>
 
@@ -477,6 +498,31 @@
 
       <!-- ══════════════ NOVO PRODUTO MODAL ══════════════ -->
       <n-modal v-model:show="showNovoModal" preset="card" title="Anunciar produto" style="width: 92vw; max-width: 460px;">
+        <!-- Photos first, with previews, so the seller sees what they're posting. -->
+        <div class="campo">
+          <label class="campo-label">Fotos</label>
+          <!-- Preview the added photos in a carousel, same shape as the produto card. -->
+          <n-carousel
+            v-if="novoImagemPreviews.length > 0"
+            :show-dots="novoImagemPreviews.length > 1"
+            :show-arrow="novoImagemPreviews.length > 1"
+            :autoplay="false"
+            class="novo-foto-carousel"
+          >
+            <div v-for="(src, i) in novoImagemPreviews" :key="i" class="novo-foto-slide">
+              <img :src="src" alt="Pré-visualização" />
+              <button class="novo-foto-remove" type="button" title="Remover foto" @click="removerNovaImagem(i)">×</button>
+            </div>
+          </n-carousel>
+          <div class="novo-foto-add-row">
+            <label class="foto-add">
+              <input type="file" accept="image/*" hidden :disabled="uploadingImg" @change="onPickImagem" />
+              <span v-if="uploadingImg">…</span>
+              <span v-else>+ foto</span>
+            </label>
+          </div>
+        </div>
+
         <div class="campo">
           <label class="campo-label">Título *</label>
           <n-input v-model:value="novoForm.titulo" placeholder="Ex.: Tomate orgânico" />
@@ -487,12 +533,9 @@
         </div>
         <!--
           Phase A multi-variant editor. Each row defines one variant
-          (produto_unidade_tipo). The seller can sell the same listing in
-          multiple sizes ("1 kg pack", "200 g pack", "cesto duplo") with
-          their own price and starting stock. "+ adicionar variante" pushes
-          a fresh row; the trash icon removes one (disabled on the only row
-          so the form can't reach zero variants). The label is optional —
-          when empty, the card / picker falls back to "<qtd> <unidade>".
+          (produto_unidade_tipo) — sold in multiple sizes with their own price
+          and starting stock. Each field sits on its own line; quantity/price/
+          stock open the numeric keypad on mobile.
         -->
         <div class="campo">
           <label class="campo-label">Variantes *</label>
@@ -519,37 +562,44 @@
                   </template>
                 </n-button>
               </div>
-              <div class="campo-linha">
-                <div class="campo">
-                  <label class="campo-label">Unidade</label>
-                  <n-select v-model:value="v.unidade" :options="unidadeOptions" />
-                </div>
-                <div class="campo">
-                  <label class="campo-label">Quantidade por pack</label>
-                  <n-input-number
-                    v-model:value="v.quantidade_por_unidade"
-                    :min="0.001"
-                    :step="0.1"
-                    :precision="4"
-                    style="width: 100%;"
-                  />
-                </div>
+              <div class="campo">
+                <label class="campo-label">Qtd por pacote</label>
+                <n-input-number
+                  v-model:value="v.quantidade_por_unidade"
+                  :min="0.001"
+                  :step="0.1"
+                  :precision="4"
+                  :parse="parseNumberLoose"
+                  :input-props="decimalKeypadInput"
+                  style="width: 100%;"
+                />
               </div>
-              <div class="campo-linha">
-                <div class="campo">
-                  <label class="campo-label">Preço por pack (R$) *</label>
-                  <n-input-number
-                    v-model:value="v.preco"
-                    :min="0"
-                    :precision="2"
-                    :disabled="novoForm.is_doacao"
-                    style="width: 100%;"
-                  />
-                </div>
-                <div class="campo">
-                  <label class="campo-label">Estoque inicial</label>
-                  <n-input-number v-model:value="v.quantidade_inicial" :min="0" :precision="0" style="width: 100%;" />
-                </div>
+              <div class="campo">
+                <label class="campo-label">Unidade de medida</label>
+                <n-select v-model:value="v.unidade" :options="unidadeOptions" />
+              </div>
+              <div class="campo">
+                <label class="campo-label">Preço do pacote (R$) *</label>
+                <n-input-number
+                  v-model:value="v.preco"
+                  :min="0"
+                  :precision="2"
+                  :disabled="novoForm.is_doacao"
+                  :parse="parseNumberLoose"
+                  :input-props="decimalKeypadInput"
+                  style="width: 100%;"
+                />
+              </div>
+              <div class="campo">
+                <label class="campo-label">Estoque</label>
+                <n-input-number
+                  v-model:value="v.quantidade_inicial"
+                  :min="0"
+                  :precision="0"
+                  :parse="parseNumberLoose"
+                  :input-props="numericKeypadInput"
+                  style="width: 100%;"
+                />
               </div>
               <div class="campo">
                 <label class="campo-label">Rótulo (opcional)</label>
@@ -565,56 +615,24 @@
             </n-button>
           </div>
         </div>
-        <div class="campo">
-          <label class="campo-label">Fotos</label>
-          <div class="fotos-upload">
-            <div
-              v-for="(src, i) in novoImagemPreviews"
-              :key="i"
-              class="foto-thumb"
-              :style="{ backgroundImage: `url(${src})` }"
-            >
-              <button class="foto-remove" type="button" @click="removerNovaImagem(i)">×</button>
-            </div>
-            <label class="foto-add">
-              <input type="file" accept="image/*" hidden :disabled="uploadingImg" @change="onPickImagem" />
-              <span v-if="uploadingImg">…</span>
-              <span v-else>+ foto</span>
-            </label>
-          </div>
-        </div>
 
         <!--
-          MVP scope: the marketplace is crioula-seeds-only, so `semente_crioula`
-          is locked on (the backend forces it regardless). It is shown as a
-          checked+disabled line so the seller understands every listing is a
-          semente crioula on the family-farmer exempt track (Lei 11.326/2006 +
-          Decreto 10.586/2020). `is_doacao` stays a free choice: it removes the
-          preço > 0 gate and turns the listing into a free exchange (the
-          canonical troca/doação use case). The compliance-attestation tick
-          below always applies, since every listing is a semente crioula.
+          Listing type. "Semente crioula" is now an opt-in: when ticked it routes
+          through the family-farmer authorization + Lei 10.711/2003 compliance
+          gate below; ordinary listings skip it. `is_doacao` removes the preço > 0
+          requirement (free exchange / troca).
         -->
         <div class="campo">
           <n-space vertical size="small">
-            <n-checkbox :checked="true" disabled>
+            <n-checkbox v-model:checked="novoForm.semente_crioula">
               Semente crioula (Lei 11.326/2006 — agricultor familiar)
             </n-checkbox>
             <n-checkbox v-model:checked="novoForm.is_doacao">
-              É uma doação (sem preço — comum para troca de sementes crioulas)
+              É uma doação (sem preço)
             </n-checkbox>
           </n-space>
         </div>
 
-        <!--
-          When `semente_crioula` is ticked, two paths fork:
-            (a) seller already has an `aprovada` row in usuario_sementes_autorizacao
-                → show the compliance-attestation callout (the legal tick).
-            (b) seller is *not* authorized yet → show a banner that explains
-                the gate and routes the seller into the authorization-request
-                modal (Assentado / Indígena / Quilombola declaration + docs).
-          The status is fetched lazily on the first tick (sementesStatus.checked)
-          and cached for the modal's lifetime; nothing happens on every keystroke.
-        -->
         <div v-if="novoForm.semente_crioula && sementesAuthChecked && sementesAuthorized" class="campo compliance-callout">
           <n-checkbox v-model:checked="novoForm.compliance_attested">
             <span class="compliance-text">
@@ -645,66 +663,126 @@
         </div>
 
         <!--
-          Provenance links — optionally tie this listing to the plantio and/or
-          colheita the seeds came from. Both optional. Linking a record makes it
-          publicly viewable (super_public) so buyers can open it from the card,
-          which the hint spells out. Options come from the seller's own records.
+          Provenance links — identical UI to the "Vincular produção" modal opened
+          from a card: the same title, the Plantio/Colheita/Processamento rows with
+          a 👁 Ver preview, and the same public-visibility hint. Linking promotes
+          the chosen record to public.
         -->
+        <div class="vincular-secao-titulo">Vincular produção</div>
         <div class="campo">
-          <label class="campo-label">Vincular plantio (opcional)</label>
-          <n-select
-            v-model:value="novoForm.plantio_id"
-            :options="plantioOptions"
-            placeholder="Selecione um plantio seu"
-            clearable
-          />
+          <label class="campo-label">Plantio</label>
+          <div class="vincular-row">
+            <n-select v-model:value="novoForm.plantio_id" :options="plantioOptions" placeholder="Selecione um plantio seu" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
+            <n-button quaternary :disabled="!novoForm.plantio_id" title="Visualizar este plantio antes de vincular" @click="previewProvenancia('plantio', novoForm.plantio_id)">👁 Ver</n-button>
+          </div>
         </div>
         <div class="campo">
-          <label class="campo-label">Vincular colheita (opcional)</label>
-          <n-select
-            v-model:value="novoForm.colheita_id"
-            :options="colheitaOptions"
-            placeholder="Selecione uma colheita sua"
-            clearable
-          />
+          <label class="campo-label">Colheita</label>
+          <div class="vincular-row">
+            <n-select v-model:value="novoForm.colheita_id" :options="colheitaOptions" placeholder="Selecione uma colheita sua" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
+            <n-button quaternary :disabled="!novoForm.colheita_id" title="Visualizar esta colheita antes de vincular" @click="previewProvenancia('colheita', novoForm.colheita_id)">👁 Ver</n-button>
+          </div>
         </div>
         <div class="campo">
-          <label class="campo-label">Vincular processamento (opcional)</label>
-          <n-select
-            v-model:value="novoForm.processamento_id"
-            :options="processamentoOptions"
-            placeholder="Selecione um processamento seu"
-            clearable
-          />
-          <p v-if="novoForm.plantio_id || novoForm.colheita_id || novoForm.processamento_id" class="provenancia-hint">
-            Ao vincular, o registro fica <strong>público</strong> para que compradores
-            possam ver o plantio/colheita desta semente.
-          </p>
+          <label class="campo-label">Processamento</label>
+          <div class="vincular-row">
+            <n-select v-model:value="novoForm.processamento_id" :options="processamentoOptions" placeholder="Selecione um processamento seu" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
+            <n-button quaternary :disabled="!novoForm.processamento_id" title="Visualizar este processamento antes de vincular" @click="previewProvenancia('processamento', novoForm.processamento_id)">👁 Ver</n-button>
+          </div>
         </div>
+        <p class="provenancia-hint" style="margin: 20px 0;">
+          Vincular um registro o torna <strong>público</strong> para que compradores
+          possam vê-lo. Limpar o campo desfaz o vínculo (a visibilidade do registro
+          permanece pública).
+        </p>
 
         <n-button type="primary" block :loading="criando" :disabled="!podeAnunciar" @click="criarProduto">Publicar anúncio</n-button>
       </n-modal>
 
       <!-- ══════════════ VINCULAR PLANTIO / COLHEITA (edit existing) ══════════════ -->
-      <n-modal v-model:show="showVincularModal" preset="card" title="Vincular plantio / colheita" style="width: 92vw; max-width: 460px;">
+      <n-modal v-model:show="showVincularModal" preset="card" title="Vincular produção" style="width: 92vw; max-width: 460px;">
         <div class="campo">
           <label class="campo-label">Plantio</label>
-          <n-select v-model:value="vincularForm.plantio_id" :options="plantioOptions" placeholder="Selecione um plantio seu" clearable />
+          <div class="vincular-row">
+            <n-select v-model:value="vincularForm.plantio_id" :options="plantioOptions" placeholder="Selecione um plantio seu" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
+            <n-button quaternary :disabled="!vincularForm.plantio_id" title="Visualizar este plantio antes de vincular" @click="previewProvenancia('plantio', vincularForm.plantio_id)">👁 Ver</n-button>
+          </div>
         </div>
         <div class="campo">
           <label class="campo-label">Colheita</label>
-          <n-select v-model:value="vincularForm.colheita_id" :options="colheitaOptions" placeholder="Selecione uma colheita sua" clearable />
+          <div class="vincular-row">
+            <n-select v-model:value="vincularForm.colheita_id" :options="colheitaOptions" placeholder="Selecione uma colheita sua" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
+            <n-button quaternary :disabled="!vincularForm.colheita_id" title="Visualizar esta colheita antes de vincular" @click="previewProvenancia('colheita', vincularForm.colheita_id)">👁 Ver</n-button>
+          </div>
         </div>
         <div class="campo">
           <label class="campo-label">Processamento</label>
-          <n-select v-model:value="vincularForm.processamento_id" :options="processamentoOptions" placeholder="Selecione um processamento seu" clearable />
+          <div class="vincular-row">
+            <n-select v-model:value="vincularForm.processamento_id" :options="processamentoOptions" placeholder="Selecione um processamento seu" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
+            <n-button quaternary :disabled="!vincularForm.processamento_id" title="Visualizar este processamento antes de vincular" @click="previewProvenancia('processamento', vincularForm.processamento_id)">👁 Ver</n-button>
+          </div>
         </div>
-        <p class="provenancia-hint">
+        <p class="provenancia-hint" style="margin: 20px 0;">
           Vincular um registro o torna <strong>público</strong> para que compradores
           possam vê-lo. Limpar o campo desfaz o vínculo (a visibilidade do registro
           permanece pública).
         </p>
-        <n-button type="primary" block :loading="salvandoVinculo" @click="salvarVinculo">Salvar vínculos</n-button>
+        <n-button type="primary" block :loading="salvandoVinculo" style="font-weight: 700;" @click="salvarVinculo">Vincular produção</n-button>
+      </n-modal>
+
+      <!-- ══════════════ PRÉ-VISUALIZAÇÃO DE PROVENIÊNCIA ══════════════ -->
+      <!--
+        Read-only preview of the selected plantio/colheita/processamento, shown
+        before linking. Reuses the shared DetailView components (no owner-control
+        slots, no #gastos → finances never appear). Stacks over the Vincular modal
+        so closing it returns to the in-progress selection.
+      -->
+      <n-modal v-model:show="showProvPreview">
+        <n-card
+          v-if="provPreviewLoading && !provPreview"
+          class="detail-modal-card"
+          style="width: 560px; max-width: 100vw;"
+          :bordered="false"
+          size="huge"
+          closable
+          @close="showProvPreview = false"
+        >
+          <n-spin style="display: block; margin: 24px auto;" />
+        </n-card>
+        <PlantioDetailView
+          v-else-if="provPreviewKind === 'plantio' && provPreview"
+          :plantio="provPreview"
+          :imagens="provPreviewImagens"
+          :imagens-loading="provPreviewLoading"
+          :comentarios="provPreviewComentarios"
+          :comentarios-loading="provPreviewLoading"
+          :colheitas="provPreviewColheitas"
+          :colheitas-loading="provPreviewLoading"
+          closable
+          @close="showProvPreview = false"
+        />
+        <ColheitaDetailView
+          v-else-if="provPreviewKind === 'colheita' && provPreview"
+          :colheita="provPreview"
+          :imagens="provPreviewImagens"
+          :imagens-loading="provPreviewLoading"
+          :comentarios="provPreviewComentarios"
+          :comentarios-loading="provPreviewLoading"
+          :processamentos="provPreviewProcessamentos"
+          :processamentos-loading="provPreviewLoading"
+          closable
+          @close="showProvPreview = false"
+        />
+        <ProcessamentoDetailView
+          v-else-if="provPreviewKind === 'processamento' && provPreview"
+          :proc="provPreview"
+          :imagens="provPreviewImagens"
+          :imagens-loading="provPreviewLoading"
+          :comentarios="provPreviewComentarios"
+          :comentarios-loading="provPreviewLoading"
+          closable
+          @close="showProvPreview = false"
+        />
       </n-modal>
 
       <!-- ══════════════ SOLICITAR AUTORIZAÇÃO MODAL ══════════════ -->
@@ -1073,7 +1151,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, h } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useRoute, useRouter } from 'vue-router'
 import { api, getDeviceInfo } from '../utils/api'
@@ -1081,7 +1159,11 @@ import { useAuthStore } from '../stores/AuthStore'
 import { useChatStore } from '../stores/ChatStore'
 import ChatModal from '../components/ChatModal.vue'
 import ProdutoCard from '../components/ProdutoCard.vue'
+import PlantioDetailView from '../components/PlantioDetailView.vue'
+import ColheitaDetailView from '../components/ColheitaDetailView.vue'
+import ProcessamentoDetailView from '../components/ProcessamentoDetailView.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { persistRef } from '../utils/persistState'
 import { useCartStore } from '../stores/CartStore'
 import { storeToRefs } from 'pinia'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
@@ -1288,6 +1370,19 @@ const cartStore = useCartStore()
 // quantity can be entered straight from the keypad instead of tapping + many
 // times. (Not readonly — that's what used to block typing.)
 const numericKeypadInput = { inputmode: 'numeric' } as const
+// Decimal pad (with the dot) for quantity/price fields that accept fractions.
+const decimalKeypadInput = { inputmode: 'decimal' } as const
+
+// Parser for n-input-number that accepts comma OR dot as the decimal separator
+// (pt-BR keyboards often only offer the comma). Strips spaces/currency symbols
+// and normalises the comma to a dot before parsing. Returns null for empty /
+// partial input so n-input-number keeps its usual behaviour.
+function parseNumberLoose(input: string): number | null {
+  const cleaned = (input ?? '').replace(/[^\d,.-]/g, '').replace(',', '.')
+  if (cleaned === '' || cleaned === '-' || cleaned === '.') return null
+  const n = Number(cleaned)
+  return Number.isNaN(n) ? null : n
+}
 const { showModal: showCartModal } = storeToRefs(cartStore)
 // Mobile back button / browser back closes the cart instead of navigating away,
 // using the same composable that handles the bell + chat popovers.
@@ -1434,6 +1529,8 @@ function isOwnProduto(p: Produto): boolean {
 
 // Novo produto modal
 const showNovoModal = ref(false)
+// Browser/system back closes the Anunciar produto modal instead of leaving Mercado.
+useBackButtonClose(showNovoModal)
 const criando = ref(false)
 // Phase A multi-variant create form. A listing has 1..N variants — the form
 // state mirrors that as an array. The "+ adicionar variante" button pushes a
@@ -1457,8 +1554,8 @@ const novoForm = ref<{
 }>({
   titulo: '', descricao: '',
   unidades_tipo: [blankVariante()],
-  // MVP: crioula-seeds-only — defaults to a semente crioula listing.
-  semente_crioula: true, is_doacao: false, compliance_attested: false,
+  // Ordinary listing by default; the seller opts in to "semente crioula".
+  semente_crioula: false, is_doacao: false, compliance_attested: false,
   // Optional provenance links (plantio/colheita/processamento this seed came from).
   plantio_id: null, colheita_id: null, processamento_id: null,
 })
@@ -1498,33 +1595,48 @@ async function carregarProvenancia() {
     if (rp.ok) {
       const rows = await rp.json()
       meusPlantios.value = (Array.isArray(rows) ? rows : []).map((p: any) => ({
-        id: p.id, especie_nome: p.especie?.nome_cientifico ?? null, data: p.data_plantio ?? null, visibility: p.visibility,
+        id: p.id, especie_nome: p.especie?.nomes_populares?.[0]?.nome_popular ?? p.especie?.nome_cientifico ?? null, data: p.data_plantio ?? null, visibility: p.visibility,
       }))
     }
     if (rc.ok) {
       const rows = await rc.json()
       meusColheitas.value = (Array.isArray(rows) ? rows : []).map((c: any) => ({
-        id: c.id, especie_nome: c.especie?.nome_cientifico ?? null, data: c.data_colheita ?? null, visibility: c.visibility,
+        id: c.id, especie_nome: c.especie?.nomes_populares?.[0]?.nome_popular ?? c.especie?.nome_cientifico ?? null, data: c.data_colheita ?? null, visibility: c.visibility,
       }))
     }
     if (rpr.ok) {
       const rows = await rpr.json()
       meusProcessamentos.value = (Array.isArray(rows) ? rows : []).map((p: any) => ({
-        id: p.id, especie_nome: p.especie?.nome_cientifico ?? null, data: p.data_processamento ?? null, visibility: p.visibility,
+        id: p.id, especie_nome: p.especie?.nomes_populares?.[0]?.nome_popular ?? p.especie?.nome_cientifico ?? null, data: p.data_processamento ?? null, visibility: p.visibility,
       }))
     }
   } catch { /* non-fatal — the selects just stay empty */ }
   finally { provenanciaCarregada.value = true }
 }
-const plantioOptions = computed(() =>
-  meusPlantios.value.map((p) => ({ label: rotuloProvenancia(p.especie_nome, p.data), value: p.id })),
-)
-const colheitaOptions = computed(() =>
-  meusColheitas.value.map((c) => ({ label: rotuloProvenancia(c.especie_nome, c.data), value: c.id })),
-)
-const processamentoOptions = computed(() =>
-  meusProcessamentos.value.map((p) => ({ label: rotuloProvenancia(p.especie_nome, p.data), value: p.id })),
-)
+// Each option carries `nome` + `data` separately so `renderProvOption` can show
+// the plant name (bold) on the first line and the date beneath it. `label` is
+// the combined string kept for the value/accessibility fallback.
+function provOption(especie: string | null, data: string | null, id: string) {
+  return {
+    label: rotuloProvenancia(especie, data),
+    value: id,
+    nome: especie?.trim() || 'Espécie não informada',
+    data: data ? formatData(data) : null,
+  }
+}
+const plantioOptions = computed(() => meusPlantios.value.map((p) => provOption(p.especie_nome, p.data, p.id)))
+const colheitaOptions = computed(() => meusColheitas.value.map((c) => provOption(c.especie_nome, c.data, c.id)))
+const processamentoOptions = computed(() => meusProcessamentos.value.map((p) => provOption(p.especie_nome, p.data, p.id)))
+
+// Two-line option: bold plant name, date underneath. Used as :render-label on
+// the three Vincular selects (applies to both the menu options and the trigger).
+function renderProvOption(option: { nome?: string; data?: string | null; label?: string }) {
+  if (option.nome == null) return option.label ?? ''
+  return h('div', { class: 'prov-opt' }, [
+    h('div', { class: 'prov-opt-nome' }, option.nome),
+    option.data ? h('div', { class: 'prov-opt-data' }, option.data) : null,
+  ])
+}
 
 // Edit provenance links on an existing listing (from "Meus anúncios"). Opens a
 // small modal pre-filled with the listing's current links; saving PUTs the new
@@ -1533,6 +1645,24 @@ const showVincularModal = ref(false)
 const vincularProduto = ref<Produto | null>(null)
 const vincularForm = ref<{ plantio_id: string | null; colheita_id: string | null; processamento_id: string | null }>({ plantio_id: null, colheita_id: null, processamento_id: null })
 const salvandoVinculo = ref(false)
+// Browser/system back closes the Vincular modal instead of leaving Mercado.
+useBackButtonClose(showVincularModal)
+
+// ── Survive a page reload (sessionStorage) ──────────────────────────────────
+// Keep the "+ Anunciar produto" and "Vincular produção" modals (and everything
+// typed into them) open across an F5. The provenance option lists are persisted
+// too so the Vincular selects render instantly; onMounted still refreshes them.
+persistRef('mercado:novoModal:show', showNovoModal)
+persistRef('mercado:novoModal:form', novoForm)
+persistRef('mercado:novoModal:imgIds', novoImagemIds)
+persistRef('mercado:novoModal:imgPreviews', novoImagemPreviews)
+persistRef('mercado:vincularModal:show', showVincularModal)
+persistRef('mercado:vincularModal:produto', vincularProduto)
+persistRef('mercado:vincularModal:form', vincularForm)
+persistRef('mercado:prov:plantios', meusPlantios)
+persistRef('mercado:prov:colheitas', meusColheitas)
+persistRef('mercado:prov:processamentos', meusProcessamentos)
+
 function abrirVincular(p: Produto) {
   vincularProduto.value = p
   vincularForm.value = { plantio_id: p.plantio_id ?? null, colheita_id: p.colheita_id ?? null, processamento_id: p.processamento_id ?? null }
@@ -1558,6 +1688,54 @@ async function salvarVinculo() {
       message.error(body?.error ?? 'Não foi possível atualizar')
     }
   } catch { message.error('Erro de conexão') } finally { salvandoVinculo.value = false }
+}
+
+// ── Provenance preview (visualize before linking) ───────────────────────────
+// Lets the seller actually SEE a plantio/colheita/processamento — photos, notes,
+// dates, linked records — before committing the link. Renders the same read-only
+// DetailView components the shareable pages use, in a modal stacked on top of the
+// Vincular modal, so the in-progress selection stays intact when it closes.
+type ProvKind = 'plantio' | 'colheita' | 'processamento'
+const SEG_BY_KIND: Record<ProvKind, string> = { plantio: 'plantios', colheita: 'colheitas', processamento: 'processamentos' }
+const showProvPreview = ref(false)
+const provPreviewKind = ref<ProvKind | null>(null)
+const provPreviewLoading = ref(false)
+// `any` here: the three detail shapes differ and the DetailView props are typed
+// on their own side — this view only forwards the payload.
+const provPreview = ref<any>(null)
+const provPreviewImagens = ref<any[]>([])
+const provPreviewComentarios = ref<any[]>([])
+const provPreviewColheitas = ref<any[]>([])           // plantio → its colheitas
+const provPreviewProcessamentos = ref<any[]>([])      // colheita → its processamentos
+useBackButtonClose(showProvPreview)
+
+async function previewProvenancia(kind: ProvKind, id: string | null) {
+  if (!id) return
+  provPreviewKind.value = kind
+  provPreview.value = null
+  provPreviewImagens.value = []
+  provPreviewComentarios.value = []
+  provPreviewColheitas.value = []
+  provPreviewProcessamentos.value = []
+  showProvPreview.value = true
+  provPreviewLoading.value = true
+  const seg = SEG_BY_KIND[kind]
+  const fetchJson = async (url: string): Promise<any> => {
+    try { const r = await api.get(url); return r.ok ? await r.json() : null } catch { return null }
+  }
+  try {
+    provPreview.value = await fetchJson(`/auth/${seg}/${id}`)
+    if (!provPreview.value) { message.error('Não foi possível carregar a pré-visualização'); showProvPreview.value = false; return }
+    const tasks: Promise<void>[] = [
+      fetchJson(`/auth/${seg}/${id}/imagens`).then((d) => { provPreviewImagens.value = Array.isArray(d) ? d : [] }),
+      fetchJson(`/auth/${seg}/${id}/comentarios`).then((d) => { provPreviewComentarios.value = Array.isArray(d) ? d : [] }),
+    ]
+    if (kind === 'plantio') tasks.push(fetchJson(`/auth/plantios/${id}/colheitas`).then((d) => { provPreviewColheitas.value = Array.isArray(d) ? d : [] }))
+    if (kind === 'colheita') tasks.push(fetchJson(`/auth/colheitas/${id}/processamentos`).then((d) => { provPreviewProcessamentos.value = Array.isArray(d) ? d : [] }))
+    await Promise.all(tasks)
+  } finally {
+    provPreviewLoading.value = false
+  }
 }
 
 // ── Sementes crioulas authorization gate ────────────────────────────────────
@@ -1771,6 +1949,7 @@ function onComprarViewChange(name: string | number) {
   const v = String(name) as 'produtos' | 'compras'
   if (v === 'compras') irMinhasCompras()
   else comprarView.value = v
+  pushTabHistory()
 }
 /**
  * Same shape for the Vender sub-tab. Both `irMeusAnuncios` and `irMinhasVendas`
@@ -1780,6 +1959,7 @@ function onVenderViewChange(name: string | number) {
   const v = String(name) as 'anuncios' | 'vendas'
   if (v === 'vendas') irMinhasVendas()
   else irMeusAnuncios()
+  pushTabHistory()
 }
 async function irMinhasVendas() {
   venderView.value = 'vendas'
@@ -2006,9 +2186,8 @@ function abrirNovoProduto() {
   novoForm.value = {
     titulo: '', descricao: '',
     unidades_tipo: [blankVariante()],
-    // MVP: crioula-seeds-only marketplace — every listing is a semente crioula,
-    // so the flag is on (and locked in the template). is_doacao stays optional.
-    semente_crioula: true, is_doacao: false, compliance_attested: false,
+    // Ordinary listing by default; the seller opts in to "semente crioula".
+    semente_crioula: false, is_doacao: false, compliance_attested: false,
     plantio_id: null, colheita_id: null, processamento_id: null,
   }
   provenanciaCarregada.value = false
@@ -2205,6 +2384,55 @@ function setModo(m: 'comprar' | 'vender') {
   modo.value = m
   if (m === 'comprar' && comprarView.value === 'produtos') loadProdutos()
   if (m === 'vender' && venderView.value === 'anuncios') irMeusAnuncios()
+  pushTabHistory()
+}
+
+// ── Browser-back traverses the nested tabs + bottom-menu mode ────────────────
+// Each user-initiated tab/mode switch (the teleported sub-tabs, the bottom
+// Compra/Venda buttons, and the swipe gesture that routes through them) pushes a
+// no-URL history entry tagged with the resulting snapshot — the same technique
+// the modals use via useBackButtonClose. The popstate handler restores the
+// snapshot the user backed into, so Back walks the tab trail before leaving
+// Mercado instead of jumping straight off the page.
+interface MercadoTab { modo: 'comprar' | 'vender'; comprarView: 'produtos' | 'compras'; venderView: 'anuncios' | 'vendas' }
+const DEFAULT_TAB: MercadoTab = { modo: 'comprar', comprarView: 'produtos', venderView: 'anuncios' }
+let restoringTab = false
+function tabSnapshot(): MercadoTab {
+  return { modo: modo.value, comprarView: comprarView.value, venderView: venderView.value }
+}
+function sameTab(a: MercadoTab | undefined | null, b: MercadoTab): boolean {
+  return !!a && a.modo === b.modo && a.comprarView === b.comprarView && a.venderView === b.venderView
+}
+// Push the current (already-applied) tab state. Skips duplicates (re-selecting
+// the active tab) and never runs while restoring from a back navigation.
+function pushTabHistory() {
+  if (restoringTab) return
+  const snap = tabSnapshot()
+  if (sameTab(history.state?.mercadoTab, snap)) return
+  history.pushState({ ...history.state, mercadoTab: snap }, '')
+}
+// Apply a snapshot without pushing (used by popstate). Reuses the same loaders
+// the click handlers do so the active list refreshes. No-op when already there
+// — which also makes "back to close a modal" leave the tabs untouched.
+function applyTab(snap: MercadoTab) {
+  if (sameTab(snap, tabSnapshot())) return
+  restoringTab = true
+  try {
+    modo.value = snap.modo
+    if (snap.modo === 'comprar') {
+      if (snap.comprarView === 'compras') irMinhasCompras()
+      else { comprarView.value = 'produtos'; loadProdutos() }
+    } else {
+      if (snap.venderView === 'vendas') irMinhasVendas()
+      else irMeusAnuncios()
+    }
+  } finally {
+    restoringTab = false
+  }
+}
+function onTabPopState(e: PopStateEvent) {
+  const snap = (e.state && (e.state as { mercadoTab?: MercadoTab }).mercadoTab) || null
+  applyTab(snap ?? DEFAULT_TAB)
 }
 
 // ── Swipe between Mercado sub-views ────────────────────────────────────────
@@ -2299,11 +2527,16 @@ onMounted(async () => {
   // bubble-phase route swipe — see comment above the handler definitions.
   document.addEventListener('touchstart', onMercadoSwipeStart, { passive: true, capture: true })
   document.addEventListener('touchend',   onMercadoSwipeEnd,   { passive: true, capture: true })
+  window.addEventListener('popstate', onTabPopState)
   await handleDeepLink()
+  // If a reload restored an open create/vincular modal, refresh its provenance
+  // option lists (they were persisted for instant render; this re-fetches them).
+  if (showNovoModal.value || showVincularModal.value) carregarProvenancia()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('scroll', onScroll)
+  window.removeEventListener('popstate', onTabPopState)
   document.removeEventListener('touchstart', onMercadoSwipeStart, { capture: true })
   document.removeEventListener('touchend',   onMercadoSwipeEnd,   { capture: true })
   // Leave with a clean cart-modal flag. It lives in the store (shared with the
@@ -2877,6 +3110,45 @@ $tablet: 640px
   gap: 8px
   margin-top: 8px
 
+// Footer of a "Meus anúncios" ProdutoCard: status tag + stock, above the actions.
+.anuncio-status
+  display: flex
+  align-items: center
+  gap: 8px
+  margin-top: 8px
+
+.anuncio-estoque
+  font-size: 0.8rem
+  color: rgba(255, 255, 255, 0.55)
+
+// The three listing-management buttons, spread across the card width.
+.anuncio-acoes
+  display: flex
+  justify-content: space-between
+  align-items: center
+  gap: 8px
+  margin-top: 8px
+
+// Select + "Ver" preview button on one line in the Vincular modal.
+.vincular-row
+  display: flex
+  align-items: center
+  gap: 8px
+
+  // Make the Vincular produção selects 50% taller (default 34px → 51px). Naive
+  // sets --n-height inline on .n-base-selection, so override it with !important.
+  :deep(.n-base-selection)
+    --n-height: 51px !important
+
+// "Vincular produção" section heading inside the Anunciar produto modal — styled
+// to read like the standalone Vincular produção modal's card title.
+.vincular-secao-titulo
+  font-size: 1.125rem
+  font-weight: 600
+  color: rgba(255, 255, 255, 0.9)
+  margin-top: 20px
+  margin-bottom: 12px
+
 // "Compras feitas" batch card — same surface as .pedido-row, but the header is
 // a tap-target that toggles the item listing below it.
 .batch-card
@@ -3112,6 +3384,47 @@ $tablet: 640px
   color: rgba(255, 255, 255, 0.6)
   font-size: 0.8rem
 
+// Photo-preview carousel in the Anunciar produto modal — same shape as the
+// produto card's `.produto-carousel`. `:deep` reaches n-carousel's internals so
+// slides honour the fixed height and images cover them.
+:deep(.novo-foto-carousel)
+  width: 100%
+  height: 200px
+  border-radius: 8px
+  overflow: hidden
+  background-color: rgba(255, 255, 255, 0.05)
+
+  img
+    width: 100%
+    height: 200px
+    object-fit: cover
+    display: block
+
+.novo-foto-slide
+  position: relative
+  width: 100%
+  height: 200px
+
+.novo-foto-remove
+  position: absolute
+  top: 8px
+  right: 8px
+  width: 26px
+  height: 26px
+  border-radius: 50%
+  border: none
+  background: rgba(208, 48, 80, 0.9)
+  color: #fff
+  cursor: pointer
+  line-height: 1
+  font-size: 1.1rem
+  z-index: 1
+
+.novo-foto-add-row
+  display: flex
+  justify-content: center
+  margin-top: 8px
+
 // Lei 10.711/2003 attestation block — boxed off so it reads as a deliberate
 // legal-warning section rather than another tick in the form. Border + tinted
 // background mirror the .n-alert pattern Naive UI uses for `type="warning"`,
@@ -3319,4 +3632,46 @@ $tablet: 640px
 
     &::before
       background-color: #7fe7c4
+</style>
+
+<!--
+  Unscoped: n-select's dropdown teleports to <body>, so scoped rules can't reach
+  it. Lets the "Vincular plantio/colheita/processamento" options wrap to multiple
+  lines so long espécie names + dates are fully visible.
+-->
+<style lang="sass">
+// Naive's own rule `.n-base-select-option .n-base-select-option__content` sets
+// white-space:nowrap + ellipsis at the same specificity as a 2-class selector,
+// and it's injected after ours — so we need higher specificity AND !important
+// to win and let long options wrap onto two lines.
+.prov-select-menu .n-base-select-option
+  height: auto !important
+  min-height: 34px
+  padding-top: 6px
+  padding-bottom: 6px
+  align-items: flex-start !important
+
+.prov-select-menu .n-base-select-option .n-base-select-option__content
+  white-space: normal !important
+  overflow: visible !important
+  text-overflow: clip !important
+  line-height: 1.3
+
+// Two-line option (bold plant name + date below) — used in the menu and the
+// closed-select trigger via the renderProvOption render-label.
+.prov-opt
+  display: flex
+  flex-direction: column
+  gap: 1px
+  min-width: 0
+
+.prov-opt-nome
+  font-weight: 600
+  line-height: 1.25
+  white-space: normal
+
+.prov-opt-data
+  font-size: 0.78em
+  opacity: 0.6
+  line-height: 1.2
 </style>

@@ -128,6 +128,13 @@ model Usuario {
   planta_descricoes_criadas            PlantaDescricao[]                  @relation("PlantaDescricaoCreator")
   planta_imagens_criadas               PlantaImagem[]                     @relation("PlantaImagemCreator")
   planta_imagens_deletadas             PlantaImagem[]                     @relation("PlantaImagemDeleter")
+  // Produtos artesanais
+  produtos_artesanais_criados          ProdutoArtesanal[]                 @relation("ProdutoArtesanalCreator")
+  produtos_artesanais_public_changes   ProdutoArtesanalPublic[]           @relation("ProdutoArtesanalPublicChanger")
+  produto_artesanal_nomes_criados      ProdutoArtesanalNome[]             @relation("ProdutoArtesanalNomeCreator")
+  produto_artesanal_descricoes_criadas ProdutoArtesanalDescricao[]        @relation("ProdutoArtesanalDescricaoCreator")
+  produto_artesanal_imagens_criadas    ProdutoArtesanalImagem[]           @relation("ProdutoArtesanalImagemCreator")
+  produto_artesanal_imagens_deletadas  ProdutoArtesanalImagem[]           @relation("ProdutoArtesanalImagemDeleter")
   // Plantios (Stage 2)
   plantios_criados                     Plantio[]                          @relation("PlantioCreator")
   plantios_deleted                     Plantio[]                          @relation("PlantioDeleter")
@@ -1186,6 +1193,7 @@ model Imagem {
   usuario_imagens  UsuarioImagem[]
   grupo_imagens    GrupoImagem[]
   planta_imagens   PlantaImagem[]
+  produto_artesanal_imagens ProdutoArtesanalImagem[]
   plantio_imagens  PlantioImagem[]
   colheita_imagens ColheitaImagem[]
   processamento_imagens ProcessamentoImagem[]
@@ -1811,6 +1819,93 @@ model PlantaOuSementePublic {
 }
 
 // =============================================================================
+// PRODUTO ARTESANAL — handmade/processed products. Same core+history+image
+// pattern as planta_ou_semente, but NOT linked to a species and with no
+// plantio/colheita stages — only processamentos hang off it.
+// =============================================================================
+model ProdutoArtesanal {
+  id         String    @id @default(uuid()) @db.Uuid
+  visibility String    @default("private") @db.VarChar(20)
+  created_by String    @db.Uuid
+  created_at DateTime  @default(now()) @db.Timestamp(3)
+  // Soft-delete: when set, the card is hidden from listings but recoverable.
+  deleted_at DateTime? @db.Timestamp(3)
+  deleted_by String?   @db.Uuid
+
+  creator           Usuario                     @relation("ProdutoArtesanalCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  produto_nomes     ProdutoArtesanalNome[]
+  produto_descricoes ProdutoArtesanalDescricao[]
+  produto_imagens   ProdutoArtesanalImagem[]
+  public_changes    ProdutoArtesanalPublic[]
+  processamentos    Processamento[]
+
+  @@index([created_by])
+  @@map("produto_artesanal")
+}
+
+model ProdutoArtesanalNome {
+  id                   String   @id @default(uuid()) @db.Uuid
+  produto_artesanal_id String   @db.Uuid
+  nome                 String   @db.VarChar(255)
+  created_by           String   @db.Uuid
+  created_at           DateTime @default(now()) @db.Timestamp(3)
+
+  produto_artesanal ProdutoArtesanal @relation(fields: [produto_artesanal_id], references: [id], onDelete: Cascade)
+  creator           Usuario          @relation("ProdutoArtesanalNomeCreator", fields: [created_by], references: [id], onDelete: Cascade)
+
+  @@index([produto_artesanal_id, created_at])
+  @@map("produto_artesanal_nome")
+}
+
+model ProdutoArtesanalDescricao {
+  id                   String   @id @default(uuid()) @db.Uuid
+  produto_artesanal_id String   @db.Uuid
+  descricao            String   @db.Text
+  created_by           String   @db.Uuid
+  created_at           DateTime @default(now()) @db.Timestamp(3)
+
+  produto_artesanal ProdutoArtesanal @relation(fields: [produto_artesanal_id], references: [id], onDelete: Cascade)
+  creator           Usuario          @relation("ProdutoArtesanalDescricaoCreator", fields: [created_by], references: [id], onDelete: Cascade)
+
+  @@index([produto_artesanal_id, created_at])
+  @@map("produto_artesanal_descricao")
+}
+
+model ProdutoArtesanalImagem {
+  id                   String    @id @default(uuid()) @db.Uuid
+  produto_artesanal_id String    @db.Uuid
+  imagem_id            String    @db.Uuid
+  principal            Boolean   @default(false)
+  created_by           String    @db.Uuid
+  created_at           DateTime  @default(now()) @db.Timestamp(3)
+  deleted              Boolean   @default(false)
+  deleted_by           String?   @db.Uuid
+  deleted_at           DateTime? @db.Timestamp(3)
+
+  produto_artesanal ProdutoArtesanal @relation(fields: [produto_artesanal_id], references: [id], onDelete: Cascade)
+  imagem            Imagem           @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+  creator           Usuario          @relation("ProdutoArtesanalImagemCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter           Usuario?         @relation("ProdutoArtesanalImagemDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+
+  @@index([produto_artesanal_id])
+  @@map("produto_artesanal_imagem")
+}
+
+model ProdutoArtesanalPublic {
+  id                   String   @id @default(uuid()) @db.Uuid
+  produto_artesanal_id String   @db.Uuid
+  visibility           String   @db.VarChar(20)
+  public_by            String   @db.Uuid
+  public_at            DateTime @default(now()) @db.Timestamp(3)
+
+  produto_artesanal ProdutoArtesanal @relation(fields: [produto_artesanal_id], references: [id], onDelete: Cascade)
+  public_changer    Usuario          @relation("ProdutoArtesanalPublicChanger", fields: [public_by], references: [id], onDelete: Cascade)
+
+  @@index([produto_artesanal_id, public_at])
+  @@map("produto_artesanal_public")
+}
+
+// =============================================================================
 // LGPD / Marco Civil — multi-contributor visibility consent (voting flow)
 // =============================================================================
 model PlantaVisibilityProposal {
@@ -2055,8 +2150,11 @@ model ColheitaComentario {
 }
 
 model Processamento {
-  id                 String    @id @default(uuid()) @db.Uuid
-  colheita_id        String?   @db.Uuid
+  id                   String  @id @default(uuid()) @db.Uuid
+  colheita_id          String? @db.Uuid
+  // Optional parent "produto artesanal" (handmade product) — a processamento can
+  // belong to a colheita OR to an artisanal product (or neither / standalone).
+  produto_artesanal_id String? @db.Uuid
   especie_id         String?   @db.Uuid
   variedade_id       String?   @db.Uuid
   grupo_id           String?   @db.Uuid
@@ -2073,6 +2171,7 @@ model Processamento {
   created_at         DateTime  @default(now()) @db.Timestamp(3)
 
   colheita                 Colheita?                @relation(fields: [colheita_id], references: [id], onDelete: SetNull)
+  produto_artesanal        ProdutoArtesanal?        @relation(fields: [produto_artesanal_id], references: [id], onDelete: SetNull)
   especie                  Especie?                 @relation(fields: [especie_id], references: [id], onDelete: SetNull)
   variedade                Variedade?               @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
   grupo                    Grupo?                   @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
@@ -2087,6 +2186,7 @@ model Processamento {
 
   @@index([created_by])
   @@index([colheita_id])
+  @@index([produto_artesanal_id])
   @@index([variedade_id])
   @@map("processamento")
 }

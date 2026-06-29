@@ -10,6 +10,14 @@ import { watch, onMounted, onBeforeUnmount, nextTick, type Ref } from 'vue'
  * still open we pop our own entry so we don't leak it into the user's
  * history.
  *
+ * **Stacking:** modals/popovers can be open on top of each other (e.g. the
+ * Vincular modal with a produção-preview modal opened over it). Every instance
+ * listens to the same `popstate`, so without coordination a single Back would
+ * close *all* of them at once. We keep a module-level stack of currently-open
+ * refs (in open order) and only the topmost one reacts to a given Back press —
+ * so Back closes the preview and returns you to the modal underneath, one level
+ * at a time.
+ *
  * Why we don't `history.back()` ourselves on every close: closing by clicking
  * outside or by clicking a deep-link inside the popover may happen *after*
  * vue-router has already pushed a new route on top of our entry. Calling
@@ -18,15 +26,22 @@ import { watch, onMounted, onBeforeUnmount, nextTick, type Ref } from 'vue'
  * open-then-close-without-back; pressing back consumes it invisibly because
  * the URL didn't change.
  */
+
+// Refs for the currently-open popovers/modals, in the order they opened. The
+// last entry is the topmost — the only one that should react to a Back press.
+const openStack: Ref<boolean>[] = []
+
 export function useBackButtonClose(open: Ref<boolean>): void {
     let pushed = false
 
     function onPopState(): void {
-        // Whatever was on top has been consumed. If our popover was the reason
-        // the user pressed back, close it; otherwise it's a normal navigation
-        // and `open` was already false.
-        pushed = false
-        if (open.value) {
+        // Whatever was on top has been consumed. Only the topmost open popover
+        // reacts, so stacked modals close one level per Back; everything else
+        // leaves its state untouched (the Back was for the one above it, or a
+        // normal navigation where `open` was already false).
+        if (open.value && openStack[openStack.length - 1] === open) {
+            pushed = false
+            openStack.pop()
             // Defer one tick so n-popover's click-outside directive can finish
             // its current lifecycle before we set its bound value to false.
             // Mutating synchronously inside the popstate handler races the
@@ -43,10 +58,22 @@ export function useBackButtonClose(open: Ref<boolean>): void {
     // back-button entry. Without it the initial `true` was missed (the watch
     // only fired on later changes).
     watch(open, (isOpen) => {
-        if (isOpen && !pushed) {
-            // Push a marker entry with no URL change so vue-router stays quiet.
-            history.pushState({ popoverOpen: true }, '')
-            pushed = true
+        if (isOpen) {
+            if (!pushed) {
+                // Marker entry, no URL change so vue-router stays quiet. Spread the
+                // existing state so we don't clobber keys other popstate listeners
+                // rely on (e.g. Mercado's `mercadoTab` tab snapshot) — otherwise
+                // backing out of a modal opened over a tab would reset that tab.
+                history.pushState({ ...history.state, popoverOpen: true }, '')
+                pushed = true
+            }
+            // Track as the new topmost open popover.
+            if (!openStack.includes(open)) openStack.push(open)
+        } else {
+            // Closed by any means (Back, click-outside, programmatic) — drop it
+            // from the stack so it's no longer considered "on top".
+            const i = openStack.indexOf(open)
+            if (i >= 0) openStack.splice(i, 1)
         }
     }, { immediate: true })
 
@@ -56,6 +83,8 @@ export function useBackButtonClose(open: Ref<boolean>): void {
 
     onBeforeUnmount(() => {
         window.removeEventListener('popstate', onPopState)
+        const i = openStack.indexOf(open)
+        if (i >= 0) openStack.splice(i, 1)
         // Clean up our entry if the component is torn down while the popover
         // is open (e.g. logout → TopMenu unmount with bell still showing).
         if (pushed) {

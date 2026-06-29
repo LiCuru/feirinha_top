@@ -1271,6 +1271,57 @@ Table planta_imagem [headercolor: #000000, note: 'Images associated with plants'
   deleted_at timestamp(3)
 }
 
+// PRODUTO ARTESANAL — handmade/processed products. Same core+history+image
+// pattern as planta_ou_semente, but with NO species and only processamentos.
+Table produto_artesanal [headercolor: #e67e22, note: 'Handmade/artisanal products — same pattern as planta_ou_semente but with no species and only processamentos as children.'] {
+  id uuid [pk]
+  visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_at timestamp(3) [note: 'Set = soft-deleted (hidden but recoverable); null = active']
+  deleted_by uuid [ref: > usuario.id]
+
+  indexes {
+    created_by [name: 'idx_produto_artesanal_created_by']
+  }
+}
+
+Table produto_artesanal_public [headercolor: #e67e22, note: 'History of visibility changes for artisanal products'] {
+  id uuid [pk]
+  produto_artesanal_id uuid [not null, ref: > produto_artesanal.id]
+  visibility varchar(20) [not null, note: 'private | public | super_public']
+  public_by uuid [not null, ref: > usuario.id]
+  public_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table produto_artesanal_nome [headercolor: #f1c40f, note: 'Names/titles for artisanal products'] {
+  id uuid [pk]
+  produto_artesanal_id uuid [not null, ref: > produto_artesanal.id]
+  nome varchar(255) [not null]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table produto_artesanal_descricao [headercolor: #f1c40f, note: 'Descriptions for artisanal products'] {
+  id uuid [pk]
+  produto_artesanal_id uuid [not null, ref: > produto_artesanal.id]
+  descricao text [not null]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table produto_artesanal_imagem [headercolor: #000000, note: 'Images associated with artisanal products'] {
+  id uuid [pk]
+  produto_artesanal_id uuid [not null, ref: > produto_artesanal.id]
+  imagem_id uuid [not null, ref: > imagem.id]
+  principal boolean [not null, default: false]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+}
+
 Table plantio_imagem [headercolor: #000000, note: 'Images of a planting event (bare soil, sowing, seedlings going in). Distinct from planta_imagem, which documents the plant itself.'] {
   id uuid [pk]
   plantio_id uuid [not null, ref: > plantio.id]
@@ -1344,6 +1395,7 @@ Table colheita_comentario [headercolor: #34495E, note: 'Dated user comments on a
 Table processamento [headercolor: #e67e22, note: 'Post-harvest seed processing (beneficiamento) linked to a colheita: extraction, fermentation, drying, cleaning, treatment, storage. taxa_germinacao + lote are the buyer-facing trust data for sementes crioulas. visibility=private by default.'] {
   id uuid [pk]
   colheita_id uuid [ref: > colheita.id, note: 'Parent harvest these seeds came from']
+  produto_artesanal_id uuid [ref: > produto_artesanal.id, note: 'Parent artisanal product (alternative to colheita)']
   especie_id uuid [ref: > especie.id]
   variedade_id uuid [ref: > variedade.id]
   grupo_id uuid [ref: > grupo.id]
@@ -1362,6 +1414,7 @@ Table processamento [headercolor: #e67e22, note: 'Post-harvest seed processing (
   indexes {
     created_by [name: 'idx_processamento_created_by']
     colheita_id [name: 'idx_processamento_colheita_id']
+    produto_artesanal_id [name: 'idx_processamento_produto_artesanal_id']
     variedade_id [name: 'idx_processamento_variedade_id']
   }
 }

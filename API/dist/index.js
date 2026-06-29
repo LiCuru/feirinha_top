@@ -59,6 +59,7 @@ const grupo_controllers_1 = require("./controllers/grupo.controllers");
 const grupoSubresources_controllers_1 = require("./controllers/grupoSubresources.controllers");
 const validationPerfil_1 = require("./middleware/validationPerfil");
 const planta_controllers_1 = require("./controllers/planta.controllers");
+const produtoArtesanal_controllers_1 = require("./controllers/produtoArtesanal.controllers");
 const especie_controllers_1 = require("./controllers/especie.controllers");
 const geo_controllers_1 = require("./controllers/geo.controllers");
 const marketplace_controllers_1 = require("./controllers/marketplace.controllers");
@@ -457,6 +458,26 @@ taskRouter.delete('/auth/plantas/:plantaId/imagens/:plantaImagemId', ...A, (0, v
 // Plantios scoped under a planta (handy for "show me this plant's plantings").
 taskRouter.get('/auth/plantas/:plantaId/plantios', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), plantio_controllers_1.listPlantiosByPlanta);
 taskRouter.get('/auth/plantas/:plantaId/plantios/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), plantio_controllers_1.listDeletedPlantiosByPlanta);
+// ── Produtos artesanais (handmade products; no species, only processamentos) ──
+// Same privacy model as plantas: created private; owner opts in via visibility.
+taskRouter.post('/auth/produtos-artesanais', ...A, (0, validation_1.validateBody)(validationPerfil_1.createProdutoArtesanalBody), produtoArtesanal_controllers_1.createProdutoArtesanal);
+taskRouter.get('/auth/produtos-artesanais', ...A, produtoArtesanal_controllers_1.listMyProdutosArtesanais);
+taskRouter.get('/auth/produtos-artesanais/public', ...A, produtoArtesanal_controllers_1.listPublicProdutosArtesanais);
+taskRouter.get('/auth/produtos-artesanais/deleted', ...A, produtoArtesanal_controllers_1.listDeletedProdutosArtesanais);
+taskRouter.get('/auth/produtos-artesanais/:produtoArtesanalId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), produtoArtesanal_controllers_1.getProdutoArtesanal);
+taskRouter.put('/auth/produtos-artesanais/:produtoArtesanalId/public', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), (0, validation_1.validateBody)(validationPerfil_1.setProdutoArtesanalPublicBody), produtoArtesanal_controllers_1.setProdutoArtesanalPublic);
+taskRouter.put('/auth/produtos-artesanais/:produtoArtesanalId/visibility', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), (0, validation_1.validateBody)(validationPerfil_1.setProdutoArtesanalVisibilityBody), produtoArtesanal_controllers_1.setProdutoArtesanalVisibility);
+taskRouter.delete('/auth/produtos-artesanais/:produtoArtesanalId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), produtoArtesanal_controllers_1.removeProdutoArtesanal);
+taskRouter.post('/auth/produtos-artesanais/:produtoArtesanalId/restaurar', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), produtoArtesanal_controllers_1.restoreProdutoArtesanal);
+taskRouter.put('/auth/produtos-artesanais/:produtoArtesanalId/nome', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateProdutoArtesanalNomeBody), produtoArtesanal_controllers_1.updateProdutoArtesanalNome);
+taskRouter.put('/auth/produtos-artesanais/:produtoArtesanalId/descricao', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateProdutoArtesanalDescricaoBody), produtoArtesanal_controllers_1.updateProdutoArtesanalDescricao);
+taskRouter.get('/auth/produtos-artesanais/:produtoArtesanalId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), produtoArtesanal_controllers_1.listProdutoArtesanalImagens);
+taskRouter.post('/auth/produtos-artesanais/:produtoArtesanalId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), (0, validation_1.validateBody)(validationPerfil_1.addProdutoArtesanalImagemBody), produtoArtesanal_controllers_1.addProdutoArtesanalImagem);
+taskRouter.put('/auth/produtos-artesanais/:produtoArtesanalId/imagens/:produtoArtesanalImagemId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalImagemParams), produtoArtesanal_controllers_1.setProdutoArtesanalImagemPrincipal);
+taskRouter.delete('/auth/produtos-artesanais/:produtoArtesanalId/imagens/:produtoArtesanalImagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalImagemParams), produtoArtesanal_controllers_1.removeProdutoArtesanalImagem);
+// Processamentos scoped under a produto artesanal.
+taskRouter.get('/auth/produtos-artesanais/:produtoArtesanalId/processamentos', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), processamento_controllers_1.listProcessamentosByProdutoArtesanal);
+taskRouter.get('/auth/produtos-artesanais/:produtoArtesanalId/processamentos/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), processamento_controllers_1.listDeletedProcessamentosByProdutoArtesanal);
 // ── Espécie / Variedade (shared botanical catalog) ──────────────────────────
 // Read-write to the community-contributed Especie + Variedade tables. Used by
 // the planta create flow to explicitly link a plant to its species & variety
@@ -662,6 +683,8 @@ taskRouter.delete('/auth/processamentos/:processamentoId', ...A, (0, validation_
 taskRouter.put('/auth/processamentos/:processamentoId/restore', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.restoreProcessamento);
 taskRouter.put('/auth/processamentos/:processamentoId/colheita', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.linkProcessamentoColheitaBody), processamento_controllers_1.linkProcessamentoColheita);
 taskRouter.delete('/auth/processamentos/:processamentoId/colheita', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.unlinkProcessamentoColheita);
+taskRouter.put('/auth/processamentos/:processamentoId/produto-artesanal', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.linkProcessamentoProdutoArtesanalBody), processamento_controllers_1.linkProcessamentoProdutoArtesanal);
+taskRouter.delete('/auth/processamentos/:processamentoId/produto-artesanal', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.unlinkProcessamentoProdutoArtesanal);
 // Imagens
 taskRouter.get('/auth/processamentos/:processamentoId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.listProcessamentoImagens);
 taskRouter.post('/auth/processamentos/:processamentoId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.addProcessamentoImagemBody), processamento_controllers_1.addProcessamentoImagem);

@@ -33,6 +33,7 @@ import { ref, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
+import { copyText, canWebShare } from '../utils/clipboard'
 import PlantioDetailView from '../components/PlantioDetailView.vue'
 
 type Visibility = 'private' | 'public' | 'super_public'
@@ -173,12 +174,12 @@ async function share() {
   const url = window.location.origin + router.resolve({
     name: 'plantio-detail', params: { plantioId: plantio.value.id },
   }).href
-  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+  if (canWebShare()) {
     try { await navigator.share({ title: 'Plantio', url }); return }
     catch (err) { if ((err as Error)?.name === 'AbortError') return }
   }
-  try { await navigator.clipboard.writeText(url); message.success(`Link copiado: ${url}`) }
-  catch { message.info(url, { duration: 8000 }) }
+  if (await copyText(url)) message.success('Link copiado!')
+  else message.info(url, { duration: 10000 })
 }
 
 watch(() => route.params.plantioId, (id) => {

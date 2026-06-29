@@ -62,6 +62,10 @@ import {
     createProcessamentoBody, setProcessamentoPublicBody, setProcessamentoVisibilityBody,
     setProcessamentoTaxaBody, setProcessamentoLoteBody,
     addProcessamentoImagemBody, addProcessamentoComentarioBody, linkProcessamentoColheitaBody,
+    linkProcessamentoProdutoArtesanalBody,
+    produtoArtesanalIdParams, produtoArtesanalImagemParams, createProdutoArtesanalBody,
+    updateProdutoArtesanalNomeBody, updateProdutoArtesanalDescricaoBody,
+    setProdutoArtesanalPublicBody, setProdutoArtesanalVisibilityBody, addProdutoArtesanalImagemBody,
     createEspecieBody, especieIdParams, createVariedadeBody,
     mergeEspeciesBody, unificacaoIdParams,
     createLocalizacaoBody, localizacaoIdParams, koppenCodeParams,
@@ -79,6 +83,13 @@ import {
     updatePlantaNome, updatePlantaDescricao, updatePlantaEspecie, updatePlantaVariedade,
     listPlantaImagens, addPlantaImagem, setPlantaImagemPrincipal, removePlantaImagem,
 } from './controllers/planta.controllers';
+import {
+    createProdutoArtesanal, listMyProdutosArtesanais, listPublicProdutosArtesanais,
+    listDeletedProdutosArtesanais, getProdutoArtesanal,
+    setProdutoArtesanalPublic, setProdutoArtesanalVisibility, removeProdutoArtesanal, restoreProdutoArtesanal,
+    updateProdutoArtesanalNome, updateProdutoArtesanalDescricao,
+    listProdutoArtesanalImagens, addProdutoArtesanalImagem, setProdutoArtesanalImagemPrincipal, removeProdutoArtesanalImagem,
+} from './controllers/produtoArtesanal.controllers';
 import {
     searchEspecies, createEspecie, listVariedadesForEspecie, createVariedade,
     mergeEspecies, listEspecieUnificacoes, desfazerUnificacao,
@@ -134,6 +145,8 @@ import {
     listProcessamentosByPlanta, listDeletedProcessamentosByPlanta,
     getProcessamento, setProcessamentoPublic, setProcessamentoVisibility, setProcessamentoTaxa, setProcessamentoLote,
     removeProcessamento, restoreProcessamento, linkProcessamentoColheita, unlinkProcessamentoColheita,
+    linkProcessamentoProdutoArtesanal, unlinkProcessamentoProdutoArtesanal,
+    listProcessamentosByProdutoArtesanal, listDeletedProcessamentosByProdutoArtesanal,
     listProcessamentoImagens, addProcessamentoImagem, setProcessamentoImagemPrincipal, removeProcessamentoImagem,
     listProcessamentoComentarios, addProcessamentoComentario, removeProcessamentoComentario,
 } from './controllers/processamento.controllers';
@@ -700,6 +713,27 @@ taskRouter.delete('/auth/plantas/:plantaId/imagens/:plantaImagemId',       ...A,
 taskRouter.get   ('/auth/plantas/:plantaId/plantios',           ...A, validateParams(plantaIdParams),                                       listPlantiosByPlanta);
 taskRouter.get   ('/auth/plantas/:plantaId/plantios/deleted',   ...A, validateParams(plantaIdParams),                                       listDeletedPlantiosByPlanta);
 
+// ── Produtos artesanais (handmade products; no species, only processamentos) ──
+// Same privacy model as plantas: created private; owner opts in via visibility.
+taskRouter.post  ('/auth/produtos-artesanais',                          ...A, validateBody(createProdutoArtesanalBody),                                       createProdutoArtesanal);
+taskRouter.get   ('/auth/produtos-artesanais',                          ...A,                                                                                 listMyProdutosArtesanais);
+taskRouter.get   ('/auth/produtos-artesanais/public',                   ...A,                                                                                 listPublicProdutosArtesanais);
+taskRouter.get   ('/auth/produtos-artesanais/deleted',                  ...A,                                                                                 listDeletedProdutosArtesanais);
+taskRouter.get   ('/auth/produtos-artesanais/:produtoArtesanalId',      ...A, validateParams(produtoArtesanalIdParams),                                       getProdutoArtesanal);
+taskRouter.put   ('/auth/produtos-artesanais/:produtoArtesanalId/public',     ...A, validateParams(produtoArtesanalIdParams), validateBody(setProdutoArtesanalPublicBody),     setProdutoArtesanalPublic);
+taskRouter.put   ('/auth/produtos-artesanais/:produtoArtesanalId/visibility', ...A, validateParams(produtoArtesanalIdParams), validateBody(setProdutoArtesanalVisibilityBody), setProdutoArtesanalVisibility);
+taskRouter.delete('/auth/produtos-artesanais/:produtoArtesanalId',      ...A, validateParams(produtoArtesanalIdParams),                                       removeProdutoArtesanal);
+taskRouter.post  ('/auth/produtos-artesanais/:produtoArtesanalId/restaurar',  ...A, validateParams(produtoArtesanalIdParams),                                 restoreProdutoArtesanal);
+taskRouter.put   ('/auth/produtos-artesanais/:produtoArtesanalId/nome',       ...A, validateParams(produtoArtesanalIdParams), validateBody(updateProdutoArtesanalNomeBody),      updateProdutoArtesanalNome);
+taskRouter.put   ('/auth/produtos-artesanais/:produtoArtesanalId/descricao',  ...A, validateParams(produtoArtesanalIdParams), validateBody(updateProdutoArtesanalDescricaoBody), updateProdutoArtesanalDescricao);
+taskRouter.get   ('/auth/produtos-artesanais/:produtoArtesanalId/imagens',                              ...A, validateParams(produtoArtesanalIdParams),                                    listProdutoArtesanalImagens);
+taskRouter.post  ('/auth/produtos-artesanais/:produtoArtesanalId/imagens',                              ...A, validateParams(produtoArtesanalIdParams), validateBody(addProdutoArtesanalImagemBody), addProdutoArtesanalImagem);
+taskRouter.put   ('/auth/produtos-artesanais/:produtoArtesanalId/imagens/:produtoArtesanalImagemId/principal', ...A, validateParams(produtoArtesanalImagemParams),                          setProdutoArtesanalImagemPrincipal);
+taskRouter.delete('/auth/produtos-artesanais/:produtoArtesanalId/imagens/:produtoArtesanalImagemId',    ...A, validateParams(produtoArtesanalImagemParams),                                removeProdutoArtesanalImagem);
+// Processamentos scoped under a produto artesanal.
+taskRouter.get   ('/auth/produtos-artesanais/:produtoArtesanalId/processamentos',         ...A, validateParams(produtoArtesanalIdParams),                          listProcessamentosByProdutoArtesanal);
+taskRouter.get   ('/auth/produtos-artesanais/:produtoArtesanalId/processamentos/deleted', ...A, validateParams(produtoArtesanalIdParams),                          listDeletedProcessamentosByProdutoArtesanal);
+
 // ── Espécie / Variedade (shared botanical catalog) ──────────────────────────
 // Read-write to the community-contributed Especie + Variedade tables. Used by
 // the planta create flow to explicitly link a plant to its species & variety
@@ -933,6 +967,8 @@ taskRouter.delete('/auth/processamentos/:processamentoId',           ...A, valid
 taskRouter.put   ('/auth/processamentos/:processamentoId/restore',   ...A, validateParams(processamentoIdParams),                                  restoreProcessamento);
 taskRouter.put   ('/auth/processamentos/:processamentoId/colheita',  ...A, validateParams(processamentoIdParams), validateBody(linkProcessamentoColheitaBody),  linkProcessamentoColheita);
 taskRouter.delete('/auth/processamentos/:processamentoId/colheita',  ...A, validateParams(processamentoIdParams),                                  unlinkProcessamentoColheita);
+taskRouter.put   ('/auth/processamentos/:processamentoId/produto-artesanal',  ...A, validateParams(processamentoIdParams), validateBody(linkProcessamentoProdutoArtesanalBody), linkProcessamentoProdutoArtesanal);
+taskRouter.delete('/auth/processamentos/:processamentoId/produto-artesanal',  ...A, validateParams(processamentoIdParams),                          unlinkProcessamentoProdutoArtesanal);
 
 // Imagens
 taskRouter.get   ('/auth/processamentos/:processamentoId/imagens',                                   ...A, validateParams(processamentoIdParams),                                       listProcessamentoImagens);

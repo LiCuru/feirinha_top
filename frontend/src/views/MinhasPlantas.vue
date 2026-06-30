@@ -87,7 +87,7 @@
                         </svg>
                     </n-icon>
                 </template>
-                Risco ZARC das espécies
+                risco ZARC das espécies
             </n-button>
             <n-button
                 size="medium"
@@ -103,7 +103,7 @@
                         </svg>
                     </n-icon>
                 </template>
-                Risco ZARC X tempo
+                risco ZARC X tempo
             </n-button>
         </div>
 
@@ -174,10 +174,10 @@
                 <n-spin v-if="loading" />
                 <template v-else>
                     <n-button type="primary" style="width: max-content; display: block; margin: 0 auto 16px;" @click="openProdutoCreateModal">
-                        <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5.5,21C4.72,21 4.04,20.55 3.71,19.9V19.9L1.1,12.44C1.04,12.31 1,12.16 1,12A1,1 0 0,1 2,11H8.58L11.18,2.43C11.31,2.18 11.57,2 11.88,2C12.19,2 12.45,2.18 12.58,2.43L15.42,11H22A1,1 0 0,1 23,12C23,12.16 22.96,12.31 22.9,12.44L20.29,19.9C19.96,20.55 19.28,21 18.5,21H5.5M12,15A1.5,1.5 0 0,0 13.5,13.5A1.5,1.5 0 0,0 12,12A1.5,1.5 0 0,0 10.5,13.5A1.5,1.5 0 0,0 12,15Z"/></svg></n-icon><span style="font-weight: bold;">+ produto artesanal</span>
+                        <n-icon :size="18" style="vertical-align: middle; margin-right: 6px;"><span class="produto-artesanal-icon" /></n-icon><span style="font-weight: bold;">+ produto artesanal</span>
                     </n-button>
                     <n-button type="primary" style="width: max-content; display: block; margin: 0 auto 16px;" @click="openCreateModal">
-                        <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><span class="planta-solo-icon" /></n-icon><span style="font-weight: bold;">+ espécie plantada</span>
+                        <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><span class="planta-solo-icon" /></n-icon><span style="font-weight: bold;">+ espécie cultivada</span>
                     </n-button>
 
                     <!-- ── Produtos artesanais — handmade-product cards. Same card
@@ -1669,7 +1669,7 @@
                         <div class="plantios-list-header">
                             <span style="display: flex; align-items: center; gap: 6px;">
                                 <n-icon :size="16"><span class="planta-solo-icon" /></n-icon>
-                                Selecionar espécie plantada
+                                Selecionar espécie cultivada
                             </span>
                         </div>
                         <div style="max-height: 220px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column;">
@@ -1704,7 +1704,7 @@
                                 @keyup.enter="openCreateModal"
                             >
                                 <n-icon :size="20"><span class="planta-solo-icon" /></n-icon>
-                                <span style="font-size: 0.72rem;">+ espécie plantada</span>
+                                <span style="font-size: 0.72rem;">+ espécie cultivada</span>
                             </div>
                         </div>
                     </template>
@@ -1838,7 +1838,7 @@
                         <div class="plantios-list-header">
                             <span style="display: flex; align-items: center; gap: 6px;">
                                 <n-icon :size="16"><span class="planta-solo-icon" /></n-icon>
-                                Selecionar espécie plantada
+                                Selecionar espécie cultivada
                             </span>
                         </div>
                         <div style="max-height: 220px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column;">
@@ -1873,7 +1873,7 @@
                                 @keyup.enter="openCreateModal"
                             >
                                 <n-icon :size="20"><span class="planta-solo-icon" /></n-icon>
-                                <span style="font-size: 0.72rem;">+ espécie plantada</span>
+                                <span style="font-size: 0.72rem;">+ espécie cultivada</span>
                             </div>
                         </div>
                     </template>
@@ -2742,23 +2742,17 @@
 
         <!-- Global bottom action bar -->
         <div class="bottom-action-bar">
-            <button class="bottom-action-btn" @click="openGlobalPlantioModal">
+            <button class="bottom-action-btn" @click="openProdutoCreateModal">
                 <n-icon :size="20">
-                    <svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg>
+                    <span class="produto-artesanal-icon" />
                 </n-icon>
-                <span>+ plantio</span>
-            </button>
-            <button class="bottom-action-btn" @click="openGlobalColheitaModal">
-                <n-icon :size="20">
-                    <svg viewBox="0 0 128 128"><path fill="currentColor" d="M0 0 C3.296875 0.53515625 3.296875 0.53515625 5.296875 2.53515625 C6.26689678 7.83420087 4.20562207 10.75519272 1.33789062 14.95898438 C0.54415039 16.07950195 0.54415039 16.07950195 -0.265625 17.22265625 C-1.31780329 18.72013369 -2.36125556 20.22379261 -3.39453125 21.734375 C-3.86060791 22.39268311 -4.32668457 23.05099121 -4.80688477 23.72924805 C-6.04367848 25.68849159 -6.04367848 25.68849159 -4.703125 28.53515625 C-0.47145016 28.66011485 3.75920673 28.75012102 7.9921875 28.80981445 C9.42759948 28.8347348 10.86288757 28.868685 12.29785156 28.91235352 C25.53128917 29.30455791 33.86228461 26.3863335 43.671875 17.34765625 C52.37477225 9.47315294 52.37477225 9.47315294 58.171875 9.66015625 C62.29874084 10.32478258 65.1506234 11.70352981 68.296875 14.53515625 C68.93335292 17.25013239 68.63727469 18.91913196 67.29101562 21.35546875 C65.85224102 23.50627926 64.34371888 25.58571743 62.796875 27.66015625 C62.24950684 28.41135742 61.70213867 29.16255859 61.13818359 29.93652344 C60.03897308 31.44369836 58.93535465 32.9476693 57.82714844 34.44824219 C56.50208242 36.25530414 55.20684312 38.07693263 53.9296875 39.91796875 C47.5956538 48.96306746 42.13234268 53.61030565 31.296875 56.53515625 C28.47085627 56.99695269 25.63923737 57.29300967 22.7890625 57.5625 C22.02224152 57.63509033 21.25542053 57.70768066 20.46536255 57.7824707 C18.86073154 57.93251733 17.25607604 58.08230234 15.65139771 58.23184204 C-0.74420368 59.82420245 -12.76137474 63.15726692 -26.88671875 71.8671875 C-29.86338268 73.61717112 -32.05640008 74.63217729 -35.4296875 75.55859375 C-40.95663784 73.83059734 -42.86770046 69.18356025 -45.640625 64.34765625 C-46.22908203 63.38794922 -46.81753906 62.42824219 -47.42382812 61.43945312 C-52.42343259 53.04871159 -52.42343259 53.04871159 -51.703125 48.53515625 C-50.26293945 46.92553711 -50.26293945 46.92553711 -48.25390625 45.5625 C-47.52123535 45.05702637 -46.78856445 44.55155273 -46.03369141 44.03076172 C-43.09937538 42.14770914 -40.13651605 40.31750478 -37.15844727 38.50463867 C-27.06440065 32.2421787 -21.0608848 25.4174582 -14.703125 15.53515625 C-12.82457551 12.69486755 -10.89912176 9.89200214 -8.953125 7.09765625 C-8.529104 6.44047607 -8.10508301 5.7832959 -7.66821289 5.10620117 C-5.2822736 1.67061477 -4.2163401 0.60932341 0 0 Z" transform="translate(55.703125,53.46484375)"/><path fill="currentColor" d="M0 0 C5.43175149 0.94065488 7.86614484 5.27657509 11 9.51953125 C14.49885549 14.63854642 17.7951369 20.12283291 17 26.51953125 C15.22818943 31.72169653 12.7935934 36.02945213 8.75 39.76953125 C5.71438937 42.80514188 5.20049389 44.30915953 5 48.51953125 C6.27875 48.60203125 7.5575 48.68453125 8.875 48.76953125 C17.24658476 49.71725783 24.59656966 53.09053596 31 58.51953125 C31 59.50953125 31 60.49953125 31 61.51953125 C23.21231787 69.16164922 13.58622993 77.6899558 2.234375 77.6171875 C1.34492187 77.61396484 0.45546875 77.61074219 -0.4609375 77.60742188 C-1.84152344 77.59485352 -1.84152344 77.59485352 -3.25 77.58203125 C-4.18585938 77.57751953 -5.12171875 77.57300781 -6.0859375 77.56835938 C-8.39069041 77.55660043 -10.69531227 77.54016551 -13 77.51953125 C-11.77425668 74.23567939 -10.39720122 71.42105903 -8.4375 68.51953125 C-5.76279896 64.34121571 -5.76279896 64.34121571 -5 59.51953125 C-5.66129705 57.41502617 -6.43063704 55.4103499 -7.30859375 53.38671875 C-8 51.51953125 -8 51.51953125 -8 48.51953125 C-6.68 48.51953125 -5.36 48.51953125 -4 48.51953125 C-4.86819364 43.7926992 -5.89178446 41.31839318 -9.4375 38.01953125 C-13.89745051 33.85691078 -15.57509207 30.33454629 -16.5 24.20703125 C-15.40026686 16.09649934 -8.72731844 1.51137155 0 0 Z" transform="translate(72,-0.51953125)"/></svg>
-                </n-icon>
-                <span>+ colheita</span>
+                <span>+ produto artesanal</span>
             </button>
             <button class="bottom-action-btn" @click="openCreateModal">
                 <n-icon :size="20">
                     <span class="planta-solo-icon" />
                 </n-icon>
-                <span>+ espécie plantada</span>
+                <span>+ espécie cultivada</span>
             </button>
         </div>
         </template>
@@ -7644,6 +7638,14 @@ h1
     -webkit-mask: url('/planta_solo.svg') no-repeat center / contain
     mask: url('/planta_solo.svg') no-repeat center / contain
 
+.produto-artesanal-icon
+    display: inline-block
+    width: 100%
+    height: 100%
+    background-color: currentColor
+    -webkit-mask: url('/handmade.png') no-repeat center / contain
+    mask: url('/handmade.png') no-repeat center / contain
+
 .bottom-action-btn
     flex: 1
     display: flex
@@ -7688,6 +7690,14 @@ h1
     background-color: currentColor
     -webkit-mask: url('/planta_solo.svg') no-repeat center / contain
     mask: url('/planta_solo.svg') no-repeat center / contain
+
+.produto-artesanal-icon
+    display: inline-block
+    width: 100%
+    height: 100%
+    background-color: currentColor
+    -webkit-mask: url('/handmade.png') no-repeat center / contain
+    mask: url('/handmade.png') no-repeat center / contain
 
 .planta-especie-icon
     display: inline-block

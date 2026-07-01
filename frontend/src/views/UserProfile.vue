@@ -122,7 +122,7 @@
       order: Configurações (→ settings) then Meu perfil (this view, active).
     -->
     <template v-if="isOwner">
-      <div class="perfil-filler" />
+      <Teleport to="#app-bottom-slot">
       <div class="bottom-action-bar">
         <button class="bottom-action-btn" @click="irConfiguracoes">
           <n-icon :size="20">
@@ -137,6 +137,7 @@
           <span>Meu perfil</span>
         </button>
       </div>
+      </Teleport>
     </template>
     <ChatModal v-model:show="showChat" />
   </div>
@@ -234,7 +235,12 @@ function measureMenu() {
   const el = document.querySelector('.containerDoContainer') as HTMLElement | null
   menuHeight.value = (authStore.isAuthenticated && el) ? el.getBoundingClientRect().height : 0
 }
-function scrollTop() { window.scrollTo({ top: 0, behavior: 'smooth' }) }
+function scrollTop() {
+  // The app scrolls inside #app-scroll (App.vue), not the window.
+  const el = document.getElementById('app-scroll')
+  if (el) el.scrollTo({ top: 0, behavior: 'smooth' })
+  else window.scrollTo({ top: 0, behavior: 'smooth' })
+}
 
 const nome = computed(() => vendedor.value?.nome ?? slug.value)
 const initials = computed(() => {
@@ -345,7 +351,9 @@ onMounted(() => {
   if (!headerRef.value) return
   headerObserver = new IntersectionObserver(
     ([entry]) => { showStickyStrip.value = !entry.isIntersecting },
-    { rootMargin: `-${Math.round(menuHeight.value)}px 0px 0px 0px`, threshold: 0 },
+    // Scrolling now happens inside #app-scroll (App.vue flex shell), so observe
+    // relative to it. TopMenu sits above that container, so no top rootMargin.
+    { root: document.getElementById('app-scroll'), threshold: 0 },
   )
   headerObserver.observe(headerRef.value)
   window.addEventListener('resize', measureMenu)
@@ -587,12 +595,7 @@ $tablet: 640px
   height: 84px
 
 .bottom-action-bar
-  position: fixed
-  bottom: 0
-  left: 50%
-  transform: translateX(-50%)
-  width: 100vw
-  z-index: 1000
+  width: 100%
   background-color: rgb(24, 24, 28)
   border-top: 1px solid rgba(255, 255, 255, 0.1)
   display: flex
@@ -600,7 +603,8 @@ $tablet: 640px
   align-items: stretch
   height: 64px
   @media (min-width: $tablet)
-    width: 45rem
+    max-width: 45rem
+    margin: 0 auto
 
 .bottom-action-btn
   position: relative

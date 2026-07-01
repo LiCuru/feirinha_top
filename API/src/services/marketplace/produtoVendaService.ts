@@ -62,6 +62,9 @@ interface UpdateProdutoInput {
         rotulo?: string | null;
         preco?: number | null;
         quantidade_inicial?: number | null;
+        /** Absolute available-stock target for an existing variant (id set):
+         *  the count of 'disponivel' units is reconciled to this number. */
+        quantidade_disponivel?: number | null;
         ativo?: boolean | null;
     }>;
     /**
@@ -649,6 +652,31 @@ export class ProdutoVendaService {
                                 created_by: userId,
                             })),
                         });
+                    }
+                    // Absolute stock set: reconcile the count of *available* units to
+                    // the requested target — mint the shortfall, or delete surplus
+                    // 'disponivel' units (never touching reserved/sold/returned ones).
+                    if (v.quantidade_disponivel != null && v.quantidade_disponivel >= 0) {
+                        const current = await tx.produtoUnidade.count({
+                            where: { produto_unidade_tipo_id: v.id, status: 'disponivel' },
+                        });
+                        const target = Math.trunc(v.quantidade_disponivel);
+                        if (target > current) {
+                            await tx.produtoUnidade.createMany({
+                                data: Array.from({ length: target - current }, () => ({
+                                    produto_unidade_tipo_id: v.id!,
+                                    status: 'disponivel',
+                                    created_by: userId,
+                                })),
+                            });
+                        } else if (target < current) {
+                            const surplus = await tx.produtoUnidade.findMany({
+                                where: { produto_unidade_tipo_id: v.id, status: 'disponivel' },
+                                select: { id: true },
+                                take: current - target,
+                            });
+                            await tx.produtoUnidade.deleteMany({ where: { id: { in: surplus.map((u) => u.id) } } });
+                        }
                     }
                 } else {
                     // Create new variant.

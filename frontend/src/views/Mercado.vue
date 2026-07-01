@@ -242,7 +242,7 @@
         </Teleport>
 
         <div v-if="venderView === 'anuncios'" class="container">
-          <h1 class="view-titulo">Anúncios</h1>
+          <h1 class="view-titulo">Meus anúncios</h1>
           <!--
             "+ Anúncio" action button — now lives inside the Anúncios tab
             content directly under its title (was previously in its own
@@ -264,7 +264,7 @@
             management actions live in the card's footer slot. The provenance
             slides navigate to the detail pages exactly like the storefront.
           -->
-          <div v-else class="grid">
+          <div v-else class="grid anuncios-grid">
             <ProdutoCard
               v-for="p in meusAnuncios"
               :key="p.id"
@@ -277,21 +277,41 @@
               @ver-produto="verProduto"
               @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id)"
             >
+              <!-- Edit pencil + delete, aligned to the right of the title (same
+                   affordance as the inline-edit pencil on the MinhasPlantas card). -->
+              <template #title-action>
+                <div class="anuncio-title-acoes">
+                  <n-button text title="Editar anúncio" @click="abrirEditar(p)">
+                    <template #icon>
+                      <n-icon :size="24">
+                        <svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+                      </n-icon>
+                    </template>
+                  </n-button>
+                  <n-button text type="error" title="Remover anúncio" @click="confirmarRemover(p)">
+                    <template #icon>
+                      <n-icon :size="24">
+                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg>
+                      </n-icon>
+                    </template>
+                  </n-button>
+                </div>
+              </template>
               <template #footer>
                 <div class="anuncio-status">
                   <n-tag size="small" :type="p.ativo ? 'success' : 'default'" round>{{ p.ativo ? 'ativo' : 'inativo' }}</n-tag>
                   <span class="anuncio-estoque">{{ p.quantidade_disponivel }} em estoque</span>
                 </div>
                 <div class="anuncio-acoes">
-                  <n-button size="tiny" tertiary @click="alternarAtivo(p)">{{ p.ativo ? 'Pausar venda' : 'Reativar' }}</n-button>
-                  <n-button size="tiny" tertiary @click="abrirVincular(p)">Vincular produção</n-button>
-                  <n-button text size="small" type="error" title="Remover anúncio" @click="removerAnuncio(p)">
+                  <n-button size="tiny" tertiary @click="p.ativo ? confirmarPausar(p) : alternarAtivo(p)">
                     <template #icon>
-                      <n-icon :size="16">
-                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg>
+                      <n-icon>
+                        <svg viewBox="0 0 24 24"><path fill="currentColor" :d="p.ativo ? 'M14,19H18V5H14M6,19H10V5H6V19Z' : 'M8,5.14V19.14L19,12.14L8,5.14Z'"/></svg>
                       </n-icon>
                     </template>
+                    {{ p.ativo ? 'Pausar venda' : 'Reativar' }}
                   </n-button>
+                  <n-button size="tiny" tertiary @click="abrirVincular(p)">Vincular produção</n-button>
                 </div>
               </template>
             </ProdutoCard>
@@ -365,7 +385,6 @@
               </div>
 
               <div v-if="vendasExpandidas[c.id]" class="batch-body">
-                <div class="pedido-sub">Comprador: {{ nomeUser(c.comprador) }}</div>
                 <div v-if="c.endereco" class="pedido-sub">📦 {{ c.endereco.resumo }}</div>
 
                 <!-- One warn line per flagged unit, so the seller sees exactly
@@ -428,8 +447,6 @@
         </div>
       </template>
 
-      <div class="mercado-filler" />
-
       <!--
         Bottom menu — matches the MinhasPlantas bottom-action-bar layout:
         vertical icon-on-top / label-below buttons. Mercado is a toggle
@@ -440,6 +457,7 @@
         Mercado tab + the cart icon in the icons row; tag icon mirrors the
         same Material stroke weight.
       -->
+      <Teleport to="#app-bottom-slot">
       <div class="bottom-action-bar">
         <button
           class="bottom-action-btn"
@@ -477,6 +495,7 @@
           <span>Venda</span>
         </button>
       </div>
+      </Teleport>
 
 
       <!-- ══════════════ PIX MODAL ══════════════ -->
@@ -566,10 +585,11 @@
                 <label class="campo-label">Qtd por pacote</label>
                 <n-input-number
                   v-model:value="v.quantidade_por_unidade"
-                  :min="0.001"
+                  :min="0.01"
                   :step="0.1"
-                  :precision="4"
+                  :precision="2"
                   :parse="parseNumberLoose"
+                  :format="formatComma2"
                   :input-props="decimalKeypadInput"
                   style="width: 100%;"
                 />
@@ -586,6 +606,7 @@
                   :precision="2"
                   :disabled="novoForm.is_doacao"
                   :parse="parseNumberLoose"
+                  :format="formatComma2"
                   :input-props="decimalKeypadInput"
                   style="width: 100%;"
                 />
@@ -697,6 +718,154 @@
         </p>
 
         <n-button type="primary" block :loading="criando" :disabled="!podeAnunciar" @click="criarProduto">Publicar anúncio</n-button>
+      </n-modal>
+
+      <!-- ══════════════ EDITAR PRODUTO MODAL ══════════════ -->
+      <!-- Same layout as the Anunciar produto modal, but prefilled and saving via
+           PUT /auth/produtos/:id. Photos are added/removed live against the
+           existing listing; variants edit in place (existing rows carry an id). -->
+      <n-modal v-model:show="showEditarModal" preset="card" title="Editar produto" style="width: 92vw; max-width: 460px;">
+        <div class="campo">
+          <label class="campo-label">Fotos</label>
+          <n-carousel
+            v-if="editImagens.length > 0"
+            :show-dots="editImagens.length > 1"
+            :show-arrow="editImagens.length > 1"
+            :autoplay="false"
+            class="novo-foto-carousel"
+          >
+            <div v-for="img in editImagens" :key="img.id" class="novo-foto-slide">
+              <img :src="img.imagem_url ?? ''" alt="Foto do anúncio" />
+              <button class="novo-foto-remove" type="button" title="Remover foto" @click="removerEditImagem(img)">×</button>
+            </div>
+          </n-carousel>
+          <div class="novo-foto-add-row">
+            <label class="foto-add">
+              <input type="file" accept="image/*" hidden :disabled="editUploadingImg" @change="onPickEditImagem" />
+              <span v-if="editUploadingImg">…</span>
+              <span v-else>+ foto</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="campo">
+          <label class="campo-label">Título *</label>
+          <n-input v-model:value="editForm.titulo" placeholder="Ex.: Tomate orgânico" />
+        </div>
+        <div class="campo">
+          <label class="campo-label">Descrição</label>
+          <n-input v-model:value="editForm.descricao" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
+        </div>
+
+        <div class="campo">
+          <label class="campo-label">Variantes *</label>
+          <div class="variante-edit-list">
+            <div
+              v-for="(v, i) in editForm.unidades_tipo"
+              :key="v.id ?? `new-${i}`"
+              class="variante-edit-row"
+            >
+              <div class="variante-edit-head">
+                <span class="variante-edit-num">#{{ i + 1 }}</span>
+                <n-button
+                  size="tiny"
+                  circle
+                  type="error"
+                  :disabled="editForm.unidades_tipo.length <= 1"
+                  title="Remover esta variante"
+                  @click="removeEditVariante(i)"
+                >
+                  <template #icon>
+                    <n-icon>
+                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg>
+                    </n-icon>
+                  </template>
+                </n-button>
+              </div>
+              <div class="campo">
+                <label class="campo-label">Qtd por pacote</label>
+                <n-input-number
+                  v-model:value="v.quantidade_por_unidade"
+                  :min="0.01"
+                  :step="0.1"
+                  :precision="2"
+                  :parse="parseNumberLoose"
+                  :format="formatComma2"
+                  :input-props="decimalKeypadInput"
+                  style="width: 100%;"
+                />
+              </div>
+              <div class="campo">
+                <label class="campo-label">Unidade de medida</label>
+                <n-select v-model:value="v.unidade" :options="unidadeOptions" />
+              </div>
+              <div class="campo">
+                <label class="campo-label">Preço do pacote (R$) *</label>
+                <n-input-number
+                  v-model:value="v.preco"
+                  :min="0"
+                  :precision="2"
+                  :parse="parseNumberLoose"
+                  :format="formatComma2"
+                  :input-props="decimalKeypadInput"
+                  style="width: 100%;"
+                />
+              </div>
+              <div class="campo">
+                <label class="campo-label">Estoque</label>
+                <n-input-number
+                  v-model:value="v.estoque"
+                  :min="0"
+                  :precision="0"
+                  :parse="parseNumberLoose"
+                  :input-props="numericKeypadInput"
+                  style="width: 100%;"
+                />
+              </div>
+              <div class="campo">
+                <label class="campo-label">Rótulo (opcional)</label>
+                <n-input
+                  v-model:value="v.rotulo"
+                  placeholder='Ex.: "Pack pequeno", "Cesto duplo"'
+                  maxlength="120"
+                />
+              </div>
+            </div>
+            <n-button size="small" tertiary block @click="addEditVariante">
+              + adicionar variante
+            </n-button>
+          </div>
+        </div>
+
+        <div class="vincular-secao-titulo">Vincular produção</div>
+        <div class="campo">
+          <label class="campo-label">Plantio</label>
+          <div class="vincular-row">
+            <n-select v-model:value="editForm.plantio_id" :options="plantioOptions" placeholder="Selecione um plantio seu" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
+            <n-button quaternary :disabled="!editForm.plantio_id" title="Visualizar este plantio antes de vincular" @click="previewProvenancia('plantio', editForm.plantio_id)">👁 Ver</n-button>
+          </div>
+        </div>
+        <div class="campo">
+          <label class="campo-label">Colheita</label>
+          <div class="vincular-row">
+            <n-select v-model:value="editForm.colheita_id" :options="colheitaOptions" placeholder="Selecione uma colheita sua" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
+            <n-button quaternary :disabled="!editForm.colheita_id" title="Visualizar esta colheita antes de vincular" @click="previewProvenancia('colheita', editForm.colheita_id)">👁 Ver</n-button>
+          </div>
+        </div>
+        <div class="campo">
+          <label class="campo-label">Processamento</label>
+          <div class="vincular-row">
+            <n-select v-model:value="editForm.processamento_id" :options="processamentoOptions" placeholder="Selecione um processamento seu" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
+            <n-button quaternary :disabled="!editForm.processamento_id" title="Visualizar este processamento antes de vincular" @click="previewProvenancia('processamento', editForm.processamento_id)">👁 Ver</n-button>
+          </div>
+        </div>
+        <p class="provenancia-hint" style="margin: 20px 0;">
+          Vincular um registro o torna <strong>público</strong> para que compradores
+          possam vê-lo. Limpar o campo desfaz o vínculo (a visibilidade do registro
+          permanece pública).
+        </p>
+
+        <n-button type="primary" block :loading="salvandoEdicao" :disabled="!editForm.titulo.trim() || editForm.titulo.trim().length < 2" @click="salvarEdicao">Salvar alterações</n-button>
       </n-modal>
 
       <!-- ══════════════ VINCULAR PLANTIO / COLHEITA (edit existing) ══════════════ -->
@@ -1030,6 +1199,38 @@
         @mask-click="cancelRemove"
       />
 
+      <!-- Confirm pausing a listing (Anúncios → "Pausar venda"). -->
+      <n-modal
+        :show="anuncioToPause !== null"
+        preset="dialog"
+        type="warning"
+        title="Pausar venda?"
+        :content="`Pausar “${anuncioToPause?.titulo ?? 'este anúncio'}”? Ele deixa de aparecer para compradores até você reativar.`"
+        positive-text="Pausar venda"
+        negative-text="Cancelar"
+        :positive-button-props="{ type: 'warning' }"
+        @positive-click="doPausarConfirmed"
+        @negative-click="anuncioToPause = null"
+        @close="anuncioToPause = null"
+        @mask-click="anuncioToPause = null"
+      />
+
+      <!-- Confirm removing a listing (Anúncios → trash). -->
+      <n-modal
+        :show="anuncioToRemove !== null"
+        preset="dialog"
+        type="warning"
+        title="Remover anúncio?"
+        :content="`Remover “${anuncioToRemove?.titulo ?? 'este anúncio'}” definitivamente? Esta ação não pode ser desfeita.`"
+        positive-text="Remover"
+        negative-text="Cancelar"
+        :positive-button-props="{ type: 'error' }"
+        @positive-click="doRemoverConfirmed"
+        @negative-click="anuncioToRemove = null"
+        @close="anuncioToRemove = null"
+        @mask-click="anuncioToRemove = null"
+      />
+
       <!--
         Phase 8 — "Não recebi" confirmation. Same dialog preset as the cart-
         remove confirm above (visual consistency), but the body spells out
@@ -1256,6 +1457,8 @@ const router = useRouter()
 // order; the deep-link from the bell uses `?conversa=<compraId>` to do the
 // same thing from outside this view.
 const showChat = ref(false)
+// Mobile/system back closes the chat modal instead of leaving Mercado.
+useBackButtonClose(showChat)
 async function conversarPedido(c: Compra) {
   const conv = await chatStore.openCompra(c.id)
   if (!conv) {
@@ -1286,8 +1489,12 @@ const comprarView = ref<'produtos' | 'compras'>('produtos')
 // is attached on mount and torn down on unmount.
 const hideTabs = ref(false)
 let lastScrollY = 0
+// The app scrolls inside #app-scroll (App.vue), not the window — read from there.
+function appScrollEl(): HTMLElement | null {
+  return document.getElementById('app-scroll')
+}
 function onScroll() {
-  const y = window.scrollY
+  const y = appScrollEl()?.scrollTop ?? window.scrollY
   if (y < 80) {
     hideTabs.value = false
   } else if (y > lastScrollY) {
@@ -1382,6 +1589,13 @@ function parseNumberLoose(input: string): number | null {
   if (cleaned === '' || cleaned === '-' || cleaned === '.') return null
   const n = Number(cleaned)
   return Number.isNaN(n) ? null : n
+}
+// Display formatter for the decimal money/quantity inputs: pt-BR comma decimal
+// separator with exactly two digits after it (e.g. 12,50). Pairs with
+// parseNumberLoose, which accepts the comma back in.
+function formatComma2(value: number | null): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return ''
+  return value.toFixed(2).replace('.', ',')
 }
 const { showModal: showCartModal } = storeToRefs(cartStore)
 // Mobile back button / browser back closes the cart instead of navigating away,
@@ -1979,6 +2193,12 @@ async function cancelar(c: Compra) {
 // during the in-flight POST so a fast double-tap can't double-report.
 const compraNaoRecebi = ref<Compra | null>(null)
 const enviandoNaoRecebi = ref(false)
+// Mobile/system back closes the "Não recebi" confirmation dialog.
+const compraNaoRecebiOpen = computed<boolean>({
+  get: () => compraNaoRecebi.value !== null,
+  set: (v) => { if (!v) compraNaoRecebi.value = null },
+})
+useBackButtonClose(compraNaoRecebiOpen)
 
 /** Returns true if any item in the order has been flagged by the buyer. */
 function temNaoEntregue(c: Compra): boolean {
@@ -2058,6 +2278,13 @@ type PendingWorkflow =
   | { kind: 'forward'; compra: Compra; action: WorkflowAction; label: string }
   | { kind: 'undo'; compra: Compra; fromLabel: string; toLabel: string }
 const workflowPrompt = ref<PendingWorkflow | null>(null)
+// Mobile/system back closes the Vendas-feitas workflow confirmation dialog
+// (advance / undo a sale's status) instead of leaving Mercado.
+const workflowPromptOpen = computed<boolean>({
+  get: () => workflowPrompt.value !== null,
+  set: (v) => { if (!v) workflowPrompt.value = null },
+})
+useBackButtonClose(workflowPromptOpen)
 
 // Statuses a seller can undo (pago is owned by the PIX webhook, never reverted).
 const STATUS_REVERTIVEL = ['separado', 'conferido', 'entregue']
@@ -2379,6 +2606,174 @@ async function removerAnuncio(p: Produto) {
   if (r.ok) { message.success('Anúncio removido'); irMeusAnuncios() }
 }
 
+// ── Confirm pausing / removing a listing ────────────────────────────────────
+// Both route through a warning dialog (same preset as the cart-remove confirm)
+// so a tap on "Pausar venda" or the trash icon never mutates on first click.
+// Reactivating a paused listing is non-destructive, so it stays immediate.
+const anuncioToPause = ref<Produto | null>(null)
+const anuncioToRemove = ref<Produto | null>(null)
+// Bridge the nullable confirm refs to boolean open/close refs so the mobile/
+// system back button closes the confirmation dialog (instead of leaving Mercado).
+const anuncioPauseOpen = computed<boolean>({
+  get: () => anuncioToPause.value !== null,
+  set: (v) => { if (!v) anuncioToPause.value = null },
+})
+const anuncioRemoveOpen = computed<boolean>({
+  get: () => anuncioToRemove.value !== null,
+  set: (v) => { if (!v) anuncioToRemove.value = null },
+})
+useBackButtonClose(anuncioPauseOpen)
+useBackButtonClose(anuncioRemoveOpen)
+function confirmarPausar(p: Produto) { anuncioToPause.value = p }
+function confirmarRemover(p: Produto) { anuncioToRemove.value = p }
+async function doPausarConfirmed() {
+  const p = anuncioToPause.value
+  anuncioToPause.value = null
+  if (p) await alternarAtivo(p)
+}
+async function doRemoverConfirmed() {
+  const p = anuncioToRemove.value
+  anuncioToRemove.value = null
+  if (p) await removerAnuncio(p)
+}
+
+// ── Editar produto ──────────────────────────────────────────────────────────
+// Mirrors the Anunciar-produto modal, but prefilled and saving via
+// PUT /auth/produtos/:id. Existing variants carry their `id` (edited in place,
+// price changes write a new price-history row, "adicionar estoque" mints units);
+// new rows have a null id and are created. Removed existing variants are sent as
+// `{ id, ativo: false }`. Photos are managed live against the existing listing.
+interface EditVariante {
+  id: string | null
+  unidade: string
+  quantidade_por_unidade: number | null
+  rotulo: string
+  preco: number | null
+  // Current available stock, editable to an absolute value (existing variants
+  // reconcile to it server-side; new variants mint it).
+  estoque: number | null
+}
+const showEditarModal = ref(false)
+useBackButtonClose(showEditarModal)
+const salvandoEdicao = ref(false)
+const editandoProdutoId = ref<string | null>(null)
+const editForm = ref<{
+  titulo: string; descricao: string;
+  unidades_tipo: EditVariante[];
+  plantio_id: string | null; colheita_id: string | null; processamento_id: string | null;
+}>({ titulo: '', descricao: '', unidades_tipo: [], plantio_id: null, colheita_id: null, processamento_id: null })
+const editVariantesRemovidas = ref<string[]>([])
+const editImagens = ref<ProdutoImg[]>([])
+const editUploadingImg = ref(false)
+
+function abrirEditar(p: Produto) {
+  editandoProdutoId.value = p.id
+  editForm.value = {
+    titulo: p.titulo ?? '',
+    descricao: p.descricao ?? '',
+    unidades_tipo: (p.variantes ?? []).map((v) => ({
+      id: v.id,
+      unidade: v.unidade ?? 'kg',
+      quantidade_por_unidade: v.quantidade_por_unidade,
+      rotulo: v.rotulo ?? '',
+      preco: v.preco,
+      estoque: v.disponivel,
+    })),
+    plantio_id: p.plantio_id, colheita_id: p.colheita_id, processamento_id: p.processamento_id,
+  }
+  editVariantesRemovidas.value = []
+  editImagens.value = [...(p.imagens ?? [])]
+  provenanciaCarregada.value = false
+  void carregarProvenancia()
+  showEditarModal.value = true
+}
+
+function addEditVariante() {
+  editForm.value.unidades_tipo.push({ id: null, unidade: 'kg', quantidade_por_unidade: 1, rotulo: '', preco: null, estoque: 1 })
+}
+function removeEditVariante(i: number) {
+  const v = editForm.value.unidades_tipo[i]
+  if (v.id) editVariantesRemovidas.value.push(v.id)
+  editForm.value.unidades_tipo.splice(i, 1)
+}
+
+async function onPickEditImagem(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file || !editandoProdutoId.value) return
+  editUploadingImg.value = true
+  try {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    const di = getDeviceInfo()
+    const res = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${authStore.sessionToken}`,
+        'x-device-info': JSON.stringify({
+          user_agent: di.user_agent, device_type: di.device_type,
+          screen_resolution: di.screen_resolution,
+          screen_color_depth: di.screen_color_depth, pixel_ratio: di.pixel_ratio,
+        }),
+      },
+      body: form,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data?.imagem?.id) { message.error(data?.error ?? 'Falha ao enviar imagem'); return }
+    // Attach to the listing right away so a cancelled edit still keeps the photo.
+    const r2 = await api.post(`/auth/produtos/${editandoProdutoId.value}/imagens`, { imagem_id: data.imagem.id })
+    if (!r2.ok) { message.error('Falha ao adicionar foto ao anúncio'); return }
+    const added = await r2.json().catch(() => ({}))
+    editImagens.value.push({
+      id: added?.id ?? data.imagem.id,
+      imagem_url: data.imagem.imagem_url ?? '',
+      principal: editImagens.value.length === 0,
+    })
+  } catch { message.error('Erro ao enviar imagem') } finally { editUploadingImg.value = false; input.value = '' }
+}
+
+async function removerEditImagem(img: ProdutoImg) {
+  if (!editandoProdutoId.value) return
+  const r = await api.delete(`/auth/produtos/${editandoProdutoId.value}/imagens/${img.id}`)
+  if (r.ok) editImagens.value = editImagens.value.filter((x) => x.id !== img.id)
+  else message.error('Falha ao remover foto')
+}
+
+async function salvarEdicao() {
+  if (!editandoProdutoId.value) return
+  salvandoEdicao.value = true
+  try {
+    const f = editForm.value
+    const patch: Record<string, unknown>[] = f.unidades_tipo.map((v) => {
+      const row: Record<string, unknown> = v.id ? { id: v.id } : {}
+      row.unidade = v.unidade
+      row.quantidade_por_unidade = v.quantidade_por_unidade
+      row.rotulo = v.rotulo.trim() || null
+      if (v.preco != null) row.preco = v.preco
+      // Existing variant → set absolute stock; new variant → mint initial stock.
+      if (v.estoque != null && v.estoque >= 0) {
+        if (v.id) row.quantidade_disponivel = v.estoque
+        else row.quantidade_inicial = v.estoque
+      }
+      return row
+    })
+    for (const id of editVariantesRemovidas.value) patch.push({ id, ativo: false })
+    const res = await api.put(`/auth/produtos/${editandoProdutoId.value}`, {
+      titulo: f.titulo.trim(),
+      descricao: f.descricao.trim(),
+      unidades_tipo_patch: patch,
+      plantio_id: f.plantio_id,
+      colheita_id: f.colheita_id,
+      processamento_id: f.processamento_id,
+    })
+    if (res.ok) { message.success('Anúncio atualizado!'); showEditarModal.value = false; irMeusAnuncios() }
+    else {
+      const body = await res.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível salvar')
+    }
+  } catch { message.error('Erro de conexão') } finally { salvandoEdicao.value = false }
+}
+
 // ── Modo / init ──────────────────────────────────────────────────────────────
 function setModo(m: 'comprar' | 'vender') {
   modo.value = m
@@ -2522,12 +2917,20 @@ onMounted(async () => {
   // runs in parallel; either path populates the store before the user can
   // click "+" on a card).
   cartStore.hydrate()
-  window.addEventListener('scroll', onScroll, { passive: true })
+  // Scroll happens inside #app-scroll (App.vue); fall back to window if absent.
+  ;(appScrollEl() ?? window).addEventListener('scroll', onScroll, { passive: true })
   // Capture-phase listeners so the sub-view swipe pre-empts TopMenu's
   // bubble-phase route swipe — see comment above the handler definitions.
   document.addEventListener('touchstart', onMercadoSwipeStart, { passive: true, capture: true })
   document.addEventListener('touchend',   onMercadoSwipeEnd,   { passive: true, capture: true })
   window.addEventListener('popstate', onTabPopState)
+  // Restore the nested tab + bottom-menu position the user was on before a
+  // reload. The latest tab snapshot lives in history.state (which the browser
+  // preserves for the current entry across reloads); apply it before deep-link
+  // handling so an explicit ?conversa=/?produto= link still wins. Open modals
+  // are restored separately by the persistRef block above.
+  const savedTab = (history.state as { mercadoTab?: MercadoTab } | null)?.mercadoTab
+  if (savedTab) applyTab(savedTab)
   await handleDeepLink()
   // If a reload restored an open create/vincular modal, refresh its provenance
   // option lists (they were persisted for instant render; this re-fetches them).
@@ -2535,7 +2938,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('scroll', onScroll)
+  ;(appScrollEl() ?? window).removeEventListener('scroll', onScroll)
   window.removeEventListener('popstate', onTabPopState)
   document.removeEventListener('touchstart', onMercadoSwipeStart, { capture: true })
   document.removeEventListener('touchend',   onMercadoSwipeEnd,   { capture: true })
@@ -3107,6 +3510,7 @@ $tablet: 640px
 
 .pedido-acoes
   display: flex
+  justify-content: space-between
   gap: 8px
   margin-top: 8px
 
@@ -3128,6 +3532,20 @@ $tablet: 640px
   align-items: center
   gap: 8px
   margin-top: 8px
+
+// Edit + delete icons next to the anúncio title — never squeezed by a long title.
+.anuncio-title-acoes
+  display: flex
+  align-items: center
+  gap: 20px
+  flex-shrink: 0
+
+// Mobile: breathing room below each anúncio card so the bottom action bar
+// doesn't crowd the last card.
+.anuncios-grid
+  @media (max-width: $tablet)
+    :deep(.produto-card)
+      margin-bottom: 35px
 
 // Select + "Ver" preview button on one line in the Vincular modal.
 .vincular-row
@@ -3187,23 +3605,27 @@ $tablet: 640px
   gap: 6px
 
 .batch-item
-  display: grid
-  grid-template-columns: 1fr auto auto
-  align-items: center
-  gap: 8px
+  display: flex
+  flex-wrap: wrap
+  align-items: baseline
+  gap: 4px 8px
   font-size: 0.85rem
   color: rgba(255, 255, 255, 0.82)
 
+// Product title on its own full-width line so the whole title always fits
+// (wraps instead of truncating); qty + subtotal flow onto the next line.
 .batch-item-nome
-  overflow: hidden
-  text-overflow: ellipsis
-  white-space: nowrap
+  flex: 0 0 100%
+  white-space: normal
+  overflow-wrap: anywhere
+  font-weight: 500
 
 .batch-item-qtd
   color: rgba(255, 255, 255, 0.6)
   font-size: 0.8rem
 
 .batch-item-sub
+  margin-left: auto
   font-variant-numeric: tabular-nums
 
 .batch-total-linha
@@ -3565,12 +3987,7 @@ $tablet: 640px
   height: 84px
 
 .bottom-action-bar
-  position: fixed
-  bottom: 0
-  left: 50%
-  transform: translateX(-50%)
-  width: 100vw
-  z-index: 1000
+  width: 100%
   background-color: rgb(24, 24, 28)
   border-top: 1px solid rgba(255, 255, 255, 0.1)
   display: flex
@@ -3578,7 +3995,8 @@ $tablet: 640px
   align-items: stretch
   height: 64px
   @media (min-width: $tablet)
-    width: 45rem
+    max-width: 45rem
+    margin: 0 auto
 
 // Matches MinhasPlantas's `.bottom-action-btn` shape: vertical icon-on-top /
 // label-below stack, smaller label font, subtle hover. Mercado adds an

@@ -719,6 +719,19 @@ export const updateProdutoBody = Joi.object({
     quantidade_disponivel: Joi.number().integer().min(0),
     ativo:                 Joi.boolean(),
     destaque:              Joi.boolean(),
+    // Variant-level edits. Each entry maps to one variant by `id` (edit existing)
+    // or creates a new one when `id` is omitted. `preco` writes a new price-history
+    // row; `quantidade_inicial` mints additional stock; `ativo:false` deactivates.
+    unidades_tipo_patch:   Joi.array().items(Joi.object({
+        id:                     Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+        unidade:                Joi.string().trim().max(50).optional().allow(null),
+        quantidade_por_unidade: Joi.number().positive().optional().allow(null),
+        rotulo:                 Joi.string().trim().max(120).optional().allow('', null),
+        preco:                  Joi.number().min(0).precision(2).optional().allow(null),
+        quantidade_inicial:     Joi.number().integer().min(0).optional().allow(null),
+        quantidade_disponivel:  Joi.number().integer().min(0).optional().allow(null),
+        ativo:                  Joi.boolean().optional().allow(null),
+    })).max(50).optional(),
     // Provenance links — null clears, a uuid links (and publishes the record).
     plantio_id:            Joi.string().guid({ version: ['uuidv4'] }).allow(null),
     colheita_id:           Joi.string().guid({ version: ['uuidv4'] }).allow(null),

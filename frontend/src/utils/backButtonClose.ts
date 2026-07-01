@@ -34,12 +34,22 @@ const openStack: Ref<boolean>[] = []
 export function useBackButtonClose(open: Ref<boolean>): void {
     let pushed = false
 
-    function onPopState(): void {
+    function onPopState(e: PopStateEvent): void {
         // Whatever was on top has been consumed. Only the topmost open popover
         // reacts, so stacked modals close one level per Back; everything else
         // leaves its state untouched (the Back was for the one above it, or a
         // normal navigation where `open` was already false).
+        //
+        // Every instance listens to the SAME popstate event, and the matching
+        // handler mutates `openStack` (pop) — so a sibling listener firing later
+        // on the *same* event could otherwise see itself as the new top and
+        // close too (two levels closed on one Back, dependent on which instance
+        // registered its listener first). Tag the shared event so only the first
+        // matching handler acts per Back press.
+        const ev = e as PopStateEvent & { __backCloseHandled?: boolean }
+        if (ev.__backCloseHandled) return
         if (open.value && openStack[openStack.length - 1] === open) {
+            ev.__backCloseHandled = true
             pushed = false
             openStack.pop()
             // Defer one tick so n-popover's click-outside directive can finish

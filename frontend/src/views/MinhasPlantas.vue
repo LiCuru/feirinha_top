@@ -2741,6 +2741,7 @@
 
 
         <!-- Global bottom action bar -->
+        <Teleport to="#app-bottom-slot">
         <div class="bottom-action-bar">
             <button class="bottom-action-btn" @click="openProdutoCreateModal">
                 <n-icon :size="20">
@@ -2755,6 +2756,7 @@
                 <span>+ espécie cultivada</span>
             </button>
         </div>
+        </Teleport>
         </template>
     </n-dialog-provider>
 </template>
@@ -7605,15 +7607,7 @@ h1
         background-color: rgba(127, 231, 196, 0.08) !important
 
 .bottom-action-bar
-    position: fixed
-    bottom: 0
-    // Match the TopMenu width: full-bleed on phones, 45rem centered on
-    // tablet/desktop. `left: 50%; transform: translateX(-50%)` is the trick
-    // for centering a fixed-position element without depending on its parent.
-    left: 50%
-    transform: translateX(-50%)
-    width: 100vw
-    z-index: 1000
+    width: 100%
     background-color: rgb(24, 24, 28)
     border-top: 1px solid rgba(255, 255, 255, 0.1)
     display: flex
@@ -7622,10 +7616,12 @@ h1
     height: 64px
 
     @media (min-width: $tablet)
-        width: 45rem
+        max-width: 45rem
+        margin: 0 auto
 
     @media (min-width: $desktop)
-        width: 45rem
+        max-width: 45rem
+        margin: 0 auto
 
 // /planta_solo.svg rendered via CSS mask so the icon inherits the surrounding
 // `currentColor` — same treatment as TopMenu's `.planta-solo-icon`. Reused

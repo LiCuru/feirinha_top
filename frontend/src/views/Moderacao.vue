@@ -197,8 +197,6 @@
       </div>
     </template>
 
-    <div class="moderacao-filler" />
-
     <!--
       Bottom menu — same shape and CSS class names as Mercado.vue's bottom
       action bar (vertical icon-on-top / label-below stack, primary-color
@@ -207,6 +205,7 @@
       ("Ver histórico"). Stays the same regardless of which tab (Sementes
       crioulas / Denúncias) is active — the `modo` toggle applies to both.
     -->
+    <Teleport to="#app-bottom-slot">
     <div class="bottom-action-bar">
       <button
         class="bottom-action-btn"
@@ -233,6 +232,7 @@
         <span>Ver histórico</span>
       </button>
     </div>
+    </Teleport>
 
     <!-- Reject / revoke reason modal -->
     <n-modal v-model:show="showReasonModal" preset="card" :title="reasonTitle" style="width: 92vw; max-width: 460px;">
@@ -733,12 +733,7 @@ $tablet: 640px
 
 // ── Bottom action bar — same shape as Mercado's `.bottom-action-bar` ──────
 .bottom-action-bar
-  position: fixed
-  bottom: 0
-  left: 50%
-  transform: translateX(-50%)
-  width: 100vw
-  z-index: 1000
+  width: 100%
   background-color: rgb(24, 24, 28)
   border-top: 1px solid rgba(255, 255, 255, 0.1)
   display: flex
@@ -746,7 +741,8 @@ $tablet: 640px
   align-items: stretch
   height: 64px
   @media (min-width: $tablet)
-    width: 45rem
+    max-width: 45rem
+    margin: 0 auto
 
 // Bottom-bar button — same vertical icon-on-top / label-below stack
 // Mercado uses, with the same 2px ::before top-line that fades to the

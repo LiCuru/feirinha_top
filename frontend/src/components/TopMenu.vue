@@ -123,11 +123,11 @@
           </n-tabs>
         </n-card>
         <!--
-          Chat + notification icons live in their own fixed bar directly under
-          the tab strip. They sit inside `.containerDoContainer` (which is
-          already `position: fixed`), so the bar pins to the top of the
-          viewport beneath the tabs and never scrolls away. They are *not*
-          tab-panes — clicking just opens their popover.
+          Chat + notification icons live in their own row directly under the tab
+          strip, inside `.containerDoContainer` — which is the in-flow top of the
+          App.vue flex shell, so the whole menu stays at the top of the viewport
+          without scrolling away. They are *not* tab-panes — clicking just opens
+          their popover.
 
           The leading `#topmenu-actions-slot` is a Teleport target. Per-view
           components (Mercado.vue at the moment) teleport their own sub-tab
@@ -401,7 +401,9 @@ $desktop: 900px
   mask: url('/planta_solo.svg') no-repeat center / contain
 
 .containerDoContainer
-  position: fixed
+  // A normal in-flow block at the top of the App.vue flex shell (NOT fixed) —
+  // see App.vue. Being a real flex child means the mobile dynamic toolbar can't
+  // shift it the way it shifts position:fixed layers in Firefox for Android.
   z-index: 1000
   width: 100%
   background-color: rgb(24, 24, 28)

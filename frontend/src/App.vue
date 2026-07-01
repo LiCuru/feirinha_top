@@ -3,21 +3,29 @@
     <n-message-provider>
       <n-dialog-provider>
         <!--
-          Show the app shell (TopMenu + spacing) when the user is logged in, but
-          NOT on guest routes (the login page). Gating purely on auth made the
-          login page render *under* the TopMenu during the post-login moment
-          before the redirect fires; excluding `requiresGuest` routes fixes that
-          while still keeping the menu on intentionally-public authed routes
-          (e.g. /u/:slug, viewable logged-out).
+          App shell as a flex column that fills the viewport (100dvh). The menus
+          are NORMAL flex children (NOT position:fixed) and only the middle
+          (#app-scroll) scrolls. Mobile browsers shift/repaint `position: fixed`
+          layers when their dynamic toolbar collapses (Firefox for Android keeps
+          them mis-pinned) — making the bars plain flex children sidesteps that
+          entirely: the shell tracks the visual viewport, so the bars always sit
+          flush at the top and bottom edges.
+
+          TopMenu renders at the top; per-view bottom bars teleport into
+          #app-bottom-slot so they live OUTSIDE the scroll area (and so each
+          view keeps owning its own bar's markup + handlers).
         -->
-        <template v-if="showShell">
-          <TopMenu />
-          <div class="filler" />
-        </template>
-        <div :class="{ telaPrincipal: showShell }">
-          <RouterView />
+        <div class="app-shell">
+          <div v-if="showShell" class="app-top">
+            <TopMenu />
+          </div>
+          <div id="app-scroll" class="app-scroll">
+            <div :class="{ telaPrincipal: showShell }">
+              <RouterView />
+            </div>
+          </div>
+          <div id="app-bottom-slot" class="app-bottom-slot" />
         </div>
-        <div v-if="showShell" class="bottom-filler" />
       </n-dialog-provider>
     </n-message-provider>
   </n-config-provider>
@@ -38,19 +46,29 @@ const showShell = computed(() => authStore.isAuthenticated && !route.meta.requir
 </script>
 
 <style scoped lang="sass">
-// Spacer that pushes the routed view below TopMenu's fixed
-// `.containerDoContainer`. The bar now has *two* stacked rows: the
-// `<n-card>` carrying the app-nav `<n-tabs>` (~50px) and the `.iconsRow`
-// carrying the cart/chat/notification icons + Mercado's teleported
-// sub-tabs (~32–40px). The old 3rem (48px) only covered the tab row and
-// left view titles in MinhasPlantas / UserProfile / MeusGrupos / Mercado
-// sitting visually behind the iconsRow. 5.5rem (~88px) clears both rows
-// with a hair of breathing room.
-.filler
-  height: 5.5rem
+.app-shell
+  display: flex
+  flex-direction: column
+  height: 100vh
+  height: 100dvh
+  overflow: hidden
 
-.bottom-filler
-  height: 4rem
+// TopMenu wrapper — fixed-height top of the shell.
+.app-top
+  flex: 0 0 auto
+
+// The single scroll surface. `min-height: 0` lets it shrink within the flex
+// column so its own overflow scrolls (instead of the column overflowing).
+.app-scroll
+  flex: 1 1 auto
+  min-height: 0
+  overflow-y: auto
+  overflow-x: hidden
+  -webkit-overflow-scrolling: touch
+
+// Teleport landing zone for per-view bottom bars. Zero height when empty.
+.app-bottom-slot
+  flex: 0 0 auto
 
 $tablet: 640px
 $desktop: 900px

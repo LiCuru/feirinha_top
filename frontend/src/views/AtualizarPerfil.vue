@@ -924,7 +924,7 @@
           "Meu perfil" jumps to the owner's public profile (/u/<slug>);
           "Configurações" is this very view (so it stays the active button).
         -->
-        <div class="perfil-filler" />
+        <Teleport to="#app-bottom-slot">
         <div class="bottom-action-bar">
             <button class="bottom-action-btn active">
                 <n-icon :size="20">
@@ -939,6 +939,7 @@
                 <span>Meu perfil</span>
             </button>
         </div>
+        </Teleport>
     </n-dialog-provider>
 </template>
 
@@ -2052,12 +2053,7 @@ $desktop: 900px
     height: 84px
 
 .bottom-action-bar
-    position: fixed
-    bottom: 0
-    left: 50%
-    transform: translateX(-50%)
-    width: 100vw
-    z-index: 1000
+    width: 100%
     background-color: rgb(24, 24, 28)
     border-top: 1px solid rgba(255, 255, 255, 0.1)
     display: flex
@@ -2065,7 +2061,8 @@ $desktop: 900px
     align-items: stretch
     height: 64px
     @media (min-width: $tablet)
-        width: 45rem
+        max-width: 45rem
+        margin: 0 auto
 
 .bottom-action-btn
     position: relative

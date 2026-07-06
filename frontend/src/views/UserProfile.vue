@@ -15,13 +15,16 @@
       </div>
     </transition>
 
-    <!-- Logged-out visitors arrive here from the login screen's Produtos tab;
-         keep that nav so the profile reads as part of that tab. -->
+    <!-- Logged-out visitors arrive here from the login screen's Feirinha or
+         Usuários tabs; keep that nav so the profile reads as part of them.
+         `?from=usuarios` (set by the Usuários directory) highlights that tab;
+         everything else (seller links on product cards) reads as Feirinha. -->
     <n-config-provider v-if="!authStore.isAuthenticated" :theme="darkTheme">
       <div class="profile-navtabs">
-        <n-tabs value="produtos" type="line" justify-content="space-evenly" @update:value="onNavTab">
+        <n-tabs :value="navTab" type="line" justify-content="space-evenly" @update:value="onNavTab">
           <n-tab-pane name="entrar" tab="Entrar" />
-          <n-tab-pane name="produtos" tab="Produtos" />
+          <n-tab-pane name="produtos" tab="Feirinha" />
+          <n-tab-pane name="usuarios" tab="Usuários" />
         </n-tabs>
       </div>
     </n-config-provider>
@@ -189,6 +192,8 @@ const chatStore = useChatStore()
 const showChat = ref(false)
 async function conversar(produto: { vendedor?: { id: string } | null }) {
   if (!produto.vendedor?.id) return
+  // Logged-out visitor (public profile) — chat requires an account.
+  if (!authStore.isAuthenticated) { message.info('Faça login para mandar mensagem'); return }
   const conv = await chatStore.openComVendedor(produto.vendedor.id)
   if (!conv) { message.error('Não foi possível abrir a conversa'); return }
   showChat.value = true
@@ -315,10 +320,65 @@ function abrirNoMercado(produtoId: string) {
   router.push({ name: 'mercado', query: { produto: produtoId } })
 }
 
+// Logged-out nav: which tab the visitor came from (Usuários directory sets
+// ?from=usuarios; seller links on Feirinha cards leave it unset → Feirinha).
+const navTab = computed(() => route.query.from === 'usuarios' ? 'usuarios' : 'produtos')
+
 // Logged-out nav: returns to the login screen with the right tab selected, so
-// a public profile reads as part of the Produtos browsing experience.
+// a public profile reads as part of the Feirinha/Usuários browsing experience.
 function onNavTab(v: string | number) {
-  router.push({ name: 'login', query: v === 'produtos' ? { tab: 'produtos' } : {} })
+  router.push({ name: 'login', query: v === 'produtos' || v === 'usuarios' ? { tab: v } : {} })
+}
+
+// ── Swipe between the logged-out nav tabs ──────────────────────────────────
+// TopMenu owns document-level swipe navigation, but it only mounts for
+// authenticated users — so the logged-out profile page needs its own handlers.
+// Mirrors Login.vue: the tabs lay out as a flat strip [entrar | produtos |
+// usuarios]; a qualifying swipe steps ±1 from the tab this profile is nested
+// under (navTab), landing back on the login screen with that tab selected.
+const NAV_TABS = ['entrar', 'produtos', 'usuarios'] as const
+let swipeStartX = 0
+let swipeStartY = 0
+let swipeBlocked = false
+
+function hasHorizontalScroll(el: Element | null): boolean {
+  while (el && el !== document.body) {
+    const { overflowX } = getComputedStyle(el)
+    if ((overflowX === 'auto' || overflowX === 'scroll') && el.scrollWidth > el.clientWidth) return true
+    el = el.parentElement
+  }
+  return false
+}
+
+// n-carousel (the produto cards' photo slides) swipes via transforms, not
+// scroll, so block tab-swipe there too.
+function startedInsideCarousel(el: Element | null): boolean {
+  while (el && el !== document.body) {
+    if (el.classList && el.classList.contains('n-carousel')) return true
+    el = el.parentElement
+  }
+  return false
+}
+
+function onSwipeStart(e: TouchEvent) {
+  swipeStartX = e.touches[0].clientX
+  swipeStartY = e.touches[0].clientY
+  const target = e.target as Element
+  swipeBlocked = hasHorizontalScroll(target)
+    || startedInsideCarousel(target)
+    || !!document.querySelector('.n-modal-mask')
+}
+
+function onSwipeEnd(e: TouchEvent) {
+  // Authenticated viewers get TopMenu's own swipe navigation; don't double-handle.
+  if (authStore.isAuthenticated || swipeBlocked) return
+  const dx = e.changedTouches[0].clientX - swipeStartX
+  const dy = e.changedTouches[0].clientY - swipeStartY
+  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return
+  const idx = NAV_TABS.indexOf(navTab.value)
+  if (idx === -1) return
+  if (dx < 0 && idx < NAV_TABS.length - 1) onNavTab(NAV_TABS[idx + 1])
+  else if (dx > 0 && idx > 0) onNavTab(NAV_TABS[idx - 1])
 }
 
 // Owner bottom-navbar: jump to the settings view (the original AtualizarPerfil).
@@ -358,9 +418,15 @@ onMounted(() => {
   headerObserver.observe(headerRef.value)
   window.addEventListener('resize', measureMenu)
 })
+onMounted(() => {
+  document.addEventListener('touchstart', onSwipeStart, { passive: true })
+  document.addEventListener('touchend', onSwipeEnd, { passive: true })
+})
 onBeforeUnmount(() => {
   headerObserver?.disconnect()
   window.removeEventListener('resize', measureMenu)
+  document.removeEventListener('touchstart', onSwipeStart)
+  document.removeEventListener('touchend', onSwipeEnd)
 })
 </script>
 

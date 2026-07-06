@@ -1,22 +1,25 @@
 <template>
-  <div class="login-container" :class="{ 'tab-produtos': tab === 'produtos' }">
-    <!-- Tabs: sign in, or browse the public storefront before signing up. Same
-         dark n-tabs strip used by TopMenu so the app reads consistently. -->
+  <div class="login-container" :class="{ 'tab-produtos': tab !== 'entrar' }">
+    <!-- Tabs: sign in, browse the public storefront (Feirinha), or browse the
+         public user directory before signing up. Same dark n-tabs strip used
+         by TopMenu so the app reads consistently. -->
     <n-config-provider :theme="darkTheme">
       <div class="login-navtabs">
         <n-tabs
           :value="tab"
           type="line"
           justify-content="space-evenly"
-          @update:value="(v: string | number) => tab = v as 'entrar' | 'produtos'"
+          @update:value="(v: string | number) => tab = v as LoginTab"
         >
           <n-tab-pane name="entrar" tab="Entrar" />
-          <n-tab-pane name="produtos" tab="Produtos" />
+          <n-tab-pane name="produtos" tab="Feirinha" />
+          <n-tab-pane name="usuarios" tab="Usuários" />
         </n-tabs>
       </div>
     </n-config-provider>
 
     <PublicProdutos v-if="tab === 'produtos'" @comprar="onComprarPublic" />
+    <PublicUsuarios v-if="tab === 'usuarios'" />
 
     <div v-show="tab === 'entrar'">
     <n-card class="login-card" title="Fazer Login" size="large">
@@ -548,6 +551,7 @@ import type { FormInst, FormRules } from 'naive-ui'
 import { useAuthStore } from '../stores/AuthStore'
 import { api } from '../utils/api'
 import PublicProdutos from '../components/PublicProdutos.vue'
+import PublicUsuarios from '../components/PublicUsuarios.vue'
 
 // Cloudflare Turnstile type declaration
 declare global {
@@ -586,15 +590,17 @@ if (!turnstileSiteKey || turnstileSiteKey === 'undefined') {
 const authStore = useAuthStore();
 const message = useMessage();
 
-// Login screen tab: 'entrar' (the form) or 'produtos' (public storefront).
-const tab = ref<'entrar' | 'produtos'>('entrar');
+// Login screen tab: 'entrar' (the form), 'produtos' (public storefront —
+// labeled "Feirinha") or 'usuarios' (public user directory).
+type LoginTab = 'entrar' | 'produtos' | 'usuarios';
+const tab = ref<LoginTab>('entrar');
 
-// ── Swipe between the Entrar/Produtos tabs ─────────────────────────────────
+// ── Swipe between the Entrar/Feirinha/Usuários tabs ────────────────────────
 // Mirrors TopMenu's horizontal-swipe navigation so the logged-out screen feels
-// the same: drag left to advance to the next tab, right to go back. The two
-// tabs lay out as a flat strip [entrar | produtos]; each qualifying swipe steps
-// ±1 along it.
-const LOGIN_TABS = ['entrar', 'produtos'] as const;
+// the same: drag left to advance to the next tab, right to go back. The tabs
+// lay out as a flat strip [entrar | produtos | usuarios]; each qualifying
+// swipe steps ±1 along it.
+const LOGIN_TABS = ['entrar', 'produtos', 'usuarios'] as const;
 let swipeStartX = 0;
 let swipeStartY = 0;
 let swipeBlocked = false;
@@ -733,9 +739,9 @@ const openedViaExpiredLink = ref(false);
 const route = useRoute();
 const router = useRouter();
 
-// Allow deep-linking straight to the Produtos tab (e.g. from the nav on a
-// logged-out profile page).
-if (route.query.tab === 'produtos') tab.value = 'produtos';
+// Allow deep-linking straight to the Feirinha/Usuários tabs (e.g. from the
+// nav on a logged-out profile page).
+if (route.query.tab === 'produtos' || route.query.tab === 'usuarios') tab.value = route.query.tab;
 
 // After login, send user to the consent gate (/termos) when they haven't
 // signed the current Termos / Política, otherwise to /perfil.
@@ -1371,8 +1377,9 @@ onUnmounted(() => {
   justify-content: center
   background: #101014
   padding: 2rem
-  // On the products tab the grid can be taller than the viewport, so top-align
-  // it (centering would clip the top and break scrolling).
+  // On the browse tabs (Feirinha/Usuários) the grid can be taller than the
+  // viewport, so top-align it (centering would clip the top and break
+  // scrolling).
   &.tab-produtos
     justify-content: flex-start
 
@@ -1381,7 +1388,8 @@ onUnmounted(() => {
   max-width: 400px
   margin: 0 auto 12px
 
-  // Space the "Entrar" / "Produtos" tabs apart so they don't read as crowded.
+  // Space the "Entrar" / "Feirinha" / "Usuários" tabs apart so they don't
+  // read as crowded.
   :deep(.n-tabs-tab)
     padding-left: 28px
     padding-right: 28px

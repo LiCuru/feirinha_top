@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.setMeuPerfilPublico = exports.getUsuarioByUsernameSlug = exports.getUsuarioById = exports.getUsuarios = exports.createUsuario = void 0;
+exports.setMeuPerfilPublico = exports.getUsuarioByUsernameSlug = exports.getUsuarioById = exports.getUsuariosPublicos = exports.getUsuarios = exports.createUsuario = void 0;
 const userService_1 = require("../services/user/userService");
 const errorHandler_1 = require("../middleware/errorHandler");
 // import { addCepIfNotExists, getCepByCep, getCepsByUsuario } from '../services/cepService'; // DISABLED - CEP table removed
@@ -82,6 +82,21 @@ const getUsuarios = async (req, res) => {
     }
 };
 exports.getUsuarios = getUsuarios;
+/**
+ * Public directory of users who made their profile/storefront public.
+ * Unauthenticated — feeds the logged-out "Usuários" tab on the login screen.
+ */
+const getUsuariosPublicos = async (req, res) => {
+    try {
+        const rawQ = typeof req.query.q === 'string' ? (0, validation_1.sanitizeString)(req.query.q).trim() : '';
+        const usuarios = await userService_1.UserService.getPublicUsers(0, 50, rawQ || undefined);
+        res.status(200).json(usuarios);
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.getUsuariosPublicos = getUsuariosPublicos;
 /**
  * Get user by ID
  */

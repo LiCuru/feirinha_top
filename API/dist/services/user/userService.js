@@ -13,6 +13,7 @@ const loginAttemptService_1 = require("../auth/loginAttemptService");
 const deviceDetailService_1 = require("../security/deviceDetailService");
 const twoFactorHistoryService_1 = require("../auth/twoFactorHistoryService");
 const ThreatDetectionService_1 = require("../security/threatDetection/ThreatDetectionService");
+const userProfileSelect_1 = require("./userProfileSelect");
 class UserService {
     /**
      * Get user by ID
@@ -559,6 +560,40 @@ class UserService {
      */
     static async getUsuarios() {
         return UserService.getAllUsers();
+    }
+    /**
+     * Public directory: users who opted into a public profile/storefront
+     * (perfil_publico = true). Safe for unauthenticated consumption — only
+     * the minimal profile shape (slug, display name, avatar, bio) leaves.
+     * `q` narrows by username slug or display name (case-insensitive).
+     */
+    static async getPublicUsers(skip = 0, take = 50, q) {
+        const usuarios = await prismaClient_1.prisma.usuario.findMany({
+            where: {
+                deleted_at: null,
+                perfil_publico: true,
+                username_slug: { not: null },
+                ...(q ? {
+                    OR: [
+                        { username_slug: { contains: q, mode: 'insensitive' } },
+                        { usuario_nomes: { some: { nome: { contains: q, mode: 'insensitive' } } } },
+                    ],
+                } : {}),
+            },
+            select: {
+                ...userProfileSelect_1.userProfileSelect,
+                created_at: true,
+                usuario_bios: { orderBy: { created_at: 'desc' }, take: 1, select: { bio: true } },
+            },
+            skip,
+            take,
+            orderBy: { created_at: 'desc' },
+        });
+        return usuarios.map(u => ({
+            ...(0, userProfileSelect_1.toUserProfile)(u),
+            bio: u.usuario_bios?.[0]?.bio ?? null,
+            created_at: u.created_at,
+        }));
     }
 }
 exports.UserService = UserService;

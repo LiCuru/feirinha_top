@@ -86,6 +86,20 @@ export const getUsuarios = async (req: Request, res: Response): Promise<void> =>
 };
 
 /**
+ * Public directory of users who made their profile/storefront public.
+ * Unauthenticated — feeds the logged-out "Usuários" tab on the login screen.
+ */
+export const getUsuariosPublicos = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const rawQ = typeof req.query.q === 'string' ? sanitizeString(req.query.q).trim() : '';
+        const usuarios = await UserService.getPublicUsers(0, 50, rawQ || undefined);
+        res.status(200).json(usuarios);
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+/**
  * Get user by ID
  */
 export const getUsuarioById = async (req: Request, res: Response): Promise<void> => {

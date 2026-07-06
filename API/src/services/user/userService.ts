@@ -7,6 +7,7 @@ import { LoginAttemptService } from '../auth/loginAttemptService';
 import { DeviceDetailService, DeviceInfo } from '../security/deviceDetailService';
 import { getTwoFactorEnabled, getTwoFactorRequired, getMobileEnabled, getMobileRequired, getEmailTwoFactorEnabled } from '../auth/twoFactorHistoryService';
 import { ThreatDetectionService } from '../security/threatDetection/ThreatDetectionService';
+import { userProfileSelect, toUserProfile } from './userProfileSelect';
 
 export interface CreateUserData {
     email: string;
@@ -671,5 +672,41 @@ export class UserService {
      */
     static async getUsuarios() {
         return UserService.getAllUsers();
+    }
+
+    /**
+     * Public directory: users who opted into a public profile/storefront
+     * (perfil_publico = true). Safe for unauthenticated consumption — only
+     * the minimal profile shape (slug, display name, avatar, bio) leaves.
+     * `q` narrows by username slug or display name (case-insensitive).
+     */
+    static async getPublicUsers(skip = 0, take = 50, q?: string) {
+        const usuarios = await prisma.usuario.findMany({
+            where: {
+                deleted_at: null,
+                perfil_publico: true,
+                username_slug: { not: null },
+                ...(q ? {
+                    OR: [
+                        { username_slug: { contains: q, mode: 'insensitive' as const } },
+                        { usuario_nomes: { some: { nome: { contains: q, mode: 'insensitive' as const } } } },
+                    ],
+                } : {}),
+            },
+            select: {
+                ...userProfileSelect,
+                created_at: true,
+                usuario_bios: { orderBy: { created_at: 'desc' as const }, take: 1, select: { bio: true } },
+            },
+            skip,
+            take,
+            orderBy: { created_at: 'desc' },
+        });
+
+        return usuarios.map(u => ({
+            ...toUserProfile(u)!,
+            bio: (u as any).usuario_bios?.[0]?.bio ?? null,
+            created_at: u.created_at,
+        }));
     }
 }

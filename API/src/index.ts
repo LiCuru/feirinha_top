@@ -14,6 +14,7 @@ import cookieParser from 'cookie-parser'; // Import cookie parser
 import {
     createUsuario,
     getUsuarios,
+    getUsuariosPublicos,
     getUsuarioById,
     getUsuarioByUsernameSlug,
     setMeuPerfilPublico
@@ -1158,6 +1159,12 @@ taskRouter.post('/usuarios',
 taskRouter.get('/usuarios', 
     monitorThreats,
     getUsuarios
+);
+// Public directory of opted-in public profiles (logged-out "Usuários" tab).
+// Registered before /usuarios/:id so "publicos" isn't captured as an :id.
+taskRouter.get('/usuarios/publicos',
+    monitorThreats,
+    getUsuariosPublicos
 );
 taskRouter.get('/usuarios/:id',
     validateParams(uuidSchema),

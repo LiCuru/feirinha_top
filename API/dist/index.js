@@ -752,6 +752,9 @@ taskRouter.delete('/auth/sessions/:sessionId', sessionAuth_1.authenticateSession
 // Define routes for task operations using the taskRouter with validation
 taskRouter.post('/usuarios', threatDetection_1.monitorThreats, createUserLimiter, (0, validation_1.validateBody)(validation_1.usuarioSchema), usuarios_controllers_1.createUsuario);
 taskRouter.get('/usuarios', threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarios);
+// Public directory of opted-in public profiles (logged-out "Usuários" tab).
+// Registered before /usuarios/:id so "publicos" isn't captured as an :id.
+taskRouter.get('/usuarios/publicos', threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuariosPublicos);
 taskRouter.get('/usuarios/:id', (0, validation_1.validateParams)(validation_1.uuidSchema), threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarioById);
 taskRouter.get('/usuarios/username/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarioByUsernameSlug);
 // Owner-only: toggle whether your own profile/storefront is public.

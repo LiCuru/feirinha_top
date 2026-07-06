@@ -125,6 +125,8 @@ const stepperValue = computed(() =>
   cartStore.quantityOf(props.produto.variantes?.[0]?.id ?? props.produto.id),
 )
 async function onStepperChange(v: number | null) {
+  // Logged-out visitor (public profile/storefront) — the cart requires an account.
+  if (!authStore.isAuthenticated) { message.info('Faça login para poder adicionar ao carrinho'); return }
   const produto = props.produto
   const variante = produto.variantes?.[0]
   if (!variante) return
@@ -183,6 +185,8 @@ function abrirDenuncia() {
   showDenunciaModal.value = true
 }
 async function confirmarDenuncia() {
+  // Logged-out visitor (public profile/storefront) — reporting requires an account.
+  if (!authStore.isAuthenticated) { message.info('Faça login para poder denunciar'); return }
   if (!denunciaMotivo.value) return
   denunciando.value = true
   try {

@@ -76,6 +76,7 @@ import {
     conversaIdParams, enviarMensagemBody, mensagemParams,
     reportUserBody, denunciaUsuarioIdParams, reviewDenunciaUsuarioBody,
     addGastoBody, plantioGastoParams, colheitaGastoParams, processamentoGastoParams, plantaGastoParams,
+    addAtividadeFinanceiraBody, atividadeFinanceiraParams,
 } from './middleware/validationPerfil';
 import {
     createPlanta, listMyPlantas, listPublicPlantas, getPlanta,
@@ -157,6 +158,7 @@ import {
     listProcessamentoGastos, addProcessamentoGasto, removeProcessamentoGasto,
     listPlantaGastos, addPlantaGasto, removePlantaGasto,
     getGastosResumo,
+    addAtividadeFinanceira, removeAtividadeFinanceira,
 } from './controllers/gasto.controllers';
 import {
     listFuncionalidadesAuth, listAcessosAuth,
@@ -991,6 +993,10 @@ taskRouter.get   ('/auth/plantas/:plantaId/processamentos/deleted',             
 
 // ── Gastos (expenses) — owner-only, attached to a plantio/colheita/processamento/planta ──
 taskRouter.get   ('/auth/gastos/resumo',                                                             ...A,                                                                              getGastosResumo);
+
+// Manual finance entries ("+ Atividade" on Minhas finanças): standalone gasto/ganho rows.
+taskRouter.post  ('/auth/gastos/atividades',                                                         ...A,                                       validateBody(addAtividadeFinanceiraBody), addAtividadeFinanceira);
+taskRouter.delete('/auth/gastos/atividades/:atividadeId',                                            ...A, validateParams(atividadeFinanceiraParams),                                    removeAtividadeFinanceira);
 
 taskRouter.get   ('/auth/plantios/:plantioId/gastos',                                                ...A, validateParams(plantioIdParams),                                             listPlantioGastos);
 taskRouter.post  ('/auth/plantios/:plantioId/gastos',                                                ...A, validateParams(plantioIdParams),     validateBody(addGastoBody),             addPlantioGasto);

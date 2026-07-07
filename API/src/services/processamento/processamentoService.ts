@@ -5,8 +5,10 @@ import { DENUNCIA_ATIVA } from '../social/denunciaService';
 import { Visibility, isValidVisibility, visibilityFromBoolean } from '../social/socialGraphService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 
-const TIPOS = ['extracao', 'fermentacao', 'secagem', 'limpeza', 'tratamento', 'armazenamento', 'outro'] as const;
-type Tipo = (typeof TIPOS)[number];
+// Canonical tipo suggestions the UI offers ('fabricacao'/'pintura' included);
+// tipo is free-form now — any label up to 30 chars (VARCHAR(30)) is accepted,
+// so this list documents the built-in options rather than gating input.
+const TIPOS = ['extracao', 'fermentacao', 'secagem', 'limpeza', 'tratamento', 'armazenamento', 'fabricacao', 'pintura', 'outro'] as const;
 
 interface CreateProcessamentoInput {
     /** Optional: link to a specific colheita. If provided, especie is inherited. */
@@ -94,14 +96,14 @@ export class ProcessamentoService {
         return parsed;
     }
 
-    private static parseTipo(t: string | null | undefined): Tipo | null {
+    private static parseTipo(t: string | null | undefined): string | null {
         if (t == null) return null;
         const trimmed = String(t).trim();
         if (!trimmed) return null;
-        if (!(TIPOS as readonly string[]).includes(trimmed)) {
-            throw new ValidationError(`tipo inválido (use: ${TIPOS.join(', ')})`);
+        if (trimmed.length > 30) {
+            throw new ValidationError('tipo muito longo (máximo 30 caracteres)');
         }
-        return trimmed as Tipo;
+        return trimmed;
     }
 
     private static parseLote(l: string | null | undefined): string | null {

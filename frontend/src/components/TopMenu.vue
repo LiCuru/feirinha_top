@@ -65,16 +65,18 @@
               <template #tab>
                 <n-icon :size="20" title="Mercado" style="vertical-align: middle;">
                   <!--
-                    Storefront glyph — same one Mercado's "Produtos" sub-tab
-                    uses. Replaces the previous shopping-cart icon so this
-                    tab doesn't compete visually with the dedicated `CartIcon`
-                    component sitting two columns to the right in the
-                    iconsRow (both glyphs used to be carts, which read as a
-                    duplicate target). "Stall / marketplace" is also a more
-                    accurate metaphor for the whole tab than "cart".
+                    Icon version of /favicon.png (the app's thumbs-up-in-a-
+                    circle brand mark): a currentColor-filled circle with the
+                    thumb knocked out via an SVG mask, so the active/inactive
+                    tab colors keep working. Replaces the previous storefront
+                    glyph — same mark Mercado's bottom "Compra" button uses.
                   -->
                   <svg viewBox="0 0 24 24">
-                    <path fill="currentColor" d="M21.9,8.89L20.85,4.52C20.63,3.62 19.85,3 18.94,3H5.05C4.15,3 3.36,3.63 3.15,4.52L2.1,8.89C1.86,9.91 2.08,10.95 2.71,11.76C2.79,11.87 2.9,11.95 3,12.05V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12.05C21.1,11.96 21.21,11.87 21.29,11.77C21.92,10.96 22.15,9.91 21.9,8.89M13,5H14.96L15.5,9.52C15.55,9.91 15.42,10.31 15.16,10.6C14.94,10.85 14.63,11 14.22,11C13.55,11 13,10.41 13,9.69V5M8.49,9.52L9.04,5H11V9.69C11,10.41 10.45,11 9.71,11C9.37,11 9.06,10.85 8.83,10.6C8.58,10.31 8.45,9.91 8.49,9.52M4.04,9.36L5.05,5H7.02L6.44,9.86C6.36,10.51 5.84,11 5.23,11C4.74,11 4.43,10.69 4.3,10.52C4.03,10.2 3.94,9.78 4.04,9.36M5,19V12.97C5.08,12.98 5.15,13 5.23,13C6.1,13 6.89,12.64 7.47,12.05C8.07,12.65 8.86,13 9.76,13C10.62,13 11.39,12.64 11.97,12.07C12.56,12.64 13.35,13 14.24,13C15.07,13 15.87,12.65 16.47,12.05C17.05,12.64 17.84,13 18.71,13C18.79,13 18.86,12.98 18.94,12.97V19H5M18.91,4.99L19.96,9.36C20.06,9.78 19.97,10.19 19.71,10.52C19.57,10.69 19.27,11 18.77,11C18.16,11 17.63,10.51 17.56,9.86L16.98,5L18.91,4.99Z" />
+                    <mask id="fav-thumb-topmenu">
+                      <rect width="24" height="24" fill="white" />
+                      <path transform="translate(4.8,5.4) scale(0.6)" fill="black" d="M23,10C23,8.89 22.1,8 21,8H14.68L15.64,3.43C15.66,3.33 15.67,3.22 15.67,3.11C15.67,2.7 15.5,2.32 15.23,2.05L14.17,1L7.59,7.58C7.22,7.95 7,8.45 7,9V19A2,2 0 0,0 9,21H18C18.83,21 19.54,20.5 19.84,19.78L22.86,12.73C22.95,12.5 23,12.26 23,12V10M1,21H5V9H1V21Z" />
+                    </mask>
+                    <circle cx="12" cy="12" r="11" fill="currentColor" mask="url(#fav-thumb-topmenu)" />
                   </svg>
                 </n-icon>
               </template>

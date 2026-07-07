@@ -404,7 +404,9 @@ export const linkColheitaPlantioBody = Joi.object({
 });
 
 // ── Processamento (seed processing / beneficiamento) ────────────────────────
-const PROCESSAMENTO_TIPOS = ['extracao', 'fermentacao', 'secagem', 'limpeza', 'tratamento', 'armazenamento', 'outro'];
+// `tipo` is free-form (the UI offers suggestions like extracao/fermentacao/
+// fabricacao/pintura but users may type their own label). Only the length is
+// enforced here — the column is VARCHAR(30).
 
 export const processamentoIdParams = Joi.object({
     processamentoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
@@ -426,7 +428,9 @@ export const createProcessamentoBody = Joi.object({
     especie_id:               Joi.string().guid({ version: ['uuidv4'] }).optional(),
     especie_nome_cientifico:  Joi.string().trim().min(2).max(255).optional().allow('', null),
     grupo_id:                 Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
-    tipo:                     Joi.string().valid(...PROCESSAMENTO_TIPOS).optional().allow('', null),
+    tipo:                     Joi.string().trim().max(30).optional().allow('', null).messages({
+        'string.max': 'tipo muito longo (máximo 30 caracteres)',
+    }),
     data_processamento:       Joi.string().isoDate().optional().allow('', null).messages({
         'string.isoDate': 'data_processamento deve estar no formato ISO (YYYY-MM-DD)',
     }),
@@ -615,6 +619,38 @@ export const addGastoBody = Joi.object({
         'string.isoDate': 'data_gasto deve estar no formato ISO (YYYY-MM-DD)',
     }),
 });
+
+// Manual finance entry ("+ Atividade" on Minhas finanças): gasto or ganho.
+export const addAtividadeFinanceiraBody = Joi.object({
+    tipo: Joi.string().valid('gasto', 'ganho').required().messages({
+        'any.only':     "tipo deve ser 'gasto' ou 'ganho'",
+        'any.required': 'tipo é obrigatório',
+    }),
+    nome:  Joi.string().trim().min(1).max(255).required().messages({
+        'string.empty': 'Nome da atividade não pode ser vazio',
+        'string.max':   'Nome muito longo (máximo 255 caracteres)',
+        'any.required': 'Nome da atividade é obrigatório',
+    }),
+    valor: Joi.number().positive().less(1e10).required().messages({
+        'number.base':     'Valor deve ser um número',
+        'number.positive': 'Valor deve ser maior que zero',
+        'number.less':     'Valor muito alto',
+        'any.required':    'Valor é obrigatório',
+    }),
+    data_atividade: Joi.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_atividade deve estar no formato ISO (YYYY-MM-DD)',
+    }),
+    especie_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
+        'string.guid': 'especie_id deve ser um UUID válido',
+    }),
+    produto_artesanal_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
+        'string.guid': 'produto_artesanal_id deve ser um UUID válido',
+    }),
+});
+
+export const atividadeFinanceiraParams = Joi.object({
+    atividadeId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
 
 export const plantioGastoParams = Joi.object({
     plantioId: Joi.string().guid({ version: ['uuidv4'] }).required(),

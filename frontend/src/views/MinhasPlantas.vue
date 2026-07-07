@@ -28,7 +28,7 @@
                 </n-tab-pane>
                 <n-tab-pane name="perfil-especie">
                     <template #tab>
-                        <n-icon :size="20" title="Perfil da espécie" style="vertical-align: middle;">
+                        <n-icon :size="20" title="Dicas de cultivo" style="vertical-align: middle;">
                             <span class="planta-especie-icon" />
                         </n-icon>
                     </template>
@@ -468,7 +468,7 @@
                                     text
                                     size="small"
                                     class="ver-especie-btn"
-                                    title="Perfil da espécie (dados botânicos colaborativos)"
+                                    title="Dicas de cultivo (dados colaborativos)"
                                     @click="goToEspecieProfile(p.especie_id)"
                                 >
                                     <template #icon>
@@ -2464,7 +2464,7 @@
 
                 <template #fields-edit>
                     <template v-if="editingProcFields">
-                        <n-select v-model:value="procTipoInput" :options="PROCESSAMENTO_TIPOS" size="small" placeholder="Tipo" clearable :disabled="savingProcFields" />
+                        <n-select v-model:value="procTipoInput" :options="PROCESSAMENTO_TIPOS" size="small" placeholder="Tipo" clearable filterable tag :disabled="savingProcFields" />
                         <n-space :wrap="false" style="gap: 4px;">
                             <n-input v-model:value="procTaxaInput" size="small" placeholder="Germinação % (ex: 95)" :disabled="savingProcFields" />
                             <n-input v-model:value="procLoteInput" size="small" placeholder="Lote" :disabled="savingProcFields" />
@@ -2530,7 +2530,7 @@
                         />
                     </template>
                     <n-text depth="3" style="font-size: 0.85rem;">Tipo de processamento</n-text>
-                    <n-select v-model:value="processamentoForm.tipo" :options="PROCESSAMENTO_TIPOS" :disabled="processamentoCreating" placeholder="Selecione (opcional)" clearable :consistent-menu-width="true" :menu-props="{ class: 'proc-select-menu' }" />
+                    <n-select v-model:value="processamentoForm.tipo" :options="PROCESSAMENTO_TIPOS" :disabled="processamentoCreating" placeholder="Selecione ou digite (opcional)" clearable filterable tag :consistent-menu-width="true" :menu-props="{ class: 'proc-select-menu' }" />
                     <n-date-picker v-model:value="processamentoForm.data" type="date" :disabled="processamentoCreating" format="dd/MM/yyyy" clearable placeholder="Data do processamento" />
                     <n-text depth="3" style="font-size: 0.85rem;">Taxa de germinação (%) e lote (opcional)</n-text>
                     <n-space :wrap="false" style="gap: 4px;">
@@ -5660,6 +5660,8 @@ interface ProcessamentoSummary {
   imagem_url: string | null
   creator: { id: string; username_slug: string | null; nome: string | null } | null
 }
+// Suggestions only — the selects are `tag`-enabled, so users can also type a
+// custom tipo (the backend accepts any label up to 30 chars).
 const PROCESSAMENTO_TIPOS = [
   { label: 'Extração',      value: 'extracao' },
   { label: 'Fermentação',   value: 'fermentacao' },
@@ -5667,6 +5669,8 @@ const PROCESSAMENTO_TIPOS = [
   { label: 'Limpeza',       value: 'limpeza' },
   { label: 'Tratamento',    value: 'tratamento' },
   { label: 'Armazenamento', value: 'armazenamento' },
+  { label: 'Fabricação',    value: 'fabricacao' },
+  { label: 'Pintura',       value: 'pintura' },
   { label: 'Outro',         value: 'outro' },
 ]
 const PROCESSAMENTO_TIPO_LABELS: Record<string, string> = Object.fromEntries(

@@ -1208,6 +1208,27 @@ Table gasto [headercolor: #f1c40f, note: 'Expense records, each attributed direc
   }
 }
 
+Table atividade_financeira [headercolor: #f1c40f, note: 'Manual finance entries (gasto or ganho) added from the Minhas finanças screen, unattached to any production record.'] {
+  id uuid [pk]
+  tipo varchar(10) [not null, note: 'gasto (expense) or ganho (income)']
+  nome varchar(255) [not null]
+  valor decimal(14,4) [not null]
+  data_atividade date [note: 'Optional date the entry refers to']
+  especie_id uuid [ref: > especie.id, note: 'Nullable — species attribution when added from a species row']
+  produto_artesanal_id uuid [ref: > produto_artesanal.id, note: 'Nullable — produto-artesanal attribution when added from its row']
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+
+  indexes {
+    created_by [name: 'idx_atividade_financeira_created_by']
+    especie_id [name: 'idx_atividade_financeira_especie_id']
+    produto_artesanal_id [name: 'idx_atividade_financeira_produto_artesanal_id']
+  }
+}
+
 Table colheita [headercolor: #e67e22, note: 'Harvest records. public=FALSE by default — owner must opt in to share.'] {
   id uuid [pk]
   especie_id uuid [ref: > especie.id]
@@ -1399,7 +1420,7 @@ Table processamento [headercolor: #e67e22, note: 'Post-harvest seed processing (
   especie_id uuid [ref: > especie.id]
   variedade_id uuid [ref: > variedade.id]
   grupo_id uuid [ref: > grupo.id]
-  tipo varchar(30) [note: 'extracao | fermentacao | secagem | limpeza | tratamento | armazenamento | outro']
+  tipo varchar(30) [note: 'Free-form label; UI suggests extracao | fermentacao | secagem | limpeza | tratamento | armazenamento | fabricacao | pintura | outro']
   data_processamento date
   taxa_germinacao "decimal(5,2)" [note: 'Germination-test result as a percentage (0-100)']
   lote varchar(120)

@@ -180,6 +180,9 @@ model Usuario {
   // Expense records (gastos)
   gastos_criados                       Gasto[]                            @relation("GastoCreator")
   gastos_deletados                     Gasto[]                            @relation("GastoDeleter")
+  // Manual finance entries (Minhas finanças "+ Atividade")
+  atividades_financeiras_criadas       AtividadeFinanceira[]              @relation("AtividadeFinanceiraCreator")
+  atividades_financeiras_deletadas     AtividadeFinanceira[]              @relation("AtividadeFinanceiraDeleter")
 
   @@map("usuario")
 }
@@ -1071,6 +1074,7 @@ model Especie {
   processamentos      Processamento[]
   variedades          Variedade[]
   nomes_populares     EspecieNomePopular[]
+  atividades_financeiras AtividadeFinanceira[]
 
   localizacao                ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
   unificada_para             Especie?               @relation("EspecieMerge", fields: [unificada_para_id], references: [id], onDelete: SetNull)
@@ -1838,6 +1842,7 @@ model ProdutoArtesanal {
   produto_imagens   ProdutoArtesanalImagem[]
   public_changes    ProdutoArtesanalPublic[]
   processamentos    Processamento[]
+  atividades_financeiras AtividadeFinanceira[]
 
   @@index([created_by])
   @@map("produto_artesanal")
@@ -2280,6 +2285,39 @@ model Gasto {
   @@index([planta_ou_semente_id])
   @@index([created_by])
   @@map("gasto")
+}
+
+// =============================================================================
+// ATIVIDADE FINANCEIRA — standalone manual finance entries ("+ Atividade" on
+// the Minhas finanças screen). Either an expense (gasto) or an income (ganho),
+// unattached to any plantio/colheita/processamento/planta.
+// =============================================================================
+model AtividadeFinanceira {
+  id             String    @id @default(uuid()) @db.Uuid
+  tipo           String    @db.VarChar(10)
+  nome           String    @db.VarChar(255)
+  valor          Decimal   @db.Decimal(14, 4)
+  data_atividade DateTime? @db.Date
+  // Optional attribution — set when the entry was added from a species or
+  // produto-artesanal row's details drawer; both null for standalone
+  // category entries. At most one of the two is set (service-enforced).
+  especie_id           String?   @db.Uuid
+  produto_artesanal_id String?   @db.Uuid
+  created_by     String    @db.Uuid
+  created_at     DateTime  @default(now()) @db.Timestamp(3)
+  deleted        Boolean   @default(false)
+  deleted_by     String?   @db.Uuid
+  deleted_at     DateTime? @db.Timestamp(3)
+
+  especie           Especie?          @relation(fields: [especie_id], references: [id], onDelete: SetNull)
+  produto_artesanal ProdutoArtesanal? @relation(fields: [produto_artesanal_id], references: [id], onDelete: SetNull)
+  creator           Usuario           @relation("AtividadeFinanceiraCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter           Usuario?          @relation("AtividadeFinanceiraDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+
+  @@index([created_by])
+  @@index([especie_id])
+  @@index([produto_artesanal_id])
+  @@map("atividade_financeira")
 }
 
 // =============================================================================

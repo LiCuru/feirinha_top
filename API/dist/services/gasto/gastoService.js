@@ -104,6 +104,69 @@ class GastoService {
             data: { deleted: true, deleted_by: userId, deleted_at: new Date() },
         });
     }
+    // ── Manual finance entries ("+ Atividade" on Minhas finanças) ───────────────
+    // Standalone gasto/ganho rows owned directly by the user — no target entity,
+    // so authorization is simply "you created it".
+    static async addAtividade(userId, input) {
+        const tipo = input.tipo;
+        if (tipo !== 'gasto' && tipo !== 'ganho') {
+            throw new errorHandler_1.ValidationError("tipo deve ser 'gasto' ou 'ganho'");
+        }
+        const nome = (input.nome ?? '').trim();
+        if (!nome)
+            throw new errorHandler_1.ValidationError('Nome da atividade não pode ser vazio');
+        if (nome.length > NOME_MAX)
+            throw new errorHandler_1.ValidationError(`Nome muito longo (máximo ${NOME_MAX} caracteres)`);
+        const valor = this.parseValor(input.valor);
+        // Optional attribution (added from a species or produto-artesanal
+        // row's details drawer) — at most one of the two. Species are shared
+        // botanical entities, so any user may attribute an entry to one; a
+        // produto artesanal is private, so it must belong to the caller.
+        const especieId = input.especie_id || null;
+        const produtoArtesanalId = input.produto_artesanal_id || null;
+        if (especieId && produtoArtesanalId) {
+            throw new errorHandler_1.ValidationError('Informe apenas um alvo: especie_id ou produto_artesanal_id');
+        }
+        if (especieId) {
+            const especie = await prismaClient_1.prisma.especie.findUnique({ where: { id: especieId }, select: { id: true } });
+            if (!especie)
+                throw new errorHandler_1.NotFoundError('Espécie');
+        }
+        if (produtoArtesanalId) {
+            const pa = await prismaClient_1.prisma.produtoArtesanal.findUnique({
+                where: { id: produtoArtesanalId },
+                select: { created_by: true, deleted_at: true },
+            });
+            if (!pa || pa.deleted_at || pa.created_by !== userId)
+                throw new errorHandler_1.NotFoundError('Produto artesanal');
+        }
+        const row = await prismaClient_1.prisma.atividadeFinanceira.create({
+            data: {
+                tipo,
+                nome,
+                valor,
+                data_atividade: this.parseDate(input.data_atividade),
+                especie_id: especieId,
+                produto_artesanal_id: produtoArtesanalId,
+                created_by: userId,
+            },
+            select: { id: true, tipo: true, nome: true, valor: true, data_atividade: true, especie_id: true, produto_artesanal_id: true, created_at: true },
+        });
+        return this.serialize(row);
+    }
+    static async removeAtividade(userId, atividadeId) {
+        const existing = await prismaClient_1.prisma.atividadeFinanceira.findUnique({
+            where: { id: atividadeId },
+            select: { created_by: true, deleted: true },
+        });
+        if (!existing || existing.deleted || existing.created_by !== userId) {
+            throw new errorHandler_1.NotFoundError('Atividade');
+        }
+        await prismaClient_1.prisma.atividadeFinanceira.update({
+            where: { id: atividadeId },
+            data: { deleted: true, deleted_by: userId, deleted_at: new Date() },
+        });
+    }
     // ── Report — totals per species and per process ─────────────────────────────
     /**
      * All of the user's own expenses, rolled up two ways:
@@ -128,7 +191,7 @@ class GastoService {
                 planta_ou_semente_id: true,
                 plantio: { select: { especie_id: true, data_plantio: true, descricao: true, especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } } } },
                 colheita: { select: { especie_id: true, data_colheita: true, descricao: true, especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } } } },
-                processamento: { select: { especie_id: true, tipo: true, data_processamento: true, descricao: true, especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } } } },
+                processamento: { select: { especie_id: true, tipo: true, data_processamento: true, descricao: true, produto_artesanal_id: true, produto_artesanal: { select: { produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } }, especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } } } },
                 planta_ou_semente: {
                     select: {
                         especie_id: true,
@@ -154,12 +217,14 @@ class GastoService {
         const round = (n) => Math.round(n * 1e4) / 1e4;
         const SEM_ESPECIE = '__sem_especie__';
         const porEspecie = new Map();
-        const ensureEsp = (key, especieId, nome, popular) => {
+        const ensureEsp = (key, especieId, nome, popular, produtoArtesanalId = null) => {
             let e = porEspecie.get(key);
             if (!e) {
                 e = {
                     especie_id: especieId, especie_nome: nome, especie_nome_popular: popular,
+                    produto_artesanal_id: produtoArtesanalId,
                     total: 0, count: 0, processos: new Map(), earned: 0, vendas: new Map(),
+                    atividades: [],
                 };
                 porEspecie.set(key, e);
             }
@@ -182,6 +247,10 @@ class GastoService {
             let especieId = null;
             let especieNome = null;
             let especieNomePopular = null;
+            // Produto-artesanal attribution: a processamento owned by an
+            // artisanal product groups under that product, not a species.
+            let paId = null;
+            let paNome = null;
             let data = null;
             let rotulo = '';
             if (g.plantio_id && g.plantio) {
@@ -208,6 +277,8 @@ class GastoService {
                 especieId = g.processamento.especie_id;
                 especieNome = g.processamento.especie?.nome_cientifico ?? null;
                 especieNomePopular = g.processamento.especie?.nomes_populares[0]?.nome_popular ?? null;
+                paId = g.processamento.produto_artesanal_id;
+                paNome = g.processamento.produto_artesanal?.produto_nomes[0]?.nome ?? null;
                 data = g.processamento.data_processamento;
                 rotulo = g.processamento.tipo ? `Processamento (${g.processamento.tipo})` : 'Processamento';
             }
@@ -222,8 +293,14 @@ class GastoService {
             else {
                 continue; // orphan (target soft-deleted out of view) — skip
             }
-            const ekey = especieId ?? SEM_ESPECIE;
-            const eAgg = ensureEsp(ekey, especieId, especieNome, especieNomePopular);
+            // Produto-artesanal processamentos get their own top-level group
+            // (keyed off the species namespace via the `pa:` prefix); the
+            // product's current name lands in the popular-name slot so the
+            // frontend renders it exactly like a species title.
+            const ekey = paId ? `pa:${paId}` : (especieId ?? SEM_ESPECIE);
+            const eAgg = paId
+                ? ensureEsp(ekey, null, null, paNome ?? 'Produto artesanal', paId)
+                : ensureEsp(ekey, especieId, especieNome, especieNomePopular);
             eAgg.total += valor;
             eAgg.count += 1;
             // Nest the process group inside its species.
@@ -270,7 +347,10 @@ class GastoService {
             agg.receita += receita;
             salesByProduct.set(v.post_id, agg);
         }
-        // Resolve each sold product → species via its provenance link.
+        // Resolve each sold product → species (or produto artesanal) via its
+        // provenance link. A product made from a produto-artesanal
+        // processamento earns into that product's group, mirroring how its
+        // gastos group above.
         const postIds = [...salesByProduct.keys()];
         const prodEspecie = new Map();
         if (postIds.length) {
@@ -280,9 +360,16 @@ class GastoService {
                     especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } },
                 },
             };
+            const processamentoSel = {
+                select: {
+                    ...especieSel.select,
+                    produto_artesanal_id: true,
+                    produto_artesanal: { select: { produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } },
+                },
+            };
             const prods = await prismaClient_1.prisma.produtoVenda.findMany({
                 where: { id: { in: postIds } },
-                select: { id: true, plantio: especieSel, colheita: especieSel, processamento: especieSel },
+                select: { id: true, plantio: especieSel, colheita: especieSel, processamento: processamentoSel },
             });
             for (const p of prods) {
                 const src = p.processamento ?? p.colheita ?? p.plantio ?? null;
@@ -290,22 +377,77 @@ class GastoService {
                     especie_id: src?.especie_id ?? null,
                     nome: src?.especie?.nome_cientifico ?? null,
                     popular: src?.especie?.nomes_populares[0]?.nome_popular ?? null,
+                    pa_id: p.processamento?.produto_artesanal_id ?? null,
+                    pa_nome: p.processamento?.produto_artesanal?.produto_nomes[0]?.nome ?? null,
                 });
             }
         }
-        // Fold per-product sales into their species group.
+        // Fold per-product sales into their species (or produto artesanal) group.
         for (const sale of salesByProduct.values()) {
-            const pe = prodEspecie.get(sale.produto_id) ?? { especie_id: null, nome: null, popular: null };
-            const ekey = pe.especie_id ?? SEM_ESPECIE;
-            const eAgg = ensureEsp(ekey, pe.especie_id, pe.nome, pe.popular);
+            const pe = prodEspecie.get(sale.produto_id) ?? { especie_id: null, nome: null, popular: null, pa_id: null, pa_nome: null };
+            const ekey = pe.pa_id ? `pa:${pe.pa_id}` : (pe.especie_id ?? SEM_ESPECIE);
+            const eAgg = pe.pa_id
+                ? ensureEsp(ekey, null, null, pe.pa_nome ?? 'Produto artesanal', pe.pa_id)
+                : ensureEsp(ekey, pe.especie_id, pe.nome, pe.popular);
             eAgg.earned += sale.receita;
             eAgg.vendas.set(sale.produto_id, { ...sale, receita: round(sale.receita) });
+        }
+        // ── Manual entries ("+ Atividade") ───────────────────────────────────────
+        // Species-attached entries (especie_id set) fold into that species'
+        // group — gasto into total, ganho into earned — and are listed in its
+        // details drawer. Standalone entries group by category client-side and
+        // only their amounts join the grand totals here.
+        const atividadeRows = await prismaClient_1.prisma.atividadeFinanceira.findMany({
+            where: { created_by: userId, deleted: false },
+            orderBy: [{ data_atividade: { sort: 'desc', nulls: 'first' } }, { created_at: 'desc' }],
+            select: {
+                id: true, tipo: true, nome: true, valor: true, data_atividade: true, created_at: true,
+                especie_id: true,
+                especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } },
+                produto_artesanal_id: true,
+                produto_artesanal: { select: { produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } },
+            },
+        });
+        const atividades = [];
+        let atividadesGasto = 0;
+        let atividadesGanho = 0;
+        for (const a of atividadeRows) {
+            if (!inRange({ data_gasto: a.data_atividade, created_at: a.created_at }))
+                continue;
+            const item = {
+                id: a.id, tipo: a.tipo, nome: a.nome,
+                valor: Number(a.valor), data_atividade: a.data_atividade,
+            };
+            if (a.especie_id) {
+                const eAgg = ensureEsp(a.especie_id, a.especie_id, a.especie?.nome_cientifico ?? null, a.especie?.nomes_populares[0]?.nome_popular ?? null);
+                if (item.tipo === 'gasto')
+                    eAgg.total += item.valor;
+                else
+                    eAgg.earned += item.valor;
+                eAgg.atividades.push(item);
+            }
+            else if (a.produto_artesanal_id) {
+                const eAgg = ensureEsp(`pa:${a.produto_artesanal_id}`, null, null, a.produto_artesanal?.produto_nomes[0]?.nome ?? 'Produto artesanal', a.produto_artesanal_id);
+                if (item.tipo === 'gasto')
+                    eAgg.total += item.valor;
+                else
+                    eAgg.earned += item.valor;
+                eAgg.atividades.push(item);
+            }
+            else {
+                atividades.push(item);
+                if (item.tipo === 'gasto')
+                    atividadesGasto += item.valor;
+                else
+                    atividadesGanho += item.valor;
+            }
         }
         const por_especie = [...porEspecie.values()]
             .map((e) => ({
             especie_id: e.especie_id,
             especie_nome: e.especie_nome,
             especie_nome_popular: e.especie_nome_popular,
+            produto_artesanal_id: e.produto_artesanal_id,
             total: round(e.total),
             count: e.count,
             earned: round(e.earned),
@@ -313,12 +455,13 @@ class GastoService {
                 .map((p) => ({ ...p, total: round(p.total) }))
                 .sort((a, b) => b.total - a.total),
             vendas: [...e.vendas.values()].sort((a, b) => b.receita - a.receita),
+            atividades: e.atividades,
         }))
             // Order by overall financial footprint (gastos + ganhos) per species.
             .sort((a, b) => (b.total + b.earned) - (a.total + a.earned));
-        const total_geral = round(por_especie.reduce((s, e) => s + e.total, 0));
-        const total_earned = round(por_especie.reduce((s, e) => s + e.earned, 0));
-        return { total_geral, total_earned, from: opts.from ?? null, to: opts.to ?? null, por_especie };
+        const total_geral = round(por_especie.reduce((s, e) => s + e.total, 0) + atividadesGasto);
+        const total_earned = round(por_especie.reduce((s, e) => s + e.earned, 0) + atividadesGanho);
+        return { total_geral, total_earned, from: opts.from ?? null, to: opts.to ?? null, por_especie, atividades };
     }
 }
 exports.GastoService = GastoService;

@@ -1911,6 +1911,36 @@ CREATE INDEX idx_gasto_processamento_id ON gasto (processamento_id) WHERE proces
 CREATE INDEX idx_gasto_planta_ou_semente_id ON gasto (planta_ou_semente_id) WHERE planta_ou_semente_id IS NOT NULL;
 CREATE INDEX idx_gasto_created_by ON gasto (created_by);
 
+-- atividade_financeira (manual finance entries)
+-- Standalone gasto/ganho rows added from the "Minhas finanças" screen, not
+-- attached to any plantio/colheita/processamento/planta. `tipo` says which
+-- side of the ledger the amount lands on.
+CREATE TABLE atividade_financeira (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tipo VARCHAR(10) NOT NULL,
+    nome VARCHAR(255) NOT NULL,
+    valor DECIMAL(14,4) NOT NULL,
+    data_atividade DATE,
+    especie_id UUID,
+    produto_artesanal_id UUID,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3),
+    CONSTRAINT chk_atividade_financeira_tipo CHECK (tipo IN ('gasto', 'ganho'))
+);
+
+COMMENT ON TABLE atividade_financeira IS 'Manual finance entries (expense or income) added from the Minhas finanças screen, unattached to any production record.';
+COMMENT ON COLUMN atividade_financeira.tipo IS 'gasto (expense) or ganho (income).';
+COMMENT ON COLUMN atividade_financeira.data_atividade IS 'Optional date the entry refers to (separate from when it was recorded).';
+COMMENT ON COLUMN atividade_financeira.especie_id IS 'Optional species attribution — set when the entry was added from a species row; NULL for standalone category entries.';
+COMMENT ON COLUMN atividade_financeira.produto_artesanal_id IS 'Optional produto-artesanal attribution — set when the entry was added from a produto artesanal row; NULL otherwise. At most one of especie_id/produto_artesanal_id is set.';
+
+CREATE INDEX idx_atividade_financeira_created_by ON atividade_financeira (created_by);
+CREATE INDEX idx_atividade_financeira_especie_id ON atividade_financeira (especie_id) WHERE especie_id IS NOT NULL;
+CREATE INDEX idx_atividade_financeira_produto_artesanal_id ON atividade_financeira (produto_artesanal_id) WHERE produto_artesanal_id IS NOT NULL;
+
 -- colheita (harvest records)
 -- visibility defaults to 'private': harvest records are personal by default.
 -- Same moderation + audit pattern as plantio. See plantio comments for the
@@ -2145,8 +2175,10 @@ CREATE TABLE processamento (
     especie_id UUID,
     variedade_id UUID,
     grupo_id UUID,
-    tipo VARCHAR(30)
-        CHECK (tipo IN ('extracao', 'fermentacao', 'secagem', 'limpeza', 'tratamento', 'armazenamento', 'outro')),
+    -- Free-form label (UI suggests extracao/fermentacao/secagem/limpeza/
+    -- tratamento/armazenamento/fabricacao/pintura/outro, but users may type
+    -- their own). The old CHECK-list was dropped when tipo became free-form.
+    tipo VARCHAR(30),
     data_processamento DATE,
     taxa_germinacao DECIMAL(5,2),
     lote VARCHAR(120),
@@ -4178,6 +4210,30 @@ ADD CONSTRAINT fk_gasto_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
+
+ALTER TABLE atividade_financeira
+ADD CONSTRAINT fk_atividade_financeira_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE atividade_financeira
+ADD CONSTRAINT fk_atividade_financeira_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE atividade_financeira
+ADD CONSTRAINT fk_atividade_financeira_especie_id
+    FOREIGN KEY (especie_id)
+    REFERENCES especie(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE atividade_financeira
+ADD CONSTRAINT fk_atividade_financeira_produto_artesanal_id
+    FOREIGN KEY (produto_artesanal_id)
+    REFERENCES produto_artesanal(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE gasto
 ADD CONSTRAINT fk_gasto_deleted_by

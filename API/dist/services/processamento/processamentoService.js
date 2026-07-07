@@ -7,7 +7,10 @@ const resourceAuthService_1 = require("../auth/resourceAuthService");
 const denunciaService_1 = require("../social/denunciaService");
 const socialGraphService_1 = require("../social/socialGraphService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
-const TIPOS = ['extracao', 'fermentacao', 'secagem', 'limpeza', 'tratamento', 'armazenamento', 'outro'];
+// Canonical tipo suggestions the UI offers ('fabricacao'/'pintura' included);
+// tipo is free-form now — any label up to 30 chars (VARCHAR(30)) is accepted,
+// so this list documents the built-in options rather than gating input.
+const TIPOS = ['extracao', 'fermentacao', 'secagem', 'limpeza', 'tratamento', 'armazenamento', 'fabricacao', 'pintura', 'outro'];
 /**
  * Processamento CRUD. Mirrors ColheitaService — privacy-first per LGPD,
  * soft-delete, 3-tier visibility (private | public | super_public). The parent
@@ -82,8 +85,8 @@ class ProcessamentoService {
         const trimmed = String(t).trim();
         if (!trimmed)
             return null;
-        if (!TIPOS.includes(trimmed)) {
-            throw new errorHandler_1.ValidationError(`tipo inválido (use: ${TIPOS.join(', ')})`);
+        if (trimmed.length > 30) {
+            throw new errorHandler_1.ValidationError('tipo muito longo (máximo 30 caracteres)');
         }
         return trimmed;
     }

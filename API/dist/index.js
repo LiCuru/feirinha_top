@@ -702,6 +702,9 @@ taskRouter.get('/auth/plantas/:plantaId/processamentos', ...A, (0, validation_1.
 taskRouter.get('/auth/plantas/:plantaId/processamentos/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), processamento_controllers_1.listDeletedProcessamentosByPlanta);
 // ── Gastos (expenses) — owner-only, attached to a plantio/colheita/processamento/planta ──
 taskRouter.get('/auth/gastos/resumo', ...A, gasto_controllers_1.getGastosResumo);
+// Manual finance entries ("+ Atividade" on Minhas finanças): standalone gasto/ganho rows.
+taskRouter.post('/auth/gastos/atividades', ...A, (0, validation_1.validateBody)(validationPerfil_1.addAtividadeFinanceiraBody), gasto_controllers_1.addAtividadeFinanceira);
+taskRouter.delete('/auth/gastos/atividades/:atividadeId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeFinanceiraParams), gasto_controllers_1.removeAtividadeFinanceira);
 taskRouter.get('/auth/plantios/:plantioId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), gasto_controllers_1.listPlantioGastos);
 taskRouter.post('/auth/plantios/:plantioId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addPlantioGasto);
 taskRouter.delete('/auth/plantios/:plantioId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioGastoParams), gasto_controllers_1.removePlantioGasto);

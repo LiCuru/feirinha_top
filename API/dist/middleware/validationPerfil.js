@@ -4,8 +4,8 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.addColheitaImagemBody = exports.setColheitaUnidadeBody = exports.setColheitaQuantidadeBody = exports.setColheitaVisibilityBody = exports.setColheitaPublicBody = exports.createColheitaBody = exports.colheitaComentarioParams = exports.colheitaImagemParams = exports.colheitaIdParams = exports.blockUserBody = exports.targetUserIdParams = exports.plantaVisibilityVoteBody = exports.plantaVisibilityProposalParams = exports.proposePlantaVisibilityBody = exports.setPlantioVisibilityBody = exports.setPlantaVisibilityBody = exports.setPlantaPublicBody = exports.updatePlantaVariedadeBody = exports.updatePlantaEspecieBody = exports.updatePlantaDescricaoBody = exports.updatePlantaNomeBody = exports.koppenCodeParams = exports.localizacaoIdParams = exports.createLocalizacaoBody = exports.unificacaoIdParams = exports.mergeEspeciesBody = exports.createVariedadeBody = exports.especieIdParams = exports.createEspecieBody = exports.createPlantaBody = exports.plantaImagemParams = exports.plantaIdParams = exports.grantAccessBody = exports.grupoGrantParams = exports.updateGrupoBody = exports.createGrupoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
-exports.setCarrinhoItemBody = exports.avaliarProdutoBody = exports.createCarrinhoBody = exports.createCompraBody = exports.updateProdutoBody = exports.createProdutoBody = exports.naoEntregueBody = exports.addProdutoImagemBody = exports.produtoImagemParams = exports.compraItemParams = exports.notificacaoIdParams = exports.vendedorIdParams = exports.avaliacaoIdParams = exports.compraIdParams = exports.produtoIdParams = exports.plantaGastoParams = exports.processamentoGastoParams = exports.colheitaGastoParams = exports.plantioGastoParams = exports.addGastoBody = exports.plantioComentarioParams = exports.addPlantioComentarioBody = exports.addPlantioImagemBody = exports.setPlantioPublicBody = exports.createPlantioBody = exports.plantioImagemParams = exports.plantioIdParams = exports.addPlantaImagemBody = exports.addProdutoArtesanalImagemBody = exports.setProdutoArtesanalVisibilityBody = exports.setProdutoArtesanalPublicBody = exports.updateProdutoArtesanalDescricaoBody = exports.updateProdutoArtesanalNomeBody = exports.createProdutoArtesanalBody = exports.produtoArtesanalImagemParams = exports.produtoArtesanalIdParams = exports.linkProcessamentoProdutoArtesanalBody = exports.linkProcessamentoColheitaBody = exports.addProcessamentoComentarioBody = exports.addProcessamentoImagemBody = exports.setProcessamentoLoteBody = exports.setProcessamentoTaxaBody = exports.setProcessamentoVisibilityBody = exports.setProcessamentoPublicBody = exports.createProcessamentoBody = exports.processamentoComentarioParams = exports.processamentoImagemParams = exports.processamentoIdParams = exports.linkColheitaPlantioBody = exports.addColheitaComentarioBody = void 0;
-exports.reviewDenunciaUsuarioBody = exports.denunciaUsuarioIdParams = exports.reportUserBody = exports.mensagemParams = exports.enviarMensagemBody = exports.conversaIdParams = exports.comentarAvaliacaoBody = void 0;
+exports.createCarrinhoBody = exports.createCompraBody = exports.updateProdutoBody = exports.createProdutoBody = exports.naoEntregueBody = exports.addProdutoImagemBody = exports.produtoImagemParams = exports.compraItemParams = exports.notificacaoIdParams = exports.vendedorIdParams = exports.avaliacaoIdParams = exports.compraIdParams = exports.produtoIdParams = exports.plantaGastoParams = exports.processamentoGastoParams = exports.colheitaGastoParams = exports.plantioGastoParams = exports.atividadeFinanceiraParams = exports.addAtividadeFinanceiraBody = exports.addGastoBody = exports.plantioComentarioParams = exports.addPlantioComentarioBody = exports.addPlantioImagemBody = exports.setPlantioPublicBody = exports.createPlantioBody = exports.plantioImagemParams = exports.plantioIdParams = exports.addPlantaImagemBody = exports.addProdutoArtesanalImagemBody = exports.setProdutoArtesanalVisibilityBody = exports.setProdutoArtesanalPublicBody = exports.updateProdutoArtesanalDescricaoBody = exports.updateProdutoArtesanalNomeBody = exports.createProdutoArtesanalBody = exports.produtoArtesanalImagemParams = exports.produtoArtesanalIdParams = exports.linkProcessamentoProdutoArtesanalBody = exports.linkProcessamentoColheitaBody = exports.addProcessamentoComentarioBody = exports.addProcessamentoImagemBody = exports.setProcessamentoLoteBody = exports.setProcessamentoTaxaBody = exports.setProcessamentoVisibilityBody = exports.setProcessamentoPublicBody = exports.createProcessamentoBody = exports.processamentoComentarioParams = exports.processamentoImagemParams = exports.processamentoIdParams = exports.linkColheitaPlantioBody = exports.addColheitaComentarioBody = void 0;
+exports.reviewDenunciaUsuarioBody = exports.denunciaUsuarioIdParams = exports.reportUserBody = exports.mensagemParams = exports.enviarMensagemBody = exports.conversaIdParams = exports.comentarAvaliacaoBody = exports.setCarrinhoItemBody = exports.avaliarProdutoBody = void 0;
 // Joi validation schemas for the /auth/profile and /auth/grupos endpoints.
 const joi_1 = __importDefault(require("joi"));
 const SLUG_REGEX = /^[a-z0-9-]+$/;
@@ -357,7 +357,9 @@ exports.linkColheitaPlantioBody = joi_1.default.object({
     plantio_id: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
 });
 // ── Processamento (seed processing / beneficiamento) ────────────────────────
-const PROCESSAMENTO_TIPOS = ['extracao', 'fermentacao', 'secagem', 'limpeza', 'tratamento', 'armazenamento', 'outro'];
+// `tipo` is free-form (the UI offers suggestions like extracao/fermentacao/
+// fabricacao/pintura but users may type their own label). Only the length is
+// enforced here — the column is VARCHAR(30).
 exports.processamentoIdParams = joi_1.default.object({
     processamentoId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
@@ -375,7 +377,9 @@ exports.createProcessamentoBody = joi_1.default.object({
     especie_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional(),
     especie_nome_cientifico: joi_1.default.string().trim().min(2).max(255).optional().allow('', null),
     grupo_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null),
-    tipo: joi_1.default.string().valid(...PROCESSAMENTO_TIPOS).optional().allow('', null),
+    tipo: joi_1.default.string().trim().max(30).optional().allow('', null).messages({
+        'string.max': 'tipo muito longo (máximo 30 caracteres)',
+    }),
     data_processamento: joi_1.default.string().isoDate().optional().allow('', null).messages({
         'string.isoDate': 'data_processamento deve estar no formato ISO (YYYY-MM-DD)',
     }),
@@ -539,6 +543,36 @@ exports.addGastoBody = joi_1.default.object({
         'string.isoDate': 'data_gasto deve estar no formato ISO (YYYY-MM-DD)',
     }),
 });
+// Manual finance entry ("+ Atividade" on Minhas finanças): gasto or ganho.
+exports.addAtividadeFinanceiraBody = joi_1.default.object({
+    tipo: joi_1.default.string().valid('gasto', 'ganho').required().messages({
+        'any.only': "tipo deve ser 'gasto' ou 'ganho'",
+        'any.required': 'tipo é obrigatório',
+    }),
+    nome: joi_1.default.string().trim().min(1).max(255).required().messages({
+        'string.empty': 'Nome da atividade não pode ser vazio',
+        'string.max': 'Nome muito longo (máximo 255 caracteres)',
+        'any.required': 'Nome da atividade é obrigatório',
+    }),
+    valor: joi_1.default.number().positive().less(1e10).required().messages({
+        'number.base': 'Valor deve ser um número',
+        'number.positive': 'Valor deve ser maior que zero',
+        'number.less': 'Valor muito alto',
+        'any.required': 'Valor é obrigatório',
+    }),
+    data_atividade: joi_1.default.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_atividade deve estar no formato ISO (YYYY-MM-DD)',
+    }),
+    especie_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
+        'string.guid': 'especie_id deve ser um UUID válido',
+    }),
+    produto_artesanal_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
+        'string.guid': 'produto_artesanal_id deve ser um UUID válido',
+    }),
+});
+exports.atividadeFinanceiraParams = joi_1.default.object({
+    atividadeId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
 exports.plantioGastoParams = joi_1.default.object({
     plantioId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
     gastoId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),

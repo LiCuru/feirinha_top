@@ -1,14 +1,12 @@
 <template>
   <div class="especie-profile">
     <div class="container">
-      <h1 class="titulo">Perfil da espécie</h1>
+      <h1 class="titulo">Dicas de cultivo</h1>
     </div>
     <n-card class="profile-card" :bordered="false" size="huge">
       <div class="rows">
         <p class="intro">
-          Dados botânicos colaborativos. Busque uma espécie (e, opcionalmente, uma
-          variedade) e contribua com o que você sabe — toda contribuição é
-          registrada no histórico da espécie/variedade.
+          Contribua com o que você sabe para os dados colaborativos. Assim outras pessoas também vão poder cultivar melhor.
         </p>
 
         <div class="campo">
@@ -831,13 +829,13 @@ const postingDiscussao = reactive<Record<string, boolean>>({})
 
 const escopoVariedade = computed(() => selectedVariedade.value?.nome ?? null)
 
-// Surface "Dicas de cultivo" first; the rest keep their backend order.
+// Only "Dicas de cultivo" is surfaced for now — the other botanical-data
+// categories (germinação, floração, solo, …) are hidden client-side; their
+// data, forms and endpoints stay intact, so restoring them is just widening
+// this filter again.
 const orderedCategorias = computed(() => {
   const cats = profile.value?.categorias ?? []
-  return [
-    ...cats.filter((c) => c.key === 'dicas_cultivo'),
-    ...cats.filter((c) => c.key !== 'dicas_cultivo'),
-  ]
+  return cats.filter((c) => c.key === 'dicas_cultivo')
 })
 
 function blankForm() {
@@ -1073,7 +1071,7 @@ async function loadProfile() {
       : `/auth/especies/${eid}/profile`
     const res = await api.get(url)
     if (!res.ok) {
-      message.error('Erro ao carregar o perfil da espécie')
+      message.error('Erro ao carregar as dicas de cultivo')
       return
     }
     const data: Profile = await res.json()

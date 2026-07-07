@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getGastosResumo = exports.removePlantaGasto = exports.addPlantaGasto = exports.listPlantaGastos = exports.removeProcessamentoGasto = exports.addProcessamentoGasto = exports.listProcessamentoGastos = exports.removeColheitaGasto = exports.addColheitaGasto = exports.listColheitaGastos = exports.removePlantioGasto = exports.addPlantioGasto = exports.listPlantioGastos = void 0;
+exports.getGastosResumo = exports.removeAtividadeFinanceira = exports.addAtividadeFinanceira = exports.removePlantaGasto = exports.addPlantaGasto = exports.listPlantaGastos = exports.removeProcessamentoGasto = exports.addProcessamentoGasto = exports.listProcessamentoGastos = exports.removeColheitaGasto = exports.addColheitaGasto = exports.listColheitaGastos = exports.removePlantioGasto = exports.addPlantioGasto = exports.listPlantioGastos = void 0;
 const gastoService_1 = require("../services/gasto/gastoService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
@@ -75,6 +75,41 @@ exports.removeProcessamentoGasto = processamento.remove;
 exports.listPlantaGastos = planta.list;
 exports.addPlantaGasto = planta.add;
 exports.removePlantaGasto = planta.remove;
+/** Manual finance entry ("+ Atividade" on Minhas finanças): a standalone gasto or ganho. */
+const addAtividadeFinanceira = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const { tipo, nome, valor, data_atividade, especie_id, produto_artesanal_id } = req.body ?? {};
+        const created = await gastoService_1.GastoService.addAtividade(userId, {
+            tipo,
+            nome: nome ?? '',
+            valor,
+            data_atividade: typeof data_atividade === 'string' ? data_atividade : null,
+            especie_id: typeof especie_id === 'string' ? especie_id : null,
+            produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
+        });
+        res.status(201).json(created);
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.addAtividadeFinanceira = addAtividadeFinanceira;
+const removeAtividadeFinanceira = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        await gastoService_1.GastoService.removeAtividade(userId, req.params.atividadeId);
+        res.status(204).end();
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.removeAtividadeFinanceira = removeAtividadeFinanceira;
 /** Cross-entity rollup for the "Gastos" sub-tab: totals per species + per process. */
 const getGastosResumo = async (req, res) => {
     try {

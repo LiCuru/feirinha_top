@@ -69,6 +69,33 @@ export const listPlantaGastos = planta.list;
 export const addPlantaGasto = planta.add;
 export const removePlantaGasto = planta.remove;
 
+/** Manual finance entry ("+ Atividade" on Minhas finanças): a standalone gasto or ganho. */
+export const addAtividadeFinanceira = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const { tipo, nome, valor, data_atividade, especie_id, produto_artesanal_id } = req.body ?? {};
+        const created = await GastoService.addAtividade(userId, {
+            tipo,
+            nome: nome ?? '',
+            valor,
+            data_atividade: typeof data_atividade === 'string' ? data_atividade : null,
+            especie_id: typeof especie_id === 'string' ? especie_id : null,
+            produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
+        });
+        res.status(201).json(created);
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const removeAtividadeFinanceira = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        await GastoService.removeAtividade(userId, req.params.atividadeId);
+        res.status(204).end();
+    } catch (e) { handleServiceError(e, res); }
+};
+
 /** Cross-entity rollup for the "Gastos" sub-tab: totals per species + per process. */
 export const getGastosResumo = async (req: Request, res: Response): Promise<void> => {
     try {

@@ -194,9 +194,15 @@ CREATE TABLE grupo_usuario_funcionalidade_acesso (
     acesso_id UUID NOT NULL,
     granted_by UUID NOT NULL,
     granted_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- NULL = pending invitation (first grant for a non-member; the invitee
+    -- accepts/declines it in /grupos). Set = active membership grant. The
+    -- default keeps code paths that don't manage invites auto-accepted.
+    accepted_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
     deleted_by UUID,
     deleted_at TIMESTAMP(3)
 );
+
+COMMENT ON COLUMN grupo_usuario_funcionalidade_acesso.accepted_at IS 'NULL = pending invitation awaiting the invitee; set = active grant.';
 
 -- grupo_ou_usuario_fornece
 CREATE TABLE grupo_ou_usuario_fornece (
@@ -5241,7 +5247,8 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('compliance'),
     ('produtos'),
     ('financeiro'),
-    ('pessoas')
+    ('pessoas'),
+    ('perfil')
 ON CONFLICT (funcionalidade) DO NOTHING;
 
 -- =============================================================================

@@ -105,7 +105,9 @@ class GrupoService {
                     { created_by: usuarioId },
                     {
                         grupo_funcionalidades: {
-                            some: { usuario_id: usuarioId, deleted_at: null },
+                            // Pending invitations (accepted_at NULL) don't list the
+                            // grupo yet — the user sees the convite in /grupos instead.
+                            some: { usuario_id: usuarioId, deleted_at: null, accepted_at: { not: null } },
                         },
                     },
                 ],
@@ -158,13 +160,40 @@ class GrupoService {
                     take: 1,
                     select: { nome: true },
                 },
+                // Latest bio row (append-only history) — the grupo's description.
+                grupo_bios: {
+                    orderBy: { created_at: 'desc' },
+                    take: 1,
+                    select: { bio: true },
+                },
             },
         });
         if (!grupo)
             throw new errorHandler_1.NotFoundError('Grupo');
         const canManage = await grupoAuthService_1.GrupoAuthService.canManage(viewerId, grupoId);
-        const { grupo_nomes, ...rest } = grupo;
-        return { ...rest, nome: grupo_nomes[0]?.nome ?? null, can_manage: canManage };
+        const { grupo_nomes, grupo_bios, ...rest } = grupo;
+        return {
+            ...rest,
+            nome: grupo_nomes[0]?.nome ?? null,
+            bio: grupo_bios[0]?.bio ?? null,
+            can_manage: canManage,
+        };
+    }
+    /**
+     * Set the grupo's description (bio). Append-only history like GrupoNome —
+     * the latest row is the current description. An empty string appends an
+     * empty row, effectively clearing it.
+     */
+    static async updateBio(grupoId, userId, bio) {
+        await grupoAuthService_1.GrupoAuthService.assertCanManage(userId, grupoId);
+        const trimmed = (bio ?? '').trim();
+        if (trimmed.length > 2000) {
+            throw new errorHandler_1.ValidationError('Descrição muito longa (máximo 2000 caracteres)');
+        }
+        await prismaClient_1.prisma.grupoBio.create({
+            data: { grupo_id: grupoId, bio: trimmed, created_by: userId },
+        });
+        return { bio: trimmed || null };
     }
     static async update(grupoId, userId, input) {
         await grupoAuthService_1.GrupoAuthService.assertCanManage(userId, grupoId);

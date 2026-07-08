@@ -147,6 +147,7 @@ Table grupo_usuario_funcionalidade_acesso [headercolor: #9B59B6] {
   acesso_id uuid [not null, ref: > acesso.id]
   granted_by uuid [not null, ref: > usuario.id]
   granted_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  accepted_at timestamp(3) [default: `CURRENT_TIMESTAMP`, note: 'NULL = pending invitation awaiting the invitee; set = active grant']
   deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
 }

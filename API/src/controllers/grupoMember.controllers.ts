@@ -44,6 +44,34 @@ export const listGrupoMembers = async (req: Request, res: Response): Promise<voi
     }
 };
 
+// ── Invitations (pending first-time grants) ────────────────────────────────
+export const listMyGrupoConvites = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        res.json(await GrupoMemberService.listMyInvites(String(req.user!.id)));
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+export const acceptGrupoConvite = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        res.json(await GrupoMemberService.acceptInvite(String(req.user!.id), req.params.grupoId));
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+export const declineGrupoConvite = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        res.json(await GrupoMemberService.declineInvite(String(req.user!.id), req.params.grupoId));
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
 export const searchGrupoUserCandidates = async (req: Request, res: Response): Promise<void> => {
     try {
         if (!authed(req, res)) return;

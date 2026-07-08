@@ -1,5 +1,73 @@
 <template>
     <n-dialog-provider>
+        <!--
+          Sub-tab strip teleported into TopMenu's icons row — the same
+          Perfil/Meus-grupos strip AtualizarPerfil shows, with "Meus grupos"
+          active so this grupo page reads as nested inside that option.
+          Clicking a tab navigates back to the corresponding /perfil or
+          /grupos view.
+        -->
+        <Teleport to="#topmenu-actions-slot">
+            <n-tabs
+                value="grupos"
+                type="line"
+                justify-content="space-evenly"
+                class="perfil-subtabs"
+                @update:value="onSubTabChange"
+            >
+                <n-tab-pane name="perfil">
+                    <template #tab>
+                        <n-icon :size="20" title="Perfil" style="vertical-align: middle;">
+                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z"/></svg>
+                        </n-icon>
+                    </template>
+                </n-tab-pane>
+                <n-tab-pane name="grupos">
+                    <template #tab>
+                        <n-icon :size="20" title="Meus grupos" style="vertical-align: middle;">
+                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z"/></svg>
+                        </n-icon>
+                    </template>
+                </n-tab-pane>
+            </n-tabs>
+        </Teleport>
+
+        <!--
+          Bottom menu — Configurações (this settings view) and Nosso perfil
+          (the grupo's profile). Same layout as AtualizarPerfil's bar; the
+          "Nosso perfil" button reuses the Meus-grupos two-people glyph.
+        -->
+        <Teleport to="#app-bottom-slot">
+            <div class="bottom-action-bar">
+                <button class="bottom-action-btn" :class="{ active: !isPerfilView }" @click="irConfiguracoesGrupo">
+                    <n-icon :size="20">
+                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>
+                    </n-icon>
+                    <span>Configurações</span>
+                </button>
+                <button class="bottom-action-btn" :class="{ active: isPerfilView }" @click="irNossoPerfil">
+                    <n-icon :size="20">
+                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z"/></svg>
+                    </n-icon>
+                    <span>Nosso perfil</span>
+                </button>
+            </div>
+        </Teleport>
+
+        <!-- "Nosso perfil" sub-view — everything below is the settings view. -->
+        <GrupoPerfil v-if="isPerfilView" />
+        <template v-else>
+        <!-- Back to the Meus grupos list (/grupos). -->
+        <div class="container voltar-container">
+            <n-button strong secondary type="primary" size="small" @click="router.push({ name: 'grupos' })">
+                <template #icon>
+                    <n-icon>
+                        <svg viewBox="0 0 512 512"><path fill="none" stroke="currentColor" stroke-linecap="square" stroke-miterlimit="10" stroke-width="48" d="M244 400L100 256l144-144"/><path fill="none" stroke="currentColor" stroke-linecap="square" stroke-miterlimit="10" stroke-width="48" d="M120 256h292"/></svg>
+                    </n-icon>
+                </template>
+                Voltar
+            </n-button>
+        </div>
         <n-spin v-if="grupoLoading" style="display: flex; justify-content: center; padding: 40px;" />
         <template v-else-if="!grupo">
             <div class="container">
@@ -85,6 +153,33 @@
                     @click="handleSaveNome"
                 >
                     Salvar nome
+                </n-button>
+            </div>
+
+            <!-- ── Descrição ── -->
+            <div class="container">
+                <h2 class="subtitulo">Descrição</h2>
+            </div>
+            <div class="container">
+                <n-input
+                    class="profile-input"
+                    v-model:value="bioInput"
+                    type="textarea"
+                    placeholder="Descrição do grupo (aparece no Nosso perfil)"
+                    :disabled="!grupo.can_manage || bioSaving"
+                    :autosize="{ minRows: 2, maxRows: 6 }"
+                    maxlength="2000"
+                    show-count
+                />
+            </div>
+            <div v-if="grupo.can_manage" class="container">
+                <n-button
+                    type="primary"
+                    :loading="bioSaving"
+                    :disabled="!bioChanged"
+                    @click="handleSaveBio"
+                >
+                    Salvar descrição
                 </n-button>
             </div>
 
@@ -380,16 +475,18 @@
                 </n-card>
             </div>
         </template>
+        </template>
     </n-dialog-provider>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
+import GrupoPerfil from '../components/GrupoPerfil.vue'
 
 interface GrupoData {
   id: string
@@ -432,10 +529,28 @@ interface Member {
 }
 
 const route     = useRoute()
+const router    = useRouter()
 const message   = useMessage()
 const authStore = useAuthStore()
 
 const grupoId = computed(() => String(route.params.grupoId))
+
+// Both /grupos/:grupoId (settings) and /grupos/:grupoId/perfil (Nosso perfil)
+// map to this component; route.name picks the sub-view.
+const isPerfilView = computed(() => route.name === 'grupo-perfil')
+
+// Top strip — jump back to the Perfil-cluster views.
+function onSubTabChange(name: string | number) {
+    router.push({ name: name === 'perfil' ? 'perfil' : 'grupos' })
+}
+
+// Bottom menu — flip between the settings and profile sub-views.
+function irConfiguracoesGrupo() {
+    if (route.name !== 'atualizar-grupo') router.push({ name: 'atualizar-grupo', params: { grupoId: grupoId.value } })
+}
+function irNossoPerfil() {
+    if (route.name !== 'grupo-perfil') router.push({ name: 'grupo-perfil', params: { grupoId: grupoId.value } })
+}
 
 // ── Grupo core ──
 const grupo        = ref<GrupoData | null>(null)
@@ -445,6 +560,11 @@ const nomeInput    = ref('')
 const originalNome = ref('')
 const nomeSaving   = ref(false)
 const nomeChanged  = computed(() => nomeInput.value.trim() !== originalNome.value && nomeInput.value.trim().length >= 2)
+
+const bioInput    = ref('')
+const originalBio = ref('')
+const bioSaving   = ref(false)
+const bioChanged  = computed(() => bioInput.value.trim() !== originalBio.value)
 
 const basicForm = ref({
   slug: '',
@@ -514,7 +634,9 @@ const grantForm = ref<{ targetUserId: string | null; funcionalidadeId: string | 
   acessoId: null,
 })
 
-const GRUPO_FUNCIONALIDADES = new Set(['plantas', 'produtos', 'financeiro', 'pessoas'])
+// `perfil` (+ acesso `gerenciar`) is what GrupoAuthService.canManage checks —
+// granting it lets a member manage the grupo (settings + Nosso perfil edits).
+const GRUPO_FUNCIONALIDADES = new Set(['plantas', 'produtos', 'financeiro', 'pessoas', 'perfil'])
 
 const funcionalidadeOptions = computed(() =>
   funcionalidades.value
@@ -559,6 +681,8 @@ async function loadGrupo() {
     grupo.value = data
     nomeInput.value     = data.nome ?? ''
     originalNome.value  = data.nome ?? ''
+    bioInput.value      = data.bio ?? ''
+    originalBio.value   = data.bio ?? ''
     basicForm.value = {
       slug:         data.username_slug ?? '',
       cnpj:         data.cnpj ?? '',
@@ -646,6 +770,18 @@ async function handleSaveNome() {
     message.success('Nome atualizado')
   } catch { message.error('Erro de conexão') }
   finally  { nomeSaving.value = false }
+}
+
+async function handleSaveBio() {
+  bioSaving.value = true
+  try {
+    const res = await api.put(`/auth/grupos/${grupoId.value}/bio`, { bio: bioInput.value.trim() })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Erro ao salvar descrição'); return }
+    originalBio.value = bioInput.value.trim()
+    message.success('Descrição atualizada')
+  } catch { message.error('Erro de conexão') }
+  finally  { bioSaving.value = false }
 }
 
 async function handleSaveBasic() {
@@ -842,7 +978,13 @@ async function handleRemoveWhatsapp(id: string) {
 // ── Members ──
 function onUserSearchInput(value: string) {
   if (userSearchTimer) clearTimeout(userSearchTimer)
-  grantForm.value.targetUserId = null
+  // Picking an option also fires update:value (with the option's full label),
+  // AFTER @select already stored the user id — blindly nulling here wiped the
+  // selection and left "Conceder acesso" permanently disabled. Only clear the
+  // target when the text no longer matches a listed option.
+  const match = userSearchOptions.value.find((o) => o.value === value)
+  grantForm.value.targetUserId = match?.userId ?? null
+  if (match) return
   if (!value || value.trim().length < 2) {
     userSearchOptions.value = []
     return
@@ -878,7 +1020,10 @@ async function handleGrantAccess() {
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao conceder acesso'); return }
-    message.success('Acesso concedido')
+    // First grant for a non-member creates a pending invitation — the user
+    // only appears in the members list after accepting it in /grupos.
+    if (data?.pending) message.success('Convite enviado — o usuário poderá aceitá-lo em Meus grupos')
+    else message.success('Acesso concedido')
     grantForm.value = { targetUserId: null, funcionalidadeId: null, acessoId: null }
     userSearchQuery.value = ''
     userSearchOptions.value = []
@@ -948,6 +1093,77 @@ h1
     justify-content: center
     align-items: center
     padding: 0.5rem
+
+// "Voltar" row — left-aligned inside the same centered column the rest of
+// the page uses, with clearance to the icons row above.
+.voltar-container
+    justify-content: flex-start
+    margin-top: 1.25rem
+    margin-bottom: 0
+
+// Teleported sub-tab strip — same sizing AtualizarPerfil gives its strip
+// (scoped styles travel with the teleported markup, so they must live here).
+.perfil-subtabs
+    flex: 1
+    min-width: 0
+    :deep(.n-tabs-nav)
+        padding-bottom: 0
+    :deep(.n-tabs-tab)
+        padding-left: 6px
+        padding-right: 6px
+
+// ── Bottom navbar (mirrors AtualizarPerfil/Mercado's `.bottom-action-bar`) ──
+.bottom-action-bar
+    width: 100%
+    background-color: rgb(24, 24, 28)
+    border-top: 1px solid rgba(255, 255, 255, 0.1)
+    display: flex
+    justify-content: space-evenly
+    align-items: stretch
+    height: 64px
+    @media (min-width: $tablet)
+        max-width: 45rem
+        margin: 0 auto
+
+.bottom-action-btn
+    position: relative
+    flex: 1
+    display: flex
+    flex-direction: column
+    align-items: center
+    justify-content: center
+    gap: 3px
+    background: none
+    border: none
+    cursor: pointer
+    color: rgba(255, 255, 255, 0.75)
+    font-size: 0.72rem
+    font-family: inherit
+    padding: 0
+    transition: background-color 0.15s, color 0.15s
+
+    &::before
+        content: ''
+        position: absolute
+        top: 0
+        left: 0
+        right: 0
+        height: 2px
+        background-color: transparent
+        transition: background-color 0.15s
+
+    &:hover
+        background-color: rgba(255, 255, 255, 0.06)
+        color: #fff
+
+    &:active
+        background-color: rgba(255, 255, 255, 0.1)
+
+    &.active
+        color: #7fe7c4
+
+        &::before
+            background-color: #7fe7c4
 
 @media (max-width: $tablet)
     .container

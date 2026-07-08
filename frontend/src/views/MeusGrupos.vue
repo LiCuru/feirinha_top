@@ -37,6 +37,49 @@
                         </n-card>
                     </n-space>
 
+                    <!-- Pending invitations — a first access grant only turns
+                         into membership after the invitee accepts it here. -->
+                    <template v-if="convites.length > 0">
+                        <n-divider style="margin: 12px 0;">Convites</n-divider>
+                        <n-space vertical size="medium" style="margin-bottom: 16px;">
+                            <n-card v-for="c in convites" :key="c.grupo_id" size="small" :bordered="true">
+                                <n-space vertical size="small">
+                                    <div>
+                                        <n-text strong>{{ c.grupo_nome ?? '(sem nome)' }}</n-text>
+                                        <br/>
+                                        <n-text depth="3" style="font-size: 0.85rem;">
+                                            Convidado por {{ c.convidado_por ?? 'um gestor do grupo' }}
+                                        </n-text>
+                                    </div>
+                                    <n-space size="small" style="flex-wrap: wrap;">
+                                        <n-tag v-for="(p, i) in c.permissoes" :key="i" type="info" size="small">
+                                            {{ p.funcionalidade }} / {{ p.acesso }}
+                                        </n-tag>
+                                    </n-space>
+                                    <n-space justify="end">
+                                        <n-button
+                                            size="small"
+                                            :disabled="conviteRespondendoId !== null"
+                                            :loading="conviteRespondendoId === c.grupo_id + ':recusar'"
+                                            @click="responderConvite(c.grupo_id, 'recusar')"
+                                        >
+                                            Recusar
+                                        </n-button>
+                                        <n-button
+                                            size="small"
+                                            type="primary"
+                                            :disabled="conviteRespondendoId !== null"
+                                            :loading="conviteRespondendoId === c.grupo_id + ':aceitar'"
+                                            @click="responderConvite(c.grupo_id, 'aceitar')"
+                                        >
+                                            Aceitar
+                                        </n-button>
+                                    </n-space>
+                                </n-space>
+                            </n-card>
+                        </n-space>
+                    </template>
+
                     <n-divider style="margin: 12px 0;">Criar novo grupo</n-divider>
 
                     <n-button type="primary" block @click="showCreate = true">
@@ -109,11 +152,46 @@ interface GrupoListItem {
 const router  = useRouter()
 const message = useMessage()
 
+interface ConviteItem {
+  grupo_id: string
+  grupo_nome: string | null
+  grupo_slug: string | null
+  convidado_por: string | null
+  granted_at: string
+  permissoes: { funcionalidade: string; acesso: string }[]
+}
+
 const grupos     = ref<GrupoListItem[]>([])
 const loading    = ref(true)
 const showCreate = ref(false)
 const creating   = ref(false)
 const form       = ref({ nome: '', slug: '', cnpj: '', is_vendedor: false })
+
+const convites = ref<ConviteItem[]>([])
+// `${grupoId}:${acao}` while a response is in flight — drives per-button spinners.
+const conviteRespondendoId = ref<string | null>(null)
+
+async function loadConvites() {
+  try {
+    const res = await api.get('/auth/grupos/convites')
+    if (res.ok) convites.value = await res.json()
+  } catch { /* silent — the section just stays hidden */ }
+}
+
+async function responderConvite(grupoId: string, acao: 'aceitar' | 'recusar') {
+  conviteRespondendoId.value = `${grupoId}:${acao}`
+  try {
+    const res = await api.post(`/auth/grupos/${grupoId}/convites/${acao}`, {})
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Erro ao responder o convite'); return }
+    message.success(acao === 'aceitar' ? 'Convite aceito — você agora é membro do grupo' : 'Convite recusado')
+    await Promise.all([loadConvites(), loadGrupos()])
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    conviteRespondendoId.value = null
+  }
+}
 
 async function loadGrupos() {
   loading.value = true
@@ -164,7 +242,7 @@ function goToGrupo(grupoId: string) {
   router.push({ name: 'atualizar-grupo', params: { grupoId } })
 }
 
-onMounted(loadGrupos)
+onMounted(() => { loadGrupos(); loadConvites() })
 </script>
 
 <style scoped lang="sass">

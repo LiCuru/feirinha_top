@@ -116,6 +116,14 @@ export const createGrupoBody = Joi.object({
     is_vendedor: Joi.boolean().optional(),
 });
 
+// Grupo description (append-only GrupoBio history; empty string clears it).
+export const updateGrupoBioBody = Joi.object({
+    bio: Joi.string().trim().max(2000).required().allow('').messages({
+        'string.max':   'Descrição muito longa (máximo 2000 caracteres)',
+        'any.required': 'Campo "bio" é obrigatório',
+    }),
+});
+
 export const updateGrupoBody = Joi.object({
     slug: Joi.string().trim().lowercase().min(2).max(100).pattern(SLUG_REGEX).allow('', null).optional(),
     cnpj: Joi.string().trim().max(18).allow('', null).optional(),

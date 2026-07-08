@@ -2540,6 +2540,10 @@ model GrupoUsuarioFuncionalidadeAcesso {
   acesso_id         String    @db.Uuid
   granted_by        String    @db.Uuid
   granted_at        DateTime  @default(now()) @db.Timestamp(3)
+  // NULL = pending invitation (first grant for a non-member awaits the
+  // invitee's acceptance in /grupos); set = active membership grant. The DB
+  // default keeps legacy/admin code paths auto-accepted.
+  accepted_at       DateTime? @default(now()) @db.Timestamp(3)
   deleted_by        String?   @db.Uuid
   deleted_at        DateTime? @db.Timestamp(3)
 

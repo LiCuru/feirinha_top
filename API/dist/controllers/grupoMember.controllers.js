@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.revokeGrupoMemberAccess = exports.grantGrupoMemberAccess = exports.searchGrupoUserCandidates = exports.listGrupoMembers = exports.listAcessosAuth = exports.listFuncionalidadesAuth = void 0;
+exports.revokeGrupoMemberAccess = exports.grantGrupoMemberAccess = exports.searchGrupoUserCandidates = exports.declineGrupoConvite = exports.acceptGrupoConvite = exports.listMyGrupoConvites = exports.listGrupoMembers = exports.listAcessosAuth = exports.listFuncionalidadesAuth = void 0;
 const prismaClient_1 = require("../prismaClient");
 const errorHandler_1 = require("../middleware/errorHandler");
 const grupoMemberService_1 = require("../services/grupo/grupoMemberService");
@@ -50,6 +50,40 @@ const listGrupoMembers = async (req, res) => {
     }
 };
 exports.listGrupoMembers = listGrupoMembers;
+// ── Invitations (pending first-time grants) ────────────────────────────────
+const listMyGrupoConvites = async (req, res) => {
+    try {
+        if (!authed(req, res))
+            return;
+        res.json(await grupoMemberService_1.GrupoMemberService.listMyInvites(String(req.user.id)));
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.listMyGrupoConvites = listMyGrupoConvites;
+const acceptGrupoConvite = async (req, res) => {
+    try {
+        if (!authed(req, res))
+            return;
+        res.json(await grupoMemberService_1.GrupoMemberService.acceptInvite(String(req.user.id), req.params.grupoId));
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.acceptGrupoConvite = acceptGrupoConvite;
+const declineGrupoConvite = async (req, res) => {
+    try {
+        if (!authed(req, res))
+            return;
+        res.json(await grupoMemberService_1.GrupoMemberService.declineInvite(String(req.user.id), req.params.grupoId));
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.declineGrupoConvite = declineGrupoConvite;
 const searchGrupoUserCandidates = async (req, res) => {
     try {
         if (!authed(req, res))

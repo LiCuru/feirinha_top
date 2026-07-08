@@ -29,6 +29,10 @@ const routes: RouteRecordRaw[] = [
   // the swipe-between-tabs behavior intact.
   { path: '/grupos',          name: 'grupos',          component: () => import('./views/AtualizarPerfil.vue'),   meta: { requiresAuth: true } },
   { path: '/grupos/:grupoId', name: 'atualizar-grupo', component: () => import('./views/AtualizarGrupo.vue'),    meta: { requiresAuth: true } },
+  // The grupo's profile ("Nosso perfil") — same host component as the settings
+  // view; AtualizarGrupo switches on `route.name` (mirrors how MinhasPlantas
+  // hosts perfil-especie/gastos).
+  { path: '/grupos/:grupoId/perfil', name: 'grupo-perfil', component: () => import('./views/AtualizarGrupo.vue'), meta: { requiresAuth: true } },
   { path: '/plantas',           name: 'plantas',           component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },
   { path: '/plantas/:plantaId', name: 'atualizar-planta',  component: () => import('./views/AtualizarPlanta.vue'),  meta: { requiresAuth: true } },
   // perfil-especie now lives as a sub-tab inside MinhasPlantas — same host

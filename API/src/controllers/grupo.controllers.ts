@@ -45,6 +45,18 @@ export const getGrupo = async (req: Request, res: Response): Promise<void> => {
     }
 };
 
+/** Set the grupo's description (append-only GrupoBio history). */
+export const updateGrupoBio = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        const bio = typeof req.body?.bio === 'string' ? req.body.bio : '';
+        const data = await GrupoService.updateBio(req.params.grupoId, String(req.user.id), bio);
+        res.status(200).json(data);
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
 export const updateGrupo = async (req: Request, res: Response): Promise<void> => {
     try {
         if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }

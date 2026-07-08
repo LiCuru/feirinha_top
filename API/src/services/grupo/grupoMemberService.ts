@@ -52,11 +52,22 @@ export class GrupoMemberService {
                     select: {
                         id: true,
                         email: true,
+                        username_slug: true,
                         usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
+                        // Current avatar + bio — the "Nosso perfil" member cards
+                        // render these like the public user directory does.
+                        usuario_imagens: {
+                            where: { on_display: true, imagem: { deleted: false } },
+                            orderBy: { timestamp: 'desc' },
+                            take: 1,
+                            select: { imagem: { select: { imagem_url: true } } },
+                        },
+                        usuario_bios: { orderBy: { created_at: 'desc' }, take: 1, select: { bio: true } },
                     },
                 },
                 grupo_funcionalidades: {
-                    where: { deleted_at: null },
+                    // Only accepted grants — pending invitations aren't members yet.
+                    where: { deleted_at: null, accepted_at: { not: null } },
                     orderBy: { granted_at: 'desc' },
                     select: {
                         id: true,
@@ -68,7 +79,15 @@ export class GrupoMemberService {
                             select: {
                                 id: true,
                                 email: true,
+                                username_slug: true,
                                 usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
+                                usuario_imagens: {
+                                    where: { on_display: true, imagem: { deleted: false } },
+                                    orderBy: { timestamp: 'desc' },
+                                    take: 1,
+                                    select: { imagem: { select: { imagem_url: true } } },
+                                },
+                                usuario_bios: { orderBy: { created_at: 'desc' }, take: 1, select: { bio: true } },
                             },
                         },
                     },
@@ -82,6 +101,9 @@ export class GrupoMemberService {
             id: string;
             email: string;
             nome: string | null;
+            username_slug: string | null;
+            avatar_url: string | null;
+            bio: string | null;
             is_creator: boolean;
             grants: Array<{
                 id: string;
@@ -97,6 +119,9 @@ export class GrupoMemberService {
                 id: grupo.criador.id,
                 email: grupo.criador.email,
                 nome: grupo.criador.usuario_nomes[0]?.nome ?? null,
+                username_slug: grupo.criador.username_slug,
+                avatar_url: grupo.criador.usuario_imagens[0]?.imagem?.imagem_url ?? null,
+                bio: grupo.criador.usuario_bios[0]?.bio ?? null,
                 is_creator: true,
                 grants: [],
             });
@@ -108,6 +133,9 @@ export class GrupoMemberService {
                 id: u.id,
                 email: u.email,
                 nome: u.usuario_nomes[0]?.nome ?? null,
+                username_slug: u.username_slug,
+                avatar_url: u.usuario_imagens[0]?.imagem?.imagem_url ?? null,
+                bio: u.usuario_bios[0]?.bio ?? null,
                 is_creator: u.id === grupo.created_by,
                 grants: [],
             };
@@ -206,22 +234,115 @@ export class GrupoMemberService {
             );
         }
 
-        return prisma.grupoUsuarioFuncionalidadeAcesso.create({
+        // First grant for a non-member becomes a *pending invitation*
+        // (accepted_at NULL): the invitee sees it in /grupos and only joins —
+        // and appears as a member — after accepting (LGPD-friendly consent
+        // step). Grants to someone who is already a member apply immediately.
+        const grupoRow = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
+        const acceptedGrant = await prisma.grupoUsuarioFuncionalidadeAcesso.findFirst({
+            where: { grupo_id: grupoId, usuario_id: targetUserId, deleted_at: null, accepted_at: { not: null } },
+            select: { id: true },
+        });
+        const isMember = grupoRow?.created_by === targetUserId || acceptedGrant !== null;
+
+        const created = await prisma.grupoUsuarioFuncionalidadeAcesso.create({
             data: {
                 grupo_id: grupoId,
                 usuario_id: targetUserId,
                 funcionalidade_id: funcionalidadeId,
                 acesso_id: acessoId,
                 granted_by: granterId,
+                accepted_at: isMember ? new Date() : null,
             },
             select: {
                 id: true,
                 granted_at: true,
+                accepted_at: true,
                 funcionalidade: { select: { id: true, funcionalidade: true } },
                 acesso: { select: { id: true, acesso: true } },
                 usuario: { select: { id: true, email: true } },
             },
         });
+        return { ...created, pending: created.accepted_at === null };
+    }
+
+    // ── Invitations (pending first-time grants) ─────────────────────────────
+    /**
+     * Pending invitations for the user, grouped by grupo — each carries the
+     * grupo's name, who invited, and the offered permissions.
+     */
+    static async listMyInvites(userId: string) {
+        const rows = await prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+            where: { usuario_id: userId, deleted_at: null, accepted_at: null },
+            orderBy: { granted_at: 'asc' },
+            select: {
+                id: true,
+                granted_at: true,
+                grupo: {
+                    select: {
+                        id: true,
+                        username_slug: true,
+                        grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
+                    },
+                },
+                granter: {
+                    select: {
+                        email: true,
+                        usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
+                    },
+                },
+                funcionalidade: { select: { funcionalidade: true } },
+                acesso: { select: { acesso: true } },
+            },
+        });
+
+        const byGrupo = new Map<string, {
+            grupo_id: string;
+            grupo_nome: string | null;
+            grupo_slug: string | null;
+            convidado_por: string | null;
+            granted_at: Date;
+            permissoes: { funcionalidade: string; acesso: string }[];
+        }>();
+        for (const r of rows) {
+            let inv = byGrupo.get(r.grupo.id);
+            if (!inv) {
+                inv = {
+                    grupo_id: r.grupo.id,
+                    grupo_nome: r.grupo.grupo_nomes[0]?.nome ?? null,
+                    grupo_slug: r.grupo.username_slug,
+                    convidado_por: r.granter.usuario_nomes[0]?.nome ?? r.granter.email,
+                    granted_at: r.granted_at,
+                    permissoes: [],
+                };
+                byGrupo.set(r.grupo.id, inv);
+            }
+            inv.permissoes.push({
+                funcionalidade: r.funcionalidade.funcionalidade,
+                acesso: r.acesso.acesso,
+            });
+        }
+        return [...byGrupo.values()];
+    }
+
+    /** Accept every pending grant this user has on the grupo. */
+    static async acceptInvite(userId: string, grupoId: string) {
+        const result = await prisma.grupoUsuarioFuncionalidadeAcesso.updateMany({
+            where: { grupo_id: grupoId, usuario_id: userId, deleted_at: null, accepted_at: null },
+            data: { accepted_at: new Date() },
+        });
+        if (result.count === 0) throw new NotFoundError('Convite');
+        return { accepted: result.count };
+    }
+
+    /** Decline: soft-delete every pending grant this user has on the grupo. */
+    static async declineInvite(userId: string, grupoId: string) {
+        const result = await prisma.grupoUsuarioFuncionalidadeAcesso.updateMany({
+            where: { grupo_id: grupoId, usuario_id: userId, deleted_at: null, accepted_at: null },
+            data: { deleted_at: new Date(), deleted_by: userId },
+        });
+        if (result.count === 0) throw new NotFoundError('Convite');
+        return { declined: result.count };
     }
 
     /**

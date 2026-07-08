@@ -53,6 +53,8 @@ export class GrupoAuthService {
                 funcionalidade_id: ids.funcionalidadeId,
                 acesso_id: ids.acessoId,
                 deleted_at: null,
+                // Pending invitations (accepted_at NULL) confer nothing yet.
+                accepted_at: { not: null },
             },
             select: { id: true },
         });
@@ -73,7 +75,8 @@ export class GrupoAuthService {
     static async canView(usuarioId: string, grupoId: string): Promise<boolean> {
         if (await this.canManage(usuarioId, grupoId)) return true;
         const anyGrant = await prisma.grupoUsuarioFuncionalidadeAcesso.findFirst({
-            where: { grupo_id: grupoId, usuario_id: usuarioId, deleted_at: null },
+            // accepted_at NULL = pending invitation — no access until accepted.
+            where: { grupo_id: grupoId, usuario_id: usuarioId, deleted_at: null, accepted_at: { not: null } },
             select: { id: true },
         });
         return anyGrant !== null;

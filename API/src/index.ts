@@ -30,7 +30,7 @@ import { getFullProfile, updateNome, updateBio, updateSlug, setAvatar } from './
 import { previewCep, listEnderecos, addEndereco, removeEndereco } from './controllers/userEndereco.controllers';
 import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
 import { listWhatsapp, addWhatsapp, removeWhatsapp } from './controllers/userWhatsapp.controllers';
-import { createGrupo, listMyGrupos, getGrupo, updateGrupo } from './controllers/grupo.controllers';
+import { createGrupo, listMyGrupos, getGrupo, updateGrupo, updateGrupoBio } from './controllers/grupo.controllers';
 import {
     updateGrupoNome,
     previewGrupoCep, listGrupoEnderecos, addGrupoEndereco, removeGrupoEndereco,
@@ -41,7 +41,7 @@ import {
 import {
     grupoIdParams, grupoEnderecoParams, grupoSocialParams, grupoWhatsappParams,
     enderecoIdParams, socialProfileIdParams, whatsappIdParams,
-    updateNomeBody, updateSlugBody, setAvatarBody,
+    updateNomeBody, updateSlugBody, setAvatarBody, updateGrupoBioBody,
     cepPreviewBody, addEnderecoBody, socialProfileBody, whatsappBody,
     createGrupoBody, updateGrupoBody,
     grupoGrantParams, grantAccessBody,
@@ -164,6 +164,7 @@ import {
     listFuncionalidadesAuth, listAcessosAuth,
     listGrupoMembers, searchGrupoUserCandidates,
     grantGrupoMemberAccess, revokeGrupoMemberAccess,
+    listMyGrupoConvites, acceptGrupoConvite, declineGrupoConvite,
 } from './controllers/grupoMember.controllers';
 
 // Import 2FA specific controllers
@@ -653,11 +654,14 @@ taskRouter.delete('/auth/profile/whatsapp/:whatsappId',  ...A, validateParams(wh
 // ── Grupo CRUD ─────────────────────────────────────────────────────────────
 taskRouter.post('/auth/grupos',          ...A, validateBody(createGrupoBody),                                    createGrupo);
 taskRouter.get('/auth/grupos',           ...A,                                                                   listMyGrupos);
+// Invitations — registered before /:grupoId so "convites" isn't captured as an id.
+taskRouter.get('/auth/grupos/convites',  ...A,                                                                   listMyGrupoConvites);
 taskRouter.get('/auth/grupos/:grupoId',  ...A, validateParams(grupoIdParams),                                    getGrupo);
 taskRouter.put('/auth/grupos/:grupoId',  ...A, validateParams(grupoIdParams), validateBody(updateGrupoBody),     updateGrupo);
 
 // ── Grupo sub-resources ────────────────────────────────────────────────────
 taskRouter.put('/auth/grupos/:grupoId/nome',                        ...A, validateParams(grupoIdParams),       validateBody(updateNomeBody),     updateGrupoNome);
+taskRouter.put('/auth/grupos/:grupoId/bio',                         ...A, validateParams(grupoIdParams),       validateBody(updateGrupoBioBody), updateGrupoBio);
 
 taskRouter.post('/auth/grupos/:grupoId/enderecos/preview',          ...A, validateParams(grupoIdParams),       validateBody(cepPreviewBody),     previewGrupoCep);
 taskRouter.get('/auth/grupos/:grupoId/enderecos',                   ...A, validateParams(grupoIdParams),                                         listGrupoEnderecos);
@@ -680,6 +684,8 @@ taskRouter.delete('/auth/grupos/:grupoId/logo',                     ...A, valida
 taskRouter.get('/auth/access/funcionalidades',                              ...A, listFuncionalidadesAuth);
 taskRouter.get('/auth/access/acessos',                                      ...A, listAcessosAuth);
 
+taskRouter.post('/auth/grupos/:grupoId/convites/aceitar',                   ...A, validateParams(grupoIdParams),    acceptGrupoConvite);
+taskRouter.post('/auth/grupos/:grupoId/convites/recusar',                   ...A, validateParams(grupoIdParams),    declineGrupoConvite);
 taskRouter.get('/auth/grupos/:grupoId/members',                             ...A, validateParams(grupoIdParams),    listGrupoMembers);
 taskRouter.get('/auth/grupos/:grupoId/members/search',                      ...A, validateParams(grupoIdParams),    searchGrupoUserCandidates);
 taskRouter.post('/auth/grupos/:grupoId/grants',                             ...A, validateParams(grupoIdParams),    validateBody(grantAccessBody), grantGrupoMemberAccess);

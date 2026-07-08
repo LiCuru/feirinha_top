@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.updateGrupo = exports.getGrupo = exports.listMyGrupos = exports.createGrupo = void 0;
+exports.updateGrupo = exports.updateGrupoBio = exports.getGrupo = exports.listMyGrupos = exports.createGrupo = void 0;
 const grupoService_1 = require("../services/grupo/grupoService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
@@ -58,6 +58,22 @@ const getGrupo = async (req, res) => {
     }
 };
 exports.getGrupo = getGrupo;
+/** Set the grupo's description (append-only GrupoBio history). */
+const updateGrupoBio = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        const bio = typeof req.body?.bio === 'string' ? req.body.bio : '';
+        const data = await grupoService_1.GrupoService.updateBio(req.params.grupoId, String(req.user.id), bio);
+        res.status(200).json(data);
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.updateGrupoBio = updateGrupoBio;
 const updateGrupo = async (req, res) => {
     try {
         if (!req.user) {

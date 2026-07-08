@@ -407,10 +407,13 @@ taskRouter.delete('/auth/profile/whatsapp/:whatsappId', ...A, (0, validation_1.v
 // ── Grupo CRUD ─────────────────────────────────────────────────────────────
 taskRouter.post('/auth/grupos', ...A, (0, validation_1.validateBody)(validationPerfil_1.createGrupoBody), grupo_controllers_1.createGrupo);
 taskRouter.get('/auth/grupos', ...A, grupo_controllers_1.listMyGrupos);
+// Invitations — registered before /:grupoId so "convites" isn't captured as an id.
+taskRouter.get('/auth/grupos/convites', ...A, grupoMember_controllers_1.listMyGrupoConvites);
 taskRouter.get('/auth/grupos/:grupoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupo_controllers_1.getGrupo);
 taskRouter.put('/auth/grupos/:grupoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateGrupoBody), grupo_controllers_1.updateGrupo);
 // ── Grupo sub-resources ────────────────────────────────────────────────────
 taskRouter.put('/auth/grupos/:grupoId/nome', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateNomeBody), grupoSubresources_controllers_1.updateGrupoNome);
+taskRouter.put('/auth/grupos/:grupoId/bio', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateGrupoBioBody), grupo_controllers_1.updateGrupoBio);
 taskRouter.post('/auth/grupos/:grupoId/enderecos/preview', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.cepPreviewBody), grupoSubresources_controllers_1.previewGrupoCep);
 taskRouter.get('/auth/grupos/:grupoId/enderecos', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoSubresources_controllers_1.listGrupoEnderecos);
 taskRouter.post('/auth/grupos/:grupoId/enderecos', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.addEnderecoBody), grupoSubresources_controllers_1.addGrupoEndereco);
@@ -427,6 +430,8 @@ taskRouter.delete('/auth/grupos/:grupoId/logo', ...A, (0, validation_1.validateP
 // ── Grupo member access ────────────────────────────────────────────────────
 taskRouter.get('/auth/access/funcionalidades', ...A, grupoMember_controllers_1.listFuncionalidadesAuth);
 taskRouter.get('/auth/access/acessos', ...A, grupoMember_controllers_1.listAcessosAuth);
+taskRouter.post('/auth/grupos/:grupoId/convites/aceitar', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.acceptGrupoConvite);
+taskRouter.post('/auth/grupos/:grupoId/convites/recusar', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.declineGrupoConvite);
 taskRouter.get('/auth/grupos/:grupoId/members', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.listGrupoMembers);
 taskRouter.get('/auth/grupos/:grupoId/members/search', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.searchGrupoUserCandidates);
 taskRouter.post('/auth/grupos/:grupoId/grants', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.grantAccessBody), grupoMember_controllers_1.grantGrupoMemberAccess);

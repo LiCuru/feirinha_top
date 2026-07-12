@@ -183,10 +183,62 @@
                     <!-- ── Produtos artesanais — handmade-product cards. Same card
                          chrome as a planta, but without espécie/plantio/colheita:
                          only photos, name, description, visibility + processamentos. -->
-                    <n-space v-if="produtos.length > 0" vertical :size="88" style="margin-bottom: 16px;">
+                    <n-space v-if="produtos.length > 0" vertical :size="88" style="margin-bottom: 88px;">
                         <n-card v-for="pr in produtos" :key="pr.id" class="planta-card" size="small" :bordered="true">
-                            <!-- Top row: visibility / delete (no espécie-profile link). -->
-                            <div class="planta-card-top-actions" style="justify-content: flex-end;">
+                            <!--
+                              Top row: main title at the left corner (name), on the same line as the
+                              visibility / delete icons at the right. Produtos artesanais have no
+                              espécie, so the avatar is a generic handmade mark and the title is not a
+                              link. Name stays editable via the pencil.
+                            -->
+                            <div class="planta-card-top-actions">
+                                <div v-if="editingProdutoNomeForId !== pr.id" class="produto-seller titulo-topo">
+                                    <n-avatar round :size="28" class="seller-avatar produto-avatar">🧺</n-avatar>
+                                    <div class="titulo-texto">
+                                        <div class="titulo-linha">
+                                            <span class="produto-seller-nome titulo-nome">{{ pr.nome ?? '(sem nome)' }}</span>
+                                            <n-button
+                                                text
+                                                size="tiny"
+                                                class="inline-edit-pencil"
+                                                title="Editar nome"
+                                                @click="startEditProdutoNome(pr)"
+                                            >
+                                                <template #icon>
+                                                    <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                                </template>
+                                            </n-button>
+                                        </div>
+                                        <span v-if="pr.nome_creator" class="titulo-autor">
+                                            <UserChip :user="pr.nome_creator" />
+                                        </span>
+                                    </div>
+                                </div>
+                                <div v-else class="produto-seller titulo-topo titulo-editing">
+                                    <n-input
+                                        v-model:value="produtoNomeEditInput"
+                                        size="small"
+                                        :disabled="savingProdutoNomeId === pr.id"
+                                        maxlength="255"
+                                        @keyup.enter="saveProdutoNome(pr)"
+                                        @keyup.escape="cancelEditProdutoNome"
+                                        style="max-width: 320px;"
+                                    />
+                                    <n-space style="margin-top: 4px; gap: 4px;">
+                                        <n-button
+                                            size="tiny"
+                                            type="primary"
+                                            :loading="savingProdutoNomeId === pr.id"
+                                            :disabled="!produtoNomeEditInput.trim() || produtoNomeEditInput.trim().length < 2"
+                                            @click="saveProdutoNome(pr)"
+                                        >
+                                            Salvar
+                                        </n-button>
+                                        <n-button size="tiny" :disabled="savingProdutoNomeId === pr.id" @click="cancelEditProdutoNome">
+                                            Cancelar
+                                        </n-button>
+                                    </n-space>
+                                </div>
                                 <div style="display: flex; align-items: center; gap: 8px;">
                                 <n-tag v-if="pr.denounced" type="error" size="small">Denunciado</n-tag>
                                 <n-dropdown
@@ -284,56 +336,6 @@
                                 </n-button>
                             </div>
 
-                            <!-- Editable name -->
-                            <div
-                                style="margin-top: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;"
-                            >
-                                <div style="flex: 1; min-width: 200px;">
-                                    <template v-if="editingProdutoNomeForId !== pr.id">
-                                        <n-text strong style="font-size: 1.3rem; font-weight: 700;">{{ pr.nome ?? '(sem nome)' }}</n-text>
-                                        <n-button
-                                            text
-                                            size="tiny"
-                                            class="inline-edit-pencil"
-                                            title="Editar nome"
-                                            @click="startEditProdutoNome(pr)"
-                                        >
-                                            <template #icon>
-                                                <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
-                                            </template>
-                                        </n-button>
-                                        <span v-if="pr.nome_creator" style="margin-left: 6px;">
-                                            <UserChip :user="pr.nome_creator" />
-                                        </span>
-                                    </template>
-                                    <template v-else>
-                                        <n-input
-                                            v-model:value="produtoNomeEditInput"
-                                            size="small"
-                                            :disabled="savingProdutoNomeId === pr.id"
-                                            maxlength="255"
-                                            @keyup.enter="saveProdutoNome(pr)"
-                                            @keyup.escape="cancelEditProdutoNome"
-                                            style="max-width: 320px;"
-                                        />
-                                        <n-space style="margin-top: 4px; gap: 4px;">
-                                            <n-button
-                                                size="tiny"
-                                                type="primary"
-                                                :loading="savingProdutoNomeId === pr.id"
-                                                :disabled="!produtoNomeEditInput.trim() || produtoNomeEditInput.trim().length < 2"
-                                                @click="saveProdutoNome(pr)"
-                                            >
-                                                Salvar
-                                            </n-button>
-                                            <n-button size="tiny" :disabled="savingProdutoNomeId === pr.id" @click="cancelEditProdutoNome">
-                                                Cancelar
-                                            </n-button>
-                                        </n-space>
-                                    </template>
-                                </div>
-                            </div>
-
                             <!-- Editable description -->
                             <div style="margin-top: 8px;">
                                 <template v-if="editingProdutoDescricaoForId !== pr.id">
@@ -378,63 +380,120 @@
                                 </template>
                             </div>
 
-                            <!-- Processamentos — hang directly off the produto. -->
+                            <!-- Processamentos — hang directly off the produto. Mirrors the
+                                 planta card: active list + a "Ver excluídos" toggle that lists
+                                 soft-deleted processamentos with a Restaurar (recover) action. -->
                             <div class="plantios-list" style="margin-top: 12px;">
                                 <div class="plantios-list-header">
                                     <span style="display: flex; align-items: center; gap: 6px;">
                                         <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg>
-                                        <span>Processamentos ({{ processamentosByProduto[pr.id]?.length ?? 0 }})</span>
+                                        <span>Processamentos{{ isViewingDeletedProcessamentosForProduto(pr.id) ? ' excluídos' : '' }}
+                                        ({{ isViewingDeletedProcessamentosForProduto(pr.id)
+                                            ? (deletedProcessamentosByProduto[pr.id]?.length ?? 0)
+                                            : (processamentosByProduto[pr.id]?.length ?? 0) }})</span>
                                     </span>
-                                </div>
-
-                                <n-spin v-if="processamentosByProdutoLoading.includes(pr.id)" size="small" />
-                                <n-empty
-                                    v-else-if="(processamentosByProduto[pr.id]?.length ?? 0) === 0"
-                                    description="Nenhum processamento cadastrado"
-                                    size="small"
-                                    style="padding: 8px 0;"
-                                />
-                                <div
-                                    v-for="proc in processamentosByProduto[pr.id] ?? []"
-                                    :key="proc.id"
-                                    class="plantio-row plantio-row-clickable"
-                                    role="button"
-                                    tabindex="0"
-                                    @click="openProcessamentoDetail(proc)"
-                                    @keyup.enter="openProcessamentoDetail(proc)"
-                                >
-                                    <div v-if="proc.imagem_url" class="plantio-row-thumb">
-                                        <img :src="proc.imagem_url" alt="" />
-                                    </div>
-                                    <n-icon v-else :size="20" style="align-self: center; flex-shrink: 0; opacity: 0.5;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon>
-                                    <div class="plantio-row-body">
-                                        <div class="plantio-row-meta">
-                                            <span class="plantio-row-date">{{ procTipoLabel(proc.tipo) }}</span>
-                                            <UserChip v-if="proc.creator" :user="proc.creator" />
-                                        </div>
-                                        <div class="plantio-row-desc">
-                                            {{ proc.data_processamento
-                                                ? new Date(proc.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
-                                                : 'Data não informada' }}<template v-if="proc.lote"> · lote {{ proc.lote }}</template>
-                                        </div>
-                                    </div>
-                                    <svg class="plantio-row-action" :title="VIS_LABELS_M[proc.visibility]" viewBox="0 0 24 24" style="width: 14px; height: 14px; opacity: 0.6;">
-                                        <path v-if="proc.visibility === 'private'" fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/>
-                                        <path v-else-if="proc.visibility === 'public'" fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
-                                        <path v-else fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/>
-                                    </svg>
                                     <n-button
                                         text
                                         size="tiny"
-                                        type="error"
-                                        class="plantio-row-action"
-                                        title="Excluir processamento"
-                                        :loading="processamentoActionId === proc.id"
-                                        @click.stop="confirmDeleteProdutoProcessamento(proc.id, pr.id)"
+                                        :loading="deletedProcessamentosByProdutoLoading.includes(pr.id)"
+                                        @click="toggleDeletedProcessamentosViewForProduto(pr.id)"
                                     >
-                                        <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
+                                        {{ isViewingDeletedProcessamentosForProduto(pr.id) ? '↩ Ver ativos' : '🗑 Ver excluídos' }}
                                     </n-button>
                                 </div>
+
+                                <!-- ACTIVE processamentos -->
+                                <template v-if="!isViewingDeletedProcessamentosForProduto(pr.id)">
+                                    <n-spin v-if="processamentosByProdutoLoading.includes(pr.id)" size="small" />
+                                    <n-empty
+                                        v-else-if="(processamentosByProduto[pr.id]?.length ?? 0) === 0"
+                                        description="Nenhum processamento cadastrado"
+                                        size="small"
+                                        style="padding: 8px 0;"
+                                    />
+                                    <div
+                                        v-for="proc in processamentosByProduto[pr.id] ?? []"
+                                        :key="proc.id"
+                                        class="plantio-row plantio-row-clickable"
+                                        role="button"
+                                        tabindex="0"
+                                        @click="openProcessamentoDetail(proc)"
+                                        @keyup.enter="openProcessamentoDetail(proc)"
+                                    >
+                                        <div v-if="proc.imagem_url" class="plantio-row-thumb">
+                                            <img :src="proc.imagem_url" alt="" />
+                                        </div>
+                                        <n-icon v-else :size="20" style="align-self: center; flex-shrink: 0; opacity: 0.5;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon>
+                                        <div class="plantio-row-body">
+                                            <div class="plantio-row-meta">
+                                                <span class="plantio-row-date">{{ procTipoLabel(proc.tipo) }}</span>
+                                                <UserChip v-if="proc.creator" :user="proc.creator" />
+                                            </div>
+                                            <div class="plantio-row-desc">
+                                                {{ proc.data_processamento
+                                                    ? new Date(proc.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                    : 'Data não informada' }}<template v-if="proc.lote"> · lote {{ proc.lote }}</template>
+                                            </div>
+                                        </div>
+                                        <svg class="plantio-row-action" :title="VIS_LABELS_M[proc.visibility]" viewBox="0 0 24 24" style="width: 14px; height: 14px; opacity: 0.6;">
+                                            <path v-if="proc.visibility === 'private'" fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/>
+                                            <path v-else-if="proc.visibility === 'public'" fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
+                                            <path v-else fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/>
+                                        </svg>
+                                        <n-button
+                                            text
+                                            size="tiny"
+                                            type="error"
+                                            class="plantio-row-action"
+                                            title="Excluir processamento"
+                                            :loading="processamentoActionId === proc.id"
+                                            @click.stop="confirmDeleteProdutoProcessamento(proc.id, pr.id)"
+                                        >
+                                            <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
+                                        </n-button>
+                                    </div>
+                                </template>
+
+                                <!-- DELETED processamentos -->
+                                <template v-else>
+                                    <n-empty
+                                        v-if="(deletedProcessamentosByProduto[pr.id]?.length ?? 0) === 0"
+                                        description="Nenhum processamento excluído"
+                                        size="small"
+                                        style="padding: 8px 0;"
+                                    />
+                                    <div
+                                        v-for="proc in deletedProcessamentosByProduto[pr.id] ?? []"
+                                        :key="proc.id"
+                                        class="plantio-row plantio-row-deleted"
+                                    >
+                                        <div v-if="proc.imagem_url" class="plantio-row-thumb">
+                                            <img :src="proc.imagem_url" alt="" />
+                                        </div>
+                                        <n-icon v-else :size="20" style="align-self: center; flex-shrink: 0; opacity: 0.5;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon>
+                                        <div class="plantio-row-body">
+                                            <div class="plantio-row-meta">
+                                                <span class="plantio-row-date">{{ procTipoLabel(proc.tipo) }}</span>
+                                            </div>
+                                            <div class="plantio-row-desc">
+                                                {{ proc.data_processamento
+                                                    ? new Date(proc.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                    : 'Data não informada' }}<template v-if="proc.lote"> · lote {{ proc.lote }}</template>
+                                            </div>
+                                        </div>
+                                        <n-button
+                                            text
+                                            size="tiny"
+                                            type="success"
+                                            class="plantio-row-action"
+                                            title="Restaurar processamento"
+                                            :loading="processamentoActionId === proc.id"
+                                            @click="restoreProcessamentoForProduto(pr.id, proc.id)"
+                                        >
+                                            ↩ Restaurar
+                                        </n-button>
+                                    </div>
+                                </template>
                             </div>
 
                             <!-- + processamento (centered, attached to its section) -->
@@ -462,21 +521,70 @@
                     />
                     <n-space v-else-if="filteredPlantas.length > 0" vertical :size="88" style="margin-bottom: 16px;">
                         <n-card v-for="p in filteredPlantas" :key="p.id" class="planta-card" size="small" :bordered="true">
-                            <!-- Top row: espécie-profile link (left) + visibility / delete (right). -->
+                            <!--
+                              Top row: main title at the left corner (espécie avatar + name, linking
+                              to the espécie profile), on the same line as the visibility / delete
+                              icons at the right. The edit pencil / name-creator chip stop propagation
+                              so they don't trigger the navigation.
+                            -->
                             <div class="planta-card-top-actions">
-                                <n-button
-                                    text
-                                    size="small"
-                                    class="ver-especie-btn"
-                                    title="Dicas de cultivo (dados colaborativos)"
+                                <div
+                                    v-if="editingNomeForId !== p.id"
+                                    class="produto-seller titulo-topo"
+                                    :class="{ 'is-link': !!p.especie_id }"
+                                    title="Ver perfil da espécie (dados colaborativos)"
                                     @click="goToEspecieProfile(p.especie_id)"
                                 >
-                                    <template #icon>
-                                        <n-icon :size="16">
+                                    <n-avatar round :size="28" class="seller-avatar especie-avatar">
+                                        <n-icon :size="18">
                                             <svg viewBox="0 0 512 512" fill="currentColor"><path fill-rule="evenodd" d="M1 0L31 2L32 3L39 3L40 4L47 4L48 5L65 7L66 8L70 8L71 9L75 9L80 11L97 14L101 16L104 16L130 24L133 26L148 31L155 35L157 35L181 48L203 64L220 81L229 93L237 107L245 129L247 144L248 145L248 158L249 159L248 179L247 180L245 197L240 214L250 230L260 250L268 270L270 278L272 281L276 297L278 301L280 300L284 292L295 276L312 257L312 252L310 247L309 234L308 233L308 211L309 210L309 204L311 199L311 195L315 184L325 166L345 145L354 138L372 127L391 118L416 109L462 98L481 96L482 95L489 95L490 94L510 93L510 104L509 105L509 114L508 115L508 123L507 124L505 143L504 144L502 158L497 178L492 191L492 194L486 207L485 212L475 232L459 255L445 269L434 277L421 284L410 288L397 290L396 291L375 292L378 271L388 244L402 219L410 207L423 191L421 190L412 197L388 220L367 245L339 286L324 314L318 323L307 346L305 354L303 357L303 360L299 370L294 391L295 393L295 403L296 404L296 414L297 415L297 429L298 430L299 494L296 501L290 507L281 511L269 510L261 505L256 498L254 490L254 448L253 447L253 432L252 431L252 416L251 415L250 396L249 395L248 379L247 378L247 372L246 371L243 348L241 343L238 325L233 310L232 303L220 271L217 266L211 250L200 229L200 227L182 194L155 151L133 121L132 123L137 132L137 134L144 149L156 185L163 215L164 226L165 227L166 250L167 252L140 251L135 249L127 248L121 245L116 244L100 236L91 230L71 212L58 196L46 177L34 153L24 127L24 124L15 96L15 92L11 79L9 64L7 58L6 46L4 39L3 23L2 22L1 0Z"/></svg>
                                         </n-icon>
-                                    </template>
-                                </n-button>
+                                    </n-avatar>
+                                    <div class="titulo-texto">
+                                        <div class="titulo-linha">
+                                            <span class="produto-seller-nome titulo-nome">{{ p.nome ?? '(sem nome)' }}</span>
+                                            <n-button
+                                                text
+                                                size="tiny"
+                                                class="inline-edit-pencil"
+                                                title="Editar nome"
+                                                @click.stop="startEditNome(p)"
+                                            >
+                                                <template #icon>
+                                                    <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                                </template>
+                                            </n-button>
+                                        </div>
+                                        <span v-if="p.nome_creator" class="titulo-autor" @click.stop>
+                                            <UserChip :user="p.nome_creator" />
+                                        </span>
+                                    </div>
+                                </div>
+                                <div v-else class="produto-seller titulo-topo titulo-editing">
+                                    <n-input
+                                        v-model:value="nomeEditInput"
+                                        size="small"
+                                        :disabled="savingNomeId === p.id"
+                                        maxlength="255"
+                                        @keyup.enter="saveNome(p)"
+                                        @keyup.escape="cancelEditNome"
+                                        style="max-width: 320px;"
+                                    />
+                                    <n-space style="margin-top: 4px; gap: 4px;">
+                                        <n-button
+                                            size="tiny"
+                                            type="primary"
+                                            :loading="savingNomeId === p.id"
+                                            :disabled="!nomeEditInput.trim() || nomeEditInput.trim().length < 2"
+                                            @click="saveNome(p)"
+                                        >
+                                            Salvar
+                                        </n-button>
+                                        <n-button size="tiny" :disabled="savingNomeId === p.id" @click="cancelEditNome">
+                                            Cancelar
+                                        </n-button>
+                                    </n-space>
+                                </div>
                                 <div style="display: flex; align-items: center; gap: 8px;">
                                 <n-tag v-if="p.denounced" type="error" size="small">Denunciada</n-tag>
                                 <n-dropdown
@@ -572,58 +680,6 @@
                                 <n-button type="primary" :loading="plantaPhotoUploadingId === p.id" @click="triggerPlantaPhotoPicker(p.id)">
                                     <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>  <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
                                 </n-button>
-                            </div>
-
-                            <!-- Title + edit pencil + tags -->
-                            <div
-                                style="margin-top: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;"
-                            >
-                                <!-- Editable popular name -->
-                                <div style="flex: 1; min-width: 200px;">
-                                    <template v-if="editingNomeForId !== p.id">
-                                        <n-text strong style="font-size: 1.3rem; font-weight: 700;">{{ p.nome ?? '(sem nome)' }}</n-text>
-                                        <n-button
-                                            text
-                                            size="tiny"
-                                            class="inline-edit-pencil"
-                                            title="Editar nome"
-                                            @click="startEditNome(p)"
-                                        >
-                                            <template #icon>
-                                                <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
-                                            </template>
-                                        </n-button>
-                                        <span v-if="p.nome_creator" style="margin-left: 6px;">
-                                            <UserChip :user="p.nome_creator" />
-                                        </span>
-                                    </template>
-                                    <template v-else>
-                                        <n-input
-                                            v-model:value="nomeEditInput"
-                                            size="small"
-                                            :disabled="savingNomeId === p.id"
-                                            maxlength="255"
-                                            @keyup.enter="saveNome(p)"
-                                            @keyup.escape="cancelEditNome"
-                                            style="max-width: 320px;"
-                                        />
-                                        <n-space style="margin-top: 4px; gap: 4px;">
-                                            <n-button
-                                                size="tiny"
-                                                type="primary"
-                                                :loading="savingNomeId === p.id"
-                                                :disabled="!nomeEditInput.trim() || nomeEditInput.trim().length < 2"
-                                                @click="saveNome(p)"
-                                            >
-                                                Salvar
-                                            </n-button>
-                                            <n-button size="tiny" :disabled="savingNomeId === p.id" @click="cancelEditNome">
-                                                Cancelar
-                                            </n-button>
-                                        </n-space>
-                                    </template>
-                                </div>
-
                             </div>
 
                             <!-- Scientific name — read-only (shared botanical data) -->
@@ -4978,6 +5034,9 @@ const produtoImagemDeletingId = ref<string | null>(null)
 // Processamentos hanging off each produto (mirrors processamentosByPlanta).
 const processamentosByProduto        = ref<Record<string, ProcessamentoSummary[]>>({})
 const processamentosByProdutoLoading = ref<string[]>([])
+const deletedProcessamentosByProduto        = ref<Record<string, ProcessamentoSummary[]>>({})
+const deletedProcessamentosByProdutoLoading = ref<string[]>([])
+const viewingDeletedProcessamentosForProduto = ref<string[]>([])
 
 function setProdutoPhotoInputRef(produtoId: string, el: HTMLInputElement | null) {
   if (el) produtoPhotoInputRefs.value[produtoId] = el
@@ -5018,6 +5077,51 @@ async function loadProcessamentosForProduto(produtoId: string) {
 
 async function loadProcessamentosForAllProdutos() {
   await Promise.all(produtos.value.map((pr) => loadProcessamentosForProduto(pr.id)))
+}
+
+// ── Deleted / recover processamentos on the produto card (mirrors the planta card) ─
+function isViewingDeletedProcessamentosForProduto(produtoId: string) {
+  return viewingDeletedProcessamentosForProduto.value.includes(produtoId)
+}
+
+async function toggleDeletedProcessamentosViewForProduto(produtoId: string) {
+  if (isViewingDeletedProcessamentosForProduto(produtoId)) {
+    viewingDeletedProcessamentosForProduto.value = viewingDeletedProcessamentosForProduto.value.filter((id) => id !== produtoId)
+    return
+  }
+  deletedProcessamentosByProdutoLoading.value = [...deletedProcessamentosByProdutoLoading.value, produtoId]
+  try {
+    const res = await api.get(`/auth/produtos-artesanais/${produtoId}/processamentos/deleted`)
+    if (!res.ok) { message.error('Erro ao carregar processamentos excluídos'); return }
+    deletedProcessamentosByProduto.value = { ...deletedProcessamentosByProduto.value, [produtoId]: await res.json() }
+    viewingDeletedProcessamentosForProduto.value = [...viewingDeletedProcessamentosForProduto.value, produtoId]
+  } catch { message.error('Erro de conexão') }
+  finally {
+    deletedProcessamentosByProdutoLoading.value = deletedProcessamentosByProdutoLoading.value.filter((id) => id !== produtoId)
+  }
+}
+
+async function restoreProcessamentoForProduto(produtoId: string, processamentoId: string) {
+  processamentoActionId.value = processamentoId
+  try {
+    const res = await api.put(`/auth/processamentos/${processamentoId}/restore`)
+    if (!res.ok) { message.error('Erro ao restaurar processamento'); return }
+    message.success('Processamento restaurado')
+    const cached = deletedProcessamentosByProduto.value[produtoId]
+    if (cached) {
+      deletedProcessamentosByProduto.value = {
+        ...deletedProcessamentosByProduto.value,
+        [produtoId]: cached.filter((proc) => proc.id !== processamentoId),
+      }
+    }
+    const [r1, r2] = await Promise.all([
+      api.get(`/auth/produtos-artesanais/${produtoId}/processamentos`),
+      api.get(`/auth/produtos-artesanais/${produtoId}/processamentos/deleted`),
+    ])
+    if (r1.ok) processamentosByProduto.value = { ...processamentosByProduto.value, [produtoId]: await r1.json() }
+    if (r2.ok) deletedProcessamentosByProduto.value = { ...deletedProcessamentosByProduto.value, [produtoId]: await r2.json() }
+  } catch { message.error('Erro de conexão') }
+  finally { processamentoActionId.value = null }
 }
 
 // ── Create produto ──────────────────────────────────────────────────────────
@@ -5358,6 +5462,10 @@ async function confirmDeleteProdutoProcessamento(processamentoId: string, produt
     if (!res.ok) { message.error('Erro ao excluir processamento'); return }
     message.success('Processamento excluído (pode ser recuperado)')
     await loadProcessamentosForProduto(produtoId)
+    if (isViewingDeletedProcessamentosForProduto(produtoId)) {
+      const r = await api.get(`/auth/produtos-artesanais/${produtoId}/processamentos/deleted`)
+      if (r.ok) deletedProcessamentosByProduto.value = { ...deletedProcessamentosByProduto.value, [produtoId]: await r.json() }
+    }
   } catch { message.error('Erro de conexão') }
   finally { processamentoActionId.value = null }
 }
@@ -7096,27 +7204,94 @@ h1
     flex-wrap: wrap
     margin-bottom: 8px
 
-// Espécie-profile link in the plant card — uses the same leafy green as the
-// path stroke / app accent, including on hover/focus. Naive's `n-button text`
-// reads `--n-text-color` and friends, so we recolour those.
-.ver-especie-btn
-    --n-text-color: #4CAF50
-    --n-text-color-hover: #66BB6A
-    --n-text-color-pressed: #388E3C
-    --n-text-color-focus: #66BB6A
-    color: #4CAF50
-    font-weight: 500
-
 // On phones the plant card's default inner padding (and rounded border) eats
 // a chunk of the already-narrow viewport. Drop borders and padding so content
 // uses the full screen width.
 .planta-card
+    // Match Mercado's `.produto-card`: translucent white fill + 8px corners.
+    background-color: rgba(255, 255, 255, 0.04)
+    border-radius: 8px
     @media (max-width: 640px)
-        border-radius: 0
-        border-left: none
-        border-right: none
+        // Previously full-bleed on phones (border-radius: 0, no side borders);
+        // now kept as a contained rounded card so it matches the produto cards.
         :deep(.n-card__content)
             padding: 8px 0
+
+// Card title header — mirrors Mercado's ProdutoCard `.produto-seller`
+// (avatar + compact name row). Used by both the planta and produto-artesanal
+// cards so their titles read like the Mercado produto cards.
+.produto-seller
+    display: flex
+    align-items: center
+    gap: 10px
+    padding: 8px 10px
+    background-color: rgba(255, 255, 255, 0.03)
+    border-radius: 6px
+
+    &.is-link
+        cursor: pointer
+        &:hover
+            background-color: rgba(255, 255, 255, 0.06)
+
+// Title placed inside the top-actions row (left corner, same line as the
+// visibility / delete icons): fill the left, let the name truncate, and drop
+// the filled box so it blends with the bare icon buttons on the right.
+.produto-seller.titulo-topo
+    flex: 1
+    min-width: 0
+    padding: 2px 4px
+    background-color: transparent
+
+.produto-seller-nome
+    font-size: 0.85rem
+    color: rgba(255, 255, 255, 0.82)
+    font-weight: 500
+    white-space: nowrap
+    overflow: hidden
+    text-overflow: ellipsis
+
+// Text column beside the avatar: the name row on top, the author chip beneath.
+.titulo-texto
+    flex: 1
+    min-width: 0
+    display: flex
+    flex-direction: column
+    gap: 2px
+
+// Name + edit pencil right after it — the pencil hugs the end of the title text
+// (no `margin-left: auto`, so it does not get shoved to the card edge). The name
+// keeps natural width and truncates when long.
+.titulo-linha
+    display: flex
+    align-items: center
+    min-width: 0
+
+    .inline-edit-pencil
+        flex-shrink: 0
+
+// Author (name-creator) chip, sitting right beneath the title.
+.titulo-autor
+    display: inline-flex
+    align-items: center
+    font-size: 0.75rem
+
+// Natural width, truncating when long (via .produto-seller-nome's ellipsis), so
+// a short name leaves room for the pencil's `margin-left: auto` to sit it right.
+.titulo-nome
+    min-width: 0
+
+.seller-avatar
+    flex-shrink: 0
+
+// Espécie plant-icon avatar (planta cards) — brand-green tint.
+.especie-avatar
+    background-color: rgba(127, 231, 196, 0.15)
+    color: #7fe7c4
+
+// Generic handmade-product avatar (produto artesanal cards).
+.produto-avatar
+    background-color: rgba(255, 255, 255, 0.08)
+    font-size: 0.95rem
 
 .inline-edit-pencil
     margin-left: 6px

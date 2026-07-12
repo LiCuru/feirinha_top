@@ -32,7 +32,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, RouterView } from 'vue-router'
 import TopMenu from './components/TopMenu.vue'
 import { darkTheme } from 'naive-ui'
@@ -43,14 +43,47 @@ const route = useRoute()
 // Logged in AND not on a guest route (login). Keeps the menu off the login page
 // even in the brief authenticated-but-not-yet-redirected window after sign-in.
 const showShell = computed(() => authStore.isAuthenticated && !route.meta.requiresGuest)
+
+// Pin the app-shell height to the visually-visible viewport. visualViewport
+// reports the real visible area (excluding the collapsing browser toolbar, the
+// system nav bar, and any open keyboard); CSS 100dvh/100vh can transiently
+// overshoot it on Chrome for Android, which clipped the bottom bar. Kept in
+// sync on the events that change that height.
+function syncViewportHeight() {
+  const h = window.visualViewport?.height ?? window.innerHeight
+  document.documentElement.style.setProperty('--app-vh', `${h}px`)
+}
+
+const vv = typeof window !== 'undefined' ? window.visualViewport : null
+
+onMounted(() => {
+  syncViewportHeight()
+  vv?.addEventListener('resize', syncViewportHeight)
+  window.addEventListener('resize', syncViewportHeight)
+  window.addEventListener('orientationchange', syncViewportHeight)
+})
+
+onBeforeUnmount(() => {
+  vv?.removeEventListener('resize', syncViewportHeight)
+  window.removeEventListener('resize', syncViewportHeight)
+  window.removeEventListener('orientationchange', syncViewportHeight)
+})
 </script>
 
 <style scoped lang="sass">
 .app-shell
   display: flex
   flex-direction: column
+  // `--app-vh` is set from window.visualViewport.height (see script) so the
+  // shell matches the *actually-visible* area. Chrome for Android reports
+  // 100dvh/100vh taller than the visible viewport during toolbar/system-bar
+  // transitions; with `overflow: hidden` that pushed the last flex child (the
+  // teleported bottom bar) below the fold and clipped it — the intermittent
+  // "hidden bottom menu". 100vh/100dvh remain as fallbacks before the script
+  // runs or where visualViewport is unavailable.
   height: 100vh
   height: 100dvh
+  height: var(--app-vh, 100dvh)
   overflow: hidden
 
 // TopMenu wrapper — fixed-height top of the shell.

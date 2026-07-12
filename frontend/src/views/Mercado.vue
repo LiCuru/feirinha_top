@@ -78,7 +78,7 @@
           <!-- View title — same shape EspecieProfile uses (centered .container -->
           <!-- wrapper, `view-titulo` matches that view's h1 styling). -->
           <div class="container">
-            <h1 class="view-titulo">Sementes</h1>
+            <h1 class="view-titulo">Feirinha</h1>
           </div>
           <div class="container search-container">
             <n-input v-model:value="busca" placeholder="Buscar produtos…" clearable @update:value="onBuscaInput" />

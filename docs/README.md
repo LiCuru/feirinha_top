@@ -32,6 +32,39 @@ Este projeto está estruturado como um monorepo contendo a API, o frontend e doc
 
 **frontend** - Vuejs com typescript
 
+## Índice da documentação (docs/)
+
+*Atualizado em 12 JUL 2026.* Resumo de todos os documentos desta pasta.
+
+**Estratégia, produto e planejamento**
+- [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) — Avaliação do escopo do MVP, plano de validação (1 artesã + grupo de 12 agricultores) e o cronograma decidido; correção de escopo (o produto é principalmente **hortaliças**, não só sementes).
+- [DELIVERY_ROADMAP.md](DELIVERY_ROADMAP.md) — Roadmap de entrega na postura **Path 1 (entrega própria/operador)**: estimativas em dias-ativos pelo ritmo de commits, gates **M1** (piloto, ~jul/2027) e **M2** (grupo completo + entrega + dinheiro, ~jan/2028), fluxos de cibersegurança/LGPD/fiscal e o Gantt.
+- [SESSION_NOTES_2026-07-08_MVP_AND_PWA.md](SESSION_NOTES_2026-07-08_MVP_AND_PWA.md) — Notas de sessão (índice de temas 1–22): estratégia de MVP, PWA, segurança, desenvolvimento guiado por UX, como abordar os agricultores, e a rede loopback/`localhost`.
+- [FIRST_MEETING_DEMO_PLAN.md](FIRST_MEETING_DEMO_PLAN.md) — O que demonstrar na primeira reunião, em que ordem, e o que decidir na mesa vs. o que levar para os agricultores responderem.
+- [DEMO_SHOT_LIST.md](DEMO_SHOT_LIST.md) — Roteiro de gravação (3 fluxos: anunciar, comprar, grupo) para o vídeo da primeira reunião, com **linhas de narração em português**.
+- [MONETIZACAO.md](MONETIZACAO.md) — Estratégia de monetização: por que não cobrar cedo (o catálogo crioulo depende do efeito de rede).
+- [artisan-process-photos-plan.md](artisan-process-photos-plan.md) — Plano (adiado) para fotos do processo de produção do artesão.
+
+**Arquitetura e código**
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Documentação de arquitetura (monorepo: API Node.js/REST + SPA Vue 3).
+- [controller-services-plan.md](controller-services-plan.md) — Plano de implementação de *services* para os controllers da API.
+- [TOOLCHAIN_AND_DEPENDENCIES.md](TOOLCHAIN_AND_DEPENDENCIES.md) — Guia de build, instalação e segurança das dependências.
+
+**Deploy e infraestrutura**
+- [DIGITALOCEAN_K8S_DEPLOYMENT.md](DIGITALOCEAN_K8S_DEPLOYMENT.md) — Deploy no Kubernetes da DigitalOcean via GitHub Actions.
+- [MULTI_ENVIRONMENT_DEPLOYMENT.md](MULTI_ENVIRONMENT_DEPLOYMENT.md) — Deploy em *staging* e produção usando o GHCR.
+- [MULTI_REPO_CI_CD.md](MULTI_REPO_CI_CD.md) — Estratégia de CI/CD multi-repositório para Kubernetes.
+- [configuracao_do_VPS.md](configuracao_do_VPS.md) — Passo a passo de configuração do VPS.
+
+**Git e CI/CD**
+- [GITHUB_ACTIONS_SETUP.md](GITHUB_ACTIONS_SETUP.md) — Configuração do CI/CD com GitHub Actions.
+- [GITHUB_TOKEN_PERMISSIONS.md](GITHUB_TOKEN_PERMISSIONS.md) — Permissões de tokens do GitHub para commits, push, Actions e deploy.
+- [GIT_MERGE_AND_PULL_GUIDE.md](GIT_MERGE_AND_PULL_GUIDE.md) — Referência completa de `git merge` e `git pull`.
+
+**Outros**
+- [LEIAME.md](LEIAME.md) — Boas-vindas e documentação para manutenção e coletivização do código (esquerdacompra.com).
+- [README.md](README.md) — Este arquivo: estrutura do projeto, Docker e como rodar.
+
 ## Docker e os containers
 
 O arquivo `compose.yaml` é para a configuração do Docker, para que o frontend, o backend e o banco de dados ambos rodem e se comuniquem. :shamrock:.

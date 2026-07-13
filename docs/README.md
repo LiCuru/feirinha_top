@@ -37,6 +37,7 @@ Este projeto está estruturado como um monorepo contendo a API, o frontend e doc
 *Atualizado em 12 JUL 2026.* Resumo de todos os documentos desta pasta.
 
 **Estratégia, produto e planejamento**
+- [CONCLUSIONS.md](CONCLUSIONS.md) — As conclusões duráveis (as humanas primeiro) para reler no celular quando bater o cansaço: o gate do perfeccionismo, "usuários primeiro", prazo, "demais para uma pessoa", entrega/dinheiro/lei, a primeira reunião.
 - [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) — Avaliação do escopo do MVP, plano de validação (1 artesã + grupo de 12 agricultores) e o cronograma decidido; correção de escopo (o produto é principalmente **hortaliças**, não só sementes).
 - [DELIVERY_ROADMAP.md](DELIVERY_ROADMAP.md) — Roadmap de entrega na postura **Path 1 (entrega própria/operador)**: estimativas em dias-ativos pelo ritmo de commits, gates **M1** (piloto, ~jul/2027) e **M2** (grupo completo + entrega + dinheiro, ~jan/2028), fluxos de cibersegurança/LGPD/fiscal e o Gantt.
 - [SESSION_NOTES_2026-07-08_MVP_AND_PWA.md](SESSION_NOTES_2026-07-08_MVP_AND_PWA.md) — Notas de sessão (índice de temas 1–22): estratégia de MVP, PWA, segurança, desenvolvimento guiado por UX, como abordar os agricultores, e a rede loopback/`localhost`.

@@ -96,7 +96,7 @@ import {
     searchEspecies, createEspecie, listVariedadesForEspecie, createVariedade,
     mergeEspecies, listEspecieUnificacoes, desfazerUnificacao,
     getEspecieProfile, getEspecieProfileFotos,
-    listEspecieProfileOpcoes, addEspecieProfileEntry, deleteEspecieProfileEntry,
+    addEspecieProfileEntry, deleteEspecieProfileEntry,
     confirmEspecieProfileEntry, unconfirmEspecieProfileEntry,
     listBotanicalDiscussao, postBotanicalDiscussao, removeBotanicalDiscussao,
 } from './controllers/especie.controllers';
@@ -754,8 +754,8 @@ taskRouter.post  ('/auth/especies',                                       ...A, 
 taskRouter.get   ('/auth/especies/:especieId/variedades',                 ...A, validateParams(especieIdParams),                                      listVariedadesForEspecie);
 taskRouter.post  ('/auth/especies/:especieId/variedades',                 ...A, validateParams(especieIdParams), validateBody(createVariedadeBody),   createVariedade);
 
-// Espécie profile — crowdsourced botanical data (11 categories) + activity log.
-taskRouter.get   ('/auth/especies/profile/:categoria/opcoes',             ...A,                                                                       listEspecieProfileOpcoes);
+// Espécie profile — crowdsourced "Dicas de cultivo" (the wider botanical-data
+// collection was de-scoped in July 2026; dicas_cultivo is the only categoria).
 taskRouter.get   ('/auth/especies/:especieId/profile',                    ...A, validateParams(especieIdParams),                                      getEspecieProfile);
 taskRouter.get   ('/auth/especies/:especieId/profile/fotos',              ...A, validateParams(especieIdParams),                                      getEspecieProfileFotos);
 taskRouter.post  ('/auth/especies/:especieId/profile/:categoria',         ...A, validateParams(especieIdParams),                                      addEspecieProfileEntry);

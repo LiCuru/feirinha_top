@@ -61,7 +61,7 @@ describe('DiscussaoBotanicaService', () => {
         const u = await makeUser('empty');
         const e = await makeEspecie();
         await expect(DiscussaoBotanicaService.post(
-            u, e, 'habitat_natural', null, '', null,
+            u, e, 'dicas_cultivo', null, '', null,
         )).rejects.toThrow(/curta/i);
     });
 
@@ -69,11 +69,11 @@ describe('DiscussaoBotanicaService', () => {
         const u = await makeUser('post-1');
         const e = await makeEspecie();
         const result = await DiscussaoBotanicaService.post(
-            u, e, 'habitat_natural', null, 'Aqui em SP eu observo …', null,
+            u, e, 'dicas_cultivo', null, 'Aqui em SP eu observo …', null,
         );
         expect(result.id).toBeDefined();
 
-        const list = await DiscussaoBotanicaService.list(e, 'habitat_natural', null);
+        const list = await DiscussaoBotanicaService.list(e, 'dicas_cultivo', null);
         expect(list).toHaveLength(1);
         expect(list[0].id).toBe(result.id);
         expect(list[0].corpo).toMatch(/SP/);
@@ -85,7 +85,7 @@ describe('DiscussaoBotanicaService', () => {
         const u2 = await makeUser('reply-u2');
         const e = await makeEspecie();
         const parent = await DiscussaoBotanicaService.post(
-            u1, e, 'habitat_natural', null, 'mensagem original', null,
+            u1, e, 'dicas_cultivo', null, 'mensagem original', null,
         );
         await expect(DiscussaoBotanicaService.post(
             u2, e, 'luz', null, 'tentativa de cross-cell reply', parent.id,
@@ -97,12 +97,12 @@ describe('DiscussaoBotanicaService', () => {
         const u2 = await makeUser('thread-u2');
         const e = await makeEspecie();
         const parent = await DiscussaoBotanicaService.post(
-            u1, e, 'habitat_natural', null, 'mensagem original', null,
+            u1, e, 'dicas_cultivo', null, 'mensagem original', null,
         );
         const reply = await DiscussaoBotanicaService.post(
-            u2, e, 'habitat_natural', null, 'minha resposta', parent.id,
+            u2, e, 'dicas_cultivo', null, 'minha resposta', parent.id,
         );
-        const list = await DiscussaoBotanicaService.list(e, 'habitat_natural', null);
+        const list = await DiscussaoBotanicaService.list(e, 'dicas_cultivo', null);
         const replyRow = list.find((m: any) => m.id === reply.id);
         expect(replyRow?.em_resposta_a).toBe(parent.id);
     });
@@ -111,11 +111,11 @@ describe('DiscussaoBotanicaService', () => {
         const u = await makeUser('remove-1');
         const e = await makeEspecie();
         const msg = await DiscussaoBotanicaService.post(
-            u, e, 'habitat_natural', null, 'corpo que será apagado', null,
+            u, e, 'dicas_cultivo', null, 'corpo que será apagado', null,
         );
         await DiscussaoBotanicaService.remove(msg.id, u);
 
-        const list = await DiscussaoBotanicaService.list(e, 'habitat_natural', null);
+        const list = await DiscussaoBotanicaService.list(e, 'dicas_cultivo', null);
         const row = list.find((m: any) => m.id === msg.id);
         expect(row).toBeDefined();
         expect(row?.removido).toBe(true);
@@ -126,7 +126,7 @@ describe('DiscussaoBotanicaService', () => {
         const u = await makeUser('remove-twice');
         const e = await makeEspecie();
         const msg = await DiscussaoBotanicaService.post(
-            u, e, 'habitat_natural', null, 'mensagem qualquer', null,
+            u, e, 'dicas_cultivo', null, 'mensagem qualquer', null,
         );
         await DiscussaoBotanicaService.remove(msg.id, u);
         await expect(DiscussaoBotanicaService.remove(msg.id, u))
@@ -137,14 +137,14 @@ describe('DiscussaoBotanicaService', () => {
         const u = await makeUser('regiao-1');
         const e = await makeEspecie();
         await DiscussaoBotanicaService.post(
-            u, e, 'habitat_natural', 'sp', 'thread de SP', null,
+            u, e, 'dicas_cultivo', 'sp', 'thread de SP', null,
         );
         await DiscussaoBotanicaService.post(
-            u, e, 'habitat_natural', null, 'thread sem região', null,
+            u, e, 'dicas_cultivo', null, 'thread sem região', null,
         );
 
-        const spList = await DiscussaoBotanicaService.list(e, 'habitat_natural', 'SP');
-        const noneList = await DiscussaoBotanicaService.list(e, 'habitat_natural', null);
+        const spList = await DiscussaoBotanicaService.list(e, 'dicas_cultivo', 'SP');
+        const noneList = await DiscussaoBotanicaService.list(e, 'dicas_cultivo', null);
         expect(spList).toHaveLength(1);
         expect(noneList).toHaveLength(1);
         expect(spList[0].id).not.toBe(noneList[0].id);

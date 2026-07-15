@@ -4,12 +4,11 @@ import { prisma } from '../../src/prismaClient';
 import { EspecieProfileService } from '../../src/services/especie/especieProfileService';
 
 // ── About this suite ─────────────────────────────────────────────────────────
-// Covers the crowdsourced contribution flow on EspecieProfileService, which is
-// the Marco Legal taxonomy enforcement (Phase 3), reviewer hierarchy (Phase 4)
-// and geographic clustering + viewer-region ranking (Phase 5). Most of the
-// observation tables (especie_*) are not modelled in Prisma — the service uses
-// $queryRawUnsafe — so this suite cleans up via raw SQL keyed off the test
-// users' IDs.
+// Covers the crowdsourced contribution flow on EspecieProfileService after the
+// July-2026 de-scope: "Dicas de cultivo" is the only categoria left. Exercises
+// the Marco Legal taxonomy gate, the dica-shape validation (YouTube link
+// and/or texto), the per-user duplicate check, the reviewer hierarchy and the
+// sort order (reviewer-confirmed → viewer-region → recency).
 
 const TEST_EMAIL = (label: string) =>
     `test-profile-${label}-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`;
@@ -52,20 +51,17 @@ async function makeEspecie() {
     return e.id;
 }
 
-async function getHabitatId(label: string): Promise<string> {
-    const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
-        `SELECT id FROM habitat_natural WHERE habitat_natural = $1 LIMIT 1`, label,
-    );
-    if (rows.length === 0) {
-        throw new Error(
-            `habitat_natural seed row "${label}" missing — ensure the seed block in `
-            + `criacao_das_tabelas.sql ran against the test DB.`,
-        );
-    }
-    return rows[0].id;
+/** Minimal valid dica payload (texto-only, experiencia_pessoal, attested). */
+function dicaPayload(texto: string, extra: Record<string, unknown> = {}) {
+    return {
+        tipo_conhecimento: 'experiencia_pessoal',
+        declaracao_marco_legal: true,
+        texto,
+        ...extra,
+    };
 }
 
-describe('EspecieProfileService — Marco Legal contribution flow', () => {
+describe('EspecieProfileService — Dicas de cultivo contribution flow', () => {
     beforeEach(async () => {
         userIds = [];
         especieIds = [];
@@ -73,20 +69,9 @@ describe('EspecieProfileService — Marco Legal contribution flow', () => {
 
     afterEach(async () => {
         // Tear down in FK-safe order: contribution rows → their parent species
-        // → users + their related rows (covered by test-environment cleanup).
+        // → users + their related rows.
         if (userIds.length > 0) {
-            await prisma.$executeRawUnsafe(
-                `DELETE FROM especie_habitat_natural WHERE created_by = ANY($1::uuid[])`,
-                userIds,
-            );
-            await prisma.$executeRawUnsafe(
-                `DELETE FROM especie_preferencia_solo WHERE created_by = ANY($1::uuid[])`,
-                userIds,
-            );
-            await prisma.$executeRawUnsafe(
-                `DELETE FROM especie_mes_evento WHERE created_by = ANY($1::uuid[])`,
-                userIds,
-            );
+            await prisma.especieDicasCultivo.deleteMany({ where: { created_by: { in: userIds } } }).catch(() => {});
         }
         if (especieIds.length > 0) {
             await prisma.especie.deleteMany({ where: { id: { in: especieIds } } }).catch(() => {});
@@ -98,19 +83,36 @@ describe('EspecieProfileService — Marco Legal contribution flow', () => {
         }
     });
 
-    // ── Phase 3: Marco Legal taxonomy ────────────────────────────────────────
+    // ── De-scope guard: dicas_cultivo is the only registered categoria ───────
 
-    describe('Phase 3 — Marco Legal taxonomy gate', () => {
+    describe('categoria registry (post de-scope)', () => {
+        it('rejects the retired categorias', async () => {
+            const userId = await makeUser('descope');
+            const especieId = await makeEspecie();
+            for (const retired of ['habitat_natural', 'preferencia_solo', 'mes_evento']) {
+                await expect(EspecieProfileService.addEntry(
+                    retired, especieId, userId, dicaPayload('qualquer'),
+                )).rejects.toThrow(/Categoria de dado botânico inválida/);
+            }
+        });
+
+        it('getProfile returns exactly one categoria: dicas_cultivo', async () => {
+            const userId = await makeUser('descope-profile');
+            const especieId = await makeEspecie();
+            const profile = await EspecieProfileService.getProfile(especieId, undefined, userId) as any;
+            expect(profile.categorias.map((c: any) => c.key)).toEqual(['dicas_cultivo']);
+        });
+    });
+
+    // ── Marco Legal taxonomy gate ─────────────────────────────────────────────
+
+    describe('Marco Legal taxonomy gate', () => {
         it('rejects a contribution without the conformidade declaration', async () => {
             const userId = await makeUser('marco-1');
             const especieId = await makeEspecie();
             await expect(EspecieProfileService.addEntry(
-                'preferencia_solo', especieId, userId,
-                {
-                    tipo_conhecimento: 'experiencia_pessoal',
-                    declaracao_marco_legal: false,
-                    texto: 'Argiloso',
-                },
+                'dicas_cultivo', especieId, userId,
+                dicaPayload('Regar de manhã cedo', { declaracao_marco_legal: false }),
             )).rejects.toThrow(/Lei nº 13\.123/);
         });
 
@@ -118,13 +120,11 @@ describe('EspecieProfileService — Marco Legal contribution flow', () => {
             const userId = await makeUser('marco-2');
             const especieId = await makeEspecie();
             await expect(EspecieProfileService.addEntry(
-                'preferencia_solo', especieId, userId,
-                {
+                'dicas_cultivo', especieId, userId,
+                dicaPayload('Podar após a frutificação', {
                     tipo_conhecimento: 'fonte_publicada',
-                    declaracao_marco_legal: true,
                     fonte_citacao: 'curta',
-                    texto: 'Arenoso',
-                },
+                }),
             )).rejects.toThrow(/fonte publicada/);
         });
 
@@ -132,12 +132,8 @@ describe('EspecieProfileService — Marco Legal contribution flow', () => {
             const userId = await makeUser('marco-3');
             const especieId = await makeEspecie();
             const result = await EspecieProfileService.addEntry(
-                'preferencia_solo', especieId, userId,
-                {
-                    tipo_conhecimento: 'experiencia_pessoal',
-                    declaracao_marco_legal: true,
-                    texto: 'Latossolo bem drenado',
-                },
+                'dicas_cultivo', especieId, userId,
+                dicaPayload('Cobertura morta segura a umidade no verão'),
             );
             expect(result.id).toBeDefined();
         });
@@ -148,153 +144,96 @@ describe('EspecieProfileService — Marco Legal contribution flow', () => {
             const userId = await makeUser('marco-4');
             const especieId = await makeEspecie();
             await expect(EspecieProfileService.addEntry(
-                'preferencia_solo', especieId, userId,
-                {
-                    tipo_conhecimento: 'conhecimento_tradicional',
-                    declaracao_marco_legal: true,
-                    texto: 'qualquer',
-                },
+                'dicas_cultivo', especieId, userId,
+                dicaPayload('qualquer', { tipo_conhecimento: 'conhecimento_tradicional' }),
             )).rejects.toThrow(/não é suportada/);
         });
     });
 
-    // ── Phase 5: per-user dup check (consensus signal) ───────────────────────
+    // ── Dica shape: YouTube and/or texto ─────────────────────────────────────
 
-    describe('Phase 5 — per-user duplicate check', () => {
-        it('lets different users add the same ref-option (consensus signal)', async () => {
-            const u1 = await makeUser('phase5-u1', 'SP');
-            const u2 = await makeUser('phase5-u2', 'MG');
+    describe('dica shape validation', () => {
+        it('rejects a dica with neither video nor texto', async () => {
+            const userId = await makeUser('shape-1');
             const especieId = await makeEspecie();
-            const habitatId = await getHabitatId('Cultivada');
+            await expect(EspecieProfileService.addEntry(
+                'dicas_cultivo', especieId, userId,
+                dicaPayload('', { texto: '   ' }),
+            )).rejects.toThrow(/vídeo do YouTube e\/ou um texto/);
+        });
+
+        it('rejects a non-YouTube video link', async () => {
+            const userId = await makeUser('shape-2');
+            const especieId = await makeEspecie();
+            await expect(EspecieProfileService.addEntry(
+                'dicas_cultivo', especieId, userId,
+                dicaPayload('Tutorial de poda', { video_url: 'https://vimeo.com/12345' }),
+            )).rejects.toThrow(/link válido do YouTube/);
+        });
+
+        it('accepts a video-only dica with a valid YouTube URL', async () => {
+            const userId = await makeUser('shape-3');
+            const especieId = await makeEspecie();
+            const result = await EspecieProfileService.addEntry(
+                'dicas_cultivo', especieId, userId,
+                dicaPayload('', { texto: '', video_url: 'https://youtu.be/dQw4w9WgXcQ' }),
+            );
+            expect(result.id).toBeDefined();
+        });
+    });
+
+    // ── Per-user duplicate check ──────────────────────────────────────────────
+
+    describe('per-user duplicate check', () => {
+        it('lets different users add the same tip text', async () => {
+            const u1 = await makeUser('dup-u1', 'SP');
+            const u2 = await makeUser('dup-u2', 'MG');
+            const especieId = await makeEspecie();
 
             const r1 = await EspecieProfileService.addEntry(
-                'habitat_natural', especieId, u1,
-                {
-                    tipo_conhecimento: 'experiencia_pessoal',
-                    declaracao_marco_legal: true,
-                    ref_id: habitatId,
-                },
+                'dicas_cultivo', especieId, u1, dicaPayload('Plantar na lua minguante'),
             );
             const r2 = await EspecieProfileService.addEntry(
-                'habitat_natural', especieId, u2,
-                {
-                    tipo_conhecimento: 'experiencia_pessoal',
-                    declaracao_marco_legal: true,
-                    ref_id: habitatId,
-                },
+                'dicas_cultivo', especieId, u2, dicaPayload('Plantar na lua minguante'),
             );
             expect(r1.id).not.toBe(r2.id);
         });
 
-        it('still blocks the same user from double-adding the same option', async () => {
-            const u1 = await makeUser('phase5-dup');
+        it('blocks the same user from re-posting an identical dica', async () => {
+            const u1 = await makeUser('dup-same');
             const especieId = await makeEspecie();
-            const habitatId = await getHabitatId('Cultivada');
 
             await EspecieProfileService.addEntry(
-                'habitat_natural', especieId, u1,
-                {
-                    tipo_conhecimento: 'experiencia_pessoal',
-                    declaracao_marco_legal: true,
-                    ref_id: habitatId,
-                },
+                'dicas_cultivo', especieId, u1, dicaPayload('Adubar com composto a cada 30 dias'),
             );
             await expect(EspecieProfileService.addEntry(
-                'habitat_natural', especieId, u1,
-                {
-                    tipo_conhecimento: 'experiencia_pessoal',
-                    declaracao_marco_legal: true,
-                    ref_id: habitatId,
-                },
+                'dicas_cultivo', especieId, u1, dicaPayload('adubar com composto a cada 30 DIAS'),
             )).rejects.toThrow(/já adicionou/i);
         });
     });
 
-    // ── Phase 5: consensus rollup + viewer-region boost ──────────────────────
+    // ── Reviewer hierarchy ────────────────────────────────────────────────────
 
-    describe('Phase 5 — consensus rollup', () => {
-        it('surfaces contributor count + UFs on entries in the same cluster', async () => {
-            const uSp = await makeUser('cons-sp', 'SP');
-            const uMg = await makeUser('cons-mg', 'MG');
-            const uMg2 = await makeUser('cons-mg2', 'MG');
-            const viewer = await makeUser('cons-viewer', 'SP');
-            const especieId = await makeEspecie();
-            const habitatId = await getHabitatId('Cultivada');
-
-            for (const u of [uSp, uMg, uMg2]) {
-                await EspecieProfileService.addEntry(
-                    'habitat_natural', especieId, u,
-                    {
-                        tipo_conhecimento: 'experiencia_pessoal',
-                        declaracao_marco_legal: true,
-                        ref_id: habitatId,
-                    },
-                );
-            }
-
-            const profile = await EspecieProfileService.getProfile(
-                especieId, undefined, viewer,
-            ) as any;
-            const cat = profile.categorias.find((c: any) => c.key === 'habitat_natural');
-            expect(cat).toBeDefined();
-            expect(cat.entries.length).toBe(3);
-
-            const consensus = cat.entries[0].consensus;
-            expect(consensus.cluster_contributor_count).toBe(3);
-            expect(consensus.cluster_regions.sort()).toEqual(['MG', 'SP']);
-            expect(consensus.cluster_viewer_region_match).toBe(true);
-        });
-
-        it('does not flip viewer_region_match when no contributor shares the UF', async () => {
-            const uSp = await makeUser('viewer-mismatch-sp', 'SP');
-            const viewer = await makeUser('viewer-mismatch-rs', 'RS');
-            const especieId = await makeEspecie();
-            const habitatId = await getHabitatId('Cultivada');
-
-            await EspecieProfileService.addEntry(
-                'habitat_natural', especieId, uSp,
-                {
-                    tipo_conhecimento: 'experiencia_pessoal',
-                    declaracao_marco_legal: true,
-                    ref_id: habitatId,
-                },
-            );
-            const profile = await EspecieProfileService.getProfile(
-                especieId, undefined, viewer,
-            ) as any;
-            const cat = profile.categorias.find((c: any) => c.key === 'habitat_natural');
-            expect(cat.entries[0].consensus.cluster_viewer_region_match).toBe(false);
-        });
-    });
-
-    // ── Phase 4: reviewer hierarchy ──────────────────────────────────────────
-
-    describe('Phase 4 — reviewer hierarchy', () => {
+    describe('reviewer hierarchy', () => {
         it('confirmEntry stamps revisor + nota and listEntries hydrates the revisor', async () => {
             const contributor = await makeUser('rev-contrib');
             const reviewer = await makeUser('rev-reviewer');
             const viewer = await makeUser('rev-viewer');
             const especieId = await makeEspecie();
-            const habitatId = await getHabitatId('Cultivada');
 
             const entry = await EspecieProfileService.addEntry(
-                'habitat_natural', especieId, contributor,
-                {
-                    tipo_conhecimento: 'experiencia_pessoal',
-                    declaracao_marco_legal: true,
-                    ref_id: habitatId,
-                },
+                'dicas_cultivo', especieId, contributor, dicaPayload('Tutorar com bambu'),
             );
 
             const result = await EspecieProfileService.confirmEntry(
-                'habitat_natural', especieId, entry.id, reviewer, 'Confirmo a observação.',
+                'dicas_cultivo', especieId, entry.id, reviewer, 'Confirmo a dica.',
             );
             expect(result.confirmed).toBe(true);
 
             const profile = await EspecieProfileService.getProfile(
                 especieId, undefined, viewer,
             ) as any;
-            const cat = profile.categorias.find((c: any) => c.key === 'habitat_natural');
+            const cat = profile.categorias.find((c: any) => c.key === 'dicas_cultivo');
             const confirmedEntry = cat.entries.find((e: any) => e.id === entry.id);
             expect(confirmedEntry.revisor?.id).toBe(reviewer);
             expect(confirmedEntry.revisor_nota).toMatch(/Confirmo/);
@@ -305,86 +244,77 @@ describe('EspecieProfileService — Marco Legal contribution flow', () => {
             const contributor = await makeUser('unc-contrib');
             const reviewer = await makeUser('unc-reviewer');
             const especieId = await makeEspecie();
-            const habitatId = await getHabitatId('Cultivada');
 
             const entry = await EspecieProfileService.addEntry(
-                'habitat_natural', especieId, contributor,
-                {
-                    tipo_conhecimento: 'experiencia_pessoal',
-                    declaracao_marco_legal: true,
-                    ref_id: habitatId,
-                },
+                'dicas_cultivo', especieId, contributor, dicaPayload('Colher antes da chuva'),
             );
             await EspecieProfileService.confirmEntry(
-                'habitat_natural', especieId, entry.id, reviewer, null,
+                'dicas_cultivo', especieId, entry.id, reviewer, null,
             );
 
             await expect(EspecieProfileService.unconfirmEntry(
-                'habitat_natural', especieId, entry.id, reviewer, 'curto',
+                'dicas_cultivo', especieId, entry.id, reviewer, 'curto',
             )).rejects.toThrow(/mínimo 10 caracteres/);
 
             const ok = await EspecieProfileService.unconfirmEntry(
-                'habitat_natural', especieId, entry.id, reviewer,
+                'dicas_cultivo', especieId, entry.id, reviewer,
                 'Nova evidência publicada contradiz o registro.',
             );
             expect(ok.confirmed).toBe(false);
 
-            const row = await prisma.$queryRawUnsafe<{
-                revisor_id: string | null;
-                revisor_validated_at: Date | null;
-            }[]>(
-                `SELECT revisor_id, revisor_validated_at
-                 FROM especie_habitat_natural WHERE id = $1::uuid`,
-                entry.id,
-            );
-            expect(row[0].revisor_id).toBeNull();
-            expect(row[0].revisor_validated_at).toBeNull();
+            const row = await prisma.especieDicasCultivo.findUnique({
+                where: { id: entry.id },
+                select: { revisor_id: true, revisor_validated_at: true },
+            });
+            expect(row?.revisor_id).toBeNull();
+            expect(row?.revisor_validated_at).toBeNull();
         });
     });
 
-    // ── Phase 5 sort order: reviewer first, then viewer-region, then count ──
+    // ── Sort order: reviewer first, then viewer-region, then recency ─────────
 
-    describe('Phase 5 — sort order', () => {
-        it('reviewer-confirmed cluster sorts above an unconfirmed cluster of higher count', async () => {
+    describe('sort order', () => {
+        it('a reviewer-confirmed dica sorts above newer unconfirmed ones', async () => {
             const u1 = await makeUser('sort-u1');
             const u2 = await makeUser('sort-u2');
-            const u3 = await makeUser('sort-u3');
             const reviewer = await makeUser('sort-reviewer');
             const viewer = await makeUser('sort-viewer');
             const especieId = await makeEspecie();
-            const cultivada = await getHabitatId('Cultivada');
-            const mata = await getHabitatId('Mata Atlântica');
 
-            // Two contributors on Cultivada — higher count, but unconfirmed.
-            for (const u of [u1, u2]) {
-                await EspecieProfileService.addEntry(
-                    'habitat_natural', especieId, u,
-                    {
-                        tipo_conhecimento: 'experiencia_pessoal',
-                        declaracao_marco_legal: true,
-                        ref_id: cultivada,
-                    },
-                );
-            }
-            // One contributor on Mata Atlântica, but reviewer-confirmed.
             const confirmedEntry = await EspecieProfileService.addEntry(
-                'habitat_natural', especieId, u3,
-                {
-                    tipo_conhecimento: 'experiencia_pessoal',
-                    declaracao_marco_legal: true,
-                    ref_id: mata,
-                },
+                'dicas_cultivo', especieId, u1, dicaPayload('Dica confirmada pelo revisor'),
+            );
+            // Added later → newer, but stays below the confirmed one.
+            await EspecieProfileService.addEntry(
+                'dicas_cultivo', especieId, u2, dicaPayload('Dica mais recente, sem revisão'),
             );
             await EspecieProfileService.confirmEntry(
-                'habitat_natural', especieId, confirmedEntry.id, reviewer, null,
+                'dicas_cultivo', especieId, confirmedEntry.id, reviewer, null,
             );
 
             const profile = await EspecieProfileService.getProfile(
                 especieId, undefined, viewer,
             ) as any;
-            const cat = profile.categorias.find((c: any) => c.key === 'habitat_natural');
-            // The first entry should belong to the reviewer-confirmed cluster.
+            const cat = profile.categorias.find((c: any) => c.key === 'dicas_cultivo');
+            expect(cat.entries[0].id).toBe(confirmedEntry.id);
             expect(cat.entries[0].consensus.cluster_has_revisor_confirmation).toBe(true);
+        });
+
+        it('marks viewer-region match on dicas from the viewer\'s UF', async () => {
+            const uSp = await makeUser('region-sp', 'SP');
+            const viewerSp = await makeUser('region-viewer-sp', 'SP');
+            const viewerRs = await makeUser('region-viewer-rs', 'RS');
+            const especieId = await makeEspecie();
+
+            await EspecieProfileService.addEntry(
+                'dicas_cultivo', especieId, uSp, dicaPayload('Sombrite no verão paulista'),
+            );
+
+            const matched = await EspecieProfileService.getProfile(especieId, undefined, viewerSp) as any;
+            expect(matched.categorias[0].entries[0].consensus.cluster_viewer_region_match).toBe(true);
+
+            const unmatched = await EspecieProfileService.getProfile(especieId, undefined, viewerRs) as any;
+            expect(unmatched.categorias[0].entries[0].consensus.cluster_viewer_region_match).toBe(false);
         });
     });
 });

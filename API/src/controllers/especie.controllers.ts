@@ -118,13 +118,6 @@ export const getEspecieProfile = async (req: Request, res: Response): Promise<vo
   } catch (e) { handleServiceError(e, res); }
 };
 
-export const listEspecieProfileOpcoes = async (req: Request, res: Response): Promise<void> => {
-  try {
-    if (!requireAuth(req, res)) return;
-    res.json(await EspecieProfileService.getOpcoes(req.params.categoria));
-  } catch (e) { handleServiceError(e, res); }
-};
-
 export const getEspecieProfileFotos = async (req: Request, res: Response): Promise<void> => {
   try {
     if (!requireAuth(req, res)) return;

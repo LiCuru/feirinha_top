@@ -15,18 +15,16 @@ const ESPECIE_CHILD_MODELS = {
     colheita: 'colheita',
     produto_venda: 'produtoVenda',
     especie_nome_popular: 'especieNomePopular',
-    especie_variedade_activity_log: 'especieVariedadeActivityLog',
-    especie_habitat_natural: 'especieHabitatNatural',
-    especie_polinizacao: 'especiePolinizacao',
-    especie_preferencia_solo: 'especiePreferenciaSolo',
-    especie_luz: 'especieLuz',
-    especie_necessidade_agua: 'especieNecessidadeAgua',
-    especie_uso_economico: 'especieUsoEconomico',
-    especie_propagacao: 'especiePropagacao',
-    especie_propriedade_medicinal: 'especiePropriedadeMedicinal',
-    especie_propriedade_agroecologica: 'especiePropriedadeAgroecologica',
-    especie_mes_evento: 'especieMesEvento',
-    especie_dias_plantio_colheita: 'especieDiasPlantioColheita',
+    // The July-2026 de-scope removed the 11-category botanical-data collection
+    // (especie_habitat_natural, especie_luz, especie_mes_evento, …) and its
+    // activity log. Only "Dicas de cultivo" survived — plus the tables that
+    // gained an especie_id since the registry was written: the per-categoria
+    // discussion threads and manual finance lançamentos. Old audit rows that
+    // still name the dropped tables are skipped gracefully on unmerge (the
+    // CHILD_TABLE_SET guard).
+    especie_dicas_cultivo: 'especieDicasCultivo',
+    botanical_discussao: 'botanicalDiscussao',
+    atividade_financeira: 'atividadeFinanceira',
 };
 const ESPECIE_CHILD_TABLES = Object.keys(ESPECIE_CHILD_MODELS);
 const CHILD_TABLE_SET = new Set(ESPECIE_CHILD_TABLES);
@@ -91,29 +89,12 @@ class EspecieUnificacaoService {
         }
         return prismaClient_1.prisma.$transaction(async (tx) => {
             const rowsMovidas = {};
-            // Holds plain-JSON row snapshots; typed loose because the row shape
-            // is dynamic and the value is persisted straight into a JSONB column.
+            // None of the surviving child tables carries a UNIQUE constraint
+            // that a re-point could violate (especie_mes_evento, which needed a
+            // snapshot-and-delete dance here, was dropped in the July-2026
+            // de-scope), so no rows are ever removed by a merge anymore. The
+            // JSONB audit column stays (old rows still hold snapshots).
             const rowsRemovidas = {};
-            // especie_mes_evento has a UNIQUE (especie_id, variedade_id, tipo_evento,
-            // mes). Re-pointing a duplicate row whose (variedade, evento, mes) already
-            // exists on the canonical especie would violate it. Snapshot and delete
-            // those colliding duplicate rows first — the snapshot lets undo restore
-            // them. IS NOT DISTINCT FROM handles NULL variedade_id correctly.
-            const evKey = (r) => `${r.variedade_id ?? ''}|${r.tipo_evento}|${r.mes}`; // '' makes NULL==NULL
-            const canonEventos = await tx.especieMesEvento.findMany({
-                where: { especie_id: canonica.id },
-                select: { variedade_id: true, tipo_evento: true, mes: true },
-            });
-            const canonKeys = new Set(canonEventos.map(evKey));
-            const dupEventos = await tx.especieMesEvento.findMany({ where: { especie_id: duplicada.id } });
-            const colliding = dupEventos.filter((d) => canonKeys.has(evKey(d)));
-            if (colliding.length > 0) {
-                // Normalise Dates → ISO strings so the snapshot is plain JSON.
-                rowsRemovidas['especie_mes_evento'] = JSON.parse(JSON.stringify(colliding));
-                await tx.especieMesEvento.deleteMany({
-                    where: { id: { in: colliding.map((r) => r.id) } },
-                });
-            }
             // Re-point every child table, recording which rows moved. updateMany
             // doesn't return ids, so capture them with a findMany first (same
             // transaction, so the set can't change underneath us).
@@ -179,7 +160,6 @@ class EspecieUnificacaoService {
         const stateUnchanged = !!duplicada
             && duplicada.unificada_para_id === u.especie_canonica_id;
         const rowsMovidas = (u.rows_movidas ?? {});
-        const rowsRemovidas = (u.rows_removidas ?? {});
         return prismaClient_1.prisma.$transaction(async (tx) => {
             let targetId;
             if (stateUnchanged && duplicada) {
@@ -214,29 +194,11 @@ class EspecieUnificacaoService {
                     data: { especie_id: targetId },
                 });
             }
-            // Restore especie_mes_evento rows deleted at merge time. Marco
-            // Legal taxonomy columns (tipo_conhecimento, fonte_citacao,
-            // declaracao_marco_legal, attestation_at, comunidade_id,
-            // consentimento_doc_id) take their column defaults — the unification
-            // doesn't need to re-stamp them; the original submission's values
-            // were preserved on the row that was soft-deleted at merge time.
-            // expert_data (voting-design legacy) was dropped from the schema.
-            const restoreRows = rowsRemovidas['especie_mes_evento'] ?? [];
-            if (restoreRows.length > 0) {
-                await tx.especieMesEvento.createMany({
-                    data: restoreRows.map((row) => ({
-                        id: row.id,
-                        especie_id: targetId,
-                        variedade_id: (row.variedade_id ?? null),
-                        tipo_evento: row.tipo_evento,
-                        mes: row.mes,
-                        localizacao_id: (row.localizacao_id ?? null),
-                        created_by: row.created_by,
-                        created_at: new Date(row.created_at),
-                    })),
-                    skipDuplicates: true,
-                });
-            }
+            // rows_removidas restore: only especie_mes_evento rows were ever
+            // snapshotted there, and that table was dropped in the July-2026
+            // de-scope — undoing one of those old merges re-points the moved
+            // rows above but cannot resurrect deleted mes_evento rows. The
+            // snapshot stays in the audit row for the record.
             return tx.especieUnificacao.update({
                 where: { id: unificacaoId },
                 data: { desfeita_em: new Date(), desfeita_por: adminId },

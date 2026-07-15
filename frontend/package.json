@@ -40,6 +40,7 @@
     "@vicons/ionicons5": "^0.13.0",
     "@vitejs/plugin-vue": "^5.2.4",
     "@vitest/ui": "^4.1.8",
+    "@vue/test-utils": "2.4.11",
     "@vue/tsconfig": "^0.8.1",
     "eslint": "^9.39.4",
     "eslint-config-prettier": "^10.1.8",

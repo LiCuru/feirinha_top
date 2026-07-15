@@ -2238,6 +2238,8 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, h } from 'vue'
+import type { Ref } from 'vue'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import TableTagsCell from '../components/TableTagsCell.vue'
 import {
   NTabs, NTabPane, NCard, NGrid, NGi, NStatistic, NText, NSpace, NTag,
@@ -6181,6 +6183,29 @@ const twoFactorHistoryColumns = computed<DataTableColumns>(() => [
     title: () => colHeader('Hora cancelamento', 'cancelled_at_time', tfhFilters.value),
     render: (row: any) => row.cancelled_at_time ?? '—' },
 ])
+
+// Phone/browser Back closes these modals/drawers instead of navigating away.
+// Record-keyed drawers (drawerOpen.*, historyDrawer.*) are bridged to boolean
+// refs via a writable computed; simple refs are passed directly.
+function backCloseKey<K extends string>(rec: Ref<Record<K, boolean>>, key: K) {
+  useBackButtonClose(computed({
+    get: () => rec.value[key],
+    set: (v) => { rec.value[key] = v },
+  }))
+}
+;(['twoFactor', 'lockouts', 'suspicious', 'blacklist'] as const)
+  .forEach((k) => backCloseKey(drawerOpen, k))
+;(['sessions', 'blacklistHistory', 'globalBlacklist', 'revokedGrants', 'lockoutHistory', 'twoFactorHistory'] as const)
+  .forEach((k) => backCloseKey(historyDrawer, k))
+useBackButtonClose(alertDetailModalOpen)
+useBackButtonClose(deviceModalOpen)
+useBackButtonClose(userModalOpen)
+useBackButtonClose(tableRecordModalOpen)
+useBackButtonClose(emailEnabledHistoryOpen)
+useBackButtonClose(mobileEnabledHistoryOpen)
+useBackButtonClose(mobileRequiredHistoryOpen)
+useBackButtonClose(fdHistoryDrawerOpen)
+useBackButtonClose(ipBlockHistoryDrawerOpen)
 </script>
 
 <style scoped lang="sass">

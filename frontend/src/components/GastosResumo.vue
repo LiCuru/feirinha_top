@@ -42,7 +42,7 @@
 
         <template v-else>
             <n-empty
-                v-if="!data || (data.por_especie.length === 0 && atividades.length === 0)"
+                v-if="!data || (data.por_especie.length === 0 && atividadeCategorias.length === 0)"
                 :description="preset === 'all'
                     ? 'Você ainda não registrou nenhum gasto. Abra um plantio, colheita ou processamento e use o botão “+ gasto”, ou registre uma atividade avulsa com o botão “+ Atividade” abaixo.'
                     : 'Nenhum gasto neste período.'"
@@ -79,9 +79,13 @@
                             <div class="bar-track"><div class="bar-fill bar-earn" :style="{ width: pct(e.earned) + '%' }" /></div>
                         </div>
 
-                        <!-- Gasto à esquerda (vermelho), ganho à direita (verde) -->
+                        <!-- Gasto à esquerda (vermelho), saldo no centro, ganho à direita (verde) -->
                         <div class="especie-totais">
                             <span class="val-gasto">{{ brl(e.total) }}</span>
+                            <span class="especie-saldo">
+                                <span class="saldo-cap">Saldo</span>
+                                <strong :class="e.earned - e.total < 0 ? 'val-gasto' : 'val-earn'">{{ brl(e.earned - e.total) }}</strong>
+                            </span>
                             <span class="val-earn">{{ brl(e.earned) }}</span>
                         </div>
 
@@ -123,6 +127,18 @@
                                                     </div>
                                                 </div>
                                                 <div v-if="it.descricao" class="proc-item-descricao">{{ it.descricao }}</div>
+                                                <div class="lancamento-acoes">
+                                                    <n-button text size="tiny" class="inline-edit-pencil" title="Editar este gasto" @click="abrirEditarGasto(p, it)">
+                                                        <template #icon>
+                                                            <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                                        </template>
+                                                    </n-button>
+                                                    <n-button text size="small" type="error" title="Remover este gasto" @click="abrirConfirmRemoverGasto(p, it)">
+                                                        <template #icon>
+                                                            <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
+                                                        </template>
+                                                    </n-button>
+                                                </div>
                                             </div>
                                         </div>
                                     </n-collapse-item>
@@ -162,7 +178,7 @@
                                     >
                                         <template #header>
                                             <div class="proc-header">
-                                                <span class="proc-badge" :class="a.tipo === 'gasto' ? 'atv-gasto' : 'atv-ganho'">Valor adicionado</span>
+                                                <span class="proc-badge" :class="a.tipo === 'gasto' ? 'atv-gasto' : 'atv-ganho'">{{ a.processo_rotulo || 'Valor adicionado' }}</span>
                                                 <span class="proc-rotulo">{{ a.nome }}</span>
                                                 <span v-if="a.data_atividade" class="proc-data">{{ fmtDate(a.data_atividade) }}</span>
                                             </div>
@@ -179,8 +195,17 @@
                                                         <span class="proc-item-valor" :class="a.tipo === 'gasto' ? 'val-gasto' : 'val-earn'">{{ brl(a.valor) }}</span>
                                                     </div>
                                                 </div>
-                                                <div class="lancamento-remover">
-                                                    <n-button text size="tiny" type="error" title="Remover este lançamento" @click="abrirConfirmRemover(a.id)">✕ remover</n-button>
+                                                <div class="lancamento-acoes">
+                                                    <n-button text size="tiny" class="inline-edit-pencil" title="Editar este lançamento" @click="abrirEditarAtividade(a)">
+                                                        <template #icon>
+                                                            <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                                        </template>
+                                                    </n-button>
+                                                    <n-button text size="small" type="error" title="Remover este lançamento" @click="abrirConfirmRemover(a.id)">
+                                                        <template #icon>
+                                                            <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
+                                                        </template>
+                                                    </n-button>
                                                 </div>
                                             </div>
                                         </div>
@@ -190,10 +215,10 @@
                                 <!-- Add a manual gasto (red) or ganho (green) to this
                                      species or produto artesanal -->
                                 <div v-if="e.especie_id || e.produto_artesanal_id" class="atv-add-row">
-                                    <n-button size="small" type="error" secondary @click="abrirAtividadeParaGrupo(e, 'gasto')">
+                                    <n-button size="small" type="error" secondary @click="abrirLancamentoGrupo(e, 'gasto')">
                                         + Gasto
                                     </n-button>
-                                    <n-button size="small" type="primary" secondary @click="abrirAtividadeParaGrupo(e, 'ganho')">
+                                    <n-button size="small" type="primary" secondary @click="abrirLancamentoGrupo(e, 'ganho')">
                                         + Ganho
                                     </n-button>
                                 </div>
@@ -212,7 +237,21 @@
                 <div v-if="atividadeCategorias.length" class="especie-list" style="margin-top: 20px;">
                     <div v-for="c in atividadeCategorias" :key="'atv-' + c.nome" class="especie-row">
                         <div class="especie-nome">
-                            <div class="especie-titulo">{{ c.nome }}</div>
+                            <div class="categoria-titulo-row">
+                                <div class="especie-titulo">{{ c.nome }}</div>
+                                <span class="categoria-acoes">
+                                    <n-button text size="tiny" class="inline-edit-pencil" title="Renomear atividade" @click="abrirRenomearCategoria(c)">
+                                        <template #icon>
+                                            <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                        </template>
+                                    </n-button>
+                                    <n-button text size="small" type="error" title="Excluir atividade" @click="abrirConfirmRemoverCategoria(c)">
+                                        <template #icon>
+                                            <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
+                                        </template>
+                                    </n-button>
+                                </span>
+                            </div>
                             <div class="especie-sci">atividade avulsa</div>
                         </div>
 
@@ -223,6 +262,10 @@
 
                         <div class="especie-totais">
                             <span class="val-gasto">{{ brl(c.gasto) }}</span>
+                            <span class="especie-saldo">
+                                <span class="saldo-cap">Saldo</span>
+                                <strong :class="c.ganho - c.gasto < 0 ? 'val-gasto' : 'val-earn'">{{ brl(c.ganho - c.gasto) }}</strong>
+                            </span>
                             <span class="val-earn">{{ brl(c.ganho) }}</span>
                         </div>
 
@@ -230,7 +273,7 @@
                             <n-collapse-item :name="'atv-det-' + c.nome">
                                 <template #header>
                                     <span class="processos-toggle">
-                                        Detalhes ({{ c.entries.length }} {{ c.entries.length === 1 ? 'lançamento' : 'lançamentos' }})
+                                        Detalhes{{ c.entries.length ? ` (${c.entries.length} ${c.entries.length === 1 ? 'lançamento' : 'lançamentos'})` : '' }}
                                     </span>
                                 </template>
                                 <n-collapse class="especie-processos">
@@ -241,7 +284,7 @@
                                     >
                                         <template #header>
                                             <div class="proc-header">
-                                                <span class="proc-badge" :class="a.tipo === 'gasto' ? 'atv-gasto' : 'atv-ganho'">Valor adicionado</span>
+                                                <span class="proc-badge" :class="a.tipo === 'gasto' ? 'atv-gasto' : 'atv-ganho'">{{ a.processo_rotulo || 'Valor adicionado' }}</span>
                                                 <span class="proc-rotulo">{{ a.nome }}</span>
                                                 <span v-if="a.data_atividade" class="proc-data">{{ fmtDate(a.data_atividade) }}</span>
                                             </div>
@@ -258,8 +301,17 @@
                                                         <span class="proc-item-valor" :class="a.tipo === 'gasto' ? 'val-gasto' : 'val-earn'">{{ brl(a.valor) }}</span>
                                                     </div>
                                                 </div>
-                                                <div class="lancamento-remover">
-                                                    <n-button text size="tiny" type="error" title="Remover este lançamento" @click="abrirConfirmRemover(a.id)">✕ remover</n-button>
+                                                <div class="lancamento-acoes">
+                                                    <n-button text size="tiny" class="inline-edit-pencil" title="Editar este lançamento" @click="abrirEditarAtividade(a)">
+                                                        <template #icon>
+                                                            <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                                        </template>
+                                                    </n-button>
+                                                    <n-button text size="small" type="error" title="Remover este lançamento" @click="abrirConfirmRemover(a.id)">
+                                                        <template #icon>
+                                                            <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
+                                                        </template>
+                                                    </n-button>
                                                 </div>
                                             </div>
                                         </div>
@@ -268,10 +320,10 @@
 
                                 <!-- Add a manual gasto (red) or ganho (green) to this category -->
                                 <div class="atv-add-row">
-                                    <n-button size="small" type="error" secondary @click="openAtividadeModal({ tipo: 'gasto', categoria: c.nome })">
+                                    <n-button size="small" type="error" secondary @click="abrirLancamentoCategoria(c, 'gasto')">
                                         + Gasto
                                     </n-button>
-                                    <n-button size="small" type="primary" secondary @click="openAtividadeModal({ tipo: 'ganho', categoria: c.nome })">
+                                    <n-button size="small" type="primary" secondary @click="abrirLancamentoCategoria(c, 'ganho')">
                                         + Ganho
                                     </n-button>
                                 </div>
@@ -282,17 +334,51 @@
             </template>
 
             <!-- "+ Atividade" — always available at the bottom of the screen,
-                 even before any finance data exists. -->
+                 even before any finance data exists. Creates just the atividade
+                 (category); gastos/ganhos are added from the row's drawer. -->
             <div class="atividade-add">
-                <n-button dashed block @click="openAtividadeModal()">+ Atividade</n-button>
+                <n-button type="primary" style="width: max-content; display: block; margin: 0 auto;" @click="abrirNovaAtividade">
+                    <n-icon :size="18" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg></n-icon><span style="font-weight: bold;">+ Atividade</span>
+                </n-button>
+            </div>
+
+            <!-- Trash: recover soft-deleted gastos e lançamentos. -->
+            <div class="excluidos-link">
+                <n-button text size="small" @click="abrirExcluidos">
+                    <n-icon :size="14" style="margin-right: 4px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
+                    ver excluídos
+                </n-button>
             </div>
         </template>
 
-        <!-- Modal: add a manual gasto or ganho (date + amount). -->
+        <!-- Modal: create a new atividade (name only). The backend only stores
+             individual lançamentos, so the empty category lives client-side
+             until its first "+ Gasto"/"+ Ganho" is saved from the drawer. -->
+        <n-modal
+            v-model:show="showNovaAtividade"
+            preset="card"
+            title="Nova atividade"
+            style="width: 92vw; max-width: 420px;"
+        >
+            <div class="atividade-form">
+                <n-input
+                    v-model:value="novaAtividadeNome"
+                    placeholder="Nome da atividade (ex.: feira, insumos, transporte)"
+                    maxlength="255"
+                    @keyup.enter="criarAtividade"
+                />
+                <n-space justify="end">
+                    <n-button @click="showNovaAtividade = false">Cancelar</n-button>
+                    <n-button type="primary" :disabled="!novaAtividadeNome?.trim()" @click="criarAtividade">Criar</n-button>
+                </n-space>
+            </div>
+        </n-modal>
+
+        <!-- Modal: edit a manual lançamento (gasto ou ganho). -->
         <n-modal
             v-model:show="showAtividadeModal"
             preset="card"
-            :title="atividadeAlvoNome ? `Nova atividade — ${atividadeAlvoNome}` : 'Nova atividade'"
+            title="Editar lançamento"
             style="width: 92vw; max-width: 420px;"
         >
             <div class="atividade-form">
@@ -300,23 +386,10 @@
                     <n-radio-button value="gasto">Gasto</n-radio-button>
                     <n-radio-button value="ganho">Ganho</n-radio-button>
                 </n-radio-group>
-                <!-- Attached entry (species/produto artesanal): free-text label.
-                     Standalone entry: category picker (existing categories or
-                     type a new one). -->
                 <n-input
-                    v-if="atividadeForm.especieId || atividadeForm.produtoArtesanalId"
                     v-model:value="atividadeForm.nome"
                     :placeholder="atividadeForm.tipo === 'gasto' ? 'Nome (ex.: adubo, ferramenta)' : 'Nome (ex.: venda direta)'"
                     maxlength="255"
-                />
-                <n-select
-                    v-else
-                    v-model:value="atividadeForm.nome"
-                    filterable
-                    tag
-                    clearable
-                    :options="categoriaOptions"
-                    placeholder="Categoria (ex.: feira, insumos, transporte)"
                 />
                 <n-input-number
                     v-model:value="atividadeForm.valor"
@@ -344,24 +417,254 @@
                         :disabled="!atividadeForm.nome?.trim() || !atividadeForm.valor"
                         @click="salvarAtividade"
                     >
-                        Adicionar
+                        Salvar
                     </n-button>
                 </n-space>
             </div>
         </n-modal>
 
+        <!-- Modal: novo GASTO — vincula (opcionalmente) a um processo real
+             (linha de espécie/produto) ou a um "processamento" da atividade
+             avulsa (rótulo livre), com título e data próprios. -->
+        <n-modal
+            v-model:show="showNovoGasto"
+            preset="card"
+            :title="lancAlvoNome ? `Novo gasto — ${lancAlvoNome}` : 'Novo gasto'"
+            style="width: 92vw; max-width: 420px;"
+        >
+            <div class="atividade-form">
+                <n-select
+                    v-model:value="lancForm.alvo"
+                    filterable
+                    tag
+                    clearable
+                    :options="alvoOptions"
+                    :loading="alvosLoading"
+                    :placeholder="lancForm.contexto === 'grupo'
+                        ? 'Plantio/colheita/processamento (escolha ou digite um novo)'
+                        : 'Processamento (escolha ou digite um novo)'"
+                />
+                <n-input
+                    v-model:value="lancForm.titulo"
+                    placeholder="Título do gasto (ex.: adubo, ferramenta, frete)"
+                    maxlength="255"
+                />
+                <n-input-number
+                    v-model:value="lancForm.valor"
+                    :min="0.01"
+                    :precision="2"
+                    placeholder="Valor"
+                    style="width: 100%;"
+                >
+                    <template #prefix>R$</template>
+                </n-input-number>
+                <n-date-picker
+                    v-model:value="lancForm.data"
+                    type="date"
+                    format="dd/MM/yyyy"
+                    input-readonly
+                    clearable
+                    placeholder="Data"
+                    style="width: 100%;"
+                />
+                <n-space justify="end">
+                    <n-button :disabled="salvandoLanc" @click="showNovoGasto = false">Cancelar</n-button>
+                    <n-button
+                        type="error"
+                        :loading="salvandoLanc"
+                        :disabled="!lancForm.titulo?.trim() || !lancForm.valor"
+                        @click="salvarLancamento"
+                    >
+                        Adicionar gasto
+                    </n-button>
+                </n-space>
+            </div>
+        </n-modal>
+
+        <!-- Modal: novo GANHO — mesma estrutura do Novo gasto, lado verde. -->
+        <n-modal
+            v-model:show="showNovoGanho"
+            preset="card"
+            :title="lancAlvoNome ? `Novo ganho — ${lancAlvoNome}` : 'Novo ganho'"
+            style="width: 92vw; max-width: 420px;"
+        >
+            <div class="atividade-form">
+                <n-select
+                    v-model:value="lancForm.alvo"
+                    filterable
+                    tag
+                    clearable
+                    :options="alvoOptions"
+                    :loading="alvosLoading"
+                    :placeholder="lancForm.contexto === 'grupo'
+                        ? 'Plantio/colheita/processamento (escolha ou digite um novo)'
+                        : 'Processamento (escolha ou digite um novo)'"
+                />
+                <n-input
+                    v-model:value="lancForm.titulo"
+                    placeholder="Título do ganho (ex.: venda direta, encomenda)"
+                    maxlength="255"
+                />
+                <n-input-number
+                    v-model:value="lancForm.valor"
+                    :min="0.01"
+                    :precision="2"
+                    placeholder="Valor"
+                    style="width: 100%;"
+                >
+                    <template #prefix>R$</template>
+                </n-input-number>
+                <n-date-picker
+                    v-model:value="lancForm.data"
+                    type="date"
+                    format="dd/MM/yyyy"
+                    input-readonly
+                    clearable
+                    placeholder="Data"
+                    style="width: 100%;"
+                />
+                <n-space justify="end">
+                    <n-button :disabled="salvandoLanc" @click="showNovoGanho = false">Cancelar</n-button>
+                    <n-button
+                        type="primary"
+                        :loading="salvandoLanc"
+                        :disabled="!lancForm.titulo?.trim() || !lancForm.valor"
+                        @click="salvarLancamento"
+                    >
+                        Adicionar ganho
+                    </n-button>
+                </n-space>
+            </div>
+        </n-modal>
+
+        <!-- Modal: edit a processo gasto item (from a processo drawer). -->
+        <n-modal
+            v-model:show="showGastoModal"
+            preset="card"
+            title="Editar gasto"
+            style="width: 92vw; max-width: 420px;"
+        >
+            <div class="atividade-form">
+                <n-input
+                    v-model:value="gastoForm.nome"
+                    placeholder="Em que foi gasto (ex.: sementes, adubo, frete)"
+                    maxlength="255"
+                />
+                <n-input-number
+                    v-model:value="gastoForm.valor"
+                    :min="0.01"
+                    :precision="2"
+                    placeholder="Valor"
+                    style="width: 100%;"
+                >
+                    <template #prefix>R$</template>
+                </n-input-number>
+                <n-date-picker
+                    v-model:value="gastoForm.data"
+                    type="date"
+                    format="dd/MM/yyyy"
+                    input-readonly
+                    clearable
+                    placeholder="Data"
+                    style="width: 100%;"
+                />
+                <n-input
+                    v-model:value="gastoForm.descricao"
+                    type="textarea"
+                    placeholder="Detalhes (opcional)"
+                    :autosize="{ minRows: 2, maxRows: 4 }"
+                    maxlength="2000"
+                />
+                <n-space justify="end">
+                    <n-button :disabled="salvandoGasto" @click="showGastoModal = false">Cancelar</n-button>
+                    <n-button
+                        type="primary"
+                        :loading="salvandoGasto"
+                        :disabled="!gastoForm.nome?.trim() || !gastoForm.valor"
+                        @click="salvarGasto"
+                    >
+                        Salvar
+                    </n-button>
+                </n-space>
+            </div>
+        </n-modal>
+
+        <!-- Modal: rename an atividade avulsa (renames every lançamento in it). -->
+        <n-modal
+            v-model:show="showRenomearCategoria"
+            preset="card"
+            title="Renomear atividade"
+            style="width: 92vw; max-width: 420px;"
+        >
+            <div class="atividade-form">
+                <n-input
+                    v-model:value="renomearForm.nome"
+                    maxlength="255"
+                    @keyup.enter="salvarRenomearCategoria"
+                />
+                <n-space justify="end">
+                    <n-button :disabled="renomeando" @click="showRenomearCategoria = false">Cancelar</n-button>
+                    <n-button type="primary" :loading="renomeando" :disabled="!renomearForm.nome?.trim()" @click="salvarRenomearCategoria">Salvar</n-button>
+                </n-space>
+            </div>
+        </n-modal>
+
+        <!-- Modal: excluídos (trash) — restore soft-deleted entries. -->
+        <n-modal
+            v-model:show="showExcluidos"
+            preset="card"
+            title="Lançamentos excluídos"
+            style="width: 92vw; max-width: 480px;"
+        >
+            <n-spin v-if="loadingExcluidos" style="display: block; margin: 20px auto;" />
+            <template v-else-if="excluidos">
+                <n-empty
+                    v-if="!excluidos.gastos.length && !excluidos.atividades.length"
+                    description="Nenhum lançamento excluído."
+                />
+                <div v-else class="excluidos-list">
+                    <div v-for="g in excluidos.gastos" :key="'exg:' + g.id" class="excluido-item">
+                        <div class="excluido-info">
+                            <span class="proc-badge" :class="g.alvo_tipo ? 'proc-' + g.alvo_tipo : ''">{{ g.alvo_tipo ? rotuloTipo(g.alvo_tipo) : 'Gasto' }}</span>
+                            <span class="excluido-nome">{{ g.nome }}</span>
+                            <span class="excluido-meta">
+                                <span class="val-gasto">{{ brl(g.valor) }}</span>
+                                <span v-if="g.deleted_at" class="proc-data">excluído em {{ fmtDate(g.deleted_at) }}</span>
+                            </span>
+                        </div>
+                        <n-button size="tiny" type="primary" tertiary :loading="restaurandoId === g.id" @click="restaurar('gasto', g.id)">
+                            Recuperar
+                        </n-button>
+                    </div>
+                    <div v-for="a in excluidos.atividades" :key="'exa:' + a.id" class="excluido-item">
+                        <div class="excluido-info">
+                            <span class="proc-badge" :class="a.tipo === 'gasto' ? 'atv-gasto' : 'atv-ganho'">{{ a.tipo === 'gasto' ? 'Gasto' : 'Ganho' }}</span>
+                            <span class="excluido-nome">{{ a.nome }}</span>
+                            <span class="excluido-meta">
+                                <span :class="a.tipo === 'gasto' ? 'val-gasto' : 'val-earn'">{{ brl(a.valor) }}</span>
+                                <span v-if="a.deleted_at" class="proc-data">excluído em {{ fmtDate(a.deleted_at) }}</span>
+                            </span>
+                        </div>
+                        <n-button size="tiny" type="primary" tertiary :loading="restaurandoId === a.id" @click="restaurar('atividade', a.id)">
+                            Recuperar
+                        </n-button>
+                    </div>
+                </div>
+            </template>
+        </n-modal>
+
         <!--
-          Confirmação de remoção de lançamento — an n-modal (centered in the
-          viewport both ways) instead of an n-popconfirm anchored to the ✕
-          trigger. Wired to useBackButtonClose so the mobile/system Back
-          button closes it instead of navigating off the page.
+          Confirmação de remoção — an n-modal (centered in the viewport both
+          ways) instead of an n-popconfirm anchored to the ✕ trigger. Wired to
+          useBackButtonClose so the mobile/system Back button closes it instead
+          of navigating off the page.
         -->
         <n-modal
             v-model:show="showConfirmRemover"
             preset="dialog"
             type="warning"
-            title="Remover lançamento"
-            content="O lançamento será excluído das suas finanças."
+            :title="removerAlvo?.kind === 'categoria' ? 'Excluir atividade' : 'Remover lançamento'"
+            :content="removerTexto"
             positive-text="Remover"
             negative-text="Cancelar"
             :positive-button-props="{ type: 'error', loading: removendoAtividade }"
@@ -402,7 +705,19 @@ interface PorEspecie {
     /** Manual lançamentos attributed to this species (added from its drawer). */
     atividades: AtividadeManual[]
 }
-interface AtividadeManual { id: string; tipo: 'gasto' | 'ganho'; nome: string; valor: number; data_atividade: string | null }
+interface AtividadeManual {
+    id: string
+    tipo: 'gasto' | 'ganho'
+    /** The lançamento's own title. Legacy rows double it as the category. */
+    nome: string
+    /** Atividade avulsa this entry belongs to (null → group by nome). */
+    categoria: string | null
+    /** Sub-group label: stored free text or derived from a linked processo. */
+    processo_rotulo: string | null
+    processo_data: string | null
+    valor: number
+    data_atividade: string | null
+}
 interface Resumo { total_geral: number; total_earned: number; from: string | null; to: string | null; por_especie: PorEspecie[]; atividades: AtividadeManual[] }
 
 const message = useMessage()
@@ -414,22 +729,30 @@ const atividades = computed(() => data.value?.atividades ?? [])
 // Each category carries its gasto/ganho totals — same shape the species rows
 // feed their bar graphs with.
 interface AtividadeCategoria { nome: string; gasto: number; ganho: number; entries: AtividadeManual[] }
+// Categories created via "+ Atividade" that have no lançamento yet. The backend
+// only stores individual lançamentos, so these live client-side (session only)
+// until the first "+ Gasto"/"+ Ganho" saved from the row's drawer persists them.
+const categoriasPendentes = ref<string[]>([])
 const atividadeCategorias = computed<AtividadeCategoria[]>(() => {
     const map = new Map<string, AtividadeCategoria>()
     for (const a of atividades.value) {
-        const key = a.nome.trim().toLocaleLowerCase('pt-BR')
+        // Grouping key: the explicit categoria; legacy entries (categoria null)
+        // group by nome, which then doubles as title and category.
+        const catNome = (a.categoria ?? a.nome).trim()
+        const key = catNome.toLocaleLowerCase('pt-BR')
         let c = map.get(key)
-        if (!c) { c = { nome: a.nome.trim(), gasto: 0, ganho: 0, entries: [] }; map.set(key, c) }
+        if (!c) { c = { nome: catNome, gasto: 0, ganho: 0, entries: [] }; map.set(key, c) }
         if (a.tipo === 'gasto') c.gasto += a.valor
         else c.ganho += a.valor
         c.entries.push(a)
     }
+    for (const nome of categoriasPendentes.value) {
+        const key = nome.toLocaleLowerCase('pt-BR')
+        if (!map.has(key)) map.set(key, { nome, gasto: 0, ganho: 0, entries: [] })
+    }
     // Same ordering rule as por_especie: overall financial footprint.
     return [...map.values()].sort((x, y) => (y.gasto + y.ganho) - (x.gasto + x.ganho))
 })
-const categoriaOptions = computed(() =>
-    atividadeCategorias.value.map((c) => ({ label: c.nome, value: c.nome })),
-)
 
 // Period filter: quick presets ('7' | '30' | 'all') plus two independent single
 // date pickers (Início / Fim). Two single pickers sidestep the daterange panel's
@@ -473,6 +796,19 @@ function brl(n: number): string { return brlFmt.format(Number(n) || 0) }
 function fmtDate(d: string): string {
     return new Date(d).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
 }
+// ISO date string → epoch ms of that DAY in local time. Date.parse would read
+// "YYYY-MM-DD..." as UTC midnight, which shows the previous day in UTC-3.
+function dateMs(d: string): number {
+    const [y, m, day] = d.slice(0, 10).split('-').map(Number)
+    return new Date(y, m - 1, day).getTime()
+}
+// Route segment for each gasto target type (edit/remove of processo items).
+const SEGMENT: Record<string, string> = {
+    plantio: 'plantios',
+    colheita: 'colheitas',
+    processamento: 'processamentos',
+    planta: 'plantas',
+}
 function rotuloTipo(t: string): string {
     return { plantio: 'Plantio', colheita: 'Colheita', processamento: 'Processamento', planta: 'Planta' }[t] ?? t
 }
@@ -506,42 +842,200 @@ async function load() {
     }
 }
 
-// ── "+ Atividade": manual gasto/ganho entries ───────────────────────────────
+// ── "+ Atividade": create a new category (name only) ────────────────────────
+const showNovaAtividade = ref(false)
+const novaAtividadeNome = ref<string | null>(null)
+useBackButtonClose(showNovaAtividade)
+
+function abrirNovaAtividade() {
+    novaAtividadeNome.value = null
+    showNovaAtividade.value = true
+}
+
+function criarAtividade() {
+    const nome = novaAtividadeNome.value?.trim()
+    if (!nome) return
+    const key = nome.toLocaleLowerCase('pt-BR')
+    const jaExiste = atividadeCategorias.value.some((c) => c.nome.toLocaleLowerCase('pt-BR') === key)
+    if (!jaExiste) categoriasPendentes.value.push(nome)
+    showNovaAtividade.value = false
+    message.success(jaExiste
+        ? 'Essa atividade já existe — use “+ Gasto” ou “+ Ganho” no card dela.'
+        : 'Atividade criada — abra “Detalhes” nela para registrar um gasto ou ganho.')
+}
+
+// ── Edit modal for manual lançamentos (add flows live in Novo gasto/ganho) ──
 const showAtividadeModal = ref(false)
 const salvandoAtividade = ref(false)
-// `nome` is the category (standalone) or a free label (attached) — null until
-// the user picks/types one. `especieId`/`produtoArtesanalId` is set when the
-// modal was opened from that row's drawer (at most one of the two).
-const atividadeForm = ref<{ tipo: 'gasto' | 'ganho'; nome: string | null; valor: number | null; data: number | null; especieId: string | null; produtoArtesanalId: string | null }>(
-    { tipo: 'gasto', nome: null, valor: null, data: null, especieId: null, produtoArtesanalId: null },
+useBackButtonClose(showAtividadeModal)
+const atividadeForm = ref<{ tipo: 'gasto' | 'ganho'; nome: string | null; valor: number | null; data: number | null; editId: string | null }>(
+    { tipo: 'gasto', nome: null, valor: null, data: null, editId: null },
 )
-// Target display name shown in the modal title when attached to a row.
-const atividadeAlvoNome = ref<string | null>(null)
 
-function openAtividadeModal(preset?: {
-    tipo?: 'gasto' | 'ganho'
-    categoria?: string
-    especie?: { id: string; nome: string }
-    produtoArtesanal?: { id: string; nome: string }
-}) {
-    const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
+// "✎ editar" on a manual lançamento — prefilled, submit PUTs.
+function abrirEditarAtividade(a: AtividadeManual) {
     atividadeForm.value = {
-        tipo: preset?.tipo ?? 'gasto',
-        nome: preset?.categoria ?? null,
-        valor: null,
-        data: hoje.getTime(),
-        especieId: preset?.especie?.id ?? null,
-        produtoArtesanalId: preset?.produtoArtesanal?.id ?? null,
+        tipo: a.tipo,
+        nome: a.nome,
+        valor: a.valor,
+        data: a.data_atividade ? dateMs(a.data_atividade) : null,
+        editId: a.id,
     }
-    atividadeAlvoNome.value = preset?.especie?.nome ?? preset?.produtoArtesanal?.nome ?? null
     showAtividadeModal.value = true
 }
 
-// "+ Gasto"/"+ Ganho" from a species or produto-artesanal row's drawer.
-function abrirAtividadeParaGrupo(e: PorEspecie, tipo: 'gasto' | 'ganho') {
-    const nome = e.especie_nome_popular || e.especie_nome || 'grupo'
-    if (e.especie_id) openAtividadeModal({ tipo, especie: { id: e.especie_id, nome } })
-    else if (e.produto_artesanal_id) openAtividadeModal({ tipo, produtoArtesanal: { id: e.produto_artesanal_id, nome } })
+// ── "Novo gasto" / "Novo ganho" — one dedicated modal per side ──────────────
+// Opened from a species/produto row ("grupo": lançamento can attach to a real
+// plantio/colheita/processamento, picked or created inline) or from an
+// atividade avulsa ("categoria": free-text "processamento" sub-label, picked
+// from the category's existing labels or typed new).
+interface AlvoOption { tipo: string; id: string; rotulo: string; data: string | null }
+const showNovoGasto = ref(false)
+const showNovoGanho = ref(false)
+useBackButtonClose(showNovoGasto)
+useBackButtonClose(showNovoGanho)
+const salvandoLanc = ref(false)
+const lancForm = ref<{
+    tipo: 'gasto' | 'ganho'
+    contexto: 'grupo' | 'categoria'
+    especieId: string | null
+    produtoArtesanalId: string | null
+    categoria: string | null
+    /** 'plantio:<id>' etc. for real targets; free label in categoria context. */
+    alvo: string | null
+    titulo: string | null
+    valor: number | null
+    data: number | null
+}>({ tipo: 'gasto', contexto: 'categoria', especieId: null, produtoArtesanalId: null, categoria: null, alvo: null, titulo: null, valor: null, data: null })
+const lancAlvoNome = ref<string | null>(null)
+const alvoOptions = ref<{ label: string; value: string }[]>([])
+const alvosLoading = ref(false)
+
+function abrirLancamentoGrupo(e: PorEspecie, tipo: 'gasto' | 'ganho') {
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
+    lancForm.value = {
+        tipo, contexto: 'grupo',
+        especieId: e.especie_id, produtoArtesanalId: e.produto_artesanal_id,
+        categoria: null, alvo: null, titulo: null, valor: null, data: hoje.getTime(),
+    }
+    lancAlvoNome.value = e.especie_nome_popular || e.especie_nome || null
+    ;(tipo === 'gasto' ? showNovoGasto : showNovoGanho).value = true
+    carregarAlvos()
+}
+
+function abrirLancamentoCategoria(c: AtividadeCategoria, tipo: 'gasto' | 'ganho') {
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
+    lancForm.value = {
+        tipo, contexto: 'categoria',
+        especieId: null, produtoArtesanalId: null,
+        categoria: c.nome, alvo: null, titulo: null, valor: null, data: hoje.getTime(),
+    }
+    lancAlvoNome.value = c.nome
+    // Options: sub-labels already used in this category.
+    const labels = [...new Set(c.entries.map((x) => x.processo_rotulo).filter((l): l is string => !!l))]
+    alvoOptions.value = labels.map((l) => ({ label: l, value: l }))
+    ;(tipo === 'gasto' ? showNovoGasto : showNovoGanho).value = true
+}
+
+async function carregarAlvos() {
+    const f = lancForm.value
+    alvoOptions.value = []
+    if (!f.especieId && !f.produtoArtesanalId) return
+    alvosLoading.value = true
+    try {
+        const params = new URLSearchParams()
+        if (f.especieId) params.set('especie_id', f.especieId)
+        else if (f.produtoArtesanalId) params.set('produto_artesanal_id', f.produtoArtesanalId)
+        const res = await api.get(`/auth/gastos/alvos?${params}`)
+        if (res.ok) {
+            const alvos: AlvoOption[] = await res.json()
+            alvoOptions.value = alvos.map((a) => ({
+                label: a.data ? `${a.rotulo} · ${fmtDate(a.data)}` : a.rotulo,
+                value: `${a.tipo}:${a.id}`,
+            }))
+        }
+    } catch {
+        /* silent — the dropdown just stays empty */
+    } finally {
+        alvosLoading.value = false
+    }
+}
+
+async function respostaOk(res: Response): Promise<boolean> {
+    if (res.ok) return true
+    const body = await res.json().catch(() => ({}))
+    message.error(body?.error ?? 'Erro ao salvar')
+    return false
+}
+
+async function salvarLancamento() {
+    const f = lancForm.value
+    const titulo = f.titulo?.trim()
+    if (!titulo || !f.valor) return
+    salvandoLanc.value = true
+    try {
+        let ok: boolean
+        if (f.contexto === 'categoria') {
+            ok = await respostaOk(await api.post('/auth/gastos/atividades', {
+                tipo: f.tipo,
+                nome: titulo,
+                categoria: f.categoria,
+                processo_rotulo: f.alvo?.trim() || null,
+                valor: f.valor,
+                data_atividade: f.data ? localISO(f.data) : null,
+            }))
+        } else {
+            // Resolve the alvo: an existing 'tipo:id' option, a typed-new
+            // processamento title, or none at all.
+            let alvoTipo: string | null = null
+            let alvoId: string | null = null
+            const alvo = f.alvo?.trim() || null
+            if (alvo) {
+                const m = alvo.match(/^(plantio|colheita|processamento):(.+)$/)
+                if (m && alvoOptions.value.some((o) => o.value === alvo)) {
+                    alvoTipo = m[1]; alvoId = m[2]
+                } else {
+                    const res = await api.post('/auth/gastos/alvos/processamentos', {
+                        titulo: alvo,
+                        especie_id: f.especieId,
+                        produto_artesanal_id: f.produtoArtesanalId,
+                    })
+                    if (!(await respostaOk(res))) return
+                    const novo = await res.json()
+                    alvoTipo = 'processamento'; alvoId = novo.id
+                }
+            }
+            if (alvoTipo && alvoId && f.tipo === 'gasto') {
+                // A gasto on a concrete processo is a real gasto row — it lands
+                // inside that processo's drawer with the other gasto items.
+                ok = await respostaOk(await api.post(`/auth/${SEGMENT[alvoTipo]}/${alvoId}/gastos`, {
+                    nome: titulo,
+                    valor: f.valor,
+                    data_gasto: f.data ? localISO(f.data) : null,
+                }))
+            } else {
+                const body: Record<string, unknown> = {
+                    tipo: f.tipo,
+                    nome: titulo,
+                    valor: f.valor,
+                    data_atividade: f.data ? localISO(f.data) : null,
+                    especie_id: f.especieId,
+                    produto_artesanal_id: f.produtoArtesanalId,
+                }
+                if (alvoTipo && alvoId) body[`${alvoTipo}_id`] = alvoId
+                ok = await respostaOk(await api.post('/auth/gastos/atividades', body))
+            }
+        }
+        if (!ok) return
+        message.success(f.tipo === 'gasto' ? 'Gasto adicionado' : 'Ganho adicionado')
+        showNovoGasto.value = false
+        showNovoGanho.value = false
+        await load()
+    } catch {
+        message.error('Erro de conexão')
+    } finally {
+        salvandoLanc.value = false
+    }
 }
 
 /** Header label for a species drawer: "2 processos · 1 venda · 3 lançamentos". */
@@ -557,23 +1051,17 @@ function detalheLabel(e: PorEspecie): string {
 async function salvarAtividade() {
     const f = atividadeForm.value
     const nome = f.nome?.trim()
-    if (!nome || !f.valor) return
+    if (!nome || !f.valor || !f.editId) return
     salvandoAtividade.value = true
     try {
-        const res = await api.post('/auth/gastos/atividades', {
+        const res = await api.put(`/auth/gastos/atividades/${f.editId}`, {
             tipo: f.tipo,
             nome,
             valor: f.valor,
             data_atividade: f.data ? localISO(f.data) : null,
-            especie_id: f.especieId,
-            produto_artesanal_id: f.produtoArtesanalId,
         })
-        if (!res.ok) {
-            const body = await res.json().catch(() => ({}))
-            message.error(body?.error ?? 'Erro ao salvar a atividade')
-            return
-        }
-        message.success(f.tipo === 'gasto' ? 'Gasto adicionado' : 'Ganho adicionado')
+        if (!(await respostaOk(res))) return
+        message.success('Lançamento atualizado')
         showAtividadeModal.value = false
         await load()
     } catch {
@@ -583,37 +1071,210 @@ async function salvarAtividade() {
     }
 }
 
-// Removal confirmation modal. The ✕ trigger stores the target id and opens the
-// centered dialog; the mobile/system Back button closes it (useBackButtonClose)
-// instead of leaving the page.
+// ── Edit a processo gasto item ("✎ editar" inside a processo drawer) ─────────
+const showGastoModal = ref(false)
+const salvandoGasto = ref(false)
+useBackButtonClose(showGastoModal)
+const gastoForm = ref<{ tipo: string; alvoId: string; id: string; nome: string | null; valor: number | null; data: number | null; descricao: string | null }>(
+    { tipo: 'plantio', alvoId: '', id: '', nome: null, valor: null, data: null, descricao: null },
+)
+
+function abrirEditarGasto(p: PorProcesso, it: GastoItem) {
+    gastoForm.value = {
+        tipo: p.tipo,
+        alvoId: p.alvo_id,
+        id: it.id,
+        nome: it.nome,
+        valor: it.valor,
+        data: it.data_gasto ? dateMs(it.data_gasto) : null,
+        descricao: it.descricao,
+    }
+    showGastoModal.value = true
+}
+
+async function salvarGasto() {
+    const f = gastoForm.value
+    const nome = f.nome?.trim()
+    if (!nome || !f.valor) return
+    salvandoGasto.value = true
+    try {
+        const res = await api.put(`/auth/${SEGMENT[f.tipo]}/${f.alvoId}/gastos/${f.id}`, {
+            nome,
+            valor: f.valor,
+            descricao: f.descricao?.trim() || null,
+            data_gasto: f.data ? localISO(f.data) : null,
+        })
+        if (!res.ok) {
+            const body = await res.json().catch(() => ({}))
+            message.error(body?.error ?? 'Erro ao salvar o gasto')
+            return
+        }
+        message.success('Gasto atualizado')
+        showGastoModal.value = false
+        await load()
+    } catch {
+        message.error('Erro de conexão')
+    } finally {
+        salvandoGasto.value = false
+    }
+}
+
+// ── Rename an atividade avulsa (renames every lançamento in the category) ────
+const showRenomearCategoria = ref(false)
+const renomeando = ref(false)
+useBackButtonClose(showRenomearCategoria)
+const renomearForm = ref<{ antigo: string; nome: string | null }>({ antigo: '', nome: null })
+
+function abrirRenomearCategoria(c: AtividadeCategoria) {
+    renomearForm.value = { antigo: c.nome, nome: c.nome }
+    showRenomearCategoria.value = true
+}
+
+async function salvarRenomearCategoria() {
+    const antigo = renomearForm.value.antigo
+    const novo = renomearForm.value.nome?.trim()
+    if (!novo || novo === antigo) { showRenomearCategoria.value = false; return }
+    renomeando.value = true
+    try {
+        const c = atividadeCategorias.value.find((x) => x.nome === antigo)
+        for (const entry of c?.entries ?? []) {
+            // New-style entries carry the category in `categoria`; legacy ones
+            // group by `nome`, so renaming touches whichever field groups them.
+            const res = await api.put(
+                `/auth/gastos/atividades/${entry.id}`,
+                entry.categoria ? { categoria: novo } : { nome: novo },
+            )
+            if (!res.ok) { message.error('Erro ao renomear a atividade'); return }
+        }
+        const keyAntigo = antigo.toLocaleLowerCase('pt-BR')
+        categoriasPendentes.value = categoriasPendentes.value.map((n) =>
+            n.toLocaleLowerCase('pt-BR') === keyAntigo ? novo : n,
+        )
+        message.success('Atividade renomeada')
+        showRenomearCategoria.value = false
+        await load()
+    } catch {
+        message.error('Erro de conexão')
+    } finally {
+        renomeando.value = false
+    }
+}
+
+// ── Removal confirmation (lançamento, processo gasto ou atividade inteira) ───
+// The ✕ trigger stores a target descriptor and opens the centered dialog; the
+// mobile/system Back button closes it (useBackButtonClose) instead of leaving
+// the page.
+type RemoverAlvo =
+    | { kind: 'atividade'; id: string }
+    | { kind: 'gasto'; id: string; tipo: string; alvoId: string }
+    | { kind: 'categoria'; nome: string }
 const showConfirmRemover = ref(false)
 const removendoAtividade = ref(false)
-const removerAlvoId = ref<string | null>(null)
+const removerAlvo = ref<RemoverAlvo | null>(null)
 useBackButtonClose(showConfirmRemover)
 
+const removerTexto = computed(() => {
+    const alvo = removerAlvo.value
+    if (alvo?.kind === 'categoria') {
+        const c = atividadeCategorias.value.find((x) => x.nome === alvo.nome)
+        const n = c?.entries.length ?? 0
+        return n
+            ? `A atividade “${alvo.nome}” e ${n === 1 ? 'seu 1 lançamento serão movidos' : `seus ${n} lançamentos serão movidos`} para os excluídos.`
+            : `A atividade “${alvo.nome}” será removida.`
+    }
+    return 'O lançamento vai para os excluídos — dá para recuperá-lo em “ver excluídos”.'
+})
+
 function abrirConfirmRemover(id: string) {
-    removerAlvoId.value = id
+    removerAlvo.value = { kind: 'atividade', id }
+    showConfirmRemover.value = true
+}
+
+function abrirConfirmRemoverGasto(p: PorProcesso, it: GastoItem) {
+    removerAlvo.value = { kind: 'gasto', id: it.id, tipo: p.tipo, alvoId: p.alvo_id }
+    showConfirmRemover.value = true
+}
+
+function abrirConfirmRemoverCategoria(c: AtividadeCategoria) {
+    removerAlvo.value = { kind: 'categoria', nome: c.nome }
     showConfirmRemover.value = true
 }
 
 // Returning false keeps the dialog open (Naive UI contract) so a failed
 // request can be retried without reopening it.
 async function confirmarRemover(): Promise<boolean | void> {
-    const id = removerAlvoId.value
-    if (!id) return
+    const alvo = removerAlvo.value
+    if (!alvo) return
     removendoAtividade.value = true
     try {
-        const res = await api.delete(`/auth/gastos/atividades/${id}`)
-        if (!res.ok) { message.error('Erro ao remover a atividade'); return false }
-        message.success('Lançamento removido')
+        if (alvo.kind === 'atividade') {
+            const res = await api.delete(`/auth/gastos/atividades/${alvo.id}`)
+            if (!res.ok) { message.error('Erro ao remover o lançamento'); return false }
+            message.success('Lançamento removido')
+        } else if (alvo.kind === 'gasto') {
+            const res = await api.delete(`/auth/${SEGMENT[alvo.tipo]}/${alvo.alvoId}/gastos/${alvo.id}`)
+            if (!res.ok) { message.error('Erro ao remover o gasto'); return false }
+            message.success('Gasto removido')
+        } else {
+            const c = atividadeCategorias.value.find((x) => x.nome === alvo.nome)
+            for (const entry of c?.entries ?? []) {
+                const res = await api.delete(`/auth/gastos/atividades/${entry.id}`)
+                if (!res.ok) { message.error('Erro ao remover a atividade'); return false }
+            }
+            const key = alvo.nome.toLocaleLowerCase('pt-BR')
+            categoriasPendentes.value = categoriasPendentes.value.filter((n) => n.toLocaleLowerCase('pt-BR') !== key)
+            message.success('Atividade removida')
+        }
         showConfirmRemover.value = false
-        removerAlvoId.value = null
+        removerAlvo.value = null
         await load()
     } catch {
         message.error('Erro de conexão')
         return false
     } finally {
         removendoAtividade.value = false
+    }
+}
+
+// ── Excluídos (trash) — restore soft-deleted gastos e lançamentos ────────────
+interface ExcluidoGasto { id: string; nome: string; valor: number; data_gasto: string | null; deleted_at: string | null; alvo_tipo: string | null }
+interface ExcluidoAtividade { id: string; tipo: 'gasto' | 'ganho'; nome: string; valor: number; data_atividade: string | null; deleted_at: string | null }
+const showExcluidos = ref(false)
+const loadingExcluidos = ref(false)
+const excluidos = ref<{ gastos: ExcluidoGasto[]; atividades: ExcluidoAtividade[] } | null>(null)
+const restaurandoId = ref<string | null>(null)
+useBackButtonClose(showExcluidos)
+
+async function abrirExcluidos() {
+    showExcluidos.value = true
+    loadingExcluidos.value = true
+    try {
+        const res = await api.get('/auth/gastos/excluidos')
+        if (res.ok) excluidos.value = await res.json()
+        else message.error('Erro ao carregar os excluídos')
+    } catch {
+        message.error('Erro de conexão')
+    } finally {
+        loadingExcluidos.value = false
+    }
+}
+
+async function restaurar(kind: 'gasto' | 'atividade', id: string) {
+    restaurandoId.value = id
+    try {
+        const url = kind === 'gasto' ? `/auth/gastos/${id}/restore` : `/auth/gastos/atividades/${id}/restore`
+        const res = await api.post(url)
+        if (!res.ok) { message.error('Erro ao recuperar o lançamento'); return }
+        if (excluidos.value) {
+            if (kind === 'gasto') excluidos.value.gastos = excluidos.value.gastos.filter((g) => g.id !== id)
+            else excluidos.value.atividades = excluidos.value.atividades.filter((a) => a.id !== id)
+        }
+        message.success('Lançamento recuperado')
+        await load()
+    } catch {
+        message.error('Erro de conexão')
+    } finally {
+        restaurandoId.value = null
     }
 }
 
@@ -716,6 +1377,19 @@ onMounted(load)
 .especie-processos-wrap :deep(.n-collapse-item .n-collapse-item) {
     margin-left: 0;
 }
+/* Thread line down the left side of an expanded "Detalhes" drawer, tying its
+   contents to the row that owns them. Only the outer drawer gets it — the
+   nested rule below unsets it on the inner lançamento/processo drawers. */
+.especie-processos-wrap :deep(.n-collapse-item__content-inner) {
+    border-left: 2px solid rgba(255, 255, 255, 0.16);
+    padding-left: 12px;
+    margin-left: 3px;
+}
+.especie-processos-wrap :deep(.n-collapse-item .n-collapse-item .n-collapse-item__content-inner) {
+    border-left: none;
+    padding-left: 0;
+    margin-left: 0;
+}
 .especie-bars {
     display: flex;
     flex-direction: column;
@@ -755,6 +1429,19 @@ onMounted(load)
     justify-content: space-between;
     align-items: baseline;
     gap: 8px;
+}
+/* Saldo (ganhos − gastos) between the two totals; value inherits the
+   val-gasto/val-earn semantic color from its sign. */
+.especie-saldo {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+}
+.saldo-cap {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    opacity: 0.6;
 }
 .processos-toggle {
     font-size: 0.82rem;
@@ -823,10 +1510,68 @@ onMounted(load)
    lançamento rows inside the details drawers and the add modal. */
 .atv-gasto { background: rgba(179, 64, 64, 0.3); }
 .atv-ganho { background: rgba(99, 226, 183, 0.3); }
-/* Remove action inside a manual lançamento's expanded detail body. */
-.lancamento-remover {
+/* Edit/remove actions inside an expanded lançamento or gasto detail body. */
+.lancamento-acoes {
     margin-top: 6px;
-    text-align: right;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 14px;
+}
+/* Same yellow-pencil edit affordance as the planta cards in MinhasPlantas. */
+.inline-edit-pencil {
+    opacity: 0.6;
+}
+.inline-edit-pencil:hover {
+    opacity: 1;
+}
+/* Rename/delete icons beside an atividade avulsa's title. */
+.categoria-titulo-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.categoria-acoes {
+    display: flex;
+    gap: 4px;
+    opacity: 0.85;
+}
+/* "ver excluídos" link + the trash modal's rows. */
+.excluidos-link {
+    margin-top: 12px;
+    text-align: center;
+    opacity: 0.75;
+}
+.excluidos-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.excluido-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 8px;
+    padding: 8px 10px;
+}
+.excluido-info {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+}
+.excluido-nome {
+    font-weight: 600;
+    word-break: break-word;
+}
+.excluido-meta {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    font-size: 0.85em;
 }
 /* Red "+ Gasto" / green "+ Ganho" pair inside the details drawers. */
 .atv-add-row {

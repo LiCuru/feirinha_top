@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getGastosResumo = exports.removeAtividadeFinanceira = exports.addAtividadeFinanceira = exports.removePlantaGasto = exports.addPlantaGasto = exports.listPlantaGastos = exports.removeProcessamentoGasto = exports.addProcessamentoGasto = exports.listProcessamentoGastos = exports.removeColheitaGasto = exports.addColheitaGasto = exports.listColheitaGastos = exports.removePlantioGasto = exports.addPlantioGasto = exports.listPlantioGastos = void 0;
+exports.getGastosResumo = exports.removeAtividadeFinanceira = exports.restoreAtividadeFinanceira = exports.updateAtividadeFinanceira = exports.addAtividadeFinanceira = exports.createGastoAlvoProcessamento = exports.listGastoAlvos = exports.listGastosExcluidos = exports.restoreGasto = exports.removePlantaGasto = exports.updatePlantaGasto = exports.addPlantaGasto = exports.listPlantaGastos = exports.removeProcessamentoGasto = exports.updateProcessamentoGasto = exports.addProcessamentoGasto = exports.listProcessamentoGastos = exports.removeColheitaGasto = exports.updateColheitaGasto = exports.addColheitaGasto = exports.listColheitaGastos = exports.removePlantioGasto = exports.updatePlantioGasto = exports.addPlantioGasto = exports.listPlantioGastos = void 0;
 const gastoService_1 = require("../services/gasto/gastoService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
@@ -46,6 +46,27 @@ const makeHandlers = (tipo, idParam, gastoParam) => ({
             (0, errorHandler_1.handleServiceError)(e, res);
         }
     },
+    update: async (req, res) => {
+        try {
+            const userId = requireAuth(req, res);
+            if (!userId)
+                return;
+            const { nome, valor, descricao, data_gasto } = req.body ?? {};
+            const patch = {};
+            if (nome !== undefined)
+                patch.nome = nome;
+            if (valor !== undefined)
+                patch.valor = valor;
+            if (descricao !== undefined)
+                patch.descricao = typeof descricao === 'string' ? descricao : null;
+            if (data_gasto !== undefined)
+                patch.data_gasto = typeof data_gasto === 'string' ? data_gasto : null;
+            res.json(await gastoService_1.GastoService.update(userId, tipo, req.params[idParam], req.params[gastoParam], patch));
+        }
+        catch (e) {
+            (0, errorHandler_1.handleServiceError)(e, res);
+        }
+    },
     remove: async (req, res) => {
         try {
             const userId = requireAuth(req, res);
@@ -65,30 +86,100 @@ const processamento = makeHandlers('processamento', 'processamentoId', 'gastoId'
 const planta = makeHandlers('planta', 'plantaId', 'gastoId');
 exports.listPlantioGastos = plantio.list;
 exports.addPlantioGasto = plantio.add;
+exports.updatePlantioGasto = plantio.update;
 exports.removePlantioGasto = plantio.remove;
 exports.listColheitaGastos = colheita.list;
 exports.addColheitaGasto = colheita.add;
+exports.updateColheitaGasto = colheita.update;
 exports.removeColheitaGasto = colheita.remove;
 exports.listProcessamentoGastos = processamento.list;
 exports.addProcessamentoGasto = processamento.add;
+exports.updateProcessamentoGasto = processamento.update;
 exports.removeProcessamentoGasto = processamento.remove;
 exports.listPlantaGastos = planta.list;
 exports.addPlantaGasto = planta.add;
+exports.updatePlantaGasto = planta.update;
 exports.removePlantaGasto = planta.remove;
+/** Undo a soft delete of a gasto (any target type) — author-only. */
+const restoreGasto = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await gastoService_1.GastoService.restoreGasto(userId, req.params.gastoId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.restoreGasto = restoreGasto;
+/** The user's soft-deleted gastos + atividades, for the recovery modal. */
+const listGastosExcluidos = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await gastoService_1.GastoService.listExcluidos(userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listGastosExcluidos = listGastosExcluidos;
+/** Alvos a lançamento can attach to: the user's processos of a species/product. */
+const listGastoAlvos = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await gastoService_1.GastoService.listAlvos(userId, {
+            especieId: typeof req.query.especie_id === 'string' ? req.query.especie_id : null,
+            produtoArtesanalId: typeof req.query.produto_artesanal_id === 'string' ? req.query.produto_artesanal_id : null,
+        }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listGastoAlvos = listGastoAlvos;
+/** Inline "add a new one" on the alvo dropdown — creates a bare processamento. */
+const createGastoAlvoProcessamento = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const { especie_id, produto_artesanal_id, titulo } = req.body ?? {};
+        const created = await gastoService_1.GastoService.createProcessamentoAlvo(userId, {
+            especie_id: typeof especie_id === 'string' ? especie_id : null,
+            produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
+            titulo: titulo ?? '',
+        });
+        res.status(201).json(created);
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.createGastoAlvoProcessamento = createGastoAlvoProcessamento;
 /** Manual finance entry ("+ Atividade" on Minhas finanças): a standalone gasto or ganho. */
 const addAtividadeFinanceira = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        const { tipo, nome, valor, data_atividade, especie_id, produto_artesanal_id } = req.body ?? {};
+        const { tipo, nome, valor, data_atividade, categoria, processo_rotulo, especie_id, produto_artesanal_id, plantio_id, colheita_id, processamento_id } = req.body ?? {};
         const created = await gastoService_1.GastoService.addAtividade(userId, {
             tipo,
             nome: nome ?? '',
             valor,
             data_atividade: typeof data_atividade === 'string' ? data_atividade : null,
+            categoria: typeof categoria === 'string' ? categoria : null,
+            processo_rotulo: typeof processo_rotulo === 'string' ? processo_rotulo : null,
             especie_id: typeof especie_id === 'string' ? especie_id : null,
             produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
+            plantio_id: typeof plantio_id === 'string' ? plantio_id : null,
+            colheita_id: typeof colheita_id === 'string' ? colheita_id : null,
+            processamento_id: typeof processamento_id === 'string' ? processamento_id : null,
         });
         res.status(201).json(created);
     }
@@ -97,6 +188,44 @@ const addAtividadeFinanceira = async (req, res) => {
     }
 };
 exports.addAtividadeFinanceira = addAtividadeFinanceira;
+const updateAtividadeFinanceira = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const { tipo, nome, valor, data_atividade, categoria, processo_rotulo } = req.body ?? {};
+        const patch = {};
+        if (tipo !== undefined)
+            patch.tipo = tipo;
+        if (nome !== undefined)
+            patch.nome = nome;
+        if (valor !== undefined)
+            patch.valor = valor;
+        if (data_atividade !== undefined)
+            patch.data_atividade = typeof data_atividade === 'string' ? data_atividade : null;
+        if (categoria !== undefined)
+            patch.categoria = typeof categoria === 'string' ? categoria : null;
+        if (processo_rotulo !== undefined)
+            patch.processo_rotulo = typeof processo_rotulo === 'string' ? processo_rotulo : null;
+        res.json(await gastoService_1.GastoService.updateAtividade(userId, req.params.atividadeId, patch));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.updateAtividadeFinanceira = updateAtividadeFinanceira;
+const restoreAtividadeFinanceira = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await gastoService_1.GastoService.restoreAtividade(userId, req.params.atividadeId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.restoreAtividadeFinanceira = restoreAtividadeFinanceira;
 const removeAtividadeFinanceira = async (req, res) => {
     try {
         const userId = requireAuth(req, res);

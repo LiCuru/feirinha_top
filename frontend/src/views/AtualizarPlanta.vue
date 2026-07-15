@@ -357,6 +357,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import { useRoute, useRouter } from 'vue-router'
 import { useDialog, useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
@@ -907,6 +908,9 @@ onMounted(async () => {
   await loadImagens()
   await loadPlantios()
 })
+
+// Phone/browser Back closes these modals instead of navigating away.
+useBackButtonClose(showPlantioModal)
 </script>
 
 <style scoped lang="sass">

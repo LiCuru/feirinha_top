@@ -545,6 +545,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage, darkTheme } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
@@ -1329,6 +1330,16 @@ onUnmounted(() => {
   delete window.onCaptchaSuccess;
   delete window.onCaptchaError;
 });
+
+// Phone/browser Back closes these modals instead of navigating away.
+useBackButtonClose(showForceChange)
+useBackButtonClose(showForcedSetup)
+useBackButtonClose(showForgot)
+useBackButtonClose(showRecovery)
+useBackButtonClose(showRegister)
+useBackButtonClose(showRegistrationSuccess)
+useBackButtonClose(showTrustDevice)
+useBackButtonClose(showTwoFactor)
 </script>
 
 <style scoped lang="sass">

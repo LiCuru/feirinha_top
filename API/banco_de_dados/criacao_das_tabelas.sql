@@ -1925,10 +1925,15 @@ CREATE TABLE atividade_financeira (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tipo VARCHAR(10) NOT NULL,
     nome VARCHAR(255) NOT NULL,
+    categoria VARCHAR(255),
+    processo_rotulo VARCHAR(255),
     valor DECIMAL(14,4) NOT NULL,
     data_atividade DATE,
     especie_id UUID,
     produto_artesanal_id UUID,
+    plantio_id UUID,
+    colheita_id UUID,
+    processamento_id UUID,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
@@ -1939,13 +1944,21 @@ CREATE TABLE atividade_financeira (
 
 COMMENT ON TABLE atividade_financeira IS 'Manual finance entries (expense or income) added from the Minhas finanças screen, unattached to any production record.';
 COMMENT ON COLUMN atividade_financeira.tipo IS 'gasto (expense) or ganho (income).';
+COMMENT ON COLUMN atividade_financeira.categoria IS 'Grouping key of the atividade avulsa this lançamento belongs to; NULL on legacy/species-attached rows (they group by nome, which then doubles as title and category).';
+COMMENT ON COLUMN atividade_financeira.processo_rotulo IS 'Free-text sub-group ("processamento") label inside an atividade avulsa — display-only.';
 COMMENT ON COLUMN atividade_financeira.data_atividade IS 'Optional date the entry refers to (separate from when it was recorded).';
 COMMENT ON COLUMN atividade_financeira.especie_id IS 'Optional species attribution — set when the entry was added from a species row; NULL for standalone category entries.';
 COMMENT ON COLUMN atividade_financeira.produto_artesanal_id IS 'Optional produto-artesanal attribution — set when the entry was added from a produto artesanal row; NULL otherwise. At most one of especie_id/produto_artesanal_id is set.';
+COMMENT ON COLUMN atividade_financeira.plantio_id IS 'Optional link to a concrete plantio the amount counts toward. At most one of plantio_id/colheita_id/processamento_id is set.';
+COMMENT ON COLUMN atividade_financeira.colheita_id IS 'Optional link to a concrete colheita the amount counts toward.';
+COMMENT ON COLUMN atividade_financeira.processamento_id IS 'Optional link to a concrete processamento the amount counts toward.';
 
 CREATE INDEX idx_atividade_financeira_created_by ON atividade_financeira (created_by);
 CREATE INDEX idx_atividade_financeira_especie_id ON atividade_financeira (especie_id) WHERE especie_id IS NOT NULL;
 CREATE INDEX idx_atividade_financeira_produto_artesanal_id ON atividade_financeira (produto_artesanal_id) WHERE produto_artesanal_id IS NOT NULL;
+CREATE INDEX idx_atividade_financeira_plantio_id ON atividade_financeira (plantio_id) WHERE plantio_id IS NOT NULL;
+CREATE INDEX idx_atividade_financeira_colheita_id ON atividade_financeira (colheita_id) WHERE colheita_id IS NOT NULL;
+CREATE INDEX idx_atividade_financeira_processamento_id ON atividade_financeira (processamento_id) WHERE processamento_id IS NOT NULL;
 
 -- colheita (harvest records)
 -- visibility defaults to 'private': harvest records are personal by default.

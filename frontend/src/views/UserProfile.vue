@@ -158,6 +158,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import { useRoute, useRouter } from 'vue-router'
 import { darkTheme, useMessage } from 'naive-ui'
 import { api } from '../utils/api'
@@ -438,6 +439,9 @@ onBeforeUnmount(() => {
   document.removeEventListener('touchstart', onSwipeStart)
   document.removeEventListener('touchend', onSwipeEnd)
 })
+
+// Phone/browser Back closes these modals instead of navigating away.
+useBackButtonClose(showChat)
 </script>
 
 <style scoped lang="sass">

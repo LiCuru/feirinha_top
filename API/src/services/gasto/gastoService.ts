@@ -116,6 +116,48 @@ export class GastoService {
         return rows.map((r) => this.serialize(r));
     }
 
+    /** Partial update — only the fields present in `input` are touched. */
+    static async update(
+        userId: string,
+        tipo: GastoAlvoTipo,
+        alvoId: string,
+        gastoId: string,
+        input: { nome?: string; valor?: unknown; descricao?: string | null; data_gasto?: string | null },
+    ) {
+        const existing = await prisma.gasto.findUnique({
+            where: { id: gastoId },
+            select: { created_by: true, deleted: true, [ALVO_FIELD[tipo]]: true } as any,
+        });
+        if (!existing || existing.deleted || (existing as any)[ALVO_FIELD[tipo]] !== alvoId) {
+            throw new NotFoundError('Gasto');
+        }
+        const isAuthor = existing.created_by === userId;
+        if (!isAuthor && !(await this.canManage(userId, tipo, alvoId))) {
+            await this.assertCanManage(userId, tipo, alvoId); // throws the standard 403
+        }
+
+        const data: Record<string, unknown> = {};
+        if (input.nome !== undefined) {
+            const nome = (input.nome ?? '').trim();
+            if (!nome) throw new ValidationError('Nome do gasto não pode ser vazio');
+            if (nome.length > NOME_MAX) throw new ValidationError(`Nome muito longo (máximo ${NOME_MAX} caracteres)`);
+            data.nome = nome;
+        }
+        if (input.valor !== undefined) data.valor = this.parseValor(input.valor);
+        if (input.descricao !== undefined) {
+            const descricao = (input.descricao ?? '').trim() || null;
+            if (descricao && descricao.length > DESCRICAO_MAX) {
+                throw new ValidationError(`Descrição muito longa (máximo ${DESCRICAO_MAX} caracteres)`);
+            }
+            data.descricao = descricao;
+        }
+        if (input.data_gasto !== undefined) data.data_gasto = this.parseDate(input.data_gasto);
+        if (!Object.keys(data).length) throw new ValidationError('Informe ao menos um campo para atualizar');
+
+        const row = await prisma.gasto.update({ where: { id: gastoId }, data, select: this.gastoSelect });
+        return this.serialize(row);
+    }
+
     static async remove(userId: string, tipo: GastoAlvoTipo, alvoId: string, gastoId: string) {
         const existing = await prisma.gasto.findUnique({
             where: { id: gastoId },
@@ -134,12 +176,72 @@ export class GastoService {
         });
     }
 
+    /**
+     * Undo a soft delete. Author-only and keyed by gasto id alone (no target in
+     * the route): the trash listing on Minhas finanças spans every target type,
+     * and `created_by` is what scopes both that listing and the resumo.
+     */
+    static async restoreGasto(userId: string, gastoId: string) {
+        const existing = await prisma.gasto.findUnique({
+            where: { id: gastoId },
+            select: { created_by: true, deleted: true },
+        });
+        if (!existing || !existing.deleted || existing.created_by !== userId) {
+            throw new NotFoundError('Gasto');
+        }
+        const row = await prisma.gasto.update({
+            where: { id: gastoId },
+            data: { deleted: false, deleted_by: null, deleted_at: null },
+            select: this.gastoSelect,
+        });
+        return this.serialize(row);
+    }
+
+    /**
+     * The user's soft-deleted finance entries (gastos + atividades), newest
+     * deletions first — feeds the recovery ("excluídos") modal. Capped at 100
+     * each; older deletions stay recoverable once newer ones are restored.
+     */
+    static async listExcluidos(userId: string) {
+        const [gastos, atividades] = await Promise.all([
+            prisma.gasto.findMany({
+                where: { created_by: userId, deleted: true },
+                orderBy: { deleted_at: 'desc' },
+                take: 100,
+                select: {
+                    id: true, nome: true, valor: true, data_gasto: true, deleted_at: true,
+                    plantio_id: true, colheita_id: true, processamento_id: true, planta_ou_semente_id: true,
+                },
+            }),
+            prisma.atividadeFinanceira.findMany({
+                where: { created_by: userId, deleted: true },
+                orderBy: { deleted_at: 'desc' },
+                take: 100,
+                select: { id: true, tipo: true, nome: true, valor: true, data_atividade: true, deleted_at: true },
+            }),
+        ]);
+        const alvoTipo = (g: { plantio_id: string | null; colheita_id: string | null; processamento_id: string | null; planta_ou_semente_id: string | null }): GastoAlvoTipo | null =>
+            g.plantio_id ? 'plantio' : g.colheita_id ? 'colheita' : g.processamento_id ? 'processamento' : g.planta_ou_semente_id ? 'planta' : null;
+        return {
+            gastos: gastos.map((g) => ({
+                id: g.id, nome: g.nome, valor: Number(g.valor),
+                data_gasto: g.data_gasto, deleted_at: g.deleted_at, alvo_tipo: alvoTipo(g),
+            })),
+            atividades: atividades.map((a) => this.serialize(a)),
+        };
+    }
+
     // ── Manual finance entries ("+ Atividade" on Minhas finanças) ───────────────
     // Standalone gasto/ganho rows owned directly by the user — no target entity,
     // so authorization is simply "you created it".
     static async addAtividade(
         userId: string,
-        input: { tipo: unknown; nome: string; valor: unknown; data_atividade?: string | null; especie_id?: string | null; produto_artesanal_id?: string | null },
+        input: {
+            tipo: unknown; nome: string; valor: unknown; data_atividade?: string | null;
+            categoria?: string | null; processo_rotulo?: string | null;
+            especie_id?: string | null; produto_artesanal_id?: string | null;
+            plantio_id?: string | null; colheita_id?: string | null; processamento_id?: string | null;
+        },
     ) {
         const tipo = input.tipo;
         if (tipo !== 'gasto' && tipo !== 'ganho') {
@@ -149,6 +251,10 @@ export class GastoService {
         if (!nome) throw new ValidationError('Nome da atividade não pode ser vazio');
         if (nome.length > NOME_MAX) throw new ValidationError(`Nome muito longo (máximo ${NOME_MAX} caracteres)`);
         const valor = this.parseValor(input.valor);
+        const categoria = (input.categoria ?? '').trim() || null;
+        if (categoria && categoria.length > NOME_MAX) throw new ValidationError(`Categoria muito longa (máximo ${NOME_MAX} caracteres)`);
+        const processoRotulo = (input.processo_rotulo ?? '').trim() || null;
+        if (processoRotulo && processoRotulo.length > NOME_MAX) throw new ValidationError(`Processamento muito longo (máximo ${NOME_MAX} caracteres)`);
 
         // Optional attribution (added from a species or produto-artesanal
         // row's details drawer) — at most one of the two. Species are shared
@@ -171,17 +277,197 @@ export class GastoService {
             if (!pa || pa.deleted_at || pa.created_by !== userId) throw new NotFoundError('Produto artesanal');
         }
 
+        // Optional link to a concrete processo — at most one of the three, and
+        // the caller must be able to manage it (same rule as gastos on it).
+        const plantioId = input.plantio_id || null;
+        const colheitaId = input.colheita_id || null;
+        const processamentoId = input.processamento_id || null;
+        const processoLinks = [plantioId, colheitaId, processamentoId].filter(Boolean);
+        if (processoLinks.length > 1) {
+            throw new ValidationError('Informe apenas um processo: plantio_id, colheita_id ou processamento_id');
+        }
+        if (plantioId) await this.assertCanManage(userId, 'plantio', plantioId);
+        if (colheitaId) await this.assertCanManage(userId, 'colheita', colheitaId);
+        if (processamentoId) await this.assertCanManage(userId, 'processamento', processamentoId);
+
         const row = await prisma.atividadeFinanceira.create({
             data: {
                 tipo,
                 nome,
+                categoria,
+                processo_rotulo: processoRotulo,
                 valor,
                 data_atividade: this.parseDate(input.data_atividade),
                 especie_id: especieId,
                 produto_artesanal_id: produtoArtesanalId,
+                plantio_id: plantioId,
+                colheita_id: colheitaId,
+                processamento_id: processamentoId,
                 created_by: userId,
             },
-            select: { id: true, tipo: true, nome: true, valor: true, data_atividade: true, especie_id: true, produto_artesanal_id: true, created_at: true },
+            select: this.atividadeSelect,
+        });
+        return this.serialize(row);
+    }
+
+    // ── Alvos ("vincular a") — the user's own processos of a species/product ────
+    /**
+     * The plantios/colheitas/processamentos a lançamento can attach to: the
+     * caller's own, for the given species (or the processamentos of a produto
+     * artesanal). Feeds the pick-or-create dropdown on the Novo gasto/ganho
+     * modals.
+     */
+    static async listAlvos(userId: string, opts: { especieId?: string | null; produtoArtesanalId?: string | null }) {
+        const especieId = opts.especieId || null;
+        const produtoArtesanalId = opts.produtoArtesanalId || null;
+        if (especieId && produtoArtesanalId) throw new ValidationError('Informe apenas um: especie_id ou produto_artesanal_id');
+        if (!especieId && !produtoArtesanalId) throw new ValidationError('Informe especie_id ou produto_artesanal_id');
+
+        const procRotulo = (tipo: string | null) => (tipo ? `Processamento (${tipo})` : 'Processamento');
+        const alvos: { tipo: GastoAlvoTipo; id: string; rotulo: string; data: Date | null }[] = [];
+        if (produtoArtesanalId) {
+            const procs = await prisma.processamento.findMany({
+                where: { produto_artesanal_id: produtoArtesanalId, created_by: userId, deleted: false },
+                orderBy: { created_at: 'desc' },
+                select: { id: true, tipo: true, data_processamento: true },
+            });
+            for (const p of procs) alvos.push({ tipo: 'processamento', id: p.id, rotulo: procRotulo(p.tipo), data: p.data_processamento });
+            return alvos;
+        }
+        const [plantios, colheitas, procs] = await Promise.all([
+            prisma.plantio.findMany({
+                where: { especie_id: especieId!, created_by: userId, deleted: false },
+                orderBy: { created_at: 'desc' },
+                select: { id: true, data_plantio: true },
+            }),
+            prisma.colheita.findMany({
+                where: { especie_id: especieId!, created_by: userId, deleted: false },
+                orderBy: { created_at: 'desc' },
+                select: { id: true, data_colheita: true },
+            }),
+            prisma.processamento.findMany({
+                where: { especie_id: especieId!, created_by: userId, deleted: false },
+                orderBy: { created_at: 'desc' },
+                select: { id: true, tipo: true, data_processamento: true },
+            }),
+        ]);
+        for (const p of plantios) alvos.push({ tipo: 'plantio', id: p.id, rotulo: 'Plantio', data: p.data_plantio });
+        for (const c of colheitas) alvos.push({ tipo: 'colheita', id: c.id, rotulo: 'Colheita', data: c.data_colheita });
+        for (const p of procs) alvos.push({ tipo: 'processamento', id: p.id, rotulo: procRotulo(p.tipo), data: p.data_processamento });
+        return alvos;
+    }
+
+    /**
+     * Inline "add a new one" from the alvo dropdown: creates a bare
+     * processamento (title only) under the species or produto artesanal so a
+     * lançamento can attach to it right away.
+     */
+    static async createProcessamentoAlvo(
+        userId: string,
+        input: { especie_id?: string | null; produto_artesanal_id?: string | null; titulo: string },
+    ) {
+        const especieId = input.especie_id || null;
+        const produtoArtesanalId = input.produto_artesanal_id || null;
+        if (especieId && produtoArtesanalId) throw new ValidationError('Informe apenas um: especie_id ou produto_artesanal_id');
+        if (!especieId && !produtoArtesanalId) throw new ValidationError('Informe especie_id ou produto_artesanal_id');
+        const titulo = (input.titulo ?? '').trim();
+        if (!titulo) throw new ValidationError('Título do processamento não pode ser vazio');
+        // processamento.tipo is VARCHAR(30) — the Joi schema enforces this too.
+        if (titulo.length > 30) throw new ValidationError('Título muito longo (máximo 30 caracteres)');
+
+        if (especieId) {
+            const especie = await prisma.especie.findUnique({ where: { id: especieId }, select: { id: true } });
+            if (!especie) throw new NotFoundError('Espécie');
+        }
+        if (produtoArtesanalId) {
+            const pa = await prisma.produtoArtesanal.findUnique({
+                where: { id: produtoArtesanalId },
+                select: { created_by: true, deleted_at: true },
+            });
+            if (!pa || pa.deleted_at || pa.created_by !== userId) throw new NotFoundError('Produto artesanal');
+        }
+
+        const row = await prisma.processamento.create({
+            data: { especie_id: especieId, produto_artesanal_id: produtoArtesanalId, tipo: titulo, created_by: userId },
+            select: { id: true, tipo: true, data_processamento: true },
+        });
+        return {
+            tipo: 'processamento' as const,
+            id: row.id,
+            rotulo: row.tipo ? `Processamento (${row.tipo})` : 'Processamento',
+            data: row.data_processamento,
+        };
+    }
+
+    private static atividadeSelect = {
+        id: true, tipo: true, nome: true, categoria: true, processo_rotulo: true,
+        valor: true, data_atividade: true,
+        especie_id: true, produto_artesanal_id: true,
+        plantio_id: true, colheita_id: true, processamento_id: true,
+        created_at: true,
+    } as const;
+
+    /** Partial update — only the fields present in `input` are touched. */
+    static async updateAtividade(
+        userId: string,
+        atividadeId: string,
+        input: { tipo?: unknown; nome?: string; valor?: unknown; data_atividade?: string | null; categoria?: string | null; processo_rotulo?: string | null },
+    ) {
+        const existing = await prisma.atividadeFinanceira.findUnique({
+            where: { id: atividadeId },
+            select: { created_by: true, deleted: true },
+        });
+        if (!existing || existing.deleted || existing.created_by !== userId) {
+            throw new NotFoundError('Atividade');
+        }
+
+        const data: Record<string, unknown> = {};
+        if (input.tipo !== undefined) {
+            if (input.tipo !== 'gasto' && input.tipo !== 'ganho') {
+                throw new ValidationError("tipo deve ser 'gasto' ou 'ganho'");
+            }
+            data.tipo = input.tipo;
+        }
+        if (input.nome !== undefined) {
+            const nome = (input.nome ?? '').trim();
+            if (!nome) throw new ValidationError('Nome da atividade não pode ser vazio');
+            if (nome.length > NOME_MAX) throw new ValidationError(`Nome muito longo (máximo ${NOME_MAX} caracteres)`);
+            data.nome = nome;
+        }
+        if (input.valor !== undefined) data.valor = this.parseValor(input.valor);
+        if (input.data_atividade !== undefined) data.data_atividade = this.parseDate(input.data_atividade);
+        if (input.categoria !== undefined) {
+            const categoria = (input.categoria ?? '').trim() || null;
+            if (categoria && categoria.length > NOME_MAX) throw new ValidationError(`Categoria muito longa (máximo ${NOME_MAX} caracteres)`);
+            data.categoria = categoria;
+        }
+        if (input.processo_rotulo !== undefined) {
+            const rotulo = (input.processo_rotulo ?? '').trim() || null;
+            if (rotulo && rotulo.length > NOME_MAX) throw new ValidationError(`Processamento muito longo (máximo ${NOME_MAX} caracteres)`);
+            data.processo_rotulo = rotulo;
+        }
+        if (!Object.keys(data).length) throw new ValidationError('Informe ao menos um campo para atualizar');
+
+        const row = await prisma.atividadeFinanceira.update({
+            where: { id: atividadeId },
+            data,
+            select: this.atividadeSelect,
+        });
+        return this.serialize(row);
+    }
+
+    static async restoreAtividade(userId: string, atividadeId: string) {
+        const existing = await prisma.atividadeFinanceira.findUnique({
+            where: { id: atividadeId },
+            select: { created_by: true, deleted: true },
+        });
+        if (!existing || !existing.deleted || existing.created_by !== userId) {
+            throw new NotFoundError('Atividade');
+        }
+        const row = await prisma.atividadeFinanceira.update({
+            where: { id: atividadeId },
+            data: { deleted: false, deleted_by: null, deleted_at: null },
+            select: this.atividadeSelect,
         });
         return this.serialize(row);
     }
@@ -257,7 +543,11 @@ export class GastoService {
             itens: { id: string; nome: string; valor: number; descricao: string | null; data_gasto: Date | null }[];
         };
         type VendaGroup = { produto_id: string; titulo: string; unidades: number; receita: number };
-        type AtividadeItem = { id: string; tipo: 'gasto' | 'ganho'; nome: string; valor: number; data_atividade: Date | null };
+        type AtividadeItem = {
+            id: string; tipo: 'gasto' | 'ganho'; nome: string;
+            categoria: string | null; processo_rotulo: string | null; processo_data: Date | null;
+            valor: number; data_atividade: Date | null;
+        };
         type EspGroup = {
             especie_id: string | null; especie_nome: string | null; especie_nome_popular: string | null;
             // Set when this group is a produto artesanal rather than a species —
@@ -443,20 +733,36 @@ export class GastoService {
             where: { created_by: userId, deleted: false },
             orderBy: [{ data_atividade: { sort: 'desc', nulls: 'first' } }, { created_at: 'desc' }],
             select: {
-                id: true, tipo: true, nome: true, valor: true, data_atividade: true, created_at: true,
+                id: true, tipo: true, nome: true, categoria: true, processo_rotulo: true,
+                valor: true, data_atividade: true, created_at: true,
                 especie_id: true,
                 especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' as const }, take: 1, select: { nome_popular: true } } } },
                 produto_artesanal_id: true,
                 produto_artesanal: { select: { produto_nomes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { nome: true } } } },
+                plantio_id: true,
+                plantio: { select: { data_plantio: true } },
+                colheita_id: true,
+                colheita: { select: { data_colheita: true } },
+                processamento_id: true,
+                processamento: { select: { tipo: true, data_processamento: true } },
             },
         });
-        const atividades: { id: string; tipo: 'gasto' | 'ganho'; nome: string; valor: number; data_atividade: Date | null }[] = [];
+        const atividades: AtividadeItem[] = [];
         let atividadesGasto = 0;
         let atividadesGanho = 0;
         for (const a of atividadeRows) {
             if (!inRange({ data_gasto: a.data_atividade, created_at: a.created_at })) continue;
+            // Processo label: the stored free-text label (atividades avulsas) or
+            // one derived from the linked processo record (species entries).
+            const processoRotulo = a.processo_rotulo
+                ?? (a.plantio_id ? 'Plantio'
+                    : a.colheita_id ? 'Colheita'
+                    : a.processamento_id ? (a.processamento?.tipo ? `Processamento (${a.processamento.tipo})` : 'Processamento')
+                    : null);
+            const processoData = a.plantio?.data_plantio ?? a.colheita?.data_colheita ?? a.processamento?.data_processamento ?? null;
             const item: AtividadeItem = {
                 id: a.id, tipo: a.tipo as 'gasto' | 'ganho', nome: a.nome,
+                categoria: a.categoria, processo_rotulo: processoRotulo, processo_data: processoData,
                 valor: Number(a.valor), data_atividade: a.data_atividade,
             };
             if (a.especie_id) {

@@ -2819,6 +2819,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, h } from 'vue'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import { persistRef } from '../utils/persistState'
 import { copyText, canWebShare } from '../utils/clipboard'
 import { useRouter, useRoute } from 'vue-router'
@@ -7128,6 +7129,23 @@ onMounted(() => {
   loadPlantas()
   loadUnidades()
 })
+
+// Phone/browser Back closes these modals instead of navigating away.
+useBackButtonClose(showCreate)
+useBackButtonClose(showProdutoCreate)
+useBackButtonClose(showNovaEspecieModal)
+useBackButtonClose(showNovaVariedadeModal)
+useBackButtonClose(showPlantaNovaVariedadeModal)
+useBackButtonClose(showPlantioModal)
+useBackButtonClose(showPlantioDetail)
+useBackButtonClose(showPlantioAnotacaoModal)
+useBackButtonClose(showColheitaCreateModal)
+useBackButtonClose(showColheitaDetail)
+useBackButtonClose(showColheitaAnotacaoModal)
+useBackButtonClose(showProcessamentoCreateModal)
+useBackButtonClose(showProcessamentoDetail)
+useBackButtonClose(showProcAnotacaoModal)
+useBackButtonClose(deletedModalVisible)
 </script>
 
 <style scoped lang="sass">

@@ -6,6 +6,7 @@
 // variant picker, "Comprar com PIX", inline PIX box, share — injected through
 // the card's #footer / #title-action slots.
 import { ref, computed, onMounted, watch } from 'vue'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
@@ -156,6 +157,9 @@ async function compartilhar() {
 onMounted(() => carregar(String(route.params.id)))
 // Support client-side navigation between two product pages.
 watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
+
+// Phone/browser Back closes these modals instead of navigating away.
+useBackButtonClose(showChat)
 </script>
 
 <template>

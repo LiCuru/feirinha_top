@@ -647,6 +647,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, h } from 'vue'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage, useDialog } from 'naive-ui'
 import type { SelectOption } from 'naive-ui'
@@ -1609,6 +1610,15 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocumentMousedown)
 })
+
+// Phone/browser Back closes these modals instead of navigating away.
+useBackButtonClose(showNovaEspecieModal)
+useBackButtonClose(showNovaVariedadeModal)
+// unconfirmModal is an object-wrapping ref; bridge its `.open` to a boolean ref.
+useBackButtonClose(computed({
+  get: () => unconfirmModal.value.open,
+  set: (v) => { unconfirmModal.value.open = v },
+}))
 </script>
 
 <style scoped lang="sass">

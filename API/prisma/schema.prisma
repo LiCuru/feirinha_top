@@ -1986,6 +1986,7 @@ model Plantio {
   colheitas           Colheita[]
   produtos_vinculados ProdutoVenda[]
   gastos              Gasto[]
+  atividades_financeiras AtividadeFinanceira[]
 
   @@index([created_by])
   @@index([especie_id])
@@ -2091,6 +2092,7 @@ model Colheita {
   produtos_vinculados  ProdutoVenda[]
   processamentos       Processamento[]
   gastos               Gasto[]
+  atividades_financeiras AtividadeFinanceira[]
 
   @@index([created_by])
   @@index([plantio_id])
@@ -2188,6 +2190,7 @@ model Processamento {
   public_changes           ProcessamentoPublic[]
   produtos_vinculados      ProdutoVenda[]
   gastos                   Gasto[]
+  atividades_financeiras   AtividadeFinanceira[]
 
   @@index([created_by])
   @@index([colheita_id])
@@ -2296,6 +2299,13 @@ model AtividadeFinanceira {
   id             String    @id @default(uuid()) @db.Uuid
   tipo           String    @db.VarChar(10)
   nome           String    @db.VarChar(255)
+  // Grouping key of the atividade avulsa this lançamento belongs to. When
+  // null (legacy rows / species-attached rows) the entry groups by `nome`,
+  // which then doubles as both title and category.
+  categoria      String?   @db.VarChar(255)
+  // Free-text sub-group ("processamento") label inside an atividade avulsa —
+  // picked from the category's existing labels or typed new. Display-only.
+  processo_rotulo String?  @db.VarChar(255)
   valor          Decimal   @db.Decimal(14, 4)
   data_atividade DateTime? @db.Date
   // Optional attribution — set when the entry was added from a species or
@@ -2303,6 +2313,12 @@ model AtividadeFinanceira {
   // category entries. At most one of the two is set (service-enforced).
   especie_id           String?   @db.Uuid
   produto_artesanal_id String?   @db.Uuid
+  // Optional link to a concrete processo of that species/product (at most one
+  // of the three, service-enforced) — lets a manual ganho/gasto count toward a
+  // specific plantio/colheita/processamento.
+  plantio_id           String?   @db.Uuid
+  colheita_id          String?   @db.Uuid
+  processamento_id     String?   @db.Uuid
   created_by     String    @db.Uuid
   created_at     DateTime  @default(now()) @db.Timestamp(3)
   deleted        Boolean   @default(false)
@@ -2311,12 +2327,18 @@ model AtividadeFinanceira {
 
   especie           Especie?          @relation(fields: [especie_id], references: [id], onDelete: SetNull)
   produto_artesanal ProdutoArtesanal? @relation(fields: [produto_artesanal_id], references: [id], onDelete: SetNull)
+  plantio           Plantio?          @relation(fields: [plantio_id], references: [id], onDelete: SetNull)
+  colheita          Colheita?         @relation(fields: [colheita_id], references: [id], onDelete: SetNull)
+  processamento     Processamento?    @relation(fields: [processamento_id], references: [id], onDelete: SetNull)
   creator           Usuario           @relation("AtividadeFinanceiraCreator", fields: [created_by], references: [id], onDelete: Cascade)
   deleter           Usuario?          @relation("AtividadeFinanceiraDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
   @@index([created_by])
   @@index([especie_id])
   @@index([produto_artesanal_id])
+  @@index([plantio_id])
+  @@index([colheita_id])
+  @@index([processamento_id])
   @@map("atividade_financeira")
 }
 

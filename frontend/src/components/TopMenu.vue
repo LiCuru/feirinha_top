@@ -172,6 +172,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import { darkTheme, useMessage } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/AuthStore'
@@ -371,6 +372,9 @@ onBeforeUnmount(() => {
   document.removeEventListener('touchstart', onSwipeStart)
   document.removeEventListener('touchend', onSwipeEnd)
 })
+
+// Phone/browser Back closes these modals instead of navigating away.
+useBackButtonClose(showLogoutConfirm)
 </script>
 
 <style scoped lang="sass">

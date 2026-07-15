@@ -111,6 +111,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMessage, useDialog } from 'naive-ui'
 import { useChatStore, type Mensagem } from '../stores/ChatStore'
 import { useAuthStore } from '../stores/AuthStore'
@@ -229,6 +230,9 @@ async function enviarDenuncia() {
 
 // Reset the composer whenever a different thread is opened.
 watch(() => chatStore.currentConversa?.id, () => { rascunho.value = '' })
+
+// Phone/browser Back closes these modals instead of navigating away.
+useBackButtonClose(showDenuncia)
 </script>
 
 <style scoped>

@@ -68,6 +68,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import { useRoute, useRouter } from 'vue-router'
 import type { FormInst, FormRules } from 'naive-ui'
 import { useAuthStore } from '../stores/AuthStore'
@@ -151,6 +152,9 @@ function goHome() { router.push('/') }
 function requestNewLink() {
   router.push({ path: '/', query: { forgot: '1' } })
 }
+
+// Phone/browser Back closes these modals instead of navigating away.
+useBackButtonClose(showResultModal)
 </script>
 
 <style scoped>

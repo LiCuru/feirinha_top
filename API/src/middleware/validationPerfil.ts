@@ -648,6 +648,36 @@ export const addAtividadeFinanceiraBody = Joi.object({
     data_atividade: Joi.string().isoDate().optional().allow('', null).messages({
         'string.isoDate': 'data_atividade deve estar no formato ISO (YYYY-MM-DD)',
     }),
+    categoria: Joi.string().trim().max(255).optional().allow('', null).messages({
+        'string.max': 'Categoria muito longa (máximo 255 caracteres)',
+    }),
+    processo_rotulo: Joi.string().trim().max(255).optional().allow('', null).messages({
+        'string.max': 'Processamento muito longo (máximo 255 caracteres)',
+    }),
+    especie_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
+        'string.guid': 'especie_id deve ser um UUID válido',
+    }),
+    produto_artesanal_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
+        'string.guid': 'produto_artesanal_id deve ser um UUID válido',
+    }),
+    plantio_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
+        'string.guid': 'plantio_id deve ser um UUID válido',
+    }),
+    colheita_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
+        'string.guid': 'colheita_id deve ser um UUID válido',
+    }),
+    processamento_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
+        'string.guid': 'processamento_id deve ser um UUID válido',
+    }),
+});
+
+// Inline "add a new one" on the alvo dropdown (bare processamento, title only).
+export const gastoAlvoProcessamentoBody = Joi.object({
+    titulo: Joi.string().trim().min(1).max(30).required().messages({
+        'string.empty': 'Título do processamento não pode ser vazio',
+        'string.max':   'Título muito longo (máximo 30 caracteres)',
+        'any.required': 'Título é obrigatório',
+    }),
     especie_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
         'string.guid': 'especie_id deve ser um UUID válido',
     }),
@@ -658,6 +688,54 @@ export const addAtividadeFinanceiraBody = Joi.object({
 
 export const atividadeFinanceiraParams = Joi.object({
     atividadeId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+// Partial updates: every field optional, but at least one must be present.
+export const updateGastoBody = Joi.object({
+    nome:       Joi.string().trim().min(1).max(255).optional().messages({
+        'string.empty': 'Nome do gasto não pode ser vazio',
+        'string.max':   'Nome muito longo (máximo 255 caracteres)',
+    }),
+    valor:      Joi.number().positive().less(1e10).optional().messages({
+        'number.base':     'Valor deve ser um número',
+        'number.positive': 'Valor deve ser maior que zero',
+        'number.less':     'Valor muito alto',
+    }),
+    descricao:  Joi.string().trim().max(2000).optional().allow('', null).messages({
+        'string.max': 'Descrição muito longa (máximo 2000 caracteres)',
+    }),
+    data_gasto: Joi.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_gasto deve estar no formato ISO (YYYY-MM-DD)',
+    }),
+}).min(1).messages({ 'object.min': 'Informe ao menos um campo para atualizar' });
+
+export const updateAtividadeFinanceiraBody = Joi.object({
+    tipo: Joi.string().valid('gasto', 'ganho').optional().messages({
+        'any.only': "tipo deve ser 'gasto' ou 'ganho'",
+    }),
+    nome:  Joi.string().trim().min(1).max(255).optional().messages({
+        'string.empty': 'Nome da atividade não pode ser vazio',
+        'string.max':   'Nome muito longo (máximo 255 caracteres)',
+    }),
+    valor: Joi.number().positive().less(1e10).optional().messages({
+        'number.base':     'Valor deve ser um número',
+        'number.positive': 'Valor deve ser maior que zero',
+        'number.less':     'Valor muito alto',
+    }),
+    data_atividade: Joi.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_atividade deve estar no formato ISO (YYYY-MM-DD)',
+    }),
+    categoria: Joi.string().trim().max(255).optional().allow('', null).messages({
+        'string.max': 'Categoria muito longa (máximo 255 caracteres)',
+    }),
+    processo_rotulo: Joi.string().trim().max(255).optional().allow('', null).messages({
+        'string.max': 'Processamento muito longo (máximo 255 caracteres)',
+    }),
+}).min(1).messages({ 'object.min': 'Informe ao menos um campo para atualizar' });
+
+// Restore route carries only the gasto id (no target segment).
+export const gastoRestoreParams = Joi.object({
+    gastoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
 
 export const plantioGastoParams = Joi.object({

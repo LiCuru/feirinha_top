@@ -707,20 +707,33 @@ taskRouter.get('/auth/plantas/:plantaId/processamentos', ...A, (0, validation_1.
 taskRouter.get('/auth/plantas/:plantaId/processamentos/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), processamento_controllers_1.listDeletedProcessamentosByPlanta);
 // ── Gastos (expenses) — owner-only, attached to a plantio/colheita/processamento/planta ──
 taskRouter.get('/auth/gastos/resumo', ...A, gasto_controllers_1.getGastosResumo);
+// Soft-deleted gastos + atividades (recovery modal) and restore by id.
+taskRouter.get('/auth/gastos/excluidos', ...A, gasto_controllers_1.listGastosExcluidos);
+// Alvos a lançamento can attach to (plantios/colheitas/processamentos of a
+// species or produto artesanal) + inline creation of a bare processamento.
+taskRouter.get('/auth/gastos/alvos', ...A, gasto_controllers_1.listGastoAlvos);
+taskRouter.post('/auth/gastos/alvos/processamentos', ...A, (0, validation_1.validateBody)(validationPerfil_1.gastoAlvoProcessamentoBody), gasto_controllers_1.createGastoAlvoProcessamento);
+taskRouter.post('/auth/gastos/:gastoId/restore', ...A, (0, validation_1.validateParams)(validationPerfil_1.gastoRestoreParams), gasto_controllers_1.restoreGasto);
 // Manual finance entries ("+ Atividade" on Minhas finanças): standalone gasto/ganho rows.
 taskRouter.post('/auth/gastos/atividades', ...A, (0, validation_1.validateBody)(validationPerfil_1.addAtividadeFinanceiraBody), gasto_controllers_1.addAtividadeFinanceira);
+taskRouter.put('/auth/gastos/atividades/:atividadeId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeFinanceiraParams), (0, validation_1.validateBody)(validationPerfil_1.updateAtividadeFinanceiraBody), gasto_controllers_1.updateAtividadeFinanceira);
+taskRouter.post('/auth/gastos/atividades/:atividadeId/restore', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeFinanceiraParams), gasto_controllers_1.restoreAtividadeFinanceira);
 taskRouter.delete('/auth/gastos/atividades/:atividadeId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeFinanceiraParams), gasto_controllers_1.removeAtividadeFinanceira);
 taskRouter.get('/auth/plantios/:plantioId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), gasto_controllers_1.listPlantioGastos);
 taskRouter.post('/auth/plantios/:plantioId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addPlantioGasto);
+taskRouter.put('/auth/plantios/:plantioId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioGastoParams), (0, validation_1.validateBody)(validationPerfil_1.updateGastoBody), gasto_controllers_1.updatePlantioGasto);
 taskRouter.delete('/auth/plantios/:plantioId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioGastoParams), gasto_controllers_1.removePlantioGasto);
 taskRouter.get('/auth/colheitas/:colheitaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), gasto_controllers_1.listColheitaGastos);
 taskRouter.post('/auth/colheitas/:colheitaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addColheitaGasto);
+taskRouter.put('/auth/colheitas/:colheitaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaGastoParams), (0, validation_1.validateBody)(validationPerfil_1.updateGastoBody), gasto_controllers_1.updateColheitaGasto);
 taskRouter.delete('/auth/colheitas/:colheitaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaGastoParams), gasto_controllers_1.removeColheitaGasto);
 taskRouter.get('/auth/processamentos/:processamentoId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), gasto_controllers_1.listProcessamentoGastos);
 taskRouter.post('/auth/processamentos/:processamentoId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addProcessamentoGasto);
+taskRouter.put('/auth/processamentos/:processamentoId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoGastoParams), (0, validation_1.validateBody)(validationPerfil_1.updateGastoBody), gasto_controllers_1.updateProcessamentoGasto);
 taskRouter.delete('/auth/processamentos/:processamentoId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoGastoParams), gasto_controllers_1.removeProcessamentoGasto);
 taskRouter.get('/auth/plantas/:plantaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), gasto_controllers_1.listPlantaGastos);
 taskRouter.post('/auth/plantas/:plantaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addPlantaGasto);
+taskRouter.put('/auth/plantas/:plantaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), (0, validation_1.validateBody)(validationPerfil_1.updateGastoBody), gasto_controllers_1.updatePlantaGasto);
 taskRouter.delete('/auth/plantas/:plantaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), gasto_controllers_1.removePlantaGasto);
 taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
 taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, auth_controllers_1.forceChangePassword);

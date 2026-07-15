@@ -1213,10 +1213,15 @@ Table atividade_financeira [headercolor: #f1c40f, note: 'Manual finance entries 
   id uuid [pk]
   tipo varchar(10) [not null, note: 'gasto (expense) or ganho (income)']
   nome varchar(255) [not null]
+  categoria varchar(255) [note: 'Nullable — grouping key of the atividade avulsa; legacy rows group by nome']
+  processo_rotulo varchar(255) [note: 'Nullable — free-text sub-group ("processamento") label inside an atividade avulsa']
   valor decimal(14,4) [not null]
   data_atividade date [note: 'Optional date the entry refers to']
   especie_id uuid [ref: > especie.id, note: 'Nullable — species attribution when added from a species row']
   produto_artesanal_id uuid [ref: > produto_artesanal.id, note: 'Nullable — produto-artesanal attribution when added from its row']
+  plantio_id uuid [ref: > plantio.id, note: 'Nullable — concrete plantio the amount counts toward (at most one of the three processo links)']
+  colheita_id uuid [ref: > colheita.id, note: 'Nullable — concrete colheita the amount counts toward']
+  processamento_id uuid [ref: > processamento.id, note: 'Nullable — concrete processamento the amount counts toward']
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted boolean [not null, default: false]
@@ -1227,6 +1232,9 @@ Table atividade_financeira [headercolor: #f1c40f, note: 'Manual finance entries 
     created_by [name: 'idx_atividade_financeira_created_by']
     especie_id [name: 'idx_atividade_financeira_especie_id']
     produto_artesanal_id [name: 'idx_atividade_financeira_produto_artesanal_id']
+    plantio_id [name: 'idx_atividade_financeira_plantio_id']
+    colheita_id [name: 'idx_atividade_financeira_colheita_id']
+    processamento_id [name: 'idx_atividade_financeira_processamento_id']
   }
 }
 

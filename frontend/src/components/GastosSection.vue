@@ -66,19 +66,33 @@
                             {{ fmtDate(g.data_gasto) }}
                         </span>
                         <span v-else class="gasto-date-empty">sem data</span>
-                        <n-button
-                            circle size="tiny" type="error" title="Excluir gasto"
-                            :loading="deletingId === g.id"
-                            @click="confirmRemove(g)"
-                        >
-                            <template #icon>
-                                <n-icon>
-                                    <svg viewBox="0 0 24 24">
-                                        <path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z" />
-                                    </svg>
-                                </n-icon>
-                            </template>
-                        </n-button>
+                        <div class="gasto-actions">
+                            <n-button
+                                text size="tiny" class="inline-edit-pencil" title="Editar gasto"
+                                @click="openEdit(g)"
+                            >
+                                <template #icon>
+                                    <n-icon :size="14">
+                                        <svg viewBox="0 0 24 24">
+                                            <path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
+                                        </svg>
+                                    </n-icon>
+                                </template>
+                            </n-button>
+                            <n-button
+                                text size="small" type="error" title="Excluir gasto"
+                                :loading="deletingId === g.id"
+                                @click="confirmRemove(g)"
+                            >
+                                <template #icon>
+                                    <n-icon :size="16">
+                                        <svg viewBox="0 0 24 24">
+                                            <path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z" />
+                                        </svg>
+                                    </n-icon>
+                                </template>
+                            </n-button>
+                        </div>
                     </div>
                     <div v-if="g.descricao" class="gasto-descricao">{{ g.descricao }}</div>
                 </div>
@@ -91,7 +105,7 @@
         </div>
 
         <n-modal v-model:show="showAdd" :mask-closable="!posting">
-            <n-card style="max-width: 420px; width: 90vw;" title="Registrar gasto" :bordered="false" size="huge" role="dialog">
+            <n-card style="max-width: 420px; width: 90vw;" :title="editingId ? 'Editar gasto' : 'Registrar gasto'" :bordered="false" size="huge" role="dialog">
                 <template #header-extra>
                     <n-button text :disabled="posting" @click="showAdd = false">✕</n-button>
                 </template>
@@ -145,12 +159,27 @@
                 </template>
             </n-card>
         </n-modal>
+
+        <!-- Confirmação de exclusão — ref-driven n-modal (not dialog.warning)
+             so the mobile/system Back button closes it via useBackButtonClose. -->
+        <n-modal
+            v-model:show="showConfirmRemove"
+            preset="dialog"
+            type="warning"
+            title="Excluir gasto"
+            :content="removeTarget ? `Remover “${removeTarget.nome}” (${brl(removeTarget.valor)})? Dá para recuperá-lo depois em Minhas finanças → ver excluídos.` : ''"
+            positive-text="Excluir"
+            negative-text="Cancelar"
+            :positive-button-props="{ type: 'error', loading: deletingId !== null }"
+            @positive-click="remove"
+        />
     </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted } from 'vue'
-import { useMessage, useDialog } from 'naive-ui'
+import { useBackButtonClose } from '../utils/backButtonClose'
+import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 
 interface Gasto {
@@ -171,7 +200,6 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ (e: 'changed'): void }>()
 
 const message = useMessage()
-const dialog = useDialog()
 
 // Route segment for each target type.
 const SEGMENT: Record<string, string> = {
@@ -223,6 +251,8 @@ function onDateChange() {
 
 const showAdd = ref(false)
 const posting = ref(false)
+// Set while the modal is editing an existing gasto (submit PUTs instead of POSTing).
+const editingId = ref<string | null>(null)
 const form = reactive<{ nome: string; valor: number | null; data: number | null; descricao: string }>({
     nome: '', valor: null, data: null, descricao: '',
 })
@@ -252,7 +282,24 @@ async function load() {
 }
 
 function openAdd() {
+    editingId.value = null
     form.nome = ''; form.valor = null; form.data = null; form.descricao = ''
+    showAdd.value = true
+}
+
+// Epoch ms of the day named by an ISO date string, in LOCAL time — Date.parse
+// would read "YYYY-MM-DD..." as UTC midnight, showing the previous day in UTC-3.
+function dateMs(d: string): number {
+    const [y, m, day] = d.slice(0, 10).split('-').map(Number)
+    return new Date(y, m - 1, day).getTime()
+}
+
+function openEdit(g: Gasto) {
+    editingId.value = g.id
+    form.nome = g.nome
+    form.valor = g.valor
+    form.data = g.data_gasto ? dateMs(g.data_gasto) : null
+    form.descricao = g.descricao ?? ''
     showAdd.value = true
 }
 
@@ -264,49 +311,65 @@ async function submit() {
             nome: form.nome.trim(),
             valor: form.valor,
         }
-        if (form.descricao.trim()) body.descricao = form.descricao.trim()
         // n-date-picker yields an epoch ms timestamp — send as ISO date (YYYY-MM-DD).
-        if (form.data) body.data_gasto = localISO(form.data)
-
-        const res = await api.post(baseUrl.value, body)
+        let res: Response
+        if (editingId.value) {
+            // Edits always send descricao/data_gasto so clearing them sticks.
+            body.descricao = form.descricao.trim() || null
+            body.data_gasto = form.data ? localISO(form.data) : null
+            res = await api.put(`${baseUrl.value}/${editingId.value}`, body)
+        } else {
+            if (form.descricao.trim()) body.descricao = form.descricao.trim()
+            if (form.data) body.data_gasto = localISO(form.data)
+            res = await api.post(baseUrl.value, body)
+        }
         if (res.ok) {
             showAdd.value = false
-            message.success('Gasto registrado')
+            message.success(editingId.value ? 'Gasto atualizado' : 'Gasto registrado')
+            editingId.value = null
             await load()
             emit('changed')
         } else {
             const err = await res.json().catch(() => ({}))
-            message.error(err?.error || 'Não foi possível registrar o gasto')
+            message.error(err?.error || 'Não foi possível salvar o gasto')
         }
     } catch {
-        message.error('Erro ao registrar o gasto')
+        message.error('Erro ao salvar o gasto')
     } finally {
         posting.value = false
     }
 }
 
+// Ref-driven confirm (an n-modal instead of the imperative dialog.warning) so
+// useBackButtonClose can close it with the mobile/system Back button.
+const showConfirmRemove = ref(false)
+const removeTarget = ref<Gasto | null>(null)
+
 function confirmRemove(g: Gasto) {
-    dialog.warning({
-        title: 'Excluir gasto',
-        content: `Remover "${g.nome}" (${brl(g.valor)})?`,
-        positiveText: 'Excluir',
-        negativeText: 'Cancelar',
-        onPositiveClick: () => remove(g.id),
-    })
+    removeTarget.value = g
+    showConfirmRemove.value = true
 }
 
-async function remove(id: string) {
+// Returning false keeps the dialog open (Naive UI contract) so a failed
+// request can be retried without reopening it.
+async function remove(): Promise<boolean | void> {
+    const id = removeTarget.value?.id
+    if (!id) return
     deletingId.value = id
     try {
         const res = await api.delete(`${baseUrl.value}/${id}`)
         if (res.ok) {
             gastos.value = gastos.value.filter((g) => g.id !== id)
+            showConfirmRemove.value = false
+            removeTarget.value = null
             emit('changed')
         } else {
             message.error('Não foi possível excluir o gasto')
+            return false
         }
     } catch {
         message.error('Erro ao excluir o gasto')
+        return false
     } finally {
         deletingId.value = null
     }
@@ -314,6 +377,10 @@ async function remove(id: string) {
 
 watch(() => [props.tipo, props.alvoId], load)
 onMounted(load)
+
+// Phone/browser Back closes these modals instead of navigating away.
+useBackButtonClose(showAdd)
+useBackButtonClose(showConfirmRemove)
 </script>
 
 <style scoped>
@@ -391,24 +458,35 @@ onMounted(load)
     border-radius: 8px;
     padding: 8px 10px;
 }
-/* Stack the fields (nome / valor / data) vertically and pin the delete button
-   to the row's top-right corner so nothing competes for horizontal space. */
+/* Stack the fields (nome / valor / data) vertically and pin the edit/delete
+   buttons to the row's top-right corner so nothing competes for horizontal
+   space. */
 .gasto-main {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: 2px;
-    padding-right: 30px;
+    padding-right: 58px;
 }
 .gasto-nome {
     width: 100%;
     white-space: normal;
     word-break: break-word;
 }
-.gasto-main :deep(.n-button) {
+.gasto-actions {
     position: absolute;
     top: 6px;
     right: 6px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+/* Same yellow-pencil edit affordance as the planta cards in MinhasPlantas. */
+.inline-edit-pencil {
+    opacity: 0.6;
+}
+.inline-edit-pencil:hover {
+    opacity: 1;
 }
 .gasto-valor {
     font-variant-numeric: tabular-nums;

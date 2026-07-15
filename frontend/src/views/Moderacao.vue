@@ -290,6 +290,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMessage } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import { api } from '../utils/api'
@@ -528,6 +529,11 @@ onMounted(() => {
   loadAutorizacoes()
   loadDenuncias()
 })
+
+// Phone/browser Back closes these modals instead of navigating away.
+useBackButtonClose(showAjudaModal)
+useBackButtonClose(showImgModal)
+useBackButtonClose(showReasonModal)
 </script>
 
 <style scoped lang="sass">

@@ -945,6 +945,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMessage } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import type { FormInst, FormRules } from 'naive-ui'
@@ -1908,6 +1909,16 @@ function finishRevokeRedirect() {
 }
 
 onMounted(loadTerms)
+
+// Phone/browser Back closes these modals instead of navigating away.
+useBackButtonClose(showSetupModal)
+useBackButtonClose(showSetupPasswordModal)
+useBackButtonClose(showDisableModal)
+useBackButtonClose(showEnableEmailModal)
+useBackButtonClose(showDisableEmailModal)
+useBackButtonClose(showBackupModal)
+useBackButtonClose(showBackupConfirmModal)
+useBackButtonClose(showRevokeNotice)
 </script>
 
 <style scoped lang="sass">

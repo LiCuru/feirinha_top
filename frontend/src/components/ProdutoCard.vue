@@ -9,6 +9,7 @@
 import { ref, computed, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import { useCartStore } from '../stores/CartStore'
 import { useAuthStore } from '../stores/AuthStore'
 
@@ -176,6 +177,8 @@ async function toggleReviews() {
 
 // ── Denúncia modal ───────────────────────────────────────────────────────────
 const showDenunciaModal = ref(false)
+// Phone/browser Back closes the denúncia modal instead of navigating away.
+useBackButtonClose(showDenunciaModal)
 const denunciaMotivo = ref<'ofensivo' | 'sementes_ilegais' | 'outro' | null>(null)
 const denunciaDetalhe = ref('')
 const denunciando = ref(false)

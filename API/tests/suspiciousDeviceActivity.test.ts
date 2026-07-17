@@ -915,12 +915,15 @@ describe('Suspicious Device Activity Detection', () => {
         },
       });
 
-      // Get tabela_id for suspicious_activity_log
-      const tabela = await prisma.tabela.findFirst({
-        where: { nome: 'suspicious_activity_log' },
+      // Get tabela_id for suspicious_activity_log. The `tabela` catalog is
+      // lazily upserted by ActivityLogService.resolveTabelaId (nothing seeds
+      // it), so mirror that contract instead of assuming the row already
+      // exists in a fresh test database.
+      const tabela = await prisma.tabela.upsert({
+        where:  { nome: 'suspicious_activity_log' },
+        update: {},
+        create: { nome: 'suspicious_activity_log' },
       });
-
-      expect(tabela).toBeDefined();
 
       // Create tabela_modificada
       const tabelaModificada = await prisma.tabelaModificada.create({

@@ -36,6 +36,10 @@ async function cleanMarketplace(ids: string[]): Promise<void> {
     // need to explicitly delete by buyer id before tests reuse the user id.
     await prisma.carrinhoItem.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.produtoVenda.deleteMany({ where: { usuario_vendedor_id: { in: ids } } });
+    // produto_unidade vocabulary rows are created_by the seller with a RESTRICT
+    // FK — without this delete, usuario.deleteMany throws and the leaked users
+    // cascade seed collisions into every suite that runs after this one.
+    await prisma.produtoUnidade.deleteMany({ where: { created_by: { in: ids } } });
     await prisma.avaliacaoVendedor.deleteMany({
         where: { OR: [{ usuario_vendedor_id: { in: ids } }, { comprador_id: { in: ids } }] },
     });
@@ -50,10 +54,10 @@ async function cleanMarketplace(ids: string[]): Promise<void> {
     });
 }
 
-// Grant a seller standing authorization to list sementes crioulas. The MVP
-// marketplace is crioula-seeds-only, so ProdutoVendaService.create gates every
-// listing on an approved usuario_sementes_autorizacao row. We insert an
-// already-`aprovada` row directly (skipping the doc-upload + moderation queue).
+// Grant a seller standing authorization to list sementes crioulas. Crioula is
+// an opt-in compliance flag: only listings with semente_crioula=true are gated
+// on an approved usuario_sementes_autorizacao row. We insert an already-
+// `aprovada` row directly (skipping the doc-upload + moderation queue).
 // onDelete:Cascade on the usuario relation means deleting the user cleans these
 // up, so no explicit teardown is needed.
 async function autorizarSementes(userId: string): Promise<void> {
@@ -87,8 +91,9 @@ async function novoProduto(extra: Record<string, unknown> = {}) {
             preco: legacyPreco ?? 10.5,
             quantidade_inicial: legacyQuantidade ?? 5,
         }],
-        // MVP: crioula-seeds-only — create forces semente_crioula and requires
-        // the compliance attestation (vendedor is authorized in beforeAll).
+        // Default to a crioula listing (the more constrained path — vendedor is
+        // authorized in beforeAll); tests override semente_crioula to exercise
+        // the ordinary-listing path.
         semente_crioula: true,
         compliance_attested: true,
         ...extra,
@@ -106,9 +111,9 @@ async function novoProduto(extra: Record<string, unknown> = {}) {
 beforeAll(async () => {
     vendedor = await createUserWithPassword({ email: `vend-${randomUUID()}@example.com`, senha: 'Senha123!' });
     comprador = await createUserWithPassword({ email: `comp-${randomUUID()}@example.com`, senha: 'Senha123!' });
-    // Crioula-only marketplace: the lister must be authorized for every create.
-    // cleanMarketplace (beforeEach) doesn't touch authorization rows, so this
-    // single grant persists across the whole suite.
+    // The suite's default listing is crioula, so the vendedor needs the
+    // authorization grant. cleanMarketplace (beforeEach) doesn't touch
+    // authorization rows, so this single grant persists across the whole suite.
     await autorizarSementes(vendedor.id);
 });
 
@@ -152,41 +157,57 @@ describe('ProdutoVendaService', () => {
         expect(miss.items.some((x) => x.id === p.id)).toBe(false);
     });
 
-    // ── Crioula-seeds-only MVP ────────────────────────────────────────────────
-    it('MVP: every listing is forced to semente_crioula even if the client says otherwise', async () => {
-        // Client explicitly passes false; the service overrides to true.
-        const p = await novoProduto({ semente_crioula: false } as any);
-        expect((p as any).semente_crioula).toBe(true);
+    // ── Crioula as opt-in compliance flag ────────────────────────────────────
+    // The crioula-only MVP gate was reversed: any listing is allowed, and
+    // semente_crioula is the seller's explicit choice. Only crioula listings go
+    // through the sementes authorization + Lei 10.711/2003 attestation gates.
+    it('respects the client choice of semente_crioula (no forcing either way)', async () => {
+        const comum = await novoProduto({ semente_crioula: false } as any);
+        expect((comum as any).semente_crioula).toBe(false);
+        const crioula = await novoProduto({ titulo: 'Milho Crioulo' } as any); // default true in the helper
+        expect((crioula as any).semente_crioula).toBe(true);
     });
 
-    it('MVP: rejects creation from a seller without sementes authorization', async () => {
+    it('rejects a CRIOULA listing from a seller without sementes authorization; allows a common one', async () => {
         const semAuth = await createUserWithPassword({ email: `noauth-${randomUUID()}@example.com`, senha: 'Senha123!' });
         try {
             await expect(ProdutoVendaService.create(semAuth.id, {
                 titulo: 'Milho Crioulo',
+                semente_crioula: true,
                 compliance_attested: true,
                 unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 8, quantidade_inicial: 3 }],
-            } as any)).rejects.toThrow();
+            } as any)).rejects.toThrow(/autorização/);
+            // The same unauthorized seller CAN list an ordinary (non-crioula) product.
+            const comum = await ProdutoVendaService.create(semAuth.id, {
+                titulo: 'Alface Comum',
+                unidades_tipo: [{ unidade: 'un', quantidade_por_unidade: 1, preco: 3, quantidade_inicial: 10 }],
+            } as any);
+            expect((comum as any).semente_crioula).toBe(false);
         } finally {
+            await cleanMarketplace([semAuth.id]);
             await prisma.usuario.deleteMany({ where: { id: semAuth.id } });
         }
     });
 
-    it('MVP: rejects creation without the compliance attestation', async () => {
+    it('rejects a CRIOULA listing without the compliance attestation; common needs none', async () => {
         await expect(ProdutoVendaService.create(vendedor.id, {
             titulo: 'Feijão Crioulo',
-            // compliance_attested omitted — required now that every listing is crioula
+            semente_crioula: true,
+            // compliance_attested omitted — required for crioula listings
             unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 8, quantidade_inicial: 3 }],
-        } as any)).rejects.toThrow();
+        } as any)).rejects.toThrow(/Lei 10\.711/);
+        const comum = await ProdutoVendaService.create(vendedor.id, {
+            titulo: 'Cenoura Comum',
+            unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 6, quantidade_inicial: 4 }],
+        } as any);
+        expect((comum as any).semente_crioula).toBe(false);
     });
 
-    it('MVP: search hides non-crioula rows (defensive filter)', async () => {
+    it('search shows crioula and non-crioula listings alike', async () => {
         const p = await novoProduto();
-        // Flip the row to non-crioula directly in the DB to simulate a legacy
-        // listing; the search filter must drop it from the storefront.
         await prisma.produtoVenda.update({ where: { id: p.id }, data: { semente_crioula: false } });
         const res = await ProdutoVendaService.search({ q: 'tomate' });
-        expect(res.items.some((x) => x.id === p.id)).toBe(false);
+        expect(res.items.some((x) => x.id === p.id)).toBe(true);
     });
 
     it('public search omits the per-viewer rating; authed search attaches it', async () => {

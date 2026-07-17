@@ -87,8 +87,11 @@ describe('DiscussaoBotanicaService', () => {
         const parent = await DiscussaoBotanicaService.post(
             u1, e, 'dicas_cultivo', null, 'mensagem original', null,
         );
+        // With dicas_cultivo as the only categoria (July-2026 de-scope), a
+        // "different cell" now means a different regiao_chave — the cell key
+        // is (especie, dimensao, regiao).
         await expect(DiscussaoBotanicaService.post(
-            u2, e, 'luz', null, 'tentativa de cross-cell reply', parent.id,
+            u2, e, 'dicas_cultivo', 'MG', 'tentativa de cross-cell reply', parent.id,
         )).rejects.toThrow(/fora do contexto/);
     });
 

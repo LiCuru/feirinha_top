@@ -81,57 +81,53 @@ export class TestSetup {
       await prisma.termosDeUso.deleteMany({ where: { created_by: { in: ids } } });
       await prisma.politicaDePrivacidade.deleteMany({ where: { created_by: { in: ids } } });
       await prisma.usuarioNome.deleteMany({ where: { usuario_id: { in: ids } } });
+      // The remaining NO ACTION / RESTRICT FKs into usuario (everything else
+      // cascades with the user row). produto_unidade was the one actually
+      // pinning users in practice: a marketplace suite that dies mid-run
+      // leaves its vocabulary rows behind, usuario.deleteMany throws, and —
+      // when this failure was swallowed — every later suite's seedTestData
+      // collided on username_slug (231 cascading failures, 2026-07-17).
+      await prisma.produtoUnidade.deleteMany({ where: { created_by: { in: ids } } });
+      await prisma.especieUnificacao.deleteMany({ where: { unified_by: { in: ids } } });
+      await prisma.grupoSocialProfile.deleteMany({ where: { added_by: { in: ids } } });
+      await prisma.grupoWhatsapp.deleteMany({ where: { added_by: { in: ids } } });
       await prisma.usuario.deleteMany({ where: { id: { in: ids } } });
     } catch (error: any) {
+      // Log AND rethrow: a swallowed failure here leaves test users behind
+      // and cascades unique-constraint collisions into every later suite —
+      // one loud beforeAll failure beats hundreds of misleading ones.
       console.error('[TestSetup] clearDatabase (scoped) failed:', error.message);
+      throw error;
     }
+  }
+
+  /**
+   * Create (or reuse) one of the two shared fixture users. Upsert keyed on the
+   * unique email so a leftover row from a crashed earlier suite is recycled
+   * instead of colliding on the username_slug unique — collisions here used to
+   * cascade a single leaked user into failures across every later suite.
+   */
+  private static async upsertFixtureUser(email: string, slug: string, nome: string, senhaHash: string) {
+    const user = await prisma.usuario.upsert({
+      where:  { email },
+      update: { username_slug: slug, email_validado: true, banned: false },
+      create: { email, username_slug: slug, email_validado: true, banned: false },
+    });
+    await prisma.usuarioPassword.deleteMany({ where: { usuario_id: user.id } });
+    await prisma.usuarioPassword.create({
+      data: { usuario_id: user.id, senha_hash: senhaHash, created_by: user.id },
+    });
+    await prisma.usuarioNome.deleteMany({ where: { usuario_id: user.id } });
+    await prisma.usuarioNome.create({ data: { usuario_id: user.id, nome } });
+    return user;
   }
 
   static async seedTestData() {
     const testPassword = 'TestPass123@';
     const hashedPassword = await bcrypt.hash(testPassword, 12);
 
-    const testUser = await prisma.usuario.create({
-      data: {
-        email: 'test@example.com',
-        username_slug: 'test-user',
-        email_validado: true,
-        banned: false,
-      },
-    });
-
-    await prisma.usuarioPassword.create({
-      data: {
-        usuario_id: testUser.id,
-        senha_hash: hashedPassword,
-        created_by: testUser.id,
-      },
-    });
-
-    await prisma.usuarioNome.create({
-      data: { usuario_id: testUser.id, nome: 'Test User' },
-    });
-
-    const testUser2 = await prisma.usuario.create({
-      data: {
-        email: 'test2@example.com',
-        username_slug: 'test-user-2',
-        email_validado: true,
-        banned: false,
-      },
-    });
-
-    await prisma.usuarioPassword.create({
-      data: {
-        usuario_id: testUser2.id,
-        senha_hash: hashedPassword,
-        created_by: testUser2.id,
-      },
-    });
-
-    await prisma.usuarioNome.create({
-      data: { usuario_id: testUser2.id, nome: 'Test User 2' },
-    });
+    const testUser = await this.upsertFixtureUser('test@example.com', 'test-user', 'Test User', hashedPassword);
+    const testUser2 = await this.upsertFixtureUser('test2@example.com', 'test-user-2', 'Test User 2', hashedPassword);
 
     const testUserWithName = {
       id: testUser.id,

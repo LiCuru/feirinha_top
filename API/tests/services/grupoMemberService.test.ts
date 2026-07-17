@@ -57,6 +57,9 @@ describe('GrupoMemberService', () => {
           granterId: creatorId, grupoId,
           targetUserId: member, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
         });
+        // A first grant to a non-member is a pending INVITATION — the invitee
+        // only becomes a member (and shows in listMembers) after accepting.
+        await GrupoMemberService.acceptInvite(member, grupoId);
 
         const list = await GrupoMemberService.listMembers(creatorId, grupoId);
         expect(list.length).toBe(2);

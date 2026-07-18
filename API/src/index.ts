@@ -108,6 +108,7 @@ import {
 } from './controllers/geo.controllers';
 import {
     createProduto, listMeusProdutos, searchProdutos, searchProdutosPublic, getProduto, updateProduto, deleteProduto,
+    listProdutosPendentesAprovacao, aprovarProduto, getProdutoHistorico,
     createCompra, getCompra, listMinhasCompras, listMinhasVendas,
     separarCompra, conferirCompra, entregarCompra, reverterCompra, cancelarCompra,
     listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus, efiPixWebhook,
@@ -374,6 +375,10 @@ const corsOptions = {
         'X-Requested-With',
         'Accept',
         'x-device-info',
+        // Lens: acting-as-grupo context (see middleware/grupoContexto.ts).
+        // Without this entry the browser preflight rejects every in-context
+        // request and fetch throws "Erro de conexão" across the whole app.
+        'x-grupo-contexto',
         // CrowdStrike and similar tools
         'X-Forwarded-For',
         'X-Forwarded-Host',
@@ -807,6 +812,10 @@ taskRouter.get   ('/auth/zarc/risco-anual',                 ...A,               
 taskRouter.get   ('/produtos',                       searchProdutosPublic);
 taskRouter.get   ('/auth/produtos',                  ...A,                                                        searchProdutos);
 taskRouter.get   ('/auth/produtos/meus',             ...A,                                                        listMeusProdutos);
+// Lens approval flow — fila de aprovação + stamp (grupo `produtos/aprovar`).
+taskRouter.get   ('/auth/produtos/aprovacao',        ...A,                                                        listProdutosPendentesAprovacao);
+taskRouter.post  ('/auth/produtos/:produtoId/aprovar', ...A, validateParams(produtoIdParams),                     aprovarProduto);
+taskRouter.get   ('/auth/produtos/:produtoId/historico', ...A, validateParams(produtoIdParams),                   getProdutoHistorico);
 taskRouter.post  ('/auth/produtos',                  ...A, validateBody(createProdutoBody),                       createProduto);
 taskRouter.get   ('/auth/produtos/:produtoId',       ...A, validateParams(produtoIdParams),                       getProduto);
 taskRouter.put   ('/auth/produtos/:produtoId',       ...A, validateParams(produtoIdParams), validateBody(updateProdutoBody), updateProduto);

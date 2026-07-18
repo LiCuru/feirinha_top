@@ -10,7 +10,12 @@
           router.ts; `activeSubTab` reads `route.name` so direct deep-links
           to `/grupos` open with the correct sub-tab pre-selected.
         -->
-        <Teleport to="#topmenu-actions-slot">
+        <!--
+          Lens: in grupo context the strip is hidden entirely — the personal
+          perfil option doesn't apply, and a lone "grupos" tab would be
+          navigation to nowhere. The view below still renders (MeusGrupos).
+        -->
+        <Teleport v-if="!grupoContexto" to="#topmenu-actions-slot">
             <n-tabs
                 :value="activeSubTab"
                 type="line"
@@ -18,7 +23,10 @@
                 class="perfil-subtabs"
                 @update:value="onSubTabChange"
             >
-                <n-tab-pane name="perfil">
+                <!-- Lens: in grupo context the personal perfil option is
+                     hidden — the identity in play is the grupo's, so only
+                     the grupos sub-tab remains. -->
+                <n-tab-pane v-if="!grupoContexto" name="perfil">
                     <template #tab>
                         <n-icon :size="20" title="Perfil" style="vertical-align: middle;">
                             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z"/></svg>
@@ -944,12 +952,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMessage } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import type { FormInst, FormRules } from 'naive-ui'
 import { useAuthStore } from '../stores/AuthStore'
+import { grupoContexto } from '../stores/GrupoContexto'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import { api, getDeviceInfo } from '../utils/api'
 // MeusGrupos lives in its own file but is hosted here as a sub-tab so the
@@ -976,8 +985,26 @@ function irMeuPerfil() {
 // tab @update:value handler below. Direct deep-links to either route open
 // with the correct sub-tab pre-selected because the computed reads from
 // `route` reactively, same way MinhasPlantas's activeSubTab works.
-const activeSubTab = computed<'perfil' | 'grupos'>(() =>
-    route.name === 'grupos' || route.name === 'atualizar-grupo' ? 'grupos' : 'perfil',
+const activeSubTab = computed<'perfil' | 'grupos'>(() => {
+    // Lens: with the personal perfil option hidden in grupo context, the
+    // grupos sub-tab is the only one — deep links to /perfil land there too.
+    if (grupoContexto.value) return 'grupos'
+    return route.name === 'grupos' || route.name === 'atualizar-grupo' ? 'grupos' : 'perfil'
+})
+
+// Lens: in grupo context the personal perfil cluster (/perfil, /grupos)
+// doesn't exist — the group is already "selected" by the lens, so both
+// routes land straight on the grupo's own page (AtualizarGrupo, whose
+// bottom bar is Configurações / Nosso perfil). replace (not push) keeps
+// Back from bouncing through the redirect.
+watch(
+    () => [grupoContexto.value?.id, route.name] as const,
+    ([ctxId, name]) => {
+        if (ctxId && (name === 'perfil' || name === 'grupos')) {
+            router.replace({ name: 'atualizar-grupo', params: { grupoId: ctxId } })
+        }
+    },
+    { immediate: true },
 )
 function onSubTabChange(name: string | number) {
     const target = String(name) as 'perfil' | 'grupos'

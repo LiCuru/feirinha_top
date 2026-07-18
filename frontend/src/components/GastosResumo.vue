@@ -1,6 +1,6 @@
 <template>
     <div class="gastos-resumo">
-        <h1 class="titulo">Minhas finanças</h1>
+        <h1 class="titulo">{{ grupoContexto ? 'Nossas Finanças' : 'Minhas finanças' }}</h1>
 
         <!-- Filtro de período: presets rápidos + intervalo personalizado.
              Fica SEMPRE montado (fora do v-if de loading) — senão o date-picker
@@ -677,6 +677,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
+import { grupoContexto } from '../stores/GrupoContexto'
 import { useBackButtonClose } from '../utils/backButtonClose'
 
 interface GastoItem { id: string; nome: string; valor: number; descricao: string | null; data_gasto: string | null }

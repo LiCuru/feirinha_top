@@ -56,7 +56,7 @@
         <GastosResumo v-else-if="activeSubTab === 'gastos'" />
         <template v-else>
         <div class="container">
-            <h1 class="titulo">Minha produção</h1>
+            <h1 class="titulo">{{ grupoContexto ? 'Nossa Produção' : 'Minha produção' }}</h1>
         </div>
 
         <!-- ZARC discovery entry points — forward-looking "what should I plant?"
@@ -2819,6 +2819,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, h } from 'vue'
+import { grupoContexto } from '../stores/GrupoContexto'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { persistRef } from '../utils/persistState'
 import { copyText, canWebShare } from '../utils/clipboard'

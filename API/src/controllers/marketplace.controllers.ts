@@ -11,6 +11,7 @@ import { EfiPixService } from '../services/marketplace/efiPixService';
 import { SementesAutorizacaoService } from '../services/marketplace/sementesAutorizacaoService';
 import { DenunciaService } from '../services/social/denunciaService';
 import { handleServiceError } from '../middleware/errorHandler';
+import { resolveGrupoContexto } from '../middleware/grupoContexto';
 import '../middleware/sessionAuth';
 
 const requireAuth = (req: Request, res: Response): string | null => {
@@ -41,6 +42,9 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
           preco: b.preco,
           quantidade_inicial: b.quantidade_disponivel ?? 1,
         }];
+    // Lens: listing while in grupo context brands the produto as the grupo's
+    // (requires a `produtos / gerenciar` grant).
+    const grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'gerenciar');
     res.status(201).json(await ProdutoVendaService.create(userId, {
       titulo: b.titulo,
       descricao: b.descricao ?? null,
@@ -54,14 +58,16 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
       colheita_id: b.colheita_id ?? null,
       processamento_id: b.processamento_id ?? null,
       unidades_tipo,
-    }));
+    }, grupoId));
   } catch (e) { handleServiceError(e, res); }
 };
 
 export const listMeusProdutos = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await ProdutoVendaService.listMine(userId));
+    // Lens: grupo context lists the grupo's shelf (requires a `produtos` grant).
+    const grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'visualizar');
+    res.json(await ProdutoVendaService.listMine(userId, grupoId));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -241,7 +247,40 @@ export const listMinhasCompras = async (req: Request, res: Response): Promise<vo
 export const listMinhasVendas = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await CompraService.listSales(userId));
+    // Lens: grupo context lists sales of the grupo's listings only.
+    const grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'visualizar');
+    res.json(await CompraService.listSales(userId, grupoId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Lens approval flow (grupo `produtos / aprovar`) ─────────────────────────
+
+export const listProdutosPendentesAprovacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'aprovar');
+    if (!grupoId) { res.status(400).json({ error: 'A fila de aprovação só existe no contexto de um grupo' }); return; }
+    res.json(await ProdutoVendaService.listPendentesAprovacao(userId, grupoId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const aprovarProduto = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'aprovar');
+    if (!grupoId) { res.status(400).json({ error: 'Aprovação só existe no contexto de um grupo' }); return; }
+    res.json(await ProdutoVendaService.aprovar(userId, grupoId, req.params.produtoId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** History log of a listing: created / edited / approved, with who and when. */
+export const getProdutoHistorico = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    // The lens header (when present + authorized for `produtos`) unlocks the
+    // history of the grupo's listings for members; owners always pass.
+    const grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'visualizar');
+    res.json(await ProdutoVendaService.historico(userId, req.params.produtoId, grupoId));
   } catch (e) { handleServiceError(e, res); }
 };
 

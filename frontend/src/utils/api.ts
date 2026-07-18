@@ -3,6 +3,7 @@
  */
 
 import { collectDeviceInfo, type DeviceInfo } from './deviceInfo';
+import { getGrupoContextoId } from '../stores/GrupoContexto';
 import ENDERECO_DE_REDE_DA_API from '../environment/environment';
 
 interface RequestOptions extends RequestInit {
@@ -40,6 +41,14 @@ export async function apiRequest(
 
   if (token && !headers['Authorization']) {
     headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  // Lens: when the user is acting as a grupo, every request carries the
+  // context header. Endpoints that support the lens serve/write the grupo's
+  // data (authorized server-side); everything else ignores it.
+  const grupoCtx = getGrupoContextoId();
+  if (grupoCtx && !headers['x-grupo-contexto']) {
+    headers['x-grupo-contexto'] = grupoCtx;
   }
 
   // Send the cached device fingerprint as the x-device-info JSON header that

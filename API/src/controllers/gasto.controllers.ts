@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { GastoService, GastoAlvoTipo } from '../services/gasto/gastoService';
 import { handleServiceError } from '../middleware/errorHandler';
+import { resolveGrupoContexto } from '../middleware/grupoContexto';
 import '../middleware/sessionAuth';
 
 const requireAuth = (req: Request, res: Response): string | null => {
@@ -109,10 +110,11 @@ export const listGastoAlvos = async (req: Request, res: Response): Promise<void>
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
+        const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'visualizar');
         res.json(await GastoService.listAlvos(userId, {
             especieId: typeof req.query.especie_id === 'string' ? req.query.especie_id : null,
             produtoArtesanalId: typeof req.query.produto_artesanal_id === 'string' ? req.query.produto_artesanal_id : null,
-        }));
+        }, grupoId));
     } catch (e) { handleServiceError(e, res); }
 };
 
@@ -122,11 +124,12 @@ export const createGastoAlvoProcessamento = async (req: Request, res: Response):
         const userId = requireAuth(req, res);
         if (!userId) return;
         const { especie_id, produto_artesanal_id, titulo } = req.body ?? {};
+        const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'gerenciar');
         const created = await GastoService.createProcessamentoAlvo(userId, {
             especie_id: typeof especie_id === 'string' ? especie_id : null,
             produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
             titulo: titulo ?? '',
-        });
+        }, grupoId);
         res.status(201).json(created);
     } catch (e) { handleServiceError(e, res); }
 };
@@ -137,6 +140,9 @@ export const addAtividadeFinanceira = async (req: Request, res: Response): Promi
         const userId = requireAuth(req, res);
         if (!userId) return;
         const { tipo, nome, valor, data_atividade, categoria, processo_rotulo, especie_id, produto_artesanal_id, plantio_id, colheita_id, processamento_id } = req.body ?? {};
+        // Lens: writing while in grupo context lands on the grupo's ledger
+        // (requires a `financeiro / gerenciar` grant).
+        const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'gerenciar');
         const created = await GastoService.addAtividade(userId, {
             tipo,
             nome: nome ?? '',
@@ -149,7 +155,7 @@ export const addAtividadeFinanceira = async (req: Request, res: Response): Promi
             plantio_id: typeof plantio_id === 'string' ? plantio_id : null,
             colheita_id: typeof colheita_id === 'string' ? colheita_id : null,
             processamento_id: typeof processamento_id === 'string' ? processamento_id : null,
-        });
+        }, grupoId);
         res.status(201).json(created);
     } catch (e) { handleServiceError(e, res); }
 };
@@ -194,6 +200,9 @@ export const getGastosResumo = async (req: Request, res: Response): Promise<void
         if (!userId) return;
         const from = typeof req.query.from === 'string' ? req.query.from : null;
         const to = typeof req.query.to === 'string' ? req.query.to : null;
-        res.json(await GastoService.resumo(userId, { from, to }));
+        // Lens: with x-grupo-contexto the same route serves the grupo's shared
+        // ledger (requires an accepted `financeiro` grant).
+        const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'visualizar');
+        res.json(await GastoService.resumo(userId, { from, to }, grupoId));
     } catch (e) { handleServiceError(e, res); }
 };

@@ -242,6 +242,8 @@ export class GastoService {
             especie_id?: string | null; produto_artesanal_id?: string | null;
             plantio_id?: string | null; colheita_id?: string | null; processamento_id?: string | null;
         },
+        /** Lens: set (pre-authorized in the controller) when writing to a grupo's ledger. */
+        grupoId: string | null = null,
     ) {
         const tipo = input.tipo;
         if (tipo !== 'gasto' && tipo !== 'ganho') {
@@ -303,6 +305,7 @@ export class GastoService {
                 plantio_id: plantioId,
                 colheita_id: colheitaId,
                 processamento_id: processamentoId,
+                grupo_id: grupoId,
                 created_by: userId,
             },
             select: this.atividadeSelect,
@@ -317,17 +320,20 @@ export class GastoService {
      * artesanal). Feeds the pick-or-create dropdown on the Novo gasto/ganho
      * modals.
      */
-    static async listAlvos(userId: string, opts: { especieId?: string | null; produtoArtesanalId?: string | null }) {
+    static async listAlvos(userId: string, opts: { especieId?: string | null; produtoArtesanalId?: string | null }, grupoId: string | null = null) {
         const especieId = opts.especieId || null;
         const produtoArtesanalId = opts.produtoArtesanalId || null;
         if (especieId && produtoArtesanalId) throw new ValidationError('Informe apenas um: especie_id ou produto_artesanal_id');
         if (!especieId && !produtoArtesanalId) throw new ValidationError('Informe especie_id ou produto_artesanal_id');
 
+        // Lens: in grupo context the dropdown offers the grupo's processos,
+        // not the member's personal ones.
+        const dono = grupoId ? { grupo_id: grupoId } : { created_by: userId };
         const procRotulo = (tipo: string | null) => (tipo ? `Processamento (${tipo})` : 'Processamento');
         const alvos: { tipo: GastoAlvoTipo; id: string; rotulo: string; data: Date | null }[] = [];
         if (produtoArtesanalId) {
             const procs = await prisma.processamento.findMany({
-                where: { produto_artesanal_id: produtoArtesanalId, created_by: userId, deleted: false },
+                where: { produto_artesanal_id: produtoArtesanalId, ...dono, deleted: false },
                 orderBy: { created_at: 'desc' },
                 select: { id: true, tipo: true, data_processamento: true },
             });
@@ -336,17 +342,17 @@ export class GastoService {
         }
         const [plantios, colheitas, procs] = await Promise.all([
             prisma.plantio.findMany({
-                where: { especie_id: especieId!, created_by: userId, deleted: false },
+                where: { especie_id: especieId!, ...dono, deleted: false },
                 orderBy: { created_at: 'desc' },
                 select: { id: true, data_plantio: true },
             }),
             prisma.colheita.findMany({
-                where: { especie_id: especieId!, created_by: userId, deleted: false },
+                where: { especie_id: especieId!, ...dono, deleted: false },
                 orderBy: { created_at: 'desc' },
                 select: { id: true, data_colheita: true },
             }),
             prisma.processamento.findMany({
-                where: { especie_id: especieId!, created_by: userId, deleted: false },
+                where: { especie_id: especieId!, ...dono, deleted: false },
                 orderBy: { created_at: 'desc' },
                 select: { id: true, tipo: true, data_processamento: true },
             }),
@@ -365,6 +371,8 @@ export class GastoService {
     static async createProcessamentoAlvo(
         userId: string,
         input: { especie_id?: string | null; produto_artesanal_id?: string | null; titulo: string },
+        /** Lens: pre-authorized grupo context — the new processo belongs to the grupo. */
+        grupoId: string | null = null,
     ) {
         const especieId = input.especie_id || null;
         const produtoArtesanalId = input.produto_artesanal_id || null;
@@ -388,7 +396,7 @@ export class GastoService {
         }
 
         const row = await prisma.processamento.create({
-            data: { especie_id: especieId, produto_artesanal_id: produtoArtesanalId, tipo: titulo, created_by: userId },
+            data: { especie_id: especieId, produto_artesanal_id: produtoArtesanalId, tipo: titulo, grupo_id: grupoId, created_by: userId },
             select: { id: true, tipo: true, data_processamento: true },
         });
         return {
@@ -404,6 +412,7 @@ export class GastoService {
         valor: true, data_atividade: true,
         especie_id: true, produto_artesanal_id: true,
         plantio_id: true, colheita_id: true, processamento_id: true,
+        grupo_id: true,
         created_at: true,
     } as const;
 
@@ -488,14 +497,30 @@ export class GastoService {
 
     // ── Report — totals per species and per process ─────────────────────────────
     /**
-     * All of the user's own expenses, rolled up two ways:
+     * Expenses rolled up two ways:
      *   - por_especie: total + count grouped by species
-     *   - por_processo: each plantio/colheita/processamento/planta the user spent
-     *     on, with its line items (what the money went on)
+     *   - por_processo: each plantio/colheita/processamento/planta spent on,
+     *     with its line items (what the money went on)
+     *
+     * Personal mode (grupoId null): the user's own rows, excluding lançamentos
+     * written in grupo context — the two ledgers never blend. Grupo mode
+     * ("lens", grupoId set — authorization happens in the controller): gastos
+     * whose target belongs to the grupo, sales of the grupo's listings, and
+     * lançamentos carrying grupo_id.
      */
-    static async resumo(userId: string, opts: { from?: string | null; to?: string | null } = {}) {
+    static async resumo(userId: string, opts: { from?: string | null; to?: string | null } = {}, grupoId: string | null = null) {
         const rows = await prisma.gasto.findMany({
-            where: { created_by: userId, deleted: false },
+            where: grupoId
+                ? {
+                    deleted: false,
+                    OR: [
+                        { plantio: { grupo_id: grupoId } },
+                        { colheita: { grupo_id: grupoId } },
+                        { processamento: { grupo_id: grupoId } },
+                        { planta_ou_semente: { grupo_id: grupoId } },
+                    ],
+                }
+                : { created_by: userId, deleted: false },
             orderBy: [{ data_gasto: { sort: 'asc', nulls: 'last' } }, { created_at: 'asc' }],
             select: {
                 id: true,
@@ -650,8 +675,20 @@ export class GastoService {
         // sold product is mapped to a species through its provenance link
         // (processamento → colheita → plantio especie_id, first available).
         const EARNING_STATUS = ['pago', 'separado', 'conferido', 'entregue'];
+        // Grupo mode earns through the grupo's listings (grupo_vendedor_id);
+        // personal mode through the user's own sales.
+        let grupoPostIds: string[] | null = null;
+        if (grupoId) {
+            const posts = await prisma.produtoVenda.findMany({
+                where: { grupo_vendedor_id: grupoId },
+                select: { id: true },
+            });
+            grupoPostIds = posts.map((p) => p.id);
+        }
         const vendaRows = await prisma.compraProduto.findMany({
-            where: { compra: { usuario_vendedor_id: userId, status: { in: EARNING_STATUS } } },
+            where: grupoPostIds
+                ? { post_id: { in: grupoPostIds }, compra: { status: { in: EARNING_STATUS } } }
+                : { compra: { usuario_vendedor_id: userId, status: { in: EARNING_STATUS } } },
             select: {
                 post_id: true,
                 quantidade: true,
@@ -730,7 +767,11 @@ export class GastoService {
         // details drawer. Standalone entries group by category client-side and
         // only their amounts join the grand totals here.
         const atividadeRows = await prisma.atividadeFinanceira.findMany({
-            where: { created_by: userId, deleted: false },
+            // Strict ledger partition: personal mode hides grupo lançamentos,
+            // grupo mode shows only them.
+            where: grupoId
+                ? { grupo_id: grupoId, deleted: false }
+                : { created_by: userId, grupo_id: null, deleted: false },
             orderBy: [{ data_atividade: { sort: 'desc', nulls: 'first' } }, { created_at: 'desc' }],
             select: {
                 id: true, tipo: true, nome: true, categoria: true, processo_rotulo: true,

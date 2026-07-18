@@ -204,6 +204,10 @@ const corsOptions = {
         'X-Requested-With',
         'Accept',
         'x-device-info',
+        // Lens: acting-as-grupo context (see middleware/grupoContexto.ts).
+        // Without this entry the browser preflight rejects every in-context
+        // request and fetch throws "Erro de conexão" across the whole app.
+        'x-grupo-contexto',
         // CrowdStrike and similar tools
         'X-Forwarded-For',
         'X-Forwarded-Host',
@@ -539,6 +543,10 @@ taskRouter.get('/auth/zarc/risco-anual', ...A, geo_controllers_1.getZarcRiscoAnu
 taskRouter.get('/produtos', marketplace_controllers_1.searchProdutosPublic);
 taskRouter.get('/auth/produtos', ...A, marketplace_controllers_1.searchProdutos);
 taskRouter.get('/auth/produtos/meus', ...A, marketplace_controllers_1.listMeusProdutos);
+// Lens approval flow — fila de aprovação + stamp (grupo `produtos/aprovar`).
+taskRouter.get('/auth/produtos/aprovacao', ...A, marketplace_controllers_1.listProdutosPendentesAprovacao);
+taskRouter.post('/auth/produtos/:produtoId/aprovar', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.aprovarProduto);
+taskRouter.get('/auth/produtos/:produtoId/historico', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.getProdutoHistorico);
 taskRouter.post('/auth/produtos', ...A, (0, validation_1.validateBody)(validationPerfil_1.createProdutoBody), marketplace_controllers_1.createProduto);
 taskRouter.get('/auth/produtos/:produtoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.getProduto);
 taskRouter.put('/auth/produtos/:produtoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateProdutoBody), marketplace_controllers_1.updateProduto);

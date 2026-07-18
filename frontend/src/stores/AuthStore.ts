@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed, readonly } from 'vue'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import { getDeviceInfo, clearDeviceInfoCache, api } from '../utils/api'
+import { setGrupoContexto } from './GrupoContexto'
 import { identifyUser, resetUser } from '../posthog'
 
 export interface User {
@@ -301,6 +302,9 @@ export const useAuthStore = defineStore('auth', () => {
       consentStatus.value = null;
       localStorage.removeItem('sessionToken');
       clearDeviceInfoCache();
+      // Drop the lens: the next login (possibly another person on a shared
+      // device) must start in their own personal context.
+      setGrupoContexto(null);
       resetUser();
       isLoading.value = false;
     }

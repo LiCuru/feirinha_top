@@ -5,13 +5,15 @@ const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const denunciaService_1 = require("../social/denunciaService");
 const socialGraphService_1 = require("../social/socialGraphService");
+const grupoAuthService_1 = require("../grupo/grupoAuthService");
 // Same select for every resource — they all carry these columns.
 const AUTH_SELECT = {
     created_by: true,
     visibility: true,
+    grupo_id: true,
     denuncias: { where: denunciaService_1.DENUNCIA_ATIVA, select: { id: true }, take: 1 },
 };
-const toAuthRow = (r) => r ? { created_by: r.created_by, visibility: r.visibility, denouncedCount: r.denuncias.length } : null;
+const toAuthRow = (r) => r ? { created_by: r.created_by, visibility: r.visibility, grupo_id: r.grupo_id, denouncedCount: r.denuncias.length } : null;
 const RESOURCES = {
     plantio: {
         label: 'Plantio',
@@ -45,7 +47,7 @@ const RESOURCES = {
         viewError: 'Você não tem acesso a este produto artesanal',
         fetch: (id) => prismaClient_1.prisma.produtoArtesanal
             .findUnique({ where: { id }, select: { created_by: true, visibility: true } })
-            .then((r) => r ? { created_by: r.created_by, visibility: r.visibility, denouncedCount: 0 } : null),
+            .then((r) => r ? { created_by: r.created_by, visibility: r.visibility, grupo_id: null, denouncedCount: 0 } : null),
     },
 };
 class ResourceAuthService {
@@ -66,12 +68,22 @@ class ResourceAuthService {
     static async canManageRow(userId, row) {
         if (row.created_by === userId)
             return true;
-        return this.isRootAdmin(userId);
+        if (await this.isRootAdmin(userId))
+            return true;
+        // Lens: records attached to a grupo are managed COLLECTIVELY — any
+        // member with the grupo's `plantas / gerenciar` grant (or a grupo
+        // manager/creator) co-manages them regardless of who created them.
+        if (row.grupo_id)
+            return grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'plantas', 'gerenciar');
+        return false;
     }
     static async canViewRow(userId, row) {
         if (row.created_by === userId)
             return true;
         if (await this.isRootAdmin(userId))
+            return true;
+        // Lens: grupo members with the `plantas` grant see the grupo's records.
+        if (row.grupo_id && await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'plantas', 'visualizar'))
             return true;
         if (row.denouncedCount > 0)
             return false; // denounced — hidden from non-owners

@@ -628,6 +628,10 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers.
   semente_crioula boolean [not null, default: false, note: 'Listing is a semente crioula (Lei 11.326/2006 family-farmer exemption; gated by usuario_sementes_autorizacao)']
   is_doacao boolean [not null, default: false, note: 'Listing is a donation (no PIX), typically combined with semente_crioula for troca entre agricultores']
   compliance_attested_at timestamp(3) [note: 'When the seller declared this listing complies with Lei 10.711/2003 (required when semente_crioula=true)']
+  aprovado_por uuid [ref: > usuario.id, note: 'Lens approval flow: who approved this group-branded listing (grupo produtos/aprovar grant); NULL on personal listings']
+  aprovado_em timestamp(3) [note: 'When the group listing was approved; NULL = pending, hidden from the storefront']
+  vinculado_por uuid [ref: > usuario.id, note: 'Who last linked produção (plantio/colheita/processamento) to this listing — feeds the producao_vinculada history event']
+  vinculado_em timestamp(3)
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 
@@ -830,6 +834,7 @@ Table atividade_financeira [headercolor: #f1c40f, note: 'Manual finance entries 
   plantio_id uuid [ref: > plantio.id, note: 'Nullable — concrete plantio the amount counts toward (at most one of the three processo links)']
   colheita_id uuid [ref: > colheita.id, note: 'Nullable — concrete colheita the amount counts toward']
   processamento_id uuid [ref: > processamento.id, note: 'Nullable — concrete processamento the amount counts toward']
+  grupo_id uuid [ref: > grupo.id, note: 'Nullable — lens: lançamento written while acting as the grupo (shared ledger); created_by still names the human']
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted boolean [not null, default: false]

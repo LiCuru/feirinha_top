@@ -1,0 +1,41 @@
+import { ref } from 'vue'
+
+/**
+ * The "lens" context: who the user is currently acting as — themselves
+ * (null) or one of their grupos. The user never stops being logged in as
+ * themselves; this only tells the API (via the `x-grupo-contexto` header,
+ * injected in utils/api.ts) to serve/write the grupo's data instead of the
+ * personal one. Authorization happens server-side against the grupo-level
+ * grant system on every request.
+ *
+ * Persisted in localStorage so the lens survives reloads; cleared on logout.
+ */
+export interface GrupoContexto {
+  id: string
+  nome: string
+}
+
+const STORAGE_KEY = 'grupoContexto'
+
+function load(): GrupoContexto | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    const parsed = raw ? JSON.parse(raw) : null
+    return parsed && typeof parsed.id === 'string' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+export const grupoContexto = ref<GrupoContexto | null>(load())
+
+export function setGrupoContexto(ctx: GrupoContexto | null): void {
+  grupoContexto.value = ctx
+  if (ctx) localStorage.setItem(STORAGE_KEY, JSON.stringify(ctx))
+  else localStorage.removeItem(STORAGE_KEY)
+}
+
+/** Read straight from the ref — used by the api util to stamp the header. */
+export function getGrupoContextoId(): string | null {
+  return grupoContexto.value?.id ?? null
+}

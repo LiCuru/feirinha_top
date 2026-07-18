@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.getGastosResumo = exports.removeAtividadeFinanceira = exports.restoreAtividadeFinanceira = exports.updateAtividadeFinanceira = exports.addAtividadeFinanceira = exports.createGastoAlvoProcessamento = exports.listGastoAlvos = exports.listGastosExcluidos = exports.restoreGasto = exports.removePlantaGasto = exports.updatePlantaGasto = exports.addPlantaGasto = exports.listPlantaGastos = exports.removeProcessamentoGasto = exports.updateProcessamentoGasto = exports.addProcessamentoGasto = exports.listProcessamentoGastos = exports.removeColheitaGasto = exports.updateColheitaGasto = exports.addColheitaGasto = exports.listColheitaGastos = exports.removePlantioGasto = exports.updatePlantioGasto = exports.addPlantioGasto = exports.listPlantioGastos = void 0;
 const gastoService_1 = require("../services/gasto/gastoService");
 const errorHandler_1 = require("../middleware/errorHandler");
+const grupoContexto_1 = require("../middleware/grupoContexto");
 require("../middleware/sessionAuth");
 const requireAuth = (req, res) => {
     if (!req.user) {
@@ -132,10 +133,11 @@ const listGastoAlvos = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'financeiro', 'visualizar');
         res.json(await gastoService_1.GastoService.listAlvos(userId, {
             especieId: typeof req.query.especie_id === 'string' ? req.query.especie_id : null,
             produtoArtesanalId: typeof req.query.produto_artesanal_id === 'string' ? req.query.produto_artesanal_id : null,
-        }));
+        }, grupoId));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -149,11 +151,12 @@ const createGastoAlvoProcessamento = async (req, res) => {
         if (!userId)
             return;
         const { especie_id, produto_artesanal_id, titulo } = req.body ?? {};
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'financeiro', 'gerenciar');
         const created = await gastoService_1.GastoService.createProcessamentoAlvo(userId, {
             especie_id: typeof especie_id === 'string' ? especie_id : null,
             produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
             titulo: titulo ?? '',
-        });
+        }, grupoId);
         res.status(201).json(created);
     }
     catch (e) {
@@ -168,6 +171,9 @@ const addAtividadeFinanceira = async (req, res) => {
         if (!userId)
             return;
         const { tipo, nome, valor, data_atividade, categoria, processo_rotulo, especie_id, produto_artesanal_id, plantio_id, colheita_id, processamento_id } = req.body ?? {};
+        // Lens: writing while in grupo context lands on the grupo's ledger
+        // (requires a `financeiro / gerenciar` grant).
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'financeiro', 'gerenciar');
         const created = await gastoService_1.GastoService.addAtividade(userId, {
             tipo,
             nome: nome ?? '',
@@ -180,7 +186,7 @@ const addAtividadeFinanceira = async (req, res) => {
             plantio_id: typeof plantio_id === 'string' ? plantio_id : null,
             colheita_id: typeof colheita_id === 'string' ? colheita_id : null,
             processamento_id: typeof processamento_id === 'string' ? processamento_id : null,
-        });
+        }, grupoId);
         res.status(201).json(created);
     }
     catch (e) {
@@ -247,7 +253,10 @@ const getGastosResumo = async (req, res) => {
             return;
         const from = typeof req.query.from === 'string' ? req.query.from : null;
         const to = typeof req.query.to === 'string' ? req.query.to : null;
-        res.json(await gastoService_1.GastoService.resumo(userId, { from, to }));
+        // Lens: with x-grupo-contexto the same route serves the grupo's shared
+        // ledger (requires an accepted `financeiro` grant).
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'financeiro', 'visualizar');
+        res.json(await gastoService_1.GastoService.resumo(userId, { from, to }, grupoId));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

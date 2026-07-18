@@ -495,9 +495,27 @@ class CompraService {
         });
         return Promise.all(rows.map(toCompra));
     }
-    static async listSales(userId) {
+    static async listSales(userId, grupoId = null) {
+        // Lens partition (mirrors the finance resumo): grupo context lists
+        // only sales that include the grupo's listings; personal context lists
+        // the user's sales EXCLUDING those — a member's individual products
+        // never appear in the grupo's "Vendas feitas" and vice-versa.
+        const grupoPosts = await prismaClient_1.prisma.produtoVenda.findMany({
+            where: grupoId
+                ? { grupo_vendedor_id: grupoId }
+                : { usuario_vendedor_id: userId, grupo_vendedor_id: { not: null } },
+            select: { id: true },
+        });
+        const grupoPostIds = grupoPosts.map((p) => p.id);
         const rows = await prismaClient_1.prisma.compra.findMany({
-            where: { usuario_vendedor_id: userId },
+            where: grupoId
+                ? { itens: { some: { post_id: { in: grupoPostIds } } } }
+                : {
+                    usuario_vendedor_id: userId,
+                    ...(grupoPostIds.length
+                        ? { itens: { none: { post_id: { in: grupoPostIds } } } }
+                        : {}),
+                },
             orderBy: { timestamp: 'desc' },
             select: compraSelect,
         });

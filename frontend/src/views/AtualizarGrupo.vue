@@ -7,7 +7,13 @@
           Clicking a tab navigates back to the corresponding /perfil or
           /grupos view.
         -->
-        <Teleport to="#topmenu-actions-slot">
+        <!--
+          Lens: in grupo context the nested strip disappears entirely — the
+          identity in play IS this grupo, so there's no personal/grupos pair
+          to navigate; the bottom bar (Configurações / Nosso perfil) is the
+          grupo's own menu.
+        -->
+        <Teleport v-if="!grupoContexto" to="#topmenu-actions-slot">
             <n-tabs
                 value="grupos"
                 type="line"
@@ -57,8 +63,10 @@
         <!-- "Nosso perfil" sub-view — everything below is the settings view. -->
         <GrupoPerfil v-if="isPerfilView" />
         <template v-else>
-        <!-- Back to the Meus grupos list (/grupos). -->
-        <div class="container voltar-container">
+        <!-- Back to the Meus grupos list (/grupos). Hidden in grupo context:
+             the lens pre-selects this grupo, and /grupos redirects right back
+             here — the button would be a loop. -->
+        <div v-if="!grupoContexto" class="container voltar-container">
             <n-button strong secondary type="primary" size="small" @click="router.push({ name: 'grupos' })">
                 <template #icon>
                     <n-icon>
@@ -485,6 +493,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
+import { grupoContexto } from '../stores/GrupoContexto'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import GrupoPerfil from '../components/GrupoPerfil.vue'
 

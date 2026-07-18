@@ -3,6 +3,7 @@ import { defineComponent, nextTick } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import naive, { NMessageProvider } from 'naive-ui'
 import GastosResumo from '../GastosResumo.vue'
+import { setGrupoContexto } from '../../stores/GrupoContexto'
 
 // ── api mock ─────────────────────────────────────────────────────────────────
 // The component talks to the backend exclusively through `api` — mock the
@@ -96,6 +97,21 @@ beforeEach(() => {
     apiMock.post.mockResolvedValue(ok({ id: 'novo' }))
     apiMock.put.mockResolvedValue(ok({}))
     apiMock.delete.mockResolvedValue(ok({}))
+})
+
+describe('GastosResumo — lens (contexto de grupo)', () => {
+    it('titles the screen per context: Minhas finanças ↔ Nossas Finanças', async () => {
+        try {
+            const pessoal = await mountResumo()
+            expect(pessoal.wrapper.find('h1.titulo').text()).toBe('Minhas finanças')
+
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            const doGrupo = await mountResumo()
+            expect(doGrupo.wrapper.find('h1.titulo').text()).toBe('Nossas Finanças')
+        } finally {
+            setGrupoContexto(null)
+        }
+    })
 })
 
 describe('GastosResumo — saldo por linha', () => {

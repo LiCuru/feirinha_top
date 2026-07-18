@@ -10,6 +10,24 @@
             logout. Clicking logout opens a confirmation modal instead of
             triggering the logout immediately.
           -->
+          <!--
+            Lens switcher — top-LEFT corner, symmetric with logout on the
+            right. The avatar shows who the user is acting as (themselves or
+            a grupo); tapping opens the drawer with the bigger avatar, the
+            name, and the list of identities to switch between. Group context
+            also tints the whole app (see App.vue's theme-overrides).
+          -->
+          <div style="position: absolute; top: 4px; left: 8px; z-index: 1;">
+            <n-button text :title="grupoContexto ? `Atuando como ${grupoContexto.nome}` : 'Seu perfil'" @click="abrirContextoDrawer">
+              <n-avatar
+                round
+                :size="30"
+                :class="grupoContexto ? 'contexto-avatar-grupo' : 'contexto-avatar-pessoal'"
+              >
+                {{ contextoInicial }}
+              </n-avatar>
+            </n-button>
+          </div>
           <div style="position: absolute; top: 6px; right: 8px; z-index: 1;">
             <n-button
               text
@@ -33,8 +51,17 @@
           >
             <n-tab-pane name="perfil">
               <template #tab>
-                <n-icon :size="20" title="Perfil" style="vertical-align: middle;">
-                  <svg viewBox="0 0 24 24">
+                <!--
+                  Lens: in grupo context the leftmost tab IS the grupo — the
+                  two-people glyph (same one the Meus-grupos sub-tab uses) and
+                  it routes to the grupo's settings/perfil instead of the
+                  personal /perfil (see handleTabChange).
+                -->
+                <n-icon :size="20" :title="grupoContexto ? grupoContexto.nome : 'Perfil'" style="vertical-align: middle;">
+                  <svg v-if="grupoContexto" viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z" />
+                  </svg>
+                  <svg v-else viewBox="0 0 24 24">
                     <path fill="currentColor" d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z" />
                   </svg>
                 </n-icon>
@@ -167,6 +194,52 @@
       :close-on-esc="!authStore.isLoading"
       @positive-click="performLogout"
     />
+
+    <!--
+      Lens drawer — the identity switcher. Shows the current context big
+      (avatar + name), then the identities the user can act as: their own
+      profile and each grupo they belong to. Switching persists the context
+      and reloads so every view refetches through the new lens.
+    -->
+    <n-drawer v-model:show="showContextoDrawer" placement="left" :width="300">
+      <n-drawer-content title="Quem está usando?" closable>
+        <div class="contexto-atual">
+          <n-avatar round :size="72" :class="grupoContexto ? 'contexto-avatar-grupo' : 'contexto-avatar-pessoal'">
+            {{ contextoInicial }}
+          </n-avatar>
+          <div class="contexto-atual-nome">{{ grupoContexto?.nome ?? (authStore.user?.nome || 'Meu perfil') }}</div>
+          <div class="contexto-atual-tipo">{{ grupoContexto ? 'atuando como grupo' : 'seu perfil pessoal' }}</div>
+        </div>
+
+        <n-divider style="margin: 12px 0;" />
+
+        <div class="contexto-lista">
+          <button class="contexto-opcao" :class="{ ativa: !grupoContexto }" @click="trocarContexto(null)">
+            <n-avatar round :size="34" class="contexto-avatar-pessoal">{{ inicialDe(authStore.user?.nome) }}</n-avatar>
+            <span class="contexto-opcao-nome">{{ authStore.user?.nome || 'Meu perfil' }}</span>
+            <span v-if="!grupoContexto" class="contexto-check">✓</span>
+          </button>
+
+          <n-spin v-if="carregandoGrupos" size="small" style="margin: 10px auto; display: block;" />
+          <template v-else>
+            <button
+              v-for="g in meusGrupos"
+              :key="g.id"
+              class="contexto-opcao"
+              :class="{ ativa: grupoContexto?.id === g.id }"
+              @click="trocarContexto(g)"
+            >
+              <n-avatar round :size="34" class="contexto-avatar-grupo">{{ inicialDe(g.nome) }}</n-avatar>
+              <span class="contexto-opcao-nome">{{ g.nome || 'Grupo sem nome' }}</span>
+              <span v-if="grupoContexto?.id === g.id" class="contexto-check">✓</span>
+            </button>
+            <div v-if="meusGrupos.length === 0" class="contexto-vazio">
+              Você ainda não participa de nenhum grupo.
+            </div>
+          </template>
+        </div>
+      </n-drawer-content>
+    </n-drawer>
   </n-config-provider>
 </template>
 
@@ -176,6 +249,8 @@ import { useBackButtonClose } from '../utils/backButtonClose'
 import { darkTheme, useMessage } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/AuthStore'
+import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
+import { api } from '../utils/api'
 import { useNotificacoesStore } from '../stores/NotificacoesStore'
 import { useChatStore } from '../stores/ChatStore'
 import { useCartStore } from '../stores/CartStore'
@@ -187,6 +262,55 @@ import CartIcon from './CartIcon.vue'
 // Phase 11 UX — confirm-before-logout. The dialog is gated by this ref; the
 // icon now opens the dialog, and the dialog's positive button calls performLogout.
 const showLogoutConfirm = ref(false)
+
+// ── Lens switcher ────────────────────────────────────────────────────────────
+// Current acting-as context + the drawer that switches it. Groups are loaded
+// lazily on first open; switching persists to localStorage (GrupoContexto)
+// and reloads so every view refetches through the new lens.
+interface GrupoResumo { id: string; nome: string | null }
+const showContextoDrawer = ref(false)
+useBackButtonClose(showContextoDrawer)
+const meusGrupos = ref<GrupoResumo[]>([])
+const carregandoGrupos = ref(false)
+let gruposCarregados = false
+
+const contextoInicial = computed(() =>
+  grupoContexto.value ? inicialDe(grupoContexto.value.nome) : inicialDe(authStore.user?.nome),
+)
+
+function inicialDe(nome?: string | null): string {
+  const n = (nome ?? '').trim()
+  return n ? n[0]!.toLocaleUpperCase('pt-BR') : '?'
+}
+
+async function abrirContextoDrawer() {
+  showContextoDrawer.value = true
+  if (gruposCarregados) return
+  carregandoGrupos.value = true
+  try {
+    const res = await api.get('/auth/grupos')
+    if (res.ok) {
+      meusGrupos.value = await res.json()
+      gruposCarregados = true
+    }
+  } catch {
+    /* silent — the drawer just shows no groups */
+  } finally {
+    carregandoGrupos.value = false
+  }
+}
+
+function trocarContexto(g: GrupoResumo | null) {
+  const alvoId = g?.id ?? null
+  if ((grupoContexto.value?.id ?? null) === alvoId) {
+    showContextoDrawer.value = false
+    return
+  }
+  setGrupoContexto(g ? { id: g.id, nome: g.nome ?? 'Grupo' } : null)
+  // Full reload: every mounted view refetches through the new lens and the
+  // theme tint flips atomically — no half-switched state.
+  window.location.reload()
+}
 
 // Realtime lifecycle (Phase 11c) — owned by TopMenu now that the bell + chat
 // are split into two tab-pane icons. TopMenu is the natural owner because it
@@ -238,6 +362,13 @@ const visibleTabs = computed(() => {
 })
 
 function handleTabChange(name: string) {
+  // Lens: in grupo context the leftmost tab opens the GRUPO's settings
+  // (AtualizarGrupo, whose bottom bar offers Configurações / Nosso perfil)
+  // instead of the personal /perfil.
+  if (name === 'perfil' && grupoContexto.value) {
+    router.push({ name: 'atualizar-grupo', params: { grupoId: grupoContexto.value.id } })
+    return
+  }
   router.push({ name })
 }
 
@@ -366,6 +497,26 @@ onMounted(async () => {
     ensureConnection(authStore.sessionToken)
     await Promise.all([notifStore.refreshCount(), chatStore.refreshUnread(), cartStore.hydrate()])
   }
+
+  // Lens self-heal: the persisted context can outlive the grupo (deleted, or
+  // the dev DB reset) or the user's access (grant revoked). Validate it once
+  // per session against the user's real grupo list; if it no longer resolves,
+  // drop the lens instead of letting every grupo request error out.
+  if (grupoContexto.value && authStore.sessionToken) {
+    try {
+      const res = await api.get('/auth/grupos')
+      if (res.ok) {
+        const grupos: { id: string }[] = await res.json()
+        if (!grupos.some((g) => g.id === grupoContexto.value?.id)) {
+          setGrupoContexto(null)
+          message.warning('O grupo do contexto não está mais disponível — voltando ao seu perfil.')
+          window.location.reload()
+        }
+      }
+    } catch {
+      /* offline — keep the lens; the next mount revalidates */
+    }
+  }
 })
 
 onBeforeUnmount(() => {
@@ -380,6 +531,77 @@ useBackButtonClose(showLogoutConfirm)
 <style scoped lang="sass">
 $tablet: 640px
 $desktop: 900px
+
+// ── Lens switcher ────────────────────────────────────────────────────────────
+// Personal context: brand-green initial avatar. Group context: the same warm
+// amber that tints the whole app (App.vue theme-overrides) — the avatar is the
+// anchor of the "you are acting as the group" signal.
+.contexto-avatar-pessoal
+  background-color: rgba(99, 226, 183, 0.25)
+  color: #63e2b7
+  font-weight: 700
+
+.contexto-avatar-grupo
+  background-color: rgba(232, 162, 74, 0.3)
+  color: #e8a24a
+  font-weight: 700
+
+.contexto-atual
+  display: flex
+  flex-direction: column
+  align-items: center
+  gap: 6px
+  padding-top: 4px
+
+.contexto-atual-nome
+  font-weight: 700
+  font-size: 1.05rem
+  text-align: center
+  word-break: break-word
+
+.contexto-atual-tipo
+  font-size: 0.78rem
+  opacity: 0.65
+
+.contexto-lista
+  display: flex
+  flex-direction: column
+  gap: 4px
+
+.contexto-opcao
+  display: flex
+  align-items: center
+  gap: 10px
+  width: 100%
+  padding: 8px 10px
+  border: none
+  border-radius: 8px
+  background: none
+  color: inherit
+  font-family: inherit
+  font-size: 0.95rem
+  text-align: left
+  cursor: pointer
+  transition: background-color 0.15s
+
+  &:hover
+    background-color: rgba(255, 255, 255, 0.08)
+
+  &.ativa
+    background-color: rgba(255, 255, 255, 0.06)
+
+.contexto-opcao-nome
+  flex: 1
+  word-break: break-word
+
+.contexto-check
+  opacity: 0.8
+
+.contexto-vazio
+  padding: 10px
+  font-size: 0.85rem
+  opacity: 0.6
+  text-align: center
 
 // clipboard.svg rendered as a mask so it picks up the tab's currentColor,
 // matching the other top-menu icons (including the active/inactive states).

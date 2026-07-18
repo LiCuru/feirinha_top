@@ -164,6 +164,21 @@ class PlantaService {
         const blockedSet = await this.idsWithExternalContributions(plantaIds, usuarioId);
         return plantas.map((p) => this.toSummary(p, !blockedSet.has(p.id)));
     }
+    /**
+     * Grupo-context ("lens") listing: every non-deleted planta attached to the
+     * grupo, regardless of which member created it. Authorization (an accepted
+     * grupo-level `plantas` grant) happens in the controller via
+     * resolveGrupoContexto. Visibility editing is locked in this view — the
+     * toggle stays a per-owner action taken from the personal context.
+     */
+    static async listForGrupo(grupoId) {
+        const plantas = await prismaClient_1.prisma.plantaOuSemente.findMany({
+            where: { grupo_id: grupoId, deleted_at: null },
+            orderBy: { created_at: 'desc' },
+            select: this.summarySelect,
+        });
+        return plantas.map((p) => this.toSummary(p, false));
+    }
     static async idsWithExternalContributions(plantaIds, ownerId) {
         if (plantaIds.length === 0)
             return new Set();

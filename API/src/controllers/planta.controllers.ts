@@ -4,6 +4,7 @@ import { PlantaNomeService } from '../services/planta/plantaNomeService';
 import { PlantaDescricaoService } from '../services/planta/plantaDescricaoService';
 import { PlantaImagemService } from '../services/planta/plantaImagemService';
 import { handleServiceError } from '../middleware/errorHandler';
+import { resolveGrupoContexto } from '../middleware/grupoContexto';
 import '../middleware/sessionAuth';
 
 const requireAuth = (req: Request, res: Response): string | null => {
@@ -21,11 +22,15 @@ export const createPlanta = async (req: Request, res: Response): Promise<void> =
         const userId = requireAuth(req, res);
         if (!userId) return;
         const { especie_id, variedade_id, especie_nome_cientifico, grupo_id, nome, descricao, imagem_id, imagem_ids } = req.body ?? {};
+        // Lens: creating while in grupo context attaches the planta to the
+        // grupo (requires a `plantas / gerenciar` grant). The explicit body
+        // grupo_id keeps working for callers outside the lens.
+        const contextoGrupoId = await resolveGrupoContexto(req, userId, 'plantas', 'gerenciar');
         const planta = await PlantaService.create(userId, {
             especie_id: typeof especie_id === 'string' ? especie_id : undefined,
             variedade_id: typeof variedade_id === 'string' ? variedade_id : undefined,
             especie_nome_cientifico: typeof especie_nome_cientifico === 'string' ? especie_nome_cientifico : undefined,
-            grupo_id: grupo_id ?? null,
+            grupo_id: contextoGrupoId ?? (grupo_id ?? null),
             nome,
             descricao: typeof descricao === 'string' ? descricao : null,
             imagem_id: typeof imagem_id === 'string' ? imagem_id : undefined,
@@ -39,7 +44,10 @@ export const listMyPlantas = async (req: Request, res: Response): Promise<void> 
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        res.json(await PlantaService.listMine(userId));
+        // Lens: with an x-grupo-contexto header the same route serves the
+        // grupo's plantas (requires an accepted `plantas` grant).
+        const grupoId = await resolveGrupoContexto(req, userId, 'plantas', 'visualizar');
+        res.json(grupoId ? await PlantaService.listForGrupo(grupoId) : await PlantaService.listMine(userId));
     } catch (e) { handleServiceError(e, res); }
 };
 

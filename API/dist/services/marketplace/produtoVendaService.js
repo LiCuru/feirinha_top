@@ -59,6 +59,8 @@ const listingSelect = {
     id: true,
     usuario_vendedor_id: true,
     grupo_vendedor_id: true,
+    aprovado_por: true,
+    aprovado_em: true,
     especie_id: true,
     variedade_id: true,
     ativo: true,
@@ -256,7 +258,7 @@ class ProdutoVendaService {
      * rows) + each variant's initial inventory queue (produto_unidade rows in
      * 'disponivel' status) + its first title/descrição. Single transaction.
      */
-    static async create(userId, input) {
+    static async create(userId, input, grupoId = null) {
         const titulo = (input.titulo ?? '').trim();
         if (titulo.length < 2)
             throw new errorHandler_1.ValidationError('Título do produto é obrigatório');
@@ -298,6 +300,11 @@ class ProdutoVendaService {
             const produto = await tx.produtoVenda.create({
                 data: {
                     usuario_vendedor_id: userId,
+                    // Lens: listings created in grupo context are group-branded
+                    // (they surface in the grupo's "meus produtos" and count in
+                    // the grupo's earnings); the human lister stays the seller
+                    // of record for order handling and audit.
+                    grupo_vendedor_id: grupoId,
                     especie_id: input.especie_id || null,
                     variedade_id: input.variedade_id || null,
                     plantio_id: plantioId,
@@ -308,6 +315,11 @@ class ProdutoVendaService {
                     semente_crioula: isSementeCrioula,
                     is_doacao: isDoacao,
                     compliance_attested_at: complianceAttestedAt,
+                    // History: creating with produção already linked stamps
+                    // the creator as the linker.
+                    ...(plantioId || colheitaId || processamentoId
+                        ? { vinculado_por: userId, vinculado_em: new Date() }
+                        : {}),
                 },
                 select: { id: true },
             });
@@ -372,9 +384,15 @@ class ProdutoVendaService {
         return this.getById(created.id);
     }
     /** Listings owned by the current user (their "Anúncios"), active or not. */
-    static async listMine(userId) {
+    static async listMine(userId, grupoId = null) {
         const rows = await prismaClient_1.prisma.produtoVenda.findMany({
-            where: { usuario_vendedor_id: userId },
+            // Lens: grupo context lists the grupo's APPROVED listings (any
+            // member's — pending ones live in the Aprovar Anúncios queue);
+            // personal context lists the user's own, excluding group-branded
+            // ones (those live on the grupo's shelf, not the personal one).
+            where: grupoId
+                ? { grupo_vendedor_id: grupoId, aprovado_em: { not: null } }
+                : { usuario_vendedor_id: userId, grupo_vendedor_id: null },
             orderBy: { created_at: 'desc' },
             select: listingSelect,
         });
@@ -382,6 +400,117 @@ class ProdutoVendaService {
         const map = await (0, marketplaceUtils_1.fetchUserProfiles)(rows.map((r) => r.usuario_vendedor_id));
         const items = await attachVendedorRatings(rows.map((r) => summarize(r, map, counts)));
         return attachMinhaNota(items, userId);
+    }
+    /**
+     * Lens approval queue: the grupo's listings still awaiting approval.
+     * Authorization (grupo `produtos / aprovar` grant) happens in the
+     * controller via resolveGrupoContexto.
+     */
+    static async listPendentesAprovacao(userId, grupoId) {
+        const rows = await prismaClient_1.prisma.produtoVenda.findMany({
+            where: { grupo_vendedor_id: grupoId, aprovado_em: null },
+            orderBy: { created_at: 'asc' },
+            select: listingSelect,
+        });
+        const counts = await countDisponivelPerTipo(rows.flatMap((r) => r.unidades_tipo.map((t) => t.id)));
+        const map = await (0, marketplaceUtils_1.fetchUserProfiles)(rows.map((r) => r.usuario_vendedor_id));
+        const items = await attachVendedorRatings(rows.map((r) => summarize(r, map, counts)));
+        return attachMinhaNota(items, userId);
+    }
+    /** Lens approval: stamp a pending group listing as approved by the caller. */
+    static async aprovar(userId, grupoId, produtoId) {
+        const produto = await prismaClient_1.prisma.produtoVenda.findUnique({
+            where: { id: produtoId },
+            select: { grupo_vendedor_id: true, aprovado_em: true },
+        });
+        if (!produto || produto.grupo_vendedor_id !== grupoId)
+            throw new errorHandler_1.NotFoundError('Anúncio');
+        if (produto.aprovado_em)
+            throw new errorHandler_1.ValidationError('Este anúncio já foi aprovado');
+        await prismaClient_1.prisma.produtoVenda.update({
+            where: { id: produtoId },
+            data: { aprovado_por: userId, aprovado_em: new Date() },
+        });
+        return { id: produtoId, aprovado: true };
+    }
+    /**
+     * Product history log: who created the listing, every título/descrição/
+     * preço/variant change (the history tables are append-only, so each row IS
+     * an event), and the approval stamp for group listings. Readable by the
+     * lister; for group-branded listings, also by anyone the controller let
+     * through via a grupo `produtos` grant.
+     */
+    static async historico(userId, produtoId, grupoAutorizado) {
+        const p = await prismaClient_1.prisma.produtoVenda.findUnique({
+            where: { id: produtoId },
+            select: {
+                id: true,
+                usuario_vendedor_id: true,
+                grupo_vendedor_id: true,
+                aprovado_por: true,
+                aprovado_em: true,
+                vinculado_por: true,
+                vinculado_em: true,
+                plantio_id: true,
+                colheita_id: true,
+                processamento_id: true,
+                created_at: true,
+                titulos: { orderBy: { created_at: 'asc' }, select: { titulo: true, created_by: true, created_at: true } },
+                descricoes: { orderBy: { created_at: 'asc' }, select: { created_by: true, created_at: true } },
+                unidades_tipo: {
+                    select: {
+                        rotulo: true, created_by: true, created_at: true,
+                        precos: { orderBy: { created_at: 'asc' }, select: { preco_unitario: true, created_by: true, created_at: true } },
+                    },
+                },
+            },
+        });
+        if (!p)
+            throw new errorHandler_1.NotFoundError('Anúncio');
+        const isOwner = p.usuario_vendedor_id === userId;
+        const isGroupReader = p.grupo_vendedor_id != null && p.grupo_vendedor_id === grupoAutorizado;
+        if (!isOwner && !isGroupReader)
+            throw new errorHandler_1.ForbiddenError('Você não tem acesso ao histórico deste anúncio');
+        const eventos = [
+            { tipo: 'criado', detalhe: null, usuario_id: p.usuario_vendedor_id, em: p.created_at },
+        ];
+        // The first título/descrição/preço rows land together with creation —
+        // list them as edits only from the second row on.
+        for (const t of p.titulos.slice(1))
+            eventos.push({ tipo: 'titulo_alterado', detalhe: t.titulo, usuario_id: t.created_by, em: t.created_at });
+        for (const d of p.descricoes.slice(1))
+            eventos.push({ tipo: 'descricao_alterada', detalhe: null, usuario_id: d.created_by, em: d.created_at });
+        for (const v of p.unidades_tipo) {
+            if (v.created_at.getTime() - p.created_at.getTime() > 60000) {
+                eventos.push({ tipo: 'variante_adicionada', detalhe: v.rotulo, usuario_id: v.created_by, em: v.created_at });
+            }
+            for (const pr of v.precos.slice(1)) {
+                eventos.push({ tipo: 'preco_alterado', detalhe: String(Number(pr.preco_unitario)), usuario_id: pr.created_by, em: pr.created_at });
+            }
+        }
+        if (p.vinculado_em) {
+            const kinds = [
+                p.plantio_id ? 'plantio' : null,
+                p.colheita_id ? 'colheita' : null,
+                p.processamento_id ? 'processamento' : null,
+            ].filter(Boolean);
+            eventos.push({
+                tipo: 'producao_vinculada',
+                detalhe: kinds.length ? kinds.join(', ') : null,
+                usuario_id: p.vinculado_por,
+                em: p.vinculado_em,
+            });
+        }
+        if (p.aprovado_em)
+            eventos.push({ tipo: 'aprovado', detalhe: null, usuario_id: p.aprovado_por, em: p.aprovado_em });
+        eventos.sort((a, b) => a.em.getTime() - b.em.getTime());
+        const perfil = await (0, marketplaceUtils_1.fetchUserProfiles)(eventos.map((e) => e.usuario_id));
+        return eventos.map((e) => ({
+            tipo: e.tipo,
+            detalhe: e.detalhe,
+            em: e.em,
+            usuario: e.usuario_id ? perfil.get(e.usuario_id) ?? null : null,
+        }));
     }
     /**
      * Public catalog with filters, sorting and pagination. Prices are now
@@ -409,6 +538,9 @@ class ProdutoVendaService {
                 // has at least one disponivel unit. Cheap subquery via the
                 // variant-tipo relation.
                 unidades_tipo: { some: { deleted_at: null, ativo: true } },
+                // Lens approval flow: group-branded listings only reach the
+                // storefront after approval; personal listings need none.
+                OR: [{ grupo_vendedor_id: null }, { aprovado_em: { not: null } }],
                 ...(vendedorId ? { usuario_vendedor_id: vendedorId } : {}),
                 ...(args.especieId ? { especie_id: args.especieId } : {}),
                 ...(args.unidade
@@ -511,6 +643,11 @@ class ProdutoVendaService {
                 });
             }
             const patch = { updated_at: new Date(), ...linkPatch };
+            // History: adding/changing a produção link stamps who did it.
+            if (Object.values(linkPatch).some((v) => v != null)) {
+                patch.vinculado_por = userId;
+                patch.vinculado_em = new Date();
+            }
             if (input.ativo != null)
                 patch.ativo = input.ativo;
             if (input.destaque != null)

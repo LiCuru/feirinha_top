@@ -87,6 +87,7 @@ import { PlantioService } from '../src/services/plantio/plantioService';
 import { ColheitaService } from '../src/services/colheita/colheitaService';
 import { ProcessamentoService } from '../src/services/processamento/processamentoService';
 import { GastoService } from '../src/services/gasto/gastoService';
+import { GrupoService } from '../src/services/grupo/grupoService';
 
 const RESET = process.argv.includes('--reset');
 const WITH_EFI = process.argv.includes('--with-efi');
@@ -169,6 +170,8 @@ const counters = {
     compras_cancelado: 0, compras_cart: 0, compras_multi_item: 0,
     reviews_produto: 0, reviews_vendedor: 0, comentarios: 0,
     chats: 0, mensagens: 0,
+    grupos: 0, grupo_grants: 0, grupo_lancamentos: 0,
+    grupo_anuncios_aprovados: 0, grupo_anuncios_pendentes: 0,
 };
 
 // ─── Progress logging ───────────────────────────────────────────────────────
@@ -847,6 +850,180 @@ async function seedChat(compraId: string, buyerId: string, sellerId: string, scr
 }
 
 // ─── Reset ────────────────────────────────────────────────────────────────────
+// ─── Lens / grupo — Associação com produção, finanças e anúncios coletivos ───
+const GRUPO_NOME = 'Associação Feirinha da Esquina';
+
+async function grantGrupo(grupoId: string, granterId: string, userId: string, funcionalidade: string, acesso: string): Promise<void> {
+    const [f, a] = await Promise.all([
+        prisma.funcionalidade.findFirst({ where: { funcionalidade }, select: { id: true } }),
+        prisma.acesso.findFirst({ where: { acesso }, select: { id: true } }),
+    ]);
+    if (!f || !a) throw new Error(`funcionalidade/acesso não semeados: ${funcionalidade}/${acesso} — rode criacao_das_tabelas.sql`);
+    // Direct insert with accepted_at set: the seed skips the invitation
+    // round-trip so the members are active from the first login.
+    await prisma.grupoUsuarioFuncionalidadeAcesso.create({
+        data: {
+            grupo_id: grupoId, usuario_id: userId,
+            funcionalidade_id: f.id, acesso_id: a.id,
+            granted_by: granterId, accepted_at: new Date(),
+        },
+    });
+    counters.grupo_grants++;
+}
+
+/**
+ * The whole grupo story in one phase:
+ *   • Maria creates the associação; José and Ana join with different grants
+ *     (José: produção + anúncios; Ana: aprovação de anúncios + finanças).
+ *   • Nossa Produção is collective — plantas added by different members,
+ *     plantios/colheitas/processamento by yet other members, all grupo-owned.
+ *   • Gastos on those processos land in Nossas Finanças automatically (the
+ *     resumo groups by the targets' grupo_id); two manual lançamentos show
+ *     the grupo's atividade ledger too.
+ *   • Anúncios do grupo: two approved (with produção vinculada + title edit
+ *     in the history log, approved by different people) and one pending in
+ *     the Aprovar Anúncios queue.
+ *   • Pedro and Lia buy the approved ones → Vendas feitas (grupo context)
+ *     + ganhos in Nossas Finanças.
+ */
+async function seedGrupoLens(
+    ids: { maria: string; jose: string; ana: string; pedro: string; lia: string },
+    enderecos: { pedroEndereco: string; liaEndereco: string },
+): Promise<void> {
+    const { maria, jose, ana, pedro, lia } = ids;
+    const jaExiste = await prisma.grupoNome.findFirst({ where: { nome: GRUPO_NOME }, select: { grupo_id: true } });
+    if (jaExiste) { substep('grupo já existe — pulando a fase do grupo'); return; }
+
+    substep('grupo + membros…');
+    const grupo = await GrupoService.create(maria, { nome: GRUPO_NOME } as any);
+    counters.grupos++;
+    await grantGrupo(grupo.id, maria, jose, 'plantas', 'gerenciar');
+    await grantGrupo(grupo.id, maria, jose, 'produtos', 'gerenciar');
+    await grantGrupo(grupo.id, maria, jose, 'financeiro', 'visualizar');
+    await grantGrupo(grupo.id, maria, ana, 'plantas', 'gerenciar');
+    await grantGrupo(grupo.id, maria, ana, 'produtos', 'aprovar');
+    await grantGrupo(grupo.id, maria, ana, 'financeiro', 'gerenciar');
+
+    // Nossa Produção — collective: Maria and José add the plantas; José does
+    // the plantios; Maria and Ana harvest; Ana runs the farinhada.
+    substep('Nossa Produção coletiva…');
+    const couve: { id: string } = await PlantaService.create(maria, {
+        nome: 'Couve da Horta Comunitária',
+        especie_nome_cientifico: 'Brassica oleracea',
+        descricao: 'Canteiro coletivo da associação — colheita partilhada entre os membros.',
+    } as any);
+    const mandioca: { id: string } = await PlantaService.create(jose, {
+        nome: 'Mandioca do Mutirão',
+        especie_nome_cientifico: 'Manihot esculenta',
+        descricao: 'Roça de mandioca plantada em mutirão para a farinhada anual.',
+    } as any);
+    counters.plantas += 2;
+    await prisma.plantaOuSemente.updateMany({ where: { id: { in: [couve.id, mandioca.id] } }, data: { grupo_id: grupo.id } });
+
+    const plantioCouve: { id: string } = await PlantioService.create(jose, {
+        planta_ou_semente_id: couve.id,
+        data_plantio: '2026-03-10',
+        descricao: 'Mutirão de plantio da couve no canteiro coletivo.',
+    } as any);
+    const plantioMandioca: { id: string } = await PlantioService.create(jose, {
+        planta_ou_semente_id: mandioca.id,
+        data_plantio: '2026-01-20',
+        descricao: 'Manivas plantadas no mutirão de janeiro.',
+    } as any);
+    counters.plantios += 2;
+    // Attach the plantios to the grupo BEFORE the cross-member steps below:
+    // Maria harvesting José's plantio (and Ana processing it) is authorized
+    // exactly through the record's grupo_id + their `plantas` grants.
+    await prisma.plantio.updateMany({ where: { id: { in: [plantioCouve.id, plantioMandioca.id] } }, data: { grupo_id: grupo.id } });
+
+    const colheitaCouve: { id: string } = await ColheitaService.create(maria, {
+        plantio_id: plantioCouve.id,
+        data_colheita: '2026-05-02',
+        descricao: 'Primeira colheita coletiva da couve.',
+    } as any);
+    const colheitaMandioca: { id: string } = await ColheitaService.create(ana, {
+        plantio_id: plantioMandioca.id,
+        data_colheita: '2026-06-15',
+        descricao: 'Arranca da mandioca para a farinhada.',
+    } as any);
+    counters.colheitas += 2;
+    await prisma.colheita.updateMany({ where: { id: { in: [colheitaCouve.id, colheitaMandioca.id] } }, data: { grupo_id: grupo.id } });
+
+    const farinha: { id: string } = await ProcessamentoService.create(ana, {
+        colheita_id: colheitaMandioca.id,
+        tipo: 'farinha',
+        data_processamento: '2026-06-20',
+        descricao: 'Farinhada coletiva no forno da associação.',
+    } as any);
+    counters.processamentos++;
+    await prisma.processamento.updateMany({ where: { id: farinha.id }, data: { grupo_id: grupo.id } });
+
+    // Nossas Finanças — gastos on grupo processos (by different members; the
+    // resumo picks them up through the targets' grupo_id)…
+    substep('Nossas Finanças (gastos + lançamentos)…');
+    await seedGastos(jose, 'plantio', plantioCouve.id, [
+        { nome: 'Mudas de couve', valor: 25, data: '2026-03-10' },
+        { nome: 'Adubo orgânico (compra coletiva)', valor: 40, data: '2026-03-12' },
+    ]);
+    await seedGastos(maria, 'colheita', colheitaCouve.id, [
+        { nome: 'Caixas plásticas', valor: 30, data: '2026-05-02' },
+    ]);
+    await seedGastos(ana, 'processamento', farinha.id, [
+        { nome: 'Lenha para o forno', valor: 22, data: '2026-06-20' },
+    ]);
+    // …and two manual lançamentos on the grupo's own ledger.
+    await GastoService.addAtividade(maria, {
+        tipo: 'gasto', nome: 'Barraca da feira (aluguel do mês)',
+        categoria: 'Feira da Associação', valor: 80, data_atividade: '2026-07-05',
+    }, grupo.id);
+    await GastoService.addAtividade(ana, {
+        tipo: 'ganho', nome: 'Contribuição mensal dos membros',
+        categoria: 'Feira da Associação', valor: 120, data_atividade: '2026-07-01',
+    }, grupo.id);
+    counters.grupo_lancamentos += 2;
+
+    // Anúncios do grupo — full history: quem criou, quem vinculou produção,
+    // quem editou o título, quem aprovou.
+    substep('anúncios do grupo (2 aprovados + 1 pendente)…');
+    // A — José creates it WITH the colheita linked (criado + produção
+    //     vinculada by José, same instant); Ana approves (produtos/aprovar).
+    const cesta = await ProdutoVendaService.create(jose, {
+        titulo: 'Cesta de Couve da Associação',
+        descricao: 'Couve do canteiro coletivo, colhida no mutirão de maio.',
+        colheita_id: colheitaCouve.id,
+        unidades_tipo: [{ unidade: 'maço', quantidade_por_unidade: 1, preco: 6.5, quantidade_inicial: 20 }],
+    } as any, grupo.id) as any;
+    counters.listings++; counters.listings_vinculados++;
+    await ProdutoVendaService.aprovar(ana, grupo.id, cesta.id);
+    // B — Maria creates the farinha listing bare, LINKS the processamento in a
+    //     second step (its own producao_vinculada event), edits the título
+    //     (titulo_alterado), and approves it herself (creator passes the gate).
+    const farinhaAnuncio = await ProdutoVendaService.create(maria, {
+        titulo: 'Farinha da Associação',
+        descricao: 'Farinhada coletiva de junho, torrada no forno a lenha.',
+        unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 14, quantidade_inicial: 30 }],
+    } as any, grupo.id) as any;
+    counters.listings++;
+    await ProdutoVendaService.update(farinhaAnuncio.id, maria, { processamento_id: farinha.id } as any);
+    counters.listings_vinculados++;
+    await ProdutoVendaService.update(farinhaAnuncio.id, maria, { titulo: 'Farinha de Mandioca Artesanal (1kg)' } as any);
+    await ProdutoVendaService.aprovar(maria, grupo.id, farinhaAnuncio.id);
+    counters.grupo_anuncios_aprovados += 2;
+    // C — pending: sits in the Aprovar Anúncios queue until Ana stamps it.
+    await ProdutoVendaService.create(jose, {
+        titulo: 'Feijão do Mutirão',
+        descricao: 'Lote colhido em conjunto — aguardando aprovação da associação.',
+        unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 11, quantidade_inicial: 15 }],
+    } as any, grupo.id);
+    counters.listings++; counters.grupo_anuncios_pendentes++;
+
+    // Buyers — orders on the APPROVED grupo listings → Vendas feitas (grupo
+    // context) + earnings in Nossas Finanças.
+    substep('pedidos dos compradores nos anúncios do grupo…');
+    await seedOrder({ buyerId: pedro, produtoId: cesta.id, quantidade: 3, enderecoId: enderecos.pedroEndereco, target: 'entregue', sellerId: jose });
+    await seedOrder({ buyerId: lia, produtoId: farinhaAnuncio.id, quantidade: 2, enderecoId: enderecos.liaEndereco, target: 'pago', sellerId: maria });
+}
+
 async function resetSeed(): Promise<void> {
     const emails = USERS.map((u) => u.email);
     const rows = await prisma.usuario.findMany({ where: { email: { in: emails } }, select: { id: true } });
@@ -855,6 +1032,13 @@ async function resetSeed(): Promise<void> {
     console.log(`[seed-marketplace] --reset: dropping data for ${ids.length} user(s)…`);
     // Mirrors the cleanMarketplace helper in marketplaceService.test.ts: order
     // matters because some FKs are SET NULL, not CASCADE.
+    //
+    // conversas BEFORE compras: deleting a compra SET-NULLs conversa.compra_id,
+    // and two threads for the same buyer/seller pair then collide on the
+    // conversa unique constraint mid-cascade.
+    await prisma.conversa.deleteMany({
+        where: { OR: [{ usuario_comprador_id: { in: ids } }, { usuario_vendedor_id: { in: ids } }] },
+    });
     await prisma.compra.deleteMany({
         where: { OR: [{ usuario_comprador_id: { in: ids } }, { usuario_vendedor_id: { in: ids } }] },
     });
@@ -863,6 +1047,19 @@ async function resetSeed(): Promise<void> {
     // that a seeded user might have added during manual testing).
     await prisma.carrinhoItem.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.produtoVenda.deleteMany({ where: { usuario_vendedor_id: { in: ids } } });
+    // produto_unidade rows are created_by the sellers with a RESTRICT FK —
+    // without this delete the final usuario.deleteMany throws (same pin the
+    // test fixtures hit on 2026-07-17).
+    await prisma.produtoUnidade.deleteMany({ where: { created_by: { in: ids } } });
+    // Grupo (lente): grants → nomes → grupo, before their creator goes.
+    const grupos = await prisma.grupo.findMany({ where: { created_by: { in: ids } }, select: { id: true } });
+    const grupoIds = grupos.map((g) => g.id);
+    if (grupoIds.length) {
+        await prisma.atividadeFinanceira.deleteMany({ where: { grupo_id: { in: grupoIds } } });
+        await prisma.grupoUsuarioFuncionalidadeAcesso.deleteMany({ where: { grupo_id: { in: grupoIds } } });
+        await prisma.grupoNome.deleteMany({ where: { grupo_id: { in: grupoIds } } });
+        await prisma.grupo.deleteMany({ where: { id: { in: grupoIds } } });
+    }
     await prisma.avaliacaoVendedor.deleteMany({
         where: { OR: [{ usuario_vendedor_id: { in: ids } }, { comprador_id: { in: ids } }] },
     });
@@ -870,9 +1067,6 @@ async function resetSeed(): Promise<void> {
     await prisma.usuarioEndereco.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.endereco.deleteMany({ where: { created_by: { in: ids } } });
     await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } });
-    await prisma.conversa.deleteMany({
-        where: { OR: [{ usuario_comprador_id: { in: ids } }, { usuario_vendedor_id: { in: ids } }] },
-    });
     await prisma.usuario.deleteMany({ where: { id: { in: ids } } });
     console.log('[seed-marketplace] --reset done.');
 }
@@ -934,6 +1128,13 @@ async function main(): Promise<void> {
     await ensureProvenanceChains(byEmail);
     step('Nomes populares das espécies…');
     await seedNomesPopulares(byEmail);
+
+    // Lens — the associação: collective produção, shared finanças, and the
+    // anúncio approval flow. Runs BEFORE the jaTem bail below (it has its own
+    // idempotency guard on the grupo name), so a re-run against an already
+    // seeded marketplace still adds the grupo story.
+    step('Fase lente: Associação Feirinha da Esquina…');
+    await seedGrupoLens({ maria, jose, ana, pedro, lia }, { pedroEndereco, liaEndereco });
 
     // Bail out of the order/review/chat block if any compra already exists for
     // these buyers — that means a previous run already covered all of this.
@@ -1200,6 +1401,12 @@ function printSummary(): void {
     console.log(`    comentários em review   : ${counters.comentarios}`);
     console.log(`    conversas (chat)        : ${counters.chats}`);
     console.log(`    mensagens enviadas      : ${counters.mensagens}`);
+    console.log( '    grupo (lente):');
+    console.log(`       grupos criados       : ${counters.grupos}  ("${GRUPO_NOME}")`);
+    console.log(`       grants de membros    : ${counters.grupo_grants}`);
+    console.log(`       lançamentos do grupo : ${counters.grupo_lancamentos}`);
+    console.log(`       anúncios aprovados   : ${counters.grupo_anuncios_aprovados}`);
+    console.log(`       anúncios pendentes   : ${counters.grupo_anuncios_pendentes}  (fila Aprovar Anúncios — aprove como Ana ou Maria)`);
     console.log('');
     console.log('    Entre como qualquer dos e-mails acima para experimentar:');
     for (const u of USERS) console.log(`      • ${u.email}  (${u.role})`);

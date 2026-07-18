@@ -800,6 +800,7 @@ model Grupo {
   plantios              Plantio[]
   colheitas             Colheita[]
   processamentos        Processamento[]
+  atividades_financeiras AtividadeFinanceira[]
 
   @@map("grupo")
 }
@@ -1244,6 +1245,16 @@ model ProdutoVenda {
   // when semente_crioula=true; null = never attested. Stored as a timestamp so
   // the row also captures *when* the seller declared compliance.
   compliance_attested_at DateTime? @db.Timestamp(3)
+  // Lens approval flow: group-branded listings (grupo_vendedor_id set) start
+  // unapproved and only show in the storefront / Nossos Anúncios after a
+  // member with the grupo `produtos / aprovar` grant (or a manager) stamps
+  // them. NULL on personal listings — they need no approval.
+  aprovado_por           String?   @db.Uuid
+  aprovado_em            DateTime? @db.Timestamp(3)
+  // Who last linked produção (plantio/colheita/processamento) to this listing
+  // and when — feeds the "producao_vinculada" event in the history log.
+  vinculado_por          String?   @db.Uuid
+  vinculado_em           DateTime? @db.Timestamp(3)
   created_at             DateTime  @default(now()) @db.Timestamp(3)
   updated_at             DateTime  @default(now()) @db.Timestamp(3)
 
@@ -2319,6 +2330,10 @@ model AtividadeFinanceira {
   plantio_id           String?   @db.Uuid
   colheita_id          String?   @db.Uuid
   processamento_id     String?   @db.Uuid
+  // Lens: set when the lançamento was written while acting as a grupo — it
+  // belongs to the grupo's shared ledger, not the member's personal one.
+  // created_by still names the human (audit trail).
+  grupo_id             String?   @db.Uuid
   created_by     String    @db.Uuid
   created_at     DateTime  @default(now()) @db.Timestamp(3)
   deleted        Boolean   @default(false)
@@ -2330,6 +2345,7 @@ model AtividadeFinanceira {
   plantio           Plantio?          @relation(fields: [plantio_id], references: [id], onDelete: SetNull)
   colheita          Colheita?         @relation(fields: [colheita_id], references: [id], onDelete: SetNull)
   processamento     Processamento?    @relation(fields: [processamento_id], references: [id], onDelete: SetNull)
+  grupo             Grupo?            @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
   creator           Usuario           @relation("AtividadeFinanceiraCreator", fields: [created_by], references: [id], onDelete: Cascade)
   deleter           Usuario?          @relation("AtividadeFinanceiraDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
@@ -2339,6 +2355,7 @@ model AtividadeFinanceira {
   @@index([plantio_id])
   @@index([colheita_id])
   @@index([processamento_id])
+  @@index([grupo_id])
   @@map("atividade_financeira")
 }
 

@@ -286,9 +286,13 @@ CREATE TABLE acesso (
 -- Seed: access levels a grant can confer. Idempotent.
 --   visualizar → read-only
 --   gerenciar  → full management
+--   aprovar    → lens approval flow: grupo-level `produtos / aprovar` lets a
+--                member approve group-branded listings before they reach the
+--                storefront
 INSERT INTO acesso (acesso) VALUES
     ('visualizar'),
-    ('gerenciar')
+    ('gerenciar'),
+    ('aprovar')
 ON CONFLICT (acesso) DO NOTHING;
 
 -- usuario_commission
@@ -952,6 +956,16 @@ CREATE TABLE produto_venda (
     -- proves "this user may sell sementes", the attestation proves "the seller
     -- declared that this specific listing complies".
     compliance_attested_at TIMESTAMP(3),
+    -- Lens approval flow: group-branded listings (grupo_vendedor_id set) start
+    -- unapproved and only reach the storefront after a member with the grupo
+    -- `produtos / aprovar` grant (or a manager) stamps them. NULL on personal
+    -- listings — they need no approval.
+    aprovado_por UUID,
+    aprovado_em TIMESTAMP(3),
+    -- Who last linked produção (plantio/colheita/processamento) to this
+    -- listing and when — feeds the "producao_vinculada" history event.
+    vinculado_por UUID,
+    vinculado_em TIMESTAMP(3),
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -1403,6 +1417,7 @@ CREATE TABLE atividade_financeira (
     plantio_id UUID,
     colheita_id UUID,
     processamento_id UUID,
+    grupo_id UUID,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
@@ -1421,8 +1436,10 @@ COMMENT ON COLUMN atividade_financeira.produto_artesanal_id IS 'Optional produto
 COMMENT ON COLUMN atividade_financeira.plantio_id IS 'Optional link to a concrete plantio the amount counts toward. At most one of plantio_id/colheita_id/processamento_id is set.';
 COMMENT ON COLUMN atividade_financeira.colheita_id IS 'Optional link to a concrete colheita the amount counts toward.';
 COMMENT ON COLUMN atividade_financeira.processamento_id IS 'Optional link to a concrete processamento the amount counts toward.';
+COMMENT ON COLUMN atividade_financeira.grupo_id IS 'Lens: set when the lançamento was written while acting as a grupo — it belongs to the grupo''s shared ledger; created_by still names the human (audit trail).';
 
 CREATE INDEX idx_atividade_financeira_created_by ON atividade_financeira (created_by);
+CREATE INDEX idx_atividade_financeira_grupo_id ON atividade_financeira (grupo_id) WHERE grupo_id IS NOT NULL;
 CREATE INDEX idx_atividade_financeira_especie_id ON atividade_financeira (especie_id) WHERE especie_id IS NOT NULL;
 CREATE INDEX idx_atividade_financeira_produto_artesanal_id ON atividade_financeira (produto_artesanal_id) WHERE produto_artesanal_id IS NOT NULL;
 CREATE INDEX idx_atividade_financeira_plantio_id ON atividade_financeira (plantio_id) WHERE plantio_id IS NOT NULL;

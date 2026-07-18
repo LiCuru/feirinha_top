@@ -1,5 +1,5 @@
 <template>
-  <n-config-provider :theme="darkTheme">
+  <n-config-provider :theme="darkTheme" :theme-overrides="lensThemeOverrides">
     <n-message-provider>
       <n-dialog-provider>
         <!--
@@ -18,6 +18,15 @@
         <div class="app-shell">
           <div v-if="showShell" class="app-top">
             <TopMenu />
+            <!--
+              Lens banner — the loud "you are acting as the group" cue. The
+              avatar swap alone is too quiet to prevent posting into the wrong
+              ledger; this strip stays visible on every screen while the
+              context is active.
+            -->
+            <div v-if="grupoContexto" class="lens-banner">
+              Atuando como <strong>{{ grupoContexto.nome }}</strong>
+            </div>
           </div>
           <div id="app-scroll" class="app-scroll">
             <div :class="{ telaPrincipal: showShell }">
@@ -35,8 +44,24 @@
 import { computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, RouterView } from 'vue-router'
 import TopMenu from './components/TopMenu.vue'
-import { darkTheme } from 'naive-ui'
+import { darkTheme, type GlobalThemeOverrides } from 'naive-ui'
 import { useAuthStore } from './stores/AuthStore'
+import { grupoContexto } from './stores/GrupoContexto'
+
+// Lens tint: in grupo context the whole app shifts from the brand green to a
+// warm amber — the color IS the context indicator, on every button and tab.
+const lensThemeOverrides = computed<GlobalThemeOverrides | undefined>(() =>
+  grupoContexto.value
+    ? {
+        common: {
+          primaryColor: '#e8a24a',
+          primaryColorHover: '#f0b46a',
+          primaryColorPressed: '#d18f35',
+          primaryColorSuppl: '#e8a24a',
+        },
+      }
+    : undefined,
+)
 
 const authStore = useAuthStore()
 const route = useRoute()
@@ -71,6 +96,15 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="sass">
+// Lens banner: warm amber strip matching the group-context theme tint.
+.lens-banner
+  background: rgba(232, 162, 74, 0.18)
+  border-bottom: 1px solid rgba(232, 162, 74, 0.45)
+  color: #f0c288
+  text-align: center
+  font-size: 0.8rem
+  padding: 3px 10px
+
 .app-shell
   display: flex
   flex-direction: column

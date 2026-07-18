@@ -82,6 +82,39 @@ export class GrupoAuthService {
         return anyGrant !== null;
     }
 
+    /**
+     * True when the user holds an active, accepted grupo-level grant for the
+     * given funcionalidade at (at least) the given access level. Implications:
+     * `gerenciar` and `aprovar` both satisfy a `visualizar` requirement (an
+     * approver must see the shelf/queue to do their job), but `aprovar` stays
+     * a distinct responsibility (separation of duties): only an explicit
+     * `aprovar` grant satisfies it — `gerenciar` does not. Creator, root
+     * admin and perfil/gerenciar holders pass regardless (canManage cases).
+     */
+    static async hasGrupoGrant(
+        usuarioId: string,
+        grupoId: string,
+        funcionalidade: string,
+        acesso: 'visualizar' | 'gerenciar' | 'aprovar',
+    ): Promise<boolean> {
+        if (await this.canManage(usuarioId, grupoId)) return true;
+        const f = await prisma.funcionalidade.findFirst({ where: { funcionalidade }, select: { id: true } });
+        if (!f) return false;
+        const acessos = acesso === 'visualizar' ? ['visualizar', 'gerenciar', 'aprovar'] : [acesso];
+        const grant = await prisma.grupoUsuarioFuncionalidadeAcesso.findFirst({
+            where: {
+                grupo_id: grupoId,
+                usuario_id: usuarioId,
+                funcionalidade_id: f.id,
+                acesso: { acesso: { in: acessos } },
+                deleted_at: null,
+                accepted_at: { not: null },
+            },
+            select: { id: true },
+        });
+        return grant !== null;
+    }
+
     static async assertCanManage(usuarioId: string, grupoId: string): Promise<void> {
         const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
         if (!grupo) throw new NotFoundError('Grupo');

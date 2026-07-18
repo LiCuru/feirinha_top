@@ -2,6 +2,7 @@ import { prisma } from '../../prismaClient';
 import { ForbiddenError, NotFoundError } from '../../middleware/errorHandler';
 import { DENUNCIA_ATIVA } from '../social/denunciaService';
 import { SocialGraphService } from '../social/socialGraphService';
+import { GrupoAuthService } from '../grupo/grupoAuthService';
 
 /**
  * Generic authorization for the owner-visibility resources (plantio, colheita,
@@ -31,18 +32,22 @@ interface AuthRow {
     created_by: string;
     visibility: Visibility;
     denouncedCount: number;
+    /** Grupo the record belongs to (lens): members with the grupo's `plantas`
+     *  grant co-manage/co-view it regardless of who created it. */
+    grupo_id: string | null;
 }
 
 // Same select for every resource — they all carry these columns.
 const AUTH_SELECT = {
     created_by: true,
     visibility: true,
+    grupo_id: true,
     denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 },
 } as const;
 
-type RawAuthRow = { created_by: string; visibility: string; denuncias: { id: string }[] } | null;
+type RawAuthRow = { created_by: string; visibility: string; grupo_id: string | null; denuncias: { id: string }[] } | null;
 const toAuthRow = (r: RawAuthRow): AuthRow | null =>
-    r ? { created_by: r.created_by, visibility: r.visibility as Visibility, denouncedCount: r.denuncias.length } : null;
+    r ? { created_by: r.created_by, visibility: r.visibility as Visibility, grupo_id: r.grupo_id, denouncedCount: r.denuncias.length } : null;
 
 interface ResourceAdapter {
     label: string;          // for NotFoundError + the gendered error strings below
@@ -86,7 +91,7 @@ const RESOURCES: Record<ResourceTipo, ResourceAdapter> = {
             prisma.produtoArtesanal
                 .findUnique({ where: { id }, select: { created_by: true, visibility: true } })
                 .then((r) =>
-                    r ? { created_by: r.created_by, visibility: r.visibility as Visibility, denouncedCount: 0 } : null,
+                    r ? { created_by: r.created_by, visibility: r.visibility as Visibility, grupo_id: null, denouncedCount: 0 } : null,
                 ),
     },
 };
@@ -108,12 +113,19 @@ export class ResourceAuthService {
 
     private static async canManageRow(userId: string, row: AuthRow): Promise<boolean> {
         if (row.created_by === userId) return true;
-        return this.isRootAdmin(userId);
+        if (await this.isRootAdmin(userId)) return true;
+        // Lens: records attached to a grupo are managed COLLECTIVELY — any
+        // member with the grupo's `plantas / gerenciar` grant (or a grupo
+        // manager/creator) co-manages them regardless of who created them.
+        if (row.grupo_id) return GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'plantas', 'gerenciar');
+        return false;
     }
 
     private static async canViewRow(userId: string, row: AuthRow): Promise<boolean> {
         if (row.created_by === userId) return true;
         if (await this.isRootAdmin(userId)) return true;
+        // Lens: grupo members with the `plantas` grant see the grupo's records.
+        if (row.grupo_id && await GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'plantas', 'visualizar')) return true;
         if (row.denouncedCount > 0) return false; // denounced — hidden from non-owners
         if (await SocialGraphService.isBlocked(userId, row.created_by)) return false;
         if (row.visibility === 'super_public') return true;

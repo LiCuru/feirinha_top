@@ -225,6 +225,18 @@
             class="mercado-subtabs"
             @update:value="onVenderViewChange"
           >
+            <!-- Lens: approval queue for group-branded listings — leftmost,
+                 grupo context only. Members' anúncios wait here until someone
+                 with the `produtos / aprovar` grant checks them. -->
+            <n-tab-pane v-if="grupoContexto" name="aprovar">
+              <template #tab>
+                <n-icon :size="20" title="Aprovar Anúncios" style="vertical-align: middle;">
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M10,17L5,12L6.41,10.58L10,14.17L17.59,6.58L19,8M19,3H5C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3Z" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
             <n-tab-pane name="anuncios">
               <template #tab>
                 <n-icon :size="20" title="Meus anúncios" style="vertical-align: middle;">
@@ -247,7 +259,7 @@
         </Teleport>
 
         <div v-if="venderView === 'anuncios'" class="container">
-          <h1 class="view-titulo">Meus anúncios</h1>
+          <h1 class="view-titulo">{{ grupoContexto ? 'Nossos Anúncios' : 'Meus anúncios' }}</h1>
           <!--
             "+ Anúncio" action button — now lives inside the Anúncios tab
             content directly under its title (was previously in its own
@@ -286,6 +298,13 @@
                    affordance as the inline-edit pencil on the MinhasPlantas card). -->
               <template #title-action>
                 <div class="anuncio-title-acoes">
+                  <n-button text title="Histórico do anúncio" @click="abrirHistorico(p)">
+                    <template #icon>
+                      <n-icon :size="22">
+                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z"/></svg>
+                      </n-icon>
+                    </template>
+                  </n-button>
                   <n-button text title="Editar anúncio" @click="abrirEditar(p)">
                     <template #icon>
                       <n-icon :size="24">
@@ -317,6 +336,51 @@
                     {{ p.ativo ? 'Pausar venda' : 'Reativar' }}
                   </n-button>
                   <n-button size="tiny" tertiary @click="abrirVincular(p)">Vincular produção</n-button>
+                </div>
+              </template>
+            </ProdutoCard>
+          </div>
+        </div>
+
+        <!-- Lens: fila de aprovação — anúncios dos membros aguardando o
+             carimbo de quem tem `produtos / aprovar` no grupo. -->
+        <div v-else-if="venderView === 'aprovar'" class="container">
+          <h1 class="view-titulo">Aprovar Anúncios</h1>
+          <n-spin v-if="loadingAprovacao" />
+          <n-alert v-else-if="aprovacaoErro" type="warning" :show-icon="false">{{ aprovacaoErro }}</n-alert>
+          <n-empty v-else-if="pendentesAprovacao.length === 0" description="Nenhum anúncio aguardando aprovação" />
+          <div v-else class="grid anuncios-grid">
+            <ProdutoCard
+              v-for="p in pendentesAprovacao"
+              :key="p.id"
+              :produto="p"
+              :show-seller="true"
+              :show-denounce="false"
+              :show-avaliar="false"
+              :show-reviews="false"
+              :show-stepper="false"
+              @ver-produto="verProduto"
+              @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id)"
+            >
+              <template #title-action>
+                <div class="anuncio-title-acoes">
+                  <n-button text title="Histórico do anúncio" @click="abrirHistorico(p)">
+                    <template #icon>
+                      <n-icon :size="22">
+                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z"/></svg>
+                      </n-icon>
+                    </template>
+                  </n-button>
+                </div>
+              </template>
+              <template #footer>
+                <div class="anuncio-acoes">
+                  <n-button size="small" type="primary" :loading="aprovandoId === p.id" @click="aprovarAnuncio(p)">
+                    <template #icon>
+                      <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"/></svg></n-icon>
+                    </template>
+                    Aprovar
+                  </n-button>
                 </div>
               </template>
             </ProdutoCard>
@@ -1358,6 +1422,32 @@
         </template>
       </n-modal>
 
+      <!--
+        Histórico do anúncio — the info-icon modal on Meus/Nossos Anúncios and
+        on the approval queue: who created, edited and approved the listing.
+        Same audit-row visual language as the compra history modal above.
+      -->
+      <n-modal
+        v-model:show="showHistorico"
+        preset="card"
+        :title="`Histórico — ${historicoTitulo}`"
+        style="width: 92vw; max-width: 440px;"
+      >
+        <n-spin v-if="loadingHistorico" style="display: block; margin: 20px auto;" />
+        <template v-else>
+          <n-empty v-if="historicoEventos.length === 0" description="Sem eventos registrados" />
+          <div v-for="(e, i) in historicoEventos" :key="i" class="audit-row">
+            <div class="audit-row-head">
+              <span class="audit-row-icon" :class="e.tipo === 'aprovado' ? 'audit-row-icon-ok' : 'audit-row-icon-muted'">✓</span>
+              <span class="audit-row-label">{{ historicoLabel(e) }}</span>
+            </div>
+            <div class="audit-row-meta">
+              por <strong>{{ e.usuario?.nome || e.usuario?.username_slug || 'sistema' }}</strong>
+              · {{ formatDataHora(e.em) }}
+            </div>
+          </div>
+        </template>
+      </n-modal>
 
     </div>
   </n-dialog-provider>
@@ -1375,6 +1465,7 @@ import ProdutoCard from '../components/ProdutoCard.vue'
 import PlantioDetailView from '../components/PlantioDetailView.vue'
 import ColheitaDetailView from '../components/ColheitaDetailView.vue'
 import ProcessamentoDetailView from '../components/ProcessamentoDetailView.vue'
+import { grupoContexto } from '../stores/GrupoContexto'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { persistRef } from '../utils/persistState'
 import { useCartStore } from '../stores/CartStore'
@@ -1516,7 +1607,7 @@ function onScroll() {
   }
   lastScrollY = y
 }
-const venderView = ref<'anuncios' | 'vendas'>('anuncios')
+const venderView = ref<'anuncios' | 'vendas' | 'aprovar'>('anuncios')
 const pixConfigurado = ref(true)
 
 const busca = ref('')
@@ -2182,8 +2273,9 @@ function onComprarViewChange(name: string | number) {
  * already set the view and fetch their respective list, so we just dispatch.
  */
 function onVenderViewChange(name: string | number) {
-  const v = String(name) as 'anuncios' | 'vendas'
+  const v = String(name) as 'anuncios' | 'vendas' | 'aprovar'
   if (v === 'vendas') irMinhasVendas()
+  else if (v === 'aprovar') irAprovarAnuncios()
   else irMeusAnuncios()
   pushTabHistory()
 }
@@ -2418,8 +2510,101 @@ async function reembolsar(c: Compra) {
 async function irMeusAnuncios() {
   venderView.value = 'anuncios'
   loadingAnuncios.value = true
-  try { const r = await api.get('/auth/produtos/meus'); meusAnuncios.value = r.ok ? await r.json() : [] }
-  finally { loadingAnuncios.value = false }
+  try {
+    const r = await api.get('/auth/produtos/meus')
+    if (r.ok) meusAnuncios.value = await r.json()
+    else {
+      // Surface the real reason (e.g. missing grupo grant in the lens)
+      // instead of a misleading "nothing announced yet" empty state.
+      meusAnuncios.value = []
+      const body = await r.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível carregar os anúncios')
+    }
+  } finally { loadingAnuncios.value = false }
+}
+
+// ── Lens: fila de aprovação de anúncios do grupo ────────────────────────────
+const pendentesAprovacao = ref<Produto[]>([])
+const loadingAprovacao = ref(false)
+const aprovacaoErro = ref<string | null>(null)
+const aprovandoId = ref<string | null>(null)
+
+async function irAprovarAnuncios() {
+  venderView.value = 'aprovar'
+  loadingAprovacao.value = true
+  aprovacaoErro.value = null
+  try {
+    const r = await api.get('/auth/produtos/aprovacao')
+    if (r.ok) pendentesAprovacao.value = await r.json()
+    else {
+      const body = await r.json().catch(() => ({}))
+      pendentesAprovacao.value = []
+      aprovacaoErro.value = body?.error ?? 'Você não tem permissão para aprovar anúncios deste grupo.'
+    }
+  } catch {
+    aprovacaoErro.value = 'Erro de conexão'
+  } finally {
+    loadingAprovacao.value = false
+  }
+}
+
+async function aprovarAnuncio(p: Produto) {
+  aprovandoId.value = p.id
+  try {
+    const r = await api.post(`/auth/produtos/${p.id}/aprovar`, {})
+    if (r.ok) {
+      pendentesAprovacao.value = pendentesAprovacao.value.filter((x) => x.id !== p.id)
+      message.success('Anúncio aprovado — já aparece em Nossos Anúncios e no mercado')
+    } else {
+      const body = await r.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível aprovar o anúncio')
+    }
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    aprovandoId.value = null
+  }
+}
+
+// ── Histórico do anúncio (info icon em Meus/Nossos Anúncios) ────────────────
+interface HistoricoEvento { tipo: string; detalhe: string | null; em: string; usuario: { nome?: string | null; username_slug?: string | null } | null }
+const showHistorico = ref(false)
+useBackButtonClose(showHistorico)
+const historicoEventos = ref<HistoricoEvento[]>([])
+const historicoTitulo = ref('')
+const loadingHistorico = ref(false)
+
+const HISTORICO_LABELS: Record<string, string> = {
+  criado: 'Anúncio criado',
+  titulo_alterado: 'Título alterado',
+  descricao_alterada: 'Descrição alterada',
+  preco_alterado: 'Preço alterado',
+  variante_adicionada: 'Variante adicionada',
+  producao_vinculada: 'Produção vinculada',
+  aprovado: 'Anúncio aprovado',
+}
+
+async function abrirHistorico(p: Produto) {
+  historicoTitulo.value = p.titulo ?? 'Anúncio'
+  historicoEventos.value = []
+  showHistorico.value = true
+  loadingHistorico.value = true
+  try {
+    const r = await api.get(`/auth/produtos/${p.id}/historico`)
+    if (r.ok) historicoEventos.value = await r.json()
+    else message.error('Não foi possível carregar o histórico')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    loadingHistorico.value = false
+  }
+}
+
+function historicoLabel(e: HistoricoEvento): string {
+  const base = HISTORICO_LABELS[e.tipo] ?? e.tipo
+  if (e.tipo === 'preco_alterado' && e.detalhe) return `${base} para R$ ${Number(e.detalhe).toFixed(2)}`
+  if (e.detalhe) return `${base}: ${e.detalhe}`
+  return base
 }
 function abrirNovoProduto() {
   novoForm.value = {
@@ -2801,7 +2986,7 @@ function setModo(m: 'comprar' | 'vender') {
 // the modals use via useBackButtonClose. The popstate handler restores the
 // snapshot the user backed into, so Back walks the tab trail before leaving
 // Mercado instead of jumping straight off the page.
-interface MercadoTab { modo: 'comprar' | 'vender'; comprarView: 'produtos' | 'compras'; venderView: 'anuncios' | 'vendas' }
+interface MercadoTab { modo: 'comprar' | 'vender'; comprarView: 'produtos' | 'compras'; venderView: 'anuncios' | 'vendas' | 'aprovar' }
 const DEFAULT_TAB: MercadoTab = { modo: 'comprar', comprarView: 'produtos', venderView: 'anuncios' }
 let restoringTab = false
 function tabSnapshot(): MercadoTab {
@@ -2831,6 +3016,9 @@ function applyTab(snap: MercadoTab) {
       else { comprarView.value = 'produtos'; loadProdutos() }
     } else {
       if (snap.venderView === 'vendas') irMinhasVendas()
+      // The aprovar queue only exists in grupo context — a stale snapshot
+      // (context switched off meanwhile) falls back to anúncios.
+      else if (snap.venderView === 'aprovar' && grupoContexto.value) irAprovarAnuncios()
       else irMeusAnuncios()
     }
   } finally {

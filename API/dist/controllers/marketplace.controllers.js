@@ -33,8 +33,8 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.deletarMensagem = exports.getOrCreateConversaComVendedor = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.entregarCompra = exports.conferirCompra = exports.separarCompra = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
-exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = void 0;
+exports.requestSementesAutorizacao = exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.deletarMensagem = exports.getOrCreateConversaComVendedor = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.entregarCompra = exports.conferirCompra = exports.separarCompra = exports.getProdutoHistorico = exports.aprovarProduto = exports.listProdutosPendentesAprovacao = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
+exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = void 0;
 const produtoVendaService_1 = require("../services/marketplace/produtoVendaService");
 const compraService_1 = require("../services/marketplace/compraService");
 const carrinhoService_1 = require("../services/marketplace/carrinhoService");
@@ -47,6 +47,7 @@ const efiPixService_1 = require("../services/marketplace/efiPixService");
 const sementesAutorizacaoService_1 = require("../services/marketplace/sementesAutorizacaoService");
 const denunciaService_1 = require("../services/social/denunciaService");
 const errorHandler_1 = require("../middleware/errorHandler");
+const grupoContexto_1 = require("../middleware/grupoContexto");
 require("../middleware/sessionAuth");
 const requireAuth = (req, res) => {
     if (!req.user) {
@@ -76,6 +77,9 @@ const createProduto = async (req, res) => {
                     preco: b.preco,
                     quantidade_inicial: b.quantidade_disponivel ?? 1,
                 }];
+        // Lens: listing while in grupo context brands the produto as the grupo's
+        // (requires a `produtos / gerenciar` grant).
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'produtos', 'gerenciar');
         res.status(201).json(await produtoVendaService_1.ProdutoVendaService.create(userId, {
             titulo: b.titulo,
             descricao: b.descricao ?? null,
@@ -89,7 +93,7 @@ const createProduto = async (req, res) => {
             colheita_id: b.colheita_id ?? null,
             processamento_id: b.processamento_id ?? null,
             unidades_tipo,
-        }));
+        }, grupoId));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -101,7 +105,9 @@ const listMeusProdutos = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await produtoVendaService_1.ProdutoVendaService.listMine(userId));
+        // Lens: grupo context lists the grupo's shelf (requires a `produtos` grant).
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'produtos', 'visualizar');
+        res.json(await produtoVendaService_1.ProdutoVendaService.listMine(userId, grupoId));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -362,13 +368,66 @@ const listMinhasVendas = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await compraService_1.CompraService.listSales(userId));
+        // Lens: grupo context lists sales of the grupo's listings only.
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'produtos', 'visualizar');
+        res.json(await compraService_1.CompraService.listSales(userId, grupoId));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
     }
 };
 exports.listMinhasVendas = listMinhasVendas;
+// ── Lens approval flow (grupo `produtos / aprovar`) ─────────────────────────
+const listProdutosPendentesAprovacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'produtos', 'aprovar');
+        if (!grupoId) {
+            res.status(400).json({ error: 'A fila de aprovação só existe no contexto de um grupo' });
+            return;
+        }
+        res.json(await produtoVendaService_1.ProdutoVendaService.listPendentesAprovacao(userId, grupoId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listProdutosPendentesAprovacao = listProdutosPendentesAprovacao;
+const aprovarProduto = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'produtos', 'aprovar');
+        if (!grupoId) {
+            res.status(400).json({ error: 'Aprovação só existe no contexto de um grupo' });
+            return;
+        }
+        res.json(await produtoVendaService_1.ProdutoVendaService.aprovar(userId, grupoId, req.params.produtoId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.aprovarProduto = aprovarProduto;
+/** History log of a listing: created / edited / approved, with who and when. */
+const getProdutoHistorico = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        // The lens header (when present + authorized for `produtos`) unlocks the
+        // history of the grupo's listings for members; owners always pass.
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'produtos', 'visualizar');
+        res.json(await produtoVendaService_1.ProdutoVendaService.historico(userId, req.params.produtoId, grupoId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getProdutoHistorico = getProdutoHistorico;
 const separarCompra = async (req, res) => {
     try {
         const userId = requireAuth(req, res);

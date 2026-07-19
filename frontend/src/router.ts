@@ -42,6 +42,9 @@ const routes: RouteRecordRaw[] = [
   { path: '/perfil-especie/:especieId?', name: 'perfil-especie', component: () => import('./views/MinhasPlantas.vue'), meta: { requiresAuth: true } },
   // Gastos (expenses) report — another sub-tab hosted inside MinhasPlantas.
   { path: '/gastos',            name: 'gastos',            component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },
+  // ZARC hub — planning sub-tab hosted inside MinhasPlantas; links out to the
+  // two ZARC tools (o-que-plantar / risco-zarc-especie) below.
+  { path: '/zarc',              name: 'zarc',              component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },
   { path: '/mercado',           name: 'mercado',           component: () => import('./views/Mercado.vue'),          meta: { requiresAuth: true } },
   { path: '/produto/:id',       name: 'produto',           component: () => import('./views/ProdutoDetalhe.vue'),   meta: { requiresAuth: true } },
   { path: '/o-que-plantar',     name: 'o-que-plantar',     component: () => import('./views/OQuePlantar.vue'),      meta: { requiresAuth: true } },

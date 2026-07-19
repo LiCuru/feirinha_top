@@ -1,7 +1,9 @@
 <template>
   <div class="especie-profile">
     <div class="container">
-      <h1 class="titulo">Dicas de cultivo</h1>
+      <TituloSticky texto="Dicas de cultivo">
+        <h1 class="titulo">Dicas de cultivo</h1>
+      </TituloSticky>
     </div>
     <n-card class="profile-card" :bordered="false" size="huge">
       <div class="rows">
@@ -654,6 +656,7 @@ import type { SelectOption } from 'naive-ui'
 import { api } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import UserChip from '../components/UserChip.vue'
+import TituloSticky from '../components/TituloSticky.vue'
 
 type Shape = 'ref' | 'texto' | 'mes_evento' | 'dias' | 'dica_cultivo'
 

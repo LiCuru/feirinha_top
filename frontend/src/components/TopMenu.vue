@@ -341,7 +341,8 @@ const activeTab = computed(() => {
   // so the top-level tab that highlights for `/plantas`, `/perfil-especie/*`
   // and `/gastos` is the same: "plantas".
   if (route.name === 'plantas' || route.name === 'atualizar-planta'
-      || route.name === 'perfil-especie' || route.name === 'gastos') return 'plantas'
+      || route.name === 'perfil-especie' || route.name === 'gastos'
+      || route.name === 'zarc') return 'plantas'
   // Your own profile lives under the Perfil cluster (reached via the "Meu
   // perfil" bottom-menu option), so the Perfil tab highlights there. Other
   // sellers' profiles and single-product pages are part of the marketplace.

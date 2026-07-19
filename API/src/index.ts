@@ -30,7 +30,7 @@ import { getFullProfile, updateNome, updateBio, updateSlug, setAvatar } from './
 import { previewCep, listEnderecos, addEndereco, removeEndereco } from './controllers/userEndereco.controllers';
 import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
 import { listWhatsapp, addWhatsapp, removeWhatsapp } from './controllers/userWhatsapp.controllers';
-import { createGrupo, listMyGrupos, getGrupo, updateGrupo, updateGrupoBio } from './controllers/grupo.controllers';
+import { createGrupo, listMyGrupos, getGrupo, updateGrupo, updateGrupoBio, getMinhasPermissoesGrupo } from './controllers/grupo.controllers';
 import {
     updateGrupoNome,
     previewGrupoCep, listGrupoEnderecos, addGrupoEndereco, removeGrupoEndereco,
@@ -663,6 +663,10 @@ taskRouter.get('/auth/grupos',           ...A,                                  
 // Invitations — registered before /:grupoId so "convites" isn't captured as an id.
 taskRouter.get('/auth/grupos/convites',  ...A,                                                                   listMyGrupoConvites);
 taskRouter.get('/auth/grupos/:grupoId',  ...A, validateParams(grupoIdParams),                                    getGrupo);
+// Must be registered before nothing in particular — distinct path segment, but
+// kept next to getGrupo since it is the same resource read from the caller's
+// own-access angle.
+taskRouter.get('/auth/grupos/:grupoId/minhas-permissoes', ...A, validateParams(grupoIdParams),                   getMinhasPermissoesGrupo);
 taskRouter.put('/auth/grupos/:grupoId',  ...A, validateParams(grupoIdParams), validateBody(updateGrupoBody),     updateGrupo);
 
 // ── Grupo sub-resources ────────────────────────────────────────────────────

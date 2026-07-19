@@ -3,20 +3,34 @@
     <!-- Tabs: sign in, browse the public storefront (Feirinha), or browse the
          public user directory before signing up. Same dark n-tabs strip used
          by TopMenu so the app reads consistently. -->
-    <n-config-provider :theme="darkTheme">
-      <div class="login-navtabs">
-        <n-tabs
-          :value="tab"
-          type="line"
-          justify-content="space-evenly"
-          @update:value="(v: string | number) => tab = v as LoginTab"
-        >
-          <n-tab-pane name="entrar" tab="Entrar" />
-          <n-tab-pane name="produtos" tab="Feirinha" />
-          <n-tab-pane name="usuarios" tab="Usuários" />
-        </n-tabs>
-      </div>
-    </n-config-provider>
+    <!--
+      Full-bleed sticky bar so the strip stays pinned to the top of #app-scroll
+      (App.vue's single scroll surface) while the Feirinha / Usuários grids
+      scroll under it. Sticky rather than fixed for the same reason the
+      logged-in shell avoids fixed: mobile dynamic toolbars mis-pin fixed
+      layers.
+
+      This div must be the DIRECT child of `.login-container` — n-config-provider
+      renders a real wrapping <div>, and a sticky element can only travel within
+      its parent's box. Nested inside the provider, its range was the height of
+      the tabs themselves (i.e. none) and it scrolled straight off.
+    -->
+    <div class="login-topbar">
+      <n-config-provider :theme="darkTheme">
+        <div class="login-navtabs">
+          <n-tabs
+            :value="tab"
+            type="line"
+            justify-content="space-evenly"
+            @update:value="(v: string | number) => tab = v as LoginTab"
+          >
+            <n-tab-pane name="entrar" tab="Entrar" />
+            <n-tab-pane name="produtos" tab="Feirinha" />
+            <n-tab-pane name="usuarios" tab="Usuários" />
+          </n-tabs>
+        </div>
+      </n-config-provider>
+    </div>
 
     <PublicProdutos v-if="tab === 'produtos'" @comprar="onComprarPublic" />
     <PublicUsuarios v-if="tab === 'usuarios'" />
@@ -1394,10 +1408,24 @@ useBackButtonClose(showTwoFactor)
   &.tab-produtos
     justify-content: flex-start
 
+// Sticky full-bleed bar hosting the nav tabs. `align-self: stretch` overrides
+// the container's `align-items: center` so it spans the full width, and the
+// negative margins cancel `.login-container`'s 2rem padding so the opaque
+// background reaches the viewport edges — otherwise content would scroll
+// visibly through the gutters beside the tabs.
+.login-topbar
+  position: sticky
+  top: 0
+  z-index: 100
+  align-self: stretch
+  margin: -2rem -2rem 12px
+  padding: 0.75rem 2rem
+  background: #101014
+
 .login-navtabs
   width: 100%
   max-width: 400px
-  margin: 0 auto 12px
+  margin: 0 auto
 
   // Space the "Entrar" / "Feirinha" / "Usuários" tabs apart so they don't
   // read as crowded.

@@ -180,6 +180,45 @@ class GrupoService {
         };
     }
     /**
+     * The caller's OWN grants on the grupo — what the UI needs to label each
+     * surface ("Você pode gerenciar" / "Visualização") without pulling the
+     * whole member roster just to find its own row.
+     *
+     * Returns the raw accepted grants plus `can_manage`; the client derives the
+     * effective level per funcionalidade. `can_manage` is deliberately kept as
+     * a separate flag rather than expanded into synthetic grants here, because
+     * it is exactly the short-circuit `hasGrupoGrant` applies — creator, root
+     * admin and perfil/gerenciar holders pass every check regardless of what
+     * rows exist. Keeping the two apart lets the client mirror that rule
+     * instead of guessing at it.
+     *
+     * Requires canView: you can only ask about your own access on a grupo you
+     * are a member of.
+     */
+    static async getOwnPermissions(grupoId, viewerId) {
+        await grupoAuthService_1.GrupoAuthService.assertCanView(viewerId, grupoId);
+        const rows = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+            where: {
+                grupo_id: grupoId,
+                usuario_id: viewerId,
+                deleted_at: null,
+                // Pending invitations confer nothing — same rule hasGrupoGrant uses.
+                accepted_at: { not: null },
+            },
+            select: {
+                funcionalidade: { select: { funcionalidade: true } },
+                acesso: { select: { acesso: true } },
+            },
+        });
+        return {
+            can_manage: await grupoAuthService_1.GrupoAuthService.canManage(viewerId, grupoId),
+            permissoes: rows.map((r) => ({
+                funcionalidade: r.funcionalidade.funcionalidade,
+                acesso: r.acesso.acesso,
+            })),
+        };
+    }
+    /**
      * Set the grupo's description (bio). Append-only history like GrupoNome —
      * the latest row is the current description. An empty string appends an
      * empty row, effectively clearing it.

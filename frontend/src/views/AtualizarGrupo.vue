@@ -44,7 +44,7 @@
           "Nosso perfil" button reuses the Meus-grupos two-people glyph.
         -->
         <Teleport to="#app-bottom-slot">
-            <div class="bottom-action-bar">
+            <div class="bottom-action-bar" :class="{ 'lens-grupo': !!grupoContexto }">
                 <button class="bottom-action-btn" :class="{ active: !isPerfilView }" @click="irConfiguracoesGrupo">
                     <n-icon :size="20">
                         <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>
@@ -55,7 +55,7 @@
                     <n-icon :size="20">
                         <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z"/></svg>
                     </n-icon>
-                    <span>Nosso perfil</span>
+                    <span>Nosso Perfil</span>
                 </button>
             </div>
         </Teleport>
@@ -83,15 +83,16 @@
             </div>
         </template>
         <template v-else>
+            <!--
+              Access tag. This screen is the grupo's own settings, so the level
+              comes straight from `can_manage` (the perfil/gerenciar grant)
+              rather than from a funcionalidade lookup — and unlike the other
+              surfaces it shows even outside the grupo lens, since you can open
+              a grupo's settings from /grupos while acting as yourself.
+            -->
+            <AcessoTag :nivel="grupo.can_manage ? 'gerenciar' : 'visualizar'" />
             <div class="container">
                 <h1 class="titulo">{{ grupo.nome ?? '(sem nome)' }}</h1>
-                <n-tag
-                    :type="grupo.can_manage ? 'success' : 'info'"
-                    size="small"
-                    style="margin-left: 8px; align-self: center;"
-                >
-                    {{ grupo.can_manage ? 'Você pode gerenciar' : 'Visualização' }}
-                </n-tag>
             </div>
 
             <!-- ── Logo ── -->
@@ -496,6 +497,7 @@ import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto } from '../stores/GrupoContexto'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import GrupoPerfil from '../components/GrupoPerfil.vue'
+import AcessoTag from '../components/AcessoTag.vue'
 
 interface GrupoData {
   id: string
@@ -1097,6 +1099,15 @@ h1
     width: 100%
     max-width: 600px
 
+// Nome / Descrição inputs: no top padding, keeping naive's own horizontal and
+// bottom spacing. `--n-padding-bottom` doesn't exist in naive-ui's input theme
+// (it defines --n-padding-left / --n-padding-right / --n-padding-vertical), and
+// an undefined var makes the whole shorthand invalid — so the bottom uses
+// --n-padding-vertical, which is the value naive itself applies there.
+.profile-input
+    :deep(.n-input-wrapper)
+        padding: 0 var(--n-padding-left) var(--n-padding-vertical) var(--n-padding-left)
+
 .avatar-wrap
     display: flex
     justify-content: center
@@ -1173,6 +1184,16 @@ h1
 
         &::before
             background-color: #7fe7c4
+
+// Lens (grupo context): the active accent matches the top menu's amber
+// (App.vue's lens theme override tints the whole app), instead of the brand
+// green — so the bottom bar stops being the one element stuck on green.
+.bottom-action-bar.lens-grupo
+    .bottom-action-btn.active
+        color: #e8a24a
+
+        &::before
+            background-color: #e8a24a
 
 @media (max-width: $tablet)
     .container

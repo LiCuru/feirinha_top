@@ -414,6 +414,10 @@ taskRouter.get('/auth/grupos', ...A, grupo_controllers_1.listMyGrupos);
 // Invitations — registered before /:grupoId so "convites" isn't captured as an id.
 taskRouter.get('/auth/grupos/convites', ...A, grupoMember_controllers_1.listMyGrupoConvites);
 taskRouter.get('/auth/grupos/:grupoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupo_controllers_1.getGrupo);
+// Must be registered before nothing in particular — distinct path segment, but
+// kept next to getGrupo since it is the same resource read from the caller's
+// own-access angle.
+taskRouter.get('/auth/grupos/:grupoId/minhas-permissoes', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupo_controllers_1.getMinhasPermissoesGrupo);
 taskRouter.put('/auth/grupos/:grupoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateGrupoBody), grupo_controllers_1.updateGrupo);
 // ── Grupo sub-resources ────────────────────────────────────────────────────
 taskRouter.put('/auth/grupos/:grupoId/nome', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateNomeBody), grupoSubresources_controllers_1.updateGrupoNome);

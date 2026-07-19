@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.updateGrupo = exports.updateGrupoBio = exports.getGrupo = exports.listMyGrupos = exports.createGrupo = void 0;
+exports.updateGrupo = exports.updateGrupoBio = exports.getMinhasPermissoesGrupo = exports.getGrupo = exports.listMyGrupos = exports.createGrupo = void 0;
 const grupoService_1 = require("../services/grupo/grupoService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
@@ -58,6 +58,21 @@ const getGrupo = async (req, res) => {
     }
 };
 exports.getGrupo = getGrupo;
+/** The caller's own grants on the grupo — drives the per-surface access tags. */
+const getMinhasPermissoesGrupo = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        const data = await grupoService_1.GrupoService.getOwnPermissions(req.params.grupoId, String(req.user.id));
+        res.status(200).json(data);
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.getMinhasPermissoesGrupo = getMinhasPermissoesGrupo;
 /** Set the grupo's description (append-only GrupoBio history). */
 const updateGrupoBio = async (req, res) => {
     try {

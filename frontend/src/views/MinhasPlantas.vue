@@ -33,6 +33,15 @@
                         </n-icon>
                     </template>
                 </n-tab-pane>
+                <n-tab-pane name="zarc">
+                    <template #tab>
+                        <n-icon :size="20" title="Risco ZARC" style="vertical-align: middle;">
+                            <svg viewBox="0 0 15 15" fill="none">
+                                <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
+                            </svg>
+                        </n-icon>
+                    </template>
+                </n-tab-pane>
                 <n-tab-pane name="gastos">
                     <template #tab>
                         <n-icon :size="20" title="Minhas finanças" style="vertical-align: middle;">
@@ -54,57 +63,49 @@
         -->
         <EspecieProfile v-if="activeSubTab === 'perfil-especie'" />
         <GastosResumo v-else-if="activeSubTab === 'gastos'" />
+        <!-- ZARC hub — the planning face of the strip: links out to the two
+             ZARC tools. Lived as two loose buttons on the produção screen
+             until 2026-07-18; they polluted the record view with advisory
+             content, so they earned their own sub-tab. -->
+        <template v-else-if="activeSubTab === 'zarc'">
+            <div class="container">
+                <TituloSticky texto="Risco ZARC">
+                    <h1 class="titulo">Risco ZARC</h1>
+                </TituloSticky>
+            </div>
+            <div class="container">
+                <p class="zarc-hub-intro">
+                    Zoneamento Agrícola de Risco Climático — as janelas de plantio
+                    oficiais (Embrapa/MAPA) para decidir o que plantar e quando.
+                </p>
+            </div>
+            <div class="container zarc-hub">
+                <button class="zarc-hub-opcao" :class="{ 'lente-grupo': grupoContexto }" @click="router.push({ name: 'o-que-plantar' })">
+                    <n-icon :size="26" class="zarc-hub-icone">
+                        <svg viewBox="0 0 15 15" fill="none">
+                            <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
+                        </svg>
+                    </n-icon>
+                    <span class="zarc-hub-titulo">risco ZARC das espécies</span>
+                    <span class="zarc-hub-desc">Escolha o município e veja quais espécies têm janela de plantio aberta agora.</span>
+                </button>
+                <button class="zarc-hub-opcao" :class="{ 'lente-grupo': grupoContexto }" @click="router.push({ name: 'risco-zarc-especie' })">
+                    <n-icon :size="26" class="zarc-hub-icone">
+                        <svg viewBox="0 0 15 15" fill="none">
+                            <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
+                        </svg>
+                    </n-icon>
+                    <span class="zarc-hub-titulo">risco ZARC X tempo</span>
+                    <span class="zarc-hub-desc">Escolha uma espécie e veja as janelas de plantio dela ao longo do ano.</span>
+                </button>
+            </div>
+        </template>
         <template v-else>
+        <AcessoTag :nivel="acessoDe('plantas')" />
         <div class="container">
-            <h1 class="titulo">{{ grupoContexto ? 'Nossa Produção' : 'Minha produção' }}</h1>
-        </div>
-
-        <!-- ZARC discovery entry points — forward-looking "what should I plant?"
-             (location-first) and "when is the planting window for an espécie?"
-             (species-first) each live in their own view; these are the links
-             in. Stacked vertically so the species-time picker reads as a
-             sibling option to the município-list picker, sharing the same
-             plant-sprout icon to signal they're two faces of the same ZARC
-             feature.
-             `margin-bottom: 20px` matches the 20px gap the title's container
-             puts beneath itself (`.container:has(> .titulo) { padding-bottom: 20px }`),
-             so the title→ZARC and ZARC→search distances are visually equal. -->
-        <div
-            class="container"
-            style="margin-bottom: 20px; flex-direction: column; align-items: center; gap: 10px;"
-        >
-            <n-button
-                size="medium"
-                tertiary
-                type="primary"
-                style="width: max-content; font-weight: 700;"
-                @click="router.push({ name: 'o-que-plantar' })"
-            >
-                <template #icon>
-                    <n-icon>
-                        <svg viewBox="0 0 15 15" fill="none">
-                            <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
-                        </svg>
-                    </n-icon>
-                </template>
-                risco ZARC das espécies
-            </n-button>
-            <n-button
-                size="medium"
-                tertiary
-                type="primary"
-                style="width: max-content; font-weight: 700;"
-                @click="router.push({ name: 'risco-zarc-especie' })"
-            >
-                <template #icon>
-                    <n-icon>
-                        <svg viewBox="0 0 15 15" fill="none">
-                            <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
-                        </svg>
-                    </n-icon>
-                </template>
-                risco ZARC X tempo
-            </n-button>
+            <TituloSticky :texto="grupoContexto ? 'Nossa Produção' : 'Minha produção'">
+                <h1 class="titulo">{{ grupoContexto ? 'Nossa Produção' : 'Minha produção' }}</h1>
+            </TituloSticky>
         </div>
 
         <!-- Search bar — sticky at the top of the tab so users can find a plant
@@ -173,12 +174,11 @@
             <n-card class="plantas-card" size="small">
                 <n-spin v-if="loading" />
                 <template v-else>
-                    <n-button type="primary" style="width: max-content; display: block; margin: 0 auto 16px;" @click="openProdutoCreateModal">
-                        <n-icon :size="18" style="vertical-align: middle; margin-right: 6px;"><span class="produto-artesanal-icon" /></n-icon><span style="font-weight: bold;">+ produto artesanal</span>
-                    </n-button>
-                    <n-button type="primary" style="width: max-content; display: block; margin: 0 auto 16px;" @click="openCreateModal">
-                        <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><span class="planta-solo-icon" /></n-icon><span style="font-weight: bold;">+ espécie cultivada</span>
-                    </n-button>
+                    <!-- The add actions live ONLY in the persistent bottom bar
+                         (the app-wide convention — Mercado/AtualizarPerfil do
+                         the same). A duplicate pair of buttons used to sit
+                         here too; four buttons for two actions read as "do
+                         these differ?" and pushed the list below the fold. -->
 
                     <!-- ── Produtos artesanais — handmade-product cards. Same card
                          chrome as a planta, but without espécie/plantio/colheita:
@@ -511,7 +511,7 @@
 
                     <n-empty
                         v-if="plantas.length === 0"
-                        description="Você ainda não cadastrou nenhuma planta"
+                        description="Você ainda não cadastrou nenhuma planta — use os botões abaixo para adicionar uma espécie cultivada ou um produto artesanal"
                         style="margin-bottom: 16px;"
                     />
                     <n-empty
@@ -2820,6 +2820,9 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, h } from 'vue'
 import { grupoContexto } from '../stores/GrupoContexto'
+import { acessoDe } from '../stores/GrupoPermissoes'
+import AcessoTag from '../components/AcessoTag.vue'
+import TituloSticky from '../components/TituloSticky.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { persistRef } from '../utils/persistState'
 import { copyText, canWebShare } from '../utils/clipboard'
@@ -2984,21 +2987,22 @@ const dialog    = useDialog()
 // tab @update:value handler below. Direct deep-links to either route open
 // with the correct sub-tab pre-selected because the computed reads from
 // `route` reactively, same way Mercado's `comprarView` works.
-const activeSubTab = computed<'plantas' | 'perfil-especie' | 'gastos'>(() =>
+const activeSubTab = computed<'plantas' | 'perfil-especie' | 'zarc' | 'gastos'>(() =>
     route.name === 'perfil-especie' ? 'perfil-especie'
+        : route.name === 'zarc' ? 'zarc'
         : route.name === 'gastos' ? 'gastos'
         : 'plantas',
 )
 function onSubTabChange(name: string | number) {
-    const target = String(name) as 'plantas' | 'perfil-especie' | 'gastos'
+    const target = String(name) as 'plantas' | 'perfil-especie' | 'zarc' | 'gastos'
     if (target === activeSubTab.value) return  // already there
     router.push({ name: target })
 }
 // Sideways swipe between the sub-tabs — same gesture Mercado uses for
 // Comprar/Vender, just route-driven here. Capture-phase listener so it
-// pre-empts TopMenu's bubble-phase route swipe.
+// pre-empts TopMenu's bubble-phase route swipe. Order mirrors the strip.
 useSubTabSwipe({
-    subViews: () => ['plantas', 'perfil-especie', 'gastos'] as const,
+    subViews: () => ['plantas', 'perfil-especie', 'zarc', 'gastos'] as const,
     current: () => activeSubTab.value,
     onChange: (next) => router.push({ name: next }),
 })
@@ -7152,6 +7156,67 @@ useBackButtonClose(deletedModalVisible)
 <style scoped lang="sass">
 $tablet: 640px
 $desktop: 900px
+
+// ── ZARC hub (the planning sub-tab) ─────────────────────────────────────────
+.zarc-hub-intro
+    max-width: 34rem
+    margin: 0 auto
+    text-align: center
+    opacity: 0.75
+    font-size: 0.92rem
+    color: rgba(255, 255, 255, 0.9)
+
+.zarc-hub
+    flex-direction: column
+    align-items: center
+    gap: 14px
+    margin-top: 18px
+
+.zarc-hub-opcao
+    display: flex
+    flex-direction: column
+    align-items: center
+    gap: 6px
+    width: min(92vw, 24rem)
+    padding: 18px 16px
+    border: 1px solid rgba(99, 226, 183, 0.35)
+    border-radius: 12px
+    background: rgba(99, 226, 183, 0.06)
+    color: rgba(255, 255, 255, 0.9)
+    font-family: inherit
+    cursor: pointer
+    transition: background-color 0.15s, border-color 0.15s
+
+    &:hover
+        background: rgba(99, 226, 183, 0.12)
+        border-color: rgba(99, 226, 183, 0.6)
+
+    // Grupo lens: swap the brand green for the warm amber that App.vue's
+    // theme-overrides paint the rest of the app with, so these two cards
+    // don't read as the odd green-out on an otherwise amber screen. Same
+    // alphas as the green above — only the hue changes.
+    &.lente-grupo
+        border-color: rgba(232, 162, 74, 0.35)
+        background: rgba(232, 162, 74, 0.06)
+
+        &:hover
+            background: rgba(232, 162, 74, 0.12)
+            border-color: rgba(232, 162, 74, 0.6)
+
+        .zarc-hub-icone
+            color: #e8a24a
+
+.zarc-hub-icone
+    color: #63e2b7
+
+.zarc-hub-titulo
+    font-weight: 700
+    font-size: 1rem
+
+.zarc-hub-desc
+    font-size: 0.85rem
+    opacity: 0.7
+    text-align: center
 
 h1
     color: white

@@ -1,6 +1,9 @@
 <template>
     <div class="gastos-resumo">
-        <h1 class="titulo">{{ grupoContexto ? 'Nossas Finanças' : 'Minhas finanças' }}</h1>
+        <AcessoTag :nivel="acessoDe('financeiro')" />
+        <TituloSticky :texto="grupoContexto ? 'Nossas Finanças' : 'Minhas finanças'">
+            <h1 class="titulo">{{ grupoContexto ? 'Nossas Finanças' : 'Minhas finanças' }}</h1>
+        </TituloSticky>
 
         <!-- Filtro de período: presets rápidos + intervalo personalizado.
              Fica SEMPRE montado (fora do v-if de loading) — senão o date-picker
@@ -678,6 +681,9 @@ import { ref, computed, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { grupoContexto } from '../stores/GrupoContexto'
+import { acessoDe } from '../stores/GrupoPermissoes'
+import AcessoTag from './AcessoTag.vue'
+import TituloSticky from './TituloSticky.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 
 interface GastoItem { id: string; nome: string; valor: number; descricao: string | null; data_gasto: string | null }

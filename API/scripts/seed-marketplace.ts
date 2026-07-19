@@ -555,6 +555,17 @@ const NOMES_POPULARES: Record<string, string> = {
     'Cucurbita maxima':     'abóbora (moranga)',
     'Capsicum baccatum':    'pimenta dedo-de-moça',
     'Solanum lycopersicum': 'tomate',
+    // The grupo's species. Missing here, they rendered in Finanças as bare
+    // latin binomials — the report shows `nome_popular` as the title and falls
+    // back to `nome_cientifico` only when there is no popular name, so a gap in
+    // this map reads on screen as "the group ledger names plants differently".
+    // Their plantas are seeded as "Couve da Horta Comunitária" / "Mandioca do
+    // Mutirão", but those go in through prisma.plantaNome directly rather than
+    // PlantaNomeService.update, so they never triggered its crowdsourcing
+    // side-effect into especie_nome_popular.
+    'Brassica oleracea':    'couve',
+    'Manihot esculenta':    'mandioca',
+    'Cucurbita moschata':   'abóbora (jerimum)',
 };
 
 /**
@@ -1126,15 +1137,20 @@ async function main(): Promise<void> {
     await ensureProvenanciaLink(ana, produtos['Sementes de Tomate Cereja']);
     step(`Cadeias de proveniência (${PROVENANCE_CHAINS.length} plantas)…`);
     await ensureProvenanceChains(byEmail);
-    step('Nomes populares das espécies…');
-    await seedNomesPopulares(byEmail);
-
     // Lens — the associação: collective produção, shared finanças, and the
     // anúncio approval flow. Runs BEFORE the jaTem bail below (it has its own
     // idempotency guard on the grupo name), so a re-run against an already
     // seeded marketplace still adds the grupo story.
     step('Fase lente: Associação Feirinha da Esquina…');
     await seedGrupoLens({ maria, jose, ana, pedro, lia }, { pedroEndereco, liaEndereco });
+
+    // AFTER seedGrupoLens, not before: the grupo's species (Brassica oleracea,
+    // Manihot esculenta) are created on demand by PlantaService.create inside
+    // that step. Running the popular-name pass first meant its findFirst missed
+    // them entirely, so they rendered in Finanças as bare latin binomials while
+    // every species created earlier in the run got a friendly name.
+    step('Nomes populares das espécies…');
+    await seedNomesPopulares(byEmail);
 
     // Bail out of the order/review/chat block if any compra already exists for
     // these buyers — that means a previous run already covered all of this.

@@ -45,6 +45,17 @@ export const getGrupo = async (req: Request, res: Response): Promise<void> => {
     }
 };
 
+/** The caller's own grants on the grupo — drives the per-surface access tags. */
+export const getMinhasPermissoesGrupo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        const data = await GrupoService.getOwnPermissions(req.params.grupoId, String(req.user.id));
+        res.status(200).json(data);
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
 /** Set the grupo's description (append-only GrupoBio history). */
 export const updateGrupoBio = async (req: Request, res: Response): Promise<void> => {
     try {

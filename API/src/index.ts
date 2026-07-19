@@ -30,7 +30,7 @@ import { getFullProfile, updateNome, updateBio, updateSlug, setAvatar } from './
 import { previewCep, listEnderecos, addEndereco, removeEndereco } from './controllers/userEndereco.controllers';
 import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
 import { listWhatsapp, addWhatsapp, removeWhatsapp } from './controllers/userWhatsapp.controllers';
-import { createGrupo, listMyGrupos, getGrupo, updateGrupo, updateGrupoBio, getMinhasPermissoesGrupo } from './controllers/grupo.controllers';
+import { createGrupo, listMyGrupos, getGrupo, updateGrupo, updateGrupoBio, getMinhasPermissoesGrupo, getGrupoPublicoBySlug } from './controllers/grupo.controllers';
 import {
     updateGrupoNome,
     previewGrupoCep, listGrupoEnderecos, addGrupoEndereco, removeGrupoEndereco,
@@ -1214,6 +1214,15 @@ taskRouter.get('/usuarios/username/:username_slug',
     validateParams(usernameSlugSchema),
     monitorThreats,
     getUsuarioByUsernameSlug
+);
+// Public grupo profile — the counterpart of the route above. Unauthenticated on
+// purpose: product cards credit the grupo that listed them, and those cards are
+// visible to logged-out visitors on a seller's storefront. Serves only the
+// public subset (see GrupoService.getPublicBySlug).
+taskRouter.get('/grupos/username/:username_slug',
+    validateParams(usernameSlugSchema),
+    monitorThreats,
+    getGrupoPublicoBySlug
 );
 // Owner-only: toggle whether your own profile/storefront is public.
 taskRouter.patch('/usuarios/me/perfil-publico', ...A, setMeuPerfilPublico);

@@ -36,7 +36,7 @@ const props = withDefaults(defineProps<{
   rotuloVisualizar?: string
 }>(), {
   rotuloGerenciar: 'Você pode gerenciar',
-  rotuloVisualizar: 'Visualização',
+  rotuloVisualizar: 'Você pode visualizar',
 })
 
 const rotulo = computed(() =>

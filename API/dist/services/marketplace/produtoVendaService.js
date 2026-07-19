@@ -10,6 +10,7 @@ const plantioService_1 = require("../plantio/plantioService");
 const colheitaService_1 = require("../colheita/colheitaService");
 const processamentoService_1 = require("../processamento/processamentoService");
 const denunciaService_1 = require("../social/denunciaService");
+const grupoAuthService_1 = require("../grupo/grupoAuthService");
 /**
  * Validate + normalize a variant input. Throws on bad shape so the
  * transaction never opens.
@@ -148,12 +149,13 @@ function summarizeVariant(t, disponivel) {
 }
 async function toSummary(p, forUserId = null) {
     const map = await (0, marketplaceUtils_1.fetchUserProfiles)([p.usuario_vendedor_id]);
+    const grupos = await (0, marketplaceUtils_1.fetchGrupoRefs)([p.grupo_vendedor_id]);
     const counts = await countDisponivelPerTipo((p.unidades_tipo ?? []).map((t) => t.id));
-    const [item] = await attachVendedorRatings([summarize(p, map, counts)]);
+    const [item] = await attachVendedorRatings([summarize(p, map, counts, grupos)]);
     await attachMinhaNota([item], forUserId);
     return item;
 }
-function summarize(p, vendedores, counts) {
+function summarize(p, vendedores, counts, grupos = new Map()) {
     const notas = (p.avaliacoes ?? []).map((a) => a.nota);
     const variantes = (p.unidades_tipo ?? []).map((t) => summarizeVariant(t, counts.get(t.id) ?? 0));
     const precos = variantes.map((v) => v.preco).filter((x) => x != null);
@@ -216,6 +218,9 @@ function summarize(p, vendedores, counts) {
         created_at: p.created_at,
         usuario_vendedor_id: p.usuario_vendedor_id,
         vendedor: p.usuario_vendedor_id ? vendedores.get(p.usuario_vendedor_id) ?? null : null,
+        // The grupo a listing was published under, when there is one. The card
+        // credits it beneath the seller and links to its public profile.
+        grupo_vendedor: p.grupo_vendedor_id ? grupos.get(p.grupo_vendedor_id) ?? null : null,
         vendedor_avaliacao_media: null,
         vendedor_avaliacao_count: 0,
         imagens: (p.imagens ?? []).map((i) => ({
@@ -398,7 +403,8 @@ class ProdutoVendaService {
         });
         const counts = await countDisponivelPerTipo(rows.flatMap((r) => r.unidades_tipo.map((t) => t.id)));
         const map = await (0, marketplaceUtils_1.fetchUserProfiles)(rows.map((r) => r.usuario_vendedor_id));
-        const items = await attachVendedorRatings(rows.map((r) => summarize(r, map, counts)));
+        const grupos = await (0, marketplaceUtils_1.fetchGrupoRefs)(rows.map((r) => r.grupo_vendedor_id));
+        const items = await attachVendedorRatings(rows.map((r) => summarize(r, map, counts, grupos)));
         return attachMinhaNota(items, userId);
     }
     /**
@@ -414,7 +420,8 @@ class ProdutoVendaService {
         });
         const counts = await countDisponivelPerTipo(rows.flatMap((r) => r.unidades_tipo.map((t) => t.id)));
         const map = await (0, marketplaceUtils_1.fetchUserProfiles)(rows.map((r) => r.usuario_vendedor_id));
-        const items = await attachVendedorRatings(rows.map((r) => summarize(r, map, counts)));
+        const grupos = await (0, marketplaceUtils_1.fetchGrupoRefs)(rows.map((r) => r.grupo_vendedor_id));
+        const items = await attachVendedorRatings(rows.map((r) => summarize(r, map, counts, grupos)));
         return attachMinhaNota(items, userId);
     }
     /** Lens approval: stamp a pending group listing as approved by the caller. */
@@ -427,9 +434,14 @@ class ProdutoVendaService {
             throw new errorHandler_1.NotFoundError('Anúncio');
         if (produto.aprovado_em)
             throw new errorHandler_1.ValidationError('Este anúncio já foi aprovado');
-        await prismaClient_1.prisma.produtoVenda.update({
-            where: { id: produtoId },
-            data: { aprovado_por: userId, aprovado_em: new Date() },
+        await prismaClient_1.prisma.$transaction(async (tx) => {
+            await tx.produtoVenda.update({
+                where: { id: produtoId },
+                data: { aprovado_por: userId, aprovado_em: new Date() },
+            });
+            // Recorded as an event too: a later edit clears aprovado_em, and
+            // that stamp is otherwise the only trace the listing was approved.
+            await this.registrarEvento(tx, produtoId, 'aprovado', userId);
         });
         return { id: produtoId, aprovado: true };
     }
@@ -460,8 +472,21 @@ class ProdutoVendaService {
                 unidades_tipo: {
                     select: {
                         rotulo: true, created_by: true, created_at: true,
+                        deleted_by: true, deleted_at: true,
                         precos: { orderBy: { created_at: 'asc' }, select: { preco_unitario: true, created_by: true, created_at: true } },
+                        // Stock is minted one row per unit, so a restock shows up
+                        // as a burst of rows sharing a created_at/created_by.
+                        unidades: { select: { created_by: true, created_at: true } },
                     },
+                },
+                // Photos carry both sides of their lifecycle (created_by/at and
+                // deleted_by/at), so add + remove are both recoverable.
+                imagens: {
+                    select: { created_by: true, created_at: true, deleted: true, deleted_by: true, deleted_at: true },
+                },
+                eventos: {
+                    orderBy: { created_at: 'asc' },
+                    select: { tipo: true, detalhe: true, created_by: true, created_at: true },
                 },
             },
         });
@@ -484,8 +509,42 @@ class ProdutoVendaService {
             if (v.created_at.getTime() - p.created_at.getTime() > 60000) {
                 eventos.push({ tipo: 'variante_adicionada', detalhe: v.rotulo, usuario_id: v.created_by, em: v.created_at });
             }
+            if (v.deleted_at) {
+                eventos.push({ tipo: 'variante_removida', detalhe: v.rotulo, usuario_id: v.deleted_by, em: v.deleted_at });
+            }
             for (const pr of v.precos.slice(1)) {
                 eventos.push({ tipo: 'preco_alterado', detalhe: String(Number(pr.preco_unitario)), usuario_id: pr.created_by, em: pr.created_at });
+            }
+            // Restocks: inventory rows are minted one per unit, so collapse each
+            // burst that shares a second + author into a single "+N" event.
+            // Units created with the variant itself are part of creation, not an
+            // edit, so they are skipped by the same 60s window used above.
+            const lotes = new Map();
+            for (const u of v.unidades) {
+                if (Math.abs(u.created_at.getTime() - v.created_at.getTime()) <= 60000)
+                    continue;
+                const chave = `${u.created_by}:${Math.floor(u.created_at.getTime() / 1000)}`;
+                const lote = lotes.get(chave);
+                if (lote)
+                    lote.n += 1;
+                else
+                    lotes.set(chave, { em: u.created_at, usuario_id: u.created_by, n: 1 });
+            }
+            for (const lote of lotes.values()) {
+                eventos.push({
+                    tipo: 'estoque_adicionado',
+                    detalhe: v.rotulo ? `${v.rotulo} +${lote.n}` : `+${lote.n}`,
+                    usuario_id: lote.usuario_id,
+                    em: lote.em,
+                });
+            }
+        }
+        for (const img of p.imagens) {
+            if (img.created_at.getTime() - p.created_at.getTime() > 60000) {
+                eventos.push({ tipo: 'foto_adicionada', detalhe: null, usuario_id: img.created_by, em: img.created_at });
+            }
+            if (img.deleted && img.deleted_at) {
+                eventos.push({ tipo: 'foto_removida', detalhe: null, usuario_id: img.deleted_by, em: img.deleted_at });
             }
         }
         if (p.vinculado_em) {
@@ -503,6 +562,19 @@ class ProdutoVendaService {
         }
         if (p.aprovado_em)
             eventos.push({ tipo: 'aprovado', detalhe: null, usuario_id: p.aprovado_por, em: p.aprovado_em });
+        // Stored audit rows (produto_evento) are the authoritative record from
+        // the day the table shipped. Derived events above still matter: they
+        // reconstruct everything that happened BEFORE it existed, so old
+        // listings keep their history. Where both describe the same change the
+        // stored row wins — same tipo within a second of a derived one is the
+        // same event seen twice.
+        const derivados = eventos.splice(0, eventos.length);
+        const gravados = p.eventos.map((e) => ({
+            tipo: e.tipo, detalhe: e.detalhe, usuario_id: e.created_by, em: e.created_at,
+        }));
+        const chave = (e) => `${e.tipo}:${Math.floor(e.em.getTime() / 1000)}`;
+        const vistos = new Set(gravados.map(chave));
+        eventos.push(...gravados, ...derivados.filter((d) => !vistos.has(chave(d))));
         eventos.sort((a, b) => a.em.getTime() - b.em.getTime());
         const perfil = await (0, marketplaceUtils_1.fetchUserProfiles)(eventos.map((e) => e.usuario_id));
         return eventos.map((e) => ({
@@ -519,6 +591,7 @@ class ProdutoVendaService {
      */
     static async search(args) {
         let vendedorId = null;
+        let grupoId = null;
         if (args.vendedorSlug) {
             const v = await prismaClient_1.prisma.usuario.findUnique({
                 where: { username_slug: args.vendedorSlug },
@@ -528,6 +601,17 @@ class ProdutoVendaService {
                 return { items: [], total: 0, page: args.page ?? 1, pageSize: args.pageSize ?? 24 };
             }
             vendedorId = v.id;
+        }
+        // Public grupo storefront: the shelf of a single grupo, by slug.
+        if (args.grupoSlug) {
+            const g = await prismaClient_1.prisma.grupo.findUnique({
+                where: { username_slug: args.grupoSlug },
+                select: { id: true },
+            });
+            if (!g) {
+                return { items: [], total: 0, page: args.page ?? 1, pageSize: args.pageSize ?? 24 };
+            }
+            grupoId = g.id;
         }
         const rows = await prismaClient_1.prisma.produtoVenda.findMany({
             where: {
@@ -542,6 +626,7 @@ class ProdutoVendaService {
                 // storefront after approval; personal listings need none.
                 OR: [{ grupo_vendedor_id: null }, { aprovado_em: { not: null } }],
                 ...(vendedorId ? { usuario_vendedor_id: vendedorId } : {}),
+                ...(grupoId ? { grupo_vendedor_id: grupoId } : {}),
                 ...(args.especieId ? { especie_id: args.especieId } : {}),
                 ...(args.unidade
                     ? { unidades_tipo: { some: { unidade: { unidade: args.unidade }, deleted_at: null } } }
@@ -553,7 +638,8 @@ class ProdutoVendaService {
         });
         const counts = await countDisponivelPerTipo(rows.flatMap((r) => r.unidades_tipo.map((t) => t.id)));
         const map = await (0, marketplaceUtils_1.fetchUserProfiles)(rows.map((r) => r.usuario_vendedor_id));
-        let items = rows.map((r) => summarize(r, map, counts));
+        const grupos = await (0, marketplaceUtils_1.fetchGrupoRefs)(rows.map((r) => r.grupo_vendedor_id));
+        let items = rows.map((r) => summarize(r, map, counts, grupos));
         // Drop listings with zero stock across all variants.
         items = items.filter((i) => (i.quantidade_disponivel_total ?? 0) > 0);
         const q = (args.q ?? '').trim().toLowerCase();
@@ -582,15 +668,69 @@ class ProdutoVendaService {
             throw new errorHandler_1.NotFoundError('Produto');
         return toSummary(row, forUserId);
     }
-    static async assertOwner(id, userId) {
+    /**
+     * Gate for every mutation on a listing.
+     *
+     * Personal listing: only its seller may touch it. Grupo-branded listing:
+     * managed COLLECTIVELY — any member holding the grupo's `produtos /
+     * gerenciar` grant qualifies, regardless of who happened to list it. That
+     * mirrors ResourceAuthService.canManageRow's rule for grupo-owned plantas,
+     * and closes the gap this used to have: `create` is lens-aware (the
+     * controller resolves a grupoId and stamps grupo_vendedor_id), but the
+     * mutations compared only `usuario_vendedor_id`, so a co-member editing the
+     * grupo's own anúncio — or adding a photo to it — got a 403.
+     *
+     * `usuario_vendedor_id` stays the seller of record for order handling and
+     * audit; it just no longer doubles as the permission check.
+     */
+    static async assertCanManage(id, userId) {
         const row = await prismaClient_1.prisma.produtoVenda.findUnique({
             where: { id },
-            select: { usuario_vendedor_id: true },
+            select: { usuario_vendedor_id: true, grupo_vendedor_id: true },
         });
         if (!row)
             throw new errorHandler_1.NotFoundError('Produto');
+        if (row.grupo_vendedor_id) {
+            if (await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, row.grupo_vendedor_id, 'produtos', 'gerenciar')) {
+                return { grupoVendedorId: row.grupo_vendedor_id };
+            }
+            throw new errorHandler_1.ForbiddenError('Você não tem permissão para gerenciar os anúncios deste grupo');
+        }
         if (row.usuario_vendedor_id !== userId)
             throw new errorHandler_1.ForbiddenError('Você não é o vendedor deste produto');
+        return { grupoVendedorId: null };
+    }
+    /**
+     * Any edit to a grupo-branded listing sends it back to the approval queue:
+     * what the grupo signed off on is no longer what would be public. Personal
+     * listings have no approval flow, so this is a no-op for them.
+     *
+     * Applies to the approver's own edits too — the stamp records "this exact
+     * content was approved", so an edit invalidates it regardless of who made
+     * it. Note this OVERWRITES the previous aprovado_por/em, which is the only
+     * record that the listing was ever approved; see the note in `historico`.
+     */
+    static aprovacaoResetPatch(grupoVendedorId) {
+        return grupoVendedorId ? { aprovado_em: null, aprovado_por: null } : {};
+    }
+    /**
+     * Append one audit row. `db` accepts a transaction client so the event
+     * commits atomically with the change it describes — an event for a rolled
+     * back edit would be worse than no event at all.
+     */
+    static async registrarEvento(db, produtoId, tipo, usuarioId, detalhe = null) {
+        await db.produtoEvento.create({
+            data: { produto_id: produtoId, tipo, detalhe, created_by: usuarioId },
+        });
+    }
+    /** Standalone form of the reset, for edit paths that own no other patch. */
+    static async aplicarResetAprovacao(produtoId, grupoVendedorId) {
+        if (!grupoVendedorId)
+            return;
+        await prismaClient_1.prisma.produtoVenda.update({
+            where: { id: produtoId },
+            data: { aprovado_em: null, aprovado_por: null, updated_at: new Date() },
+        });
     }
     /**
      * Validate that the seller owns the linked plantio/colheita and promote each
@@ -614,7 +754,7 @@ class ProdutoVendaService {
      * is one variant to create/update by id).
      */
     static async update(id, userId, input) {
-        await this.assertOwner(id, userId);
+        const { grupoVendedorId } = await this.assertCanManage(id, userId);
         // Provenance links — `undefined` leaves the link untouched, a string
         // links (promoting the record to super_public), `null` clears it.
         // Validate + promote outside the transaction (setVisibility owns its own).
@@ -631,16 +771,28 @@ class ProdutoVendaService {
             await this.linkProvenance(userId, null, null, input.processamento_id || null);
             linkPatch.processamento_id = input.processamento_id || null;
         }
+        // Pre-edit snapshot: in-place patches (ativo/destaque, variant fields,
+        // unlinking a produção) overwrite the old value, so the only chance to
+        // record what changed is before the write.
+        const antes = await prismaClient_1.prisma.produtoVenda.findUnique({
+            where: { id },
+            select: {
+                ativo: true, destaque: true, aprovado_em: true,
+                plantio_id: true, colheita_id: true, processamento_id: true,
+            },
+        });
         await prismaClient_1.prisma.$transaction(async (tx) => {
             if (input.titulo != null && input.titulo.trim()) {
                 await tx.produtoTitulo.create({
                     data: { produto_id: id, titulo: input.titulo.trim(), created_by: userId },
                 });
+                await this.registrarEvento(tx, id, 'titulo_alterado', userId, input.titulo.trim());
             }
             if (input.descricao != null) {
                 await tx.produtoDescricao.create({
                     data: { produto_id: id, descricao: input.descricao.trim(), created_by: userId },
                 });
+                await this.registrarEvento(tx, id, 'descricao_alterada', userId);
             }
             const patch = { updated_at: new Date(), ...linkPatch };
             // History: adding/changing a produção link stamps who did it.
@@ -652,7 +804,33 @@ class ProdutoVendaService {
                 patch.ativo = input.ativo;
             if (input.destaque != null)
                 patch.destaque = input.destaque;
+            // Grupo listing edited → back to the approval queue.
+            Object.assign(patch, this.aprovacaoResetPatch(grupoVendedorId));
             await tx.produtoVenda.update({ where: { id }, data: patch });
+            // ── Audit the changes that leave no trace in the row itself ──────
+            if (input.ativo != null && antes && input.ativo !== antes.ativo) {
+                await this.registrarEvento(tx, id, input.ativo ? 'ativado' : 'desativado', userId);
+            }
+            if (input.destaque != null && antes && input.destaque !== antes.destaque) {
+                await this.registrarEvento(tx, id, input.destaque ? 'destacado' : 'destaque_removido', userId);
+            }
+            // Unlinking clears the id and never stamps vinculado_em, so it was
+            // previously invisible; linking is covered by the stamp but is
+            // recorded here too so the log reads consistently going forward.
+            for (const [campo, rotulo] of [
+                ['plantio_id', 'plantio'], ['colheita_id', 'colheita'], ['processamento_id', 'processamento'],
+            ]) {
+                if (!(campo in linkPatch) || !antes)
+                    continue;
+                const novo = linkPatch[campo] ?? null;
+                const velho = antes[campo] ?? null;
+                if (novo === velho)
+                    continue;
+                await this.registrarEvento(tx, id, novo ? 'producao_vinculada' : 'producao_desvinculada', userId, rotulo);
+            }
+            if (grupoVendedorId && antes?.aprovado_em) {
+                await this.registrarEvento(tx, id, 'enviado_para_aprovacao', userId);
+            }
             for (const v of input.unidades_tipo_patch ?? []) {
                 if (v.id) {
                     // Update existing variant — verify it belongs to this listing.
@@ -673,6 +851,10 @@ class ProdutoVendaService {
                         patchT.unidade_id = await (0, marketplaceUtils_1.resolveUnidadeId)(v.unidade);
                     if (Object.keys(patchT).length > 0) {
                         await tx.produtoUnidadeTipo.update({ where: { id: v.id }, data: patchT });
+                        const campos = Object.keys(patchT)
+                            .map((k) => (k === 'unidade_id' ? 'unidade' : k))
+                            .join(', ');
+                        await this.registrarEvento(tx, id, 'variante_alterada', userId, campos);
                     }
                     if (v.preco != null && v.preco >= 0) {
                         await tx.produtoPrecoUnitario.create({
@@ -752,7 +934,7 @@ class ProdutoVendaService {
      * variant belongs to the user's listing. Returns the new disponivel count.
      */
     static async addUnits(produtoId, userId, tipoId, n) {
-        await this.assertOwner(produtoId, userId);
+        await this.assertCanManage(produtoId, userId);
         if (!Number.isInteger(n) || n < 1)
             throw new errorHandler_1.ValidationError('Quantidade inválida');
         const tipo = await prismaClient_1.prisma.produtoUnidadeTipo.findFirst({
@@ -779,7 +961,7 @@ class ProdutoVendaService {
      * withdrawal.
      */
     static async removeUnits(produtoId, userId, tipoId, n) {
-        await this.assertOwner(produtoId, userId);
+        await this.assertCanManage(produtoId, userId);
         if (!Number.isInteger(n) || n < 1)
             throw new errorHandler_1.ValidationError('Quantidade inválida');
         const updated = await prismaClient_1.prisma.$transaction(async (tx) => {
@@ -804,14 +986,14 @@ class ProdutoVendaService {
     }
     /** "Remove" a listing = mark inactive. Variants stay; stock isn't reaped. */
     static async remove(id, userId) {
-        await this.assertOwner(id, userId);
+        await this.assertCanManage(id, userId);
         await prismaClient_1.prisma.produtoVenda.update({ where: { id }, data: { ativo: false, updated_at: new Date() } });
         return { ok: true };
     }
     // ── Images (Phase 4) — link/unlink already-uploaded `imagem` rows ──────────
     /** Link an uploaded image to the listing. First image (or principal=true) is principal. */
     static async addImagem(produtoId, userId, imagemId, principal = false) {
-        await this.assertOwner(produtoId, userId);
+        const { grupoVendedorId } = await this.assertCanManage(produtoId, userId);
         const img = await prismaClient_1.prisma.imagem.findUnique({ where: { id: imagemId }, select: { id: true } });
         if (!img)
             throw new errorHandler_1.NotFoundError('Imagem');
@@ -830,11 +1012,15 @@ class ProdutoVendaService {
                 },
             });
         });
+        await this.registrarEvento(prismaClient_1.prisma, produtoId, 'foto_adicionada', userId);
+        // Photos are part of what the grupo approved, so changing them sends
+        // the listing back to the queue (no-op for personal listings).
+        await this.aplicarResetAprovacao(produtoId, grupoVendedorId);
         return this.getById(produtoId);
     }
     /** Soft-delete a listing image link. */
     static async removeImagem(produtoId, userId, produtoImagemId) {
-        await this.assertOwner(produtoId, userId);
+        const { grupoVendedorId } = await this.assertCanManage(produtoId, userId);
         const pi = await prismaClient_1.prisma.produtoImagem.findFirst({
             where: { id: produtoImagemId, produto_id: produtoId, deleted: false },
             select: { id: true },
@@ -845,11 +1031,15 @@ class ProdutoVendaService {
             where: { id: pi.id },
             data: { deleted: true, deleted_by: userId, deleted_at: new Date() },
         });
+        await this.registrarEvento(prismaClient_1.prisma, produtoId, 'foto_removida', userId);
+        // Photos are part of what the grupo approved, so changing them sends
+        // the listing back to the queue (no-op for personal listings).
+        await this.aplicarResetAprovacao(produtoId, grupoVendedorId);
         return this.getById(produtoId);
     }
     /** Make one image the principal (cover) — unsets the others. */
     static async setImagemPrincipal(produtoId, userId, produtoImagemId) {
-        await this.assertOwner(produtoId, userId);
+        const { grupoVendedorId } = await this.assertCanManage(produtoId, userId);
         const pi = await prismaClient_1.prisma.produtoImagem.findFirst({
             where: { id: produtoImagemId, produto_id: produtoId, deleted: false },
             select: { id: true },
@@ -859,7 +1049,12 @@ class ProdutoVendaService {
         await prismaClient_1.prisma.$transaction(async (tx) => {
             await tx.produtoImagem.updateMany({ where: { produto_id: produtoId, deleted: false }, data: { principal: false } });
             await tx.produtoImagem.update({ where: { id: pi.id }, data: { principal: true } });
+            // `principal` is a bare boolean with no history of its own.
+            await this.registrarEvento(tx, produtoId, 'capa_alterada', userId);
         });
+        // Photos are part of what the grupo approved, so changing them sends
+        // the listing back to the queue (no-op for personal listings).
+        await this.aplicarResetAprovacao(produtoId, grupoVendedorId);
         return this.getById(produtoId);
     }
 }

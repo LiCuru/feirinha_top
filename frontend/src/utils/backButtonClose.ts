@@ -95,9 +95,20 @@ export function useBackButtonClose(open: Ref<boolean>): void {
         window.removeEventListener('popstate', onPopState)
         const i = openStack.indexOf(open)
         if (i >= 0) openStack.splice(i, 1)
-        // Clean up our entry if the component is torn down while the popover
-        // is open (e.g. logout → TopMenu unmount with bell still showing).
-        if (pushed) {
+        // Clean up our entry if the component is torn down while the popover is
+        // STILL OPEN (e.g. logout → TopMenu unmount with bell still showing).
+        //
+        // `open.value` matters as much as `pushed`: after a programmatic close
+        // the watcher above deliberately leaves `pushed` true (see the note on
+        // not calling history.back() on every close), so testing `pushed` alone
+        // also fired here for popovers that had already been closed by code —
+        // and by then that code may have navigated. That is exactly what broke
+        // logout: performLogout closed the confirm modal, pushed the login
+        // route, and then this cleanup ran on TopMenu's unmount and backed the
+        // user straight off the login page again. When the popover is already
+        // closed the stale entry is harmless (the documented trade-off) and
+        // pressing Back consumes it invisibly, since the URL never changed.
+        if (pushed && open.value) {
             pushed = false
             history.back()
         }

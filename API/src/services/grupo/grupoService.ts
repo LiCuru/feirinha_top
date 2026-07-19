@@ -205,6 +205,45 @@ export class GrupoService {
     }
 
     /**
+     * Public grupo profile by slug — no auth, mirroring
+     * UserService.getUserByUsernameSlug.
+     *
+     * Deliberately narrow: name, slug, bio, logo and the seller flag. Nothing
+     * that only members should see (CNPJ, PIX keys, addresses, the member
+     * roster) crosses this boundary — this feeds a page linked from public
+     * product cards, so it is readable by anyone who can see a listing.
+     */
+    static async getPublicBySlug(slug: string) {
+        const grupo = await prisma.grupo.findFirst({
+            where: { username_slug: slug },
+            select: {
+                id: true,
+                username_slug: true,
+                is_vendedor: true,
+                created_at: true,
+                grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
+                grupo_bios: { orderBy: { created_at: 'desc' }, take: 1, select: { bio: true } },
+                grupo_imagens: {
+                    where: { deleted: false },
+                    orderBy: { created_at: 'desc' },
+                    take: 1,
+                    select: { imagem: { select: { imagem_url: true, deleted: true } } },
+                },
+            },
+        });
+        if (!grupo) throw new NotFoundError('Grupo');
+
+        const { grupo_nomes, grupo_bios, grupo_imagens, ...rest } = grupo;
+        const logo = grupo_imagens[0]?.imagem;
+        return {
+            ...rest,
+            nome: grupo_nomes[0]?.nome ?? null,
+            bio: grupo_bios[0]?.bio ?? null,
+            logo_url: logo && !logo.deleted ? logo.imagem_url : null,
+        };
+    }
+
+    /**
      * The caller's OWN grants on the grupo — what the UI needs to label each
      * surface ("Você pode gerenciar" / "Visualização") without pulling the
      * whole member roster just to find its own row.

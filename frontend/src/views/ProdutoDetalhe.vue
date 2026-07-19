@@ -64,6 +64,12 @@ function formatBRL(v: number | null | undefined): string {
 function verVendedor(u: UserRef | null) {
   if (u?.username_slug) router.push({ name: 'user-profile', params: { slug: u.username_slug } })
 }
+function goToGrupo(g: { username_slug?: string | null } | null) {
+  // Public grupo storefront (/g/:slug). Nothing to navigate to when the grupo
+  // has no slug — older grupos may predate the slug field.
+  if (!g?.username_slug) return
+  router.push({ name: 'grupo-publico', params: { slug: g.username_slug } })
+}
 function verPlantio(id: string) { router.push({ name: 'plantio-detail', params: { plantioId: id } }) }
 function verColheita(id: string) { router.push({ name: 'colheita-detail', params: { colheitaId: id } }) }
 function verProcessamento(id: string) { router.push({ name: 'processamento-detail', params: { processamentoId: id } }) }
@@ -182,6 +188,7 @@ useBackButtonClose(showChat)
       :show-stepper="false"
       :show-avaliar="false"
       @go-vendedor="verVendedor"
+      @go-grupo="goToGrupo"
       @ver-provenancia="onVerProvenancia"
       @conversar="conversar"
     >

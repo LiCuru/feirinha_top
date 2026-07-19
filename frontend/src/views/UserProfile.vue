@@ -89,6 +89,22 @@
         <div>
           <div class="seller-nome">{{ nome }}</div>
           <div class="seller-handle">@{{ slug }}</div>
+          <!--
+            Grupos this person sells under. Derived server-side from their
+            published listings, not from the membership table — a live listing
+            already credits the grupo publicly, so this exposes nothing new.
+            Amber matches App.vue's grupo lens override, the app-wide colour for
+            "acting as a grupo".
+          -->
+          <div v-if="grupos.length" class="seller-grupos">
+            <a
+              v-for="g in grupos"
+              :key="g.id"
+              class="seller-grupo"
+              :class="{ 'is-link': !!g.username_slug }"
+              @click="goToGrupo(g)"
+            >{{ g.nome ?? 'Grupo' }}</a>
+          </div>
         </div>
         <!--
           Owner-only public/private toggle. Visible only when the logged-in
@@ -126,6 +142,7 @@
           @ver-produto="abrirNoMercado"
           @ver-provenancia="onVerProvenancia"
           @conversar="conversar"
+          @go-grupo="goToGrupo"
         />
       </div>
     </div>
@@ -237,6 +254,10 @@ const loading  = ref(true)
 // every item — saving us an extra "fetch user by slug" round-trip.
 const vendedor = ref<UserRef | null>(null)
 
+/** Grupos this seller publishes listings under (public: derived from listings). */
+interface GrupoRef { id: string; nome: string | null; username_slug: string | null }
+const grupos = ref<GrupoRef[]>([])
+
 // Compact sticky seller strip — fades in once the full seller header scrolls
 // out from under the fixed TopMenu, so who-you're-buying-from stays anchored
 // during a long product scroll without permanently eating screen space.
@@ -296,6 +317,7 @@ async function loadProdutos() {
 async function carregarPerfil() {
   perfilPublico.value = null
   bio.value = null
+  grupos.value = []
   if (!slug.value) return
   try {
     const r = await fetch(`${API_BASE}/usuarios/username/${encodeURIComponent(slug.value)}`)
@@ -303,12 +325,19 @@ async function carregarPerfil() {
       const u = await r.json()
       perfilPublico.value = !!u.perfil_publico
       bio.value = u.bio ?? null
+      grupos.value = Array.isArray(u.grupos) ? u.grupos : []
     } else {
       perfilPublico.value = false
     }
   } catch {
     perfilPublico.value = false
   }
+}
+
+/** Public grupo storefront (/g/:slug). No slug → nothing to navigate to. */
+function goToGrupo(g: GrupoRef) {
+  if (!g.username_slug) return
+  router.push({ name: 'grupo-publico', params: { slug: g.username_slug } })
 }
 
 async function init() {
@@ -748,6 +777,9 @@ $tablet: 640px
   z-index: 999
   display: flex
   align-items: center
+  // Centred, matching TituloSticky's pinned strip so the two read as the same
+  // affordance across the app (this one was left-aligned by default).
+  justify-content: center
   gap: 8px
   padding: 6px 14px
   background-color: rgb(24, 24, 28)
@@ -755,6 +787,24 @@ $tablet: 640px
   cursor: pointer
   @media (min-width: $tablet)
     width: 45rem
+
+.seller-grupos
+  display: flex
+  flex-wrap: wrap
+  gap: 8px
+  margin-top: 2px
+
+// Amber matches App.vue's grupo lens override (#e8a24a) and the grupo credit on
+// the produto card, so the association reads the same everywhere.
+.seller-grupo
+  font-size: 0.78rem
+  font-weight: 600
+  color: #e8a24a
+
+  &.is-link
+    cursor: pointer
+    &:hover
+      text-decoration: underline
 
 .sticky-seller-nome
   font-weight: 600

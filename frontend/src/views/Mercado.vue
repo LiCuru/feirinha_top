@@ -106,14 +106,16 @@
             <div v-else class="grid">
               <ProdutoCard
                 v-for="p in produtos"
+                :data-produto-id="p.id"
                 :key="p.id"
                 :produto="p"
                 :comprou="comprouProduto(p.id)"
                 :is-own="isOwnProduto(p)"
                 :minha-nota="p.minha_nota ?? 0"
                 @ver-produto="verProduto"
-                @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id)"
+                @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id, p.id)"
                 @go-vendedor="goToVendedor"
+                @go-grupo="goToGrupo"
                 @conversar="conversarVendedor"
               />
             </div>
@@ -305,6 +307,7 @@
           <div v-else class="grid anuncios-grid">
             <ProdutoCard
               v-for="p in meusAnuncios"
+              :data-produto-id="p.id"
               :key="p.id"
               :produto="p"
               :show-seller="false"
@@ -313,7 +316,7 @@
               :show-reviews="false"
               :show-stepper="false"
               @ver-produto="verProduto"
-              @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id)"
+              @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id, p.id)"
             >
               <!-- Edit pencil + delete, aligned to the right of the title (same
                    affordance as the inline-edit pencil on the MinhasPlantas card). -->
@@ -375,7 +378,7 @@
             do have, i.e. read-only on the queue.
           -->
           <AcessoTag
-            :nivel="podeAprovar('produtos') ? 'gerenciar' : acessoDe('produtos')"
+            :nivel="nivelAprovacao"
             rotulo-gerenciar="Você pode aprovar"
           />
           <TituloSticky texto="Aprovar Anúncios">
@@ -387,6 +390,7 @@
           <div v-else class="grid anuncios-grid">
             <ProdutoCard
               v-for="p in pendentesAprovacao"
+              :data-produto-id="p.id"
               :key="p.id"
               :produto="p"
               :show-seller="true"
@@ -395,7 +399,7 @@
               :show-reviews="false"
               :show-stepper="false"
               @ver-produto="verProduto"
-              @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id)"
+              @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id, p.id)"
             >
               <template #title-action>
                 <div class="anuncio-title-acoes">
@@ -409,13 +413,23 @@
                 </div>
               </template>
               <template #footer>
-                <div class="anuncio-acoes">
-                  <n-button size="small" type="primary" :loading="aprovandoId === p.id" @click="aprovarAnuncio(p)">
+                <!--
+                  Reading the queue only needs `produtos / visualizar`, but
+                  stamping it needs `aprovar` — so members who can merely see
+                  what is pending get the list without an action the API would
+                  refuse. They still see WHAT is waiting, which is the point of
+                  making the queue visible to the whole grupo.
+                -->
+                <div v-if="podeAprovar('produtos')" class="anuncio-acoes">
+                  <n-button size="small" type="primary" :loading="aprovandoId === p.id" @click="confirmarAprovar(p)">
                     <template #icon>
                       <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"/></svg></n-icon>
                     </template>
                     Aprovar
                   </n-button>
+                </div>
+                <div v-else class="anuncio-aguardando">
+                  Aguardando aprovação de quem tem essa permissão no grupo.
                 </div>
               </template>
             </ProdutoCard>
@@ -1307,6 +1321,22 @@
         @mask-click="cancelRemove"
       />
 
+      <!-- Confirm approving a pending listing (Aprovar Anúncios → "Aprovar"). -->
+      <n-modal
+        :show="anuncioToAprovar !== null"
+        preset="dialog"
+        type="success"
+        title="Aprovar anúncio?"
+        :content="`Aprovar “${anuncioToAprovar?.titulo ?? 'este anúncio'}”? Ele passa a aparecer no mercado em nome do grupo.`"
+        positive-text="Aprovar"
+        negative-text="Cancelar"
+        :positive-button-props="{ type: 'primary' }"
+        @positive-click="doAprovarConfirmed"
+        @negative-click="anuncioToAprovar = null"
+        @close="anuncioToAprovar = null"
+        @mask-click="anuncioToAprovar = null"
+      />
+
       <!-- Confirm pausing a listing (Anúncios → "Pausar venda"). -->
       <n-modal
         :show="anuncioToPause !== null"
@@ -1486,7 +1516,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch, h } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, h } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useRoute, useRouter } from 'vue-router'
 import { api, getDeviceInfo } from '../utils/api'
@@ -1498,7 +1528,7 @@ import PlantioDetailView from '../components/PlantioDetailView.vue'
 import ColheitaDetailView from '../components/ColheitaDetailView.vue'
 import ProcessamentoDetailView from '../components/ProcessamentoDetailView.vue'
 import { grupoContexto } from '../stores/GrupoContexto'
-import { acessoDe, podeAprovar } from '../stores/GrupoPermissoes'
+import { acessoDe, podeAprovar, type NivelAcesso } from '../stores/GrupoPermissoes'
 import AcessoTag from '../components/AcessoTag.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
@@ -1643,6 +1673,23 @@ function onScroll() {
   lastScrollY = y
 }
 const venderView = ref<'anuncios' | 'vendas' | 'aprovar'>('anuncios')
+
+/**
+ * Access level to report on the Aprovar Anúncios queue.
+ *
+ * `aprovar` is a separate responsibility from `gerenciar` (separation of duties
+ * — see GrupoAuthService.hasGrupoGrant), so this must NOT fall through to the
+ * produtos level: doing that made a `produtos / gerenciar` holder without the
+ * `aprovar` grant read as 'gerenciar', and the tag then rendered its
+ * rotulo-gerenciar — telling them "Você pode aprovar" when the API would
+ * refuse. Anyone who can reach the queue but not stamp it is read-only on it,
+ * whatever their produtos level. `null` (no produtos access at all) still hides
+ * the tag entirely.
+ */
+const nivelAprovacao = computed<NivelAcesso>(() => {
+  if (podeAprovar('produtos')) return 'gerenciar'
+  return acessoDe('produtos') ? 'visualizar' : null
+})
 const pixConfigurado = ref(true)
 
 const busca = ref('')
@@ -2178,6 +2225,12 @@ function goToVendedor(u: UserRef | null) {
   if (!u?.username_slug) return
   router.push({ name: 'user-profile', params: { slug: u.username_slug } })
 }
+function goToGrupo(g: { username_slug?: string | null } | null) {
+  // Public grupo storefront (/g/:slug). Nothing to navigate to when the grupo
+  // has no slug — older grupos may predate the slug field.
+  if (!g?.username_slug) return
+  router.push({ name: 'grupo-publico', params: { slug: g.username_slug } })
+}
 function fotoUrl(p: Produto): string | null {
   return p.imagens?.find((i) => i.principal)?.imagem_url ?? p.imagens?.[0]?.imagem_url ?? null
 }
@@ -2250,7 +2303,55 @@ function verColheita(id: string) {
 function verProcessamento(id: string) {
   router.push({ name: 'processamento-detail', params: { processamentoId: id } })
 }
-function verProvenancia(kind: ProvSlide['kind'], id: string) {
+// ── Return-to-card after a provenance detour ────────────────────────────────
+// Opening a plantio/colheita/processamento is a full route change, so coming
+// back remounts Mercado and the list starts at the top — losing whichever card
+// the user was reading, which on a long shelf can be a lot of scrolling to find
+// again. Remember the card and scroll it back into view on return.
+//
+// Keyed by produto id rather than a scroll offset on purpose: the list reflows
+// as images decode and the sub-view/page may differ on return, so a raw
+// scrollTop would land somewhere arbitrary. sessionStorage (not a ref) because
+// the value has to outlive the component being torn down.
+const VOLTAR_PRODUTO_KEY = 'mercado:voltarParaProduto'
+
+function lembrarProdutoVisivel(produtoId: string | null) {
+  try {
+    if (produtoId) sessionStorage.setItem(VOLTAR_PRODUTO_KEY, produtoId)
+  } catch { /* storage unavailable — the detour just won't restore */ }
+}
+
+/**
+ * Scroll the remembered card back into view. The lists load asynchronously and
+ * their images shift layout as they decode, so this polls for the element
+ * instead of assuming it exists by first paint, and gives up quietly rather
+ * than fighting a card that never arrives (deleted listing, different filter,
+ * another page of results).
+ */
+async function restaurarProdutoVisivel(): Promise<boolean> {
+  let alvo: string | null = null
+  try {
+    alvo = sessionStorage.getItem(VOLTAR_PRODUTO_KEY)
+    if (alvo) sessionStorage.removeItem(VOLTAR_PRODUTO_KEY)
+  } catch { return false }
+  if (!alvo) return false
+
+  for (let tentativa = 0; tentativa < 20; tentativa++) {
+    await nextTick()
+    const el = document.querySelector(`[data-produto-id="${CSS.escape(alvo)}"]`)
+    if (el) {
+      // `auto`, not `smooth`: this is a restore, not a gesture — the card
+      // should already be there when the user looks, not glide in after.
+      el.scrollIntoView({ block: 'center', behavior: 'auto' })
+      return true
+    }
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  return false
+}
+
+function verProvenancia(kind: ProvSlide['kind'], id: string, produtoId: string | null = null) {
+  lembrarProdutoVisivel(produtoId)
   if (kind === 'plantio') verPlantio(id)
   else if (kind === 'colheita') verColheita(id)
   else verProcessamento(id)
@@ -2297,10 +2398,64 @@ async function irMinhasCompras() {
  * user switches to "Minhas compras" so the data is fresh, otherwise just
  * flips the view. Keeps the click/load contract the old buttons had.
  */
+// ── Scroll memory for the Feirinha shelf ────────────────────────────────────
+// The tabs swap the rendered branch inside the shared #app-scroll container, so
+// coming back to Feirinha inherits whatever offset the other tab left behind —
+// in practice the top. Remember where the shelf was and put it back, so a
+// detour into Compras or the Vender side doesn't cost the user their place.
+//
+// Mirrored into sessionStorage, not just held in memory: swiping sideways to
+// Nossas Finanças is a ROUTE change (TopMenu's gesture), which unmounts Mercado
+// entirely — an in-memory offset dies with the component, so the shelf came
+// back at the top. The stored copy survives that round trip.
+const SCROLL_FEIRINHA_KEY = 'mercado:scrollFeirinha'
+
+function lerScrollFeirinha(): number {
+  try {
+    const raw = sessionStorage.getItem(SCROLL_FEIRINHA_KEY)
+    const n = raw ? Number(raw) : 0
+    return Number.isFinite(n) && n > 0 ? n : 0
+  } catch { return 0 }
+}
+
+let scrollFeirinha = lerScrollFeirinha()
+
+function guardarScrollFeirinha() {
+  // Guarded on the *current* view, so calling this before a switch only records
+  // an offset that actually belongs to the shelf.
+  if (modo.value === 'comprar' && comprarView.value === 'produtos') {
+    scrollFeirinha = appScrollEl()?.scrollTop ?? 0
+    try { sessionStorage.setItem(SCROLL_FEIRINHA_KEY, String(scrollFeirinha)) } catch { /* non-fatal */ }
+  }
+}
+
+async function restaurarScrollFeirinha() {
+  // Only meaningful on the shelf itself. The tab handlers call this straight
+  // after selecting it; on mount it keeps us from scrolling some other sub-view
+  // to the shelf's offset.
+  if (modo.value !== 'comprar' || comprarView.value !== 'produtos') return
+  const alvo = scrollFeirinha
+  if (alvo <= 0) return
+  // Poll until the container can actually hold the offset: the branch has to
+  // render and its cards have to lay out (images decoding change heights)
+  // before the scroll height is big enough to accept it. Assigning too early
+  // silently clamps to the bottom of a half-built list.
+  for (let tentativa = 0; tentativa < 20; tentativa++) {
+    await nextTick()
+    const el = appScrollEl()
+    if (el && el.scrollHeight - el.clientHeight >= alvo) {
+      el.scrollTop = alvo
+      return
+    }
+    await new Promise((r) => setTimeout(r, 50))
+  }
+}
+
 function onComprarViewChange(name: string | number) {
   const v = String(name) as 'produtos' | 'compras'
+  guardarScrollFeirinha()
   if (v === 'compras') irMinhasCompras()
-  else comprarView.value = v
+  else { comprarView.value = v; void restaurarScrollFeirinha() }
   pushTabHistory()
 }
 /**
@@ -2583,6 +2738,23 @@ async function irAprovarAnuncios() {
   }
 }
 
+// Approval is a one-way, group-visible act (it publishes the listing to the
+// marketplace under the grupo's name), so it goes through a confirmation the
+// same way pausing and removing do. Nullable ref bridged to a boolean so the
+// mobile/system back button closes the dialog instead of leaving Mercado.
+const anuncioToAprovar = ref<Produto | null>(null)
+const anuncioAprovarOpen = computed<boolean>({
+  get: () => anuncioToAprovar.value !== null,
+  set: (v) => { if (!v) anuncioToAprovar.value = null },
+})
+useBackButtonClose(anuncioAprovarOpen)
+function confirmarAprovar(p: Produto) { anuncioToAprovar.value = p }
+async function doAprovarConfirmed() {
+  const p = anuncioToAprovar.value
+  anuncioToAprovar.value = null
+  if (p) await aprovarAnuncio(p)
+}
+
 async function aprovarAnuncio(p: Produto) {
   aprovandoId.value = p.id
   try {
@@ -2615,7 +2787,19 @@ const HISTORICO_LABELS: Record<string, string> = {
   descricao_alterada: 'Descrição alterada',
   preco_alterado: 'Preço alterado',
   variante_adicionada: 'Variante adicionada',
+  variante_removida: 'Variante removida',
+  variante_alterada: 'Variante editada',
+  estoque_adicionado: 'Estoque adicionado',
+  foto_adicionada: 'Foto adicionada',
+  foto_removida: 'Foto removida',
+  capa_alterada: 'Foto de capa alterada',
+  ativado: 'Anúncio ativado',
+  desativado: 'Anúncio desativado',
+  destacado: 'Anúncio destacado',
+  destaque_removido: 'Destaque removido',
   producao_vinculada: 'Produção vinculada',
+  producao_desvinculada: 'Produção desvinculada',
+  enviado_para_aprovacao: 'Enviado para aprovação (editado)',
   aprovado: 'Anúncio aprovado',
 }
 
@@ -2961,14 +3145,34 @@ async function onPickEditImagem(e: Event) {
       imagem_url: data.imagem.imagem_url ?? '',
       principal: editImagens.value.length === 0,
     })
+    await recarregarAnuncios()
   } catch { message.error('Erro ao enviar imagem') } finally { editUploadingImg.value = false; input.value = '' }
+}
+
+/**
+ * Refresh the Anúncios list after an edit that lands on the server OUTSIDE the
+ * modal's save. Photos attach and detach immediately (so a cancelled edit still
+ * keeps them), and since any edit to a grupo listing returns it to the approval
+ * queue, the list would otherwise keep showing a listing that is no longer
+ * approved — or miss a cover change — until the user navigated away and back.
+ *
+ * Refetches in place instead of calling `irMeusAnuncios()`: that also flips
+ * `venderView`, which is needless churn while the edit modal is open on top.
+ */
+async function recarregarAnuncios() {
+  try {
+    const r = await api.get('/auth/produtos/meus')
+    if (r.ok) meusAnuncios.value = await r.json()
+  } catch { /* the list just stays as it was */ }
 }
 
 async function removerEditImagem(img: ProdutoImg) {
   if (!editandoProdutoId.value) return
   const r = await api.delete(`/auth/produtos/${editandoProdutoId.value}/imagens/${img.id}`)
-  if (r.ok) editImagens.value = editImagens.value.filter((x) => x.id !== img.id)
-  else message.error('Falha ao remover foto')
+  if (r.ok) {
+    editImagens.value = editImagens.value.filter((x) => x.id !== img.id)
+    await recarregarAnuncios()
+  } else message.error('Falha ao remover foto')
 }
 
 async function salvarEdicao() {
@@ -3008,8 +3212,9 @@ async function salvarEdicao() {
 
 // ── Modo / init ──────────────────────────────────────────────────────────────
 function setModo(m: 'comprar' | 'vender') {
+  guardarScrollFeirinha()
   modo.value = m
-  if (m === 'comprar' && comprarView.value === 'produtos') loadProdutos()
+  if (m === 'comprar' && comprarView.value === 'produtos') { loadProdutos(); void restaurarScrollFeirinha() }
   if (m === 'vender' && venderView.value === 'anuncios') irMeusAnuncios()
   pushTabHistory()
 }
@@ -3057,10 +3262,12 @@ function applyTab(snap: MercadoTab) {
   if (sameTab(snap, tabSnapshot())) return
   restoringTab = true
   try {
+    // Back between tabs should feel like tapping them — same scroll memory.
+    guardarScrollFeirinha()
     modo.value = snap.modo
     if (snap.modo === 'comprar') {
       if (snap.comprarView === 'compras') irMinhasCompras()
-      else { comprarView.value = 'produtos'; loadProdutos() }
+      else { comprarView.value = 'produtos'; loadProdutos(); void restaurarScrollFeirinha() }
     } else {
       if (snap.venderView === 'vendas') irMinhasVendas()
       // The aprovar queue only exists in grupo context — a stale snapshot
@@ -3189,12 +3396,22 @@ onMounted(async () => {
   const savedTab = (history.state as { mercadoTab?: MercadoTab } | null)?.mercadoTab ?? tabMemoria.value
   if (savedTab) applyTab(savedTab)
   await handleDeepLink()
+  // After the tab snapshot and any deep-link have settled, so we scroll within
+  // the sub-view the user actually lands on. Returning from a provenance detour
+  // is the more specific intent and wins; otherwise put the shelf back where it
+  // was before the user swiped off to another route. Only one of the two ever
+  // runs — both write scrollTop on the same container.
+  if (!await restaurarProdutoVisivel()) void restaurarScrollFeirinha()
   // If a reload restored an open create/vincular modal, refresh its provenance
   // option lists (they were persisted for instant render; this re-fetches them).
   if (showNovoModal.value || showVincularModal.value) carregarProvenancia()
 })
 
 onBeforeUnmount(() => {
+  // Leaving Mercado entirely (TopMenu's sideways route swipe to Nossas
+  // Finanças, a bottom-menu jump, a deep link out). None of those go through
+  // the tab handlers, so this is the only chance to record where the shelf was.
+  guardarScrollFeirinha()
   ;(appScrollEl() ?? window).removeEventListener('scroll', onScroll)
   window.removeEventListener('popstate', onTabPopState)
   document.removeEventListener('touchstart', onMercadoSwipeStart, { capture: true })
@@ -3789,6 +4006,14 @@ $tablet: 640px
   align-items: center
   gap: 8px
   margin-top: 8px
+
+// Shown in place of the Aprovar button to members who can see the queue but
+// lack the `produtos / aprovar` grant.
+.anuncio-aguardando
+  margin-top: 8px
+  font-size: 0.8rem
+  opacity: 0.7
+  color: rgba(255, 255, 255, 0.85)
 
 // Edit + delete icons next to the anúncio title — never squeezed by a long title.
 .anuncio-title-acoes

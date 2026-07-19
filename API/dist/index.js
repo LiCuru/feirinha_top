@@ -790,6 +790,11 @@ taskRouter.get('/usuarios', threatDetection_1.monitorThreats, usuarios_controlle
 taskRouter.get('/usuarios/publicos', threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuariosPublicos);
 taskRouter.get('/usuarios/:id', (0, validation_1.validateParams)(validation_1.uuidSchema), threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarioById);
 taskRouter.get('/usuarios/username/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarioByUsernameSlug);
+// Public grupo profile — the counterpart of the route above. Unauthenticated on
+// purpose: product cards credit the grupo that listed them, and those cards are
+// visible to logged-out visitors on a seller's storefront. Serves only the
+// public subset (see GrupoService.getPublicBySlug).
+taskRouter.get('/grupos/username/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, grupo_controllers_1.getGrupoPublicoBySlug);
 // Owner-only: toggle whether your own profile/storefront is public.
 taskRouter.patch('/usuarios/me/perfil-publico', ...A, usuarios_controllers_1.setMeuPerfilPublico);
 // ─── Security dashboard routes (admin only) ───────────────────────────────────

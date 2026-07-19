@@ -20,12 +20,14 @@ interface ProdutoVariante {
   rotulo: string | null; preco: number | null; disponivel: number; ativo: boolean;
 }
 interface ProvenanciaRef { id: string; especie_nome?: string | null; imagem_url?: string | null }
+/** Public identity of the grupo a listing was published under. */
+interface GrupoRef { id: string; nome: string | null; username_slug: string | null }
 interface Produto {
   id: string; titulo: string | null; descricao: string | null;
   variantes?: ProdutoVariante[];
   preco_min?: number | null; preco: number | null; unidade: string | null;
   quantidade_disponivel: number;
-  vendedor?: UserRef | null; imagens: ProdutoImg[];
+  vendedor?: UserRef | null; grupo_vendedor?: GrupoRef | null; imagens: ProdutoImg[];
   avaliacao_media: number | null; avaliacao_count: number;
   plantio?: ProvenanciaRef | null; colheita?: ProvenanciaRef | null; processamento?: ProvenanciaRef | null;
 }
@@ -69,6 +71,7 @@ const emit = defineEmits<{
   (e: 'ver-produto', id: string): void
   (e: 'ver-provenancia', payload: { kind: ProvSlide['kind']; id: string }): void
   (e: 'go-vendedor', vendedor: UserRef | null): void
+  (e: 'go-grupo', grupo: GrupoRef | null): void
   (e: 'conversar', produto: Produto): void
   // Fired after a successful rating so the parent can re-seed any list it holds.
   (e: 'avaliado', payload: { id: string; media: number | null; total: number; nota: number }): void
@@ -117,20 +120,49 @@ const podeFalar = computed(() =>
 )
 const variantesCount = computed(() => props.produto.variantes?.length ?? 0)
 
+/**
+ * What one unit of a price actually is — "0,2 kg", "1 maço", "500 g".
+ *
+ * The unit alone was ambiguous for any variant that isn't exactly 1 of it: a
+ * 500 g pack rendered as "R$ 5,00 / g", reading as a per-gram price when it is
+ * the price of the pack. `quantidade_por_unidade` is what disambiguates it.
+ *
+ * pt-BR formatting with trailing zeros trimmed, so 1 stays "1" rather than
+ * "1,000" and 0.2 reads "0,2".
+ */
+function packLabel(v: ProdutoVariante | null | undefined): string {
+  const unidade = v?.unidade ?? props.produto.unidade ?? 'un'
+  const qtd = v?.quantidade_por_unidade
+  if (qtd == null || !Number.isFinite(Number(qtd))) return unidade
+  return `${Number(qtd).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${unidade}`
+}
+
+/** Single-variant card: the only pack there is. */
+const unidadeLabel = computed(() => packLabel(props.produto.variantes?.[0]))
+
+/**
+ * Multi-variant card: the pack the "desde" price refers to, i.e. the CHEAPEST
+ * variant — not `variantes[0]`, which is merely the first listed and may be a
+ * different size entirely. Picking the wrong one would attach a real price to
+ * the wrong quantity, which is worse than showing none.
+ */
+const unidadeLabelMin = computed(() => {
+  const comPreco = (props.produto.variantes ?? []).filter((v) => v?.preco != null)
+  if (comPreco.length === 0) return packLabel(props.produto.variantes?.[0])
+  return packLabel(comPreco.reduce((a, b) => (Number(b.preco) < Number(a.preco) ? b : a)))
+})
+
 function onVerProduto() {
   if (props.clickable) emit('ver-produto', props.produto.id)
 }
 
-// ── Cart stepper (same logic as Mercado's onCardStepperChange) ───────────────
-const stepperValue = computed(() =>
-  cartStore.quantityOf(props.produto.variantes?.[0]?.id ?? props.produto.id),
-)
-async function onStepperChange(v: number | null) {
+// ── Cart stepper ────────────────────────────────────────────────────────────
+// The cart is keyed by VARIANT, so every add has to name one. Single-variant
+// listings pick it implicitly; multi-variant ones ask, via the modal below.
+async function setQuantidadeVariante(variante: ProdutoVariante, v: number | null) {
   // Logged-out visitor (public profile/storefront) — the cart requires an account.
   if (!authStore.isAuthenticated) { message.info('Faça login para poder adicionar ao carrinho'); return }
   const produto = props.produto
-  const variante = produto.variantes?.[0]
-  if (!variante) return
   const anterior = cartStore.quantityOf(variante.id)
   const res = await cartStore.setQuantity(
     { id: produto.id, titulo: produto.titulo, vendedor: produto.vendedor ?? null },
@@ -149,6 +181,30 @@ async function onStepperChange(v: number | null) {
     message.success(`"${produto.titulo ?? 'Item'}" adicionado ao carrinho`)
   }
 }
+
+const stepperValue = computed(() =>
+  cartStore.quantityOf(props.produto.variantes?.[0]?.id ?? props.produto.id),
+)
+async function onStepperChange(v: number | null) {
+  const variante = props.produto.variantes?.[0]
+  if (!variante) return
+  await setQuantidadeVariante(variante, v)
+}
+
+// ── Variant picker (multi-variant listings) ─────────────────────────────────
+// Opened from the card instead of routing to the detail page: a route change
+// drops the shopper out of the shelf and loses their scroll position, and each
+// variant is its own cart line anyway, so several packs can be added in one
+// visit. Back closes it, like every other modal here.
+const showVariantesModal = ref(false)
+useBackButtonClose(showVariantesModal)
+
+/** Units of this listing already in the cart, summed across every variant. */
+const totalNoCarrinho = computed(() =>
+  (props.produto.variantes ?? []).reduce((s, v) => s + cartStore.quantityOf(v.id), 0),
+)
+function quantidadeDe(v: ProdutoVariante): number { return cartStore.quantityOf(v.id) }
+function precoDe(v: ProdutoVariante): string { return formatBRL(v.preco) }
 
 // ── Inline reviews accordion (lazy-loaded on first expand) ───────────────────
 const reviewsAberto = ref(false)
@@ -293,7 +349,22 @@ async function confirmarAvaliacao() {
         object-fit="cover"
       />
       <n-avatar v-else round :size="28" class="seller-avatar">{{ initialsFromUser(produto.vendedor) }}</n-avatar>
-      <span class="produto-seller-nome">{{ nomeUser(produto.vendedor) }}</span>
+      <div class="produto-seller-textos">
+        <span class="produto-seller-nome">{{ nomeUser(produto.vendedor) }}</span>
+        <!--
+          Grupo credit — the listing was published under a grupo's name, so say
+          so beneath the human who listed it. Amber is the lens colour used
+          app-wide for "acting as a grupo" (App.vue's theme override), so the
+          association reads the same here as it does inside the app. `.stop`
+          because the whole seller header is itself a link to the seller.
+        -->
+        <a
+          v-if="produto.grupo_vendedor"
+          class="produto-grupo-nome"
+          :class="{ 'is-link': !!produto.grupo_vendedor.username_slug }"
+          @click.stop="emit('go-grupo', produto.grupo_vendedor ?? null)"
+        >{{ produto.grupo_vendedor.nome ?? 'Grupo' }}</a>
+      </div>
     </div>
 
     <!-- Photo carousel + provenance slides. -->
@@ -345,10 +416,10 @@ async function confirmarAvaliacao() {
       <div class="produto-preco">
         <template v-if="variantesCount > 1">
           <span class="produto-preco-desde">desde</span>
-          {{ formatBRL(produto.preco_min) }}<span class="produto-unidade"> · {{ variantesCount }} opções</span>
+          {{ formatBRL(produto.preco_min) }}<span class="produto-unidade"> / {{ unidadeLabelMin }} · {{ variantesCount }} opções</span>
         </template>
         <template v-else>
-          {{ formatBRL(produto.preco) }}<span class="produto-unidade"> / {{ produto.unidade ?? 'un' }}</span>
+          {{ formatBRL(produto.preco) }}<span class="produto-unidade"> / {{ unidadeLabel }}</span>
         </template>
       </div>
 
@@ -423,9 +494,10 @@ async function confirmarAvaliacao() {
             size="small"
             type="primary"
             :disabled="produto.quantidade_disponivel < 1"
-            @click="onVerProduto"
+            @click="showVariantesModal = true"
           >
-            Ver opções ({{ variantesCount }})
+            Escolher opção ({{ variantesCount }})
+            <template v-if="totalNoCarrinho > 0">&nbsp;· {{ totalNoCarrinho }} no carrinho</template>
           </n-button>
         </template>
         <n-input-number
@@ -446,6 +518,53 @@ async function confirmarAvaliacao() {
       <!-- Extra content below the card body (e.g. the detail page's buy flow). -->
       <slot name="footer" />
     </div>
+
+    <!-- ══════════════ VARIANTES MODAL ══════════════ -->
+    <!--
+      One row per pack size, each with its own stepper: the cart is keyed by
+      variant, so this maps 1:1 onto cart lines and several packs can go in
+      without reopening. Sold-out variants stay visible but disabled — knowing
+      the 1 kg exists and is out is more useful than it silently vanishing.
+    -->
+    <n-modal
+      v-model:show="showVariantesModal"
+      preset="card"
+      :title="produto.titulo ?? 'Escolha a opção'"
+      class="variantes-modal"
+      size="small"
+      :bordered="false"
+    >
+      <div class="variantes-lista">
+        <div v-for="v in (produto.variantes ?? [])" :key="v.id" class="variante-opcao">
+          <div class="variante-opcao-info">
+            <span class="variante-opcao-pack">{{ packLabel(v) }}</span>
+            <span v-if="v.rotulo" class="variante-opcao-rotulo">{{ v.rotulo }}</span>
+            <span class="variante-opcao-preco">{{ precoDe(v) }}</span>
+            <span class="variante-opcao-estoque">
+              {{ v.disponivel > 0 ? `${v.disponivel} disponíveis` : 'esgotado' }}
+            </span>
+          </div>
+          <n-input-number
+            :value="quantidadeDe(v)"
+            :min="0"
+            :max="Math.max(0, v.disponivel)"
+            :disabled="v.disponivel < 1"
+            :show-button="true"
+            button-placement="both"
+            :input-props="numericKeypadInput"
+            size="small"
+            style="width: 130px;"
+            @update:value="(n: number | null) => setQuantidadeVariante(v, n)"
+          />
+        </div>
+      </div>
+      <template #footer>
+        <div class="variantes-footer">
+          <span>{{ totalNoCarrinho }} no carrinho</span>
+          <n-button size="small" type="primary" @click="showVariantesModal = false">Pronto</n-button>
+        </div>
+      </template>
+    </n-modal>
 
     <!-- ══════════════ AVALIAR MODAL ══════════════ -->
     <n-modal
@@ -560,6 +679,11 @@ async function confirmarAvaliacao() {
     &:hover
       background-color: rgba(255, 255, 255, 0.06)
 
+.produto-seller-textos
+  display: flex
+  flex-direction: column
+  min-width: 0    // let both lines ellipsis instead of stretching the row
+
 .produto-seller-nome
   font-size: 0.85rem
   color: rgba(255, 255, 255, 0.82)
@@ -567,6 +691,21 @@ async function confirmarAvaliacao() {
   white-space: nowrap
   overflow: hidden
   text-overflow: ellipsis
+
+// Grupo credit under the seller. Amber matches App.vue's grupo lens override
+// (#e8a24a), so "this belongs to a grupo" is the same colour everywhere.
+.produto-grupo-nome
+  font-size: 0.78rem
+  color: #e8a24a
+  font-weight: 600
+  white-space: nowrap
+  overflow: hidden
+  text-overflow: ellipsis
+
+  &.is-link
+    cursor: pointer
+    &:hover
+      text-decoration: underline
 
 // Photo carousel — `:deep` reaches into n-carousel's internals so its slide
 // container honours the fixed height and the images cover it.
@@ -650,6 +789,54 @@ async function confirmarAvaliacao() {
   color: #36ad6a
   font-weight: 700
   margin-top: 2px
+
+// ── Variant picker modal ────────────────────────────────────────────────────
+.variantes-lista
+  display: flex
+  flex-direction: column
+  gap: 10px
+
+.variante-opcao
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: 12px
+  padding: 10px 12px
+  border: 1px solid rgba(255, 255, 255, 0.1)
+  border-radius: 8px
+  background-color: rgba(255, 255, 255, 0.03)
+
+.variante-opcao-info
+  display: flex
+  flex-direction: column
+  gap: 2px
+  min-width: 0
+
+.variante-opcao-pack
+  font-weight: 700
+  font-size: 0.95rem
+  color: rgba(255, 255, 255, 0.92)
+
+.variante-opcao-rotulo
+  font-size: 0.8rem
+  opacity: 0.7
+
+.variante-opcao-preco
+  font-size: 0.9rem
+  color: #7fe7c4
+  font-weight: 600
+
+.variante-opcao-estoque
+  font-size: 0.75rem
+  opacity: 0.6
+
+.variantes-footer
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: 12px
+  font-size: 0.85rem
+  opacity: 0.8
 
 .produto-unidade
   color: rgba(255, 255, 255, 0.5)

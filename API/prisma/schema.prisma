@@ -168,6 +168,7 @@ model Usuario {
   variedades_criadas                   Variedade[]                        @relation("VariedadeCreator")
   variedades_banidas                   Variedade[]                        @relation("VariedadeBanner")
   nomes_populares_criados              EspecieNomePopular[]               @relation("EspecieNomePopularCreator")
+  produto_eventos                      ProdutoEvento[]                    @relation("ProdutoEventoAutor")
   // Notifications (Phase 11a)
   notificacoes                         Notificacao[]                      @relation("NotificacaoUsuario")
   // Seed-seller authorization queue (Lei 10.711/2003)
@@ -1269,6 +1270,7 @@ model ProdutoVenda {
   avaliacoes     AvaliacaoProduto[]
   fornece        GrupoOuUsuarioFornece[]
   denuncias      Denuncia[]                @relation("DenunciaProdutoAlvo")
+  eventos        ProdutoEvento[]
 
   @@index([usuario_vendedor_id])
   @@index([especie_id])
@@ -1496,6 +1498,32 @@ model ProdutoImagem {
 
   @@index([produto_id])
   @@map("produto_imagem")
+}
+
+// Append-only audit trail for a listing.
+//
+// The history modal used to be RECONSTRUCTED from current state (append-only
+// title/price rows plus stamped columns), which meant edits patched in place
+// left no trace at all — activating/deactivating, variant field edits,
+// unlinking a produção, changing the cover photo — and clearing
+// `aprovado_em` on re-approval erased the fact that it had ever been
+// approved. Events land here instead, so the log records what happened rather
+// than inferring it.
+//
+// `detalhe` is free text meant for display, not parsing.
+model ProdutoEvento {
+  id         String   @id @default(uuid()) @db.Uuid
+  produto_id String   @db.Uuid
+  tipo       String   @db.VarChar(60)
+  detalhe    String?  @db.Text
+  created_by String?  @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamp(3)
+
+  produto ProdutoVenda @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+  autor   Usuario?     @relation("ProdutoEventoAutor", fields: [created_by], references: [id], onDelete: SetNull)
+
+  @@index([produto_id, created_at])
+  @@map("produto_evento")
 }
 
 model Compra {

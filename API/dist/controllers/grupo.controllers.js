@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.updateGrupo = exports.updateGrupoBio = exports.getMinhasPermissoesGrupo = exports.getGrupo = exports.listMyGrupos = exports.createGrupo = void 0;
+exports.updateGrupo = exports.updateGrupoBio = exports.getMinhasPermissoesGrupo = exports.getGrupoPublicoBySlug = exports.getGrupo = exports.listMyGrupos = exports.createGrupo = void 0;
 const grupoService_1 = require("../services/grupo/grupoService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
@@ -58,6 +58,16 @@ const getGrupo = async (req, res) => {
     }
 };
 exports.getGrupo = getGrupo;
+/** Public grupo profile by slug — unauthenticated, linked from product cards. */
+const getGrupoPublicoBySlug = async (req, res) => {
+    try {
+        res.status(200).json(await grupoService_1.GrupoService.getPublicBySlug(req.params.username_slug));
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.getGrupoPublicoBySlug = getGrupoPublicoBySlug;
 /** The caller's own grants on the grupo — drives the per-surface access tags. */
 const getMinhasPermissoesGrupo = async (req, res) => {
     try {

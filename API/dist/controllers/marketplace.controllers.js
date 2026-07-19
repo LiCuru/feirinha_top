@@ -130,6 +130,7 @@ const searchProdutos = async (req, res) => {
             page: num(req.query.page),
             pageSize: num(req.query.page_size),
             vendedorSlug: typeof req.query.vendedor_slug === 'string' ? req.query.vendedor_slug : null,
+            grupoSlug: typeof req.query.grupo_slug === 'string' ? req.query.grupo_slug : null,
             // Surface this viewer's own rating per item so the Mercado card can
             // pre-fill the "Sua nota" stars (upsert obviousness — see service).
             forUserId: userId,
@@ -157,6 +158,7 @@ const searchProdutosPublic = async (req, res) => {
             page: num(req.query.page),
             pageSize: num(req.query.page_size),
             vendedorSlug: typeof req.query.vendedor_slug === 'string' ? req.query.vendedor_slug : null,
+            grupoSlug: typeof req.query.grupo_slug === 'string' ? req.query.grupo_slug : null,
             forUserId: null,
         }));
     }
@@ -378,12 +380,20 @@ const listMinhasVendas = async (req, res) => {
 };
 exports.listMinhasVendas = listMinhasVendas;
 // ── Lens approval flow (grupo `produtos / aprovar`) ─────────────────────────
+/**
+ * READING the queue only needs `produtos / visualizar` — stamping it still
+ * needs `aprovar` (see aprovarProduto below). The queue is the grupo's own
+ * shelf awaiting a decision; anyone trusted to see the shelf can see what is
+ * waiting on it, which is what makes "someone should approve this" visible to
+ * the group at all. Separation of duties is enforced on the ACTION, not on
+ * the view of it.
+ */
 const listProdutosPendentesAprovacao = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'produtos', 'aprovar');
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'produtos', 'visualizar');
         if (!grupoId) {
             res.status(400).json({ error: 'A fila de aprovação só existe no contexto de um grupo' });
             return;

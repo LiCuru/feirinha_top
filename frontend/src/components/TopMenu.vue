@@ -347,7 +347,10 @@ const activeTab = computed(() => {
   // perfil" bottom-menu option), so the Perfil tab highlights there. Other
   // sellers' profiles and single-product pages are part of the marketplace.
   if (route.name === 'user-profile') return ehDonoDoPerfil.value ? 'perfil' : 'mercado'
-  if (route.name === 'mercado' || route.name === 'produto') return 'mercado'
+  // A grupo's PUBLIC storefront (/g/:slug) is a marketplace surface, same as a
+  // seller's public profile — distinct from `grupo-perfil`, the members-only
+  // "Nosso perfil" that lives under the Perfil cluster below.
+  if (route.name === 'mercado' || route.name === 'produto' || route.name === 'grupo-publico') return 'mercado'
   // `grupos` / `atualizar-grupo` are sub-tabs of AtualizarPerfil, so the
   // top-level highlight is "perfil" for the whole Perfil-tab cluster.
   return 'perfil'
@@ -376,8 +379,16 @@ function handleTabChange(name: string) {
 async function performLogout() {
   try {
     await authStore.logout()
+    // Close the confirm modal BEFORE navigating: TopMenu unmounts as soon as
+    // the store drops the session (App.vue's showShell), and useBackButtonClose
+    // only reclaims its history entry while the modal is still open — leaving
+    // it open here would have that cleanup fire after the push and bounce the
+    // user back off the login page.
     showLogoutConfirm.value = false
-    router.push({ name: 'login' })
+    // `replace`, not `push`: the authenticated view behind us is dead once the
+    // session is gone (its route guard would just bounce back here), so it has
+    // no business sitting in the back stack.
+    await router.replace({ name: 'login' })
     message.success('Logout realizado com sucesso!')
   } catch {
     // Leave the modal open on failure so the user can retry without re-confirming.

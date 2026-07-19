@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.fetchUserProfiles = fetchUserProfiles;
+exports.fetchGrupoRefs = fetchGrupoRefs;
 exports.resolveUnidadeId = resolveUnidadeId;
 exports.decToNum = decToNum;
 const prismaClient_1 = require("../../prismaClient");
@@ -23,6 +24,34 @@ async function fetchUserProfiles(ids) {
         const p = (0, userProfileSelect_1.toUserProfile)(r);
         if (p)
             map.set(p.id, p);
+    }
+    return map;
+}
+/**
+ * Batch-resolve grupo ids to their public identity, mirroring
+ * `fetchUserProfiles`. ProdutoVenda holds `grupo_vendedor_id` as a bare scalar
+ * (no Prisma relation to Grupo), so the name has to come from a second query
+ * rather than an `include` — same shape the seller lookup already uses.
+ */
+async function fetchGrupoRefs(ids) {
+    const unique = [...new Set(ids.filter((x) => !!x))];
+    if (unique.length === 0)
+        return new Map();
+    const rows = await prismaClient_1.prisma.grupo.findMany({
+        where: { id: { in: unique } },
+        select: {
+            id: true,
+            username_slug: true,
+            grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
+        },
+    });
+    const map = new Map();
+    for (const r of rows) {
+        map.set(r.id, {
+            id: r.id,
+            nome: r.grupo_nomes[0]?.nome ?? null,
+            username_slug: r.username_slug,
+        });
     }
     return map;
 }

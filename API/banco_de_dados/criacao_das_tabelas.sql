@@ -1096,6 +1096,25 @@ CREATE TABLE produto_imagem (
 COMMENT ON TABLE produto_imagem IS 'Images associated with products';
 COMMENT ON COLUMN produto_imagem.principal IS 'Main/primary product image';
 
+-- produto_evento (append-only audit trail for a listing)
+-- The history modal used to be reconstructed from current state, so edits
+-- patched in place (ativo/destaque, variant fields, unlinking a produção,
+-- changing the cover photo) left no trace, and clearing aprovado_em on
+-- re-approval erased that it had ever been approved. Events are recorded here
+-- instead. `detalhe` is display text, not a parseable payload.
+CREATE TABLE produto_evento (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    produto_id UUID NOT NULL,
+    tipo VARCHAR(60) NOT NULL,
+    detalhe TEXT,
+    created_by UUID,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE produto_evento IS 'Append-only audit trail of listing edits';
+COMMENT ON COLUMN produto_evento.tipo IS 'Event kind, e.g. titulo_alterado / aprovado / enviado_para_aprovacao';
+COMMENT ON COLUMN produto_evento.detalhe IS 'Human-readable detail for display; not parsed';
+
 -- usuario_sementes_autorizacao
 -- Authorization queue for users who want to list `produto_venda.semente_crioula = true`
 -- rows. Brazil's Lei 10.711/2003 (Lei de Sementes e Mudas) and Decreto 10.586/2020
@@ -3209,6 +3228,18 @@ ADD CONSTRAINT fk_produto_imagem_deleted_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+ALTER TABLE produto_evento
+ADD CONSTRAINT fk_produto_evento_produto_id
+    FOREIGN KEY (produto_id)
+    REFERENCES produto_venda(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE produto_evento
+ADD CONSTRAINT fk_produto_evento_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
 -- usuario_sementes_autorizacao FKs
 ALTER TABLE usuario_sementes_autorizacao
 ADD CONSTRAINT fk_usuario_sementes_autorizacao_usuario_id
@@ -4357,6 +4388,7 @@ CREATE INDEX IF NOT EXISTS idx_produto_created_at ON produto_venda(created_at DE
 
 CREATE INDEX IF NOT EXISTS idx_produto_imagem_produto_id ON produto_imagem(produto_id);
 CREATE INDEX IF NOT EXISTS idx_produto_imagem_ordem ON produto_imagem(produto_id, ordem);
+CREATE INDEX IF NOT EXISTS idx_produto_evento_produto_id ON produto_evento(produto_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_plantio_imagem_plantio_id ON plantio_imagem(plantio_id);
 CREATE INDEX IF NOT EXISTS idx_plantio_imagem_ordem ON plantio_imagem(plantio_id, ordem);
 CREATE INDEX IF NOT EXISTS idx_colheita_imagem_colheita_id ON colheita_imagem(colheita_id);

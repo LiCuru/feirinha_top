@@ -45,6 +45,15 @@ export const getGrupo = async (req: Request, res: Response): Promise<void> => {
     }
 };
 
+/** Public grupo profile by slug — unauthenticated, linked from product cards. */
+export const getGrupoPublicoBySlug = async (req: Request, res: Response): Promise<void> => {
+    try {
+        res.status(200).json(await GrupoService.getPublicBySlug(req.params.username_slug));
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
 /** The caller's own grants on the grupo — drives the per-surface access tags. */
 export const getMinhasPermissoesGrupo = async (req: Request, res: Response): Promise<void> => {
     try {

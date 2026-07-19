@@ -863,6 +863,7 @@ async function seedChat(compraId: string, buyerId: string, sellerId: string, scr
 // ─── Reset ────────────────────────────────────────────────────────────────────
 // ─── Lens / grupo — Associação com produção, finanças e anúncios coletivos ───
 const GRUPO_NOME = 'Associação Feirinha da Esquina';
+const GRUPO_SLUG = 'associacao-feirinha-da-esquina';
 
 async function grantGrupo(grupoId: string, granterId: string, userId: string, funcionalidade: string, acesso: string): Promise<void> {
     const [f, a] = await Promise.all([
@@ -906,7 +907,10 @@ async function seedGrupoLens(
     if (jaExiste) { substep('grupo já existe — pulando a fase do grupo'); return; }
 
     substep('grupo + membros…');
-    const grupo = await GrupoService.create(maria, { nome: GRUPO_NOME } as any);
+    // `slug` matters: it is the grupo's public handle, and /g/:slug (the public
+    // storefront that product cards link to) can only resolve a grupo that has
+    // one. Seeding without it left the grupo credit on every card inert.
+    const grupo = await GrupoService.create(maria, { nome: GRUPO_NOME, slug: GRUPO_SLUG } as any);
     counters.grupos++;
     await grantGrupo(grupo.id, maria, jose, 'plantas', 'gerenciar');
     await grantGrupo(grupo.id, maria, jose, 'produtos', 'gerenciar');

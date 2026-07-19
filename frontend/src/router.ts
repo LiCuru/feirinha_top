@@ -56,6 +56,11 @@ const routes: RouteRecordRaw[] = [
   // public (the page itself enforces the private/public gate). Logged-in users
   // see the full experience.
   { path: '/u/:slug',                name: 'user-profile',    component: () => import('./views/UserProfile.vue') },
+  // Public: a grupo's storefront, the counterpart of /u/:slug. No auth guard —
+  // product cards credit the grupo that listed them, and those cards are
+  // visible logged-out on a seller's storefront, so the link has to resolve for
+  // everyone. Serves only the public subset (GrupoService.getPublicBySlug).
+  { path: '/g/:slug',                name: 'grupo-publico',   component: () => import('./views/GrupoPublico.vue') },
   { path: '/seguranca',       name: 'seguranca',       component: () => import('./views/SecurityDashboard.vue'), meta: { requiresAuth: true, requiresAdmin: true } },
   { path: '/moderacao',       name: 'moderacao',       component: () => import('./views/Moderacao.vue'),        meta: { requiresAuth: true, requiresModeration: true } },
   { path: '/reset-password',  name: 'reset-password',  component: () => import('./views/ResetPassword.vue') },

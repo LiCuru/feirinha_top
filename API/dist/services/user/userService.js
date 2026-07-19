@@ -68,7 +68,42 @@ class UserService {
             throw new errorHandler_1.NotFoundError('Usuário não encontrado');
         }
         const { usuario_bios, ...rest } = usuario;
-        return { ...rest, bio: usuario_bios[0]?.bio ?? null };
+        // Grupos this person actually SELLS under — derived from their listings,
+        // not from the membership table. Membership itself is private (only
+        // fellow members can read the roster); a published, approved listing is
+        // already public and openly credits the grupo, so surfacing that same
+        // association here reveals nothing new. A buyer who has merely joined a
+        // grupo is not exposed by this.
+        const listagens = await prismaClient_1.prisma.produtoVenda.findMany({
+            where: {
+                usuario_vendedor_id: usuario.id,
+                grupo_vendedor_id: { not: null },
+                ativo: true,
+                // Group listings only go live once approved — an unapproved one
+                // is not public, so it must not leak the association either.
+                aprovado_em: { not: null },
+            },
+            select: { grupo_vendedor_id: true },
+            distinct: ['grupo_vendedor_id'],
+        });
+        const grupoIds = listagens
+            .map((l) => l.grupo_vendedor_id)
+            .filter((id) => !!id);
+        const grupos = grupoIds.length
+            ? (await prismaClient_1.prisma.grupo.findMany({
+                where: { id: { in: grupoIds } },
+                select: {
+                    id: true,
+                    username_slug: true,
+                    grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
+                },
+            })).map((g) => ({
+                id: g.id,
+                nome: g.grupo_nomes[0]?.nome ?? null,
+                username_slug: g.username_slug,
+            }))
+            : [];
+        return { ...rest, bio: usuario_bios[0]?.bio ?? null, grupos };
     }
     /** Owner-only: flip the public-storefront flag on the caller's own profile. */
     static async setPerfilPublico(userId, publico) {

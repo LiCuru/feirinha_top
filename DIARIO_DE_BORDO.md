@@ -1,0 +1,154 @@
+# Diário de bordo
+
+O que foi entregue, dia a dia. Mais recente primeiro.
+
+Este arquivo existe porque o trabalho de um dia raramente *parece* muito quando
+o dia acaba — boa parte dele é invisível de fora (uma regra de permissão, uma
+tabela de auditoria, um bug de ordenação no seed). O histórico do git guarda os
+commits; este arquivo guarda o que eles significam.
+
+**Como manter:** ao final de um dia de trabalho, acrescente uma seção no topo.
+Registre o que passou a funcionar, não os arquivos que mudaram — o git já sabe
+os arquivos. Se um dia foi de diagnóstico e não de código, registre isso também:
+descobrir *por que* algo quebra é entrega.
+
+Números de arquivos/linhas vêm de `git log --shortstat` e servem só de escala,
+nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
+
+---
+
+## 2026-07-19 (hoje) — grupos como identidade pública, aprovação com dentes
+`57 arquivos · +2.337 / −206` · commits `0d0db49`, `fcf7ffa`, `f348470`
+
+**Permissões de grupo — o bug que travava o trabalho coletivo**
+- Adicionar foto a um anúncio do grupo devolvia `403` para qualquer membro que
+  não fosse quem criou o anúncio. A checagem comparava só `usuario_vendedor_id`.
+  Agora anúncios do grupo são geridos coletivamente por quem tem
+  `produtos / gerenciar` — espelhando a regra que já valia para plantas.
+  Atinge as seis rotas de mutação (editar, fotos, capa).
+- Quem tem `produtos / visualizar` passa a **ver** a fila de aprovação. Aprovar
+  continua exigindo `aprovar`: a separação de responsabilidades ficou na ação,
+  não na visão dela.
+
+**Identidade pública dos grupos**
+- Página pública do grupo em `/g/:slug` — o equivalente do `/u/:slug` de pessoa.
+  Endpoint sem autenticação, servindo só o subconjunto público (nome, bio, logo,
+  vitrine). CNPJ, PIX, endereços e lista de membros seguem atrás de `/auth`.
+- Card de produto credita o grupo abaixo do vendedor, no âmbar do contexto de
+  grupo, com link para a página pública.
+- Perfil de pessoa mostra os grupos sob os quais ela vende — derivado dos
+  anúncios publicados, **não** da tabela de membros: um anúncio no ar já
+  credita o grupo publicamente, então isso não expõe nada novo. Quem só é
+  membro (sem anúncios) não aparece.
+
+**Fluxo de aprovação**
+- Qualquer edição em anúncio de grupo devolve o anúncio para a fila. O que o
+  grupo aprovou deixou de ser o que iria ao ar. Vale inclusive para quem aprovou.
+- Modal de confirmação antes de aprovar; botão "voltar" fecha o modal.
+
+**Auditoria (`produto_evento`)**
+- Nova tabela append-only: schema Prisma, `criacao_das_tabelas.sql` e banco em
+  produção (SQL cirúrgico idempotente, sem `db push`).
+- O histórico era *reconstruído* do estado atual, então edições feitas no lugar
+  não deixavam rastro — ativar/desativar, destaque, campos de variante,
+  desvincular produção, trocar a capa. E limpar `aprovado_em` apagava o registro
+  de que o anúncio já tinha sido aprovado. Agora isso é gravado como evento.
+- O histórico derivado continua ativo, então anúncios antigos mantêm o passado.
+
+**Variantes e UX de compra**
+- Preço no card passa a nomear o **pacote**, não só a unidade: `R$ 7,00 / 500 g`
+  em vez de `R$ 7,00 / g` — que lia como preço por grama. No card multi-variante
+  o pacote mostrado é o da variante mais barata, que é a que `preco_min` indica.
+- Card com variantes ganhou o mesmo seletor dos demais; tocar abre um modal que
+  lista cada pacote com seu próprio contador. O número no card soma as variantes.
+- Aviso no topo agora aparece também ao diminuir e ao remover, não só ao somar.
+
+**Navegação e leitura**
+- Títulos fixos abaixo do menu em nove telas (componente `TituloSticky`).
+- Voltar de um plantio/colheita/processamento devolve a pessoa ao card de onde
+  saiu; a Feirinha guarda a posição de rolagem ao trocar de aba e ao sair da rota.
+- Etiquetas de acesso por tela ("Você pode gerenciar" / "Você pode visualizar"),
+  fixadas no canto superior direito.
+- Swipe lateral em Mercado passou a incluir "Aprovar Anúncios", que ficava
+  inalcançável; o gesto lembra em que sub-aba você estava.
+- Logout volta para a tela de login — a navegação existia mas era desfeita por
+  uma limpeza de histórico do modal de confirmação.
+
+**Correções de dados / seed**
+- Nomes populares faltando em Finanças (`Brassica oleracea` aparecia como
+  binômio latino). Causa: `seedNomesPopulares` rodava **antes** de
+  `seedGrupoLens`, então as espécies do grupo ainda não existiam. Corrigido o
+  ordenamento e completado o mapa.
+- Grupo semeado sem `username_slug`, o que deixaria o link do grupo inerte.
+
+---
+
+## 2026-07-17 — o contexto de grupo passa a funcionar de ponta a ponta
+`54 arquivos · +1.977 / −168` · commits `d928fe2`, `325752d`
+
+- "Lente" de grupo: alternar entre agir como você e agir como o grupo, com
+  persistência, header `x-grupo-contexto` e tingimento âmbar em todo o app.
+- `GrupoContexto` store, seletor de identidade no topo, faixa "Atuando como".
+- Mercado, Minhas Plantas e Finanças passam a ler e escrever pela lente.
+- Suíte `grupoLens.test.ts` (245 linhas) cobrindo o comportamento.
+- Bateria de testes voltou ao verde (`tests/setup.ts` reescrito).
+
+## 2026-07-16 — documentação sobre sustentar o projeto
+`6 arquivos · +336` · commit `905faa4`
+
+- `ON_MAINTAINING_IT`, `ON_SAYING_NEXT_YEAR`, `ON_THE_GRIND`, `ON_THE_PACE`.
+- Dia de escrita, não de código. Fica registrado como trabalho.
+
+## 2026-07-15 — sobre culpa e descanso
+`3 arquivos · +142` · commit `448256f`
+
+- `ON_THE_RIGHT_TO_REST`, `ON_WASTED_TIME`.
+
+## 2026-07-14 — Minhas Finanças reorganizado
+`55 arquivos · +2.989 / −4.078` · commits `24327ae`, `c271176`
+
+- Entradas de gastos e ganhos, saldo por espécie, edição inline.
+- `GastosResumo.test.ts` (306 linhas) e limpeza grande de testes antigos —
+  o saldo negativo de linhas é remoção de código morto.
+
+## 2026-07-13 — decisões registradas
+`5 arquivos · +245` · commit `205e91c`
+
+- `DECISION_LOG.md`, `CONCLUSIONS.md`, `ON_THE_HURRY.md`.
+
+## 2026-07-12 — estratégia de entrega e refatoração do shell
+`14 arquivos · +1.443 / −742` · commits `e922bfb`, `9e107ff`, `bcbb1ba`
+
+- `DELIVERY_ROADMAP` reescrito; caminho mais leve definido.
+- `App.vue` e `MinhasPlantas.vue` reestruturados (525 linhas mexidas) — é daqui
+  que vem o shell flex que segura menu no topo e barra embaixo.
+
+## 2026-07-09 — validação de MVP com quem planta
+`6 arquivos · +858 / −18` · commits `5bee212`, `b7e7c18`, `0f24fad`
+
+- `MVP_VALIDATION_STRATEGY`, cronograma de entrega, notas de aproximação
+  com agricultores.
+
+## 2026-07-08 — PWA e dúvidas de MVP
+`37 arquivos · +1.612 / −40` · commits `7a1a879`, `8c64056`
+
+- `manifest.webmanifest`, ícones, app instalável.
+- `AtualizarGrupo` e `MeusGrupos` ganham corpo (224 e 80 linhas).
+
+## 2026-07-06 — área deslogada
+`26 arquivos · +1.068 / −102` · commits `1a22e3a`, `cdf909f`
+
+- Vitrine pública para quem não tem conta: `PublicUsuarios`, `PublicProdutos`,
+  perfil público de vendedor, abas na tela de login.
+- Ícones dos menus e ajustes em Minhas Finanças.
+
+## 2026-07-01 — madrugada
+`15 arquivos · +635 / −101` · commit `2daf88e`
+
+---
+
+## Antes disso
+
+`git log --since="2026-06-01" --date=short --pretty=format:"%ad %s"` cobre o
+resto. Junho terminou com produto artesanal e o fluxo de adicionar anúncio
+(`601566b`, `f74f7cf`, 29/06).

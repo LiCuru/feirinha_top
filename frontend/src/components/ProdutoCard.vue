@@ -177,8 +177,21 @@ async function setQuantidadeVariante(variante: ProdutoVariante, v: number | null
     message.error(res.error ?? 'Não foi possível atualizar o carrinho')
     return
   }
-  if (typeof v === 'number' && Number.isFinite(v) && v > anterior) {
-    message.success(`"${produto.titulo ?? 'Item'}" adicionado ao carrinho`)
+  // Feedback on every direction, not just adds: in the picker several packs of
+  // the same listing sit side by side, so a silent decrease leaves the shopper
+  // unsure whether the tap registered on the row they meant.
+  const depois = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0
+  // Name the pack only when there is more than one — otherwise the message for
+  // an ordinary single-variant card would gain noise it doesn't need.
+  const alvo = variantesCount.value > 1
+    ? `"${produto.titulo ?? 'Item'}" (${packLabel(variante)})`
+    : `"${produto.titulo ?? 'Item'}"`
+  if (depois > anterior) {
+    message.success(`${alvo} adicionado ao carrinho`)
+  } else if (depois === 0 && anterior > 0) {
+    message.warning(`${alvo} removido do carrinho`)
+  } else if (depois < anterior) {
+    message.info(`${alvo} — quantidade reduzida para ${depois}`)
   }
 }
 
@@ -487,19 +500,41 @@ async function confirmarAvaliacao() {
         <div v-else class="muted">Sem avaliações.</div>
       </div>
 
-      <!-- Cart stepper — single-variant inline; multi-variant opens the product. -->
+      <!--
+        Cart stepper. Single-variant edits the cart directly; multi-variant
+        wears the SAME control so the shelf reads uniformly, but every
+        interaction opens the picker instead — with several packs there is no
+        single line for +/- to act on. Its value is the total across variants.
+      -->
       <div v-if="showStepper" class="produto-acoes-inline">
-        <template v-if="variantesCount > 1">
-          <n-button
-            size="small"
-            type="primary"
+        <div v-if="variantesCount > 1" class="variantes-trigger">
+          <n-input-number
+            :value="totalNoCarrinho"
+            :min="0"
+            :max="Math.max(0, produto.quantidade_disponivel)"
             :disabled="produto.quantidade_disponivel < 1"
+            :show-button="true"
+            button-placement="both"
+            :input-props="numericKeypadInput"
+            readonly
+            size="small"
+            style="width: 130px;"
+          />
+          <!--
+            Transparent hit target over the whole control. Covering it outright
+            beats relying on clicks bubbling out of n-input-number's internals:
+            every part of the stepper — the field and both buttons — has to
+            open the picker, and a missed spot would silently do nothing.
+          -->
+          <button
+            v-if="produto.quantidade_disponivel >= 1"
+            type="button"
+            class="variantes-trigger-hit"
+            title="Escolher opção"
+            aria-label="Escolher opção"
             @click="showVariantesModal = true"
-          >
-            Escolher opção ({{ variantesCount }})
-            <template v-if="totalNoCarrinho > 0">&nbsp;· {{ totalNoCarrinho }} no carrinho</template>
-          </n-button>
-        </template>
+          />
+        </div>
         <n-input-number
           v-else
           :value="stepperValue"
@@ -790,6 +825,20 @@ async function confirmarAvaliacao() {
   font-weight: 700
   margin-top: 2px
 
+// Multi-variant stepper: the real control underneath, with a transparent hit
+// target on top so any tap routes to the picker.
+.variantes-trigger
+  position: relative
+  display: inline-flex
+
+.variantes-trigger-hit
+  position: absolute
+  inset: 0
+  padding: 0
+  border: none
+  background: transparent
+  cursor: pointer
+
 // ── Variant picker modal ────────────────────────────────────────────────────
 .variantes-lista
   display: flex
@@ -805,6 +854,12 @@ async function confirmarAvaliacao() {
   border: 1px solid rgba(255, 255, 255, 0.1)
   border-radius: 8px
   background-color: rgba(255, 255, 255, 0.03)
+
+  // Naive left-aligns the field even with buttons on both sides, which leaves
+  // the quantity hugging the "−". Centre it so it reads as the value between
+  // the two controls. `:deep` because the input element is naive's, not ours.
+  :deep(.n-input__input-el)
+    text-align: center
 
 .variante-opcao-info
   display: flex

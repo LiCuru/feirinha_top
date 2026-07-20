@@ -8,7 +8,7 @@
     <n-card class="profile-card" :bordered="false" size="huge">
       <div class="rows">
         <p class="intro">
-          Contribua com o que você sabe para os dados colaborativos. Assim outras pessoas também vão poder cultivar melhor.
+          Compartilhe dicas cultivo para que outras pessoas também possam plantar.
         </p>
 
         <div class="campo">

@@ -69,9 +69,7 @@
              content, so they earned their own sub-tab. -->
         <template v-else-if="activeSubTab === 'zarc'">
             <div class="container">
-                <TituloSticky texto="Risco ZARC">
-                    <h1 class="titulo">Risco ZARC</h1>
-                </TituloSticky>
+                <TituloSticky texto="Risco ZARC" />
             </div>
             <div class="container">
                 <p class="zarc-hub-intro">
@@ -103,9 +101,7 @@
         <template v-else>
         <AcessoTag :nivel="acessoDe('plantas')" />
         <div class="container">
-            <TituloSticky :texto="grupoContexto ? 'Nossa Produção' : 'Minha produção'">
-                <h1 class="titulo">{{ grupoContexto ? 'Nossa Produção' : 'Minha produção' }}</h1>
-            </TituloSticky>
+            <TituloSticky :texto="grupoContexto ? 'Nossa Produção' : 'Minha produção'" />
         </div>
 
         <!-- Search bar — sticky at the top of the tab so users can find a plant

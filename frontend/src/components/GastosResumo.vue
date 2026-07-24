@@ -1,9 +1,7 @@
 <template>
     <div class="gastos-resumo">
         <AcessoTag :nivel="acessoDe('financeiro')" />
-        <TituloSticky :texto="grupoContexto ? 'Nossas Finanças' : 'Minhas finanças'">
-            <h1 class="titulo">{{ grupoContexto ? 'Nossas Finanças' : 'Minhas finanças' }}</h1>
-        </TituloSticky>
+        <TituloSticky :texto="grupoContexto ? 'Nossas Finanças' : 'Minhas finanças'" />
 
         <!-- Filtro de período: presets rápidos + intervalo personalizado.
              Fica SEMPRE montado (fora do v-if de loading) — senão o date-picker

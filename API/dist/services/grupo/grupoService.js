@@ -210,11 +210,34 @@ class GrupoService {
             throw new errorHandler_1.NotFoundError('Grupo');
         const { grupo_nomes, grupo_bios, grupo_imagens, ...rest } = grupo;
         const logo = grupo_imagens[0]?.imagem;
+        // Contacts the grupo explicitly marked público — the identity header
+        // on /g/:slug renders them. Everything else stays members-only.
+        const [whatsapps, redesSociais, enderecoPrincipal] = await Promise.all([
+            prismaClient_1.prisma.grupoWhatsapp.findMany({
+                where: { grupo_id: grupo.id, deleted_at: null, publico: true },
+                orderBy: { added_at: 'desc' },
+                select: { id: true, whatsapp_number: true },
+            }),
+            prismaClient_1.prisma.grupoSocialProfile.findMany({
+                where: { grupo_id: grupo.id, deleted_at: null, publico: true },
+                orderBy: { added_at: 'desc' },
+                select: { id: true, social_profile: true },
+            }),
+            // Only the header's display address, and only if público.
+            prismaClient_1.prisma.grupoEndereco.findFirst({
+                where: { grupo_id: grupo.id, deleted: false, principal: true, publico: true },
+                orderBy: { created_at: 'desc' },
+                include: { endereco: true },
+            }),
+        ]);
         return {
             ...rest,
             nome: grupo_nomes[0]?.nome ?? null,
             bio: grupo_bios[0]?.bio ?? null,
             logo_url: logo && !logo.deleted ? logo.imagem_url : null,
+            whatsapps,
+            redes_sociais: redesSociais,
+            endereco: enderecoPrincipal?.endereco ?? null,
         };
     }
     /**

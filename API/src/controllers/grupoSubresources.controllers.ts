@@ -64,7 +64,7 @@ export const listGrupoEnderecos = async (req: Request, res: Response): Promise<v
 export const addGrupoEndereco = async (req: Request, res: Response): Promise<void> => {
     try {
         if (!authed(req, res)) return;
-        const { cep, complemento, nome } = req.body ?? {};
+        const { cep, complemento, nome, publico, horario } = req.body ?? {};
         if (typeof cep !== 'string') {
             res.status(400).json({ error: 'CEP é obrigatório' });
             return;
@@ -75,8 +75,21 @@ export const addGrupoEndereco = async (req: Request, res: Response): Promise<voi
             cep,
             typeof complemento === 'string' && complemento.trim() ? complemento.trim() : undefined,
             typeof nome === 'string' && nome.trim() ? nome.trim() : undefined,
+            publico === true,
+            typeof horario === 'string' && horario.trim() ? horario.trim() : undefined,
         );
         res.status(201).json({ message: 'Endereço adicionado', endereco });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+/** Mark ONE address as the identity header's display address. */
+export const setGrupoEnderecoPrincipal = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        await GrupoEnderecoService.setPrincipal(userId(req), req.params.grupoId, req.params.enderecoId);
+        res.status(200).json({ message: 'Endereço principal atualizado' });
     } catch (error) {
         handleServiceError(error, res);
     }
@@ -111,7 +124,7 @@ export const addGrupoSocial = async (req: Request, res: Response): Promise<void>
             res.status(400).json({ error: 'social_profile é obrigatório' });
             return;
         }
-        const result = await GrupoSocialProfileService.add(userId(req), req.params.grupoId, social_profile);
+        const result = await GrupoSocialProfileService.add(userId(req), req.params.grupoId, social_profile, req.body?.publico === true);
         res.status(201).json({ message: 'Rede social adicionada', social_profile: result });
     } catch (error) {
         handleServiceError(error, res);
@@ -147,7 +160,7 @@ export const addGrupoWhatsapp = async (req: Request, res: Response): Promise<voi
             res.status(400).json({ error: 'whatsapp_number é obrigatório' });
             return;
         }
-        const result = await GrupoWhatsappService.add(userId(req), req.params.grupoId, whatsapp_number);
+        const result = await GrupoWhatsappService.add(userId(req), req.params.grupoId, whatsapp_number, req.body?.publico === true);
         res.status(201).json({ message: 'WhatsApp adicionado', whatsapp: result });
     } catch (error) {
         handleServiceError(error, res);

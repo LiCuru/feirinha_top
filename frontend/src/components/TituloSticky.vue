@@ -1,52 +1,46 @@
 <template>
   <!--
-    View title that leaves a compact copy of itself pinned under the top menu
-    once the real heading scrolls away — the same affordance UserProfile gives
-    the seller header, so "where am I" survives a long scroll on every screen
-    that has a title.
+    Compact title strip, PERMANENTLY pinned just beneath the top menu. It used
+    to appear only after the real in-flow heading scrolled away; now the strip
+    IS the title — views pass no visible heading of their own, only the `texto`.
 
-    The real heading goes in the default slot and keeps the host view's own
-    scoped styling (slot content compiles in the parent's scope). Only the
-    pinned copy is styled here, and it is deliberately a compact strip rather
-    than a clone of the h1 — a full-size heading pinned to the viewport eats
-    too much of a phone screen.
+    The strip is position:fixed (out of flow), so the in-flow spacer below
+    reserves an equal height and keeps the first row of content from hiding
+    under the strip at scroll-top. Tapping the strip returns to the top.
   -->
-  <div ref="ancora">
-    <slot />
-  </div>
+  <div class="titulo-sticky-spacer" :style="{ height: alturaFaixa + 'px' }" aria-hidden="true" />
 
-  <transition name="titulo-sticky-fade">
-    <div
-      v-if="fixado"
-      class="titulo-sticky"
-      :style="{ top: menuHeight + 'px' }"
-      @click="scrollTop"
-    >
-      <span class="titulo-sticky-texto">{{ texto }}</span>
-    </div>
-  </transition>
+  <div
+    ref="faixa"
+    class="titulo-sticky"
+    :style="{ top: menuHeight + 'px' }"
+    @click="scrollTop"
+  >
+    <span class="titulo-sticky-texto">{{ texto }}</span>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 
 defineProps<{
-  /** Plain-text form of the heading, rendered in the pinned strip. */
+  /** The heading text, rendered in the pinned strip. */
   texto: string
 }>()
 
-const ancora = ref<HTMLElement | null>(null)
-const fixado = ref(false)
+const faixa = ref<HTMLElement | null>(null)
 // Measured top-menu height so the strip pins to its exact bottom edge. The menu
 // is a flex child of the app shell (App.vue) whose height changes with whatever
 // each view teleports into its icons row, so a hardcoded offset would sit wrong
 // on exactly the views that teleport a sub-tab strip.
 const menuHeight = ref(0)
-let observer: IntersectionObserver | null = null
+// The strip's own rendered height, mirrored into the in-flow spacer.
+const alturaFaixa = ref(0)
 
-function measureMenu() {
-  const el = document.querySelector('.containerDoContainer') as HTMLElement | null
-  menuHeight.value = el ? el.getBoundingClientRect().height : 0
+function medir() {
+  const menu = document.querySelector('.containerDoContainer') as HTMLElement | null
+  menuHeight.value = menu ? menu.getBoundingClientRect().height : 0
+  alturaFaixa.value = faixa.value?.offsetHeight ?? 0
 }
 
 function scrollTop() {
@@ -56,29 +50,28 @@ function scrollTop() {
   else window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
-onMounted(() => {
-  measureMenu()
-  if (!ancora.value) return
-  observer = new IntersectionObserver(
-    ([entry]) => { fixado.value = !entry?.isIntersecting },
-    // Scrolling happens inside #app-scroll, so observe relative to it. The top
-    // menu sits above that container, hence no top rootMargin.
-    { root: document.getElementById('app-scroll'), threshold: 0 },
-  )
-  observer.observe(ancora.value)
-  window.addEventListener('resize', measureMenu)
-  window.addEventListener('orientationchange', measureMenu)
+onMounted(async () => {
+  // Wait a tick so the strip is laid out before we read its height.
+  await nextTick()
+  medir()
+  window.addEventListener('resize', medir)
+  window.addEventListener('orientationchange', medir)
 })
 
 onBeforeUnmount(() => {
-  observer?.disconnect()
-  window.removeEventListener('resize', measureMenu)
-  window.removeEventListener('orientationchange', measureMenu)
+  window.removeEventListener('resize', medir)
+  window.removeEventListener('orientationchange', medir)
 })
 </script>
 
 <style scoped lang="sass">
 $tablet: 640px
+
+// In-flow placeholder that reserves the fixed strip's height. Zero content, so
+// only the inline `height` matters.
+.titulo-sticky-spacer
+  flex: none
+  width: 100%
 
 // Mirrors UserProfile's `.sticky-seller` geometry so the two read as the same
 // affordance: full-bleed dark strip on phones, capped to the app's content
@@ -88,13 +81,15 @@ $tablet: 640px
   left: 50%
   transform: translateX(-50%)
   width: 100vw
-  z-index: 999
+  // Above scrolling content, but BELOW AcessoTag (z 20) so a screen's access
+  // badge (top-right, same band) stays visible over the strip instead of being
+  // covered by it.
+  z-index: 15
   display: flex
   align-items: center
   justify-content: center
   padding: 6px 14px
   background-color: rgb(24, 24, 28)
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1)
   cursor: pointer
   @media (min-width: $tablet)
     width: 45rem
@@ -106,13 +101,4 @@ $tablet: 640px
   white-space: nowrap
   overflow: hidden
   text-overflow: ellipsis
-
-.titulo-sticky-fade-enter-active,
-.titulo-sticky-fade-leave-active
-  transition: opacity 0.18s ease, transform 0.18s ease
-
-.titulo-sticky-fade-enter-from,
-.titulo-sticky-fade-leave-to
-  opacity: 0
-  transform: translate(-50%, -6px)
 </style>

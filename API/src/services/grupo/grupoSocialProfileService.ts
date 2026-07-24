@@ -12,11 +12,11 @@ export class GrupoSocialProfileService {
         return prisma.grupoSocialProfile.findMany({
             where: { grupo_id: grupoId, deleted_at: null },
             orderBy: { added_at: 'desc' },
-            select: { id: true, social_profile: true, added_at: true },
+            select: { id: true, social_profile: true, publico: true, added_at: true },
         });
     }
 
-    static async add(usuarioId: string, grupoId: string, socialProfile: string) {
+    static async add(usuarioId: string, grupoId: string, socialProfile: string, publico = false) {
         await GrupoAuthService.assertCanManage(usuarioId, grupoId);
 
         const trimmed = (socialProfile ?? '').trim();
@@ -31,9 +31,10 @@ export class GrupoSocialProfileService {
             data: {
                 grupo_id: grupoId,
                 social_profile: trimmed,
+                publico,
                 added_by: usuarioId,
             },
-            select: { id: true, social_profile: true, added_at: true },
+            select: { id: true, social_profile: true, publico: true, added_at: true },
         });
     }
 

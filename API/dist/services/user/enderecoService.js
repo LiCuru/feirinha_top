@@ -110,7 +110,7 @@ class EnderecoService {
      * Cria um novo endereço buscando todas as informações disponíveis
      */
     async createEndereco(data) {
-        const { cep, complemento, nome, created_by } = data;
+        const { cep, complemento, nome, horario, created_by } = data;
         // Validar CEP
         if (!this.validateCep(cep)) {
             throw new errorHandler_1.ValidationError('CEP inválido. Deve conter 8 dígitos.');
@@ -143,6 +143,7 @@ class EnderecoService {
                 regiao: estadoInfo?.regiao || null,
                 ibge_code: viaCepData.ibge || null,
                 nome: nome || null,
+                horario: horario || null,
                 latitude: coordinates?.latitude || null,
                 longitude: coordinates?.longitude || null,
                 created_by: created_by

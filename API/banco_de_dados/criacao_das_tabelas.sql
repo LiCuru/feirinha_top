@@ -73,6 +73,8 @@ CREATE TABLE usuario_whatsapp (
     usuario_id UUID NOT NULL,
     whatsapp_number VARCHAR(30) NOT NULL,
     on_display BOOLEAN NOT NULL DEFAULT TRUE,
+    -- Visible on the grupo's public profile when TRUE (private by default).
+    publico BOOLEAN NOT NULL DEFAULT FALSE,
     added_by UUID NOT NULL,
     added_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_by UUID,
@@ -167,6 +169,11 @@ CREATE TABLE grupo_endereco (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     grupo_id UUID NOT NULL,
     endereco_id UUID NOT NULL,
+    -- Visible on the grupo's public profile when TRUE (private by default).
+    publico BOOLEAN NOT NULL DEFAULT FALSE,
+    -- The ONE address shown on the identity header; at most one active row
+    -- per grupo should be TRUE (enforced by the service, not a constraint).
+    principal BOOLEAN NOT NULL DEFAULT FALSE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
@@ -231,6 +238,8 @@ CREATE TABLE grupo_social_profile (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     grupo_id UUID NOT NULL,
     social_profile VARCHAR(255) NOT NULL,
+    -- Visible on the grupo's public profile when TRUE (private by default).
+    publico BOOLEAN NOT NULL DEFAULT FALSE,
     added_by UUID NOT NULL,
     added_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_by UUID,
@@ -336,6 +345,9 @@ CREATE TABLE endereco (
     regiao VARCHAR(255),
     ibge_code VARCHAR(10),
     nome VARCHAR(255),
+    -- Free-text schedule for the spot ("Sáb, 6h às 12h") — feira schedules are
+    -- irregular, so no structured per-day table.
+    horario VARCHAR(255),
     latitude DECIMAL(10, 8),
     longitude DECIMAL(11, 8),
     created_by UUID NOT NULL,

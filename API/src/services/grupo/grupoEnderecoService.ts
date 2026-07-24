@@ -38,6 +38,8 @@ export class GrupoEnderecoService {
 
         return Array.from(latest.values()).map((r) => ({
             ...r.endereco,
+            publico: r.publico,
+            principal: r.principal,
             link_timestamp: r.created_at,
         }));
     }
@@ -48,6 +50,8 @@ export class GrupoEnderecoService {
         cep: string,
         complemento?: string,
         nome?: string,
+        publico = false,
+        horario?: string,
     ) {
         await GrupoAuthService.assertCanManage(usuarioId, grupoId);
 
@@ -55,18 +59,53 @@ export class GrupoEnderecoService {
             cep,
             complemento,
             nome,
+            horario,
             created_by: usuarioId,
+        });
+
+        // The very first active address becomes the principal (the one the
+        // identity header displays) — later ones need an explicit pick.
+        const jaTem = await prisma.grupoEndereco.count({
+            where: { grupo_id: grupoId, deleted: false },
         });
 
         await prisma.grupoEndereco.create({
             data: {
                 grupo_id: grupoId,
                 endereco_id: endereco.id,
+                publico,
+                principal: jaTem === 0,
                 created_by: usuarioId,
             },
         });
 
         return endereco;
+    }
+
+    /**
+     * Mark ONE address as the header's display address — unsets every other
+     * active link first, so at most one is principal per grupo.
+     */
+    static async setPrincipal(usuarioId: string, grupoId: string, enderecoId: string) {
+        await GrupoAuthService.assertCanManage(usuarioId, grupoId);
+
+        const alvo = await prisma.grupoEndereco.findFirst({
+            where: { grupo_id: grupoId, endereco_id: enderecoId, deleted: false },
+            orderBy: { created_at: 'desc' },
+            select: { id: true },
+        });
+        if (!alvo) throw new NotFoundError('Endereço');
+
+        await prisma.$transaction([
+            prisma.grupoEndereco.updateMany({
+                where: { grupo_id: grupoId, deleted: false, principal: true },
+                data: { principal: false },
+            }),
+            prisma.grupoEndereco.update({
+                where: { id: alvo.id },
+                data: { principal: true },
+            }),
+        ]);
     }
 
     static async remove(usuarioId: string, grupoId: string, enderecoId: string) {

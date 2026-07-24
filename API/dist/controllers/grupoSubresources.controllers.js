@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.clearGrupoLogo = exports.getGrupoLogo = exports.setGrupoLogo = exports.removeGrupoWhatsapp = exports.addGrupoWhatsapp = exports.listGrupoWhatsapps = exports.removeGrupoSocial = exports.addGrupoSocial = exports.listGrupoSocials = exports.removeGrupoEndereco = exports.addGrupoEndereco = exports.listGrupoEnderecos = exports.previewGrupoCep = exports.updateGrupoNome = void 0;
+exports.clearGrupoLogo = exports.getGrupoLogo = exports.setGrupoLogo = exports.removeGrupoWhatsapp = exports.addGrupoWhatsapp = exports.listGrupoWhatsapps = exports.removeGrupoSocial = exports.addGrupoSocial = exports.listGrupoSocials = exports.removeGrupoEndereco = exports.setGrupoEnderecoPrincipal = exports.addGrupoEndereco = exports.listGrupoEnderecos = exports.previewGrupoCep = exports.updateGrupoNome = void 0;
 const errorHandler_1 = require("../middleware/errorHandler");
 const grupoNomeService_1 = require("../services/grupo/grupoNomeService");
 const grupoEnderecoService_1 = require("../services/grupo/grupoEnderecoService");
@@ -70,12 +70,12 @@ const addGrupoEndereco = async (req, res) => {
     try {
         if (!authed(req, res))
             return;
-        const { cep, complemento, nome } = req.body ?? {};
+        const { cep, complemento, nome, publico, horario } = req.body ?? {};
         if (typeof cep !== 'string') {
             res.status(400).json({ error: 'CEP é obrigatório' });
             return;
         }
-        const endereco = await grupoEnderecoService_1.GrupoEnderecoService.add(userId(req), req.params.grupoId, cep, typeof complemento === 'string' && complemento.trim() ? complemento.trim() : undefined, typeof nome === 'string' && nome.trim() ? nome.trim() : undefined);
+        const endereco = await grupoEnderecoService_1.GrupoEnderecoService.add(userId(req), req.params.grupoId, cep, typeof complemento === 'string' && complemento.trim() ? complemento.trim() : undefined, typeof nome === 'string' && nome.trim() ? nome.trim() : undefined, publico === true, typeof horario === 'string' && horario.trim() ? horario.trim() : undefined);
         res.status(201).json({ message: 'Endereço adicionado', endereco });
     }
     catch (error) {
@@ -83,6 +83,19 @@ const addGrupoEndereco = async (req, res) => {
     }
 };
 exports.addGrupoEndereco = addGrupoEndereco;
+/** Mark ONE address as the identity header's display address. */
+const setGrupoEnderecoPrincipal = async (req, res) => {
+    try {
+        if (!authed(req, res))
+            return;
+        await grupoEnderecoService_1.GrupoEnderecoService.setPrincipal(userId(req), req.params.grupoId, req.params.enderecoId);
+        res.status(200).json({ message: 'Endereço principal atualizado' });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.setGrupoEnderecoPrincipal = setGrupoEnderecoPrincipal;
 const removeGrupoEndereco = async (req, res) => {
     try {
         if (!authed(req, res))
@@ -117,7 +130,7 @@ const addGrupoSocial = async (req, res) => {
             res.status(400).json({ error: 'social_profile é obrigatório' });
             return;
         }
-        const result = await grupoSocialProfileService_1.GrupoSocialProfileService.add(userId(req), req.params.grupoId, social_profile);
+        const result = await grupoSocialProfileService_1.GrupoSocialProfileService.add(userId(req), req.params.grupoId, social_profile, req.body?.publico === true);
         res.status(201).json({ message: 'Rede social adicionada', social_profile: result });
     }
     catch (error) {
@@ -159,7 +172,7 @@ const addGrupoWhatsapp = async (req, res) => {
             res.status(400).json({ error: 'whatsapp_number é obrigatório' });
             return;
         }
-        const result = await grupoWhatsappService_1.GrupoWhatsappService.add(userId(req), req.params.grupoId, whatsapp_number);
+        const result = await grupoWhatsappService_1.GrupoWhatsappService.add(userId(req), req.params.grupoId, whatsapp_number, req.body?.publico === true);
         res.status(201).json({ message: 'WhatsApp adicionado', whatsapp: result });
     }
     catch (error) {

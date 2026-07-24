@@ -72,6 +72,10 @@ exports.addEnderecoBody = joi_1.default.object({
     }),
     complemento: joi_1.default.string().trim().max(255).allow('', null).optional(),
     nome: joi_1.default.string().trim().max(255).allow('', null).optional(),
+    // Visible on the public profile (grupo contact surfaces); ignored elsewhere.
+    publico: joi_1.default.boolean().optional(),
+    // Free-text schedule ("Sáb, 6h às 12h").
+    horario: joi_1.default.string().trim().max(255).allow('', null).optional(),
 });
 exports.socialProfileBody = joi_1.default.object({
     social_profile: joi_1.default.string().trim().min(1).max(255).required().messages({
@@ -79,6 +83,7 @@ exports.socialProfileBody = joi_1.default.object({
         'string.max': 'Perfil social muito longo (máximo 255 caracteres)',
         'any.required': 'social_profile é obrigatório',
     }),
+    publico: joi_1.default.boolean().optional(),
 });
 exports.whatsappBody = joi_1.default.object({
     whatsapp_number: joi_1.default.string()
@@ -97,6 +102,7 @@ exports.whatsappBody = joi_1.default.object({
         'any.invalid': 'WhatsApp deve ter entre 10 e 13 dígitos',
         'any.required': 'whatsapp_number é obrigatório',
     }),
+    publico: joi_1.default.boolean().optional(),
 });
 // ── Bodies — grupo ──────────────────────────────────────────────────────────
 const PIX_TYPES = ['cpf', 'cnpj', 'email', 'telefone', 'aleatoria'];

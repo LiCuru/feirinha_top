@@ -47,16 +47,21 @@
     <n-spin v-if="loading" style="display: flex; justify-content: center; padding: 40px;" />
 
     <template v-else-if="grupo">
-      <TituloSticky :texto="nome">
-        <div class="grupo-header">
-          <n-avatar round :size="96" :src="grupo.logo_url ?? undefined" fallback-src="/logo.png">
-            {{ iniciais }}
-          </n-avatar>
-          <h1 class="grupo-nome">{{ nome }}</h1>
-          <div v-if="grupo.username_slug" class="grupo-slug">@{{ grupo.username_slug }}</div>
-          <p v-if="grupo.bio" class="grupo-bio">{{ grupo.bio }}</p>
-        </div>
-      </TituloSticky>
+      <TituloSticky :texto="nome" />
+      <!--
+        Header laid out like UserProfile's seller header (avatar + nome +
+        @slug in a row, bio below) — read-only here, so no pencils.
+      -->
+      <PerfilHeader
+        :avatar-url="grupo.logo_url"
+        :nome="grupo.nome ?? grupo.username_slug"
+        :slug="grupo.username_slug"
+        :bio="grupo.bio"
+        com-contatos
+        :whatsapps="whatsappsPublicos"
+        :redes-sociais="sociaisPublicas"
+        :enderecos="enderecosPublicos"
+      />
 
       <div class="grupo-secao">
         <h2 class="grupo-subtitulo">Anúncios do grupo</h2>
@@ -87,13 +92,21 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NAvatar, NEmpty, NSpin, NTabs, NTabPane, NIcon } from 'naive-ui'
+import { NEmpty, NSpin, NTabs, NTabPane, NIcon } from 'naive-ui'
 import { api } from '../utils/api'
 import API_BASE from '../environment/environment'
 import { useAuthStore } from '../stores/AuthStore'
 import ProdutoCard from '../components/ProdutoCard.vue'
 import TituloSticky from '../components/TituloSticky.vue'
+import PerfilHeader from '../components/PerfilHeader.vue'
 
+interface EnderecoPublico {
+  logradouro?: string | null
+  bairro?: string | null
+  localidade?: string | null
+  uf?: string | null
+  horario?: string | null
+}
 interface GrupoPublicoInfo {
   id: string
   nome: string | null
@@ -101,6 +114,9 @@ interface GrupoPublicoInfo {
   bio: string | null
   logo_url: string | null
   is_vendedor: boolean
+  whatsapps?: { id: string; whatsapp_number: string }[]
+  redes_sociais?: { id: string; social_profile: string }[]
+  endereco?: EnderecoPublico | null
 }
 
 const route = useRoute()
@@ -113,13 +129,28 @@ const produtos = ref<any[]>([])
 const loading = ref(true)
 
 const nome = computed(() => grupo.value?.nome ?? grupo.value?.username_slug ?? 'Grupo')
-const iniciais = computed(() => {
-  const n = grupo.value?.nome ?? grupo.value?.username_slug ?? ''
-  if (!n) return '?'
-  const parts = n.trim().split(/\s+/).filter(Boolean)
-  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? '') : '')).toUpperCase() || '?'
-})
 
+// ── Public contacts → the header's read-only rows ──
+const whatsappsPublicos = computed(() =>
+  (grupo.value?.whatsapps ?? []).map((w) => ({ id: w.id, numero: w.whatsapp_number, publico: true })),
+)
+const sociaisPublicas = computed(() =>
+  (grupo.value?.redes_sociais ?? []).map((r) => ({ id: r.id, perfil: r.social_profile, publico: true })),
+)
+function formatEnderecoPublico(e: EnderecoPublico): string {
+  const partes = [
+    e.logradouro,
+    e.bairro,
+    e.localidade && e.uf ? `${e.localidade}/${e.uf}` : (e.localidade || e.uf),
+  ].filter(Boolean)
+  const base = partes.length ? partes.join(', ') : 'Endereço sem detalhes'
+  return e.horario ? `${base} · ${e.horario}` : base
+}
+const enderecosPublicos = computed(() =>
+  grupo.value?.endereco
+    ? [{ id: 'principal', texto: formatEnderecoPublico(grupo.value.endereco), publico: true, principal: true }]
+    : [],
+)
 /** Selecting a tab in the teleported strip returns to Mercado on that sub-view. */
 function onMercadoSubtab(v: string | number) {
   router.push({ name: 'mercado', query: { aba: v === 'compras' ? 'compras' : 'produtos' } })
@@ -185,34 +216,12 @@ $tablet: 640px
     padding-left: 6px
     padding-right: 6px
 
-.grupo-header
-  display: flex
-  flex-direction: column
-  align-items: center
-  gap: 6px
-  padding: 0 16px
-
 .grupo-nome
   color: white
   text-align: center
   font-weight: bold
   font-size: 1.3rem
   margin: 8px 0 0
-
-.grupo-slug
-  font-size: 0.85rem
-  opacity: 0.65
-  color: rgba(255, 255, 255, 0.85)
-
-.grupo-bio
-  max-width: 34rem
-  margin: 6px auto 0
-  text-align: center
-  font-size: 0.92rem
-  opacity: 0.8
-  color: rgba(255, 255, 255, 0.9)
-  white-space: pre-wrap
-  overflow-wrap: anywhere
 
 .grupo-secao
   margin-top: 28px

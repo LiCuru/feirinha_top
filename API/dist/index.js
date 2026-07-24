@@ -426,6 +426,8 @@ taskRouter.post('/auth/grupos/:grupoId/enderecos/preview', ...A, (0, validation_
 taskRouter.get('/auth/grupos/:grupoId/enderecos', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoSubresources_controllers_1.listGrupoEnderecos);
 taskRouter.post('/auth/grupos/:grupoId/enderecos', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.addEnderecoBody), grupoSubresources_controllers_1.addGrupoEndereco);
 taskRouter.delete('/auth/grupos/:grupoId/enderecos/:enderecoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoEnderecoParams), grupoSubresources_controllers_1.removeGrupoEndereco);
+// Which address the identity header displays (one per grupo).
+taskRouter.put('/auth/grupos/:grupoId/enderecos/:enderecoId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoEnderecoParams), grupoSubresources_controllers_1.setGrupoEnderecoPrincipal);
 taskRouter.get('/auth/grupos/:grupoId/social-profiles', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoSubresources_controllers_1.listGrupoSocials);
 taskRouter.post('/auth/grupos/:grupoId/social-profiles', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.socialProfileBody), grupoSubresources_controllers_1.addGrupoSocial);
 taskRouter.delete('/auth/grupos/:grupoId/social-profiles/:socialProfileId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoSocialParams), grupoSubresources_controllers_1.removeGrupoSocial);

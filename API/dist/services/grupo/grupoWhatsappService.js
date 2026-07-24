@@ -16,10 +16,10 @@ class GrupoWhatsappService {
         return prismaClient_1.prisma.grupoWhatsapp.findMany({
             where: { grupo_id: grupoId, deleted_at: null },
             orderBy: { added_at: 'desc' },
-            select: { id: true, whatsapp_number: true, added_at: true },
+            select: { id: true, whatsapp_number: true, publico: true, added_at: true },
         });
     }
-    static async add(usuarioId, grupoId, whatsappNumber) {
+    static async add(usuarioId, grupoId, whatsappNumber, publico = false) {
         await grupoAuthService_1.GrupoAuthService.assertCanManage(usuarioId, grupoId);
         const normalized = normalizePhone(whatsappNumber);
         if (normalized.length < 10) {
@@ -32,9 +32,10 @@ class GrupoWhatsappService {
             data: {
                 grupo_id: grupoId,
                 whatsapp_number: normalized,
+                publico,
                 added_by: usuarioId,
             },
-            select: { id: true, whatsapp_number: true, added_at: true },
+            select: { id: true, whatsapp_number: true, publico: true, added_at: true },
         });
     }
     static async remove(usuarioId, grupoId, whatsappId) {

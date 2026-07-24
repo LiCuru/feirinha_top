@@ -79,7 +79,7 @@
         <n-spin v-if="grupoLoading" style="display: flex; justify-content: center; padding: 40px;" />
         <template v-else-if="!grupo">
             <div class="container">
-                <h1 class="titulo">Grupo não encontrado</h1>
+                <TituloSticky texto="Grupo não encontrado" />
             </div>
         </template>
         <template v-else>
@@ -92,314 +92,43 @@
             -->
             <AcessoTag :nivel="grupo.can_manage ? 'gerenciar' : 'visualizar'" />
             <div class="container">
-                <h1 class="titulo">{{ grupo.nome ?? '(sem nome)' }}</h1>
+                <TituloSticky :texto="grupo.nome ?? '(sem nome)'" />
             </div>
 
-            <!-- ── Logo ── -->
+            <!--
+              ── Identidade ──
+              UserProfile-style header (logo + nome + @slug + descrição)
+              replacing the old "Logo do grupo" / "Nome do grupo" / "Descrição"
+              form sections — each field edits inline via its pencil. The slug
+              moved here from Dados básicos so the grupo's identity lives in
+              one place.
+            -->
             <div class="container">
-                <h2 class="subtitulo">Logo do grupo</h2>
-            </div>
-            <div class="container">
-                <div class="avatar-wrap">
-                    <n-avatar
-                        round
-                        :size="120"
-                        :src="logoPreview || logoUrl || undefined"
-                        fallback-src="/logo.png"
-                    />
-                </div>
-            </div>
-            <div v-if="grupo.can_manage" class="container">
-                <input
-                    ref="logoFileInput"
-                    type="file"
-                    accept="image/jpeg,image/png,image/gif,image/webp"
-                    style="display: none;"
-                    @change="handleLogoFileChange"
+                <PerfilHeader
+                    :avatar-url="logoUrl"
+                    :nome="grupo.nome"
+                    :slug="grupo.username_slug"
+                    :bio="bioAtual"
+                    :editavel="grupo.can_manage"
+                    :salvando="identidadeSaving"
+                    :pode-remover-avatar="true"
+                    slug-hint="Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres."
+                    com-contatos
+                    :whatsapps="whatsappsHeader"
+                    :redes-sociais="sociaisHeader"
+                    :enderecos="enderecosHeader"
+                    :buscar-cep="buscarCepHeader"
+                    @salvar="onSalvarIdentidade"
+                    @trocar-avatar="handleTrocarLogo"
+                    @remover-avatar="handleClearLogo"
+                    @adicionar-whatsapp="handleAddWhatsapp"
+                    @remover-whatsapp="handleRemoveWhatsapp"
+                    @adicionar-social="handleAddSocial"
+                    @remover-social="handleRemoveSocial"
+                    @adicionar-endereco="handleAddEndereco"
+                    @remover-endereco="handleRemoveEndereco"
+                    @endereco-principal="handleSetEnderecoPrincipal"
                 />
-                <n-space>
-                    <n-button :disabled="logoSaving" @click="triggerLogoFilePicker">Escolher imagem</n-button>
-                    <n-button type="primary" :loading="logoSaving" :disabled="!logoFile" @click="handleSaveLogo">
-                        Salvar logo
-                    </n-button>
-                    <n-button v-if="logoFile" quaternary :disabled="logoSaving" @click="cancelLogoSelection">
-                        Cancelar
-                    </n-button>
-                    <n-popconfirm
-                        v-if="logoUrl && !logoFile"
-                        @positive-click="handleClearLogo"
-                        positive-text="Remover"
-                        negative-text="Cancelar"
-                        :positive-button-props="{ type: 'error' }"
-                    >
-                        <template #trigger>
-                            <n-button type="error" ghost :loading="logoSaving">Remover logo</n-button>
-                        </template>
-                        Remover o logo do grupo?
-                    </n-popconfirm>
-                </n-space>
-            </div>
-
-            <!-- ── Nome ── -->
-            <div class="container">
-                <h2 class="subtitulo">Nome do grupo</h2>
-            </div>
-            <div class="container">
-                <n-input
-                    class="profile-input"
-                    v-model:value="nomeInput"
-                    placeholder="Nome do grupo"
-                    :disabled="!grupo.can_manage || nomeSaving"
-                    maxlength="255"
-                    show-count
-                />
-            </div>
-            <div v-if="grupo.can_manage" class="container">
-                <n-button
-                    type="primary"
-                    :loading="nomeSaving"
-                    :disabled="!nomeChanged"
-                    @click="handleSaveNome"
-                >
-                    Salvar nome
-                </n-button>
-            </div>
-
-            <!-- ── Descrição ── -->
-            <div class="container">
-                <h2 class="subtitulo">Descrição</h2>
-            </div>
-            <div class="container">
-                <n-input
-                    class="profile-input"
-                    v-model:value="bioInput"
-                    type="textarea"
-                    placeholder="Descrição do grupo (aparece no Nosso perfil)"
-                    :disabled="!grupo.can_manage || bioSaving"
-                    :autosize="{ minRows: 2, maxRows: 6 }"
-                    maxlength="2000"
-                    show-count
-                />
-            </div>
-            <div v-if="grupo.can_manage" class="container">
-                <n-button
-                    type="primary"
-                    :loading="bioSaving"
-                    :disabled="!bioChanged"
-                    @click="handleSaveBio"
-                >
-                    Salvar descrição
-                </n-button>
-            </div>
-
-            <!-- ── Dados básicos ── -->
-            <div class="container">
-                <h2 class="subtitulo">Dados básicos</h2>
-            </div>
-            <div class="container">
-                <n-card class="grupo-card" size="small">
-                    <n-space vertical size="medium">
-                        <n-input
-                            v-model:value="basicForm.slug"
-                            placeholder="Slug do grupo (apenas letras minúsculas, números e hifens)"
-                            :disabled="!grupo.can_manage || basicSaving"
-                            maxlength="100"
-                            show-count
-                        />
-                        <n-input
-                            v-model:value="basicForm.cnpj"
-                            placeholder="CNPJ (opcional)"
-                            :disabled="!grupo.can_manage || basicSaving"
-                            maxlength="18"
-                        />
-                        <n-space align="center">
-                            <n-select
-                                v-model:value="basicForm.pix_key_type"
-                                :options="pixTypeOptions"
-                                placeholder="Tipo de chave PIX"
-                                :disabled="!grupo.can_manage || basicSaving"
-                                clearable
-                                style="width: 200px;"
-                            />
-                            <n-input
-                                v-model:value="basicForm.pix_key"
-                                placeholder="Chave PIX"
-                                :disabled="!grupo.can_manage || basicSaving"
-                                maxlength="255"
-                                style="flex: 1; min-width: 200px;"
-                            />
-                        </n-space>
-                        <n-switch v-model:value="basicForm.is_vendedor" :disabled="!grupo.can_manage || basicSaving">
-                            <template #checked>É vendedor</template>
-                            <template #unchecked>Não é vendedor</template>
-                        </n-switch>
-
-                        <n-button
-                            v-if="grupo.can_manage"
-                            type="primary"
-                            :loading="basicSaving"
-                            :disabled="!basicChanged"
-                            @click="handleSaveBasic"
-                        >
-                            Salvar dados básicos
-                        </n-button>
-                    </n-space>
-                </n-card>
-            </div>
-
-            <!-- ── Endereços ── -->
-            <div class="container">
-                <h2 class="subtitulo">Endereços</h2>
-            </div>
-            <div class="container">
-                <n-card class="grupo-card" size="small">
-                    <n-spin v-if="enderecosLoading" />
-                    <template v-else>
-                        <n-empty v-if="enderecos.length === 0" description="Nenhum endereço cadastrado" style="margin-bottom: 12px;" />
-                        <n-space v-else vertical size="small" style="margin-bottom: 16px;">
-                            <n-card v-for="end in enderecos" :key="end.id" size="small" :bordered="true">
-                                <n-space justify="space-between" align="start" style="flex-wrap: wrap; gap: 12px;">
-                                    <div style="flex: 1; min-width: 220px;">
-                                        <n-text strong v-if="end.nome">{{ end.nome }}</n-text>
-                                        <n-text v-if="end.nome" depth="3"> — </n-text>
-                                        <n-text>{{ formatEndereco(end) }}</n-text>
-                                        <br/>
-                                        <n-text depth="3" style="font-size: 0.85rem;">
-                                            CEP {{ formatCep(end.cep) }}
-                                            <span v-if="end.complemento"> · {{ end.complemento }}</span>
-                                        </n-text>
-                                    </div>
-                                    <n-button
-                                        v-if="grupo.can_manage"
-                                        size="small" type="error" quaternary
-                                        :loading="enderecoRemovingId === end.id"
-                                        :disabled="enderecoRemovingId !== null"
-                                        @click="handleRemoveEndereco(end.id)"
-                                    >
-                                        Remover
-                                    </n-button>
-                                </n-space>
-                            </n-card>
-                        </n-space>
-
-                        <template v-if="grupo.can_manage">
-                            <n-divider style="margin: 12px 0;">Adicionar endereço</n-divider>
-                            <n-space vertical size="medium">
-                                <n-input
-                                    v-model:value="newCepInput"
-                                    placeholder="CEP (apenas números)"
-                                    :disabled="enderecoSaving || cepPreviewLoading"
-                                    maxlength="9"
-                                    @blur="handleCepPreview"
-                                />
-                                <n-text v-if="cepPreview" depth="3" style="font-size: 0.85rem;">
-                                    {{ formatEndereco(cepPreview) }}
-                                </n-text>
-                                <n-input v-model:value="newComplementoInput" placeholder="Complemento (opcional)" :disabled="enderecoSaving" maxlength="255" />
-                                <n-input v-model:value="newNomeEnderecoInput" placeholder="Apelido do endereço (opcional)" :disabled="enderecoSaving" maxlength="255" />
-                                <n-button
-                                    type="primary"
-                                    :loading="enderecoSaving"
-                                    :disabled="!newCepInput.trim() || !cepPreview"
-                                    @click="handleAddEndereco"
-                                >
-                                    Adicionar endereço
-                                </n-button>
-                            </n-space>
-                        </template>
-                    </template>
-                </n-card>
-            </div>
-
-            <!-- ── Redes sociais ── -->
-            <div class="container">
-                <h2 class="subtitulo">Redes sociais</h2>
-            </div>
-            <div class="container">
-                <n-card class="grupo-card" size="small">
-                    <n-spin v-if="socialsLoading" />
-                    <template v-else>
-                        <n-empty v-if="socials.length === 0" description="Nenhuma rede social cadastrada" style="margin-bottom: 12px;" />
-                        <n-space v-else vertical size="small" style="margin-bottom: 16px;">
-                            <n-card v-for="s in socials" :key="s.id" size="small" :bordered="true">
-                                <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
-                                    <n-text style="word-break: break-all;">{{ s.social_profile }}</n-text>
-                                    <n-button
-                                        v-if="grupo.can_manage"
-                                        size="small" type="error" quaternary
-                                        :loading="socialRemovingId === s.id"
-                                        :disabled="socialRemovingId !== null"
-                                        @click="handleRemoveSocial(s.id)"
-                                    >
-                                        Remover
-                                    </n-button>
-                                </n-space>
-                            </n-card>
-                        </n-space>
-
-                        <template v-if="grupo.can_manage">
-                            <n-divider style="margin: 12px 0;">Adicionar rede social</n-divider>
-                            <n-space vertical size="medium">
-                                <n-input
-                                    v-model:value="newSocialInput"
-                                    placeholder="URL ou @usuario"
-                                    :disabled="socialSaving"
-                                    maxlength="255"
-                                    show-count
-                                    @keyup.enter="handleAddSocial"
-                                />
-                                <n-button type="primary" :loading="socialSaving" :disabled="!newSocialInput.trim()" @click="handleAddSocial">
-                                    Adicionar
-                                </n-button>
-                            </n-space>
-                        </template>
-                    </template>
-                </n-card>
-            </div>
-
-            <!-- ── WhatsApp ── -->
-            <div class="container">
-                <h2 class="subtitulo">WhatsApp</h2>
-            </div>
-            <div class="container">
-                <n-card class="grupo-card" size="small">
-                    <n-spin v-if="whatsappsLoading" />
-                    <template v-else>
-                        <n-empty v-if="whatsapps.length === 0" description="Nenhum número cadastrado" style="margin-bottom: 12px;" />
-                        <n-space v-else vertical size="small" style="margin-bottom: 16px;">
-                            <n-card v-for="w in whatsapps" :key="w.id" size="small" :bordered="true">
-                                <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
-                                    <n-text>{{ formatPhone(w.whatsapp_number) }}</n-text>
-                                    <n-button
-                                        v-if="grupo.can_manage"
-                                        size="small" type="error" quaternary
-                                        :loading="whatsappRemovingId === w.id"
-                                        :disabled="whatsappRemovingId !== null"
-                                        @click="handleRemoveWhatsapp(w.id)"
-                                    >
-                                        Remover
-                                    </n-button>
-                                </n-space>
-                            </n-card>
-                        </n-space>
-
-                        <template v-if="grupo.can_manage">
-                            <n-divider style="margin: 12px 0;">Adicionar WhatsApp</n-divider>
-                            <n-space vertical size="medium">
-                                <n-input
-                                    v-model:value="newWhatsappInput"
-                                    placeholder="Ex: (11) 91234-5678"
-                                    :disabled="whatsappSaving"
-                                    maxlength="20"
-                                    @keyup.enter="handleAddWhatsapp"
-                                />
-                                <n-button type="primary" :loading="whatsappSaving" :disabled="!newWhatsappInput.trim()" @click="handleAddWhatsapp">
-                                    Adicionar
-                                </n-button>
-                            </n-space>
-                        </template>
-                    </template>
-                </n-card>
             </div>
 
             <!-- ── Membros ── -->
@@ -483,6 +212,54 @@
                     </template>
                 </n-card>
             </div>
+            <!-- ── Outros dados (CNPJ, PIX, vendedor) ── -->
+            <div class="container">
+                <h2 class="subtitulo">Outros dados</h2>
+            </div>
+            <div class="container">
+                <n-card class="grupo-card" size="small">
+                    <n-space vertical size="medium">
+                        <n-input
+                            v-model:value="basicForm.cnpj"
+                            placeholder="CNPJ (opcional)"
+                            :disabled="!grupo.can_manage || basicSaving"
+                            maxlength="18"
+                        />
+                        <n-space align="center">
+                            <n-select
+                                v-model:value="basicForm.pix_key_type"
+                                :options="pixTypeOptions"
+                                placeholder="Tipo de chave PIX"
+                                :disabled="!grupo.can_manage || basicSaving"
+                                clearable
+                                style="width: 200px;"
+                            />
+                            <n-input
+                                v-model:value="basicForm.pix_key"
+                                placeholder="Chave PIX"
+                                :disabled="!grupo.can_manage || basicSaving"
+                                maxlength="255"
+                                style="flex: 1; min-width: 200px;"
+                            />
+                        </n-space>
+                        <n-switch v-model:value="basicForm.is_vendedor" :disabled="!grupo.can_manage || basicSaving">
+                            <template #checked>É vendedor</template>
+                            <template #unchecked>Não é vendedor</template>
+                        </n-switch>
+
+                        <n-button
+                            v-if="grupo.can_manage"
+                            type="primary"
+                            :loading="basicSaving"
+                            :disabled="!basicChanged"
+                            @click="handleSaveBasic"
+                        >
+                            Salvar dados básicos
+                        </n-button>
+                    </n-space>
+                </n-card>
+            </div>
+
         </template>
         </template>
     </n-dialog-provider>
@@ -498,6 +275,8 @@ import { grupoContexto } from '../stores/GrupoContexto'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import GrupoPerfil from '../components/GrupoPerfil.vue'
 import AcessoTag from '../components/AcessoTag.vue'
+import TituloSticky from '../components/TituloSticky.vue'
+import PerfilHeader from '../components/PerfilHeader.vue'
 
 interface GrupoData {
   id: string
@@ -521,10 +300,13 @@ interface EnderecoItem {
   uf?: string | null
   estado?: string | null
   nome?: string | null
+  horario?: string | null
+  publico?: boolean
+  principal?: boolean
 }
 
-interface SocialItem  { id: string; social_profile: string;  added_at: string }
-interface WhatsItem   { id: string; whatsapp_number: string; added_at: string }
+interface SocialItem  { id: string; social_profile: string;  publico: boolean; added_at: string }
+interface WhatsItem   { id: string; whatsapp_number: string; publico: boolean; added_at: string }
 interface CatalogItem { id: string; funcionalidade?: string; acesso?: string }
 interface MemberGrant {
   id: string
@@ -567,18 +349,42 @@ function irNossoPerfil() {
 const grupo        = ref<GrupoData | null>(null)
 const grupoLoading = ref(true)
 
-const nomeInput    = ref('')
-const originalNome = ref('')
-const nomeSaving   = ref(false)
-const nomeChanged  = computed(() => nomeInput.value.trim() !== originalNome.value && nomeInput.value.trim().length >= 2)
+// Current bio (the header edits it inline and re-reads it from here).
+const bioAtual   = ref('')
+const nomeSaving = ref(false)
+const bioSaving  = ref(false)
+const slugSaving = ref(false)
 
-const bioInput    = ref('')
-const originalBio = ref('')
-const bioSaving   = ref(false)
-const bioChanged  = computed(() => bioInput.value.trim() !== originalBio.value)
+// One flag for the header: any identity/contact save in flight disables it.
+const identidadeSaving = computed(() =>
+  nomeSaving.value || bioSaving.value || slugSaving.value || logoSaving.value
+  || whatsappSaving.value || socialSaving.value || enderecoSaving.value,
+)
+
+// ── Header projections of the contact lists ──
+const whatsappsHeader = computed(() =>
+  whatsapps.value.map((w) => ({ id: w.id, numero: w.whatsapp_number, publico: w.publico })),
+)
+const sociaisHeader = computed(() =>
+  socials.value.map((sp) => ({ id: sp.id, perfil: sp.social_profile, publico: sp.publico })),
+)
+const enderecosHeader = computed(() =>
+  enderecos.value.map((e) => ({
+    id: e.id,
+    texto: `${e.nome ? e.nome + ' — ' : ''}${formatEndereco(e)} · CEP ${formatCep(e.cep)}${e.horario ? ' · ' + e.horario : ''}`,
+    publico: e.publico ?? false,
+    principal: e.principal ?? false,
+  })),
+)
+
+/** Dispatch the header's inline edits to the per-field endpoints. */
+function onSalvarIdentidade({ campo, valor }: { campo: 'nome' | 'slug' | 'bio'; valor: string }) {
+  if (campo === 'nome') void handleSaveNome(valor)
+  else if (campo === 'slug') void handleSaveSlug(valor)
+  else void handleSaveBio(valor)
+}
 
 const basicForm = ref({
-  slug: '',
   cnpj: '',
   pix_key: '',
   pix_key_type: null as string | null,
@@ -597,36 +403,25 @@ const pixTypeOptions = [
 ]
 
 // ── Logo ──
-const logoUrl       = ref<string | null>(null)
-const logoFile      = ref<File | null>(null)
-const logoPreview   = ref<string | null>(null)
-const logoSaving    = ref(false)
-const logoFileInput = ref<HTMLInputElement | null>(null)
+const logoUrl    = ref<string | null>(null)
+const logoSaving = ref(false)
 
 // ── Endereços ──
 const enderecos             = ref<EnderecoItem[]>([])
 const enderecosLoading      = ref(true)
 const enderecoSaving        = ref(false)
 const enderecoRemovingId    = ref<string | null>(null)
-const newCepInput           = ref('')
-const newComplementoInput   = ref('')
-const newNomeEnderecoInput  = ref('')
-const cepPreview            = ref<EnderecoItem | null>(null)
-const cepPreviewLoading     = ref(false)
-let lastPreviewedCep        = ''
 
 // ── Redes sociais / WhatsApp ──
 const socials             = ref<SocialItem[]>([])
 const socialsLoading      = ref(true)
 const socialSaving        = ref(false)
 const socialRemovingId    = ref<string | null>(null)
-const newSocialInput      = ref('')
 
 const whatsapps           = ref<WhatsItem[]>([])
 const whatsappsLoading    = ref(true)
 const whatsappSaving      = ref(false)
 const whatsappRemovingId  = ref<string | null>(null)
-const newWhatsappInput    = ref('')
 
 // ── Members / access ──
 const members             = ref<Member[]>([])
@@ -670,14 +465,6 @@ function formatEndereco(end: Partial<EnderecoItem>): string {
   ].filter(Boolean)
   return parts.length ? parts.join(', ') : 'Endereço sem detalhes'
 }
-function formatPhone(digits: string): string {
-  const d = (digits ?? '').replace(/\D/g, '')
-  if (d.length === 13) return `+${d.slice(0, 2)} (${d.slice(2, 4)}) ${d.slice(4, 9)}-${d.slice(9)}`
-  if (d.length === 12) return `+${d.slice(0, 2)} (${d.slice(2, 4)}) ${d.slice(4, 8)}-${d.slice(8)}`
-  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`
-  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`
-  return digits
-}
 
 // ── Loaders ──
 async function loadGrupo() {
@@ -690,12 +477,8 @@ async function loadGrupo() {
     }
     const data = await res.json()
     grupo.value = data
-    nomeInput.value     = data.nome ?? ''
-    originalNome.value  = data.nome ?? ''
-    bioInput.value      = data.bio ?? ''
-    originalBio.value   = data.bio ?? ''
+    bioAtual.value = data.bio ?? ''
     basicForm.value = {
-      slug:         data.username_slug ?? '',
       cnpj:         data.cnpj ?? '',
       pix_key:      data.pix_key ?? '',
       pix_key_type: data.pix_key_type ?? null,
@@ -770,36 +553,58 @@ async function loadCatalogs() {
 }
 
 // ── Save handlers — basic + nome ──
-async function handleSaveNome() {
+async function handleSaveNome(valor: string) {
+  const nome = valor.trim()
+  if (nome === (grupo.value?.nome ?? '')) return
+  if (nome.length < 2) { message.error('Nome deve ter ao menos 2 caracteres'); return }
   nomeSaving.value = true
   try {
-    const res = await api.put(`/auth/grupos/${grupoId.value}/nome`, { nome: nomeInput.value.trim() })
+    const res = await api.put(`/auth/grupos/${grupoId.value}/nome`, { nome })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? 'Erro ao salvar nome'); return }
-    originalNome.value = nomeInput.value.trim()
-    if (grupo.value) grupo.value.nome = nomeInput.value.trim()
+    if (grupo.value) grupo.value.nome = nome
     message.success('Nome atualizado')
   } catch { message.error('Erro de conexão') }
   finally  { nomeSaving.value = false }
 }
 
-async function handleSaveBio() {
+async function handleSaveBio(valor: string) {
+  const bio = valor.trim()
+  if (bio === bioAtual.value) return
   bioSaving.value = true
   try {
-    const res = await api.put(`/auth/grupos/${grupoId.value}/bio`, { bio: bioInput.value.trim() })
+    const res = await api.put(`/auth/grupos/${grupoId.value}/bio`, { bio })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? 'Erro ao salvar descrição'); return }
-    originalBio.value = bioInput.value.trim()
+    bioAtual.value = bio
     message.success('Descrição atualizada')
   } catch { message.error('Erro de conexão') }
   finally  { bioSaving.value = false }
+}
+
+/** Slug lives in the identity header now — saved alone via the same PUT Dados básicos uses. */
+async function handleSaveSlug(valor: string) {
+  const slug = valor.trim().toLowerCase()
+  if (slug === (grupo.value?.username_slug ?? '')) return
+  if (slug.length < 2 || !/^[a-z0-9-]+$/.test(slug)) {
+    message.error('Slug inválido — apenas letras minúsculas, números e hifens (mínimo 2)')
+    return
+  }
+  slugSaving.value = true
+  try {
+    const res = await api.put(`/auth/grupos/${grupoId.value}`, { slug })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao salvar slug'); return }
+    if (grupo.value) grupo.value.username_slug = data.grupo?.username_slug ?? slug
+    message.success('Slug atualizado')
+  } catch { message.error('Erro de conexão') }
+  finally  { slugSaving.value = false }
 }
 
 async function handleSaveBasic() {
   basicSaving.value = true
   try {
     const body: Record<string, unknown> = {}
-    if (basicForm.value.slug         !== originalBasic.value.slug)         body.slug         = basicForm.value.slug.trim()         || null
     if (basicForm.value.cnpj         !== originalBasic.value.cnpj)         body.cnpj         = basicForm.value.cnpj.trim()         || null
     if (basicForm.value.pix_key      !== originalBasic.value.pix_key)      body.pix_key      = basicForm.value.pix_key.trim()      || null
     if (basicForm.value.pix_key_type !== originalBasic.value.pix_key_type) body.pix_key_type = basicForm.value.pix_key_type        || null
@@ -810,7 +615,6 @@ async function handleSaveBasic() {
     if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao salvar'); return }
     if (grupo.value) Object.assign(grupo.value, data.grupo)
     basicForm.value = {
-      slug:         data.grupo.username_slug ?? '',
       cnpj:         data.grupo.cnpj ?? '',
       pix_key:      data.grupo.pix_key ?? '',
       pix_key_type: data.grupo.pix_key_type ?? null,
@@ -823,27 +627,14 @@ async function handleSaveBasic() {
 }
 
 // ── Logo ──
-function triggerLogoFilePicker() { logoFileInput.value?.click() }
-function handleLogoFileChange(e: Event) {
-  const target = e.target as HTMLInputElement
-  const file = target.files?.[0]
-  if (!file) return
-  if (file.size > 3 * 1024 * 1024) { message.error('Imagem muito grande (máximo 3MB)'); target.value = ''; return }
-  logoFile.value    = file
-  logoPreview.value = URL.createObjectURL(file)
-}
-function cancelLogoSelection() {
-  if (logoPreview.value) URL.revokeObjectURL(logoPreview.value)
-  logoPreview.value = null
-  logoFile.value    = null
-  if (logoFileInput.value) logoFileInput.value.value = ''
-}
-async function handleSaveLogo() {
-  if (!logoFile.value) return
+// Picking the file IS the save action (same one-click flow AtualizarPerfil's
+// avatar uses) — the header's pencil opens the picker, this uploads and links.
+async function handleTrocarLogo(file: File) {
+  if (file.size > 3 * 1024 * 1024) { message.error('Imagem muito grande (máximo 3MB)'); return }
   logoSaving.value = true
   try {
     const formData = new FormData()
-    formData.append('file', logoFile.value, logoFile.value.name)
+    formData.append('file', file, file.name)
     const deviceInfo = getDeviceInfo()
     const uploadRes = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
       method: 'POST',
@@ -867,7 +658,6 @@ async function handleSaveLogo() {
     const linkData = await linkRes.json().catch(() => ({}))
     if (!linkRes.ok) { message.error(linkData?.error ?? 'Falha ao definir logo'); return }
     logoUrl.value = uploadData.imagem.imagem_url
-    cancelLogoSelection()
     message.success('Logo atualizado')
   } catch { message.error('Erro de conexão') }
   finally  { logoSaving.value = false }
@@ -885,40 +675,43 @@ async function handleClearLogo() {
 }
 
 // ── Endereços ──
-function normalizeCepStr(c: string) { return c.replace(/\D/g, '') }
-async function handleCepPreview() {
-  const normalized = normalizeCepStr(newCepInput.value)
-  if (normalized.length !== 8) { cepPreview.value = null; lastPreviewedCep = ''; return }
-  if (normalized === lastPreviewedCep) return
-  cepPreviewLoading.value = true
+/** CEP → formatted preview for the header's add-modal (null on miss). */
+async function buscarCepHeader(cep: string): Promise<string | null> {
   try {
-    const res = await api.post(`/auth/grupos/${grupoId.value}/enderecos/preview`, { cep: normalized })
+    const res = await api.post(`/auth/grupos/${grupoId.value}/enderecos/preview`, { cep })
     const data = await res.json().catch(() => ({}))
-    if (!res.ok) { cepPreview.value = null; message.error(data?.error ?? 'CEP não encontrado'); return }
-    cepPreview.value = data
-    lastPreviewedCep = normalized
-  } catch { cepPreview.value = null; message.error('Erro de conexão') }
-  finally  { cepPreviewLoading.value = false }
+    if (!res.ok) { message.error(data?.error ?? 'CEP não encontrado'); return null }
+    return formatEndereco(data)
+  } catch { message.error('Erro de conexão'); return null }
 }
-async function handleAddEndereco() {
+async function handleAddEndereco(payload: { cep: string; complemento: string; nome: string; horario: string; publico: boolean }) {
   enderecoSaving.value = true
   try {
     const res = await api.post(`/auth/grupos/${grupoId.value}/enderecos`, {
-      cep: normalizeCepStr(newCepInput.value),
-      complemento: newComplementoInput.value.trim() || undefined,
-      nome:         newNomeEnderecoInput.value.trim() || undefined,
+      cep: payload.cep,
+      complemento: payload.complemento || undefined,
+      nome:        payload.nome || undefined,
+      horario:     payload.horario || undefined,
+      publico:     payload.publico,
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? 'Erro ao adicionar endereço'); return }
-    enderecos.value = [data.endereco, ...enderecos.value]
-    newCepInput.value = ''
-    newComplementoInput.value = ''
-    newNomeEnderecoInput.value = ''
-    cepPreview.value = null
-    lastPreviewedCep = ''
+    // Reload instead of prepending: the server decides publico/principal
+    // (the first active address auto-becomes the header's display one).
+    await loadEnderecos()
     message.success('Endereço adicionado')
   } catch { message.error('Erro de conexão') }
   finally  { enderecoSaving.value = false }
+}
+/** Pick which address the identity header displays. */
+async function handleSetEnderecoPrincipal(enderecoId: string) {
+  try {
+    const res = await api.put(`/auth/grupos/${grupoId.value}/enderecos/${enderecoId}/principal`, {})
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Erro ao definir endereço principal'); return }
+    await loadEnderecos()
+    message.success('Endereço em exibição atualizado')
+  } catch { message.error('Erro de conexão') }
 }
 async function handleRemoveEndereco(enderecoId: string) {
   enderecoRemovingId.value = enderecoId
@@ -933,16 +726,17 @@ async function handleRemoveEndereco(enderecoId: string) {
 }
 
 // ── Redes sociais ──
-async function handleAddSocial() {
-  const v = newSocialInput.value.trim()
-  if (!v) return
+async function handleAddSocial(payload: { perfil: string; publico: boolean }) {
+  if (!payload.perfil) return
   socialSaving.value = true
   try {
-    const res = await api.post(`/auth/grupos/${grupoId.value}/social-profiles`, { social_profile: v })
+    const res = await api.post(`/auth/grupos/${grupoId.value}/social-profiles`, {
+      social_profile: payload.perfil,
+      publico: payload.publico,
+    })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? 'Erro ao adicionar'); return }
     socials.value = [data.social_profile, ...socials.value]
-    newSocialInput.value = ''
     message.success('Rede social adicionada')
   } catch { message.error('Erro de conexão') }
   finally  { socialSaving.value = false }
@@ -960,16 +754,17 @@ async function handleRemoveSocial(id: string) {
 }
 
 // ── WhatsApp ──
-async function handleAddWhatsapp() {
-  const v = newWhatsappInput.value.trim()
-  if (!v) return
+async function handleAddWhatsapp(payload: { numero: string; publico: boolean }) {
+  if (!payload.numero) return
   whatsappSaving.value = true
   try {
-    const res = await api.post(`/auth/grupos/${grupoId.value}/whatsapp`, { whatsapp_number: v })
+    const res = await api.post(`/auth/grupos/${grupoId.value}/whatsapp`, {
+      whatsapp_number: payload.numero,
+      publico: payload.publico,
+    })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? 'Erro ao adicionar'); return }
     whatsapps.value = [data.whatsapp, ...whatsapps.value]
-    newWhatsappInput.value = ''
     message.success('WhatsApp adicionado')
   } catch { message.error('Erro de conexão') }
   finally  { whatsappSaving.value = false }
@@ -1084,35 +879,55 @@ h1
     font-size: 1.3rem
     margin-top: 2.5rem
 
+// Section titles now carry the divider mark themselves: a horizontal rule on
+// each side of the heading (── Título ──), the same look the in-card dividers
+// used to have. `::before`/`::after` are flex:1 so they fill whatever space the
+// label leaves. Width mirrors `.grupo-card` so the lines span the content column.
 .subtitulo
+    display: flex
+    align-items: center
+    gap: 12px
+    width: 100%
+    max-width: 600px
+    // 16px side padding so the flanking lines end where the card content does —
+    // the horizontal padding of naive's `.n-card__content` at size="small"
+    // (`paddingSmall: 12px 16px 12px`). box-sizing keeps that 16px inside the
+    // 600px, matching the card's total width.
+    box-sizing: border-box
+    padding: 0 16px
     color: white
-    text-align: center
     font-weight: bold
     font-size: 1.1rem
     margin-top: 2rem
+
+    &::before,
+    &::after
+        content: ''
+        flex: 1
+        height: 1px
+        background-color: rgba(255, 255, 255, 0.2)
+
+// Cards read as plain panels now — no outline box. Applies to the section cards
+// AND the item cards nested inside them (members, endereços, redes, WhatsApp);
+// scope to `.grupo-card` if the inner lists need their separators back.
+:deep(.n-card.n-card--bordered)
+    border: none
+
+// The sub-section dividers inside cards ("Adicionar endereço", "Conceder
+// acesso", …) keep their centred label but lose the horizontal rule — the
+// section-title underline above is the only divider mark now. The line is a
+// 1px element painted via background-color; clearing it leaves the flex spacers
+// that keep the label centred.
+:deep(.n-divider:not(.n-divider--vertical) .n-divider__line)
+    background-color: transparent
 
 .container
     display: flex
     justify-content: center
 
-.profile-input, .grupo-card
+.grupo-card
     width: 100%
     max-width: 600px
-
-// Nome / Descrição inputs: no top padding, keeping naive's own horizontal and
-// bottom spacing. `--n-padding-bottom` doesn't exist in naive-ui's input theme
-// (it defines --n-padding-left / --n-padding-right / --n-padding-vertical), and
-// an undefined var makes the whole shorthand invalid — so the bottom uses
-// --n-padding-vertical, which is the value naive itself applies there.
-.profile-input
-    :deep(.n-input-wrapper)
-        padding: 0 var(--n-padding-left) var(--n-padding-vertical) var(--n-padding-left)
-
-.avatar-wrap
-    display: flex
-    justify-content: center
-    align-items: center
-    padding: 0.5rem
 
 // "Voltar" row — left-aligned inside the same centered column the rest of
 // the page uses, with clearance to the icons row above.

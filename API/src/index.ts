@@ -33,7 +33,7 @@ import { listWhatsapp, addWhatsapp, removeWhatsapp } from './controllers/userWha
 import { createGrupo, listMyGrupos, getGrupo, updateGrupo, updateGrupoBio, getMinhasPermissoesGrupo, getGrupoPublicoBySlug } from './controllers/grupo.controllers';
 import {
     updateGrupoNome,
-    previewGrupoCep, listGrupoEnderecos, addGrupoEndereco, removeGrupoEndereco,
+    previewGrupoCep, listGrupoEnderecos, addGrupoEndereco, removeGrupoEndereco, setGrupoEnderecoPrincipal,
     listGrupoSocials, addGrupoSocial, removeGrupoSocial,
     listGrupoWhatsapps, addGrupoWhatsapp, removeGrupoWhatsapp,
     setGrupoLogo, getGrupoLogo, clearGrupoLogo,
@@ -677,6 +677,8 @@ taskRouter.post('/auth/grupos/:grupoId/enderecos/preview',          ...A, valida
 taskRouter.get('/auth/grupos/:grupoId/enderecos',                   ...A, validateParams(grupoIdParams),                                         listGrupoEnderecos);
 taskRouter.post('/auth/grupos/:grupoId/enderecos',                  ...A, validateParams(grupoIdParams),       validateBody(addEnderecoBody),    addGrupoEndereco);
 taskRouter.delete('/auth/grupos/:grupoId/enderecos/:enderecoId',    ...A, validateParams(grupoEnderecoParams),                                   removeGrupoEndereco);
+// Which address the identity header displays (one per grupo).
+taskRouter.put('/auth/grupos/:grupoId/enderecos/:enderecoId/principal', ...A, validateParams(grupoEnderecoParams),                               setGrupoEnderecoPrincipal);
 
 taskRouter.get('/auth/grupos/:grupoId/social-profiles',                     ...A, validateParams(grupoIdParams),                                  listGrupoSocials);
 taskRouter.post('/auth/grupos/:grupoId/social-profiles',                    ...A, validateParams(grupoIdParams),     validateBody(socialProfileBody), addGrupoSocial);

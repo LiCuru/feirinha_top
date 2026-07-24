@@ -78,9 +78,7 @@
           <!-- View title — same shape EspecieProfile uses (centered .container -->
           <!-- wrapper, `view-titulo` matches that view's h1 styling). -->
           <div class="container">
-            <TituloSticky texto="Feirinha">
-              <h1 class="view-titulo">Feirinha</h1>
-            </TituloSticky>
+            <TituloSticky texto="Feirinha" />
           </div>
           <div class="container search-container">
             <n-input v-model:value="busca" placeholder="Buscar produtos…" clearable @update:value="onBuscaInput" />
@@ -128,9 +126,7 @@
         </template>
 
         <div v-else class="container">
-          <TituloSticky texto="Compras feitas">
-            <h1 class="view-titulo">Compras feitas</h1>
-          </TituloSticky>
+          <TituloSticky texto="Compras feitas" />
           <n-spin v-if="loadingPedidos" />
           <n-empty v-else-if="compras.length === 0" description="Você ainda não comprou nada" />
           <div v-else class="lista">
@@ -280,9 +276,7 @@
 
         <div v-if="venderView === 'anuncios'" class="container">
           <AcessoTag :nivel="acessoDe('produtos')" />
-          <TituloSticky :texto="grupoContexto ? 'Nossos Anúncios' : 'Meus anúncios'">
-            <h1 class="view-titulo">{{ grupoContexto ? 'Nossos Anúncios' : 'Meus anúncios' }}</h1>
-          </TituloSticky>
+          <TituloSticky :texto="grupoContexto ? 'Nossos Anúncios' : 'Meus anúncios'" />
           <!--
             "+ Anúncio" action button — now lives inside the Anúncios tab
             content directly under its title (was previously in its own
@@ -381,9 +375,7 @@
             :nivel="nivelAprovacao"
             rotulo-gerenciar="Você pode aprovar"
           />
-          <TituloSticky texto="Aprovar Anúncios">
-            <h1 class="view-titulo">Aprovar Anúncios</h1>
-          </TituloSticky>
+          <TituloSticky texto="Aprovar Anúncios" />
           <n-spin v-if="loadingAprovacao" />
           <n-alert v-else-if="aprovacaoErro" type="warning" :show-icon="false">{{ aprovacaoErro }}</n-alert>
           <n-empty v-else-if="pendentesAprovacao.length === 0" description="Nenhum anúncio aguardando aprovação" />
@@ -437,9 +429,7 @@
         </div>
 
         <div v-else class="container">
-          <TituloSticky texto="Vendas feitas">
-            <h1 class="view-titulo">Vendas feitas</h1>
-          </TituloSticky>
+          <TituloSticky texto="Vendas feitas" />
           <!--
             Status filter — a row of `n-tag` chips, one per reachable status
             plus "Todos". Clicking one narrows `vendasFiltradas` (computed)

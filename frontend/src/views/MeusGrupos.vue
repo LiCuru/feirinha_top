@@ -1,7 +1,7 @@
 <template>
     <n-dialog-provider>
         <div class="container">
-            <h1 class="titulo">Meus grupos</h1>
+            <TituloSticky texto="Meus grupos" />
         </div>
 
         <div class="container">
@@ -136,6 +136,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import TituloSticky from '../components/TituloSticky.vue'
 import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'

@@ -77,6 +77,10 @@ export const addEnderecoBody = Joi.object({
     }),
     complemento: Joi.string().trim().max(255).allow('', null).optional(),
     nome: Joi.string().trim().max(255).allow('', null).optional(),
+    // Visible on the public profile (grupo contact surfaces); ignored elsewhere.
+    publico: Joi.boolean().optional(),
+    // Free-text schedule ("Sáb, 6h às 12h").
+    horario: Joi.string().trim().max(255).allow('', null).optional(),
 });
 
 export const socialProfileBody = Joi.object({
@@ -85,6 +89,7 @@ export const socialProfileBody = Joi.object({
         'string.max': 'Perfil social muito longo (máximo 255 caracteres)',
         'any.required': 'social_profile é obrigatório',
     }),
+    publico: Joi.boolean().optional(),
 });
 
 export const whatsappBody = Joi.object({
@@ -102,6 +107,7 @@ export const whatsappBody = Joi.object({
             'any.invalid': 'WhatsApp deve ter entre 10 e 13 dígitos',
             'any.required': 'whatsapp_number é obrigatório',
         }),
+    publico: Joi.boolean().optional(),
 });
 
 // ── Bodies — grupo ──────────────────────────────────────────────────────────

@@ -46,6 +46,7 @@ Table usuario_whatsapp [headercolor: #4B82B0] {
   usuario_id uuid [not null, ref: > usuario.id]
   whatsapp_number varchar(30) [not null]
   on_display boolean [not null, default: true]
+  publico boolean [not null, default: false]
   added_by uuid [not null, ref: > usuario.id]
   added_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted_by uuid [ref: > usuario.id]
@@ -122,6 +123,8 @@ Table grupo_endereco [headercolor: #9B59B6] {
   id uuid [pk]
   grupo_id uuid [not null, ref: > grupo.id]
   endereco_id uuid [not null, ref: > endereco.id]
+  publico boolean [not null, default: false]
+  principal boolean [not null, default: false]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted boolean [not null, default: false]
@@ -176,6 +179,7 @@ Table grupo_social_profile [headercolor: #9B59B6] {
   id uuid [pk]
   grupo_id uuid [not null, ref: > grupo.id]
   social_profile varchar(255) [not null]
+  publico boolean [not null, default: false]
   added_by uuid [not null, ref: > usuario.id]
   added_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted_by uuid [ref: > usuario.id]
@@ -227,6 +231,7 @@ Table endereco [headercolor: #011B4E] {
   regiao varchar(255)
   ibge_code varchar(10)
   nome varchar(255)
+  horario varchar(255)
   latitude decimal(10,8)
   longitude decimal(11,8)
   created_by uuid [not null]

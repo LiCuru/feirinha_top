@@ -2460,6 +2460,8 @@ model GrupoSocialProfile {
   id             String    @id @default(uuid()) @db.Uuid
   grupo_id       String    @db.Uuid
   social_profile String    @db.VarChar(255)
+  // Visible on the grupo's public profile when true (private by default).
+  publico        Boolean   @default(false)
   added_by       String    @db.Uuid
   added_at       DateTime  @default(now()) @db.Timestamp(3)
   deleted_by     String?   @db.Uuid
@@ -2476,6 +2478,8 @@ model GrupoWhatsapp {
   grupo_id        String    @db.Uuid
   whatsapp_number String    @db.VarChar(30)
   on_display      Boolean   @default(true)
+  // Visible on the grupo's public profile when true (private by default).
+  publico         Boolean   @default(false)
   added_by        String    @db.Uuid
   added_at        DateTime  @default(now()) @db.Timestamp(3)
   deleted_by      String?   @db.Uuid
@@ -2503,6 +2507,8 @@ model Endereco {
   regiao      String?  @db.VarChar(255)
   ibge_code   String?  @db.VarChar(10)
   nome        String?  @db.VarChar(255)
+  // Free-text schedule for the spot ("Sáb, 6h às 12h").
+  horario     String?  @db.VarChar(255)
   latitude    Decimal? @db.Decimal(10, 8)
   longitude   Decimal? @db.Decimal(11, 8)
   created_by  String   @db.Uuid
@@ -2537,6 +2543,11 @@ model GrupoEndereco {
   id          String    @id @default(uuid()) @db.Uuid
   grupo_id    String    @db.Uuid
   endereco_id String    @db.Uuid
+  // Visible on the grupo's public profile when true (private by default).
+  publico     Boolean   @default(false)
+  // The ONE address shown on the identity header; the service keeps at most
+  // one active row per grupo true.
+  principal   Boolean   @default(false)
   created_by  String    @db.Uuid
   created_at  DateTime  @default(now()) @db.Timestamp(3)
   deleted     Boolean   @default(false)

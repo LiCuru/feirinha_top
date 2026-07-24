@@ -6,6 +6,8 @@ export interface CreateEnderecoData {
     cep: string;
     complemento?: string;
     nome?: string;
+    /** Free-text schedule for the spot ("Sáb, 6h às 12h"). */
+    horario?: string;
     created_by: string;
 }
 
@@ -21,6 +23,7 @@ export interface EnderecoData {
     regiao?: string | null;
     ibge_code?: string | null;
     nome?: string | null;
+    horario?: string | null;
     latitude?: number | null;
     longitude?: number | null;
     created_by: string;
@@ -194,7 +197,7 @@ export class EnderecoService {
      * Cria um novo endereço buscando todas as informações disponíveis
      */
     async createEndereco(data: CreateEnderecoData): Promise<EnderecoData> {
-        const { cep, complemento, nome, created_by } = data;
+        const { cep, complemento, nome, horario, created_by } = data;
 
         // Validar CEP
         if (!this.validateCep(cep)) {
@@ -235,6 +238,7 @@ export class EnderecoService {
                 regiao: estadoInfo?.regiao || null,
                 ibge_code: viaCepData.ibge || null,
                 nome: nome || null,
+                horario: horario || null,
                 latitude: coordinates?.latitude || null,
                 longitude: coordinates?.longitude || null,
                 created_by: created_by

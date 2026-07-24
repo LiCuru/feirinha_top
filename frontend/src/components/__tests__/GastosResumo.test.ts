@@ -102,12 +102,14 @@ beforeEach(() => {
 describe('GastosResumo — lens (contexto de grupo)', () => {
     it('titles the screen per context: Minhas finanças ↔ Nossas Finanças', async () => {
         try {
+            // The title is no longer an in-flow h1 — it renders inside the
+            // permanently pinned TituloSticky strip (see TituloSticky.vue).
             const pessoal = await mountResumo()
-            expect(pessoal.wrapper.find('h1.titulo').text()).toBe('Minhas finanças')
+            expect(pessoal.wrapper.find('.titulo-sticky-texto').text()).toBe('Minhas finanças')
 
             setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
             const doGrupo = await mountResumo()
-            expect(doGrupo.wrapper.find('h1.titulo').text()).toBe('Nossas Finanças')
+            expect(doGrupo.wrapper.find('.titulo-sticky-texto').text()).toBe('Nossas Finanças')
         } finally {
             setGrupoContexto(null)
         }

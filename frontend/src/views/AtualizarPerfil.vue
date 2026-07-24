@@ -52,129 +52,30 @@
         <MeusGrupos v-if="activeSubTab === 'grupos'" />
         <template v-else>
         <div class='container'>
-            <h1 class='titulo'>Perfil</h1>
+            <TituloSticky texto="Perfil" />
         </div>
+        <!--
+          ── Identidade ──
+          Same UserProfile-style header AtualizarGrupo now uses (avatar + nome
+          + @slug + bio, each edited inline via its pencil), replacing the old
+          "Perfil"/"Nome"/"@ do perfil"/"Bio" form sections.
+        -->
         <div class='container'>
-            <div class="avatar-wrap">
-                <n-avatar
-                    round
-                    :size="120"
-                    :src="avatarPreview || avatarUrl || undefined"
-                    fallback-src="/logo.png"
-                    object-fit="cover"
-                />
-            </div>
-        </div>
-        <div class='container'>
-            <input
-                ref="avatarFileInput"
-                type="file"
-                accept="image/jpeg,image/png,image/gif,image/webp"
-                style="display: none;"
-                @change="handleAvatarFileChange"
+            <PerfilHeader
+                :avatar-url="avatarUrl"
+                :nome="nomeInput"
+                :slug="slugInput"
+                :bio="bioInput"
+                :editavel="true"
+                :salvando="identidadeSaving"
+                slug-hint="URL pública: feirinhadesementes.com/<seu-slug>. Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres."
+                @salvar="onSalvarIdentidade"
+                @trocar-avatar="onTrocarAvatar"
             />
-            <!--
-              One-click avatar update: picking a file triggers the upload + the
-              `/auth/profile/avatar` PUT immediately (see handleAvatarFileChange).
-              Was a three-button strip ("Escolher imagem" → "Salvar foto" → "Cancelar")
-              that almost everyone double-tapped through anyway, leaving the
-              "Salvar" button as an extra step rather than a confirmation gate.
-              The button shows a spinner during the upload so the action is
-              still observable.
-            -->
-            <n-button
-                type="primary"
-                :loading="avatarSaving"
-                :disabled="avatarSaving"
-                @click="triggerAvatarFilePicker"
-            >
-                Escolher imagem
-            </n-button>
         </div>
 
         <div class='container'>
-            <h1 class='titulo'>Nome</h1>
-        </div>
-        <div class='container'>
-            <n-input
-                class="profile-input"
-                v-model:value="nomeInput"
-                placeholder="Seu nome"
-                :disabled="profileLoading || nomeSaving"
-                maxlength="255"
-                show-count
-            />
-        </div>
-        <div class='container'>
-            <n-button
-                type="primary"
-                :loading="nomeSaving"
-                :disabled="profileLoading || !nomeChanged"
-                @click="handleSaveNome"
-            >
-                Salvar nome
-            </n-button>
-        </div>
-
-        <div class='container'>
-            <h1 class='titulo'>@ do perfil</h1>
-        </div>
-        <div class='container'>
-            <n-text class="profile-input" depth="3" style="font-size: 0.85rem; text-align: center;">
-                URL pública: feirinhadesementes.com/<strong>{{ slugInput || 'seu-slug' }}</strong>
-                <br/>
-                Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres.
-            </n-text>
-        </div>
-        <div class='container'>
-            <n-input
-                class="profile-input"
-                v-model:value="slugInput"
-                placeholder="meu-slug"
-                :disabled="profileLoading || slugSaving"
-                maxlength="100"
-                show-count
-            />
-        </div>
-        <div class='container'>
-            <n-button
-                type="primary"
-                :loading="slugSaving"
-                :disabled="profileLoading || !slugChanged"
-                @click="handleSaveSlug"
-            >
-                Salvar slug
-            </n-button>
-        </div>
-
-        <div class='container'>
-            <h1 class='titulo'>Bio</h1>
-        </div>
-        <div class='container'>
-            <n-input
-                class="profile-input"
-                v-model:value="bioInput"
-                type="textarea"
-                placeholder="Conte um pouco sobre você e o que você vende"
-                :autosize="{ minRows: 3, maxRows: 8 }"
-                :disabled="profileLoading || bioSaving"
-                maxlength="2000"
-                show-count
-            />
-        </div>
-        <div class='container'>
-            <n-button
-                type="primary"
-                :loading="bioSaving"
-                :disabled="profileLoading || !bioChanged"
-                @click="handleSaveBio"
-            >
-                Salvar bio
-            </n-button>
-        </div>
-
-        <div class='container'>
-            <h1 class='titulo'>Endereços</h1>
+            <h2 class="subtitulo">Endereços</h2>
         </div>
         <div class='container'>
             <n-card class="endereco-card" size="small">
@@ -256,7 +157,7 @@
         </div>
 
         <div class='container'>
-            <h1 class='titulo'>Redes sociais</h1>
+            <h2 class="subtitulo">Redes sociais</h2>
         </div>
         <div class='container'>
             <n-card class="endereco-card" size="small">
@@ -315,7 +216,7 @@
         </div>
 
         <div class='container'>
-            <h1 class='titulo'>
+            <h2 class="subtitulo">
                 <!-- Official WhatsApp glyph (24x24 viewBox, `currentColor` fill
                      so it adopts the h1's white). Inline icon + text inside the
                      h1's `text-align: center` rule keeps the pair centered. -->
@@ -325,7 +226,7 @@
                     </svg>
                 </n-icon>
                 WhatsApp
-            </h1>
+            </h2>
         </div>
         <div class='container'>
             <n-card class="endereco-card" size="small">
@@ -386,7 +287,7 @@
         </div>
 
         <div class='container'>
-            <h1 class='titulo'>Alterar Senha</h1>
+            <h2 class="subtitulo">Alterar Senha</h2>
         </div>
         <div class='container'>
             <n-card class="senha-card" size="small">
@@ -444,7 +345,7 @@
 
         <!-- ── Autenticação em dois fatores ── -->
         <div class='container'>
-            <h1 class='titulo'>Autenticação em dois fatores (2FA)</h1>
+            <h2 class="subtitulo">Autenticação em dois fatores (2FA)</h2>
         </div>
 
         <!-- Mobile (celular) 2FA card -->
@@ -797,7 +698,7 @@
 
         <!-- ── Termos de Uso e Política de Privacidade ── -->
         <div class='container'>
-            <h1 class='titulo'>Termos de Uso e Política de Privacidade</h1>
+            <h2 class="subtitulo">Termos de Uso e Política de Privacidade</h2>
         </div>
 
         <div class='container'>
@@ -966,6 +867,8 @@ import { api, getDeviceInfo } from '../utils/api'
 // groups list. Vue Router reuses AtualizarPerfil across `/perfil` and
 // `/grupos`, so this child mounts/unmounts only when the user flips tabs.
 import MeusGrupos from './MeusGrupos.vue'
+import PerfilHeader from '../components/PerfilHeader.vue'
+import TituloSticky from '../components/TituloSticky.vue'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 
 const authStore = useAuthStore()
@@ -1034,12 +937,39 @@ const nomeSaving     = ref(false)
 const slugSaving     = ref(false)
 const bioSaving      = ref(false)
 
-const nomeChanged = computed(() => nomeInput.value.trim() !== originalNome.value && nomeInput.value.trim().length >= 2)
-const bioChanged = computed(() => bioInput.value.trim() !== originalBio.value)
-const slugChanged = computed(() => {
-  const v = slugInput.value.trim().toLowerCase()
-  return v !== originalSlug.value && v.length >= 2 && /^[a-z0-9-]+$/.test(v)
-})
+// One flag for the identity header: any field mid-save disables its pencils.
+const identidadeSaving = computed(() =>
+  profileLoading.value || nomeSaving.value || slugSaving.value || bioSaving.value || avatarSaving.value,
+)
+
+/**
+ * Dispatch the header's inline edits to the per-field endpoints. Validation
+ * that used to live in the buttons' `:disabled` computeds (nomeChanged etc.)
+ * happens here instead, since the header has no always-visible inputs.
+ */
+function onSalvarIdentidade({ campo, valor }: { campo: 'nome' | 'slug' | 'bio'; valor: string }) {
+  if (campo === 'nome') {
+    const v = valor.trim()
+    if (v === originalNome.value) return
+    if (v.length < 2) { message.error('Nome deve ter ao menos 2 caracteres'); return }
+    nomeInput.value = v
+    void handleSaveNome()
+  } else if (campo === 'slug') {
+    const v = valor.trim().toLowerCase()
+    if (v === originalSlug.value) return
+    if (v.length < 2 || !/^[a-z0-9-]+$/.test(v)) {
+      message.error('Slug inválido — apenas letras minúsculas, números e hifens (mínimo 2)')
+      return
+    }
+    slugInput.value = v
+    void handleSaveSlug()
+  } else {
+    const v = valor.trim()
+    if (v === originalBio.value) return
+    bioInput.value = v
+    void handleSaveBio()
+  }
+}
 
 // ── Avatar ───────────────────────────────────────────────────────────────────
 const avatarUrl       = ref<string | null>(null)
@@ -1048,30 +978,14 @@ const avatarPreview   = ref<string | null>(null)
 const avatarSaving    = ref(false)
 const avatarFileInput = ref<HTMLInputElement | null>(null)
 
-function triggerAvatarFilePicker() {
-  avatarFileInput.value?.click()
-}
-
-function handleAvatarFileChange(e: Event) {
-  const target = e.target as HTMLInputElement
-  const file = target.files?.[0]
-  if (!file) return
+// The header's pencil owns the file picker now; picking the file is still
+// the save action (upload + `/auth/profile/avatar` PUT kick off immediately).
+function onTrocarAvatar(file: File) {
   if (file.size > 3 * 1024 * 1024) {
     message.error('Imagem muito grande (máximo 3MB)')
-    target.value = ''
     return
   }
-  // Revoke any previous preview URL before we overwrite it — repeated picks
-  // would otherwise leak object URLs (the browser keeps them alive until the
-  // page unloads).
-  if (avatarPreview.value) URL.revokeObjectURL(avatarPreview.value)
-  avatarFile.value    = file
-  avatarPreview.value = URL.createObjectURL(file)
-  // Auto-save: picking the file *is* the save action. No "Salvar foto" button
-  // to click anymore — the upload + `/auth/profile/avatar` PUT kicks off here.
-  // handleSaveAvatar is async; we deliberately don't await it so the file
-  // input's change handler can return synchronously (the n-button spinner +
-  // its own message.success/error calls give the user the result).
+  avatarFile.value = file
   void handleSaveAvatar()
 }
 
@@ -1957,20 +1871,38 @@ useBackButtonClose(showRevokeNotice)
     vertical-align: middle
     margin-right: 6px
 
-h1
+// Section titles carry the divider mark themselves: a horizontal rule on each
+// side of the heading (── Título ──) — same rule AtualizarGrupo uses, so the
+// two settings screens read identically. The 16px side padding makes the lines
+// end where an n-card's content does (paddingSmall: 12px 16px 12px).
+.subtitulo
+    display: flex
+    align-items: center
+    gap: 12px
+    width: 100%
+    max-width: 600px
+    box-sizing: border-box
+    padding: 0 16px
     color: white
-    text-align: center
     font-weight: bold
-    font-size: 1.3rem
-    // 28px clearance above each heading — matches MeusGrupos's h1 rule
-    // (and EspecieProfile's effective offset via `padding: 20px` +
-    // h1 `margin-top: 0.5rem`). Gives the first title ("Perfil") the
-    // same distance to the icons row that MeusGrupos's "Meus grupos"
-    // title has, while also providing useful section-break breathing
-    // room for the remaining headings further down the page.
-    margin-top: 1.75rem
-    // Tighten the gap below the heading (browser default ≈ 0.67em → 1/3).
-    margin-bottom: 0.22rem
+    font-size: 1.1rem
+    margin-top: 2rem
+
+    &::before,
+    &::after
+        content: ''
+        flex: 1
+        height: 1px
+        background-color: rgba(255, 255, 255, 0.2)
+
+// Cards read as plain panels — no outline box (mirrors AtualizarGrupo).
+:deep(.n-card.n-card--bordered)
+    border: none
+
+// In-card n-dividers keep their centred label but lose the horizontal rule —
+// the section-title lines above are the only divider mark (mirrors AtualizarGrupo).
+:deep(.n-divider:not(.n-divider--vertical) .n-divider__line)
+    background-color: transparent
 
 $tablet: 640px
 $desktop: 900px
@@ -1978,23 +1910,6 @@ $desktop: 900px
 .container
     display: flex
     justify-content: center
-
-.profile-input
-    width: 100%
-    max-width: 600px
-
-// Side padding on the container that wraps a .profile-input so the input
-// doesn't run flush to the screen edges on mobile (where the container is
-// 100vw). Same `var(--n-padding-*)` pattern used in MinhasPlantas's search
-// container, with fallbacks because these elements are outside an n-card.
-.container:has(> .profile-input)
-    padding: 0 var(--n-padding-left, 20px) var(--n-padding-bottom, 16px) var(--n-padding-left, 20px)
-
-.avatar-wrap
-    display: flex
-    justify-content: center
-    align-items: center
-    padding: 0.5rem
 
 // Match MinhasPlantas's .plantas-card width (max-width: 600px) so every card
 // on this page lines up at the same width, even though the wrapping

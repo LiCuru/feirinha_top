@@ -139,7 +139,7 @@ export const addAtividadeFinanceira = async (req: Request, res: Response): Promi
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { tipo, nome, valor, data_atividade, categoria, processo_rotulo, especie_id, produto_artesanal_id, plantio_id, colheita_id, processamento_id } = req.body ?? {};
+        const { tipo, nome, valor, data_atividade, categoria, processo_rotulo, especie_id, produto_artesanal_id, plantio_id, colheita_id, processamento_id, imagem_ids } = req.body ?? {};
         // Lens: writing while in grupo context lands on the grupo's ledger
         // (requires a `financeiro / gerenciar` grant).
         const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'gerenciar');
@@ -155,6 +155,7 @@ export const addAtividadeFinanceira = async (req: Request, res: Response): Promi
             plantio_id: typeof plantio_id === 'string' ? plantio_id : null,
             colheita_id: typeof colheita_id === 'string' ? colheita_id : null,
             processamento_id: typeof processamento_id === 'string' ? processamento_id : null,
+            imagem_ids: Array.isArray(imagem_ids) ? imagem_ids : null,
         }, grupoId);
         res.status(201).json(created);
     } catch (e) { handleServiceError(e, res); }
@@ -173,6 +174,23 @@ export const updateAtividadeFinanceira = async (req: Request, res: Response): Pr
         if (categoria !== undefined) patch.categoria = typeof categoria === 'string' ? categoria : null;
         if (processo_rotulo !== undefined) patch.processo_rotulo = typeof processo_rotulo === 'string' ? processo_rotulo : null;
         res.json(await GastoService.updateAtividade(userId, req.params.atividadeId, patch));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const addImagemAtividadeFinanceira = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        const { imagem_id } = req.body ?? {};
+        if (typeof imagem_id !== 'string') { res.status(400).json({ error: 'imagem_id é obrigatório' }); return; }
+        res.status(201).json(await GastoService.addImagemAtividade(userId, req.params.atividadeId, imagem_id));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const removeImagemAtividadeFinanceira = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        await GastoService.removeImagemAtividade(userId, req.params.atividadeId, req.params.imagemLinkId);
+        res.status(204).end();
     } catch (e) { handleServiceError(e, res); }
 };
 

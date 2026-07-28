@@ -39,12 +39,22 @@ RUN pnpm exec prisma generate
 # Rebuild native modules that were skipped due to ignore-scripts=true.
 RUN pnpm rebuild bcrypt argon2
 USER root
+# `node` also owns the generated Prisma client dirs, so the boot-time
+# `prisma generate` below can rewrite them. Without this, the client is frozen
+# at image-build time — and since ./API/prisma is bind-mounted in compose, any
+# schema change after the build made the running client silently stale (the
+# "Unknown argument `accepted_at`" class of crash after a container recreate).
 RUN mkdir -p public/uploads/imagens dist && \
-    chown -R node:node public dist
+    chown -R node:node public dist \
+    /repo/node_modules/.pnpm/@prisma+client*/node_modules/.prisma \
+    /repo/node_modules/.pnpm/@prisma+client*/node_modules/@prisma/client
 USER node
 RUN pnpm run build:dev  # This creates ./dist
 EXPOSE 3000
-CMD ["pnpm", "run", "dev:watch"]
+# Regenerate on every boot against the bind-mounted schema, so the client
+# always matches the working tree — a recreate can no longer resurrect a
+# stale client. Costs a few seconds at startup, dev image only.
+CMD ["sh", "-c", "pnpm exec prisma generate && pnpm run dev:watch"]
 
 # --- Runtime stage ---
 FROM base AS production

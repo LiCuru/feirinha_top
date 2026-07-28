@@ -158,7 +158,7 @@ describe('GastosResumo — "+ Atividade" cria só a categoria', () => {
         state.criarAtividade()
         await nextTick()
         const nova = state.atividadeCategorias.find((c: any) => c.nome === 'Transporte')
-        expect(nova).toEqual({ nome: 'Transporte', gasto: 0, ganho: 0, entries: [] })
+        expect(nova).toEqual({ nome: 'Transporte', gasto: 0, ganho: 0, entries: [], imagens: [] })
         expect(wrapper.text()).toContain('Transporte')
         // No lançamento was POSTed — the category is client-side until the
         // first gasto/ganho is saved.

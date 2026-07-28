@@ -303,6 +303,12 @@ onBeforeUnmount(() => window.removeEventListener('resize', syncViewport))
 </template>
 
 <style scoped lang="sass">
+// Every button on the card in bold — including slotted-in ones (+ anotação,
+// + foto, + gasto, YouTube, excluir): slot content renders in the parent's
+// scope but lives inside this root in the DOM, so :deep reaches it.
+.detail-modal-card :deep(.n-button)
+  font-weight: 700
+
 .detail-modal-card
   background-color: #101014 !important
   @media (max-width: 640px)

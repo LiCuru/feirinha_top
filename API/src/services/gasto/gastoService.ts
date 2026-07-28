@@ -241,6 +241,8 @@ export class GastoService {
             categoria?: string | null; processo_rotulo?: string | null;
             especie_id?: string | null; produto_artesanal_id?: string | null;
             plantio_id?: string | null; colheita_id?: string | null; processamento_id?: string | null;
+            /** Already-uploaded imagem rows to link (photos-first create flow). */
+            imagem_ids?: string[] | null;
         },
         /** Lens: set (pre-authorized in the controller) when writing to a grupo's ledger. */
         grupoId: string | null = null,
@@ -310,6 +312,30 @@ export class GastoService {
             },
             select: this.atividadeSelect,
         });
+
+        // Photos-first flow: link pre-uploaded images. Only the caller's own
+        // uploads qualify, so one user can't attach another's imagem rows.
+        const imagemIds = [...new Set((input.imagem_ids ?? []).filter((v): v is string => typeof v === 'string'))];
+        if (imagemIds.length) {
+            const proprias = await prisma.imagem.findMany({
+                where: { id: { in: imagemIds }, uploaded_by: userId, deleted: false },
+                select: { id: true },
+            });
+            const validas = new Set(proprias.map((i) => i.id));
+            let primeira = true;
+            for (const id of imagemIds) {
+                if (!validas.has(id)) continue;
+                await prisma.atividadeFinanceiraImagem.create({
+                    data: {
+                        atividade_financeira_id: row.id,
+                        imagem_id: id,
+                        principal: primeira,
+                        created_by: userId,
+                    },
+                });
+                primeira = false;
+            }
+        }
         return this.serialize(row);
     }
 
@@ -465,6 +491,50 @@ export class GastoService {
         return this.serialize(row);
     }
 
+    /** Shared ownership gate for the photo ops below. */
+    private static async assertMinhaAtividade(userId: string, atividadeId: string) {
+        const existing = await prisma.atividadeFinanceira.findUnique({
+            where: { id: atividadeId },
+            select: { created_by: true, deleted: true },
+        });
+        if (!existing || existing.deleted || existing.created_by !== userId) {
+            throw new NotFoundError('Atividade');
+        }
+    }
+
+    /** Link a pre-uploaded imagem to a lançamento (edit-modal "+ foto"). */
+    static async addImagemAtividade(userId: string, atividadeId: string, imagemId: string) {
+        await this.assertMinhaAtividade(userId, atividadeId);
+        const imagem = await prisma.imagem.findFirst({
+            where: { id: imagemId, uploaded_by: userId, deleted: false },
+            select: { id: true, imagem_url: true },
+        });
+        if (!imagem) throw new NotFoundError('Imagem');
+        const jaTem = await prisma.atividadeFinanceiraImagem.count({
+            where: { atividade_financeira_id: atividadeId, deleted: false },
+        });
+        const link = await prisma.atividadeFinanceiraImagem.create({
+            data: {
+                atividade_financeira_id: atividadeId,
+                imagem_id: imagemId,
+                principal: jaTem === 0,
+                created_by: userId,
+            },
+            select: { id: true },
+        });
+        return { id: link.id, url: imagem.imagem_url };
+    }
+
+    /** Soft-delete a lançamento's photo link (edit-modal ×). */
+    static async removeImagemAtividade(userId: string, atividadeId: string, linkId: string) {
+        await this.assertMinhaAtividade(userId, atividadeId);
+        const result = await prisma.atividadeFinanceiraImagem.updateMany({
+            where: { id: linkId, atividade_financeira_id: atividadeId, deleted: false },
+            data: { deleted: true, deleted_by: userId, deleted_at: new Date() },
+        });
+        if (result.count === 0) throw new NotFoundError('Foto');
+    }
+
     static async restoreAtividade(userId: string, atividadeId: string) {
         const existing = await prisma.atividadeFinanceira.findUnique({
             where: { id: atividadeId },
@@ -572,6 +642,9 @@ export class GastoService {
             id: string; tipo: 'gasto' | 'ganho'; nome: string;
             categoria: string | null; processo_rotulo: string | null; processo_data: Date | null;
             valor: number; data_atividade: Date | null;
+            /** Photos on this entry ({link id, url}) — cards aggregate the urls;
+             *  the edit modal removes by link id. */
+            imagens: { id: string; url: string }[];
         };
         type EspGroup = {
             especie_id: string | null; especie_nome: string | null; especie_nome_popular: string | null;
@@ -780,6 +853,11 @@ export class GastoService {
                 especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' as const }, take: 1, select: { nome_popular: true } } } },
                 produto_artesanal_id: true,
                 produto_artesanal: { select: { produto_nomes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { nome: true } } } },
+                imagens: {
+                    where: { deleted: false },
+                    orderBy: [{ principal: 'desc' as const }, { created_at: 'desc' as const }],
+                    select: { id: true, imagem: { select: { imagem_url: true } } },
+                },
                 plantio_id: true,
                 plantio: { select: { data_plantio: true } },
                 colheita_id: true,
@@ -805,6 +883,9 @@ export class GastoService {
                 id: a.id, tipo: a.tipo as 'gasto' | 'ganho', nome: a.nome,
                 categoria: a.categoria, processo_rotulo: processoRotulo, processo_data: processoData,
                 valor: Number(a.valor), data_atividade: a.data_atividade,
+                imagens: a.imagens
+                    .map((i) => ({ id: i.id, url: i.imagem?.imagem_url ?? '' }))
+                    .filter((i) => !!i.url),
             };
             if (a.especie_id) {
                 const eAgg = ensureEsp(
@@ -848,9 +929,74 @@ export class GastoService {
             }))
             // Order by overall financial footprint (gastos + ganhos) per species.
             .sort((a, b) => (b.total + b.earned) - (a.total + a.earned));
+
+        // ── Row thumbnails ───────────────────────────────────────────────────
+        // A picture per row: the produto artesanal's own photo, or — for a
+        // species row — the newest photo among the viewer's (or grupo's)
+        // plantas of that species. Batch-resolved (two queries), best-effort:
+        // rows without photos just render without a thumb.
+        const MAX_FOTOS_POR_LINHA = 8;
+        const especieIdsComFoto = por_especie.filter((e) => e.especie_id).map((e) => e.especie_id as string);
+        const paIdsComFoto = por_especie.filter((e) => e.produto_artesanal_id).map((e) => e.produto_artesanal_id as string);
+        const fotosPorEspecie = new Map<string, string[]>();
+        const fotosPorPa = new Map<string, string[]>();
+        if (especieIdsComFoto.length) {
+            const plantas = await prisma.plantaOuSemente.findMany({
+                where: {
+                    especie_id: { in: especieIdsComFoto },
+                    deleted_at: null,
+                    // Same ledger partition the report itself uses.
+                    ...(grupoId ? { grupo_id: grupoId } : { created_by: userId }),
+                },
+                orderBy: { created_at: 'desc' },
+                select: {
+                    especie_id: true,
+                    planta_imagens: {
+                        where: { deleted: false },
+                        orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
+                        take: MAX_FOTOS_POR_LINHA,
+                        select: { imagem: { select: { imagem_url: true } } },
+                    },
+                },
+            });
+            for (const pl of plantas) {
+                if (!pl.especie_id) continue;
+                const lista = fotosPorEspecie.get(pl.especie_id) ?? [];
+                for (const pi of pl.planta_imagens) {
+                    const url = pi.imagem?.imagem_url;
+                    if (url && lista.length < MAX_FOTOS_POR_LINHA && !lista.includes(url)) lista.push(url);
+                }
+                if (lista.length) fotosPorEspecie.set(pl.especie_id, lista);
+            }
+        }
+        if (paIdsComFoto.length) {
+            const pas = await prisma.produtoArtesanal.findMany({
+                where: { id: { in: paIdsComFoto } },
+                select: {
+                    id: true,
+                    produto_imagens: {
+                        where: { deleted: false },
+                        orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
+                        take: MAX_FOTOS_POR_LINHA,
+                        select: { imagem: { select: { imagem_url: true } } },
+                    },
+                },
+            });
+            for (const pa of pas) {
+                const lista = pa.produto_imagens.map((pi) => pi.imagem?.imagem_url).filter((u): u is string => !!u);
+                if (lista.length) fotosPorPa.set(pa.id, lista);
+            }
+        }
+        const por_especie_com_foto = por_especie.map((e) => {
+            const imagens = e.produto_artesanal_id
+                ? fotosPorPa.get(e.produto_artesanal_id) ?? []
+                : e.especie_id ? fotosPorEspecie.get(e.especie_id) ?? [] : [];
+            return { ...e, imagens, imagem_url: imagens[0] ?? null };
+        });
+
         const total_geral = round(por_especie.reduce((s, e) => s + e.total, 0) + atividadesGasto);
         const total_earned = round(por_especie.reduce((s, e) => s + e.earned, 0) + atividadesGanho);
 
-        return { total_geral, total_earned, from: opts.from ?? null, to: opts.to ?? null, por_especie, atividades };
+        return { total_geral, total_earned, from: opts.from ?? null, to: opts.to ?? null, por_especie: por_especie_com_foto, atividades };
     }
 }

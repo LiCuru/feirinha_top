@@ -8,31 +8,47 @@
 -->
 <template>
   <div class="add-video">
-    <n-button v-if="!open" type="primary" :disabled="disabled" @click="open = true">
+    <n-button type="primary" :disabled="disabled" @click="open = true">
       <template #icon>
         <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10 15l5.19-3L10 9v6m11.56-7.83c.13.47.22 1.1.28 1.9.07.8.1 1.49.1 2.09L22 12c0 2.19-.16 3.8-.44 4.83-.25.9-.83 1.48-1.73 1.73-.47.13-1.33.22-2.65.28-1.3.07-2.49.1-3.59.1L12 19c-4.19 0-6.8-.16-7.83-.44-.9-.25-1.48-.83-1.73-1.73-.13-.47-.22-1.1-.28-1.9-.07-.8-.1-1.49-.1-2.09L2 12c0-2.19.16-3.8.44-4.83.25-.9.83-1.48 1.73-1.73.47-.13 1.33-.22 2.65-.28 1.3-.07 2.49-.1 3.59-.1L12 5c4.19 0 6.8.16 7.83.44.9.25 1.48.83 1.73 1.73z"/></svg></n-icon>
       </template>
       Adicionar vídeo do YouTube
     </n-button>
 
-    <div v-else class="add-video-form">
-      <n-input
-        v-model:value="link"
-        placeholder="Cole o link do YouTube"
-        :disabled="saving"
-        clearable
-        @keyup.enter="submit"
-      />
-      <n-space justify="end" size="small">
-        <n-button size="small" :disabled="saving" @click="cancel">Cancelar</n-button>
-        <n-button size="small" type="primary" :loading="saving" @click="submit">Adicionar vídeo</n-button>
-      </n-space>
-    </div>
+    <!-- Modal form (was an inline expansion). `open` keeps its
+         useBackButtonClose registration, so the mobile back button closes the
+         modal first and only then the detail card underneath. -->
+    <n-modal
+      v-model:show="open"
+      preset="card"
+      title="Adicionar vídeo do YouTube"
+      style="width: min(92vw, 420px);"
+      size="small"
+      :bordered="false"
+      :mask-closable="!saving"
+      :close-on-esc="!saving"
+      @after-leave="link = ''"
+    >
+      <div class="add-video-form">
+        <n-input
+          v-model:value="link"
+          placeholder="Cole o link do YouTube"
+          :disabled="saving"
+          clearable
+          @keyup.enter="submit"
+        />
+        <n-space justify="end" size="small">
+          <n-button size="small" :disabled="saving" @click="cancel">Cancelar</n-button>
+          <n-button size="small" type="primary" :loading="saving" @click="submit">Adicionar vídeo</n-button>
+        </n-space>
+      </div>
+    </n-modal>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { isYoutubeUrl } from '../utils/youtube'
@@ -46,6 +62,8 @@ const emit = defineEmits<{ (e: 'added'): void }>()
 
 const message = useMessage()
 const open = ref(false)
+// Mobile back dismisses the pasted-link form before anything underneath it.
+useBackButtonClose(open)
 const link = ref('')
 const saving = ref(false)
 

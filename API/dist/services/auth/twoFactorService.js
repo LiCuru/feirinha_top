@@ -57,8 +57,8 @@ class TwoFactorService {
         }
         // Generate secret
         const secret = speakeasy_1.default.generateSecret({
-            name: `Feirinha de Sementes (${email})`,
-            issuer: 'Feirinha de Sementes',
+            name: `Feirinha Top (${email})`,
+            issuer: 'Feirinha Top',
             length: 32
         });
         if (!secret.base32) {

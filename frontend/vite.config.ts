@@ -31,7 +31,8 @@ export default defineConfig(({ mode }) => {
       '127.0.0.1',
       '192.168.2.25',
       'www.esquerdacompra.com',
-      'esquerdacompra.com'
+      'esquerdacompra.com',
+      '.trycloudflare.com'
     ],
     // Make HMR WebSocket stable when running inside Docker
     hmr: {

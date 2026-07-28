@@ -17,7 +17,104 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
-## 2026-07-19 (hoje) — grupos como identidade pública, aprovação com dentes
+## 2026-07-28 — instalar de verdade: o diagnóstico com evidência
+`trabalho ainda sem commit`
+
+- O "Instalar app" que só oferecia atalho: em vez de adivinhar, Chrome headless
+  + DevTools Protocol (`getInstallabilityErrors`) rodado contra o túnel —
+  **zero erros**, manifest limpo, service worker ativo. O app É instalável;
+  o bloqueio é do lado do telefone (estado antigo da origem, ou navegador
+  errado). Túnel novo criado para teste com origem limpa; `id` adicionado ao
+  manifest. Galaxy A56 tem Play Services, então WebAPK funciona.
+- Lição do dia: uma ferramenta de diagnóstico que responde "por quê" vale mais
+  que três tentativas de correção às cegas.
+
+## 2026-07-27 (até a madrugada de 28) — túnel, fabricação, e a onda das Finanças
+`~40 arquivos sem commit ainda` · sessão longa, virou a noite
+
+**App na internet (túnel) + PWA**
+- `cloudflared` em túnel duplo (frontend + API), CORS e `allowedHosts`
+  ajustados; instruções de QR e de celular na mesma rede.
+- Crash pós-recreate do container ("Unknown argument accepted_at"): o client
+  Prisma era regenerado *dentro do container* — mina que eu mesma plantei.
+  Correção durável no Dockerfile dev: `prisma generate` a cada boot contra o
+  schema montado. Recriar container ficou seguro para sempre.
+- `sw.js` pass-through + registro só em https — pré-requisito de instalação
+  sem risco de cache velho no dev.
+- Remetente dos emails e issuer do 2FA renomeados para **Feirinha Top**
+  (código + `SMTP_FROM` + template de env).
+
+**Fabricação (o processamento do produto artesanal ganhou nome próprio)**
+- Modal de criar: "+ fabricação", sem taxa de germinação/lote (dados de
+  semente), fotos primeiro com carrossel estilo anúncio. F5 no meio não perde
+  mais o modo (produtoId agora persiste).
+- Modal e página de detalhe: campos de semente ocultos, todas as palavras
+  "processamento" viram "fabricação" quando é de produto artesanal.
+- Upload de fotos paralelizado (3 em voo): criar produto artesanal com N fotos
+  caiu de ~soma para ~a mais lenta.
+
+**Lightbox global**
+- Clicar em foto de QUALQUER carrossel abre a imagem inteira; voltar fecha.
+  Um componente só, por delegação de clique — cobre carrosséis futuros de graça.
+
+**Voltar (o bug dos dois fechamentos)**
+- Modais de "+ foto", "+ anotação", "+ gasto" e YouTube fechavam JUNTO com o
+  card de detalhe: dois sistemas de popstate brigando pelo mesmo evento.
+  Regra de cessão: a cadeia manual agora cede a vez quando o topo da pilha é
+  de outro dono. Fechar virou uma camada por toque, sempre.
+- Fechar o último modal devolve a lista à mesma planta/produto de onde saiu.
+- YouTube virou modal de verdade (era formulário inline).
+
+**Minhas Finanças — a tela inteira repensada**
+- Fotos: nova tabela `atividade_financeira_imagem`; "+ Atividade" aceita fotos
+  primeiro (upload imediato, anexo adiado ao 1º lançamento); modais de editar
+  lançamento e de renomear atividade adicionam/removem fotos; validador Joi
+  engolia `imagem_ids` em silêncio — descoberto por smoke test, não por sorte.
+- Cards no padrão dos de planta (fundo, raio, padding) com o MESMO carrossel;
+  fotos por linha vêm do produto artesanal ou das plantas da espécie (backend
+  agrega até 8).
+- Lista única ordenada: espécies, produtos artesanais e atividades intercalados
+  por Gastos | Saldo | Ganhos (asc/desc), com desempate determinístico.
+  Barra de saldo no meio, espelhando a linha de totais.
+- "+ gasto" e valores de gasto em vermelho semântico (eram verdes — errado);
+  "+ Ganho" fixado no verde mesmo sob a lente âmbar do grupo.
+- Botões dos cards de detalhe em negrito.
+
+## 2026-07-24 — PerfilHeader: identidade num componente só
+`41 arquivos · +1.506 / −755` · commit `366e538`
+
+- `PerfilHeader`: avatar + nome + @slug + bio com lápis de edição inline, usado
+  por AtualizarGrupo, AtualizarPerfil e GrupoPublico — as três telas passaram a
+  ser a mesma coisa. De quebra, corrigiu o header invisível do GrupoPublico
+  (ficou preso num slot que já não existia).
+- Contatos no header: WhatsApp (link wa.me), redes sociais e UM endereço de
+  exibição, cada um com toggle público/privado + modal de confirmação ao tornar
+  público. Colunas `publico`/`principal` no banco; o perfil público só serve o
+  que foi explicitamente marcado.
+- `horario` no endereço ("Sáb, 6h às 12h") — provavelmente o campo que os
+  agricultores mais vão usar: onde e quando encontrar.
+- AtualizarGrupo reordenado: Membros no topo, "Outros dados" no fim; seções de
+  contato removidas (moraram pro header).
+
+## 2026-07-23 — sobre olhar
+`docs`
+
+- `ON_LOOKING.md`: olhar o app imaginando quem vai usar não é tempo perdido —
+  é a metade do trabalho que não aparece no diff. A pergunta certa é se o olhar
+  *descarrega ou gira em falso*; o que converte um no outro é captura.
+- Restyle do AtualizarGrupo: título no padrão das outras abas, cards sem borda,
+  divisores ── Título ──, margens alinhadas ao conteúdo dos cards.
+
+## 2026-07-21 — títulos fixos em todo lugar
+`docs + frontend`
+
+- O título de cada tela virou a faixa fixa sob o menu (sempre visível, sem
+  versão grande rolável) — todas as telas, incluindo /perfil e /grupos.
+- `ON_THE_LIST.md`: o "dois anos" de curso + CNPJ + contabilidade + parcerias
+  não é uma corrente — são relógios diferentes correndo em paralelo. Lista é
+  mapa, não dívida.
+
+## 2026-07-19 — grupos como identidade pública, aprovação com dentes
 `57 arquivos · +2.337 / −206` · commits `0d0db49`, `fcf7ffa`, `f348470`
 
 **Permissões de grupo — o bug que travava o trabalho coletivo**

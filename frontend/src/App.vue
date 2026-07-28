@@ -34,6 +34,9 @@
             </div>
           </div>
           <div id="app-bottom-slot" class="app-bottom-slot" />
+          <!-- App-wide photo lightbox (see FotoLightbox.vue): any carousel
+               image click expands full-screen; mobile back closes it. -->
+          <FotoLightbox />
         </div>
       </n-dialog-provider>
     </n-message-provider>
@@ -44,6 +47,7 @@
 import { computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, RouterView } from 'vue-router'
 import TopMenu from './components/TopMenu.vue'
+import FotoLightbox from './components/FotoLightbox.vue'
 import { darkTheme, type GlobalThemeOverrides } from 'naive-ui'
 import { useAuthStore } from './stores/AuthStore'
 import { grupoContexto } from './stores/GrupoContexto'

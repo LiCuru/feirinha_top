@@ -169,6 +169,8 @@ model Usuario {
   variedades_banidas                   Variedade[]                        @relation("VariedadeBanner")
   nomes_populares_criados              EspecieNomePopular[]               @relation("EspecieNomePopularCreator")
   produto_eventos                      ProdutoEvento[]                    @relation("ProdutoEventoAutor")
+  atividade_imagens_criadas            AtividadeFinanceiraImagem[]        @relation("AtividadeFinanceiraImagemCreator")
+  atividade_imagens_deletadas          AtividadeFinanceiraImagem[]        @relation("AtividadeFinanceiraImagemDeleter")
   // Notifications (Phase 11a)
   notificacoes                         Notificacao[]                      @relation("NotificacaoUsuario")
   // Seed-seller authorization queue (Lei 10.711/2003)
@@ -1206,6 +1208,7 @@ model Imagem {
   documentos       DocumentoImagem[]
 
   @@map("imagem")
+  atividade_imagens AtividadeFinanceiraImagem[]
 }
 
 // =============================================================================
@@ -2385,6 +2388,29 @@ model AtividadeFinanceira {
   @@index([processamento_id])
   @@index([grupo_id])
   @@map("atividade_financeira")
+  imagens        AtividadeFinanceiraImagem[]
+}
+
+// Photos on a manual finance entry — mirrors PlantaImagem. The Minhas Finanças
+// category cards aggregate these into their carousel.
+model AtividadeFinanceiraImagem {
+  id                      String    @id @default(uuid()) @db.Uuid
+  atividade_financeira_id String    @db.Uuid
+  imagem_id               String    @db.Uuid
+  principal               Boolean   @default(false)
+  created_by              String    @db.Uuid
+  created_at              DateTime  @default(now()) @db.Timestamp(3)
+  deleted                 Boolean   @default(false)
+  deleted_by              String?   @db.Uuid
+  deleted_at              DateTime? @db.Timestamp(3)
+
+  atividade AtividadeFinanceira @relation(fields: [atividade_financeira_id], references: [id], onDelete: Cascade)
+  imagem    Imagem              @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+  creator   Usuario             @relation("AtividadeFinanceiraImagemCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter   Usuario?            @relation("AtividadeFinanceiraImagemDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+
+  @@index([atividade_financeira_id])
+  @@map("atividade_financeira_imagem")
 }
 
 // =============================================================================

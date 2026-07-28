@@ -1124,6 +1124,21 @@ CREATE TABLE produto_evento (
 );
 
 COMMENT ON TABLE produto_evento IS 'Append-only audit trail of listing edits';
+
+-- atividade_financeira_imagem (photos on manual finance entries)
+-- Mirrors planta_imagem: lets an atividade avulsa carry photos, which the
+-- Minhas Finanças category cards aggregate into their carousel.
+CREATE TABLE atividade_financeira_imagem (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    atividade_financeira_id UUID NOT NULL,
+    imagem_id UUID NOT NULL,
+    principal BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
+);
 COMMENT ON COLUMN produto_evento.tipo IS 'Event kind, e.g. titulo_alterado / aprovado / enviado_para_aprovacao';
 COMMENT ON COLUMN produto_evento.detalhe IS 'Human-readable detail for display; not parsed';
 
@@ -3252,6 +3267,30 @@ ADD CONSTRAINT fk_produto_evento_created_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+ALTER TABLE atividade_financeira_imagem
+ADD CONSTRAINT fk_atividade_financeira_imagem_atividade_id
+    FOREIGN KEY (atividade_financeira_id)
+    REFERENCES atividade_financeira(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE atividade_financeira_imagem
+ADD CONSTRAINT fk_atividade_financeira_imagem_imagem_id
+    FOREIGN KEY (imagem_id)
+    REFERENCES imagem(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE atividade_financeira_imagem
+ADD CONSTRAINT fk_atividade_financeira_imagem_created_by
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE atividade_financeira_imagem
+ADD CONSTRAINT fk_atividade_financeira_imagem_deleted_by
+    FOREIGN KEY (deleted_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
 -- usuario_sementes_autorizacao FKs
 ALTER TABLE usuario_sementes_autorizacao
 ADD CONSTRAINT fk_usuario_sementes_autorizacao_usuario_id
@@ -4401,6 +4440,7 @@ CREATE INDEX IF NOT EXISTS idx_produto_created_at ON produto_venda(created_at DE
 CREATE INDEX IF NOT EXISTS idx_produto_imagem_produto_id ON produto_imagem(produto_id);
 CREATE INDEX IF NOT EXISTS idx_produto_imagem_ordem ON produto_imagem(produto_id, ordem);
 CREATE INDEX IF NOT EXISTS idx_produto_evento_produto_id ON produto_evento(produto_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_atividade_financeira_imagem_atividade ON atividade_financeira_imagem(atividade_financeira_id);
 CREATE INDEX IF NOT EXISTS idx_plantio_imagem_plantio_id ON plantio_imagem(plantio_id);
 CREATE INDEX IF NOT EXISTS idx_plantio_imagem_ordem ON plantio_imagem(plantio_id, ordem);
 CREATE INDEX IF NOT EXISTS idx_colheita_imagem_colheita_id ON colheita_imagem(colheita_id);

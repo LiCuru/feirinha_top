@@ -160,7 +160,7 @@ import {
     listPlantaGastos, addPlantaGasto, updatePlantaGasto, removePlantaGasto,
     getGastosResumo, restoreGasto, listGastosExcluidos,
     listGastoAlvos, createGastoAlvoProcessamento,
-    addAtividadeFinanceira, updateAtividadeFinanceira, restoreAtividadeFinanceira, removeAtividadeFinanceira,
+    addAtividadeFinanceira, addImagemAtividadeFinanceira, removeImagemAtividadeFinanceira, updateAtividadeFinanceira, restoreAtividadeFinanceira, removeAtividadeFinanceira,
 } from './controllers/gasto.controllers';
 import {
     listFuncionalidadesAuth, listAcessosAuth,
@@ -1026,6 +1026,9 @@ taskRouter.post  ('/auth/gastos/:gastoId/restore',                              
 // Manual finance entries ("+ Atividade" on Minhas finanças): standalone gasto/ganho rows.
 taskRouter.post  ('/auth/gastos/atividades',                                                         ...A,                                       validateBody(addAtividadeFinanceiraBody), addAtividadeFinanceira);
 taskRouter.put   ('/auth/gastos/atividades/:atividadeId',                                            ...A, validateParams(atividadeFinanceiraParams), validateBody(updateAtividadeFinanceiraBody), updateAtividadeFinanceira);
+// Photos on a lançamento — managed from the edit modal in Minhas Finanças.
+taskRouter.post  ('/auth/gastos/atividades/:atividadeId/imagens',                                    ...A, validateParams(atividadeFinanceiraParams),                                    addImagemAtividadeFinanceira);
+taskRouter.delete('/auth/gastos/atividades/:atividadeId/imagens/:imagemLinkId',                     ...A,                                                                             removeImagemAtividadeFinanceira);
 taskRouter.post  ('/auth/gastos/atividades/:atividadeId/restore',                                    ...A, validateParams(atividadeFinanceiraParams),                                    restoreAtividadeFinanceira);
 taskRouter.delete('/auth/gastos/atividades/:atividadeId',                                            ...A, validateParams(atividadeFinanceiraParams),                                    removeAtividadeFinanceira);
 

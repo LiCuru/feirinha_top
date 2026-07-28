@@ -62,9 +62,28 @@
                     </span>
                 </div>
 
-                <!-- Por espécie — barras (gastos em vermelho, ganhos em verde) + drawers -->
+                <!-- Ordenação: campo (saldo/gastos/ganhos) + direção — same
+                     row shape as the 7 dias / 30 dias / Tudo presets above. -->
+                <div class="ordenar-linha">
+                    <n-button
+                        v-for="op in ORDENACOES"
+                        :key="op.campo"
+                        size="small"
+                        :type="ordenarPor === op.campo ? 'primary' : 'default'"
+                        @click="alternarOrdenacao(op.campo)"
+                    >
+                        {{ op.rotulo }}<template v-if="ordenarPor === op.campo"> {{ ordemAsc ? '↑' : '↓' }}</template>
+                    </n-button>
+                </div>
+
+                <!-- Uma lista única, ordenada: espécies/produtos artesanais e
+                     atividades avulsas intercalados pelo mesmo critério de
+                     ordenação. Cada linha re-entra sua variável original
+                     (e / c) via um v-for de um elemento, mantendo o markup
+                     interno intacto. -->
                 <div class="especie-list">
-                    <div v-for="e in data.por_especie" :key="e.especie_id ?? e.produto_artesanal_id ?? 'sem'" class="especie-row">
+                    <template v-for="linha in linhasOrdenadas" :key="linha.chave">
+                    <div v-for="e in (linha.especie ? [linha.especie] : [])" :key="e.especie_id ?? e.produto_artesanal_id ?? 'sem'" class="especie-row">
                         <!-- Nome popular como título, científico como subtítulo abaixo.
                              Produto-artesanal rows carry the product name as título
                              and identify themselves in the subtitle slot. -->
@@ -74,9 +93,25 @@
                             <div v-else-if="e.especie_nome_popular && e.especie_nome" class="especie-sci">{{ e.especie_nome }}</div>
                         </div>
 
-                        <!-- Duas barras empilhadas: gasto (vermelho) sobre ganho (verde) -->
+                        <!-- Fotos do produto artesanal / das plantas da espécie,
+                             plus photos on the row's own lançamentos (added via
+                             the edit modal) — same carousel as MinhasPlantas. -->
+                        <n-carousel
+                            v-if="fotosDaLinha(e).length"
+                            :show-dots="fotosDaLinha(e).length > 1"
+                            :show-arrow="fotosDaLinha(e).length > 1"
+                            :autoplay="false"
+                            class="planta-carousel"
+                        >
+                            <div v-for="(url, i) in fotosDaLinha(e)" :key="i" class="planta-carousel-slide">
+                                <img :src="url" :alt="e.especie_nome_popular ?? e.especie_nome ?? ''" />
+                            </div>
+                        </n-carousel>
+
+                        <!-- Barras: gasto (vermelho), ganho (verde) e saldo (cor pelo sinal). -->
                         <div class="especie-bars">
                             <div class="bar-track"><div class="bar-fill bar-gasto" :style="{ width: pct(e.total) + '%' }" /></div>
+                            <div class="bar-track"><div class="bar-fill" :class="e.earned - e.total < 0 ? 'bar-gasto' : 'bar-earn'" :style="{ width: pct(Math.abs(e.earned - e.total)) + '%', opacity: 0.55 }" /></div>
                             <div class="bar-track"><div class="bar-fill bar-earn" :style="{ width: pct(e.earned) + '%' }" /></div>
                         </div>
 
@@ -219,24 +254,20 @@
                                     <n-button size="small" type="error" secondary @click="abrirLancamentoGrupo(e, 'gasto')">
                                         + Gasto
                                     </n-button>
-                                    <n-button size="small" type="primary" secondary @click="abrirLancamentoGrupo(e, 'ganho')">
+                                    <n-button size="small" secondary color="#63e2b7" @click="abrirLancamentoGrupo(e, 'ganho')">
                                         + Ganho
                                     </n-button>
                                 </div>
                             </n-collapse-item>
                         </n-collapse>
                     </div>
-                </div>
 
-                <!--
-                  Atividades avulsas ("+ Atividade") — grouped by category
-                  (the atividade name). Each category renders exactly like a
-                  species row: red gasto bar over green ganho bar on the same
-                  shared scale, totals underneath, and a collapsible details
-                  drawer listing the individual lançamentos.
-                -->
-                <div v-if="atividadeCategorias.length" class="especie-list" style="margin-top: 20px;">
-                    <div v-for="c in atividadeCategorias" :key="'atv-' + c.nome" class="especie-row">
+                    <!--
+                      Atividades avulsas ("+ Atividade") — grouped by category
+                      (the atividade name). Same card as a species row; now
+                      interleaved in the same ordered list.
+                    -->
+                    <div v-for="c in (linha.atividade ? [linha.atividade] : [])" :key="'atv-' + c.nome" class="especie-row">
                         <div class="especie-nome">
                             <div class="categoria-titulo-row">
                                 <div class="especie-titulo">{{ c.nome }}</div>
@@ -256,8 +287,22 @@
                             <div class="especie-sci">atividade avulsa</div>
                         </div>
 
+                        <!-- Fotos da atividade — same carousel as the species cards. -->
+                        <n-carousel
+                            v-if="c.imagens.length"
+                            :show-dots="c.imagens.length > 1"
+                            :show-arrow="c.imagens.length > 1"
+                            :autoplay="false"
+                            class="planta-carousel"
+                        >
+                            <div v-for="(url, i) in c.imagens" :key="i" class="planta-carousel-slide">
+                                <img :src="url" :alt="c.nome" />
+                            </div>
+                        </n-carousel>
+
                         <div class="especie-bars">
                             <div class="bar-track"><div class="bar-fill bar-gasto" :style="{ width: pct(c.gasto) + '%' }" /></div>
+                            <div class="bar-track"><div class="bar-fill" :class="c.ganho - c.gasto < 0 ? 'bar-gasto' : 'bar-earn'" :style="{ width: pct(Math.abs(c.ganho - c.gasto)) + '%', opacity: 0.55 }" /></div>
                             <div class="bar-track"><div class="bar-fill bar-earn" :style="{ width: pct(c.ganho) + '%' }" /></div>
                         </div>
 
@@ -324,13 +369,14 @@
                                     <n-button size="small" type="error" secondary @click="abrirLancamentoCategoria(c, 'gasto')">
                                         + Gasto
                                     </n-button>
-                                    <n-button size="small" type="primary" secondary @click="abrirLancamentoCategoria(c, 'ganho')">
+                                    <n-button size="small" secondary color="#63e2b7" @click="abrirLancamentoCategoria(c, 'ganho')">
                                         + Ganho
                                     </n-button>
                                 </div>
                             </n-collapse-item>
                         </n-collapse>
                     </div>
+                    </template>
                 </div>
             </template>
 
@@ -362,6 +408,28 @@
             style="width: 92vw; max-width: 420px;"
         >
             <div class="atividade-form">
+                <!-- Photos first — same shape as Mercado's anúncio modal. The
+                     files upload immediately; their imagem_ids ride along when
+                     the category's first lançamento persists it. -->
+                <n-carousel
+                    v-if="novaAtividadeFotos.length > 0"
+                    :show-dots="novaAtividadeFotos.length > 1"
+                    :show-arrow="novaAtividadeFotos.length > 1"
+                    :autoplay="false"
+                    class="novo-foto-carousel"
+                >
+                    <div v-for="(f, i) in novaAtividadeFotos" :key="f.id" class="novo-foto-slide">
+                        <img :src="f.url" alt="Pré-visualização" />
+                        <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="novaAtividadeEnviandoFoto" @click="removerFotoNovaAtividade(i)">×</button>
+                    </div>
+                </n-carousel>
+                <div style="display: flex; justify-content: center;">
+                    <label class="foto-add-atividade">
+                        <input type="file" accept="image/*" multiple hidden :disabled="novaAtividadeEnviandoFoto" @change="onFotoNovaAtividade" />
+                        <span>{{ novaAtividadeEnviandoFoto ? '…' : '+ foto' }}</span>
+                    </label>
+                </div>
+
                 <n-input
                     v-model:value="novaAtividadeNome"
                     placeholder="Nome da atividade (ex.: feira, insumos, transporte)"
@@ -383,6 +451,27 @@
             style="width: 92vw; max-width: 420px;"
         >
             <div class="atividade-form">
+                <!-- Fotos do lançamento — add/remove operate immediately on the
+                     persisted row (same convention as MinhasPlantas edits). -->
+                <n-carousel
+                    v-if="atividadeForm.fotos.length > 0"
+                    :show-dots="atividadeForm.fotos.length > 1"
+                    :show-arrow="atividadeForm.fotos.length > 1"
+                    :autoplay="false"
+                    class="novo-foto-carousel"
+                >
+                    <div v-for="(f, i) in atividadeForm.fotos" :key="f.id" class="novo-foto-slide">
+                        <img :src="f.url" alt="" />
+                        <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="atividadeFotoOcupada" @click="removerFotoEdicao(i)">×</button>
+                    </div>
+                </n-carousel>
+                <div style="display: flex; justify-content: center;">
+                    <label class="foto-add-atividade">
+                        <input type="file" accept="image/*" multiple hidden :disabled="atividadeFotoOcupada" @change="onFotoEdicao" />
+                        <span>{{ atividadeFotoOcupada ? '…' : '+ foto' }}</span>
+                    </label>
+                </div>
+
                 <n-radio-group v-model:value="atividadeForm.tipo" style="align-self: center;">
                     <n-radio-button value="gasto">Gasto</n-radio-button>
                     <n-radio-button value="ganho">Ganho</n-radio-button>
@@ -598,6 +687,28 @@
             style="width: 92vw; max-width: 420px;"
         >
             <div class="atividade-form">
+                <!-- Fotos — same block as the "+ Atividade" modal. Adds attach
+                     to the category's most recent lançamento right away (or to
+                     the pending set while the category has none). -->
+                <n-carousel
+                    v-if="renomearFotos.length > 0"
+                    :show-dots="renomearFotos.length > 1"
+                    :show-arrow="renomearFotos.length > 1"
+                    :autoplay="false"
+                    class="novo-foto-carousel"
+                >
+                    <div v-for="(f, i) in renomearFotos" :key="f.id" class="novo-foto-slide">
+                        <img :src="f.url" alt="" />
+                        <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="renomearFotoOcupada" @click="removerFotoRenomear(i)">×</button>
+                    </div>
+                </n-carousel>
+                <div style="display: flex; justify-content: center;">
+                    <label class="foto-add-atividade">
+                        <input type="file" accept="image/*" multiple hidden :disabled="renomearFotoOcupada" @change="onFotoRenomear" />
+                        <span>{{ renomearFotoOcupada ? '…' : '+ foto' }}</span>
+                    </label>
+                </div>
+
                 <n-input
                     v-model:value="renomearForm.nome"
                     maxlength="255"
@@ -677,7 +788,9 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
-import { api } from '../utils/api'
+import { api, getDeviceInfo } from '../utils/api'
+import { useAuthStore } from '../stores/AuthStore'
+import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import { grupoContexto } from '../stores/GrupoContexto'
 import { acessoDe } from '../stores/GrupoPermissoes'
 import AcessoTag from './AcessoTag.vue'
@@ -702,6 +815,10 @@ interface PorEspecie {
     especie_nome_popular: string | null
     /** Set when this row is a produto artesanal (renders exactly like a species). */
     produto_artesanal_id: string | null
+    /** Row thumbnail: the produto's photo, or a planta of the species. */
+    imagem_url?: string | null
+    /** Row photos (produto's, or across the viewer's plantas of the species). */
+    imagens?: string[]
     total: number
     count: number
     earned: number
@@ -719,6 +836,9 @@ interface AtividadeManual {
     categoria: string | null
     /** Sub-group label: stored free text or derived from a linked processo. */
     processo_rotulo: string | null
+    /** Photos on this entry ({link id, url}) — cards aggregate the urls;
+     *  the edit modal removes by link id. */
+    imagens?: { id: string; url: string }[]
     processo_data: string | null
     valor: number
     data_atividade: string | null
@@ -733,11 +853,23 @@ const atividades = computed(() => data.value?.atividades ?? [])
 // Manual atividades grouped by category (the atividade name, case-insensitive).
 // Each category carries its gasto/ganho totals — same shape the species rows
 // feed their bar graphs with.
-interface AtividadeCategoria { nome: string; gasto: number; ganho: number; entries: AtividadeManual[] }
+interface AtividadeCategoria { nome: string; gasto: number; ganho: number; entries: AtividadeManual[]; imagens: string[] }
 // Categories created via "+ Atividade" that have no lançamento yet. The backend
 // only stores individual lançamentos, so these live client-side (session only)
 // until the first "+ Gasto"/"+ Ganho" saved from the row's drawer persists them.
 const categoriasPendentes = ref<string[]>([])
+/** Photos for a species/PA card: the backend's planta/produto photos plus any
+ *  photos on the row's own lançamentos (added via the edit modal). */
+function fotosDaLinha(e: PorEspecie): string[] {
+    const urls: string[] = [...(e.imagens ?? [])]
+    for (const a of e.atividades ?? []) {
+        for (const foto of a.imagens ?? []) {
+            if (foto.url && urls.length < 8 && !urls.includes(foto.url)) urls.push(foto.url)
+        }
+    }
+    return urls
+}
+
 const atividadeCategorias = computed<AtividadeCategoria[]>(() => {
     const map = new Map<string, AtividadeCategoria>()
     for (const a of atividades.value) {
@@ -746,14 +878,26 @@ const atividadeCategorias = computed<AtividadeCategoria[]>(() => {
         const catNome = (a.categoria ?? a.nome).trim()
         const key = catNome.toLocaleLowerCase('pt-BR')
         let c = map.get(key)
-        if (!c) { c = { nome: catNome, gasto: 0, ganho: 0, entries: [] }; map.set(key, c) }
+        if (!c) { c = { nome: catNome, gasto: 0, ganho: 0, entries: [], imagens: [] }; map.set(key, c) }
         if (a.tipo === 'gasto') c.gasto += a.valor
         else c.ganho += a.valor
+        for (const foto of a.imagens ?? []) {
+            if (foto.url && c.imagens.length < 8 && !c.imagens.includes(foto.url)) c.imagens.push(foto.url)
+        }
         c.entries.push(a)
     }
     for (const nome of categoriasPendentes.value) {
         const key = nome.toLocaleLowerCase('pt-BR')
-        if (!map.has(key)) map.set(key, { nome, gasto: 0, ganho: 0, entries: [] })
+        if (!map.has(key)) map.set(key, { nome, gasto: 0, ganho: 0, entries: [], imagens: [] })
+    }
+    // Photos picked at "+ Atividade" time, not yet persisted with a lançamento —
+    // shown right away so the card doesn't look like it dropped them.
+    for (const [key, fotos] of Object.entries(fotosPendentesPorCategoria.value)) {
+        const c = map.get(key)
+        if (!c) continue
+        for (const foto of fotos) {
+            if (foto.url && c.imagens.length < 8 && !c.imagens.includes(foto.url)) c.imagens.push(foto.url)
+        }
     }
     // Same ordering rule as por_especie: overall financial footprint.
     return [...map.values()].sort((x, y) => (y.gasto + y.ganho) - (x.gasto + x.ganho))
@@ -821,6 +965,71 @@ function rotuloTipo(t: string): string {
 // Widest value across BOTH gastos and ganhos — species and atividade
 // categories alike → shared 100% reference so every red (expenditure) and
 // green (earnings) bar on the screen is visually comparable.
+// ── Ordenação da lista por espécie ───────────────────────────────────────────
+// Clicking the active field flips direction; a new field starts descending
+// (the "who moves the most money" view people usually want first).
+type CampoOrdenacao = 'saldo' | 'gasto' | 'ganho'
+// Gastos | Saldo | Ganhos — same left/middle/right order as the bars and the
+// totals row on every card.
+const ORDENACOES: { campo: CampoOrdenacao; rotulo: string }[] = [
+    { campo: 'gasto', rotulo: 'Gastos' },
+    { campo: 'saldo', rotulo: 'Saldo' },
+    { campo: 'ganho', rotulo: 'Ganhos' },
+]
+const ordenarPor = ref<CampoOrdenacao>('saldo')
+const ordemAsc = ref(false)
+function alternarOrdenacao(campo: CampoOrdenacao) {
+    if (ordenarPor.value === campo) ordemAsc.value = !ordemAsc.value
+    else { ordenarPor.value = campo; ordemAsc.value = false }
+}
+function valorDe(e: { total: number; earned: number }, campo: CampoOrdenacao): number {
+    return campo === 'saldo' ? e.earned - e.total : campo === 'gasto' ? e.total : e.earned
+}
+/** Shared comparator: chosen field/direction, then footprint desc, then name —
+ *  the tie-breaks keep rows with equal values (lots of zeros) deterministic
+ *  instead of appearing to ignore the sort. */
+function compararLinhas(
+    a: { total: number; earned: number; nome: string },
+    b: { total: number; earned: number; nome: string },
+): number {
+    const dir = ordemAsc.value ? 1 : -1
+    const porCampo = dir * (valorDe(a, ordenarPor.value) - valorDe(b, ordenarPor.value))
+    if (porCampo !== 0) return porCampo
+    const porFootprint = (b.total + b.earned) - (a.total + a.earned)
+    if (porFootprint !== 0) return porFootprint
+    return a.nome.localeCompare(b.nome, 'pt-BR')
+}
+/** One merged, ordered list: species/produto rows and atividade categories
+ *  interleave under the same sort criterion (an atividade's gasto/ganho map
+ *  onto a species row's total/earned). */
+interface LinhaOrdenada {
+    chave: string
+    especie?: PorEspecie
+    atividade?: AtividadeCategoria
+    total: number
+    earned: number
+    nome: string
+}
+const linhasOrdenadas = computed<LinhaOrdenada[]>(() => {
+    const linhas: LinhaOrdenada[] = [
+        ...(data.value?.por_especie ?? []).map((e) => ({
+            chave: 'esp-' + (e.especie_id ?? e.produto_artesanal_id ?? 'sem'),
+            especie: e,
+            total: e.total,
+            earned: e.earned,
+            nome: e.especie_nome_popular ?? e.especie_nome ?? '',
+        })),
+        ...atividadeCategorias.value.map((c) => ({
+            chave: 'atv-' + c.nome,
+            atividade: c,
+            total: c.gasto,
+            earned: c.ganho,
+            nome: c.nome,
+        })),
+    ]
+    return linhas.sort(compararLinhas)
+})
+
 const maxValor = computed(() => Math.max(
     1,
     ...(data.value?.por_especie ?? []).flatMap((e) => [e.total, e.earned]),
@@ -852,8 +1061,58 @@ const showNovaAtividade = ref(false)
 const novaAtividadeNome = ref<string | null>(null)
 useBackButtonClose(showNovaAtividade)
 
+// ── Fotos da nova atividade ─────────────────────────────────────────────────
+// A category has no server row until its first lançamento, so photos picked in
+// the "+ Atividade" modal upload right away (standalone imagem rows) and their
+// ids wait client-side keyed by category name; salvarLancamento sends them
+// with the category's FIRST lançamento, which links them server-side.
+interface FotoPendente { id: string; url: string }
+const novaAtividadeFotos = ref<FotoPendente[]>([])
+const novaAtividadeEnviandoFoto = ref(false)
+const fotosPendentesPorCategoria = ref<Record<string, FotoPendente[]>>({})
+
+async function uploadFotoAtividade(file: File): Promise<FotoPendente> {
+    // Resolved lazily (not at setup): the component tests mount without pinia,
+    // and only this user-triggered path needs the session token.
+    const authStore = useAuthStore()
+    const form = new FormData()
+    form.append('file', file, file.name)
+    const di = getDeviceInfo()
+    const res = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
+        method: 'POST',
+        headers: {
+            'Authorization': `Bearer ${authStore.sessionToken}`,
+            'x-device-info': JSON.stringify({
+                user_agent: di.user_agent, device_type: di.device_type,
+                screen_resolution: di.screen_resolution,
+                screen_color_depth: di.screen_color_depth, pixel_ratio: di.pixel_ratio,
+            }),
+        },
+        body: form,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data?.imagem?.id) throw new Error(data?.error ?? `Falha ao enviar "${file.name}"`)
+    return { id: data.imagem.id, url: data.imagem.imagem_url ?? '' }
+}
+
+async function onFotoNovaAtividade(e: Event) {
+    const input = e.target as HTMLInputElement
+    const files = Array.from(input.files ?? [])
+    input.value = ''
+    if (!files.length) return
+    novaAtividadeEnviandoFoto.value = true
+    try {
+        for (const f of files) {
+            try { novaAtividadeFotos.value.push(await uploadFotoAtividade(f)) }
+            catch (err) { message.error((err as Error).message) }
+        }
+    } finally { novaAtividadeEnviandoFoto.value = false }
+}
+function removerFotoNovaAtividade(i: number) { novaAtividadeFotos.value.splice(i, 1) }
+
 function abrirNovaAtividade() {
     novaAtividadeNome.value = null
+    novaAtividadeFotos.value = []
     showNovaAtividade.value = true
 }
 
@@ -863,6 +1122,13 @@ function criarAtividade() {
     const key = nome.toLocaleLowerCase('pt-BR')
     const jaExiste = atividadeCategorias.value.some((c) => c.nome.toLocaleLowerCase('pt-BR') === key)
     if (!jaExiste) categoriasPendentes.value.push(nome)
+    if (novaAtividadeFotos.value.length) {
+        fotosPendentesPorCategoria.value[key] = [
+            ...(fotosPendentesPorCategoria.value[key] ?? []),
+            ...novaAtividadeFotos.value,
+        ]
+    }
+    novaAtividadeFotos.value = []
     showNovaAtividade.value = false
     message.success(jaExiste
         ? 'Essa atividade já existe — use “+ Gasto” ou “+ Ganho” no card dela.'
@@ -873,8 +1139,8 @@ function criarAtividade() {
 const showAtividadeModal = ref(false)
 const salvandoAtividade = ref(false)
 useBackButtonClose(showAtividadeModal)
-const atividadeForm = ref<{ tipo: 'gasto' | 'ganho'; nome: string | null; valor: number | null; data: number | null; editId: string | null }>(
-    { tipo: 'gasto', nome: null, valor: null, data: null, editId: null },
+const atividadeForm = ref<{ tipo: 'gasto' | 'ganho'; nome: string | null; valor: number | null; data: number | null; editId: string | null; fotos: { id: string; url: string }[] }>(
+    { tipo: 'gasto', nome: null, valor: null, data: null, editId: null, fotos: [] },
 )
 
 // "✎ editar" on a manual lançamento — prefilled, submit PUTs.
@@ -885,8 +1151,57 @@ function abrirEditarAtividade(a: AtividadeManual) {
         valor: a.valor,
         data: a.data_atividade ? dateMs(a.data_atividade) : null,
         editId: a.id,
+        fotos: [...(a.imagens ?? [])],
     }
     showAtividadeModal.value = true
+}
+
+// ── Fotos no modal de edição — operate immediately on the persisted row ─────
+const atividadeFotoOcupada = ref(false)
+
+/** Keep the card carousels in sync without a full reload. */
+function sincronizarFotosDoLancamento(editId: string, fotos: { id: string; url: string }[]) {
+    const alvo = atividades.value.find((a) => a.id === editId)
+    if (alvo) alvo.imagens = [...fotos]
+    for (const e of data.value?.por_especie ?? []) {
+        const dentro = e.atividades?.find((a) => a.id === editId)
+        if (dentro) dentro.imagens = [...fotos]
+    }
+}
+
+async function onFotoEdicao(e: Event) {
+    const input = e.target as HTMLInputElement
+    const files = Array.from(input.files ?? [])
+    input.value = ''
+    const editId = atividadeForm.value.editId
+    if (!files.length || !editId) return
+    atividadeFotoOcupada.value = true
+    try {
+        for (const f of files) {
+            try {
+                const enviada = await uploadFotoAtividade(f)
+                const res = await api.post(`/auth/gastos/atividades/${editId}/imagens`, { imagem_id: enviada.id })
+                const link = await res.json().catch(() => ({}))
+                if (!res.ok) { message.error(link?.error ?? 'Falha ao anexar foto'); continue }
+                atividadeForm.value.fotos.push({ id: link.id, url: link.url ?? enviada.url })
+            } catch (err) { message.error((err as Error).message) }
+        }
+        sincronizarFotosDoLancamento(editId, atividadeForm.value.fotos)
+    } finally { atividadeFotoOcupada.value = false }
+}
+
+async function removerFotoEdicao(i: number) {
+    const editId = atividadeForm.value.editId
+    const foto = atividadeForm.value.fotos[i]
+    if (!editId || !foto) return
+    atividadeFotoOcupada.value = true
+    try {
+        const res = await api.delete(`/auth/gastos/atividades/${editId}/imagens/${foto.id}`)
+        if (!res.ok && res.status !== 204) { message.error('Falha ao remover foto'); return }
+        atividadeForm.value.fotos.splice(i, 1)
+        sincronizarFotosDoLancamento(editId, atividadeForm.value.fotos)
+    } catch { message.error('Erro de conexão') }
+    finally { atividadeFotoOcupada.value = false }
 }
 
 // ── "Novo gasto" / "Novo ganho" — one dedicated modal per side ──────────────
@@ -981,6 +1296,8 @@ async function salvarLancamento() {
     try {
         let ok: boolean
         if (f.contexto === 'categoria') {
+            const chaveCat = (f.categoria ?? '').toLocaleLowerCase('pt-BR')
+            const fotosPendentes = fotosPendentesPorCategoria.value[chaveCat] ?? []
             ok = await respostaOk(await api.post('/auth/gastos/atividades', {
                 tipo: f.tipo,
                 nome: titulo,
@@ -988,7 +1305,11 @@ async function salvarLancamento() {
                 processo_rotulo: f.alvo?.trim() || null,
                 valor: f.valor,
                 data_atividade: f.data ? localISO(f.data) : null,
+                // Photos picked in the "+ Atividade" modal ride with the
+                // category's first lançamento (see fotosPendentesPorCategoria).
+                imagem_ids: fotosPendentes.length ? fotosPendentes.map((foto) => foto.id) : undefined,
             }))
+            if (ok && fotosPendentes.length) delete fotosPendentesPorCategoria.value[chaveCat]
         } else {
             // Resolve the alvo: an existing 'tipo:id' option, a typed-new
             // processamento title, or none at all.
@@ -1130,9 +1451,70 @@ const renomeando = ref(false)
 useBackButtonClose(showRenomearCategoria)
 const renomearForm = ref<{ antigo: string; nome: string | null }>({ antigo: '', nome: null })
 
+// Photos added from THIS modal session — each entry remembers where it landed
+// (a lançamento link, or the pending set) so the × can undo it.
+type FotoRenomear = { id: string; url: string; lancamentoId: string | null }
+const renomearFotos = ref<FotoRenomear[]>([])
+const renomearFotoOcupada = ref(false)
+
 function abrirRenomearCategoria(c: AtividadeCategoria) {
     renomearForm.value = { antigo: c.nome, nome: c.nome }
+    renomearFotos.value = []
     showRenomearCategoria.value = true
+}
+
+async function onFotoRenomear(e: Event) {
+    const input = e.target as HTMLInputElement
+    const files = Array.from(input.files ?? [])
+    input.value = ''
+    if (!files.length) return
+    const c = atividadeCategorias.value.find((x) => x.nome === renomearForm.value.antigo)
+    // Attach to the category's most recent persisted lançamento; a category
+    // with none (pending) keeps photos client-side like the create flow.
+    const alvo = c?.entries?.[0] ?? null
+    const chaveCat = renomearForm.value.antigo.toLocaleLowerCase('pt-BR')
+    renomearFotoOcupada.value = true
+    try {
+        for (const f of files) {
+            try {
+                const enviada = await uploadFotoAtividade(f)
+                if (alvo) {
+                    const res = await api.post(`/auth/gastos/atividades/${alvo.id}/imagens`, { imagem_id: enviada.id })
+                    const link = await res.json().catch(() => ({}))
+                    if (!res.ok) { message.error(link?.error ?? 'Falha ao anexar foto'); continue }
+                    const foto = { id: link.id as string, url: (link.url as string) ?? enviada.url }
+                    alvo.imagens = [...(alvo.imagens ?? []), foto]
+                    renomearFotos.value.push({ ...foto, lancamentoId: alvo.id })
+                } else {
+                    fotosPendentesPorCategoria.value[chaveCat] = [
+                        ...(fotosPendentesPorCategoria.value[chaveCat] ?? []),
+                        enviada,
+                    ]
+                    renomearFotos.value.push({ ...enviada, lancamentoId: null })
+                }
+            } catch (err) { message.error((err as Error).message) }
+        }
+    } finally { renomearFotoOcupada.value = false }
+}
+
+async function removerFotoRenomear(i: number) {
+    const foto = renomearFotos.value[i]
+    if (!foto) return
+    renomearFotoOcupada.value = true
+    try {
+        if (foto.lancamentoId) {
+            const res = await api.delete(`/auth/gastos/atividades/${foto.lancamentoId}/imagens/${foto.id}`)
+            if (!res.ok && res.status !== 204) { message.error('Falha ao remover foto'); return }
+            const alvo = atividades.value.find((a) => a.id === foto.lancamentoId)
+            if (alvo) alvo.imagens = (alvo.imagens ?? []).filter((f) => f.id !== foto.id)
+        } else {
+            const chaveCat = renomearForm.value.antigo.toLocaleLowerCase('pt-BR')
+            fotosPendentesPorCategoria.value[chaveCat] =
+                (fotosPendentesPorCategoria.value[chaveCat] ?? []).filter((f) => f.id !== foto.id)
+        }
+        renomearFotos.value.splice(i, 1)
+    } catch { message.error('Erro de conexão') }
+    finally { renomearFotoOcupada.value = false }
 }
 
 async function salvarRenomearCategoria() {
@@ -1353,6 +1735,8 @@ onMounted(load)
     display: flex;
     gap: 8px;
     justify-content: space-around;
+    /* Same breathing room as the Saldo/Gastos/Ganhos row (.ordenar-linha). */
+    margin: 14px 0 20px;
 }
 .filtro-datas {
     display: flex;
@@ -1371,7 +1755,85 @@ onMounted(load)
 .especie-row {
     display: flex;
     flex-direction: column;
-    margin-bottom: 20px;
+    /* Card shell matching MinhasPlantas' .planta-card: translucent white fill,
+       8px corners, n-card small padding; cards there sit 88px apart. */
+    background-color: rgba(255, 255, 255, 0.04);
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin-bottom: 88px;
+}
+@media (max-width: 640px) {
+    .especie-row {
+        padding: 8px 0 8px;
+    }
+    .especie-row > * {
+        padding-left: 10px;
+        padding-right: 10px;
+    }
+}
+/* Photo-preview carousel for the "+ Atividade" modal (Mercado's anúncio shape). */
+.novo-foto-carousel {
+    width: 100%;
+    height: 200px;
+    border-radius: 8px;
+    overflow: hidden;
+    background-color: rgba(255, 255, 255, 0.05);
+}
+.novo-foto-carousel img {
+    width: 100%;
+    height: 200px;
+    object-fit: cover;
+    display: block;
+}
+.novo-foto-slide {
+    position: relative;
+    width: 100%;
+    height: 200px;
+}
+.novo-foto-remove {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(208, 48, 80, 0.9);
+    color: #fff;
+    cursor: pointer;
+    line-height: 1;
+    font-size: 1.1rem;
+}
+.foto-add-atividade {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 14px;
+    border: 1px dashed rgba(255, 255, 255, 0.3);
+    border-radius: 8px;
+    color: rgba(255, 255, 255, 0.75);
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+/* Same photo carousel as the MinhasPlantas planta/produto cards. */
+.planta-carousel {
+    width: 100%;
+    height: 240px;
+    border-radius: 6px;
+    overflow: hidden;
+    background-color: rgba(255, 255, 255, 0.05);
+    margin-top: 8px;
+}
+.planta-carousel img {
+    width: 100%;
+    height: 240px;
+    object-fit: contain;
+    display: block;
+}
+.planta-carousel-slide {
+    position: relative;
+    width: 100%;
+    height: 240px;
 }
 /* Processes nested under their species. */
 .especie-processos {
@@ -1419,6 +1881,13 @@ onMounted(load)
     flex-direction: column;
     gap: 1px;
     word-break: break-word;
+}
+/* Same row recipe as .filtro-presets (7 dias / 30 dias / Tudo). */
+.ordenar-linha {
+    display: flex;
+    gap: 8px;
+    justify-content: space-around;
+    margin: 14px 0 20px;
 }
 .especie-titulo {
     font-size: 1.05rem;

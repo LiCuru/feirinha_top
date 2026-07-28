@@ -1,6 +1,7 @@
 {
   "name": "feirinha top",
   "short_name": "feirinha top",
+  "id": "/",
   "description": "Feira agroecológica: sementes crioulas e produtos de agricultores familiares e seus grupos.",
   "lang": "pt-BR",
   "start_url": "/",

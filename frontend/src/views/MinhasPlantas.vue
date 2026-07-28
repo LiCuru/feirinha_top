@@ -383,7 +383,7 @@
                                 <div class="plantios-list-header">
                                     <span style="display: flex; align-items: center; gap: 6px;">
                                         <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg>
-                                        <span>Processamentos{{ isViewingDeletedProcessamentosForProduto(pr.id) ? ' excluídos' : '' }}
+                                        <span>Fabricações{{ isViewingDeletedProcessamentosForProduto(pr.id) ? ' excluídas' : '' }}
                                         ({{ isViewingDeletedProcessamentosForProduto(pr.id)
                                             ? (deletedProcessamentosByProduto[pr.id]?.length ?? 0)
                                             : (processamentosByProduto[pr.id]?.length ?? 0) }})</span>
@@ -403,7 +403,7 @@
                                     <n-spin v-if="processamentosByProdutoLoading.includes(pr.id)" size="small" />
                                     <n-empty
                                         v-else-if="(processamentosByProduto[pr.id]?.length ?? 0) === 0"
-                                        description="Nenhum processamento cadastrado"
+                                        description="Nenhuma fabricação cadastrada"
                                         size="small"
                                         style="padding: 8px 0;"
                                     />
@@ -413,8 +413,8 @@
                                         class="plantio-row plantio-row-clickable"
                                         role="button"
                                         tabindex="0"
-                                        @click="openProcessamentoDetail(proc)"
-                                        @keyup.enter="openProcessamentoDetail(proc)"
+                                        @click="openProcessamentoDetail(proc, true)"
+                                        @keyup.enter="openProcessamentoDetail(proc, true)"
                                     >
                                         <div v-if="proc.imagem_url" class="plantio-row-thumb">
                                             <img :src="proc.imagem_url" alt="" />
@@ -499,7 +499,7 @@
                                     style="width: max-content;"
                                     @click="openProcessamentoCreateForProduto(pr.id)"
                                 >
-                                    <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon><span style="font-weight: bold;">+ processamento</span>
+                                    <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon><span style="font-weight: bold;">+ fabricação</span>
                                 </n-button>
                             </div>
                         </n-card>
@@ -2442,6 +2442,7 @@
             <ProcessamentoDetailView
                 v-if="processamentoDetail"
                 :proc="processamentoDetail"
+                :esconder-dados-semente="processamentoDetailEhFabricacao"
                 :imagens="processamentoImagens"
                 :imagens-loading="processamentoImagensLoading"
                 :comentarios="processamentoComentarios"
@@ -2561,7 +2562,7 @@
                 <template #header>
                     <span style="display: flex; align-items: center; gap: 6px;">
                         <n-icon :size="18"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon>
-                        <span>+ processamento</span>
+                        <span>+ {{ processamentoCreateProdutoId ? 'fabricação' : 'processamento' }}</span>
                     </span>
                 </template>
                 <template #header-extra>
@@ -2570,6 +2571,27 @@
                     </n-button>
                 </template>
                 <n-space vertical size="medium" align="stretch">
+                    <!-- Fabricação: photos first, Mercado's anúncio-modal shape —
+                         the artisan sees what they're posting before the fields. -->
+                    <template v-if="processamentoCreateProdutoId">
+                        <n-carousel
+                            v-if="processamentoFilePreviews.length > 0"
+                            :show-dots="processamentoFilePreviews.length > 1"
+                            :show-arrow="processamentoFilePreviews.length > 1"
+                            :autoplay="false"
+                            class="novo-foto-carousel"
+                        >
+                            <div v-for="(src, i) in processamentoFilePreviews" :key="i" class="novo-foto-slide">
+                                <img :src="src" alt="Pré-visualização" />
+                                <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="processamentoCreating" @click="removeProcessamentoFileAt(i)">×</button>
+                            </div>
+                        </n-carousel>
+                        <div style="display: flex; justify-content: center;">
+                            <n-button :disabled="processamentoCreating" @click="triggerProcessamentoFilePicker">
+                                <span style="font-weight: 700;">+ foto</span>
+                            </n-button>
+                        </div>
+                    </template>
                     <template v-if="processamentoCreatePickColheita">
                         <n-text depth="3" style="font-size: 0.85rem;">Colheita de origem</n-text>
                         <n-select
@@ -2581,32 +2603,35 @@
                             :menu-props="{ class: 'proc-select-menu' }"
                         />
                     </template>
-                    <n-text depth="3" style="font-size: 0.85rem;">Tipo de processamento</n-text>
+                    <n-text depth="3" style="font-size: 0.85rem;">{{ processamentoCreateProdutoId ? 'Tipo de fabricação' : 'Tipo de processamento' }}</n-text>
                     <n-select v-model:value="processamentoForm.tipo" :options="PROCESSAMENTO_TIPOS" :disabled="processamentoCreating" placeholder="Selecione ou digite (opcional)" clearable filterable tag :consistent-menu-width="true" :menu-props="{ class: 'proc-select-menu' }" />
-                    <n-date-picker v-model:value="processamentoForm.data" type="date" :disabled="processamentoCreating" format="dd/MM/yyyy" clearable placeholder="Data do processamento" />
-                    <n-text depth="3" style="font-size: 0.85rem;">Taxa de germinação (%) e lote (opcional)</n-text>
-                    <n-space :wrap="false" style="gap: 4px;">
-                        <n-input v-model:value="processamentoForm.taxa" placeholder="Ex: 95" :disabled="processamentoCreating" />
-                        <n-input v-model:value="processamentoForm.lote" placeholder="Lote" :disabled="processamentoCreating" />
-                    </n-space>
+                    <n-date-picker v-model:value="processamentoForm.data" type="date" :disabled="processamentoCreating" format="dd/MM/yyyy" clearable :placeholder="processamentoCreateProdutoId ? 'Data da fabricação' : 'Data do processamento'" />
+                    <!-- Seed-processing fields — meaningless for an artisanal fabricação. -->
+                    <template v-if="!processamentoCreateProdutoId">
+                        <n-text depth="3" style="font-size: 0.85rem;">Taxa de germinação (%) e lote (opcional)</n-text>
+                        <n-space :wrap="false" style="gap: 4px;">
+                            <n-input v-model:value="processamentoForm.taxa" placeholder="Ex: 95" :disabled="processamentoCreating" />
+                            <n-input v-model:value="processamentoForm.lote" placeholder="Lote" :disabled="processamentoCreating" />
+                        </n-space>
+                    </template>
                     <n-input v-model:value="processamentoForm.descricao" type="textarea" placeholder="Descrição (opcional)" :disabled="processamentoCreating" :autosize="{ minRows: 2, maxRows: 6 }" maxlength="5000" />
 
                     <input ref="processamentoFileInputRef" type="file" accept="image/*" multiple style="display: none;" @change="onProcessamentoFileSelected" />
-                    <div v-if="processamentoFiles.length > 0" class="multi-photo-preview">
+                    <div v-if="!processamentoCreateProdutoId && processamentoFiles.length > 0" class="multi-photo-preview">
                         <div v-for="(f, i) in processamentoFiles" :key="i" class="multi-photo-thumb">
                             <img :src="processamentoFilePreviews[i]" alt="" />
                             <n-button circle size="tiny" type="error" :disabled="processamentoCreating" class="multi-photo-remove" @click="removeProcessamentoFileAt(i)">✕</n-button>
                         </div>
                         <n-button class="multi-photo-add" :disabled="processamentoCreating" @click="triggerProcessamentoFilePicker">+</n-button>
                     </div>
-                    <div v-else style="display: flex; justify-content: center;">
+                    <div v-else-if="!processamentoCreateProdutoId" style="display: flex; justify-content: center;">
                         <n-button :disabled="processamentoCreating" @click="triggerProcessamentoFilePicker">
                             <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon> <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
                         </n-button>
                     </div>
 
                     <n-button type="primary" style="width: max-content; display: block; margin: 0 auto;" :loading="processamentoCreating" :disabled="processamentoCreatePickColheita && !processamentoCreateColheitaId" @click="handleCreateProcessamento">
-                        <span style="font-weight: bold;">+ processamento</span>
+                        <span style="font-weight: bold;">+ {{ processamentoCreateProdutoId ? 'fabricação' : 'processamento' }}</span>
                     </n-button>
                 </n-space>
             </n-card>
@@ -2814,12 +2839,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch, h } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, h } from 'vue'
 import { grupoContexto } from '../stores/GrupoContexto'
 import { acessoDe } from '../stores/GrupoPermissoes'
 import AcessoTag from '../components/AcessoTag.vue'
 import TituloSticky from '../components/TituloSticky.vue'
-import { useBackButtonClose } from '../utils/backButtonClose'
+import { useBackButtonClose, topoPilhaBackClose } from '../utils/backButtonClose'
 import { persistRef } from '../utils/persistState'
 import { copyText, canWebShare } from '../utils/clipboard'
 import { useRouter, useRoute } from 'vue-router'
@@ -3032,6 +3057,11 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onPlantaVariedad
 // instead of leaving the page. We push one history entry per modal open and
 // consume it on UI close; popstate from the back button just hides the modal.
 let closingDetailModalViaBack = false
+// The refs THIS chain owns (also registered with useBackButtonClose): when the
+// shared stack's top is one of these, the chain acts; anything else on top —
+// including refs registered by child components — gets the press instead.
+// Populated after the refs are declared (function hoisting keeps this legal).
+const CHAIN_REFS: import('vue').Ref<boolean>[] = []
 // Set before a programmatic history.back() that must consume its history entry
 // WITHOUT cascade-closing the modal underneath — e.g. creating a species closes
 // the nova-espécie modal but keeps "Cadastrar planta" open.
@@ -3041,6 +3071,13 @@ function handleDetailModalPopstate() {
         suppressPopstateClose = false
         return
     }
+    // A stack-tracked overlay (anotação/gasto modals, the photo lightbox, the
+    // YouTube form, a pending photo selection) may sit ABOVE this chain's
+    // modals. Yield the press to useBackButtonClose in that case — otherwise
+    // both handlers fire on the same popstate and one Back closes two layers
+    // (the reported "+ anotação fecha junto com o card" bug).
+    const topo = topoPilhaBackClose()
+    if (topo && !CHAIN_REFS.includes(topo)) return
     // Close the topmost open modal first — create modals sit on top of detail modals.
     if (showNovaEspecieModal.value) {
         closingDetailModalViaBack = true
@@ -3440,14 +3477,34 @@ async function uploadOneImage(f: File): Promise<string> {
   return imagemId
 }
 
-/** Upload all selected photos in sequence. Returns the array of imagem_ids
- *  so they can be attached atomically when creating the parent record. */
-async function uploadInitialImages(): Promise<string[]> {
-  const ids: string[] = []
-  for (const f of files.value) {
-    ids.push(await uploadOneImage(f))
-  }
+/**
+ * Upload photos in PARALLEL (capped at 3 in flight) preserving input order.
+ * Each photo's server round-trip is dominated by fixed latency — a synchronous
+ * moderation call plus the push to remote object storage — so uploading
+ * sequentially multiplied that latency by the photo count. Three at a time
+ * keeps a phone's uplink from choking while collapsing the total wait to
+ * roughly the slowest single photo.
+ */
+async function uploadImagensParalelo(lista: File[], limite = 3): Promise<string[]> {
+  const ids: string[] = new Array(lista.length)
+  let proximo = 0
+  const trabalhadores = Array.from({ length: Math.min(limite, lista.length) }, async () => {
+    for (;;) {
+      const i = proximo++
+      if (i >= lista.length) return
+      const f = lista[i]
+      if (!f) return
+      ids[i] = await uploadOneImage(f)
+    }
+  })
+  await Promise.all(trabalhadores)
   return ids
+}
+
+/** Upload all selected photos. Returns the array of imagem_ids so they can be
+ *  attached atomically when creating the parent record. */
+async function uploadInitialImages(): Promise<string[]> {
+  return uploadImagensParalelo(files.value)
 }
 
 async function handleCreate() {
@@ -3917,6 +3974,7 @@ const imagemDeletingId         = ref<string | null>(null)
 const plantioDetailPublicSaving = ref(false)
 
 async function openPlantioDetail(pl: PlantioInline) {
+  guardarScrollDaLista()
   plantioDetail.value = pl
   showPlantioDetail.value = true
   plantioImagens.value = []
@@ -3951,6 +4009,7 @@ function closePlantioDetail() {
 }
 
 function onPlantioDetailAfterLeave() {
+  void restaurarScrollDaLista()
   plantioDetail.value = null
   plantioImagens.value = []
   plantioComentarios.value = []
@@ -5180,11 +5239,7 @@ function cancelProdutoCreate() {
 
 /** Upload the optional initial photos in sequence, returning their imagem_ids. */
 async function uploadProdutoInitialImages(): Promise<string[]> {
-  const ids: string[] = []
-  for (const f of produtoFiles.value) {
-    ids.push(await uploadOneImage(f))
-  }
-  return ids
+  return uploadImagensParalelo(produtoFiles.value)
 }
 
 async function handleCreateProduto() {
@@ -5361,17 +5416,20 @@ async function onProdutoPhotoSelected(pr: ProdutoArtesanalListItem, e: Event) {
   produtoPhotoUploadingId.value = pr.id
   let added = 0
   try {
-    for (const f of validFiles) {
-      let imagemId: string
-      try {
-        imagemId = await uploadOneImage(f)
-      } catch (err) {
+    // Parallel uploads (the slow, latency-bound leg); sequential links after —
+    // links are cheap local writes and their order drives ordem/principal.
+    const resultados = await Promise.all(validFiles.map(async (f) => {
+      try { return { f, imagemId: await uploadOneImage(f) } }
+      catch (err) {
         message.error(`"${f.name}": ${(err as Error).message ?? 'falha no envio'}`)
-        continue
+        return { f, imagemId: null }
       }
-      const linkRes = await api.post(`/auth/produtos-artesanais/${pr.id}/imagens`, { imagem_id: imagemId })
+    }))
+    for (const r of resultados) {
+      if (!r.imagemId) continue
+      const linkRes = await api.post(`/auth/produtos-artesanais/${pr.id}/imagens`, { imagem_id: r.imagemId })
       if (linkRes.ok) added++
-      else message.error(`"${f.name}": falha ao vincular ao produto`)
+      else message.error(`"${r.f.name}": falha ao vincular ao produto`)
     }
     if (added > 0) {
       message.success(`${added} ${added === 1 ? 'foto adicionada' : 'fotos adicionadas'}`)
@@ -6004,6 +6062,9 @@ persistRef('mp:colheitaCreate:form', colheitaForm)
 persistRef('mp:procCreate:show', showProcessamentoCreateModal)
 persistRef('mp:procCreate:pick', processamentoCreatePickColheita)
 persistRef('mp:procCreate:colheitaId', processamentoCreateColheitaId)
+// Without this, restoring a fabricação-create after F5 fell back to the seed
+// layout AND handleCreateProcessamento bailed (neither id set) — stuck modal.
+persistRef('mp:procCreate:produtoId', processamentoCreateProdutoId)
 persistRef('mp:procCreate:form', processamentoForm)
 persistRef('mp:novaEspecie:show', showNovaEspecieModal)
 persistRef('mp:novaEspecie:form', novaEspecieForm)
@@ -6293,6 +6354,7 @@ async function restoreColheita(colheitaId: string) {
 
 // ── Colheita detail modal ──────────────────────────────────────────────────
 async function openColheitaDetail(c: ColheitaSummary) {
+  guardarScrollDaLista()
   colheitaDetail.value = c
   showColheitaDetail.value = true
   colheitaImagens.value = []
@@ -6423,6 +6485,7 @@ function closeColheitaDetail() {
 }
 
 function onColheitaDetailAfterLeave() {
+  void restaurarScrollDaLista()
   linkablePlantios.value = []
   colheitaDetail.value = null
   colheitaImagens.value = []
@@ -6699,14 +6762,16 @@ async function handleCreateProcessamento() {
       : { colheita_id: colheitaId }
     if (processamentoForm.value.tipo) body.tipo = processamentoForm.value.tipo
     if (processamentoForm.value.data) body.data_processamento = localISO(processamentoForm.value.data)
-    if (processamentoForm.value.taxa.trim()) body.taxa_germinacao = processamentoForm.value.taxa.trim()
-    if (processamentoForm.value.lote.trim()) body.lote = processamentoForm.value.lote.trim()
+    // Seed-only fields: never sent for a fabricação (hidden in that mode, but a
+    // persisted form restored across modes could still carry stale values).
+    if (!produtoId && processamentoForm.value.taxa.trim()) body.taxa_germinacao = processamentoForm.value.taxa.trim()
+    if (!produtoId && processamentoForm.value.lote.trim()) body.lote = processamentoForm.value.lote.trim()
     if (processamentoForm.value.descricao.trim()) body.descricao = processamentoForm.value.descricao.trim()
     if (imagemIds.length) body.imagem_ids = imagemIds
     const res = await api.post('/auth/processamentos', body)
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? 'Erro ao criar processamento'); return }
-    message.success('Processamento criado!')
+    message.success(produtoId ? 'Fabricação criada!' : 'Processamento criado!')
     showProcessamentoCreateModal.value = false // onProcessamentoCreateAfterLeave clears files + history
     if (produtoId) {
       await loadProcessamentosForProduto(produtoId)
@@ -6718,8 +6783,14 @@ async function handleCreateProcessamento() {
   finally { processamentoCreating.value = false }
 }
 
-async function openProcessamentoDetail(p: ProcessamentoSummary) {
+// True when the open detail belongs to a produto artesanal (a fabricação):
+// seed fields (taxa de germinação / lote) and their editor are hidden there.
+const processamentoDetailEhFabricacao = ref(false)
+
+async function openProcessamentoDetail(p: ProcessamentoSummary, deProduto = false) {
+  guardarScrollDaLista()
   closingDetailModalViaBack = false
+  processamentoDetailEhFabricacao.value = deProduto || !!(p as { produto_artesanal_id?: string | null }).produto_artesanal_id
   processamentoDetail.value = p
   showProcessamentoDetail.value = true
   processamentoImagens.value = []
@@ -6738,6 +6809,7 @@ async function openProcessamentoDetail(p: ProcessamentoSummary) {
 // on the colheita detail modal, a non-back close consumes its own history entry
 // via `suppressPopstateClose` so the colheita modal underneath stays open.
 function onProcessamentoDetailAfterLeave() {
+  void restaurarScrollDaLista()
   processamentoDetail.value = null
   processamentoImagens.value = []
   processamentoComentarios.value = []
@@ -6755,6 +6827,7 @@ async function fetchProcessamentoDetail(id: string) {
     const full = await res.json()
     if (processamentoDetail.value && processamentoDetail.value.id === id) {
       processamentoDetail.value = { ...processamentoDetail.value, ...full }
+      if (full.produto_artesanal_id) processamentoDetailEhFabricacao.value = true
     }
   } catch { /* silent */ }
 }
@@ -7147,9 +7220,101 @@ useBackButtonClose(showProcessamentoCreateModal)
 useBackButtonClose(showProcessamentoDetail)
 useBackButtonClose(showProcAnotacaoModal)
 useBackButtonClose(deletedModalVisible)
+
+// ── Pending-photo selections as back-closable layers ────────────────────────
+// "+ foto" inside a detail modal expands an inline picker (previews + date +
+// enviar). It isn't an n-modal, so Back used to fall through and close the
+// whole detail card, losing the selection. Bridged to boolean refs, Back now
+// dismisses the pending selection first.
+const plantioFotoPendente = computed<boolean>({
+    get: () => detailFiles.value.length > 0,
+    set: (v) => { if (!v) clearDetailFile() },
+})
+const colheitaFotoPendente = computed<boolean>({
+    get: () => colheitaDetailFiles.value.length > 0,
+    set: (v) => { if (!v) clearColheitaDetailFile() },
+})
+const procFotoPendente = computed<boolean>({
+    get: () => procDetailFiles.value.length > 0,
+    set: (v) => { if (!v) clearProcDetailFile() },
+})
+useBackButtonClose(plantioFotoPendente)
+useBackButtonClose(colheitaFotoPendente)
+useBackButtonClose(procFotoPendente)
+
+// ── Scroll memory across detail modals ──────────────────────────────────────
+// Opening a detail modal (and the modals stacked on it) can shift #app-scroll
+// — the modal's own content scrolls it on phones, and list reloads after edits
+// re-render the cards. Remember where the LIST was when the first detail modal
+// opened, and put it back once the last one closes, so the user lands on the
+// same planta/produto card they left from.
+let scrollAntesDoDetalhe: number | null = null
+
+function algumDetalheAberto(): boolean {
+    return showPlantioDetail.value || showColheitaDetail.value || showProcessamentoDetail.value
+}
+function guardarScrollDaLista() {
+    if (algumDetalheAberto()) return // nested open (proc over colheita) — keep the first snapshot
+    scrollAntesDoDetalhe = document.getElementById('app-scroll')?.scrollTop ?? null
+}
+async function restaurarScrollDaLista() {
+    if (algumDetalheAberto()) return // another detail modal is still open underneath
+    const alvo = scrollAntesDoDetalhe
+    scrollAntesDoDetalhe = null
+    if (alvo == null) return
+    // Poll briefly: the list may be re-rendering (loads triggered by edits in
+    // the modal) and can't take the offset until it is tall enough again.
+    for (let tentativa = 0; tentativa < 20; tentativa++) {
+        await nextTick()
+        const el = document.getElementById('app-scroll')
+        if (el && el.scrollHeight - el.clientHeight >= alvo) { el.scrollTop = alvo; return }
+        await new Promise((r) => setTimeout(r, 50))
+    }
+}
+
+// Everything the manual popstate chain closes itself — see CHAIN_REFS above.
+CHAIN_REFS.push(
+    showNovaEspecieModal, showCreate, showProdutoCreate,
+    showPlantioModal, showColheitaCreateModal, showProcessamentoCreateModal,
+    showProcessamentoDetail, showColheitaDetail, showPlantioDetail,
+)
 </script>
 
 <style scoped lang="sass">
+// Photo-preview carousel for the fabricação create modal — same shape as
+// Mercado's anúncio modal (styles copied; Mercado's are scoped to that view).
+:deep(.novo-foto-carousel)
+    width: 100%
+    height: 200px
+    border-radius: 8px
+    overflow: hidden
+    background-color: rgba(255, 255, 255, 0.05)
+
+    img
+        width: 100%
+        height: 200px
+        object-fit: cover
+        display: block
+
+.novo-foto-slide
+    position: relative
+    width: 100%
+    height: 200px
+
+.novo-foto-remove
+    position: absolute
+    top: 8px
+    right: 8px
+    width: 26px
+    height: 26px
+    border-radius: 50%
+    border: none
+    background: rgba(208, 48, 80, 0.9)
+    color: #fff
+    cursor: pointer
+    line-height: 1
+    font-size: 1.1rem
+
 $tablet: 640px
 $desktop: 900px
 

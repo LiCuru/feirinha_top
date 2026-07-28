@@ -28,5 +28,15 @@ window.addEventListener('app:consent-required', () => {
 
 app.mount("#app");
 
+// PWA: register the (pass-through) service worker on https origins only —
+// the tunnel and production. On plain-http dev (localhost / LAN IP) a SW would
+// sit between the browser and Vite for zero benefit, and a stale one is a
+// classic source of "why is my change not showing" — so dev stays SW-free.
+if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js')
+  })
+}
+
 // Dev-only on-screen console (Eruda) for debugging on a phone — opt in via ?debug
 void setupDevConsole();

@@ -175,6 +175,18 @@ Table grupo_whatsapp [headercolor: #9B59B6] {
   deleted_at timestamp(3)
 }
 
+Table atividade_financeira_imagem [headercolor: #16A085] {
+  id uuid [pk]
+  atividade_financeira_id uuid [not null, ref: > atividade_financeira.id]
+  imagem_id uuid [not null, ref: > imagem.id]
+  principal boolean [not null, default: false]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+}
+
 Table grupo_social_profile [headercolor: #9B59B6] {
   id uuid [pk]
   grupo_id uuid [not null, ref: > grupo.id]

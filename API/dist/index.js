@@ -731,6 +731,9 @@ taskRouter.post('/auth/gastos/:gastoId/restore', ...A, (0, validation_1.validate
 // Manual finance entries ("+ Atividade" on Minhas finanças): standalone gasto/ganho rows.
 taskRouter.post('/auth/gastos/atividades', ...A, (0, validation_1.validateBody)(validationPerfil_1.addAtividadeFinanceiraBody), gasto_controllers_1.addAtividadeFinanceira);
 taskRouter.put('/auth/gastos/atividades/:atividadeId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeFinanceiraParams), (0, validation_1.validateBody)(validationPerfil_1.updateAtividadeFinanceiraBody), gasto_controllers_1.updateAtividadeFinanceira);
+// Photos on a lançamento — managed from the edit modal in Minhas Finanças.
+taskRouter.post('/auth/gastos/atividades/:atividadeId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeFinanceiraParams), gasto_controllers_1.addImagemAtividadeFinanceira);
+taskRouter.delete('/auth/gastos/atividades/:atividadeId/imagens/:imagemLinkId', ...A, gasto_controllers_1.removeImagemAtividadeFinanceira);
 taskRouter.post('/auth/gastos/atividades/:atividadeId/restore', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeFinanceiraParams), gasto_controllers_1.restoreAtividadeFinanceira);
 taskRouter.delete('/auth/gastos/atividades/:atividadeId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeFinanceiraParams), gasto_controllers_1.removeAtividadeFinanceira);
 taskRouter.get('/auth/plantios/:plantioId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), gasto_controllers_1.listPlantioGastos);

@@ -31,6 +31,22 @@ import { watch, onMounted, onBeforeUnmount, nextTick, type Ref } from 'vue'
 // last entry is the topmost — the only one that should react to a Back press.
 const openStack: Ref<boolean>[] = []
 
+/**
+ * Topmost OPEN popover on the shared stack, or null. Lets a view with its own
+ * popstate handling (MinhasPlantas' detail-modal chain) yield the Back press
+ * when a stack-tracked overlay (anotação modal, gasto modal, photo lightbox,
+ * an inline form bridged via a writable computed) is above its modals —
+ * otherwise both handlers fire on the same popstate and one press closes two
+ * layers at once.
+ */
+export function topoPilhaBackClose(): Ref<boolean> | null {
+    for (let i = openStack.length - 1; i >= 0; i--) {
+        const r = openStack[i]
+        if (r && r.value) return r
+    }
+    return null
+}
+
 export function useBackButtonClose(open: Ref<boolean>): void {
     let pushed = false
 

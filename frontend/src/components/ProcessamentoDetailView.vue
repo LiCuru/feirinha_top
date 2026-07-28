@@ -43,7 +43,7 @@ interface ComentarioShape {
   creator: UserChipShape | null
 }
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   proc: ProcShape
   imagens?: ProcImagemShape[]
   imagensLoading?: boolean
@@ -52,6 +52,8 @@ withDefaults(defineProps<{
   closable?: boolean
   // Modal hides the read-only tipo/germ/lote block while its inline editor is open.
   hideFields?: boolean
+  /** Hide seed-processing fields (taxa de germinação / lote) — artisanal fabricações. */
+  esconderDadosSemente?: boolean
   // The shareable page shows the linked colheita; the modal doesn't.
   showColheitaVinculada?: boolean
 }>(), {
@@ -79,7 +81,7 @@ const TIPO_LABELS: Record<string, string> = {
   extracao: 'Extração', fermentacao: 'Fermentação', secagem: 'Secagem',
   limpeza: 'Limpeza', tratamento: 'Tratamento', armazenamento: 'Armazenamento', outro: 'Outro',
 }
-function tipoLabel(t: string | null | undefined): string { return t ? (TIPO_LABELS[t] ?? t) : 'Processamento' }
+function tipoLabel(t: string | null | undefined): string { return t ? (TIPO_LABELS[t] ?? t) : (props.esconderDadosSemente ? 'Fabricação' : 'Processamento') }
 function fmtDate(s: string | null | undefined, fallback = 'sem data'): string {
   return s
     ? new Date(s).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
@@ -114,7 +116,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', syncViewport))
       <div class="modal-title-header">
         <span class="modal-title-text" style="display: flex; align-items: center; gap: 8px;">
           <svg viewBox="0 0 24 24" style="width: 20px; height: 20px;"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg>
-          <span>Processamento</span>
+          <span>{{ esconderDadosSemente ? 'Fabricação' : 'Processamento' }}</span>
         </span>
         <div v-if="proc.creator" class="modal-creator-chip">
           <UserChip :user="proc.creator" />
@@ -124,7 +126,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', syncViewport))
 
     <n-space vertical size="medium">
       <div class="visibility-share-row">
-        <n-button text size="small" title="Compartilhar este processamento" @click="emit('share')">
+        <n-button text size="small" :title="esconderDadosSemente ? 'Compartilhar esta fabricação' : 'Compartilhar este processamento'" @click="emit('share')">
           <template #icon>
             <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg></n-icon>
           </template>
@@ -176,20 +178,25 @@ onBeforeUnmount(() => window.removeEventListener('resize', syncViewport))
           <span class="modal-date-stamp-label">Tipo:</span>
           <span class="colheita-detail-value">{{ tipoLabel(proc.tipo) }}</span>
         </div>
-        <div class="modal-date-stamp" style="justify-content: flex-start;">
-          <span class="modal-date-stamp-label">Taxa de germinação:</span>
-          <span class="colheita-detail-value">{{ proc.taxa_germinacao != null ? `${proc.taxa_germinacao}%` : '—' }}</span>
-        </div>
-        <div class="modal-date-stamp" style="justify-content: flex-start;">
-          <span class="modal-date-stamp-label">Lote:</span>
-          <span class="colheita-detail-value">{{ proc.lote ?? '—' }}</span>
-          <slot name="fields-extra" />
-        </div>
+        <!-- Seed-processing data — hidden for an artisanal fabricação, along
+             with the fields-extra slot (the edit pencil): the inline editor
+             only edits these two fields, so there is nothing left to edit. -->
+        <template v-if="!esconderDadosSemente">
+          <div class="modal-date-stamp" style="justify-content: flex-start;">
+            <span class="modal-date-stamp-label">Taxa de germinação:</span>
+            <span class="colheita-detail-value">{{ proc.taxa_germinacao != null ? `${proc.taxa_germinacao}%` : '—' }}</span>
+          </div>
+          <div class="modal-date-stamp" style="justify-content: flex-start;">
+            <span class="modal-date-stamp-label">Lote:</span>
+            <span class="colheita-detail-value">{{ proc.lote ?? '—' }}</span>
+            <slot name="fields-extra" />
+          </div>
+        </template>
       </template>
       <slot name="fields-edit" />
 
       <div class="modal-date-stamp" style="justify-content: flex-start;">
-        <span class="modal-date-stamp-label">Data do Processamento:</span>
+        <span class="modal-date-stamp-label">{{ esconderDadosSemente ? 'Data da Fabricação:' : 'Data do Processamento:' }}</span>
         <span class="colheita-detail-value">{{ fmtDate(proc.data_processamento) }}</span>
       </div>
 
@@ -265,6 +272,12 @@ onBeforeUnmount(() => window.removeEventListener('resize', syncViewport))
 </template>
 
 <style scoped lang="sass">
+// Every button on the card in bold — including slotted-in ones (+ anotação,
+// + foto, + gasto, YouTube, excluir): slot content renders in the parent's
+// scope but lives inside this root in the DOM, so :deep reaches it.
+.detail-modal-card :deep(.n-button)
+  font-weight: 700
+
 .detail-modal-card
   background-color: #101014 !important
   @media (max-width: 640px)

@@ -597,6 +597,10 @@ exports.addAtividadeFinanceiraBody = joi_1.default.object({
     processamento_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
         'string.guid': 'processamento_id deve ser um UUID válido',
     }),
+    // Photos-first create flow: pre-uploaded imagem rows to link to the entry.
+    imagem_ids: joi_1.default.array().items(joi_1.default.string().guid({ version: ['uuidv4'] })).max(12).optional().allow(null).messages({
+        'array.max': 'Máximo de 12 fotos por lançamento',
+    }),
 });
 // Inline "add a new one" on the alvo dropdown (bare processamento, title only).
 exports.gastoAlvoProcessamentoBody = joi_1.default.object({

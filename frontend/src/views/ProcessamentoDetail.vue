@@ -16,6 +16,7 @@
       v-else
       class="detail-card"
       :proc="proc"
+      :esconder-dados-semente="ehFabricacao"
       :imagens="imagens"
       :imagens-loading="imagensLoading"
       :comentarios="comentarios"
@@ -27,7 +28,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
@@ -39,6 +40,7 @@ type Visibility = 'private' | 'public' | 'super_public'
 interface UserChipShape { id: string; username_slug: string | null; nome: string | null }
 
 interface ProcessamentoFull {
+  produto_artesanal_id?: string | null
   id: string
   tipo: string | null
   data_processamento: string | null
@@ -83,6 +85,9 @@ const message = useMessage()
 
 const loading = ref(true)
 const proc = ref<ProcessamentoFull | null>(null)
+// A processamento hanging off a produto artesanal reads as a "fabricação":
+// seed fields hidden and every label renamed (see ProcessamentoDetailView).
+const ehFabricacao = computed(() => !!proc.value?.produto_artesanal_id)
 const imagens = ref<ProcessamentoImagemFull[]>([])
 const imagensLoading = ref(false)
 const comentarios = ref<ProcessamentoComentarioItem[]>([])
@@ -144,7 +149,7 @@ async function share() {
     name: 'processamento-detail', params: { processamentoId: proc.value.id },
   }).href
   if (canWebShare()) {
-    try { await navigator.share({ title: 'Processamento', url }); return }
+    try { await navigator.share({ title: ehFabricacao.value ? 'Fabricação' : 'Processamento', url }); return }
     catch (err) { if ((err as Error)?.name === 'AbortError') return }
   }
   if (await copyText(url)) message.success('Link copiado!')

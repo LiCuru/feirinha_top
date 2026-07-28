@@ -23,7 +23,7 @@ function getSmtpTransport(): nodemailer.Transporter | null {
 }
 
 function getFrom(): string {
-  return process.env.SMTP_FROM || 'Feirinha de Sementes <noreply@feirinhadesementes.com>';
+  return process.env.SMTP_FROM || 'Feirinha Top <noreply@feirinhadesementes.com>';
 }
 
 /**
@@ -59,7 +59,7 @@ async function sendEmail(to: string, subject: string, html: string): Promise<voi
 export async function sendVerificationEmail(to: string, verifyUrl: string) {
   await sendEmail(
     to,
-    'Verifique seu email - Feirinha de Sementes',
+    'Verifique seu email - Feirinha Top',
     `
       <p>Olá!</p>
       <p>Para concluir seu cadastro, por favor <strong>verifique seu email</strong> clicando no botão abaixo:</p>
@@ -67,7 +67,7 @@ export async function sendVerificationEmail(to: string, verifyUrl: string) {
       <p>Ou copie e cole este link no seu navegador:</p>
       <p><a href="${verifyUrl}">${verifyUrl}</a></p>
       <p>Se você não solicitou este cadastro, ignore esta mensagem.</p>
-      <p>Obrigado,<br/>Equipe Feirinha de Sementes</p>
+      <p>Obrigado,<br/>Equipe Feirinha Top</p>
     `,
   );
 }
@@ -75,7 +75,7 @@ export async function sendVerificationEmail(to: string, verifyUrl: string) {
 export async function sendPasswordResetEmail(to: string, resetUrl: string) {
   await sendEmail(
     to,
-    'Redefinição de senha - Feirinha de Sementes',
+    'Redefinição de senha - Feirinha Top',
     `
       <p>Olá!</p>
       <p>Recebemos uma solicitação para <strong>redefinir sua senha</strong>. Se foi você, clique no botão abaixo:</p>
@@ -83,7 +83,7 @@ export async function sendPasswordResetEmail(to: string, resetUrl: string) {
       <p>Ou copie e cole este link no seu navegador:</p>
       <p><a href="${resetUrl}">${resetUrl}</a></p>
       <p>Se você não solicitou a redefinição, ignore este email.</p>
-      <p>Obrigado,<br/>Equipe Feirinha de Sementes</p>
+      <p>Obrigado,<br/>Equipe Feirinha Top</p>
     `,
   );
 }
@@ -91,14 +91,14 @@ export async function sendPasswordResetEmail(to: string, resetUrl: string) {
 export async function sendTwoFactorOtpEmail(to: string, code: string) {
   await sendEmail(
     to,
-    'Código de verificação - Feirinha de Sementes',
+    'Código de verificação - Feirinha Top',
     `
       <p>Olá!</p>
       <p>Seu código de verificação em duas etapas é:</p>
       <p style="font-size:32px;font-weight:bold;letter-spacing:8px;color:#4f46e5">${code}</p>
       <p><strong>Este código é válido por 10 minutos e só pode ser usado uma vez.</strong></p>
       <p>Se você não solicitou este código, ignore este email. Sua conta permanece segura.</p>
-      <p>Obrigado,<br/>Equipe Feirinha de Sementes</p>
+      <p>Obrigado,<br/>Equipe Feirinha Top</p>
     `,
   );
 }
@@ -113,7 +113,7 @@ export async function sendLoginAlertEmail(
 
   await sendEmail(
     to,
-    'Novo acesso à sua conta - Feirinha de Sementes',
+    'Novo acesso à sua conta - Feirinha Top',
     `
       <p>Olá!</p>
       <p>Detectamos um <strong>novo acesso</strong> à sua conta:</p>
@@ -124,7 +124,7 @@ export async function sendLoginAlertEmail(
       </table>
       <p>Se foi você, pode ignorar este email.</p>
       <p>Se <strong>não foi você</strong>, troque sua senha imediatamente e entre em contato com o suporte.</p>
-      <p>Obrigado,<br/>Equipe Feirinha de Sementes</p>
+      <p>Obrigado,<br/>Equipe Feirinha Top</p>
     `,
   );
 }
@@ -132,7 +132,7 @@ export async function sendLoginAlertEmail(
 export async function sendTwoFactorRecoveryEmail(to: string, recoveryUrl: string) {
   await sendEmail(
     to,
-    'Recuperação de acesso 2FA - Feirinha de Sementes',
+    'Recuperação de acesso 2FA - Feirinha Top',
     `
       <p>Olá!</p>
       <p>Recebemos uma solicitação para <strong>desativar o 2FA</strong> da sua conta.</p>
@@ -142,7 +142,7 @@ export async function sendTwoFactorRecoveryEmail(to: string, recoveryUrl: string
       <p><a href="${recoveryUrl}">${recoveryUrl}</a></p>
       <p><strong>Este link é válido por 1 hora e só pode ser usado uma vez.</strong></p>
       <p>Se você não solicitou a recuperação, ignore este email. Sua conta permanece segura.</p>
-      <p>Obrigado,<br/>Equipe Feirinha de Sementes</p>
+      <p>Obrigado,<br/>Equipe Feirinha Top</p>
     `,
   );
 }

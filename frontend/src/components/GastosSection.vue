@@ -101,7 +101,8 @@
         </div>
 
         <div style="display: flex; justify-content: center; margin-top: 12px;">
-            <n-button size="small" type="primary" @click="openAdd">+ gasto</n-button>
+            <!-- Red like GastosResumo's "+ Gasto" (type=error secondary). -->
+            <n-button size="small" type="error" secondary @click="openAdd">+ gasto</n-button>
         </div>
 
         <n-modal v-model:show="showAdd" :mask-closable="!posting">
@@ -381,6 +382,7 @@ onMounted(load)
 // Phone/browser Back closes these modals instead of navigating away.
 useBackButtonClose(showAdd)
 useBackButtonClose(showConfirmRemove)
+useBackButtonClose(showConfirmRemove)
 </script>
 
 <style scoped>
@@ -424,7 +426,8 @@ useBackButtonClose(showConfirmRemove)
     transform: rotate(180deg);
 }
 .gastos-total {
-    color: #63e2b7;
+    /* Expenditures red — same semantic #ff7a7a GastosResumo uses (val-gasto). */
+    color: #ff7a7a;
     font-variant-numeric: tabular-nums;
 }
 .gastos-filtro {
@@ -490,7 +493,8 @@ useBackButtonClose(showConfirmRemove)
 }
 .gasto-valor {
     font-variant-numeric: tabular-nums;
-    color: #63e2b7;
+    /* Expenditures red — same semantic #ff7a7a GastosResumo uses (val-gasto). */
+    color: #ff7a7a;
 }
 .gasto-date {
     font-size: 0.8em;

@@ -759,7 +759,8 @@ const router = useRouter();
 if (route.query.tab === 'produtos' || route.query.tab === 'usuarios') tab.value = route.query.tab;
 
 // After login, send user to the consent gate (/termos) when they haven't
-// signed the current Termos / Política, otherwise to /perfil.
+// signed the current Termos / Política, otherwise to the Feirinha shelf (the
+// same default `/` redirects to — see HOME in router.ts).
 async function goAfterLogin() {
   await authStore.refreshConsentStatus();
   const cs = authStore.consentStatus;

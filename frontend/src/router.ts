@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { createRouter, createWebHistory, type RouteLocationRaw, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from './stores/AuthStore'
 
 // All route components are lazy-loaded: each `() => import('./views/X.vue')`
@@ -19,8 +19,17 @@ declare module 'vue-router' {
   }
 }
 
+// Where a signed-in user lands when no more specific destination applies: the
+// Feirinha shelf (Mercado's "comprar → produtos" sub-view). `aba=produtos` is
+// what Mercado's deep-link handler maps onto that sub-view, and it also
+// overrides the tab Mercado remembers from the previous visit — otherwise
+// someone who last left the app on "Minhas compras" would keep re-entering
+// there instead of the shelf. Login.vue's `goAfterLogin` pushes the same
+// destination after authenticating.
+const HOME: RouteLocationRaw = { name: 'mercado', query: { aba: 'produtos' } }
+
 const routes: RouteRecordRaw[] = [
-  { path: '/', redirect: '/perfil' },
+  { path: '/', redirect: HOME },
   { path: '/login',           name: 'login',           component: () => import('./views/Login.vue'),            meta: { requiresGuest: true } },
   { path: '/perfil',          name: 'perfil',          component: () => import('./views/AtualizarPerfil.vue'),   meta: { requiresAuth: true } },
   // `grupos` is now a sub-tab inside AtualizarPerfil. Same host component
@@ -40,7 +49,8 @@ const routes: RouteRecordRaw[] = [
   // the URL shape (and the `:especieId?` param) preserves existing deep
   // links (e.g. from `goToEspecieProfile` in Mercado/UserProfile).
   { path: '/perfil-especie/:especieId?', name: 'perfil-especie', component: () => import('./views/MinhasPlantas.vue'), meta: { requiresAuth: true } },
-  // Gastos (expenses) report — another sub-tab hosted inside MinhasPlantas.
+  // Finanças (gastos/ganhos report) — sub-tab hosted inside MinhasPlantas,
+  // second in its strip, immediately right of Minhas plantas itself.
   { path: '/gastos',            name: 'gastos',            component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },
   // ZARC hub — planning sub-tab hosted inside MinhasPlantas; links out to the
   // two ZARC tools (o-que-plantar / risco-zarc-especie) below.
@@ -104,7 +114,9 @@ router.beforeEach(async (to) => {
     return { name: 'perfil' }
   }
   if (to.meta.requiresGuest && authStore.isAuthenticated) {
-    return { name: 'perfil' }
+    // Already signed in and asking for /login — same landing page as a fresh
+    // login rather than the profile.
+    return HOME
   }
 
   // Force the consent gate when authenticated user owes a sign-off.

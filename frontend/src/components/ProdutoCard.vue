@@ -10,6 +10,7 @@ import { ref, computed, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { selectOnFocus } from '../utils/selectOnFocus'
 import { useCartStore } from '../stores/CartStore'
 import { useAuthStore } from '../stores/AuthStore'
 
@@ -546,6 +547,7 @@ async function confirmarAvaliacao() {
           :input-props="numericKeypadInput"
           size="small"
           style="width: 130px;"
+          @focus="selectOnFocus"
           @update:value="onStepperChange"
         />
       </div>
@@ -589,6 +591,7 @@ async function confirmarAvaliacao() {
             :input-props="numericKeypadInput"
             size="small"
             style="width: 130px;"
+            @focus="selectOnFocus"
             @update:value="(n: number | null) => setQuantidadeVariante(v, n)"
           />
         </div>

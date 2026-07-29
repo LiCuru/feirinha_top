@@ -11,22 +11,32 @@
     Clicking a row deep-links to Mercado.vue with the order's compra_id so
     the per-thread chat modal opens over it. Lifecycle (realtime SSE +
     store init) lives in TopMenu — this component just renders.
+
+    The click lives on a button wrapper rather than on the 20px `n-icon`: that
+    glyph is a smaller target than a fingertip, and the unread bubble sits on
+    top of its corner inside the badge root, so taps landing there hit nothing.
+    `.topmenu-icon-hit` (style.css) grows the target to ~36px without changing
+    the icon row's layout and makes the bubble click-through — same treatment
+    the cart and notification icons get.
   -->
-  <n-badge
-    :value="chatStore.unreadTotal"
-    :max="99"
-    :show="chatStore.unreadTotal > 0"
-    dot-type="error"
+  <button
+    type="button"
+    class="topmenu-icon-hit"
+    :title="`Conversas (${chatStore.unreadTotal} não lida(s))`"
+    :aria-label="`Conversas, ${chatStore.unreadTotal} não lida(s)`"
+    @click="popoverOpen = true"
   >
-    <n-icon
-      :size="20"
-      :title="`Conversas (${chatStore.unreadTotal} não lida(s))`"
-      style="vertical-align: middle; cursor: pointer;"
-      @click="popoverOpen = true"
+    <n-badge
+      :value="chatStore.unreadTotal"
+      :max="99"
+      :show="chatStore.unreadTotal > 0"
+      dot-type="error"
     >
-      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg>
-    </n-icon>
-  </n-badge>
+      <n-icon :size="20" style="vertical-align: middle;">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg>
+      </n-icon>
+    </n-badge>
+  </button>
 
   <n-modal
     v-model:show="popoverOpen"

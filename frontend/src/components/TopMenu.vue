@@ -337,9 +337,9 @@ const activeTab = computed(() => {
   if (route.name === 'moderacao') return 'moderacao'
   if (route.name === 'admin-termos') return 'admin-termos'
   if (route.name === 'planta-admin') return 'planta-admin'
-  // `perfil-especie` and `gastos` (Finanças) are sub-tabs inside MinhasPlantas,
-  // so the top-level tab that highlights for `/plantas`, `/perfil-especie/*`
-  // and `/gastos` is the same: "plantas".
+  // `gastos` (Finanças), `perfil-especie` and `zarc` are sub-tabs inside
+  // MinhasPlantas, so the top-level tab that highlights for `/plantas`,
+  // `/gastos`, `/perfil-especie/*` and `/zarc` is the same: "plantas".
   if (route.name === 'plantas' || route.name === 'atualizar-planta'
       || route.name === 'perfil-especie' || route.name === 'gastos'
       || route.name === 'zarc') return 'plantas'
@@ -378,7 +378,7 @@ function handleTabChange(name: string) {
 
 async function performLogout() {
   try {
-    await authStore.logout()
+    const servidorRevogou = await authStore.logout()
     // Close the confirm modal BEFORE navigating: TopMenu unmounts as soon as
     // the store drops the session (App.vue's showShell), and useBackButtonClose
     // only reclaims its history entry while the modal is still open — leaving
@@ -389,7 +389,19 @@ async function performLogout() {
     // session is gone (its route guard would just bounce back here), so it has
     // no business sitting in the back stack.
     await router.replace({ name: 'login' })
-    message.success('Logout realizado com sucesso!')
+    if (servidorRevogou) {
+      message.success('Logout realizado com sucesso!')
+    } else {
+      // Local state is cleared, but the API never confirmed the revogation
+      // (offline / tunnel down / stale token) — the session will keep showing
+      // as ATIVA em /seguranca until it expires. Without this warning the user
+      // has no way of knowing the difference.
+      message.warning(
+        'Você saiu deste aparelho, mas o servidor não confirmou o encerramento da sessão. ' +
+        'Ela pode continuar aparecendo como ativa em Segurança — revogue-a por lá após entrar novamente.',
+        { duration: 8000 },
+      )
+    }
   } catch {
     // Leave the modal open on failure so the user can retry without re-confirming.
     message.error('Erro ao fazer logout')
@@ -435,7 +447,7 @@ function onSwipeStart(e: TouchEvent) {
 // *backward* swipes (right swipe, new view enters from the left edge). The
 // app's hosts + sub-tabs lay out as one flat strip:
 //
-//   [Perfil | Grupos] [Plantas | Perfil-especie] [Mercado]
+//   [Perfil | Grupos] [Plantas | Finanças | Dicas | ZARC] [Mercado]
 //
 // and the user expects each swipe to step ±1 position along that strip,
 // crossing host boundaries seamlessly. The composable in each host already
@@ -452,7 +464,10 @@ function onSwipeStart(e: TouchEvent) {
 // through to their own name via the `??` below.
 const SUB_RIGHTMOST: Record<string, string> = {
   perfil: 'grupos',
-  plantas: 'gastos',
+  // `zarc`, not `gastos`: Finanças sits second in MinhasPlantas' strip (right
+  // after Plantas), so ZARC is the rightmost sub — that's what a swipe back off
+  // Mercado has to land on.
+  plantas: 'zarc',
 }
 
 function onSwipeEnd(e: TouchEvent) {

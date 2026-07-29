@@ -18,3 +18,36 @@ body {
 #app {
   height: 100%;
 }
+
+/* Touch target for the badged icons in TopMenu's `.iconsRow` — cart, chat and
+   notifications (CartIcon / ChatIcon / NotificacoesIcon). Each is a 20px glyph
+   with naive-ui's red count bubble painted over its top-right corner, which on
+   a phone is both smaller than a fingertip and partly covered by a bubble that
+   used to swallow taps. Lives here rather than in each component because all
+   three need the identical rule and the `.n-badge-sup` part would otherwise
+   need a `:deep()` in every scoped block.
+
+   The padding grows the hit box to ~36px; the matching negative margin cancels
+   it in the flex row, so the icon row keeps the exact spacing and height it had
+   before and the extra area just overhangs into the row's 18px gaps. */
+.topmenu-icon-hit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  margin: -8px;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  /* No 300ms tap delay and no grey flash on Android Chrome. */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The count bubble is a child of the badge root, painted on top of the glyph.
+   Left clickable it eats taps aimed at the icon itself — which is exactly how
+   the cart came to "sometimes not open" when tapped. */
+.topmenu-icon-hit .n-badge-sup {
+  pointer-events: none;
+}

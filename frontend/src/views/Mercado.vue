@@ -704,6 +704,7 @@
                   :format="formatComma2"
                   :input-props="decimalKeypadInput"
                   style="width: 100%;"
+                  @focus="selectOnFocus"
                 />
               </div>
               <div class="campo">
@@ -732,6 +733,7 @@
                   :parse="parseNumberLoose"
                   :input-props="numericKeypadInput"
                   style="width: 100%;"
+                  @focus="selectOnFocus"
                 />
               </div>
               <div class="campo">
@@ -905,6 +907,7 @@
                   :format="formatComma2"
                   :input-props="decimalKeypadInput"
                   style="width: 100%;"
+                  @focus="selectOnFocus"
                 />
               </div>
               <div class="campo">
@@ -932,6 +935,7 @@
                   :parse="parseNumberLoose"
                   :input-props="numericKeypadInput"
                   style="width: 100%;"
+                  @focus="selectOnFocus"
                 />
               </div>
               <div class="campo">
@@ -1267,6 +1271,7 @@
                   :input-props="numericKeypadInput"
                   size="small"
                   style="width: 130px;"
+                  @focus="selectOnFocus"
                   @update:value="(v) => cartStore.setQuantity(item.produto, item.variante, v)"
                 />
               </div>
@@ -1522,6 +1527,7 @@ import { acessoDe, podeAprovar, type NivelAcesso } from '../stores/GrupoPermisso
 import AcessoTag from '../components/AcessoTag.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { selectOnFocus } from '../utils/selectOnFocus'
 import { persistRef } from '../utils/persistState'
 import { useCartStore } from '../stores/CartStore'
 import { storeToRefs } from 'pinia'
@@ -3383,8 +3389,11 @@ onMounted(async () => {
   // the sessionStorage memory is the fallback for arriving on a fresh entry
   // after navigating away. applyTab already downgrades a stale `aprovar` to
   // `anuncios` when the grupo lens is no longer active.
+  // `?aba=` states the sub-view outright (the post-login landing, the profile
+  // page's sub-tab strip), so restoring the remembered tab first would fetch
+  // and paint the *other* view for a frame before the deep-link corrects it.
   const savedTab = (history.state as { mercadoTab?: MercadoTab } | null)?.mercadoTab ?? tabMemoria.value
-  if (savedTab) applyTab(savedTab)
+  if (savedTab && !route.query.aba) applyTab(savedTab)
   await handleDeepLink()
   // After the tab snapshot and any deep-link have settled, so we scroll within
   // the sub-view the user actually lands on. Returning from a provenance detour

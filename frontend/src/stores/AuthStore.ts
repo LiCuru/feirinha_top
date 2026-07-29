@@ -264,17 +264,26 @@ export const useAuthStore = defineStore('auth', () => {
     }
   };
 
-  const logout = async (): Promise<void> => {
-    if (!sessionToken.value) return;
+  /**
+   * Logs out locally no matter what; the return value says whether the SERVER
+   * also revoked the session. `false` means the API call failed (offline,
+   * tunnel down, expired token) and the remote session may still show up as
+   * active in /seguranca until it expires — callers should tell the user so
+   * they can revoke it from another device instead of silently believing
+   * they're fully signed out.
+   */
+  const logout = async (): Promise<boolean> => {
+    if (!sessionToken.value) return true;
 
     isLoading.value = true;
-    
+    let serverRevoked = false;
+
     try {
       // Call logout endpoint if we have a session token
       if (sessionToken.value) {
         const deviceInfo = getDeviceInfo();
-        
-        await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/logout`, {
+
+        const resp = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/logout`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -288,6 +297,7 @@ export const useAuthStore = defineStore('auth', () => {
             }),
           },
         });
+        serverRevoked = resp.ok;
       }
     } catch (err) {
       console.error('Logout error:', err);
@@ -308,6 +318,7 @@ export const useAuthStore = defineStore('auth', () => {
       resetUser();
       isLoading.value = false;
     }
+    return serverRevoked;
   };
 
   const checkAuth = async (): Promise<void> => {

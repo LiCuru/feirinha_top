@@ -2,14 +2,16 @@
     <n-dialog-provider>
         <!--
           Sub-tab strip teleported into TopMenu's icons row (same #topmenu-
-          actions-slot Mercado uses for its Produtos/Compras tabs). Two
-          views share this host component:
+          actions-slot Mercado uses for its Produtos/Compras tabs). Four
+          views share this host component, in strip order:
             • plantas        → the original Minhas plantas content below
+            • gastos         → the embedded `<GastosResumo />` component
             • perfil-especie → the embedded `<EspecieProfile />` component
-          Both routes (`/plantas` and `/perfil-especie/:especieId?`) map to
-          MinhasPlantas in router.ts; `activeSubTab` reads `route.name` so
-          clicking a tab is a real route push (and direct deep-links to
-          `/perfil-especie/<id>` open with the correct tab pre-selected).
+            • zarc           → the ZARC hub further down
+          All four routes map to MinhasPlantas in router.ts; `activeSubTab`
+          reads `route.name` so clicking a tab is a real route push (and direct
+          deep-links to `/perfil-especie/<id>` open with the correct tab
+          pre-selected).
         -->
         <Teleport to="#topmenu-actions-slot">
             <n-tabs
@@ -26,6 +28,20 @@
                         </n-icon>
                     </template>
                 </n-tab-pane>
+                <!-- Finanças sits immediately right of Minhas plantas: it totals
+                     the gastos/ganhos recorded against the plantios, colheitas
+                     and processamentos on that first tab, so the two belong
+                     side by side. (It was the last tab in this strip until
+                     2026-07-29.) -->
+                <n-tab-pane name="gastos">
+                    <template #tab>
+                        <n-icon :size="20" :title="grupoContexto ? 'Nossas finanças' : 'Minhas finanças'" style="vertical-align: middle;">
+                            <svg viewBox="0 0 24 24">
+                                <path fill="currentColor" d="M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4Z"/>
+                            </svg>
+                        </n-icon>
+                    </template>
+                </n-tab-pane>
                 <n-tab-pane name="perfil-especie">
                     <template #tab>
                         <n-icon :size="20" title="Dicas de cultivo" style="vertical-align: middle;">
@@ -38,15 +54,6 @@
                         <n-icon :size="20" title="Risco ZARC" style="vertical-align: middle;">
                             <svg viewBox="0 0 15 15" fill="none">
                                 <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
-                            </svg>
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
-                <n-tab-pane name="gastos">
-                    <template #tab>
-                        <n-icon :size="20" title="Minhas finanças" style="vertical-align: middle;">
-                            <svg viewBox="0 0 24 24">
-                                <path fill="currentColor" d="M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4Z"/>
                             </svg>
                         </n-icon>
                     </template>
@@ -3008,22 +3015,24 @@ const dialog    = useDialog()
 // tab @update:value handler below. Direct deep-links to either route open
 // with the correct sub-tab pre-selected because the computed reads from
 // `route` reactively, same way Mercado's `comprarView` works.
-const activeSubTab = computed<'plantas' | 'perfil-especie' | 'zarc' | 'gastos'>(() =>
+const activeSubTab = computed<'plantas' | 'gastos' | 'perfil-especie' | 'zarc'>(() =>
     route.name === 'perfil-especie' ? 'perfil-especie'
         : route.name === 'zarc' ? 'zarc'
         : route.name === 'gastos' ? 'gastos'
         : 'plantas',
 )
 function onSubTabChange(name: string | number) {
-    const target = String(name) as 'plantas' | 'perfil-especie' | 'zarc' | 'gastos'
+    const target = String(name) as 'plantas' | 'gastos' | 'perfil-especie' | 'zarc'
     if (target === activeSubTab.value) return  // already there
     router.push({ name: target })
 }
 // Sideways swipe between the sub-tabs — same gesture Mercado uses for
 // Comprar/Vender, just route-driven here. Capture-phase listener so it
-// pre-empts TopMenu's bubble-phase route swipe. Order mirrors the strip.
+// pre-empts TopMenu's bubble-phase route swipe. Order MUST mirror the strip
+// above, so `gastos` sits second. Swiping past either end is declined and
+// propagates to TopMenu, which steps to the neighbouring top-level tab.
 useSubTabSwipe({
-    subViews: () => ['plantas', 'perfil-especie', 'zarc', 'gastos'] as const,
+    subViews: () => ['plantas', 'gastos', 'perfil-especie', 'zarc'] as const,
     current: () => activeSubTab.value,
     onChange: (next) => router.push({ name: next }),
 })

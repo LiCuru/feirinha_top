@@ -34,12 +34,15 @@ export default defineConfig(({ mode }) => {
       'esquerdacompra.com',
       '.trycloudflare.com'
     ],
-    // Make HMR WebSocket stable when running inside Docker
-    hmr: {
-      host: '192.168.2.25',   // Public host your browser uses to reach Vite
-      clientPort: 5173,
-      protocol: 'ws'
-    }
+    // HMR: no pinned host/protocol — Vite's client infers both from how the
+    // browser reached the page (ws:// on the LAN IP, wss:// through an https
+    // tunnel). The old pin (ws://192.168.2.25) forced a PLAIN-ws websocket
+    // from https tunnel pages — mixed content that demoted the page's
+    // security state and silently killed PWA installability ("Instalar app"
+    // never offered; Chrome's security panel showed "resources which are not
+    // secure"). Bonus: hot-reload now works through the tunnel too, since
+    // cloudflared forwards websockets.
+    hmr: {}
   }
   }
 });

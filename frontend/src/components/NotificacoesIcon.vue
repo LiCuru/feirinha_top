@@ -8,20 +8,31 @@
   -->
   <n-popover v-model:show="popoverOpen" trigger="click" placement="bottom" :show-arrow="false" :width="340">
     <template #trigger>
-      <n-badge
-        :value="notif.unread"
-        :max="99"
-        :show="notif.unread > 0"
-        dot-type="error"
+      <!--
+        The trigger is a button wrapping the badge, not the bare 20px `n-icon`:
+        `.topmenu-icon-hit` (style.css) grows it to a ~36px touch target without
+        changing the icon row's layout — same treatment the cart and chat icons
+        get. No `@click` here on purpose: n-popover appends its own toggle
+        handler to the first vnode of this slot, which is now the button, so the
+        whole padded area opens the list.
+      -->
+      <button
+        type="button"
+        class="topmenu-icon-hit"
+        :title="`Notificações (${notif.unread} não lida(s))`"
+        :aria-label="`Notificações, ${notif.unread} não lida(s)`"
       >
-        <n-icon
-          :size="20"
-          :title="`Notificações (${notif.unread} não lida(s))`"
-          style="vertical-align: middle; cursor: pointer;"
+        <n-badge
+          :value="notif.unread"
+          :max="99"
+          :show="notif.unread > 0"
+          dot-type="error"
         >
-          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2Zm6-6V11a6 6 0 1 0-12 0v5l-2 2v1h16v-1Z"/></svg>
-        </n-icon>
-      </n-badge>
+          <n-icon :size="20" style="vertical-align: middle;">
+            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2Zm6-6V11a6 6 0 1 0-12 0v5l-2 2v1h16v-1Z"/></svg>
+          </n-icon>
+        </n-badge>
+      </button>
     </template>
     <div class="popover-body">
       <div class="popover-head">

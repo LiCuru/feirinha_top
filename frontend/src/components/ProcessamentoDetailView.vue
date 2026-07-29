@@ -153,7 +153,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', syncViewport))
             :show-dots="imagens.length > 1"
             :show-arrow="imagens.length > 1"
             :autoplay="false"
-            class="plantio-detail-carousel"
+            class="plantio-detail-carousel carousel-fit"
           >
             <div v-for="img in imagens" :key="img.id" class="plantio-detail-slide">
               <ImagemOuVideo :imagem="img.imagem" />
@@ -177,19 +177,26 @@ onBeforeUnmount(() => window.removeEventListener('resize', syncViewport))
         <div class="modal-date-stamp" style="justify-content: flex-start;">
           <span class="modal-date-stamp-label">Tipo:</span>
           <span class="colheita-detail-value">{{ tipoLabel(proc.tipo) }}</span>
+          <!-- The edit pencil hangs off Tipo, the one row that always renders.
+               It used to sit in the Lote row, which is fine while that row is
+               unconditional — but the two rows below now disappear when empty,
+               and a pencil inside one of them would vanish with it, leaving no
+               way to ever fill the fields in. Still gated on the seed check:
+               the inline editor only edits these two fields, so an artisanal
+               fabricação has nothing to edit. -->
+          <slot v-if="!esconderDadosSemente" name="fields-extra" />
         </div>
-        <!-- Seed-processing data — hidden for an artisanal fabricação, along
-             with the fields-extra slot (the edit pencil): the inline editor
-             only edits these two fields, so there is nothing left to edit. -->
+        <!-- Seed-processing data — hidden for an artisanal fabricação, and each
+             row hidden on its own when the value was never filled in, rather
+             than printing an empty "—" placeholder. -->
         <template v-if="!esconderDadosSemente">
-          <div class="modal-date-stamp" style="justify-content: flex-start;">
+          <div v-if="proc.taxa_germinacao != null && proc.taxa_germinacao !== ''" class="modal-date-stamp" style="justify-content: flex-start;">
             <span class="modal-date-stamp-label">Taxa de germinação:</span>
-            <span class="colheita-detail-value">{{ proc.taxa_germinacao != null ? `${proc.taxa_germinacao}%` : '—' }}</span>
+            <span class="colheita-detail-value">{{ proc.taxa_germinacao }}%</span>
           </div>
-          <div class="modal-date-stamp" style="justify-content: flex-start;">
+          <div v-if="proc.lote" class="modal-date-stamp" style="justify-content: flex-start;">
             <span class="modal-date-stamp-label">Lote:</span>
-            <span class="colheita-detail-value">{{ proc.lote ?? '—' }}</span>
-            <slot name="fields-extra" />
+            <span class="colheita-detail-value">{{ proc.lote }}</span>
           </div>
         </template>
       </template>
@@ -431,23 +438,40 @@ onBeforeUnmount(() => window.removeEventListener('resize', syncViewport))
   overflow: hidden
   background-color: rgba(255, 255, 255, 0.05)
 
+// 320px used to be a hard landscape frame, so a portrait photo rendered at a
+// fraction of the width with dead bars either side. `` gives the
+// carousel the photo's own aspect ratio (the .carousel-fit* rules in style.css); 320px stays as
+// the resting height until the first photo reports its size. The slide keeps
+// its own flex centering because the image is nested inside ImagemOuVideo,
+// out of reach of the global `.carousel-fit-slide > img` rule.
 :deep(.plantio-detail-carousel)
   width: 100%
-  height: 320px
+  min-height: 320px
 
+// The photo sizes itself: full width in its own aspect ratio, so a portrait
+// shot fills the view instead of shrinking inside the old fixed 320px landscape
+// frame. `:deep` because the image lives inside ImagemOuVideo, out of reach of
+// the global `.carousel-fit-slide > img` rule; that component sizes its own
+// wrapper to fill whatever box it is given, so the height flows up from here.
 .plantio-detail-slide
   width: 100%
-  height: 320px
   position: relative
-  display: flex
-  align-items: center
-  justify-content: center
 
-  img
-    max-width: 100%
-    max-height: 320px
-    object-fit: contain
+  :deep(.imagem-ou-video)
+    height: auto
+
+  :deep(img)
     display: block
+    width: 100%
+    height: auto
+    max-width: 100%
+    max-height: 70vh
+    object-fit: contain
+
+  // A playing YouTube embed has no intrinsic size, so it keeps a real box.
+  :deep(.iov-frame)
+    aspect-ratio: 16 / 9
+    height: auto
 
 .plantio-detail-slide-date
   position: absolute

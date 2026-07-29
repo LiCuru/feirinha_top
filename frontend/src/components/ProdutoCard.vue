@@ -387,12 +387,12 @@ async function confirmarAvaliacao() {
       :show-dots="(produto.imagens.length + provSlides.length) > 1"
       :show-arrow="(produto.imagens.length + provSlides.length) > 1"
       :autoplay="false"
-      class="produto-carousel"
+      class="produto-carousel carousel-fit"
     >
       <div
         v-for="img in produto.imagens"
         :key="img.id"
-        class="produto-carousel-slide"
+        class="produto-carousel-slide carousel-fit-slide"
         @click="onVerProduto"
       >
         <img :src="img.imagem_url ?? ''" :alt="produto.titulo ?? 'Produto'" />
@@ -400,7 +400,7 @@ async function confirmarAvaliacao() {
       <div
         v-for="s in provSlides"
         :key="s.kind"
-        class="produto-carousel-slide produto-prov-slide"
+        class="produto-carousel-slide carousel-fit-slide produto-prov-slide"
         @click="emit('ver-provenancia', { kind: s.kind, id: s.id })"
       >
         <img v-if="s.imagem_url" :src="s.imagem_url" :alt="s.label" />
@@ -745,23 +745,28 @@ async function confirmarAvaliacao() {
     &:hover
       text-decoration: underline
 
-// Photo carousel — `:deep` reaches into n-carousel's internals so its slide
-// container honours the fixed height and the images cover it.
+// Photo carousel. The frame used to be a hard 200px landscape box with
+// `object-fit: cover`, which cropped the top and bottom off any portrait photo.
+// The photo now sizes itself via the global `.carousel-fit*` rules in
+// style.css, so all that's left here is the backdrop, the 200px resting height
+// for a card whose photo hasn't loaded yet, and the two per-surface knobs
+// below.
 :deep(.produto-carousel)
   width: 100%
-  height: 200px
+  min-height: 200px
+  // Shelf cards live in a scrollable list, so the photo has to leave room for
+  // the title, price and buy controls beneath it — an uncapped portrait shot
+  // pushed them off the bottom of the card. Bounded by both the viewport and an
+  // absolute ceiling so it behaves on a tall desktop window too.
+  --carousel-fit-max-h: min(48vh, 360px)
+  // Fill the frame rather than letterboxing: a portrait photo tall enough to
+  // hit the ceiling above gets its top and bottom cropped instead of showing
+  // bars, so the shelf reads as a solid grid. Photos shorter than the ceiling
+  // are untouched either way.
+  --carousel-fit-fit: cover
   background-color: rgba(255, 255, 255, 0.05)
 
-  img
-    width: 100%
-    height: 200px
-    object-fit: cover
-    display: block
-
 .produto-carousel-slide
-  position: relative
-  width: 100%
-  height: 200px
   cursor: pointer
 
 .produto-carousel-empty

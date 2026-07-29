@@ -7,6 +7,7 @@ import { UserService } from '../../src/services/user/userService';
 // leftovers; this suite also cleans its own rows explicitly per test.
 
 let userIds: string[] = [];
+let grupoIds: string[] = [];
 
 function uniqueEmail(label: string): string {
   return `test-usersvc-${label}-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`;
@@ -21,11 +22,15 @@ async function track<T extends { id: string }>(promise: Promise<T>): Promise<T> 
 describe('UserService.createUser', () => {
   beforeEach(() => {
     userIds = [];
+    grupoIds = [];
   });
 
   afterEach(async () => {
     await prisma.usuarioPassword.deleteMany({ where: { usuario_id: { in: userIds } } }).catch(() => {});
     await prisma.usuarioNome.deleteMany({ where: { usuario_id: { in: userIds } } }).catch(() => {});
+    await prisma.grupoUsuarioFuncionalidadeAcesso.deleteMany({ where: { grupo_id: { in: grupoIds } } }).catch(() => {});
+    await prisma.grupoNome.deleteMany({ where: { grupo_id: { in: grupoIds } } }).catch(() => {});
+    await prisma.grupo.deleteMany({ where: { id: { in: grupoIds } } }).catch(() => {});
     await prisma.usuario.deleteMany({ where: { id: { in: userIds } } }).catch(() => {});
   });
 
@@ -126,11 +131,15 @@ describe('UserService.createUser', () => {
 describe('UserService — read / update / delete', () => {
   beforeEach(() => {
     userIds = [];
+    grupoIds = [];
   });
 
   afterEach(async () => {
     await prisma.usuarioPassword.deleteMany({ where: { usuario_id: { in: userIds } } }).catch(() => {});
     await prisma.usuarioNome.deleteMany({ where: { usuario_id: { in: userIds } } }).catch(() => {});
+    await prisma.grupoUsuarioFuncionalidadeAcesso.deleteMany({ where: { grupo_id: { in: grupoIds } } }).catch(() => {});
+    await prisma.grupoNome.deleteMany({ where: { grupo_id: { in: grupoIds } } }).catch(() => {});
+    await prisma.grupo.deleteMany({ where: { id: { in: grupoIds } } }).catch(() => {});
     await prisma.usuario.deleteMany({ where: { id: { in: userIds } } }).catch(() => {});
   });
 
@@ -178,6 +187,85 @@ describe('UserService — read / update / delete', () => {
       await expect(
         UserService.getUserByUsernameSlug(`missing-slug-${Date.now()}`),
       ).rejects.toThrow('não encontrado');
+    });
+
+    // The public profile lists EVERY grupo the person belongs to — not just the
+    // ones they have published listings under, which is where this list used to
+    // come from. Membership alone is now enough to appear here.
+    it('lists every grupo the person belongs to, deduplicated', async () => {
+      const slug = `grupos-slug-${Date.now()}`;
+      const user = await track(
+        UserService.createUser({ email: uniqueEmail('grupos'), senha: 'TestPass123@', username_slug: slug }),
+      );
+
+      // One grupo they created, one they only hold a grant in.
+      const criado = await prisma.grupo.create({ data: { created_by: user.id, username_slug: `g-criado-${Date.now()}` } });
+      const membro = await prisma.grupo.create({ data: { created_by: user.id, username_slug: `g-membro-${Date.now()}` } });
+      await prisma.grupoNome.create({ data: { grupo_id: criado.id, nome: 'Criado', created_by: user.id } });
+      await prisma.grupoNome.create({ data: { grupo_id: membro.id, nome: 'Membro', created_by: user.id } });
+      grupoIds.push(criado.id, membro.id);
+
+      // Affiliations are only published for an opted-public profile.
+      await UserService.setPerfilPublico(user.id, true);
+
+      const nomes = (await UserService.getUserByUsernameSlug(slug)).grupos.map((g) => g.nome).sort();
+      // Both appear, each exactly once.
+      expect(nomes).toEqual(['Criado', 'Membro']);
+    });
+
+    it('publishes no affiliations at all while the profile is private', async () => {
+      const slug = `grupos-priv-${Date.now()}`;
+      const user = await track(
+        UserService.createUser({ email: uniqueEmail('priv'), senha: 'TestPass123@', username_slug: slug }),
+      );
+      const grupo = await prisma.grupo.create({ data: { created_by: user.id, username_slug: `g-priv-${Date.now()}` } });
+      await prisma.grupoNome.create({ data: { grupo_id: grupo.id, nome: 'Oculto', created_by: user.id } });
+      grupoIds.push(grupo.id);
+
+      // Profiles start private, and this endpoint takes no authentication —
+      // membership must not be readable by anyone holding the slug.
+      expect((await UserService.getUserByUsernameSlug(slug)).perfil_publico).toBe(false);
+      expect((await UserService.getUserByUsernameSlug(slug)).grupos).toHaveLength(0);
+
+      // Opting the profile public is what publishes them.
+      await UserService.setPerfilPublico(user.id, true);
+      expect((await UserService.getUserByUsernameSlug(slug)).grupos.map((g) => g.nome)).toEqual(['Oculto']);
+    });
+
+    it('omits a grupo whose invitation is still pending or whose grant was revoked', async () => {
+      const slug = `grupos-pend-${Date.now()}`;
+      const dono = await track(UserService.createUser({ email: uniqueEmail('dono'), senha: 'TestPass123@' }));
+      const convidado = await track(
+        UserService.createUser({ email: uniqueEmail('convidado'), senha: 'TestPass123@', username_slug: slug }),
+      );
+
+      const grupo = await prisma.grupo.create({ data: { created_by: dono.id, username_slug: `g-pend-${Date.now()}` } });
+      await prisma.grupoNome.create({ data: { grupo_id: grupo.id, nome: 'Pendente', created_by: dono.id } });
+      grupoIds.push(grupo.id);
+
+      await UserService.setPerfilPublico(convidado.id, true);
+
+      const func = await prisma.funcionalidade.findFirst();
+      const acesso = await prisma.acesso.findFirst();
+      if (!func || !acesso) return; // catalog not seeded in this environment
+
+      // accepted_at NULL = invitation not yet accepted → not membership.
+      const grant = await prisma.grupoUsuarioFuncionalidadeAcesso.create({
+        data: {
+          grupo_id: grupo.id, usuario_id: convidado.id,
+          funcionalidade_id: func.id, acesso_id: acesso.id,
+          granted_by: dono.id, accepted_at: null,
+        },
+      });
+      expect((await UserService.getUserByUsernameSlug(slug)).grupos).toHaveLength(0);
+
+      // Accepting it makes the grupo public on their profile...
+      await prisma.grupoUsuarioFuncionalidadeAcesso.update({ where: { id: grant.id }, data: { accepted_at: new Date() } });
+      expect((await UserService.getUserByUsernameSlug(slug)).grupos.map((g) => g.nome)).toEqual(['Pendente']);
+
+      // ...and revoking it takes it back off.
+      await prisma.grupoUsuarioFuncionalidadeAcesso.update({ where: { id: grant.id }, data: { deleted_at: new Date() } });
+      expect((await UserService.getUserByUsernameSlug(slug)).grupos).toHaveLength(0);
     });
   });
 

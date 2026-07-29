@@ -7,7 +7,8 @@
       :centered-slides="isCard"
       :slides-per-view="isCard ? 'auto' : 1"
       draggable
-      style="height: 240px"
+      class="carousel-fit"
+      style="min-height: 240px"
     >
       <n-carousel-item v-for="(imagem) in imagensDoProduto"
         :key="imagem.id"
@@ -72,10 +73,17 @@ import { useImagensStore } from '../stores/ImagensStore';
   </script>
   
   <style scoped>
+  /* `cover` + a 240px frame cropped the top and bottom off portrait photos.
+     The photo now sizes itself — full width in its own aspect ratio — so the
+     carousel takes its shape. Same contract as the global `.carousel-fit-slide
+     > img` rule in style.css; spelled out here because this carousel puts the
+     image straight inside `n-carousel-item`, with no slide wrapper. */
   .carousel-img {
     margin: 0 auto;
+    display: block;
     width: 100%;
-    height: 100%;
-    object-fit: cover;
+    height: auto;
+    max-height: 70vh;
+    object-fit: contain;
   }
   </style>

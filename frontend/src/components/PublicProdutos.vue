@@ -81,12 +81,12 @@ onMounted(async () => {
             :show-dots="p.imagens.length > 1"
             :show-arrow="p.imagens.length > 1"
             :autoplay="false"
-            class="produto-carousel"
+            class="produto-carousel carousel-fit"
           >
             <div
               v-for="img in p.imagens"
               :key="img.id"
-              class="produto-carousel-slide"
+              class="produto-carousel-slide carousel-fit-slide"
               @click="emit('comprar', p.id)"
             >
               <img :src="img.imagem_url ?? ''" :alt="p.titulo ?? 'Produto'" />
@@ -162,14 +162,22 @@ onMounted(async () => {
 .produto-carousel
   border-radius: 8px
   overflow: hidden
+  // Shelf cards live in a scrollable list, so the photo has to leave room for
+  // the title, price and buy controls beneath it — an uncapped portrait shot
+  // pushed them off the bottom of the card. Bounded by both the viewport and an
+  // absolute ceiling so it behaves on a tall desktop window too.
+  --carousel-fit-max-h: min(48vh, 360px)
+  // Fill the frame rather than letterboxing: a portrait photo tall enough to
+  // hit the ceiling above gets its top and bottom cropped instead of showing
+  // bars, so the shelf reads as a solid grid. Photos shorter than the ceiling
+  // are untouched either way.
+  --carousel-fit-fit: cover
 
+// The slide used to force `aspect-ratio: 3 / 2` + `object-fit: cover`, which
+// cropped portrait photos to a landscape strip. The frame now takes the
+// photo's own shape from the global `.carousel-fit*` rules in style.css.
 .produto-carousel-slide
   cursor: pointer
-  img
-    width: 100%
-    aspect-ratio: 3 / 2
-    object-fit: cover
-    display: block
 
 .produto-carousel-empty
   aspect-ratio: 3 / 2

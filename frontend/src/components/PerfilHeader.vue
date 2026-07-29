@@ -119,7 +119,7 @@
         >
           <span class="ph-contato-icone"><svg viewBox="0 0 24 24" fill="currentColor"><path :d="WHATSAPP_PATH" /></svg></span>
           <span class="ph-contato-texto">{{ formatarTelefone(w.numero) }}</span>
-          <n-tag v-if="editavel" size="tiny" :bordered="false" :type="w.publico ? 'success' : 'default'">
+          <n-tag v-if="editavel && contatosPublicaveis" size="tiny" :bordered="false" :type="w.publico ? 'success' : 'default'">
             {{ w.publico ? 'público' : 'privado' }}
           </n-tag>
           <button v-if="editavel" class="ph-editar" type="button" title="Remover" :disabled="salvando" @click.prevent.stop="emit('remover-whatsapp', w.id)">
@@ -140,7 +140,7 @@
         >
           <span class="ph-contato-icone"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10.59,13.41C11,13.8 11,14.44 10.59,14.83C10.2,15.22 9.56,15.22 9.17,14.83C7.22,12.88 7.22,9.71 9.17,7.76V7.76L12.71,4.22C14.66,2.27 17.83,2.27 19.78,4.22C21.73,6.17 21.73,9.34 19.78,11.29L18.29,12.78C18.3,11.96 18.17,11.14 17.89,10.36L18.36,9.88C19.54,8.71 19.54,6.81 18.36,5.64C17.19,4.46 15.29,4.46 14.12,5.64L10.59,9.17C9.41,10.34 9.41,12.24 10.59,13.41M13.41,9.17C13.8,8.78 14.44,8.78 14.83,9.17C16.78,11.12 16.78,14.29 14.83,16.24V16.24L11.29,19.78C9.34,21.73 6.17,21.73 4.22,19.78C2.27,17.83 2.27,14.66 4.22,12.71L5.71,11.22C5.7,12.04 5.83,12.86 6.11,13.65L5.64,14.12C4.46,15.29 4.46,17.19 5.64,18.36C6.81,19.54 8.71,19.54 9.88,18.36L13.41,14.83C14.59,13.66 14.59,11.76 13.41,10.59C13,10.2 13,9.56 13.41,9.17Z" /></svg></span>
           <span class="ph-contato-texto">{{ s.perfil }}</span>
-          <n-tag v-if="editavel" size="tiny" :bordered="false" :type="s.publico ? 'success' : 'default'">
+          <n-tag v-if="editavel && contatosPublicaveis" size="tiny" :bordered="false" :type="s.publico ? 'success' : 'default'">
             {{ s.publico ? 'público' : 'privado' }}
           </n-tag>
           <button v-if="editavel" class="ph-editar" type="button" title="Remover" :disabled="salvando" @click.prevent.stop="emit('remover-social', s.id)">
@@ -155,11 +155,11 @@
         <div v-for="e in enderecosVisiveis" :key="'e-' + e.id" class="ph-contato">
           <span class="ph-contato-icone"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5M12,2A7,7 0 0,0 5,9C5,14.25 12,22 12,22C12,22 19,14.25 19,9A7,7 0 0,0 12,2Z" /></svg></span>
           <span class="ph-contato-texto">{{ e.texto }}</span>
-          <n-tag v-if="editavel" size="tiny" :bordered="false" :type="e.publico ? 'success' : 'default'">
+          <n-tag v-if="editavel && contatosPublicaveis" size="tiny" :bordered="false" :type="e.publico ? 'success' : 'default'">
             {{ e.publico ? 'público' : 'privado' }}
           </n-tag>
           <button
-            v-if="editavel"
+            v-if="editavel && contatosPublicaveis"
             class="ph-editar ph-estrela"
             :class="{ ativa: e.principal }"
             type="button"
@@ -189,7 +189,7 @@
     <n-modal v-model:show="showModalWhatsapp" preset="card" title="Adicionar WhatsApp" style="width: min(92vw, 420px);" size="small" :bordered="false">
       <div class="ph-modal-form">
         <n-input v-model:value="wForm.numero" placeholder="Ex: (11) 91234-5678" maxlength="20" :disabled="salvando" @keyup.enter="submeterWhatsapp" />
-        <div class="ph-toggle-linha">
+        <div v-if="contatosPublicaveis" class="ph-toggle-linha">
           <n-switch :value="wForm.publico" :disabled="salvando" @update:value="(v: boolean) => onTogglePublico('whatsapp', v)">
             <template #checked>Público</template>
             <template #unchecked>Privado</template>
@@ -206,7 +206,7 @@
     <n-modal v-model:show="showModalSocial" preset="card" title="Adicionar rede social" style="width: min(92vw, 420px);" size="small" :bordered="false">
       <div class="ph-modal-form">
         <n-input v-model:value="sForm.perfil" placeholder="URL ou @usuario" maxlength="255" :disabled="salvando" @keyup.enter="submeterSocial" />
-        <div class="ph-toggle-linha">
+        <div v-if="contatosPublicaveis" class="ph-toggle-linha">
           <n-switch :value="sForm.publico" :disabled="salvando" @update:value="(v: boolean) => onTogglePublico('social', v)">
             <template #checked>Público</template>
             <template #unchecked>Privado</template>
@@ -227,7 +227,7 @@
         <n-input v-model:value="eForm.complemento" placeholder="Complemento (opcional)" maxlength="255" :disabled="salvando" />
         <n-input v-model:value="eForm.nome" placeholder="Apelido do endereço (opcional)" maxlength="255" :disabled="salvando" />
         <n-input v-model:value="eForm.horario" placeholder="Dias e horários — ex: Sáb, 6h às 12h (opcional)" maxlength="255" :disabled="salvando" />
-        <div class="ph-toggle-linha">
+        <div v-if="contatosPublicaveis" class="ph-toggle-linha">
           <n-switch :value="eForm.publico" :disabled="salvando" @update:value="(v: boolean) => onTogglePublico('endereco', v)">
             <template #checked>Público</template>
             <template #unchecked>Privado</template>
@@ -286,6 +286,18 @@ const props = withDefaults(defineProps<{
   slugHint?: string | null
   /** Enables the contact block (WhatsApp / redes sociais / endereço). */
   comContatos?: boolean
+  /**
+   * Whether this host's contacts carry a público/privado flag and a "display
+   * this one" address.
+   *
+   * True for a grupo, whose contact surfaces are published. False for a
+   * person's own profile: the API shares the request schemas, so `publico` is
+   * accepted there and then IGNORED, and there is no
+   * `/auth/profile/enderecos/:id/principal` route at all. Rendering those
+   * controls anyway would give a privacy switch that silently does nothing and
+   * a star that 404s.
+   */
+  contatosPublicaveis?: boolean
   whatsapps?: ContatoWhatsapp[]
   redesSociais?: ContatoSocial[]
   enderecos?: ContatoEndereco[]
@@ -301,6 +313,7 @@ const props = withDefaults(defineProps<{
   podeRemoverAvatar: false,
   slugHint: null,
   comContatos: false,
+  contatosPublicaveis: true,
   whatsapps: () => [],
   redesSociais: () => [],
   enderecos: () => [],

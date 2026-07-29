@@ -51,3 +51,80 @@ body {
 .topmenu-icon-hit .n-badge-sup {
   pointer-events: none;
 }
+
+/* ── Photo carousels ─────────────────────────────────────────────────────────
+   Every carousel used to be a hard-coded landscape frame (200px on produto
+   cards, 240px on planta/finance cards, 280px on Espécie, 320px on the
+   provenance detail views), full width. A portrait photo in a 360×240 frame
+   renders about 180px wide with dead bars either side — the "diminished" look;
+   `object-fit: cover` avoided that only by cropping the top and bottom off.
+
+   The fix is to stop declaring a frame at all and let the photo lay itself out:
+   `width: 100%; height: auto` renders it at full width in its own aspect ratio,
+   and every box above it is auto-height, so the carousel simply takes the
+   photo's shape. Pure layout — no measuring, no JS, nothing to mis-fire or
+   arrive late. (An earlier pass did this with a directive that measured each
+   image and stamped an aspect-ratio on the carousel; it needed absolute
+   positioning and percentage heights to carry that ratio down, which collapse
+   to nothing whenever the ratio hasn't landed yet.)
+
+   Global (not scoped) because a dozen components share the contract, and
+   `.n-carousel__slides` is naive-ui's own node — reaching it from every scoped
+   block would need a `:deep()` in each. */
+
+/* naive-ui declares `height: 100%` on `.n-carousel`. That is harmless while the
+   ancestor chain is auto-height, but a produto card is a GRID ITEM: the grid row
+   gives it a definite height, `height: 100%` then resolves against the whole
+   card, and the carousel swallows it — title, price and buy controls included,
+   clipped away by the card's `overflow: hidden`. The old hard `height: 200px`
+   on each carousel masked this; replacing it with `min-height` unmasked it.
+   Doubled up with `.n-carousel` so this outranks naive-ui's rule no matter
+   which stylesheet the browser applies last (naive-ui injects its CSS at
+   runtime, so source order is not something we control). */
+.carousel-fit.n-carousel {
+  height: auto;
+}
+
+/* Slides are flex items and stretch to the tallest by default. Centre them so a
+   shorter photo sits in the middle of a carousel sized by a taller sibling,
+   rather than pinned to the top with all the slack below it. */
+.carousel-fit :where(.n-carousel__slides) {
+  align-items: center;
+}
+
+/* Same reasoning one level down: these are `height: 100%` too, which would
+   resolve against a definite carousel height and re-introduce the fixed frame
+   the photo is supposed to be escaping. */
+.carousel-fit.n-carousel :where(.n-carousel__slides, .n-carousel__slide) {
+  height: auto;
+}
+
+.carousel-fit-slide {
+  position: relative;
+  width: 100%;
+}
+
+/* `height: auto` is the whole fix: the photo keeps its own proportions at full
+   width instead of being squeezed into someone else's box.
+
+   The ceiling is per-surface, via `--carousel-fit-max-h`. A screen whose job is
+   looking at the photo (Minhas plantas, Finanças, Espécie, the provenance
+   detail views) keeps the generous default. A card in a scrollable list has to
+   stay compact — an unbounded portrait photo pushes the title, price and buy
+   buttons off the bottom of the card, so those surfaces set a much tighter
+   value.
+
+   How the photo meets that ceiling is per-surface too, via
+   `--carousel-fit-fit`. It only ever matters for a photo tall enough to be
+   clamped — below the ceiling the box already matches the photo's own ratio, so
+   `contain` and `cover` are identical. Once clamped: `contain` (the default)
+   letterboxes, keeping the whole photo visible with bars either side; `cover`
+   fills the frame and crops the top and bottom instead, which is what the shop
+   cards want so the shelf reads as a solid grid of photos. */
+.carousel-fit-slide > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: var(--carousel-fit-max-h, 70vh);
+  object-fit: var(--carousel-fit-fit, contain);
+}

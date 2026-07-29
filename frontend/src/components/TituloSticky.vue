@@ -22,6 +22,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { APP_TOP_RESIZED, appTopEl, appTopHeight } from '../utils/appTop'
 
 defineProps<{
   /** The heading text, rendered in the pinned strip. */
@@ -29,17 +30,23 @@ defineProps<{
 }>()
 
 const faixa = ref<HTMLElement | null>(null)
-// Measured top-menu height so the strip pins to its exact bottom edge. The menu
-// is a flex child of the app shell (App.vue) whose height changes with whatever
-// each view teleports into its icons row, so a hardcoded offset would sit wrong
-// on exactly the views that teleport a sub-tab strip.
+// Measured height of the app's whole top block so the strip pins to its exact
+// bottom edge. That block is a flex child of the app shell (App.vue) whose
+// height changes with whatever each view teleports into the icons row, so a
+// hardcoded offset would sit wrong on exactly the views that teleport a
+// sub-tab strip.
+//
+// `.app-top`, NOT `.containerDoContainer`: in grupo context the top block also
+// holds the "Atuando como <grupo>" lens banner *below* the menu. Measuring only
+// the menu parked this strip — opaque, z-index 15 — squarely on top of that
+// banner, which is what hid it.
 const menuHeight = ref(0)
 // The strip's own rendered height, mirrored into the in-flow spacer.
 const alturaFaixa = ref(0)
+let topoObserver: ResizeObserver | null = null
 
 function medir() {
-  const menu = document.querySelector('.containerDoContainer') as HTMLElement | null
-  menuHeight.value = menu ? menu.getBoundingClientRect().height : 0
+  menuHeight.value = appTopHeight()
   alturaFaixa.value = faixa.value?.offsetHeight ?? 0
 }
 
@@ -54,13 +61,27 @@ onMounted(async () => {
   // Wait a tick so the strip is laid out before we read its height.
   await nextTick()
   medir()
+  // The top block grows and shrinks under us — a view teleporting its sub-tab
+  // strip into the icons row, the lens banner appearing. Watching it beats
+  // re-measuring only on resize, which misses both.
+  const topo = appTopEl()
+  if (topo && typeof ResizeObserver !== 'undefined') {
+    topoObserver = new ResizeObserver(() => medir())
+    topoObserver.observe(topo)
+  }
   window.addEventListener('resize', medir)
   window.addEventListener('orientationchange', medir)
+  // Explicit signal for height changes `resize` can't see (the lens banner
+  // being dismissed). Belt-and-braces with the observer above.
+  window.addEventListener(APP_TOP_RESIZED, medir)
 })
 
 onBeforeUnmount(() => {
+  topoObserver?.disconnect()
+  topoObserver = null
   window.removeEventListener('resize', medir)
   window.removeEventListener('orientationchange', medir)
+  window.removeEventListener(APP_TOP_RESIZED, medir)
 })
 </script>
 

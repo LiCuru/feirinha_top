@@ -146,13 +146,13 @@
         <div v-if="fotos.length > 0" class="campo">
           <label class="campo-label">Fotos públicas desta espécie</label>
           <n-carousel
-            class="fotos-carousel"
+            class="fotos-carousel carousel-fit"
             :show-dots="fotos.length > 1"
             :show-arrow="fotos.length > 1"
             :autoplay="fotos.length > 1"
             :interval="4000"
           >
-            <div v-for="(url, i) in fotos" :key="i" class="foto-slide">
+            <div v-for="(url, i) in fotos" :key="i" class="foto-slide carousel-fit-slide">
               <img :src="url" alt="Foto pública contribuída para esta espécie" />
             </div>
           </n-carousel>
@@ -2048,17 +2048,14 @@ h1
   border-radius: 6px
   overflow: hidden
 
+// Height now follows the photo: `` stamps the carousel with its
+// aspect ratio, so a portrait shot fills the width instead of shrinking inside
+// a 280px landscape frame. The 280px stays as the resting height.
+// Sizing comes from the global `.carousel-fit-slide` rules (style.css): the
+// photo renders at full width in its own aspect ratio, so a portrait shot fills
+// the card instead of shrinking inside a 280px landscape frame.
 .foto-slide
-  display: flex
-  align-items: center
-  justify-content: center
-  height: 280px
   background: rgba(0, 0, 0, 0.25)
-
-  img
-    max-width: 100%
-    max-height: 100%
-    object-fit: contain
 
 // ──────────────────────────────────────────────────────────────────────────
 // Mobile overrides (≤ $tablet). Same breakpoint TopMenu/Mercado/MinhasPlantas
@@ -2149,10 +2146,11 @@ h1
   .discussao-msg-when
     font-size: 0.68rem
 
-  // Photos carousel — 280px is over a third of a phone screen. 200px
-  // keeps recognition-aid visible without dominating the fold.
+  // Photos carousel — the resting height drops on a phone so a card with no
+  // photo loaded yet doesn't dominate the fold. Once a photo reports its size
+  // the carousel's own aspect-ratio takes over (capped at 70vh).
   .foto-slide
-    height: 200px
+    min-height: 200px
 
   .categoria-titulo
     font-size: 0.95rem

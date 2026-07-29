@@ -9,6 +9,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
+import PerfilHeader from './PerfilHeader.vue'
+import { useGrupoContatos } from '../utils/useGrupoContatos'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 
 interface GrupoInfo {
@@ -36,17 +38,14 @@ const authStore = useAuthStore()
 
 const grupoId = computed(() => String(route.params.grupoId))
 
+// Contact block (WhatsApp / redes sociais / endereço) — shared with the grupo's
+// settings screen, which shows the same header for the same grupo.
+const contatos = useGrupoContatos(grupoId)
+
 const grupo = ref<GrupoInfo | null>(null)
 const logoUrl = ref<string | null>(null)
 const membros = ref<MembroPerfil[]>([])
 const loading = ref(true)
-
-const grupoInitials = computed(() => {
-  const name = grupo.value?.nome ?? grupo.value?.username_slug ?? ''
-  if (!name) return '?'
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?'
-})
 
 function nomeMembro(m: MembroPerfil): string { return m.nome ?? m.username_slug ?? m.email }
 function initialsMembro(m: MembroPerfil): string {
@@ -74,6 +73,9 @@ async function load() {
       logoUrl.value = logoData?.logo_url ?? null
     }
     if (mRes.ok) membros.value = await mRes.json()
+    // Only managers get the contact editor, but the values are shown to every
+    // member, so they load either way.
+    void contatos.carregar()
   } catch {
     message.error('Erro de conexão')
   } finally {
@@ -84,104 +86,86 @@ async function load() {
 watch(grupoId, load)
 onMounted(load)
 
-// ── Edit mode (can_manage only; the API re-enforces via assertCanManage) ────
-const editing = ref(false)
-const editSaving = ref(false)
-const editForm = ref({ nome: '', slug: '', bio: '' })
-const editLogoFile = ref<File | null>(null)
-const editLogoPreview = ref<string | null>(null)
-const logoInputRef = ref<HTMLInputElement | null>(null)
+// ── Identity editing (can_manage only; the API re-enforces via assertCanManage)
+// PerfilHeader owns the per-field drafts and emits one saved field at a time;
+// each goes to its own endpoint — the same routes AtualizarGrupo's settings
+// screen posts to, so permissions and validation stay in one place server-side.
+const identidadeSalvandoCampo = ref(false)
+const identidadeSaving = computed(() => identidadeSalvandoCampo.value || contatos.salvando.value)
 
-function clearLogoSelection() {
-  if (editLogoPreview.value) URL.revokeObjectURL(editLogoPreview.value)
-  editLogoPreview.value = null
-  editLogoFile.value = null
-  if (logoInputRef.value) logoInputRef.value.value = ''
-}
-function startEdit() {
-  editForm.value = {
-    nome: grupo.value?.nome ?? '',
-    slug: grupo.value?.username_slug ?? '',
-    bio: grupo.value?.bio ?? '',
-  }
-  clearLogoSelection()
-  editing.value = true
-}
-function cancelEdit() {
-  editing.value = false
-  clearLogoSelection()
-}
-function pickLogo() { logoInputRef.value?.click() }
-function onLogoFileChange(e: Event) {
-  const target = e.target as HTMLInputElement
-  const file = target.files?.[0]
-  if (!file) return
-  if (file.size > 3 * 1024 * 1024) { message.error('Imagem muito grande (máximo 3MB)'); target.value = ''; return }
-  if (editLogoPreview.value) URL.revokeObjectURL(editLogoPreview.value)
-  editLogoFile.value = file
-  editLogoPreview.value = URL.createObjectURL(file)
-}
-
-// Persist each changed field through its dedicated endpoint (nome / slug /
-// bio / logo) — same routes the settings page uses, so permissions and
-// validation stay in one place server-side.
-async function saveEdit() {
+async function onSalvarIdentidade({ campo, valor }: { campo: 'nome' | 'slug' | 'bio'; valor: string }) {
   if (!grupo.value) return
-  const nome = editForm.value.nome.trim()
-  if (nome.length < 2) { message.warning('Nome deve ter ao menos 2 caracteres'); return }
-  editSaving.value = true
+  if (campo === 'nome' && valor.trim().length < 2) {
+    message.warning('Nome deve ter ao menos 2 caracteres')
+    return
+  }
+  identidadeSalvandoCampo.value = true
   try {
-    if (nome !== (grupo.value.nome ?? '')) {
-      const r = await api.put(`/auth/grupos/${grupoId.value}/nome`, { nome })
-      const d = await r.json().catch(() => ({}))
-      if (!r.ok) { message.error(d?.error ?? 'Erro ao salvar nome'); return }
-    }
-    const slug = editForm.value.slug.trim().toLowerCase()
-    if (slug !== (grupo.value.username_slug ?? '')) {
-      const r = await api.put(`/auth/grupos/${grupoId.value}`, { slug: slug || null })
-      const d = await r.json().catch(() => ({}))
-      if (!r.ok) { message.error(d?.error ?? d?.details?.[0] ?? 'Erro ao salvar slug'); return }
-    }
-    const bio = editForm.value.bio.trim()
-    if (bio !== (grupo.value.bio ?? '')) {
-      const r = await api.put(`/auth/grupos/${grupoId.value}/bio`, { bio })
-      const d = await r.json().catch(() => ({}))
-      if (!r.ok) { message.error(d?.error ?? 'Erro ao salvar descrição'); return }
-    }
-    if (editLogoFile.value) {
-      const formData = new FormData()
-      formData.append('file', editLogoFile.value, editLogoFile.value.name)
-      const deviceInfo = getDeviceInfo()
-      const uploadRes = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${authStore.sessionToken}`,
-          'x-device-info': JSON.stringify({
-            user_agent:         deviceInfo.user_agent,
-            device_type:        deviceInfo.device_type,
-            screen_resolution:  deviceInfo.screen_resolution,
-            screen_color_depth: deviceInfo.screen_color_depth,
-            pixel_ratio:        deviceInfo.pixel_ratio,
-          }),
-        },
-        body: formData,
-      })
-      const uploadData = await uploadRes.json().catch(() => ({}))
-      if (!uploadRes.ok) { message.error(uploadData?.error ?? 'Falha ao enviar imagem'); return }
-      const imagemId = uploadData?.imagem?.id
-      if (!imagemId) { message.error('Resposta inesperada do servidor de imagens'); return }
-      const linkRes = await api.put(`/auth/grupos/${grupoId.value}/logo`, { imagem_id: imagemId })
-      const linkData = await linkRes.json().catch(() => ({}))
-      if (!linkRes.ok) { message.error(linkData?.error ?? 'Falha ao definir logo'); return }
-    }
+    const r = campo === 'nome'
+      ? await api.put(`/auth/grupos/${grupoId.value}/nome`, { nome: valor.trim() })
+      : campo === 'slug'
+        ? await api.put(`/auth/grupos/${grupoId.value}`, { slug: valor.trim().toLowerCase() || null })
+        : await api.put(`/auth/grupos/${grupoId.value}/bio`, { bio: valor.trim() })
+    const d = await r.json().catch(() => ({}))
+    if (!r.ok) { message.error(d?.error ?? d?.details?.[0] ?? 'Erro ao salvar'); return }
     message.success('Perfil atualizado')
-    editing.value = false
-    clearLogoSelection()
     await load()
   } catch {
     message.error('Erro de conexão')
   } finally {
-    editSaving.value = false
+    identidadeSalvandoCampo.value = false
+  }
+}
+
+async function handleTrocarLogo(file: File) {
+  if (file.size > 3 * 1024 * 1024) { message.error('Imagem muito grande (máximo 3MB)'); return }
+  identidadeSalvandoCampo.value = true
+  try {
+    const formData = new FormData()
+    formData.append('file', file, file.name)
+    const deviceInfo = getDeviceInfo()
+    const uploadRes = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${authStore.sessionToken}`,
+        'x-device-info': JSON.stringify({
+          user_agent:         deviceInfo.user_agent,
+          device_type:        deviceInfo.device_type,
+          screen_resolution:  deviceInfo.screen_resolution,
+          screen_color_depth: deviceInfo.screen_color_depth,
+          pixel_ratio:        deviceInfo.pixel_ratio,
+        }),
+      },
+      body: formData,
+    })
+    const uploadData = await uploadRes.json().catch(() => ({}))
+    if (!uploadRes.ok) { message.error(uploadData?.error ?? 'Falha ao enviar imagem'); return }
+    const imagemId = uploadData?.imagem?.id
+    if (!imagemId) { message.error('Resposta inesperada do servidor de imagens'); return }
+    const linkRes = await api.put(`/auth/grupos/${grupoId.value}/logo`, { imagem_id: imagemId })
+    const linkData = await linkRes.json().catch(() => ({}))
+    if (!linkRes.ok) { message.error(linkData?.error ?? 'Falha ao definir logo'); return }
+    logoUrl.value = uploadData.imagem.imagem_url
+    message.success('Logo atualizado')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    identidadeSalvandoCampo.value = false
+  }
+}
+
+async function handleClearLogo() {
+  identidadeSalvandoCampo.value = true
+  try {
+    const res = await api.delete(`/auth/grupos/${grupoId.value}/logo`)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Erro ao remover logo'); return }
+    logoUrl.value = null
+    message.success('Logo removido')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    identidadeSalvandoCampo.value = false
   }
 }
 </script>
@@ -191,58 +175,45 @@ async function saveEdit() {
     <n-spin v-if="loading" style="display: flex; justify-content: center; padding: 40px;" />
     <n-empty v-else-if="!grupo" description="Grupo não encontrado" style="margin-top: 30px;" />
     <template v-else>
-      <!-- Header — same anatomy as the public user profile's seller header.
-           Managers (creator / perfil-gerenciar grant) can flip into an inline
-           edit form covering photo, name, slug and description. -->
-      <div class="container">
-        <template v-if="!editing">
-          <div class="grupo-header">
-            <n-avatar v-if="logoUrl" round :size="48" class="grupo-avatar" :src="logoUrl" object-fit="cover" />
-            <n-avatar v-else round :size="48" class="grupo-avatar">{{ grupoInitials }}</n-avatar>
-            <div>
-              <div class="grupo-nome">{{ grupo.nome ?? '(sem nome)' }}</div>
-              <div v-if="grupo.username_slug" class="grupo-handle">@{{ grupo.username_slug }}</div>
-            </div>
-            <n-button v-if="grupo.can_manage" size="small" tertiary class="editar-btn" @click="startEdit">
-              ✎ Editar
-            </n-button>
-          </div>
-          <p v-if="grupo.bio" class="grupo-bio">{{ grupo.bio }}</p>
-        </template>
+      <!--
+        Identity header — the SAME component a person's profile uses
+        (PerfilHeader), so viewing and editing a grupo works exactly like
+        viewing and editing yourself: avatar with its trocar/remover badges,
+        and a pencil per field that swaps the text for an input in place.
 
-        <div v-else class="edit-card">
-          <input
-            ref="logoInputRef"
-            type="file"
-            accept="image/jpeg,image/png,image/gif,image/webp"
-            style="display: none;"
-            @change="onLogoFileChange"
-          />
-          <div class="edit-logo-row">
-            <n-avatar v-if="editLogoPreview || logoUrl" round :size="64" :src="editLogoPreview || logoUrl || undefined" object-fit="cover" />
-            <n-avatar v-else round :size="64">{{ grupoInitials }}</n-avatar>
-            <n-button size="small" :disabled="editSaving" @click="pickLogo">Trocar foto</n-button>
-          </div>
-          <n-input v-model:value="editForm.nome" placeholder="Nome do grupo" :disabled="editSaving" maxlength="255" show-count />
-          <n-input v-model:value="editForm.slug" placeholder="Slug (ex: feirinha-da-vila)" :disabled="editSaving" maxlength="100">
-            <template #prefix>@</template>
-          </n-input>
-          <n-input
-            v-model:value="editForm.bio"
-            type="textarea"
-            placeholder="Descrição do grupo"
-            :disabled="editSaving"
-            :autosize="{ minRows: 2, maxRows: 6 }"
-            maxlength="2000"
-            show-count
-          />
-          <n-space justify="end">
-            <n-button :disabled="editSaving" @click="cancelEdit">Cancelar</n-button>
-            <n-button type="primary" :loading="editSaving" :disabled="editForm.nome.trim().length < 2" @click="saveEdit">
-              Salvar
-            </n-button>
-          </n-space>
-        </div>
+        This replaced a bespoke edit card that flipped the whole header into
+        one form (photo picker + three stacked inputs + Cancelar/Salvar). It
+        saved through these very same endpoints, so nothing changed server-side
+        — only that a grupo no longer had its own way of doing it. The grupo's
+        settings screen (AtualizarGrupo) already used PerfilHeader; this view
+        was the odd one out.
+      -->
+      <div class="container">
+        <PerfilHeader
+          :avatar-url="logoUrl"
+          :nome="grupo.nome"
+          :slug="grupo.username_slug"
+          :bio="grupo.bio"
+          :editavel="grupo.can_manage"
+          :salvando="identidadeSaving"
+          :pode-remover-avatar="true"
+          slug-hint="Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres."
+          com-contatos
+          :whatsapps="contatos.whatsappsHeader.value"
+          :redes-sociais="contatos.sociaisHeader.value"
+          :enderecos="contatos.enderecosHeader.value"
+          :buscar-cep="contatos.buscarCepHeader"
+          @salvar="onSalvarIdentidade"
+          @trocar-avatar="handleTrocarLogo"
+          @remover-avatar="handleClearLogo"
+          @adicionar-whatsapp="contatos.handleAddWhatsapp"
+          @remover-whatsapp="contatos.handleRemoveWhatsapp"
+          @adicionar-social="contatos.handleAddSocial"
+          @remover-social="contatos.handleRemoveSocial"
+          @adicionar-endereco="contatos.handleAddEndereco"
+          @remover-endereco="contatos.handleRemoveEndereco"
+          @endereco-principal="contatos.handleSetEnderecoPrincipal"
+        />
       </div>
 
       <!-- Members — same full-width cards as the logged-out Usuários directory. -->
@@ -282,46 +253,12 @@ $desktop: 900px
   box-sizing: border-box
 
 // Header — mirrors UserProfile's .seller-header proportions.
-.grupo-header
-  display: flex
-  align-items: center
-  gap: 12px
-
-.grupo-avatar
-  flex-shrink: 0
-
-.grupo-nome
-  font-weight: 700
-  font-size: 1.1rem
-  color: rgba(255, 255, 255, 0.92)
-
-.grupo-handle
-  font-size: 0.85rem
-  color: rgba(255, 255, 255, 0.55)
-
-.editar-btn
-  margin-left: auto
-
-// Inline edit form (managers only).
-.edit-card
-  display: flex
-  flex-direction: column
-  gap: 12px
-  background-color: rgba(255, 255, 255, 0.04)
-  border-radius: 10px
-  padding: 16px
-
-.edit-logo-row
-  display: flex
-  align-items: center
-  gap: 12px
-
-.grupo-bio
-  margin: 10px 0 0
-  font-size: 0.92rem
-  line-height: 1.5
-  color: rgba(255, 255, 255, 0.7)
-  white-space: pre-wrap
+// Values mirror UserProfile's `.seller-*` header so a grupo's profile and a
+// person's read as the same object at a glance. The markup was already the same
+// anatomy (avatar · nome · @slug · trailing action, bio underneath); only these
+// numbers had drifted — tighter gap, no top padding, heavier and brighter name.
+// Header styling lives in PerfilHeader now — this view no longer draws its
+// own avatar/nome/slug/bio, nor the edit card that replaced them.
 
 // Member cards — same look as PublicUsuarios' one-per-line cards.
 .membro-lista

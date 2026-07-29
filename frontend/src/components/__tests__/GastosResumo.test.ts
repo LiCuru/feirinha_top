@@ -133,6 +133,68 @@ describe('GastosResumo — saldo por linha', () => {
         expect(byText[2].text).toBe(brl(-25))
         expect(byText[2].classes).toContain('val-gasto')
     })
+
+    it('caps every row amount with its label, not just the saldo', async () => {
+        const { wrapper } = await mountResumo()
+        // 1 species row + 2 atividade categories, three capped columns each.
+        const rows = wrapper.findAll('.especie-totais')
+        expect(rows).toHaveLength(3)
+        for (const row of rows) {
+            expect(row.findAll('.totais-cap').map((c) => c.text()))
+                .toEqual(['Gastos', 'Saldo', 'Ganhos'])
+        }
+        // Same reading order as the period totals at the top of the view.
+        const first = rows[0].findAll('.totais-col')
+        expect(first[0].find('.val-gasto').text()).toBe(brl(30))
+        expect(first[1].find('strong').text()).toBe(brl(70))
+        expect(first[2].find('.val-earn').text()).toBe(brl(100))
+    })
+})
+
+describe('GastosResumo — totais do período (cabeçalho)', () => {
+    it('puts the period saldo between gastos and ganhos', async () => {
+        const { wrapper } = await mountResumo()
+        const cols = wrapper.findAll('.resumo-total .resumo-col')
+        expect(cols).toHaveLength(3)
+
+        // Reading order matters: it mirrors the gasto · saldo · ganho order of
+        // every row below, so the header and the list scan the same way.
+        expect(cols.map((c) => c.find('.resumo-cap').text())).toEqual(['Gastos', 'Saldo', 'Ganhos'])
+
+        expect(cols[0].find('strong').text()).toBe(brl(65))
+        expect(cols[2].find('strong').text()).toBe(brl(140))
+        // 140 − 65 = +75, green because it's in the black.
+        expect(cols[1].find('strong').text()).toBe(brl(75))
+        expect(cols[1].find('strong').classes()).toContain('val-earn')
+    })
+
+    it('turns the saldo red when the period is in the red', async () => {
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/gastos/resumo')) return ok({ ...RESUMO, total_geral: 200, total_earned: 140 })
+            if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
+            if (url.startsWith('/auth/gastos/excluidos')) return ok(EXCLUIDOS)
+            return fail({})
+        })
+        const { wrapper } = await mountResumo()
+        const saldo = wrapper.findAll('.resumo-total .resumo-col')[1].find('strong')
+        expect(saldo.text()).toBe(brl(-60))
+        expect(saldo.classes()).toContain('val-gasto')
+    })
+
+    it('states the period once instead of suffixing all three captions', async () => {
+        const { wrapper, state } = await mountResumo()
+        // "Tudo" — no period filter, so no qualifier at all.
+        expect(wrapper.find('.resumo-periodo').exists()).toBe(false)
+
+        state.applyPreset(7)
+        await flushPromises()
+
+        // Three columns on one phone row only fit while the captions stay
+        // bare; the qualifier gets its own centred line above them.
+        expect(wrapper.find('.resumo-periodo').text()).toBe('no período selecionado')
+        const caps = wrapper.findAll('.resumo-total .resumo-cap').map((c) => c.text())
+        expect(caps).toEqual(['Gastos', 'Saldo', 'Ganhos'])
+    })
 })
 
 describe('GastosResumo — agrupamento por categoria', () => {
@@ -147,6 +209,72 @@ describe('GastosResumo — agrupamento por categoria', () => {
         const nova = feira.entries.find((e: any) => e.id === 'atv1')
         expect(nova.nome).toBe('barraca')
         expect(nova.processo_rotulo).toBe('Banca norte')
+    })
+})
+
+describe('GastosResumo — renomear atividade: carrossel de fotos', () => {
+    // Same shape Mercado's edit-anúncio modal has: the modal opens showing the
+    // photos the atividade already has, so they can be reviewed and removed —
+    // not just added to.
+    const COM_FOTOS = {
+        ...RESUMO,
+        atividades: [
+            { ...LANC_FEIRA_NOVA, imagens: [{ id: 'f1', url: 'https://x/1.jpg' }] },
+            { ...LANC_FEIRA_LEGADA, imagens: [{ id: 'f2', url: 'https://x/2.jpg' }] },
+            LANC_FRETE,
+        ],
+    }
+    const mockWith = (resumo: unknown) => {
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/gastos/resumo')) return ok(resumo)
+            if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
+            if (url.startsWith('/auth/gastos/excluidos')) return ok(EXCLUIDOS)
+            return fail({})
+        })
+    }
+
+    it('opens seeded with the photos already on the atividade', async () => {
+        mockWith(COM_FOTOS)
+        const { state } = await mountResumo()
+        const feira = state.atividadeCategorias.find((c: any) => c.nome === 'Feira')
+
+        state.abrirRenomearCategoria(feira)
+        await nextTick()
+
+        // Both photos, each tagged with the lançamento it hangs off so the ×
+        // can detach it server-side.
+        expect(state.renomearFotos).toEqual([
+            { id: 'f1', url: 'https://x/1.jpg', lancamentoId: 'atv1' },
+            { id: 'f2', url: 'https://x/2.jpg', lancamentoId: 'atv2' },
+        ])
+        // n-modal teleports its body out of the component, so read the document
+        // rather than the wrapper. Compared as a sorted set because naive-ui's
+        // `loop` both duplicates slides and renders the LAST one first, so DOM
+        // order says nothing about the real order.
+        const srcs = [...document.querySelectorAll('.novo-foto-slide img')]
+            .map((el) => el.getAttribute('src'))
+        expect([...new Set(srcs)].sort()).toEqual(['https://x/1.jpg', 'https://x/2.jpg'])
+    })
+
+    it('removing a seeded photo detaches it from its lançamento', async () => {
+        mockWith(COM_FOTOS)
+        const { state } = await mountResumo()
+        state.abrirRenomearCategoria(state.atividadeCategorias.find((c: any) => c.nome === 'Feira'))
+        await nextTick()
+
+        await state.removerFotoRenomear(0)
+        await flushPromises()
+
+        expect(apiMock.delete).toHaveBeenCalledWith('/auth/gastos/atividades/atv1/imagens/f1')
+        expect(state.renomearFotos.map((f: any) => f.id)).toEqual(['f2'])
+    })
+
+    it('opens empty for an atividade with no photos', async () => {
+        mockWith(RESUMO)
+        const { state } = await mountResumo()
+        state.abrirRenomearCategoria(state.atividadeCategorias.find((c: any) => c.nome === 'Frete'))
+        await nextTick()
+        expect(state.renomearFotos).toEqual([])
     })
 })
 

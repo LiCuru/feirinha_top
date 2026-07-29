@@ -90,9 +90,16 @@
           <div class="seller-nome">{{ nome }}</div>
           <div class="seller-handle">@{{ slug }}</div>
           <!--
-            Grupos this person sells under. Derived server-side from their
-            published listings, not from the membership table — a live listing
-            already credits the grupo publicly, so this exposes nothing new.
+            Every grupo this person belongs to — active membership, grupos they
+            created, and any they have published listings under (see
+            UserService.getUserByUsernameSlug, which unions the three).
+
+            This list used to come from published listings ALONE, because that
+            association was already public and so revealed nothing new. It now
+            publishes membership itself — but only for a profile its owner has
+            opted public: on a private one the server returns just the
+            listings-derived grupos, since membership is otherwise private and
+            this endpoint takes no authentication.
             Amber matches App.vue's grupo lens override, the app-wide colour for
             "acting as a grupo".
           -->
@@ -180,6 +187,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { darkTheme, useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
+import { APP_TOP_RESIZED, appTopHeight } from '../utils/appTop'
 import { useChatStore } from '../stores/ChatStore'
 import ProdutoCard from '../components/ProdutoCard.vue'
 import ChatModal from '../components/ChatModal.vue'
@@ -263,14 +271,17 @@ const grupos = ref<GrupoRef[]>([])
 // during a long product scroll without permanently eating screen space.
 const headerRef = ref<HTMLElement | null>(null)
 const showStickyStrip = ref(false)
-// Measured height of the fixed TopMenu, so the strip pins exactly to its bottom
-// edge (a hardcoded offset got hidden under the menu when the teleported
-// sub-tabs made it taller). 0 when logged out (no TopMenu).
+// Measured height of the app's whole top block, so the strip pins exactly to
+// its bottom edge (a hardcoded offset got hidden under the menu when the
+// teleported sub-tabs made it taller). 0 when logged out (no TopMenu).
+//
+// `.app-top`, NOT `.containerDoContainer`: in grupo context the top block also
+// holds the "Atuando como <grupo>" lens banner below the menu, and measuring
+// only the menu parks this opaque strip on top of it.
 const menuHeight = ref(0)
 let headerObserver: IntersectionObserver | null = null
 function measureMenu() {
-  const el = document.querySelector('.containerDoContainer') as HTMLElement | null
-  menuHeight.value = (authStore.isAuthenticated && el) ? el.getBoundingClientRect().height : 0
+  menuHeight.value = authStore.isAuthenticated ? appTopHeight() : 0
 }
 function scrollTop() {
   // The app scrolls inside #app-scroll (App.vue), not the window.
@@ -457,6 +468,8 @@ onMounted(() => {
   )
   headerObserver.observe(headerRef.value)
   window.addEventListener('resize', measureMenu)
+  // Height changes `resize` can't see — the lens banner being dismissed.
+  window.addEventListener(APP_TOP_RESIZED, measureMenu)
 })
 onMounted(() => {
   document.addEventListener('touchstart', onSwipeStart, { passive: true })
@@ -465,6 +478,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   headerObserver?.disconnect()
   window.removeEventListener('resize', measureMenu)
+  window.removeEventListener(APP_TOP_RESIZED, measureMenu)
   document.removeEventListener('touchstart', onSwipeStart)
   document.removeEventListener('touchend', onSwipeEnd)
 })
@@ -563,21 +577,27 @@ $tablet: 640px
   border-radius: 8px
   overflow: hidden
 
+// These `:deep` rules reach into the ProdutoCard children rendered below, so
+// they have to track that component's own carousel styling — a stale fixed
+// height here would put the cropped 200px landscape frame back on this page
+// only. Sizing now comes from `` + the global `.carousel-fit*`
+// classes; see the .carousel-fit* rules in style.css.
 :deep(.produto-carousel)
   width: 100%
-  height: 200px
+  min-height: 200px
+  // Shelf cards live in a scrollable list, so the photo has to leave room for
+  // the title, price and buy controls beneath it — an uncapped portrait shot
+  // pushed them off the bottom of the card. Bounded by both the viewport and an
+  // absolute ceiling so it behaves on a tall desktop window too.
+  --carousel-fit-max-h: min(48vh, 360px)
+  // Fill the frame rather than letterboxing: a portrait photo tall enough to
+  // hit the ceiling above gets its top and bottom cropped instead of showing
+  // bars, so the shelf reads as a solid grid. Photos shorter than the ceiling
+  // are untouched either way.
+  --carousel-fit-fit: cover
   background-color: rgba(255, 255, 255, 0.05)
 
-  img
-    width: 100%
-    height: 200px
-    object-fit: cover
-    display: block
-
 .produto-carousel-slide
-  position: relative
-  width: 100%
-  height: 200px
   cursor: pointer
 
 .produto-carousel-empty
@@ -788,10 +808,14 @@ $tablet: 640px
   @media (min-width: $tablet)
     width: 45rem
 
+// One grupo per line. They used to sit inline and wrap, which read as a single
+// run-on list once someone belonged to more than one — the names are free text
+// and easily long enough to be mistaken for each other mid-wrap.
 .seller-grupos
   display: flex
-  flex-wrap: wrap
-  gap: 8px
+  flex-direction: column
+  align-items: flex-start
+  gap: 2px
   margin-top: 2px
 
 // Amber matches App.vue's grupo lens override (#e8a24a) and the grupo credit on

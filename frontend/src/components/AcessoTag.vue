@@ -68,9 +68,20 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="sass">
+// `$content` is the app's content column — the same 45rem TopMenu's
+// `.container`, TituloSticky and the lens banner cap themselves to.
+$content: 45rem
+
 .acesso-tag
   position: fixed
-  right: 12px
+  // Pin to the right edge of that column, not of the window. `right: 12px`
+  // alone parked the tag against the far edge of a wide desktop viewport,
+  // stranded well away from the content it describes. Below the column's width
+  // the calc goes negative, so `max` collapses it to the plain 12px inset and
+  // phones keep the full-bleed behaviour they had.
+  right: max(12px, calc(50vw - #{$content * 0.5} + 12px))
+  // Never wider than the column it sits in.
+  max-width: calc(min(100vw, #{$content}) - 24px)
   // Above page content, below the top menu's own stacking context (1000).
   z-index: 20
 </style>

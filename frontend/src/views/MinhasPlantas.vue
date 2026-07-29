@@ -291,9 +291,9 @@
                                 :show-dots="pr.imagens.length > 1"
                                 :show-arrow="pr.imagens.length > 1"
                                 :autoplay="false"
-                                class="planta-carousel"
+                                class="planta-carousel carousel-fit"
                             >
-                                <div v-for="img in pr.imagens" :key="img.id" class="planta-carousel-slide">
+                                <div v-for="img in pr.imagens" :key="img.id" class="planta-carousel-slide carousel-fit-slide">
                                     <img :src="img.url" :alt="pr.nome ?? 'Produto'" />
                                     <div v-if="img.creator" class="planta-carousel-author">
                                         <UserChip :user="img.creator" />
@@ -637,9 +637,9 @@
                                 :show-dots="p.imagens.length > 1"
                                 :show-arrow="p.imagens.length > 1"
                                 :autoplay="false"
-                                class="planta-carousel"
+                                class="planta-carousel carousel-fit"
                             >
-                                <div v-for="img in p.imagens" :key="img.id" class="planta-carousel-slide">
+                                <div v-for="img in p.imagens" :key="img.id" class="planta-carousel-slide carousel-fit-slide">
                                     <img :src="img.url" :alt="p.nome ?? 'Planta'" />
                                     <div v-if="img.creator" class="planta-carousel-author">
                                         <UserChip :user="img.creator" />
@@ -2586,9 +2586,9 @@
                             :show-dots="processamentoFilePreviews.length > 1"
                             :show-arrow="processamentoFilePreviews.length > 1"
                             :autoplay="false"
-                            class="novo-foto-carousel"
+                            class="novo-foto-carousel carousel-fit"
                         >
-                            <div v-for="(src, i) in processamentoFilePreviews" :key="i" class="novo-foto-slide">
+                            <div v-for="(src, i) in processamentoFilePreviews" :key="i" class="novo-foto-slide carousel-fit-slide">
                                 <img :src="src" alt="Pré-visualização" />
                                 <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="processamentoCreating" @click="removeProcessamentoFileAt(i)">×</button>
                             </div>
@@ -7294,21 +7294,13 @@ CHAIN_REFS.push(
 // Mercado's anúncio modal (styles copied; Mercado's are scoped to that view).
 :deep(.novo-foto-carousel)
     width: 100%
-    height: 200px
+    min-height: 200px
+    // Preview inside a modal, which scrolls — keep the photo well short of
+    // filling it so the form fields below stay reachable.
+    --carousel-fit-max-h: min(42vh, 300px)
     border-radius: 8px
     overflow: hidden
     background-color: rgba(255, 255, 255, 0.05)
-
-    img
-        width: 100%
-        height: 200px
-        object-fit: cover
-        display: block
-
-.novo-foto-slide
-    position: relative
-    width: 100%
-    height: 200px
 
 .novo-foto-remove
     position: absolute
@@ -7411,23 +7403,17 @@ h1
 .container:has(> .titulo)
     padding-bottom: 20px
 
+// A hard 240px landscape frame meant a portrait photo shrank to ~180px wide
+// inside it, dead bars either side. `` now gives the carousel the
+// photo's own aspect ratio (the .carousel-fit* rules in style.css) and the global
+// `.carousel-fit*` classes size the slide chain; 240px is just the resting
+// height until the first photo reports its size.
 :deep(.planta-carousel)
     width: 100%
-    height: 240px
+    min-height: 240px
     border-radius: 6px
     overflow: hidden
     background-color: rgba(255, 255, 255, 0.05)
-
-    img
-        width: 100%
-        height: 240px
-        object-fit: contain
-        display: block
-
-.planta-carousel-slide
-    position: relative
-    width: 100%
-    height: 240px
 
 .planta-carousel-delete
     position: absolute
@@ -7632,23 +7618,24 @@ h1
     overflow: hidden
     background-color: rgba(255, 255, 255, 0.05)
 
+// These shadow PlantioDetailView's own carousel rules for the detail views
+// rendered inside this page, so they have to track them — a stale fixed height
+// here would put the squeezed 320px frame back on this screen only.
 :deep(.plantio-detail-carousel)
     width: 100%
-    height: 320px
+    min-height: 320px
 
-.plantio-detail-slide
+:deep(.plantio-detail-slide)
     width: 100%
-    height: 320px
     position: relative
-    display: flex
-    align-items: center
-    justify-content: center
 
     img
-        max-width: 100%
-        max-height: 320px
-        object-fit: contain
         display: block
+        width: 100%
+        height: auto
+        max-width: 100%
+        max-height: 70vh
+        object-fit: contain
 
 .plantio-detail-slide-date
     position: absolute

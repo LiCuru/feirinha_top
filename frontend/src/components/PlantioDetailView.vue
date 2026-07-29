@@ -194,7 +194,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', syncViewport))
             :show-dots="imagens.length > 1"
             :show-arrow="imagens.length > 1"
             :autoplay="false"
-            class="plantio-detail-carousel"
+            class="plantio-detail-carousel carousel-fit"
           >
             <div v-for="img in imagens" :key="img.id" class="plantio-detail-slide">
               <ImagemOuVideo :imagem="img.imagem" />
@@ -474,23 +474,40 @@ onBeforeUnmount(() => window.removeEventListener('resize', syncViewport))
   overflow: hidden
   background-color: rgba(255, 255, 255, 0.05)
 
+// 320px used to be a hard landscape frame, so a portrait photo rendered at a
+// fraction of the width with dead bars either side. `` gives the
+// carousel the photo's own aspect ratio (the .carousel-fit* rules in style.css); 320px stays as
+// the resting height until the first photo reports its size. The slide keeps
+// its own flex centering because the image is nested inside ImagemOuVideo,
+// out of reach of the global `.carousel-fit-slide > img` rule.
 :deep(.plantio-detail-carousel)
   width: 100%
-  height: 320px
+  min-height: 320px
 
+// The photo sizes itself: full width in its own aspect ratio, so a portrait
+// shot fills the view instead of shrinking inside the old fixed 320px landscape
+// frame. `:deep` because the image lives inside ImagemOuVideo, out of reach of
+// the global `.carousel-fit-slide > img` rule; that component sizes its own
+// wrapper to fill whatever box it is given, so the height flows up from here.
 .plantio-detail-slide
   width: 100%
-  height: 320px
   position: relative
-  display: flex
-  align-items: center
-  justify-content: center
 
-  img
-    max-width: 100%
-    max-height: 320px
-    object-fit: contain
+  :deep(.imagem-ou-video)
+    height: auto
+
+  :deep(img)
     display: block
+    width: 100%
+    height: auto
+    max-width: 100%
+    max-height: 70vh
+    object-fit: contain
+
+  // A playing YouTube embed has no intrinsic size, so it keeps a real box.
+  :deep(.iov-frame)
+    aspect-ratio: 16 / 9
+    height: auto
 
 .plantio-detail-slide-date
   position: absolute

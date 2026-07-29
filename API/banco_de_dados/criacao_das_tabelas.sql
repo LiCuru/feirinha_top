@@ -227,6 +227,11 @@ CREATE TABLE grupo_whatsapp (
     grupo_id UUID NOT NULL,
     whatsapp_number VARCHAR(30) NOT NULL,
     on_display BOOLEAN NOT NULL DEFAULT TRUE,
+    -- Visible on the grupo's public profile when TRUE (private by default).
+    -- Mirrors grupo_social_profile / grupo_endereco; Prisma has carried this
+    -- column for a while, but it was missing here, so every database built from
+    -- this file rejected the write.
+    publico BOOLEAN NOT NULL DEFAULT FALSE,
     added_by UUID NOT NULL,
     added_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_by UUID,

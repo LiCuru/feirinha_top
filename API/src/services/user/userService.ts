@@ -97,28 +97,71 @@ export class UserService {
 
         const { usuario_bios, ...rest } = usuario;
 
-        // Grupos this person actually SELLS under — derived from their listings,
-        // not from the membership table. Membership itself is private (only
-        // fellow members can read the roster); a published, approved listing is
-        // already public and openly credits the grupo, so surfacing that same
-        // association here reveals nothing new. A buyer who has merely joined a
-        // grupo is not exposed by this.
-        const listagens = await prisma.produtoVenda.findMany({
-            where: {
-                usuario_vendedor_id: usuario.id,
-                grupo_vendedor_id: { not: null },
-                ativo: true,
-                // Group listings only go live once approved — an unapproved one
-                // is not public, so it must not leak the association either.
-                aprovado_em: { not: null },
-            },
-            select: { grupo_vendedor_id: true },
-            distinct: ['grupo_vendedor_id'],
-        });
+        // Every grupo this person belongs to, shown on their public profile.
+        //
+        // NOTE — this publishes MEMBERSHIP. Until now the list was derived only
+        // from their published, approved listings: that association was already
+        // public (a live listing openly credits the grupo), so the profile
+        // revealed nothing new, and someone who had merely joined a grupo was
+        // not exposed. Sourcing it from the grant table instead means a person
+        // who has never listed anything is now publicly linked to their grupos,
+        // on an unauthenticated endpoint. Changed deliberately on request; see
+        // the note in UserProfile.vue's template.
+        //
+        // Three sources, unioned:
+        //   · active accepted grants  — the membership proper
+        //   · grupos they created     — a creator holds the grupo without
+        //                               necessarily carrying a grant row
+        //   · their public listings   — kept so nothing that used to show
+        //                               disappears
+        //
+        // The first two are GATED ON `perfil_publico`. Membership is otherwise
+        // private (only fellow members read the roster), and this endpoint takes
+        // no authentication — so a person who has not opted their profile public
+        // must not have their affiliations readable by anyone with their slug.
+        // The listings source stays ungated: an approved, live listing already
+        // credits the grupo publicly, so it reveals nothing the marketplace
+        // doesn't already show.
+        const [acessos, criados, listagens] = await Promise.all([
+            usuario.perfil_publico
+                ? prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+                    where: {
+                        usuario_id: usuario.id,
+                        // Pending invitations (accepted_at NULL) are not
+                        // membership yet, and revoked grants are not membership
+                        // any more.
+                        accepted_at: { not: null },
+                        deleted_at: null,
+                    },
+                    select: { grupo_id: true },
+                    distinct: ['grupo_id'],
+                })
+                : Promise.resolve([] as { grupo_id: string }[]),
+            usuario.perfil_publico
+                ? prisma.grupo.findMany({
+                    where: { created_by: usuario.id },
+                    select: { id: true },
+                })
+                : Promise.resolve([] as { id: string }[]),
+            prisma.produtoVenda.findMany({
+                where: {
+                    usuario_vendedor_id: usuario.id,
+                    grupo_vendedor_id: { not: null },
+                    ativo: true,
+                    // Group listings only go live once approved — an unapproved
+                    // one is not public, so it must not leak the association.
+                    aprovado_em: { not: null },
+                },
+                select: { grupo_vendedor_id: true },
+                distinct: ['grupo_vendedor_id'],
+            }),
+        ]);
 
-        const grupoIds = listagens
-            .map((l) => l.grupo_vendedor_id)
-            .filter((id): id is string => !!id);
+        const grupoIds = [...new Set([
+            ...acessos.map((a) => a.grupo_id),
+            ...criados.map((g) => g.id),
+            ...listagens.map((l) => l.grupo_vendedor_id),
+        ].filter((id): id is string => !!id))];
 
         const grupos = grupoIds.length
             ? (await prisma.grupo.findMany({

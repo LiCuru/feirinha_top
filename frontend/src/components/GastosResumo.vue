@@ -51,13 +51,32 @@
             />
 
             <template v-else>
+                <!--
+                  Gasto · saldo · ganho, in that order — the same reading order
+                  every espécie/atividade row below uses (.especie-valores), so
+                  the header totals and the list scan identically. The saldo
+                  takes its colour from its sign, red in the red and green in
+                  the black, matching those rows too.
+                -->
                 <div class="resumo-total">
+                    <!--
+                      The period qualifier used to be repeated inside each
+                      caption ("Gastos (período)"). With three columns that
+                      suffix, not the amounts, is what makes them too wide to
+                      share a phone row — and saying it three times about one
+                      filter was noise anyway. It gets one centred line.
+                    -->
+                    <span v-if="preset !== 'all'" class="resumo-periodo">no período selecionado</span>
                     <span class="resumo-col">
-                        <span class="resumo-cap">Gastos{{ preset === 'all' ? '' : ' (período)' }}</span>
+                        <span class="resumo-cap">Gastos</span>
                         <strong class="val-gasto">{{ brl(data.total_geral) }}</strong>
                     </span>
+                    <span class="resumo-col resumo-col-center">
+                        <span class="resumo-cap">Saldo</span>
+                        <strong :class="saldoTotal < 0 ? 'val-gasto' : 'val-earn'">{{ brl(saldoTotal) }}</strong>
+                    </span>
                     <span class="resumo-col resumo-col-right">
-                        <span class="resumo-cap">Ganhos{{ preset === 'all' ? '' : ' (período)' }}</span>
+                        <span class="resumo-cap">Ganhos</span>
                         <strong class="val-earn">{{ brl(data.total_earned) }}</strong>
                     </span>
                 </div>
@@ -101,9 +120,9 @@
                             :show-dots="fotosDaLinha(e).length > 1"
                             :show-arrow="fotosDaLinha(e).length > 1"
                             :autoplay="false"
-                            class="planta-carousel"
+                            class="planta-carousel carousel-fit"
                         >
-                            <div v-for="(url, i) in fotosDaLinha(e)" :key="i" class="planta-carousel-slide">
+                            <div v-for="(url, i) in fotosDaLinha(e)" :key="i" class="planta-carousel-slide carousel-fit-slide">
                                 <img :src="url" :alt="e.especie_nome_popular ?? e.especie_nome ?? ''" />
                             </div>
                         </n-carousel>
@@ -115,14 +134,24 @@
                             <div class="bar-track"><div class="bar-fill bar-earn" :style="{ width: pct(e.earned) + '%' }" /></div>
                         </div>
 
-                        <!-- Gasto à esquerda (vermelho), saldo no centro, ganho à direita (verde) -->
+                        <!-- Gasto à esquerda (vermelho), saldo no centro, ganho à direita (verde).
+                             Each amount is capped by its label, same column shape as the
+                             period totals at the top of the view — only Saldo used to be
+                             labelled here, which left the two flanking figures relying on
+                             colour alone to say which was which. -->
                         <div class="especie-totais">
-                            <span class="val-gasto">{{ brl(e.total) }}</span>
-                            <span class="especie-saldo">
-                                <span class="saldo-cap">Saldo</span>
+                            <span class="totais-col">
+                                <span class="totais-cap">Gastos</span>
+                                <span class="val-gasto">{{ brl(e.total) }}</span>
+                            </span>
+                            <span class="totais-col totais-col-center especie-saldo">
+                                <span class="totais-cap">Saldo</span>
                                 <strong :class="e.earned - e.total < 0 ? 'val-gasto' : 'val-earn'">{{ brl(e.earned - e.total) }}</strong>
                             </span>
-                            <span class="val-earn">{{ brl(e.earned) }}</span>
+                            <span class="totais-col totais-col-right">
+                                <span class="totais-cap">Ganhos</span>
+                                <span class="val-earn">{{ brl(e.earned) }}</span>
+                            </span>
                         </div>
 
                         <!-- Processos (gastos) + vendas (ganhos) + lançamentos manuais —
@@ -293,9 +322,9 @@
                             :show-dots="c.imagens.length > 1"
                             :show-arrow="c.imagens.length > 1"
                             :autoplay="false"
-                            class="planta-carousel"
+                            class="planta-carousel carousel-fit"
                         >
-                            <div v-for="(url, i) in c.imagens" :key="i" class="planta-carousel-slide">
+                            <div v-for="(url, i) in c.imagens" :key="i" class="planta-carousel-slide carousel-fit-slide">
                                 <img :src="url" :alt="c.nome" />
                             </div>
                         </n-carousel>
@@ -306,13 +335,20 @@
                             <div class="bar-track"><div class="bar-fill bar-earn" :style="{ width: pct(c.ganho) + '%' }" /></div>
                         </div>
 
+                        <!-- Same capped three-column shape as the espécie rows above. -->
                         <div class="especie-totais">
-                            <span class="val-gasto">{{ brl(c.gasto) }}</span>
-                            <span class="especie-saldo">
-                                <span class="saldo-cap">Saldo</span>
+                            <span class="totais-col">
+                                <span class="totais-cap">Gastos</span>
+                                <span class="val-gasto">{{ brl(c.gasto) }}</span>
+                            </span>
+                            <span class="totais-col totais-col-center especie-saldo">
+                                <span class="totais-cap">Saldo</span>
                                 <strong :class="c.ganho - c.gasto < 0 ? 'val-gasto' : 'val-earn'">{{ brl(c.ganho - c.gasto) }}</strong>
                             </span>
-                            <span class="val-earn">{{ brl(c.ganho) }}</span>
+                            <span class="totais-col totais-col-right">
+                                <span class="totais-cap">Ganhos</span>
+                                <span class="val-earn">{{ brl(c.ganho) }}</span>
+                            </span>
                         </div>
 
                         <n-collapse class="especie-processos-wrap">
@@ -416,9 +452,9 @@
                     :show-dots="novaAtividadeFotos.length > 1"
                     :show-arrow="novaAtividadeFotos.length > 1"
                     :autoplay="false"
-                    class="novo-foto-carousel"
+                    class="novo-foto-carousel carousel-fit"
                 >
-                    <div v-for="(f, i) in novaAtividadeFotos" :key="f.id" class="novo-foto-slide">
+                    <div v-for="(f, i) in novaAtividadeFotos" :key="f.id" class="novo-foto-slide carousel-fit-slide">
                         <img :src="f.url" alt="Pré-visualização" />
                         <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="novaAtividadeEnviandoFoto" @click="removerFotoNovaAtividade(i)">×</button>
                     </div>
@@ -458,9 +494,9 @@
                     :show-dots="atividadeForm.fotos.length > 1"
                     :show-arrow="atividadeForm.fotos.length > 1"
                     :autoplay="false"
-                    class="novo-foto-carousel"
+                    class="novo-foto-carousel carousel-fit"
                 >
-                    <div v-for="(f, i) in atividadeForm.fotos" :key="f.id" class="novo-foto-slide">
+                    <div v-for="(f, i) in atividadeForm.fotos" :key="f.id" class="novo-foto-slide carousel-fit-slide">
                         <img :src="f.url" alt="" />
                         <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="atividadeFotoOcupada" @click="removerFotoEdicao(i)">×</button>
                     </div>
@@ -679,11 +715,12 @@
             </div>
         </n-modal>
 
-        <!-- Modal: rename an atividade avulsa (renames every lançamento in it). -->
+        <!-- Modal: edit an atividade avulsa — its name (which renames every
+             lançamento in it) and its photos. -->
         <n-modal
             v-model:show="showRenomearCategoria"
             preset="card"
-            title="Renomear atividade"
+            title="Editar atividade"
             style="width: 92vw; max-width: 420px;"
         >
             <div class="atividade-form">
@@ -695,9 +732,9 @@
                     :show-dots="renomearFotos.length > 1"
                     :show-arrow="renomearFotos.length > 1"
                     :autoplay="false"
-                    class="novo-foto-carousel"
+                    class="novo-foto-carousel carousel-fit"
                 >
-                    <div v-for="(f, i) in renomearFotos" :key="f.id" class="novo-foto-slide">
+                    <div v-for="(f, i) in renomearFotos" :key="f.id" class="novo-foto-slide carousel-fit-slide">
                         <img :src="f.url" alt="" />
                         <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="renomearFotoOcupada" @click="removerFotoRenomear(i)">×</button>
                     </div>
@@ -849,6 +886,11 @@ const message = useMessage()
 const loading = ref(true)
 const data = ref<Resumo | null>(null)
 const atividades = computed(() => data.value?.atividades ?? [])
+
+// Headline saldo for the selected period — ganhos minus gastos, the same
+// formula each row uses (`e.earned - e.total`). Backend sends the two totals
+// separately, so it is derived here rather than fetched.
+const saldoTotal = computed(() => (data.value?.total_earned ?? 0) - (data.value?.total_geral ?? 0))
 
 // Manual atividades grouped by category (the atividade name, case-insensitive).
 // Each category carries its gasto/ganho totals — same shape the species rows
@@ -1459,7 +1501,31 @@ const renomearFotoOcupada = ref(false)
 
 function abrirRenomearCategoria(c: AtividadeCategoria) {
     renomearForm.value = { antigo: c.nome, nome: c.nome }
-    renomearFotos.value = []
+    // Seed with the atividade's CURRENT photos — the same thing Mercado's
+    // edit-anúncio modal does (`editImagens = [...(p.imagens ?? [])]`). Opening
+    // empty made this an add-only box: the photos already on the card were
+    // invisible here, so there was no way to review or remove them.
+    //
+    // Both sources the card itself draws from, each tagged so the × knows how
+    // to undo it — a photo linked to a lançamento carries that id and is
+    // detached server-side, a pending one has none and is dropped locally
+    // (see removerFotoRenomear, which already handles both).
+    const vistos = new Set<string>()
+    const fotos: FotoRenomear[] = []
+    for (const e of c.entries) {
+        for (const img of e.imagens ?? []) {
+            if (!img.url || vistos.has(img.id)) continue
+            vistos.add(img.id)
+            fotos.push({ id: img.id, url: img.url, lancamentoId: e.id })
+        }
+    }
+    const chaveCat = c.nome.toLocaleLowerCase('pt-BR')
+    for (const f of fotosPendentesPorCategoria.value[chaveCat] ?? []) {
+        if (!f.url || vistos.has(f.id)) continue
+        vistos.add(f.id)
+        fotos.push({ id: f.id, url: f.url, lancamentoId: null })
+    }
+    renomearFotos.value = fotos
     showRenomearCategoria.value = true
 }
 
@@ -1691,20 +1757,46 @@ onMounted(load)
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    padding: 14px 16px;
+    /* Three figures share this row now, so the columns need a guaranteed gap
+       and the box gives back a little horizontal padding to fund it. */
+    gap: 8px;
+    padding: 14px 12px;
+    /* Safety net for absurd amounts (six figures on a 320px handset): the
+       columns never shrink (see .resumo-col), so without this the values would
+       bleed out of their columns and overlap each other. Wrapping the last
+       column onto a second line is ugly; overlapping digits are unreadable. */
+    flex-wrap: wrap;
     background: rgba(99, 226, 183, 0.08);
     border: 1px solid rgba(99, 226, 183, 0.25);
     border-radius: 10px;
     margin-bottom: 24px;
 }
 .resumo-total strong {
-    font-size: 1.4rem;
+    /* Down from the 1.4rem this used to be, when the row held two figures
+       rather than three. NOTE: phones do not get this value — the ≤640px
+       block at the bottom of this stylesheet overrides `.resumo-total strong`
+       with its own font-size, so any change here has to be mirrored there or
+       it silently does nothing on mobile. */
+    font-size: 1.008rem;
     font-variant-numeric: tabular-nums;
+    /* pt-BR currency puts U+00A0 after "R$", so the amount is unbreakable
+       anyway — this just makes that explicit. */
+    white-space: nowrap;
 }
 .resumo-col {
     display: flex;
     flex-direction: column;
     gap: 2px;
+    /* `flex: 0 0 auto` — content-sized and, crucially, NOT shrinkable. Letting
+       these squash (the flex default) doesn't shorten the unbreakable amount
+       inside; it just pushes it outside its own column and on top of the
+       neighbouring figure. `space-between` on the parent is what puts the
+       saldo in the middle. */
+    flex: 0 0 auto;
+}
+.resumo-col-center {
+    align-items: center;
+    text-align: center;
 }
 .resumo-col-right {
     align-items: flex-end;
@@ -1715,6 +1807,17 @@ onMounted(load)
     text-transform: uppercase;
     letter-spacing: 0.04em;
     opacity: 0.6;
+}
+/* `flex: 1 0 100%` claims a full row of its own, so the three figures below it
+   still lay out as one line. */
+.resumo-periodo {
+    flex: 1 0 100%;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    opacity: 0.5;
+    text-align: center;
+    margin-bottom: 8px;
 }
 /* Shared semantic colors: expenditures red, earnings green. */
 .val-gasto { color: #ff7a7a; font-variant-numeric: tabular-nums; }
@@ -1774,22 +1877,18 @@ onMounted(load)
 /* Photo-preview carousel for the "+ Atividade" modal (Mercado's anúncio shape). */
 .novo-foto-carousel {
     width: 100%;
-    height: 200px;
+    min-height: 200px;
+    /* Preview inside a modal, which scrolls — keep the photo well short of
+       filling it so the form fields below stay reachable. */
+    --carousel-fit-max-h: min(42vh, 300px);
     border-radius: 8px;
     overflow: hidden;
     background-color: rgba(255, 255, 255, 0.05);
 }
-.novo-foto-carousel img {
-    width: 100%;
-    height: 200px;
-    object-fit: cover;
-    display: block;
-}
-.novo-foto-slide {
-    position: relative;
-    width: 100%;
-    height: 200px;
-}
+/* Photo previews take the uploaded photo's own aspect ratio via
+   ``, so the user previews a portrait shot uncropped instead of
+   seeing a landscape crop of it. Sizing lives in the global `.carousel-fit*`
+   classes. */
 .novo-foto-remove {
     position: absolute;
     top: 8px;
@@ -1815,25 +1914,28 @@ onMounted(load)
     font-size: 0.85rem;
     cursor: pointer;
 }
-/* Same photo carousel as the MinhasPlantas planta/produto cards. */
+/* Same photo carousel as the MinhasPlantas planta/produto cards. The frame
+   takes each photo's own aspect ratio (see the `.carousel-fit*` rules in
+   style.css); 240px is only the
+   resting height until the first photo reports its size. */
 .planta-carousel {
     width: 100%;
-    height: 240px;
+    min-height: 240px;
     border-radius: 6px;
     overflow: hidden;
     background-color: rgba(255, 255, 255, 0.05);
     margin-top: 8px;
 }
-.planta-carousel img {
-    width: 100%;
-    height: 240px;
-    object-fit: contain;
-    display: block;
-}
+/* No height here: a hard 240px forced every photo into a landscape strip, which
+   is what kept portrait shots looking small even after the carousel grew. The
+   photo sizes itself via the global `.carousel-fit-slide > img` rule. */
+/* No height: the slide takes the photo's, via the global `.carousel-fit-slide`
+   rule. Pinning it to 240px here outranked that rule (scoped selectors carry an
+   extra attribute, so they win on specificity) and clamped every photo back
+   into a landscape strip. */
 .planta-carousel-slide {
     position: relative;
     width: 100%;
-    height: 240px;
 }
 /* Processes nested under their species. */
 .especie-processos {
@@ -1903,15 +2005,32 @@ onMounted(load)
     justify-content: space-between;
     align-items: baseline;
     gap: 8px;
+    /* Safety net, same as .resumo-total: with non-shrinking columns an absurd
+       amount pushes a column onto a second line instead of overlapping. */
+    flex-wrap: wrap;
 }
-/* Saldo (ganhos − gastos) between the two totals; value inherits the
-   val-gasto/val-earn semantic color from its sign. */
-.especie-saldo {
+/* One capped column per amount — the row-level echo of .resumo-col at the top
+   of the view. Content-sized and non-shrinking for the same reason: squashing
+   a column doesn't shorten the unbreakable currency string inside, it just
+   pushes it onto the neighbouring figure. */
+.totais-col {
     display: flex;
-    align-items: baseline;
-    gap: 6px;
+    flex-direction: column;
+    gap: 2px;
+    flex: 0 0 auto;
 }
-.saldo-cap {
+.totais-col-center {
+    align-items: center;
+    text-align: center;
+}
+.totais-col-right {
+    align-items: flex-end;
+    text-align: right;
+}
+/* Marker class on the middle column: saldo (ganhos − gastos), whose value
+   inherits the val-gasto/val-earn semantic colour from its sign. Layout comes
+   from .totais-col — this stays as the hook that identifies the saldo figure. */
+.totais-cap {
     font-size: 0.7rem;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -2068,7 +2187,10 @@ onMounted(load)
     .gastos-resumo { padding-bottom: 24px; }
 
     .resumo-total { padding: 12px 14px; margin-bottom: 18px; }
-    .resumo-total strong { font-size: 1.2rem; }
+    /* This is the size phones actually render — it wins over the
+       `.resumo-total strong` rule higher up (same specificity, later in the
+       file). Down from the 1.2rem it used to be. */
+    .resumo-total strong { font-size: 0.864rem; }
     .secao-titulo { font-size: 1rem; margin: 18px 0 10px; }
 }
 </style>

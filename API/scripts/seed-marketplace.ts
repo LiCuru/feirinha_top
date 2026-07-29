@@ -172,6 +172,7 @@ const counters = {
     chats: 0, mensagens: 0,
     grupos: 0, grupo_grants: 0, grupo_lancamentos: 0,
     grupo_anuncios_aprovados: 0, grupo_anuncios_pendentes: 0,
+    membros_multi_grupo: 0,
 };
 
 // ─── Progress logging ───────────────────────────────────────────────────────
@@ -864,6 +865,13 @@ async function seedChat(compraId: string, buyerId: string, sellerId: string, scr
 // ─── Lens / grupo — Associação com produção, finanças e anúncios coletivos ───
 const GRUPO_NOME = 'Associação Feirinha da Esquina';
 const GRUPO_SLUG = 'associacao-feirinha-da-esquina';
+// A SECOND grupo, so the seed covers someone who belongs to more than one and
+// sells under both. José is that person: he already has an approved listing in
+// the Associação, and gets another one here. His /u/jose-vendedor profile lists
+// both grupos — which is also what exercises the membership-derived affiliation
+// list (gated on perfil_publico, so the seed opts his profile public below).
+const GRUPO2_NOME = 'Rede de Sementes Crioulas';
+const GRUPO2_SLUG = 'rede-de-sementes-crioulas';
 
 async function grantGrupo(grupoId: string, granterId: string, userId: string, funcionalidade: string, acesso: string): Promise<void> {
     const [f, a] = await Promise.all([
@@ -1039,6 +1047,98 @@ async function seedGrupoLens(
     await seedOrder({ buyerId: lia, produtoId: farinhaAnuncio.id, quantidade: 2, enderecoId: enderecos.liaEndereco, target: 'pago', sellerId: maria });
 }
 
+/**
+ * A SECOND grupo, so the seed covers the multi-grupo case: someone who belongs
+ * to more than one and sells under both.
+ *
+ * José is that person. He is already a member of the Associação with an
+ * approved listing there ("Cesta de Couve"); here Ana creates the Rede, grants
+ * him produtos/plantas, and he lists again — approved, bought, delivered. So:
+ *
+ *   • two grupos in the lens switcher (TopMenu avatar → drawer)
+ *   • two grupo chips on /u/jose-vendedor
+ *   • "Minhas vendas" showing sales made under either grupo
+ *
+ * Runs after seedGrupoLens because it reuses the couve/mandioca species those
+ * steps create, and skips itself on a re-run the same way.
+ */
+async function seedSegundoGrupo(
+    ids: { maria: string; jose: string; ana: string; pedro: string; lia: string },
+    enderecos: { pedroEndereco: string; liaEndereco: string },
+): Promise<void> {
+    const { jose, ana, pedro } = ids;
+    const jaExiste = await prisma.grupoNome.findFirst({ where: { nome: GRUPO2_NOME }, select: { grupo_id: true } });
+    if (jaExiste) { substep('segundo grupo já existe — pulando'); return; }
+
+    substep(`${GRUPO2_NOME} — criação + grants…`);
+    // Ana founds this one; José joins it while already belonging to the
+    // Associação, which is the whole point of this phase.
+    const grupo2 = await GrupoService.create(ana, { nome: GRUPO2_NOME, slug: GRUPO2_SLUG } as any);
+    counters.grupos++;
+    await grantGrupo(grupo2.id, ana, jose, 'plantas', 'gerenciar');
+    await grantGrupo(grupo2.id, ana, jose, 'produtos', 'gerenciar');
+    await grantGrupo(grupo2.id, ana, jose, 'financeiro', 'visualizar');
+    counters.membros_multi_grupo++;
+
+    substep('produção da Rede (milho crioulo)…');
+    const milho: { id: string } = await PlantaService.create(jose, {
+        nome: 'Milho Crioulo Palha Roxa',
+        especie_nome_cientifico: 'Zea mays',
+        descricao: 'Variedade crioula guardada pela Rede — sementes trocadas entre as famílias a cada safra.',
+    } as any);
+    counters.plantas++;
+    await prisma.plantaOuSemente.updateMany({ where: { id: milho.id }, data: { grupo_id: grupo2.id } });
+
+    const plantioMilho: { id: string } = await PlantioService.create(jose, {
+        planta_ou_semente_id: milho.id,
+        data_plantio: '2026-02-05',
+        descricao: 'Plantio da safra na roça do José, sob a guarda da Rede.',
+    } as any);
+    counters.plantios++;
+    await prisma.plantio.updateMany({ where: { id: plantioMilho.id }, data: { grupo_id: grupo2.id } });
+
+    const colheitaMilho: { id: string } = await ColheitaService.create(jose, {
+        plantio_id: plantioMilho.id,
+        data_colheita: '2026-07-10',
+        descricao: 'Espigas selecionadas para semente.',
+    } as any);
+    counters.colheitas++;
+    await prisma.colheita.updateMany({ where: { id: colheitaMilho.id }, data: { grupo_id: grupo2.id } });
+
+    substep('finanças da Rede…');
+    await seedGastos(jose, 'plantio', plantioMilho.id, [
+        { nome: 'Preparo do solo (trator da Rede)', valor: 60, data: '2026-02-04' },
+    ]);
+    await GastoService.addAtividade(ana, {
+        tipo: 'ganho', nome: 'Troca de sementes na feira crioula',
+        categoria: 'Feira de Sementes', valor: 90, data_atividade: '2026-07-18',
+    }, grupo2.id);
+    counters.grupo_lancamentos++;
+
+    // The listing that makes José a seller in BOTH grupos: he creates it, Ana
+    // approves it (she holds the grupo, so the aprovar gate passes).
+    substep('anúncio da Rede (José vendendo pelo segundo grupo)…');
+    const sementeMilho = await ProdutoVendaService.create(jose, {
+        titulo: 'Semente de Milho Crioulo Palha Roxa',
+        descricao: 'Sementes selecionadas da safra 2026, guardadas pela Rede. Pacote de 500 g.',
+        colheita_id: colheitaMilho.id,
+        unidades_tipo: [{ unidade: 'pacote', quantidade_por_unidade: 0.5, preco: 18, quantidade_inicial: 12 }],
+    } as any, grupo2.id) as any;
+    counters.listings++; counters.listings_vinculados++;
+    await ProdutoVendaService.aprovar(ana, grupo2.id, sementeMilho.id);
+    counters.grupo_anuncios_aprovados++;
+
+    substep('pedido no anúncio da Rede…');
+    await seedOrder({ buyerId: pedro, produtoId: sementeMilho.id, quantidade: 2, enderecoId: enderecos.pedroEndereco, target: 'entregue', sellerId: jose });
+
+    // The affiliation list on a public profile is gated on `perfil_publico`
+    // (UserService.getUserByUsernameSlug): membership is otherwise private and
+    // that endpoint takes no auth. Opt José in so /u/jose-vendedor actually
+    // shows both grupos — the case this phase exists to demonstrate.
+    await prisma.usuario.update({ where: { id: jose }, data: { perfil_publico: true } });
+    substep('perfil do José marcado como público (para os dois grupos aparecerem)');
+}
+
 async function resetSeed(): Promise<void> {
     const emails = USERS.map((u) => u.email);
     const rows = await prisma.usuario.findMany({ where: { email: { in: emails } }, select: { id: true } });
@@ -1147,6 +1247,12 @@ async function main(): Promise<void> {
     // seeded marketplace still adds the grupo story.
     step('Fase lente: Associação Feirinha da Esquina…');
     await seedGrupoLens({ maria, jose, ana, pedro, lia }, { pedroEndereco, liaEndereco });
+
+    // Second grupo — José belongs to both and sells under both. Same
+    // idempotency guard (its own nome), so a re-run adds it to an already
+    // seeded marketplace.
+    step('Fase lente: Rede de Sementes Crioulas (segundo grupo)…');
+    await seedSegundoGrupo({ maria, jose, ana, pedro, lia }, { pedroEndereco, liaEndereco });
 
     // AFTER seedGrupoLens, not before: the grupo's species (Brassica oleracea,
     // Manihot esculenta) are created on demand by PlantaService.create inside
@@ -1422,7 +1528,8 @@ function printSummary(): void {
     console.log(`    conversas (chat)        : ${counters.chats}`);
     console.log(`    mensagens enviadas      : ${counters.mensagens}`);
     console.log( '    grupo (lente):');
-    console.log(`       grupos criados       : ${counters.grupos}  ("${GRUPO_NOME}")`);
+    console.log(`       grupos criados       : ${counters.grupos}  ("${GRUPO_NOME}", "${GRUPO2_NOME}")`);
+    console.log(`       membros multi-grupo  : ${counters.membros_multi_grupo}  (José vende pelos dois — veja /u/jose-vendedor)`);
     console.log(`       grants de membros    : ${counters.grupo_grants}`);
     console.log(`       lançamentos do grupo : ${counters.grupo_lancamentos}`);
     console.log(`       anúncios aprovados   : ${counters.grupo_anuncios_aprovados}`);

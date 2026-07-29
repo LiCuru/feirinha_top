@@ -69,221 +69,21 @@
                 :editavel="true"
                 :salvando="identidadeSaving"
                 slug-hint="URL pública: feirinhadesementes.com/<seu-slug>. Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres."
+                com-contatos
+                :contatos-publicaveis="false"
+                :whatsapps="whatsappsHeader"
+                :redes-sociais="sociaisHeader"
+                :enderecos="enderecosHeader"
+                :buscar-cep="buscarCepHeader"
                 @salvar="onSalvarIdentidade"
                 @trocar-avatar="onTrocarAvatar"
+                @adicionar-whatsapp="onHeaderAddWhatsapp"
+                @remover-whatsapp="handleRemoveWhatsapp"
+                @adicionar-social="onHeaderAddSocial"
+                @remover-social="handleRemoveSocial"
+                @adicionar-endereco="onHeaderAddEndereco"
+                @remover-endereco="handleRemoveEndereco"
             />
-        </div>
-
-        <div class='container'>
-            <h2 class="subtitulo">Endereços</h2>
-        </div>
-        <div class='container'>
-            <n-card class="endereco-card" size="small">
-                <n-spin v-if="enderecosLoading" />
-                <template v-else>
-                    <n-empty
-                        v-if="enderecos.length === 0"
-                        description="Nenhum endereço cadastrado"
-                        style="margin-bottom: 12px;"
-                    />
-                    <n-space v-else vertical size="medium" style="margin-bottom: 16px;">
-                        <n-card
-                            v-for="end in enderecos"
-                            :key="end.id"
-                            size="small"
-                            :bordered="true"
-                        >
-                            <n-space justify="space-between" align="start" style="flex-wrap: wrap; gap: 12px;">
-                                <div style="flex: 1; min-width: 220px;">
-                                    <n-text strong v-if="end.nome">{{ end.nome }}</n-text>
-                                    <n-text v-if="end.nome" depth="3"> — </n-text>
-                                    <n-text>{{ formatEndereco(end) }}</n-text>
-                                    <br/>
-                                    <n-text depth="3" style="font-size: 0.85rem;">
-                                        CEP {{ formatCep(end.cep) }}
-                                        <span v-if="end.complemento"> · {{ end.complemento }}</span>
-                                    </n-text>
-                                </div>
-                                <n-button
-                                    size="small"
-                                    type="error"
-                                    quaternary
-                                    :loading="enderecoRemovingId === end.id"
-                                    :disabled="enderecoRemovingId !== null"
-                                    @click="handleRemoveEndereco(end.id)"
-                                >
-                                    Remover
-                                </n-button>
-                            </n-space>
-                        </n-card>
-                    </n-space>
-
-                    <n-space vertical size="medium">
-                        <n-input
-                            v-model:value="newCepInput"
-                            placeholder="CEP (apenas números)"
-                            :disabled="enderecoSaving || cepPreviewLoading"
-                            maxlength="9"
-                            @blur="handleCepPreview"
-                        />
-                        <n-text v-if="cepPreview" depth="3" style="font-size: 0.85rem;">
-                            {{ formatEndereco(cepPreview) }}
-                        </n-text>
-                        <n-input
-                            v-model:value="newComplementoInput"
-                            placeholder="Complemento (opcional, ex: Apt 42)"
-                            :disabled="enderecoSaving"
-                            maxlength="255"
-                        />
-                        <n-input
-                            v-model:value="newNomeInput"
-                            placeholder="Apelido para este endereço (opcional, ex: Casa)"
-                            :disabled="enderecoSaving"
-                            maxlength="255"
-                        />
-                        <n-space justify="center">
-                            <n-button
-                                type="primary"
-                                :loading="enderecoSaving"
-                                :disabled="!newCepInput.trim() || !cepPreview"
-                                @click="handleAddEndereco"
-                            >
-                                Adicionar endereço
-                            </n-button>
-                        </n-space>
-                    </n-space>
-                </template>
-            </n-card>
-        </div>
-
-        <div class='container'>
-            <h2 class="subtitulo">Redes sociais</h2>
-        </div>
-        <div class='container'>
-            <n-card class="endereco-card" size="small">
-                <n-spin v-if="socialsLoading" />
-                <template v-else>
-                    <n-empty
-                        v-if="socials.length === 0"
-                        description="Nenhuma rede social cadastrada"
-                        style="margin-bottom: 12px;"
-                    />
-                    <n-space v-else vertical size="small" style="margin-bottom: 16px;">
-                        <n-card
-                            v-for="s in socials"
-                            :key="s.id"
-                            size="small"
-                            :bordered="true"
-                        >
-                            <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
-                                <n-text style="word-break: break-all;">{{ s.social_profile }}</n-text>
-                                <n-button
-                                    size="small"
-                                    type="error"
-                                    quaternary
-                                    :loading="socialRemovingId === s.id"
-                                    :disabled="socialRemovingId !== null"
-                                    @click="handleRemoveSocial(s.id)"
-                                >
-                                    Remover
-                                </n-button>
-                            </n-space>
-                        </n-card>
-                    </n-space>
-
-                    <n-space vertical size="medium">
-                        <n-input
-                            v-model:value="newSocialInput"
-                            placeholder="URL ou @usuario (ex: instagram.com/feirinhadesementes)"
-                            :disabled="socialSaving"
-                            maxlength="255"
-                            show-count
-                            @keyup.enter="handleAddSocial"
-                        />
-                        <n-space justify="center">
-                            <n-button
-                                type="primary"
-                                :loading="socialSaving"
-                                :disabled="!newSocialInput.trim()"
-                                @click="handleAddSocial"
-                            >
-                                Adicionar rede social
-                            </n-button>
-                        </n-space>
-                    </n-space>
-                </template>
-            </n-card>
-        </div>
-
-        <div class='container'>
-            <h2 class="subtitulo">
-                <!-- Official WhatsApp glyph (24x24 viewBox, `currentColor` fill
-                     so it adopts the h1's white). Inline icon + text inside the
-                     h1's `text-align: center` rule keeps the pair centered. -->
-                <n-icon class="titulo-icon">
-                    <svg viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/>
-                    </svg>
-                </n-icon>
-                WhatsApp
-            </h2>
-        </div>
-        <div class='container'>
-            <n-card class="endereco-card" size="small">
-                <n-spin v-if="whatsappsLoading" />
-                <template v-else>
-                    <n-empty
-                        v-if="whatsapps.length === 0"
-                        description="Nenhum número cadastrado"
-                        style="margin-bottom: 12px;"
-                    />
-                    <n-space v-else vertical size="small" style="margin-bottom: 16px;">
-                        <n-card
-                            v-for="w in whatsapps"
-                            :key="w.id"
-                            size="small"
-                            :bordered="true"
-                        >
-                            <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
-                                <n-text>{{ formatPhone(w.whatsapp_number) }}</n-text>
-                                <n-button
-                                    size="small"
-                                    type="error"
-                                    quaternary
-                                    :loading="whatsappRemovingId === w.id"
-                                    :disabled="whatsappRemovingId !== null"
-                                    @click="handleRemoveWhatsapp(w.id)"
-                                >
-                                    Remover
-                                </n-button>
-                            </n-space>
-                        </n-card>
-                    </n-space>
-
-                    <n-space vertical size="medium">
-                        <n-input
-                            v-model:value="newWhatsappInput"
-                            placeholder="Ex: (11) 91234-5678"
-                            :disabled="whatsappSaving"
-                            maxlength="20"
-                            @keyup.enter="handleAddWhatsapp"
-                        />
-                        <n-text depth="3" style="font-size: 0.85rem;">
-                            DDD + número. Pode incluir +55 (código do país).
-                        </n-text>
-                        <n-space justify="center">
-                            <n-button
-                                type="primary"
-                                :loading="whatsappSaving"
-                                :disabled="!newWhatsappInput.trim()"
-                                @click="handleAddWhatsapp"
-                            >
-                                Adicionar WhatsApp
-                            </n-button>
-                        </n-space>
-                    </n-space>
-                </template>
-            </n-card>
         </div>
 
         <div class='container'>
@@ -1141,12 +941,6 @@ const enderecos             = ref<EnderecoItem[]>([])
 const enderecosLoading      = ref(true)
 const enderecoSaving        = ref(false)
 const enderecoRemovingId    = ref<string | null>(null)
-const newCepInput           = ref('')
-const newComplementoInput   = ref('')
-const newNomeInput          = ref('')
-const cepPreview            = ref<EnderecoItem | null>(null)
-const cepPreviewLoading     = ref(false)
-let lastPreviewedCep        = ''
 
 function normalizeCep(cep: string): string {
   return cep.replace(/\D/g, '')
@@ -1184,60 +978,85 @@ async function loadEnderecos() {
   }
 }
 
-async function handleCepPreview() {
-  const normalized = normalizeCep(newCepInput.value)
-  if (normalized.length !== 8) {
-    cepPreview.value = null
-    lastPreviewedCep = ''
-    return
-  }
-  if (normalized === lastPreviewedCep) return
+// ── Header contact block ────────────────────────────────────────────────────
+// Projections of the lists below into the shape PerfilHeader consumes, plus
+// handlers matching its payloads. `contatosPublicaveis` is false for a person:
+// the API shares its request schemas with the grupo routes, so `publico` is
+// accepted and then ignored here, and there is no `/auth/profile/enderecos/
+// :id/principal` route — so the header hides both controls rather than
+// offering ones that do nothing.
+const whatsappsHeader = computed(() =>
+  whatsapps.value.map((w) => ({ id: w.id, numero: w.whatsapp_number, publico: false })),
+)
+const sociaisHeader = computed(() =>
+  socials.value.map((sp) => ({ id: sp.id, perfil: sp.social_profile, publico: false })),
+)
+const enderecosHeader = computed(() =>
+  enderecos.value.map((e) => ({
+    id: e.id,
+    texto: `${e.nome ? e.nome + ' — ' : ''}${formatEndereco(e)} · CEP ${formatCep(e.cep)}`,
+    publico: false,
+    // No `principal` concept on a person's profile; `editavel` is always true
+    // here, so PerfilHeader lists them all regardless.
+    principal: false,
+  })),
+)
 
-  cepPreviewLoading.value = true
+/** CEP → formatted preview for the header's add-modal (null on miss). */
+async function buscarCepHeader(cep: string): Promise<string | null> {
+  const normalized = normalizeCep(cep)
+  if (normalized.length !== 8) return null
   try {
     const res = await api.post('/auth/profile/enderecos/preview', { cep: normalized })
     const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      cepPreview.value = null
-      message.error(data?.error ?? 'CEP não encontrado')
-      return
-    }
-    cepPreview.value = data
-    lastPreviewedCep = normalized
-  } catch {
-    cepPreview.value = null
-    message.error('Erro de conexão ao buscar CEP')
-  } finally {
-    cepPreviewLoading.value = false
-  }
+    if (!res.ok) { message.error(data?.error ?? 'CEP não encontrado'); return null }
+    return formatEndereco(data)
+  } catch { message.error('Erro de conexão ao buscar CEP'); return null }
 }
 
-async function handleAddEndereco() {
+async function onHeaderAddWhatsapp(payload: { numero: string }) {
+  if (!payload.numero.trim()) return
+  whatsappSaving.value = true
+  try {
+    const res = await api.post('/auth/profile/whatsapp', { whatsapp_number: payload.numero.trim() })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Erro ao adicionar WhatsApp'); return }
+    whatsapps.value = [data.whatsapp, ...whatsapps.value]
+    message.success('WhatsApp adicionado')
+  } catch { message.error('Erro de conexão') }
+  finally  { whatsappSaving.value = false }
+}
+
+async function onHeaderAddSocial(payload: { perfil: string }) {
+  if (!payload.perfil.trim()) return
+  socialSaving.value = true
+  try {
+    const res = await api.post('/auth/profile/social-profiles', { social_profile: payload.perfil.trim() })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Erro ao adicionar rede social'); return }
+    socials.value = [data.social_profile, ...socials.value]
+    message.success('Rede social adicionada')
+  } catch { message.error('Erro de conexão') }
+  finally  { socialSaving.value = false }
+}
+
+async function onHeaderAddEndereco(payload: { cep: string; complemento: string; nome: string }) {
   enderecoSaving.value = true
   try {
     const res = await api.post('/auth/profile/enderecos', {
-      cep: normalizeCep(newCepInput.value),
-      complemento: newComplementoInput.value.trim() || undefined,
-      nome: newNomeInput.value.trim() || undefined,
+      cep: normalizeCep(payload.cep),
+      complemento: payload.complemento.trim() || undefined,
+      nome: payload.nome.trim() || undefined,
     })
     const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      message.error(data?.error ?? 'Erro ao adicionar endereço')
-      return
-    }
+    if (!res.ok) { message.error(data?.error ?? 'Erro ao adicionar endereço'); return }
     enderecos.value = [data.endereco, ...enderecos.value]
-    newCepInput.value         = ''
-    newComplementoInput.value = ''
-    newNomeInput.value        = ''
-    cepPreview.value          = null
-    lastPreviewedCep          = ''
     message.success('Endereço adicionado')
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    enderecoSaving.value = false
-  }
+  } catch { message.error('Erro de conexão') }
+  finally  { enderecoSaving.value = false }
 }
+
+
 
 async function handleRemoveEndereco(enderecoId: string) {
   enderecoRemovingId.value = enderecoId
@@ -1268,7 +1087,6 @@ const socials            = ref<SocialProfileItem[]>([])
 const socialsLoading     = ref(true)
 const socialSaving       = ref(false)
 const socialRemovingId   = ref<string | null>(null)
-const newSocialInput     = ref('')
 
 async function loadSocials() {
   socialsLoading.value = true
@@ -1286,26 +1104,6 @@ async function loadSocials() {
   }
 }
 
-async function handleAddSocial() {
-  const value = newSocialInput.value.trim()
-  if (!value) return
-  socialSaving.value = true
-  try {
-    const res = await api.post('/auth/profile/social-profiles', { social_profile: value })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      message.error(data?.error ?? 'Erro ao adicionar rede social')
-      return
-    }
-    socials.value = [data.social_profile, ...socials.value]
-    newSocialInput.value = ''
-    message.success('Rede social adicionada')
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    socialSaving.value = false
-  }
-}
 
 async function handleRemoveSocial(id: string) {
   socialRemovingId.value = id
@@ -1336,26 +1134,7 @@ const whatsapps           = ref<WhatsappItem[]>([])
 const whatsappsLoading    = ref(true)
 const whatsappSaving      = ref(false)
 const whatsappRemovingId  = ref<string | null>(null)
-const newWhatsappInput    = ref('')
 
-function formatPhone(digits: string): string {
-  const d = (digits ?? '').replace(/\D/g, '')
-  // With country code: +55 (DD) NNNNN-NNNN  (12 or 13 digits)
-  if (d.length === 13) {
-    return `+${d.slice(0, 2)} (${d.slice(2, 4)}) ${d.slice(4, 9)}-${d.slice(9)}`
-  }
-  if (d.length === 12) {
-    return `+${d.slice(0, 2)} (${d.slice(2, 4)}) ${d.slice(4, 8)}-${d.slice(8)}`
-  }
-  // Without country code: (DD) NNNNN-NNNN  (10 or 11 digits)
-  if (d.length === 11) {
-    return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`
-  }
-  if (d.length === 10) {
-    return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`
-  }
-  return digits
-}
 
 async function loadWhatsapps() {
   whatsappsLoading.value = true
@@ -1373,26 +1152,6 @@ async function loadWhatsapps() {
   }
 }
 
-async function handleAddWhatsapp() {
-  const value = newWhatsappInput.value.trim()
-  if (!value) return
-  whatsappSaving.value = true
-  try {
-    const res = await api.post('/auth/profile/whatsapp', { whatsapp_number: value })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      message.error(data?.error ?? 'Erro ao adicionar WhatsApp')
-      return
-    }
-    whatsapps.value = [data.whatsapp, ...whatsapps.value]
-    newWhatsappInput.value = ''
-    message.success('WhatsApp adicionado')
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    whatsappSaving.value = false
-  }
-}
 
 async function handleRemoveWhatsapp(id: string) {
   whatsappRemovingId.value = id
@@ -1864,13 +1623,6 @@ useBackButtonClose(showRevokeNotice)
 
 <style scoped lang="sass">
 // Inline icon (e.g. the WhatsApp glyph next to its h1) sits on the title's
-// optical centerline — n-icon's default vertical-align renders slightly low
-// against a 1.3rem bold heading. Same pattern used in OQuePlantar and
-// RiscoZarcEspecie for their plant-sprout titles.
-.titulo-icon
-    vertical-align: middle
-    margin-right: 6px
-
 // Section titles carry the divider mark themselves: a horizontal rule on each
 // side of the heading (── Título ──) — same rule AtualizarGrupo uses, so the
 // two settings screens read identically. The 16px side padding makes the lines
@@ -1914,10 +1666,6 @@ $desktop: 900px
 // Match MinhasPlantas's .plantas-card width (max-width: 600px) so every card
 // on this page lines up at the same width, even though the wrapping
 // .container goes wider on tablet/desktop (90vw / 50vw).
-.endereco-card
-    width: 100%
-    max-width: 600px
-
 .senha-card
     width: 100%
     max-width: 600px

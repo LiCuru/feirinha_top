@@ -58,6 +58,7 @@
         :slug="grupo.username_slug"
         :bio="grupo.bio"
         com-contatos
+        com-endereco-principal
         :whatsapps="whatsappsPublicos"
         :redes-sociais="sociaisPublicas"
         :enderecos="enderecosPublicos"

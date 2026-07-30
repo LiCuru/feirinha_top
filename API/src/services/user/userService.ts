@@ -178,7 +178,55 @@ export class UserService {
             }))
             : [];
 
-        return { ...rest, bio: usuario_bios[0]?.bio ?? null, grupos };
+        // Contacts the person explicitly marked público — the identity header
+        // on /u/<slug> renders them, mirroring GrupoService.getPublicBySlug.
+        //
+        // DOUBLE-GATED, and deliberately so: this endpoint takes no
+        // authentication, and these are personal phone numbers and street
+        // addresses. A contact leaves only when its owner flipped THAT contact
+        // to público AND opted the whole profile public. Either switch off and
+        // the arrays come back empty.
+        const [whatsapps, redesSociais, enderecoEvents] = usuario.perfil_publico
+            ? await Promise.all([
+                prisma.usuarioWhatsapp.findMany({
+                    where: { usuario_id: usuario.id, deleted_at: null, publico: true },
+                    orderBy: { added_at: 'desc' },
+                    select: { id: true, whatsapp_number: true },
+                }),
+                prisma.usuarioSocialProfile.findMany({
+                    where: { usuario_id: usuario.id, deleted_at: null, publico: true },
+                    orderBy: { added_at: 'desc' },
+                    select: { id: true, social_profile: true },
+                }),
+                // Event-sourced: pull every link event and keep the latest per
+                // endereco_id, exactly as listEnderecos does. Filtering on
+                // `publico: true` in SQL would be wrong — it could surface an
+                // address whose LATEST event is a DELETE (or a privado update)
+                // just because an older público event still matches.
+                prisma.usuarioEndereco.findMany({
+                    where: { usuario_id: usuario.id },
+                    orderBy: { timestamp: 'desc' },
+                    include: { endereco: true },
+                }),
+            ])
+            : [[], [], []] as const;
+
+        const latestPorEndereco = new Map<string, typeof enderecoEvents[number]>();
+        for (const ev of enderecoEvents) {
+            if (!latestPorEndereco.has(ev.endereco_id)) latestPorEndereco.set(ev.endereco_id, ev);
+        }
+        const enderecos = Array.from(latestPorEndereco.values())
+            .filter((ev) => ev.modification_type !== 'DELETE' && ev.publico)
+            .map((ev) => ev.endereco);
+
+        return {
+            ...rest,
+            bio: usuario_bios[0]?.bio ?? null,
+            grupos,
+            whatsapps,
+            redes_sociais: redesSociais,
+            enderecos,
+        };
     }
 
     /** Owner-only: flip the public-storefront flag on the caller's own profile. */

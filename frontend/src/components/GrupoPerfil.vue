@@ -11,6 +11,7 @@ import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import PerfilHeader from './PerfilHeader.vue'
 import { useGrupoContatos } from '../utils/useGrupoContatos'
+import { useGrupoHorarios } from '../utils/useGrupoHorarios'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 
 interface GrupoInfo {
@@ -20,6 +21,12 @@ interface GrupoInfo {
   bio: string | null
   /** Creator, root admin, or holder of a perfil/gerenciar grant — may edit. */
   can_manage: boolean
+  horario_pedidos_inicio?: string | null
+  horario_pedidos_fim?: string | null
+  horario_pedidos_dias?: string | null
+  horario_entregas_inicio?: string | null
+  horario_entregas_fim?: string | null
+  horario_entregas_dias?: string | null
 }
 interface MembroPerfil {
   id: string
@@ -41,6 +48,8 @@ const grupoId = computed(() => String(route.params.grupoId))
 // Contact block (WhatsApp / redes sociais / endereço) — shared with the grupo's
 // settings screen, which shows the same header for the same grupo.
 const contatos = useGrupoContatos(grupoId)
+// Horários (pedidos/entregas) — same sharing story as the contacts.
+const horarios = useGrupoHorarios(grupoId)
 
 const grupo = ref<GrupoInfo | null>(null)
 const logoUrl = ref<string | null>(null)
@@ -68,6 +77,7 @@ async function load() {
     ])
     if (!gRes.ok) { message.error('Erro ao carregar o grupo'); return }
     grupo.value = await gRes.json()
+    if (grupo.value) horarios.aplicarDoGrupo(grupo.value)
     if (logoRes.ok) {
       const logoData = await logoRes.json().catch(() => ({}))
       logoUrl.value = logoData?.logo_url ?? null
@@ -91,7 +101,9 @@ onMounted(load)
 // each goes to its own endpoint — the same routes AtualizarGrupo's settings
 // screen posts to, so permissions and validation stay in one place server-side.
 const identidadeSalvandoCampo = ref(false)
-const identidadeSaving = computed(() => identidadeSalvandoCampo.value || contatos.salvando.value)
+const identidadeSaving = computed(() =>
+  identidadeSalvandoCampo.value || contatos.salvando.value || horarios.salvando.value,
+)
 
 async function onSalvarIdentidade({ campo, valor }: { campo: 'nome' | 'slug' | 'bio'; valor: string }) {
   if (!grupo.value) return
@@ -199,10 +211,14 @@ async function handleClearLogo() {
           :pode-remover-avatar="true"
           slug-hint="Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres."
           com-contatos
+          com-endereco-principal
           :whatsapps="contatos.whatsappsHeader.value"
           :redes-sociais="contatos.sociaisHeader.value"
           :enderecos="contatos.enderecosHeader.value"
           :buscar-cep="contatos.buscarCepHeader"
+          com-horarios
+          :horario-pedidos="horarios.horarioPedidos.value"
+          :horario-entregas="horarios.horarioEntregas.value"
           @salvar="onSalvarIdentidade"
           @trocar-avatar="handleTrocarLogo"
           @remover-avatar="handleClearLogo"
@@ -213,6 +229,7 @@ async function handleClearLogo() {
           @adicionar-endereco="contatos.handleAddEndereco"
           @remover-endereco="contatos.handleRemoveEndereco"
           @endereco-principal="contatos.handleSetEnderecoPrincipal"
+          @salvar-horario="horarios.salvarHorario"
         />
       </div>
 

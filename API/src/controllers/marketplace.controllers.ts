@@ -283,6 +283,20 @@ export const aprovarProduto = async (req: Request, res: Response): Promise<void>
   } catch (e) { handleServiceError(e, res); }
 };
 
+/**
+ * The rejecting half of the queue. Same `produtos / aprovar` grant as approving
+ * — turning an anúncio down is the same responsibility as waving it through.
+ */
+export const reprovarProduto = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'aprovar');
+    if (!grupoId) { res.status(400).json({ error: 'Reprovação só existe no contexto de um grupo' }); return; }
+    const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo : null;
+    res.json(await ProdutoVendaService.reprovar(userId, grupoId, req.params.produtoId, motivo));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 /** History log of a listing: created / edited / approved, with who and when. */
 export const getProdutoHistorico = async (req: Request, res: Response): Promise<void> => {
   try {

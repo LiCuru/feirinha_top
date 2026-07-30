@@ -32,7 +32,11 @@ const TEXT_PATTERNS = {
     // letters, digits, underscore and hyphen. Preserves the `_` in values like
     // `super_public` / `experiencia_pessoal` that 'general' would corrupt, while
     // still stripping anything unexpected so Joi.valid() does the final check.
-    identifier: /[^A-Za-z0-9_-]/g
+    identifier: /[^A-Za-z0-9_-]/g,
+    // Clock times ('HH:MM'): digits and the colon separator only. The 'general'
+    // whitelist drops `:` (it falls outside the `'-.` range), turning '08:00'
+    // into '0800' and failing the HH:MM Joi pattern downstream.
+    time: /[^0-9:]/g
 };
 /**
  * Unified text sanitization function
@@ -507,6 +511,12 @@ const FIELD_TEXT_TYPES = {
     proposed_visibility: 'identifier',
     vote: 'identifier',
     tipo_conhecimento: 'identifier',
+    // Working-hour windows are 'HH:MM' strings; the time whitelist keeps the
+    // colon that 'general' would strip (validationPerfil.ts requires HH:MM).
+    horario_pedidos_inicio: 'time',
+    horario_pedidos_fim: 'time',
+    horario_entregas_inicio: 'time',
+    horario_entregas_fim: 'time',
     // All other text fields use 'general' type
 };
 // Fields that should NOT be sanitized at all (only trimmed). These are opaque

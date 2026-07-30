@@ -4,11 +4,12 @@
     exactly like UserProfile's seller header so a person, a grupo's settings
     page and a grupo's public storefront all read as the same thing.
 
-    `editavel` adds a pencil per field: nome/slug/bio edit INLINE (the pencil
-    swaps the text for an input with Salvar/Cancelar), the avatar pencil opens
-    a file picker. The component owns only the drafts — validation and the API
-    calls stay with the parent via the `salvar` / `trocar-avatar` /
-    `remover-avatar` events, because each host saves to a different endpoint.
+    `editavel` adds a pencil per field: nome/slug/bio open an edit MODAL (one
+    window for the three, the input shape being the only difference), the
+    avatar pencil opens a file picker. The component owns only the drafts —
+    validation and the API calls stay with the parent via the `salvar` /
+    `trocar-avatar` / `remover-avatar` events, because each host saves to a
+    different endpoint.
 
     `comContatos` adds the contact block: WhatsApp numbers (clickable wa.me
     links), social profiles and ONE display address, each added through a modal
@@ -56,53 +57,31 @@
 
       <div class="ph-textos">
         <!-- Nome -->
-        <div v-if="editando !== 'nome'" class="ph-linha">
+        <div class="ph-linha">
           <span class="ph-nome">{{ nome || '(sem nome)' }}</span>
-          <button v-if="editavel" class="ph-editar" type="button" title="Editar nome" :disabled="salvando" @click="comecarEdicao('nome')">
+          <button v-if="editavel" class="ph-editar ph-lapis" type="button" title="Editar nome" :disabled="salvando" @click="comecarEdicao('nome')">
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z" /></svg>
           </button>
-        </div>
-        <div v-else class="ph-editor">
-          <n-input v-model:value="rascunho" size="small" maxlength="255" placeholder="Nome" :disabled="salvando" @keyup.enter="confirmarEdicao" />
-          <n-button size="small" type="primary" :disabled="salvando" @click="confirmarEdicao">Salvar</n-button>
-          <n-button size="small" quaternary :disabled="salvando" @click="cancelarEdicao">Cancelar</n-button>
         </div>
 
         <!-- @slug — hidden entirely on read-only headers without one. -->
-        <div v-if="editando !== 'slug' && (slug || editavel)" class="ph-linha">
+        <div v-if="slug || editavel" class="ph-linha">
           <span v-if="slug" class="ph-slug">@{{ slug }}</span>
           <span v-else class="ph-slug ph-vazio">definir @</span>
-          <button v-if="editavel" class="ph-editar" type="button" title="Editar @" :disabled="salvando" @click="comecarEdicao('slug')">
+          <button v-if="editavel" class="ph-editar ph-lapis" type="button" title="Editar @" :disabled="salvando" @click="comecarEdicao('slug')">
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z" /></svg>
           </button>
         </div>
-        <template v-else-if="editando === 'slug'">
-          <div class="ph-editor">
-            <n-input v-model:value="rascunho" size="small" maxlength="100" placeholder="meu-slug" :disabled="salvando" @keyup.enter="confirmarEdicao">
-              <template #prefix>@</template>
-            </n-input>
-            <n-button size="small" type="primary" :disabled="salvando" @click="confirmarEdicao">Salvar</n-button>
-            <n-button size="small" quaternary :disabled="salvando" @click="cancelarEdicao">Cancelar</n-button>
-          </div>
-          <div v-if="slugHint" class="ph-hint">{{ slugHint }}</div>
-        </template>
       </div>
     </div>
 
     <!-- Bio -->
-    <div v-if="editando !== 'bio'" class="ph-bio-linha">
+    <div class="ph-bio-linha">
       <p v-if="bio" class="ph-bio">{{ bio }}</p>
       <p v-else-if="editavel" class="ph-bio ph-vazio">Adicionar descrição…</p>
-      <button v-if="editavel" class="ph-editar" type="button" title="Editar descrição" :disabled="salvando" @click="comecarEdicao('bio')">
+      <button v-if="editavel" class="ph-editar ph-lapis" type="button" title="Editar descrição" :disabled="salvando" @click="comecarEdicao('bio')">
         <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z" /></svg>
       </button>
-    </div>
-    <div v-else class="ph-editor ph-editor-bio">
-      <n-input v-model:value="rascunho" type="textarea" :autosize="{ minRows: 2, maxRows: 8 }" maxlength="2000" placeholder="Descrição" :disabled="salvando" />
-      <div class="ph-editor-acoes">
-        <n-button size="small" type="primary" :disabled="salvando" @click="confirmarEdicao">Salvar</n-button>
-        <n-button size="small" quaternary :disabled="salvando" @click="cancelarEdicao">Cancelar</n-button>
-      </div>
     </div>
 
     <!-- ══════════ Contatos (WhatsApp · redes sociais · endereço) ══════════ -->
@@ -159,7 +138,7 @@
             {{ e.publico ? 'público' : 'privado' }}
           </n-tag>
           <button
-            v-if="editavel && contatosPublicaveis"
+            v-if="editavel && comEnderecoPrincipal"
             class="ph-editar ph-estrela"
             :class="{ ativa: e.principal }"
             type="button"
@@ -185,10 +164,107 @@
       </div>
     </template>
 
+    <!-- ══════════ Horários (pedidos · entregas) ══════════ -->
+    <template v-if="comHorarios">
+      <div v-if="horarioPedidos || horarioEntregas || editavel" class="ph-contatos">
+        <!-- Horário dos pedidos — gates the seller's listings in the feirinha. -->
+        <div v-if="horarioPedidos || editavel" class="ph-contato">
+          <span class="ph-contato-icone"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12.5,7H11V13L16.25,16.15L17,14.92L12.5,12.25V7Z" /></svg></span>
+          <span class="ph-contato-texto" :class="{ 'ph-vazio': !horarioPedidos }">
+            {{ horarioPedidos ? `Horário dos pedidos: ${formatarJanela(horarioPedidos)}` : 'Definir horário dos pedidos…' }}
+          </span>
+          <button v-if="editavel" class="ph-editar ph-lapis" type="button" title="Editar horário dos pedidos" :disabled="salvando" @click="abrirModalHorario('pedidos')">
+            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z" /></svg>
+          </button>
+        </div>
+
+        <!-- Horário das entregas — informational. -->
+        <div v-if="horarioEntregas || editavel" class="ph-contato">
+          <span class="ph-contato-icone"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M3,4A2,2 0 0,0 1,6V17H3A3,3 0 0,0 6,20A3,3 0 0,0 9,17H15A3,3 0 0,0 18,20A3,3 0 0,0 21,17H23V12L20,8H17V4M10,6L14,10L10,14V11H4V9H10M17,9.5H19.5L21.47,12H17M6,15.5A1.5,1.5 0 0,1 7.5,17A1.5,1.5 0 0,1 6,18.5A1.5,1.5 0 0,1 4.5,17A1.5,1.5 0 0,1 6,15.5M18,15.5A1.5,1.5 0 0,1 19.5,17A1.5,1.5 0 0,1 18,18.5A1.5,1.5 0 0,1 16.5,17A1.5,1.5 0 0,1 18,15.5Z" /></svg></span>
+          <span class="ph-contato-texto" :class="{ 'ph-vazio': !horarioEntregas }">
+            {{ horarioEntregas ? `Horário das entregas: ${formatarJanela(horarioEntregas)}` : 'Definir horário das entregas…' }}
+          </span>
+          <button v-if="editavel" class="ph-editar ph-lapis" type="button" title="Editar horário das entregas" :disabled="salvando" @click="abrirModalHorario('entregas')">
+            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z" /></svg>
+          </button>
+        </div>
+      </div>
+    </template>
+
     <!-- ══════════ Modais de adição ══════════ -->
+    <!--
+      Editor de nome / @slug / descrição — one window for the three header
+      fields, since only the input shape differs. Modal instead of an inline
+      input so the mobile back button closes it (useBackButtonClose) like every
+      other modal here, rather than leaving a half-typed field behind and
+      navigating the user off the page.
+    -->
+    <n-modal
+      v-model:show="showModalCampo"
+      preset="card"
+      :title="tituloEdicao"
+      style="width: min(92vw, 420px);"
+      size="small"
+      :bordered="false"
+      @after-enter="focarCampo"
+    >
+      <div class="ph-modal-form">
+        <n-input
+          v-if="editando === 'bio'"
+          ref="inputCampo"
+          v-model:value="rascunho"
+          type="textarea"
+          :autosize="{ minRows: 3, maxRows: 10 }"
+          maxlength="2000"
+          placeholder="Descrição"
+          :disabled="salvando"
+        />
+        <n-input
+          v-else-if="editando === 'slug'"
+          ref="inputCampo"
+          v-model:value="rascunho"
+          maxlength="100"
+          placeholder="meu-slug"
+          :disabled="salvando"
+          @keyup.enter="confirmarEdicao"
+        >
+          <template #prefix>@</template>
+        </n-input>
+        <n-input
+          v-else
+          ref="inputCampo"
+          v-model:value="rascunho"
+          maxlength="255"
+          placeholder="Nome"
+          :disabled="salvando"
+          @keyup.enter="confirmarEdicao"
+        />
+        <span v-if="editando === 'slug' && slugHint" class="ph-hint">{{ slugHint }}</span>
+        <div class="ph-editor-acoes">
+          <n-button size="small" secondary :disabled="salvando" @click="cancelarEdicao">Cancelar</n-button>
+          <n-button size="small" type="primary" :disabled="salvando" @click="confirmarEdicao">Salvar</n-button>
+        </div>
+      </div>
+    </n-modal>
+
     <n-modal v-model:show="showModalWhatsapp" preset="card" title="Adicionar WhatsApp" style="width: min(92vw, 420px);" size="small" :bordered="false">
       <div class="ph-modal-form">
-        <n-input v-model:value="wForm.numero" placeholder="Ex: (11) 91234-5678" maxlength="20" :disabled="salvando" @keyup.enter="submeterWhatsapp" />
+        <!--
+          `type=tel` + `inputmode=tel` so mobile opens the phone keypad instead
+          of the full keyboard. 'tel' rather than 'numeric' because the field
+          accepts the punctuation in the placeholder — the dial pad keeps
+          `+ ( ) -` reachable, and submeterWhatsapp strips it all to digits
+          anyway.
+        -->
+        <n-input
+          :value="wForm.numero"
+          placeholder="Ex: (11) 91234-5678"
+          maxlength="20"
+          :disabled="salvando"
+          :input-props="{ type: 'tel', inputmode: 'tel', autocomplete: 'tel' }"
+          @update:value="onNumeroInput"
+          @keyup.enter="submeterWhatsapp"
+        />
         <div v-if="contatosPublicaveis" class="ph-toggle-linha">
           <n-switch :value="wForm.publico" :disabled="salvando" @update:value="(v: boolean) => onTogglePublico('whatsapp', v)">
             <template #checked>Público</template>
@@ -197,7 +273,7 @@
           <span class="ph-hint">{{ wForm.publico ? 'Visível no perfil público' : 'Dado privado' }}</span>
         </div>
         <div class="ph-editor-acoes">
-          <n-button size="small" quaternary :disabled="salvando" @click="showModalWhatsapp = false">Cancelar</n-button>
+          <n-button size="small" secondary :disabled="salvando" @click="showModalWhatsapp = false">Cancelar</n-button>
           <n-button size="small" type="primary" :disabled="salvando || !whatsappValido" @click="submeterWhatsapp">Adicionar</n-button>
         </div>
       </div>
@@ -214,7 +290,7 @@
           <span class="ph-hint">{{ sForm.publico ? 'Visível no perfil público' : 'Dado privado' }}</span>
         </div>
         <div class="ph-editor-acoes">
-          <n-button size="small" quaternary :disabled="salvando" @click="showModalSocial = false">Cancelar</n-button>
+          <n-button size="small" secondary :disabled="salvando" @click="showModalSocial = false">Cancelar</n-button>
           <n-button size="small" type="primary" :disabled="salvando || !sForm.perfil.trim()" @click="submeterSocial">Adicionar</n-button>
         </div>
       </div>
@@ -222,11 +298,19 @@
 
     <n-modal v-model:show="showModalEndereco" preset="card" title="Adicionar endereço" style="width: min(92vw, 420px);" size="small" :bordered="false">
       <div class="ph-modal-form">
-        <n-input v-model:value="eForm.cep" placeholder="CEP (apenas números)" maxlength="9" :disabled="salvando || buscandoCep" @blur="onCepBlur" />
+        <!-- inputmode=numeric: a CEP is digits only, so mobile gets the keypad. -->
+        <n-input
+          :value="eForm.cep"
+          placeholder="CEP — ex: 01001-000"
+          maxlength="9"
+          :disabled="salvando || buscandoCep"
+          :input-props="{ inputmode: 'numeric', autocomplete: 'postal-code' }"
+          @update:value="onCepInput"
+          @blur="onCepBlur"
+        />
         <div v-if="eForm.preview" class="ph-hint">{{ eForm.preview }}</div>
         <n-input v-model:value="eForm.complemento" placeholder="Complemento (opcional)" maxlength="255" :disabled="salvando" />
         <n-input v-model:value="eForm.nome" placeholder="Apelido do endereço (opcional)" maxlength="255" :disabled="salvando" />
-        <n-input v-model:value="eForm.horario" placeholder="Dias e horários — ex: Sáb, 6h às 12h (opcional)" maxlength="255" :disabled="salvando" />
         <div v-if="contatosPublicaveis" class="ph-toggle-linha">
           <n-switch :value="eForm.publico" :disabled="salvando" @update:value="(v: boolean) => onTogglePublico('endereco', v)">
             <template #checked>Público</template>
@@ -235,11 +319,90 @@
           <span class="ph-hint">{{ eForm.publico ? 'Visível no perfil público' : 'Dado privado' }}</span>
         </div>
         <div class="ph-editor-acoes">
-          <n-button size="small" quaternary :disabled="salvando" @click="showModalEndereco = false">Cancelar</n-button>
+          <n-button size="small" secondary :disabled="salvando" @click="showModalEndereco = false">Cancelar</n-button>
           <n-button size="small" type="primary" :disabled="salvando || buscandoCep || !eForm.preview" @click="submeterEndereco">Adicionar</n-button>
         </div>
       </div>
     </n-modal>
+
+    <!-- Editor de horário (pedidos/entregas) — same window shape for both. -->
+    <n-modal
+      v-model:show="showModalHorario"
+      preset="card"
+      :title="horarioTipo === 'pedidos' ? 'Horário dos pedidos' : 'Horário das entregas'"
+      style="width: min(92vw, 420px);"
+      size="small"
+      :bordered="false"
+    >
+      <div class="ph-modal-form">
+        <span class="ph-hint">
+          {{ horarioTipo === 'pedidos'
+            ? 'Dias e horário em que você recebe pedidos. Fora deles seus produtos ficam ocultos na feirinha.'
+            : 'Dias e horário em que você realiza entregas (informativo, exibido no perfil).' }}
+        </span>
+        <!-- Dias da semana — all on = every day; hours alone also work. -->
+        <div class="ph-dias">
+          <button
+            v-for="(sigla, d) in DIAS_SIGLA"
+            :key="d"
+            type="button"
+            class="ph-dia-chip"
+            :class="{ ativo: hDias[d] }"
+            :disabled="salvando"
+            @click="hDias[d] = !hDias[d]"
+          >{{ sigla }}</button>
+        </div>
+        <span v-if="!hDias.some(Boolean)" class="ph-hint">Selecione ao menos um dia.</span>
+        <div class="ph-horario-inputs">
+          <n-time-picker
+            v-model:formatted-value="hForm.inicio"
+            value-format="HH:mm"
+            format="HH:mm"
+            placeholder="Início"
+            :disabled="salvando"
+            style="flex: 1;"
+          />
+          <span class="ph-horario-sep">às</span>
+          <n-time-picker
+            v-model:formatted-value="hForm.fim"
+            value-format="HH:mm"
+            format="HH:mm"
+            placeholder="Fim"
+            :disabled="salvando"
+            style="flex: 1;"
+          />
+        </div>
+        <span v-if="hForm.inicio && hForm.fim && hForm.inicio > hForm.fim" class="ph-hint">
+          Início depois do fim: a janela atravessa a meia-noite ({{ hForm.inicio }} às {{ hForm.fim }} do dia seguinte).
+        </span>
+        <span v-if="(hForm.inicio && !hForm.fim) || (!hForm.inicio && hForm.fim)" class="ph-hint">
+          Preencha início e fim — ou deixe os dois vazios para valer o dia inteiro.
+        </span>
+        <div class="ph-editor-acoes">
+          <n-button v-if="horarioAtualDefinido" size="small" secondary type="error" :disabled="salvando" @click="limparHorario">
+            Limpar
+          </n-button>
+          <n-button size="small" secondary :disabled="salvando" @click="showModalHorario = false">Cancelar</n-button>
+          <n-button size="small" type="primary" :disabled="salvando || !horarioFormValido" @click="submeterHorario">Salvar</n-button>
+        </div>
+      </div>
+    </n-modal>
+
+    <!--
+      Setting the horário dos pedidos hides the seller's listings outside the
+      window — warn before it takes. Closable with the mobile back button
+      (useBackButtonClose), like every other modal here.
+    -->
+    <n-modal
+      v-model:show="confirmPedidosOpen"
+      preset="dialog"
+      type="warning"
+      title="Definir horário dos pedidos?"
+      :content="`Fora de ${descricaoJanelaForm}, seus produtos NÃO serão exibidos na feirinha. Dentro desse horário, tudo volta a aparecer normalmente. Confirmar?`"
+      positive-text="Definir horário"
+      negative-text="Cancelar"
+      @positive-click="confirmarHorarioPedidos"
+    />
 
     <!--
       Turning a contact público publishes it — confirm before the switch takes.
@@ -262,13 +425,22 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { mascaraTelefone, formatarTelefone, linkWhatsapp, linkSocial, mascaraCep } from '../utils/contatoFormat'
 
 type Campo = 'nome' | 'slug' | 'bio'
 type TipoContato = 'whatsapp' | 'social' | 'endereco'
+type TipoHorario = 'pedidos' | 'entregas'
 
 interface ContatoWhatsapp { id: string; numero: string; publico: boolean }
 interface ContatoSocial { id: string; perfil: string; publico: boolean }
 interface ContatoEndereco { id: string; texto: string; publico: boolean; principal: boolean }
+/**
+ * A working-hours window: optional 'HH:MM' pair (inicio > fim crosses
+ * midnight) + optional weekday subset (0 = domingo … 6 = sábado, null =
+ * every day). At least one of the two is set — hosts pass null when the
+ * window doesn't exist at all.
+ */
+interface JanelaHorario { inicio: string | null; fim: string | null; dias: number[] | null }
 
 // Official WhatsApp glyph (same path AtualizarPerfil's heading used).
 const WHATSAPP_PATH = 'M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z'
@@ -287,22 +459,34 @@ const props = withDefaults(defineProps<{
   /** Enables the contact block (WhatsApp / redes sociais / endereço). */
   comContatos?: boolean
   /**
-   * Whether this host's contacts carry a público/privado flag and a "display
-   * this one" address.
-   *
-   * True for a grupo, whose contact surfaces are published. False for a
-   * person's own profile: the API shares the request schemas, so `publico` is
-   * accepted there and then IGNORED, and there is no
-   * `/auth/profile/enderecos/:id/principal` route at all. Rendering those
-   * controls anyway would give a privacy switch that silently does nothing and
-   * a star that 404s.
+   * Whether this host's contacts carry a público/privado flag. True for both a
+   * grupo and a person: each contact is private by default and only reaches the
+   * public profile once its owner flips it (and, for a person, only while their
+   * `perfil_publico` master switch is on too).
    */
   contatosPublicaveis?: boolean
+  /**
+   * Whether ONE address can be starred as the header's display address.
+   *
+   * Grupo-only. Kept apart from `contatosPublicaveis` because a person has no
+   * `/auth/profile/enderecos/:id/principal` route — their público addresses all
+   * show — so rendering the star there would give a control that 404s.
+   */
+  comEnderecoPrincipal?: boolean
   whatsapps?: ContatoWhatsapp[]
   redesSociais?: ContatoSocial[]
   enderecos?: ContatoEndereco[]
   /** CEP → formatted preview (or null on miss); the parent owns the endpoint. */
   buscarCep?: ((cep: string) => Promise<string | null>) | null
+  /**
+   * Enables the horários block: 'horário dos pedidos' (the daily window in
+   * which the seller accepts orders — outside it their listings are hidden
+   * from the feirinha) and 'horário das entregas' (informational). Null =
+   * not set = listings always visible.
+   */
+  comHorarios?: boolean
+  horarioPedidos?: JanelaHorario | null
+  horarioEntregas?: JanelaHorario | null
 }>(), {
   avatarUrl: null,
   nome: null,
@@ -314,10 +498,14 @@ const props = withDefaults(defineProps<{
   slugHint: null,
   comContatos: false,
   contatosPublicaveis: true,
+  comEnderecoPrincipal: false,
   whatsapps: () => [],
   redesSociais: () => [],
   enderecos: () => [],
   buscarCep: null,
+  comHorarios: false,
+  horarioPedidos: null,
+  horarioEntregas: null,
 })
 
 const emit = defineEmits<{
@@ -328,14 +516,34 @@ const emit = defineEmits<{
   (e: 'remover-whatsapp', id: string): void
   (e: 'adicionar-social', payload: { perfil: string; publico: boolean }): void
   (e: 'remover-social', id: string): void
-  (e: 'adicionar-endereco', payload: { cep: string; complemento: string; nome: string; horario: string; publico: boolean }): void
+  (e: 'adicionar-endereco', payload: { cep: string; complemento: string; nome: string; publico: boolean }): void
   (e: 'remover-endereco', id: string): void
   (e: 'endereco-principal', id: string): void
+  /** All-null payload clears the window; dias null = every day. */
+  (e: 'salvar-horario', payload: { tipo: TipoHorario; inicio: string | null; fim: string | null; dias: number[] | null }): void
 }>()
 
 const arquivoInput = ref<HTMLInputElement | null>(null)
 const editando = ref<Campo | null>(null)
 const rascunho = ref('')
+const inputCampo = ref<{ focus: () => void } | null>(null)
+
+// `editando` IS the modal's open state — bridge it to a writable computed so
+// useBackButtonClose can close it (mobile back button) and so the modal's own
+// mask/close-X route through the same reset as Cancelar.
+const showModalCampo = computed<boolean>({
+  get: () => editando.value !== null,
+  set: (v) => { if (!v) editando.value = null },
+})
+useBackButtonClose(showModalCampo)
+
+const tituloEdicao = computed(() =>
+  editando.value === 'nome' ? 'Editar nome' : editando.value === 'slug' ? 'Editar @' : 'Editar descrição',
+)
+
+// Focus after the open transition — focusing while the modal is still animating
+// gets undone by n-modal's own focus trap.
+function focarCampo() { inputCampo.value?.focus() }
 
 const iniciais = computed(() => {
   const n = props.nome ?? props.slug ?? ''
@@ -372,30 +580,32 @@ function onArquivoEscolhido(e: Event) {
 }
 
 // ── Contatos ────────────────────────────────────────────────────────────────
-/** Read-only headers show only the address chosen for display. */
+/**
+ * Read-only headers show only the address chosen for display — but only where
+ * that choice EXISTS. A person has no `principal` flag (every público address
+ * of theirs shows), so filtering on it there would hide all of them.
+ */
 const enderecosVisiveis = computed(() =>
-  props.editavel ? props.enderecos : props.enderecos.filter((e) => e.principal),
+  props.editavel || !props.comEnderecoPrincipal
+    ? props.enderecos
+    : props.enderecos.filter((e) => e.principal),
 )
 
-function formatarTelefone(digits: string): string {
-  const d = (digits ?? '').replace(/\D/g, '')
-  if (d.length === 13) return `+${d.slice(0, 2)} (${d.slice(2, 4)}) ${d.slice(4, 9)}-${d.slice(9)}`
-  if (d.length === 12) return `+${d.slice(0, 2)} (${d.slice(2, 4)}) ${d.slice(4, 8)}-${d.slice(8)}`
-  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`
-  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`
-  return digits
-}
-/** wa.me needs the country code — local BR numbers (10-11 digits) get 55. */
-function linkWhatsapp(numero: string): string {
-  const d = (numero ?? '').replace(/\D/g, '')
-  return `https://wa.me/${d.length <= 11 ? '55' + d : d}`
-}
-/** Social entries that look like URLs become links; handles stay plain text. */
-function linkSocial(perfil: string): string | null {
-  const t = (perfil ?? '').trim()
-  if (/^https?:\/\//i.test(t)) return t
-  if (/^[\w.-]+\.[a-z]{2,}([/?#].*)?$/i.test(t)) return `https://${t}`
-  return null
+/**
+ * Re-masks the number field on every keystroke.
+ *
+ * Backspacing over a separator ('(11) ' → '(11)') removes no DIGIT, so
+ * re-masking would put the separator straight back and the field would look
+ * stuck — when the input got shorter but the digits didn't change, drop the
+ * last digit instead.
+ */
+function onNumeroInput(bruto: string) {
+  const digitosAntes = wForm.value.numero.replace(/\D/g, '')
+  let digitos = bruto.replace(/\D/g, '')
+  if (bruto.length < wForm.value.numero.length && digitos === digitosAntes) {
+    digitos = digitos.slice(0, -1)
+  }
+  wForm.value.numero = mascaraTelefone(digitos)
 }
 
 // Modal state — one boolean per modal so each closes on the mobile back button
@@ -409,13 +619,13 @@ useBackButtonClose(showModalEndereco)
 
 const wForm = ref({ numero: '', publico: false })
 const sForm = ref({ perfil: '', publico: false })
-const eForm = ref({ cep: '', complemento: '', nome: '', horario: '', publico: false, preview: null as string | null })
+const eForm = ref({ cep: '', complemento: '', nome: '', publico: false, preview: null as string | null })
 const buscandoCep = ref(false)
 
 function abrirModal(tipo: TipoContato) {
   if (tipo === 'whatsapp') { wForm.value = { numero: '', publico: false }; showModalWhatsapp.value = true }
   else if (tipo === 'social') { sForm.value = { perfil: '', publico: false }; showModalSocial.value = true }
-  else { eForm.value = { cep: '', complemento: '', nome: '', horario: '', publico: false, preview: null }; showModalEndereco.value = true }
+  else { eForm.value = { cep: '', complemento: '', nome: '', publico: false, preview: null }; showModalEndereco.value = true }
 }
 
 // Público confirmation — the switch flips only on positive-click.
@@ -448,6 +658,113 @@ const whatsappValido = computed(() => {
   return d.length >= 10 && d.length <= 13
 })
 
+// ── Horários (pedidos / entregas) ───────────────────────────────────────────
+const DIAS_SIGLA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'] as const
+
+const showModalHorario = ref(false)
+const horarioTipo = ref<TipoHorario>('pedidos')
+const hForm = ref<{ inicio: string | null; fim: string | null }>({ inicio: null, fim: null })
+// One toggle per weekday (index 0 = domingo). All on = every day.
+const hDias = ref<boolean[]>(Array(7).fill(true))
+// Warning before the pedidos window takes effect (it hides listings outside
+// it). Both close on the mobile back button, one level per press.
+const confirmPedidosOpen = ref(false)
+useBackButtonClose(showModalHorario)
+useBackButtonClose(confirmPedidosOpen)
+
+const horarioAtualDefinido = computed(() =>
+  horarioTipo.value === 'pedidos' ? !!props.horarioPedidos : !!props.horarioEntregas,
+)
+
+/** "Seg a Sex" for a consecutive run, "Seg, Qua, Sáb" otherwise, null = every day. */
+function formatarDias(dias: number[] | null): string | null {
+  if (!dias || dias.length === 0 || dias.length === 7) return null
+  const orden = [...dias].sort((a, b) => a - b)
+  const consecutivos = orden.length >= 3 && orden.every((d, i) => i === 0 || d === orden[i - 1]! + 1)
+  if (consecutivos) return `${DIAS_SIGLA[orden[0]!]} a ${DIAS_SIGLA[orden[orden.length - 1]!]}`
+  return orden.map((d) => DIAS_SIGLA[d]).join(', ')
+}
+
+/** Header line for a window: "Seg a Sex, 08:00 às 18:00" / "Sáb" / "08:00 às 18:00". */
+function formatarJanela(j: JanelaHorario): string {
+  const partes: string[] = []
+  const dias = formatarDias(j.dias)
+  if (dias) partes.push(dias)
+  if (j.inicio && j.fim) partes.push(`${j.inicio} às ${j.fim}`)
+  return partes.join(', ')
+}
+
+function abrirModalHorario(tipo: TipoHorario) {
+  horarioTipo.value = tipo
+  const atual = tipo === 'pedidos' ? props.horarioPedidos : props.horarioEntregas
+  hForm.value = { inicio: atual?.inicio ?? null, fim: atual?.fim ?? null }
+  hDias.value = Array.from({ length: 7 }, (_, d) => !atual?.dias || atual.dias.includes(d))
+  showModalHorario.value = true
+}
+
+/** Selected days → payload: null when all 7 are on (no day restriction). */
+function diasSelecionados(): number[] | null {
+  const sel = hDias.value.flatMap((on, d) => (on ? [d] : []))
+  return sel.length === 7 ? null : sel
+}
+
+// Hours must come as a pair (or not at all) and at least one day must be on.
+const horarioFormValido = computed(() => {
+  if ((hForm.value.inicio && !hForm.value.fim) || (!hForm.value.inicio && hForm.value.fim)) return false
+  return hDias.value.some(Boolean)
+})
+
+/** Human description of the drafted window — feeds the warning modal text. */
+const descricaoJanelaForm = computed(() => {
+  const partes: string[] = []
+  const dias = formatarDias(diasSelecionados())
+  if (dias) partes.push(dias)
+  if (hForm.value.inicio && hForm.value.fim) partes.push(`${hForm.value.inicio} às ${hForm.value.fim}`)
+  return partes.join(', ') || 'todos os dias'
+})
+
+function payloadHorario(): { inicio: string | null; fim: string | null; dias: number[] | null } {
+  const temHoras = !!(hForm.value.inicio && hForm.value.fim)
+  return {
+    inicio: temHoras ? hForm.value.inicio : null,
+    fim: temHoras ? hForm.value.fim : null,
+    dias: diasSelecionados(),
+  }
+}
+
+function submeterHorario() {
+  if (!horarioFormValido.value) return
+  const payload = payloadHorario()
+  const restringe = !!(payload.inicio || payload.dias)
+  if (horarioTipo.value === 'pedidos' && restringe) {
+    // The pedidos window changes what buyers can see — confirm first.
+    confirmPedidosOpen.value = true
+    return
+  }
+  // Entregas, or a pedidos draft with no restriction at all (= clearing).
+  emit('salvar-horario', { tipo: horarioTipo.value, ...payload })
+  showModalHorario.value = false
+}
+
+function confirmarHorarioPedidos() {
+  emit('salvar-horario', { tipo: 'pedidos', ...payloadHorario() })
+  confirmPedidosOpen.value = false
+  showModalHorario.value = false
+}
+
+/** Clears the window entirely — listings become always visible. */
+function limparHorario() {
+  emit('salvar-horario', { tipo: horarioTipo.value, inicio: null, fim: null, dias: null })
+  showModalHorario.value = false
+}
+
+// No backspace-over-separator guard here (unlike onNumeroInput): the mask only
+// emits the hyphen when a digit follows it, so the value never ENDS in one and
+// there is no separator for a backspace to get stuck on.
+function onCepInput(bruto: string) {
+  eForm.value.cep = mascaraCep(bruto)
+}
+
 async function onCepBlur() {
   const digits = eForm.value.cep.replace(/\D/g, '')
   if (digits.length !== 8 || !props.buscarCep) { eForm.value.preview = null; return }
@@ -478,7 +795,6 @@ function submeterEndereco() {
     cep: eForm.value.cep.replace(/\D/g, ''),
     complemento: eForm.value.complemento.trim(),
     nome: eForm.value.nome.trim(),
-    horario: eForm.value.horario.trim(),
     publico: eForm.value.publico,
   })
   showModalEndereco.value = false
@@ -586,20 +902,30 @@ function submeterEndereco() {
     opacity: 0.4
     cursor: default
 
-.ph-editor
-  display: flex
-  align-items: center
-  gap: 6px
-  margin: 2px 0
+// The EDIT pencils, matching MinhasPlantas' .inline-edit-pencil: amber glyph at
+// 0.6 opacity, full on hover. Only the pencils — the "Remover" X buttons and
+// the ph-estrela star share .ph-editar for layout but mean different things, so
+// they keep the neutral white (destructive) and green (active) they had.
+.ph-lapis
+  color: #FFC107
+  opacity: 0.6
 
-.ph-editor-bio
-  flex-direction: column
-  align-items: stretch
-  padding: 4px 4px 0
+  &:hover
+    color: #FFC107
+    opacity: 1
 
+// Same treatment for the pencil badge on the avatar — it is the avatar's edit
+// affordance, so it reads as one of the pencils rather than as chrome.
+.ph-badge-trocar svg
+  color: #FFC107
+
+// Shared by every modal in this component (field editor, contatos, horários).
+// Every modal's footer row (field editor, contatos, horários): the actions
+// spread across the width rather than hugging the right edge, so Cancelar and
+// Adicionar/Salvar are equally reachable with either thumb on a phone.
 .ph-editor-acoes
   display: flex
-  justify-content: flex-end
+  justify-content: space-around
   gap: 8px
 
 .ph-hint
@@ -714,4 +1040,43 @@ function submeterEndereco() {
   display: flex
   align-items: center
   gap: 10px
+
+.ph-horario-inputs
+  display: flex
+  align-items: center
+  gap: 8px
+
+// Weekday chips — same chrome as .ph-add-btn, with the bottom bar's green
+// accent when the day is on.
+.ph-dias
+  display: flex
+  flex-wrap: wrap
+  gap: 6px
+
+.ph-dia-chip
+  padding: 5px 0
+  flex: 1
+  min-width: 38px
+  border-radius: 8px
+  background-color: rgb(24, 24, 28)
+  border: 1px solid rgba(255, 255, 255, 0.1)
+  color: rgba(255, 255, 255, 0.45)
+  font-size: 0.75rem
+  font-family: inherit
+  cursor: pointer
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s
+
+  &.ativo
+    color: #7fe7c4
+    border-color: rgba(127, 231, 196, 0.45)
+    background-color: rgba(127, 231, 196, 0.08)
+
+  &:disabled
+    opacity: 0.5
+    cursor: default
+
+.ph-horario-sep
+  flex: none
+  font-size: 0.85rem
+  color: rgba(255, 255, 255, 0.6)
 </style>

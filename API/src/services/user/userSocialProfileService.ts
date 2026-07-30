@@ -13,13 +13,18 @@ export class UserSocialProfileService {
             select: {
                 id: true,
                 social_profile: true,
+                publico: true,
                 added_at: true,
             },
         });
         return rows;
     }
 
-    static async add(usuarioId: string, socialProfile: string) {
+    /**
+     * `publico` opts this profile into the owner's public page; private by
+     * default, so it only leaves /u/<slug> when explicitly chosen.
+     */
+    static async add(usuarioId: string, socialProfile: string, publico = false) {
         const trimmed = (socialProfile ?? '').trim();
         if (trimmed.length < 1) {
             throw new ValidationError('Perfil social não pode ser vazio');
@@ -31,11 +36,13 @@ export class UserSocialProfileService {
             data: {
                 usuario_id: usuarioId,
                 social_profile: trimmed,
+                publico,
                 added_by: usuarioId,
             },
             select: {
                 id: true,
                 social_profile: true,
+                publico: true,
                 added_at: true,
             },
         });

@@ -8,7 +8,10 @@
                 {{ title }} ({{ filteredGastos.length }})
             </span>
             <span class="gastos-header-right">
-                <span v-if="!loading && filteredGastos.length" class="gastos-total">{{ brl(total) }}</span>
+                <template v-if="!loading && filteredGastos.length">
+                    <span class="gastos-total-cap">total</span>
+                    <span class="gastos-total">{{ brl(total) }}</span>
+                </template>
                 <n-icon class="gastos-chevron" :class="{ open: expanded }" :size="16">
                     <svg viewBox="0 0 24 24"><path fill="currentColor" d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg>
                 </n-icon>
@@ -424,6 +427,16 @@ useBackButtonClose(showConfirmRemove)
 }
 .gastos-chevron.open {
     transform: rotate(180deg);
+}
+/* Caption for the header figure, so the amount is not a bare number whose
+   meaning has to be inferred. Muted and uppercase like GastosResumo's
+   .totais-cap, and deliberately NOT red — the label is not itself an amount. */
+.gastos-total-cap {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-weight: normal;
+    opacity: 0.7;
 }
 .gastos-total {
     /* Expenditures red — same semantic #ff7a7a GastosResumo uses (val-gasto). */

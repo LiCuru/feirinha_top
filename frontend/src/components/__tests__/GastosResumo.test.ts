@@ -151,6 +151,40 @@ describe('GastosResumo — saldo por linha', () => {
     })
 })
 
+describe('GastosResumo — barras rotuladas', () => {
+    it('labels each bar and keeps one track per label', async () => {
+        const { wrapper } = await mountResumo()
+        // 1 species row + 2 atividade categories.
+        const blocos = wrapper.findAll('.especie-bars')
+        expect(blocos).toHaveLength(3)
+
+        for (const bloco of blocos) {
+            const linhas = bloco.findAll('.bar-linha')
+            expect(linhas).toHaveLength(3)
+            // Reading order matches the totals row underneath: gasto, saldo, ganho.
+            expect(linhas.map((l) => l.find('.bar-rotulo').text()))
+                .toEqual(['Gasto', 'Saldo', 'Ganho'])
+            // The label sits beside its own track, not adrift from it — this is
+            // what lets the fixed-width label column align every bar.
+            for (const linha of linhas) {
+                expect(linha.findAll('.bar-track')).toHaveLength(1)
+            }
+        }
+    })
+
+    it('still drives each track from its own value', async () => {
+        const { wrapper } = await mountResumo()
+        const primeiro = wrapper.findAll('.especie-bars')[0]!
+        const fills = primeiro.findAll('.bar-fill')
+        expect(fills).toHaveLength(3)
+        // Species row is gasto 30 / saldo +70 / ganho 100, so the gasto bar is
+        // the short one and the ganho bar is full width.
+        expect(fills[0]!.classes()).toContain('bar-gasto')
+        expect(fills[1]!.classes()).toContain('bar-earn')  // saldo positive
+        expect(fills[2]!.classes()).toContain('bar-earn')
+    })
+})
+
 describe('GastosResumo — totais do período (cabeçalho)', () => {
     it('puts the period saldo between gastos and ganhos', async () => {
         const { wrapper } = await mountResumo()

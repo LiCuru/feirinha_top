@@ -1,6 +1,7 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { assertSlugAvailable } from '../../utils/slugValidation';
+import { buildHorariosPatch, HorariosInput } from '../../utils/horarioComercial';
 
 export class UserProfileService {
     /**
@@ -101,6 +102,12 @@ export class UserProfileService {
                 email: true,
                 username_slug: true,
                 website: true,
+                horario_pedidos_inicio: true,
+                horario_pedidos_fim: true,
+                horario_pedidos_dias: true,
+                horario_entregas_inicio: true,
+                horario_entregas_fim: true,
+                horario_entregas_dias: true,
                 usuario_nomes: {
                     orderBy: { timestamp: 'desc' },
                     take: 1,
@@ -123,5 +130,26 @@ export class UserProfileService {
             bio: usuario_bios[0]?.bio ?? null,
             avatar_url: avatarUrl,
         };
+    }
+
+    /**
+     * Set/clear the seller's daily windows ('HH:MM' pairs). The pedidos window
+     * gates the user's listings in the feirinha; entregas is informational.
+     * Fields absent from `input` are left untouched.
+     */
+    static async updateHorarios(usuarioId: string, input: HorariosInput) {
+        const patch = buildHorariosPatch(input);
+        return prisma.usuario.update({
+            where: { id: usuarioId },
+            data: patch,
+            select: {
+                horario_pedidos_inicio: true,
+                horario_pedidos_fim: true,
+                horario_pedidos_dias: true,
+                horario_entregas_inicio: true,
+                horario_entregas_fim: true,
+                horario_entregas_dias: true,
+            },
+        });
     }
 }

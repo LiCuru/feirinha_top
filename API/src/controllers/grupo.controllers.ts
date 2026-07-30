@@ -77,6 +77,17 @@ export const updateGrupoBio = async (req: Request, res: Response): Promise<void>
     }
 };
 
+/** Set/clear the grupo's horário dos pedidos / das entregas windows. */
+export const updateGrupoHorarios = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        const data = await GrupoService.updateHorarios(req.params.grupoId, String(req.user.id), req.body ?? {});
+        res.status(200).json({ message: 'Horários atualizados com sucesso', ...data });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
 export const updateGrupo = async (req: Request, res: Response): Promise<void> => {
     try {
         if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }

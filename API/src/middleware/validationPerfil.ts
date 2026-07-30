@@ -56,6 +56,35 @@ export const updateSlugBody = Joi.object({
     }),
 });
 
+// Seller working hours ('HH:MM' + weekdays). Hours are a pair — send both
+// ends of a window ('HH:MM' to set, null to clear); the service enforces
+// value-level coherence (both set or both null). Days are a list of 0-6
+// (0 = domingo); [] / all 7 / null mean "every day". Shared by user + grupo
+// routes.
+const horaCampo = Joi.string().trim().pattern(/^([01][0-9]|2[0-3]):[0-5][0-9]$/).allow(null).messages({
+    'string.pattern.base': 'Horário deve estar no formato HH:MM (00:00–23:59)',
+});
+const diasCampo = Joi.array().items(Joi.number().integer().min(0).max(6)).max(7).allow(null).messages({
+    'number.base': 'Dias devem ser números de 0 (domingo) a 6 (sábado)',
+    'number.min':  'Dias devem ser números de 0 (domingo) a 6 (sábado)',
+    'number.max':  'Dias devem ser números de 0 (domingo) a 6 (sábado)',
+});
+export const updateHorariosBody = Joi.object({
+    horario_pedidos_inicio:  horaCampo,
+    horario_pedidos_fim:     horaCampo,
+    horario_pedidos_dias:    diasCampo,
+    horario_entregas_inicio: horaCampo,
+    horario_entregas_fim:    horaCampo,
+    horario_entregas_dias:   diasCampo,
+})
+    .and('horario_pedidos_inicio', 'horario_pedidos_fim')
+    .and('horario_entregas_inicio', 'horario_entregas_fim')
+    .min(1)
+    .messages({
+        'object.min': 'Informe ao menos um horário para atualizar',
+        'object.and': 'Envie início e fim do horário juntos',
+    });
+
 export const setAvatarBody = Joi.object({
     imagem_id: Joi.string().guid({ version: ['uuidv4'] }).required().messages({
         'any.required': 'imagem_id é obrigatório',
@@ -772,6 +801,18 @@ export const plantaGastoParams = Joi.object({
 export const produtoIdParams = Joi.object({
     produtoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
+
+/**
+ * Turning a pending grupo listing down. The reason is OPTIONAL — an approver
+ * who just wants it off the queue should not be blocked — but when given it is
+ * what the submitter reads in their notificacao, so it is length-capped to
+ * match produto_venda.reprovado_motivo.
+ */
+export const reprovarProdutoBody = Joi.object({
+    motivo: Joi.string().trim().max(500).allow('', null).optional().messages({
+        'string.max': 'Motivo muito longo (máximo 500 caracteres)',
+    }),
+});
 
 export const compraIdParams = Joi.object({
     compraId: Joi.string().guid({ version: ['uuidv4'] }).required(),

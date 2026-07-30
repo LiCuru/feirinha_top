@@ -4,6 +4,7 @@ exports.ProdutoVendaService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const marketplaceUtils_1 = require("./marketplaceUtils");
+const horarioComercial_1 = require("../../utils/horarioComercial");
 const avaliacaoVendedorService_1 = require("./avaliacaoVendedorService");
 const sementesAutorizacaoService_1 = require("./sementesAutorizacaoService");
 const plantioService_1 = require("../plantio/plantioService");
@@ -11,6 +12,7 @@ const colheitaService_1 = require("../colheita/colheitaService");
 const processamentoService_1 = require("../processamento/processamentoService");
 const denunciaService_1 = require("../social/denunciaService");
 const grupoAuthService_1 = require("../grupo/grupoAuthService");
+const notificacaoService_1 = require("./notificacaoService");
 /**
  * Validate + normalize a variant input. Throws on bad shape so the
  * transaction never opens.
@@ -257,6 +259,8 @@ async function attachMinhaNota(items, forUserId) {
         it.minha_nota = byProduto.get(it.id) ?? null;
     return items;
 }
+/** Max length of the optional reason attached to a reprovação. */
+const REPROVACAO_MOTIVO_MAX = 500;
 class ProdutoVendaService {
     /**
      * Create a listing owned by `userId` + its variants (produto_unidade_tipo
@@ -414,7 +418,10 @@ class ProdutoVendaService {
      */
     static async listPendentesAprovacao(userId, grupoId) {
         const rows = await prismaClient_1.prisma.produtoVenda.findMany({
-            where: { grupo_vendedor_id: grupoId, aprovado_em: null },
+            // Rejected listings leave the queue: reprovado_em is what stops a
+            // turned-down anúncio sitting here forever. An edit clears the stamp
+            // (aprovacaoResetPatch), which is how a fixed one comes back.
+            where: { grupo_vendedor_id: grupoId, aprovado_em: null, reprovado_em: null },
             orderBy: { created_at: 'asc' },
             select: listingSelect,
         });
@@ -437,13 +444,96 @@ class ProdutoVendaService {
         await prismaClient_1.prisma.$transaction(async (tx) => {
             await tx.produtoVenda.update({
                 where: { id: produtoId },
-                data: { aprovado_por: userId, aprovado_em: new Date() },
+                // Clearing the rejection matters when an approver overturns an
+                // earlier reprovação: leaving the stamp would keep the listing
+                // out of the queue AND mark it rejected while it is live.
+                data: {
+                    aprovado_por: userId,
+                    aprovado_em: new Date(),
+                    reprovado_por: null,
+                    reprovado_em: null,
+                    reprovado_motivo: null,
+                },
             });
             // Recorded as an event too: a later edit clears aprovado_em, and
             // that stamp is otherwise the only trace the listing was approved.
             await this.registrarEvento(tx, produtoId, 'aprovado', userId);
         });
         return { id: produtoId, aprovado: true };
+    }
+    /**
+     * Lens approval, the other outcome: turn a pending grupo listing down.
+     *
+     * Takes it out of the queue and notifies whoever submitted it, with the
+     * optional `motivo` as the notification body — a rejection the seller never
+     * hears about is indistinguishable from the queue being ignored.
+     *
+     * The listing is NOT delisted (`ativo` is left alone): rejection only
+     * withholds the grupo's endorsement, and `aprovado_em: null` already keeps
+     * it off the storefront. Editing it clears the stamp and returns it to the
+     * queue, which is the seller's route to a second decision.
+     */
+    static async reprovar(userId, grupoId, produtoId, motivo) {
+        const trimmed = (motivo ?? '').trim();
+        if (trimmed.length > REPROVACAO_MOTIVO_MAX) {
+            throw new errorHandler_1.ValidationError(`Motivo muito longo (máximo ${REPROVACAO_MOTIVO_MAX} caracteres)`);
+        }
+        const produto = await prismaClient_1.prisma.produtoVenda.findUnique({
+            where: { id: produtoId },
+            select: {
+                grupo_vendedor_id: true,
+                usuario_vendedor_id: true,
+                aprovado_em: true,
+                reprovado_em: true,
+            },
+        });
+        if (!produto || produto.grupo_vendedor_id !== grupoId)
+            throw new errorHandler_1.NotFoundError('Anúncio');
+        if (produto.aprovado_em)
+            throw new errorHandler_1.ValidationError('Este anúncio já foi aprovado');
+        if (produto.reprovado_em)
+            throw new errorHandler_1.ValidationError('Este anúncio já foi reprovado');
+        await prismaClient_1.prisma.$transaction(async (tx) => {
+            await tx.produtoVenda.update({
+                where: { id: produtoId },
+                data: {
+                    reprovado_por: userId,
+                    reprovado_em: new Date(),
+                    reprovado_motivo: trimmed || null,
+                },
+            });
+            await this.registrarEvento(tx, produtoId, 'reprovado', userId, trimmed || null);
+        });
+        // Best-effort, and deliberately outside the transaction: the decision is
+        // already committed, so a notification failure must not roll it back.
+        //
+        // usuario_vendedor_id is nullable — a listing posted purely under the
+        // grupo has no individual submitter, and then there is simply nobody to
+        // tell. The rejection itself still stands.
+        if (produto.usuario_vendedor_id) {
+            const titulo = await this.tituloAtual(produtoId);
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: produto.usuario_vendedor_id,
+                tipo: 'anuncio_reprovado',
+                titulo: 'Seu anúncio não foi aprovado pelo grupo',
+                corpo: trimmed
+                    ? `“${titulo}”: ${trimmed}`
+                    : `“${titulo}” não foi aprovado. Edite o anúncio para enviá-lo de novo.`,
+                refTipo: 'produto_venda',
+                refId: produtoId,
+                createdBy: userId,
+            });
+        }
+        return { id: produtoId, reprovado: true };
+    }
+    /** Current título of a listing, for notification copy. */
+    static async tituloAtual(produtoId) {
+        const row = await prismaClient_1.prisma.produtoTitulo.findFirst({
+            where: { produto_id: produtoId },
+            orderBy: { created_at: 'desc' },
+            select: { titulo: true },
+        });
+        return row?.titulo ?? 'Seu anúncio';
     }
     /**
      * Product history log: who created the listing, every título/descrição/
@@ -613,7 +703,7 @@ class ProdutoVendaService {
             }
             grupoId = g.id;
         }
-        const rows = await prismaClient_1.prisma.produtoVenda.findMany({
+        const rowsAll = await prismaClient_1.prisma.produtoVenda.findMany({
             where: {
                 ativo: true,
                 // Both semente-crioula and ordinary listings are shown in the
@@ -635,6 +725,19 @@ class ProdutoVendaService {
             orderBy: [{ destaque: 'desc' }, { created_at: 'desc' }],
             take: 500,
             select: listingSelect,
+        });
+        // Horário dos pedidos: a listing is only shown while its seller's order
+        // window (weekdays + hours, São Paulo) contains the current moment.
+        // Group-branded listings follow the grupo's window, personal ones the
+        // user's; sellers with no window set are always open.
+        const janelas = await (0, marketplaceUtils_1.fetchJanelasPedidos)(rowsAll.filter((r) => !r.grupo_vendedor_id).map((r) => r.usuario_vendedor_id), rowsAll.map((r) => r.grupo_vendedor_id));
+        const agora = (0, horarioComercial_1.horaAtualBrasil)();
+        const hoje = (0, horarioComercial_1.diaAtualBrasil)();
+        const rows = rowsAll.filter((r) => {
+            const janela = r.grupo_vendedor_id
+                ? janelas.grupos.get(r.grupo_vendedor_id)
+                : (r.usuario_vendedor_id ? janelas.usuarios.get(r.usuario_vendedor_id) : null);
+            return (0, horarioComercial_1.dentroDaJanela)(janela, agora, hoje);
         });
         const counts = await countDisponivelPerTipo(rows.flatMap((r) => r.unidades_tipo.map((t) => t.id)));
         const map = await (0, marketplaceUtils_1.fetchUserProfiles)(rows.map((r) => r.usuario_vendedor_id));
@@ -705,13 +808,19 @@ class ProdutoVendaService {
      * what the grupo signed off on is no longer what would be public. Personal
      * listings have no approval flow, so this is a no-op for them.
      *
+     * Clears the REJECTION stamp for the same reason, and this is the seller's
+     * only way back: a reprovado listing is out of the queue until an edit puts
+     * it back, so "fix what they complained about and resubmit" is just "edit".
+     *
      * Applies to the approver's own edits too — the stamp records "this exact
      * content was approved", so an edit invalidates it regardless of who made
      * it. Note this OVERWRITES the previous aprovado_por/em, which is the only
      * record that the listing was ever approved; see the note in `historico`.
      */
     static aprovacaoResetPatch(grupoVendedorId) {
-        return grupoVendedorId ? { aprovado_em: null, aprovado_por: null } : {};
+        return grupoVendedorId
+            ? { aprovado_em: null, aprovado_por: null, reprovado_em: null, reprovado_por: null, reprovado_motivo: null }
+            : {};
     }
     /**
      * Append one audit row. `db` accepts a transaction client so the event
@@ -729,7 +838,11 @@ class ProdutoVendaService {
             return;
         await prismaClient_1.prisma.produtoVenda.update({
             where: { id: produtoId },
-            data: { aprovado_em: null, aprovado_por: null, updated_at: new Date() },
+            data: {
+                aprovado_em: null, aprovado_por: null,
+                reprovado_em: null, reprovado_por: null, reprovado_motivo: null,
+                updated_at: new Date(),
+            },
         });
     }
     /**

@@ -48,7 +48,7 @@ const addEndereco = async (req, res) => {
             res.status(400).json({ error: 'CEP é obrigatório' });
             return;
         }
-        const result = await userEnderecoService_1.UserEnderecoService.addEndereco(String(req.user.id), cep, typeof complemento === 'string' && complemento.trim() ? complemento.trim() : undefined, typeof nome === 'string' && nome.trim() ? nome.trim() : undefined);
+        const result = await userEnderecoService_1.UserEnderecoService.addEndereco(String(req.user.id), cep, typeof complemento === 'string' && complemento.trim() ? complemento.trim() : undefined, typeof nome === 'string' && nome.trim() ? nome.trim() : undefined, req.body?.publico === true);
         res.status(201).json({ message: 'Endereço adicionado com sucesso', endereco: result });
     }
     catch (error) {

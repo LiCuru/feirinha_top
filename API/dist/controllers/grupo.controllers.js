@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.updateGrupo = exports.updateGrupoBio = exports.getMinhasPermissoesGrupo = exports.getGrupoPublicoBySlug = exports.getGrupo = exports.listMyGrupos = exports.createGrupo = void 0;
+exports.updateGrupo = exports.updateGrupoHorarios = exports.updateGrupoBio = exports.getMinhasPermissoesGrupo = exports.getGrupoPublicoBySlug = exports.getGrupo = exports.listMyGrupos = exports.createGrupo = void 0;
 const grupoService_1 = require("../services/grupo/grupoService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
@@ -99,6 +99,21 @@ const updateGrupoBio = async (req, res) => {
     }
 };
 exports.updateGrupoBio = updateGrupoBio;
+/** Set/clear the grupo's horário dos pedidos / das entregas windows. */
+const updateGrupoHorarios = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        const data = await grupoService_1.GrupoService.updateHorarios(req.params.grupoId, String(req.user.id), req.body ?? {});
+        res.status(200).json({ message: 'Horários atualizados com sucesso', ...data });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.updateGrupoHorarios = updateGrupoHorarios;
 const updateGrupo = async (req, res) => {
     try {
         if (!req.user) {

@@ -17,6 +17,7 @@ export class UserWhatsappService {
             select: {
                 id: true,
                 whatsapp_number: true,
+                publico: true,
                 added_at: true,
             },
         });
@@ -25,8 +26,11 @@ export class UserWhatsappService {
     /**
      * Add a whatsapp number. Stored as digits-only. Accepts 10–13 digits
      * (10–11 without country code, 12–13 with country code).
+     *
+     * `publico` opts this number into the owner's public profile; private by
+     * default, so a number only ever leaves /u/<slug> when explicitly chosen.
      */
-    static async add(usuarioId: string, whatsappNumber: string) {
+    static async add(usuarioId: string, whatsappNumber: string, publico = false) {
         const normalized = normalizePhone(whatsappNumber);
         if (normalized.length < 10) {
             throw new ValidationError('Número de WhatsApp deve ter ao menos 10 dígitos');
@@ -38,11 +42,13 @@ export class UserWhatsappService {
             data: {
                 usuario_id: usuarioId,
                 whatsapp_number: normalized,
+                publico,
                 added_by: usuarioId,
             },
             select: {
                 id: true,
                 whatsapp_number: true,
+                publico: true,
                 added_at: true,
             },
         });

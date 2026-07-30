@@ -292,11 +292,17 @@
           <n-empty v-else-if="meusAnuncios.length === 0" description="Você ainda não anunciou nada" />
           <!--
             Same ProdutoCard as the storefront (single source of truth), but for
-            the seller's own listings: the buy stepper, "avaliar" and denúncia are
-            hidden (you don't buy/rate/report your own anúncio). Title, price and
-            the plantio/colheita/processamento provenance links stay; the listing-
+            the seller's own listings: the buy stepper, "avaliar", denúncia and
+            "Falar com vendedor" are hidden (you don't buy/rate/report/message
+            your own anúncio). Title, price, the seller header and the
+            plantio/colheita/processamento provenance links stay; the listing-
             management actions live in the card's footer slot. The provenance
             slides navigate to the detail pages exactly like the storefront.
+
+            The seller header matters in the grupo lens ("Nossos Anúncios"),
+            where the grid mixes listings from every member — without it there
+            is nothing on the card saying who posted which. It navigates to the
+            profile / grupo storefront exactly as on Feirinha.
           -->
           <div v-else class="grid anuncios-grid">
             <ProdutoCard
@@ -304,13 +310,15 @@
               :data-produto-id="p.id"
               :key="p.id"
               :produto="p"
-              :show-seller="false"
               :show-denounce="false"
               :show-avaliar="false"
               :show-reviews="false"
               :show-stepper="false"
+              :show-falar="false"
               @ver-produto="verProduto"
               @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id, p.id)"
+              @go-vendedor="goToVendedor"
+              @go-grupo="goToGrupo"
             >
               <!-- Edit pencil + delete, aligned to the right of the title (same
                    affordance as the inline-edit pencil on the MinhasPlantas card). -->
@@ -392,6 +400,9 @@
               :show-stepper="false"
               @ver-produto="verProduto"
               @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id, p.id)"
+              @go-vendedor="goToVendedor"
+              @go-grupo="goToGrupo"
+              @conversar="conversarVendedor"
             >
               <template #title-action>
                 <div class="anuncio-title-acoes">
@@ -412,12 +423,18 @@
                   refuse. They still see WHAT is waiting, which is the point of
                   making the queue visible to the whole grupo.
                 -->
-                <div v-if="podeAprovar('produtos')" class="anuncio-acoes">
-                  <n-button size="small" type="primary" :loading="aprovandoId === p.id" @click="confirmarAprovar(p)">
+                <div v-if="podeAprovar('produtos')" class="anuncio-acoes anuncio-acoes-aprovacao">
+                  <n-button size="small" type="primary" :loading="aprovandoId === p.id" :disabled="reprovandoId === p.id" @click="confirmarAprovar(p)">
                     <template #icon>
                       <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"/></svg></n-icon>
                     </template>
-                    Aprovar
+                    Aprovar Anúncio
+                  </n-button>
+                  <n-button size="small" type="error" secondary :loading="reprovandoId === p.id" :disabled="aprovandoId === p.id" @click="confirmarReprovar(p)">
+                    <template #icon>
+                      <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></n-icon>
+                    </template>
+                    Reprovar Anúncio
                   </n-button>
                 </div>
                 <div v-else class="anuncio-aguardando">
@@ -1331,6 +1348,40 @@
         @close="anuncioToAprovar = null"
         @mask-click="anuncioToAprovar = null"
       />
+
+      <!--
+        Confirm rejecting a pending listing. A card rather than the `dialog`
+        preset the sibling confirms use, because it carries an input: the
+        optional motivo, which becomes the body of the submitter's notificação.
+      -->
+      <n-modal
+        v-model:show="anuncioReprovarOpen"
+        preset="card"
+        title="Reprovar anúncio?"
+        style="width: min(92vw, 460px);"
+        size="small"
+        :bordered="false"
+      >
+        <div class="reprovar-form">
+          <span class="reprovar-hint">
+            “{{ anuncioToReprovar?.titulo ?? 'Este anúncio' }}” sai da fila e NÃO passa a aparecer no mercado.
+            Quem enviou recebe uma notificação e pode editar o anúncio para enviá-lo de novo.
+          </span>
+          <n-input
+            v-model:value="reprovarMotivo"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 6 }"
+            maxlength="500"
+            show-count
+            placeholder="Motivo (opcional) — é o que a pessoa vai ler na notificação"
+            :disabled="reprovandoId !== null"
+          />
+          <div class="reprovar-acoes">
+            <n-button size="small" secondary :disabled="reprovandoId !== null" @click="anuncioToReprovar = null">Cancelar</n-button>
+            <n-button size="small" type="error" :loading="reprovandoId !== null" @click="doReprovarConfirmed">Reprovar Anúncio</n-button>
+          </div>
+        </div>
+      </n-modal>
 
       <!-- Confirm pausing a listing (Anúncios → "Pausar venda"). -->
       <n-modal
@@ -2769,6 +2820,42 @@ async function aprovarAnuncio(p: Produto) {
   }
 }
 
+// ── Reprovar (a fila de aprovação, o outro desfecho) ────────────────────────
+const reprovandoId = ref<string | null>(null)
+const anuncioToReprovar = ref<Produto | null>(null)
+const reprovarMotivo = ref('')
+const anuncioReprovarOpen = computed<boolean>({
+  get: () => anuncioToReprovar.value !== null,
+  set: (v) => { if (!v) anuncioToReprovar.value = null },
+})
+useBackButtonClose(anuncioReprovarOpen)
+
+function confirmarReprovar(p: Produto) {
+  reprovarMotivo.value = ''
+  anuncioToReprovar.value = p
+}
+
+async function doReprovarConfirmed() {
+  const p = anuncioToReprovar.value
+  if (!p) return
+  reprovandoId.value = p.id
+  try {
+    const r = await api.post(`/auth/produtos/${p.id}/reprovar`, { motivo: reprovarMotivo.value.trim() || undefined })
+    if (r.ok) {
+      pendentesAprovacao.value = pendentesAprovacao.value.filter((x) => x.id !== p.id)
+      anuncioToReprovar.value = null
+      message.success('Anúncio reprovado — quem enviou foi notificado')
+    } else {
+      const body = await r.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível reprovar o anúncio')
+    }
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    reprovandoId.value = null
+  }
+}
+
 // ── Histórico do anúncio (info icon em Meus/Nossos Anúncios) ────────────────
 interface HistoricoEvento { tipo: string; detalhe: string | null; em: string; usuario: { nome?: string | null; username_slug?: string | null } | null }
 const showHistorico = ref(false)
@@ -2797,6 +2884,7 @@ const HISTORICO_LABELS: Record<string, string> = {
   producao_desvinculada: 'Produção desvinculada',
   enviado_para_aprovacao: 'Enviado para aprovação (editado)',
   aprovado: 'Anúncio aprovado',
+  reprovado: 'Anúncio reprovado',
 }
 
 async function abrirHistorico(p: Produto) {
@@ -4010,6 +4098,29 @@ $tablet: 640px
   align-items: center
   gap: 8px
   margin-top: 8px
+
+// The approval queue's pair (Aprovar / Reprovar) instead spreads across the
+// footer — two peer decisions, neither the "default" one hugging an edge.
+// Scoped to a modifier because .anuncio-acoes is also the Pausar/Reativar row
+// on Nossos Anúncios, which keeps its space-between.
+.anuncio-acoes-aprovacao
+  justify-content: space-around
+  flex-wrap: wrap
+
+.reprovar-form
+  display: flex
+  flex-direction: column
+  gap: 12px
+
+.reprovar-hint
+  font-size: 0.8rem
+  color: rgba(255, 255, 255, 0.6)
+  line-height: 1.4
+
+.reprovar-acoes
+  display: flex
+  justify-content: space-around
+  gap: 8px
 
 // Shown in place of the Aprovar button to members who can see the queue but
 // lack the `produtos / aprovar` grant.

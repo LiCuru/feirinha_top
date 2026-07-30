@@ -127,11 +127,23 @@
                             </div>
                         </n-carousel>
 
-                        <!-- Barras: gasto (vermelho), ganho (verde) e saldo (cor pelo sinal). -->
+                        <!-- Barras: gasto (vermelho), ganho (verde) e saldo (cor pelo sinal).
+                             Each is labelled on the left, in a fixed-width column so all
+                             three tracks begin at the same x — bars that started where
+                             their own word ended could not be compared by eye. -->
                         <div class="especie-bars">
-                            <div class="bar-track"><div class="bar-fill bar-gasto" :style="{ width: pct(e.total) + '%' }" /></div>
-                            <div class="bar-track"><div class="bar-fill" :class="e.earned - e.total < 0 ? 'bar-gasto' : 'bar-earn'" :style="{ width: pct(Math.abs(e.earned - e.total)) + '%', opacity: 0.55 }" /></div>
-                            <div class="bar-track"><div class="bar-fill bar-earn" :style="{ width: pct(e.earned) + '%' }" /></div>
+                            <div class="bar-linha">
+                                <span class="bar-rotulo">Gasto</span>
+                                <div class="bar-track"><div class="bar-fill bar-gasto" :style="{ width: pct(e.total) + '%' }" /></div>
+                            </div>
+                            <div class="bar-linha">
+                                <span class="bar-rotulo">Saldo</span>
+                                <div class="bar-track"><div class="bar-fill" :class="e.earned - e.total < 0 ? 'bar-gasto' : 'bar-earn'" :style="{ width: pct(Math.abs(e.earned - e.total)) + '%', opacity: 0.55 }" /></div>
+                            </div>
+                            <div class="bar-linha">
+                                <span class="bar-rotulo">Ganho</span>
+                                <div class="bar-track"><div class="bar-fill bar-earn" :style="{ width: pct(e.earned) + '%' }" /></div>
+                            </div>
                         </div>
 
                         <!-- Gasto à esquerda (vermelho), saldo no centro, ganho à direita (verde).
@@ -329,10 +341,20 @@
                             </div>
                         </n-carousel>
 
+                        <!-- Same labelled, left-aligned bars as the espécie rows above. -->
                         <div class="especie-bars">
-                            <div class="bar-track"><div class="bar-fill bar-gasto" :style="{ width: pct(c.gasto) + '%' }" /></div>
-                            <div class="bar-track"><div class="bar-fill" :class="c.ganho - c.gasto < 0 ? 'bar-gasto' : 'bar-earn'" :style="{ width: pct(Math.abs(c.ganho - c.gasto)) + '%', opacity: 0.55 }" /></div>
-                            <div class="bar-track"><div class="bar-fill bar-earn" :style="{ width: pct(c.ganho) + '%' }" /></div>
+                            <div class="bar-linha">
+                                <span class="bar-rotulo">Gasto</span>
+                                <div class="bar-track"><div class="bar-fill bar-gasto" :style="{ width: pct(c.gasto) + '%' }" /></div>
+                            </div>
+                            <div class="bar-linha">
+                                <span class="bar-rotulo">Saldo</span>
+                                <div class="bar-track"><div class="bar-fill" :class="c.ganho - c.gasto < 0 ? 'bar-gasto' : 'bar-earn'" :style="{ width: pct(Math.abs(c.ganho - c.gasto)) + '%', opacity: 0.55 }" /></div>
+                            </div>
+                            <div class="bar-linha">
+                                <span class="bar-rotulo">Ganho</span>
+                                <div class="bar-track"><div class="bar-fill bar-earn" :style="{ width: pct(c.ganho) + '%' }" /></div>
+                            </div>
                         </div>
 
                         <!-- Same capped three-column shape as the espécie rows above. -->
@@ -1965,7 +1987,28 @@ onMounted(load)
     gap: 4px;
     margin: 2px 0 4px;
 }
+/* Label + track on one row. */
+.bar-linha {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+/* Fixed width, so every track starts at the same x regardless of the word in
+   front of it. Right-aligned so the gap to each bar is identical too. */
+.bar-rotulo {
+    flex: none;
+    width: 3rem;
+    text-align: right;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    opacity: 0.6;
+}
 .bar-track {
+    /* Was a block child filling .especie-bars; inside the flex row it has to be
+       told to take the remaining width. */
+    flex: 1;
+    min-width: 0;
     height: 8px;
     border-radius: 4px;
     background: rgba(255, 255, 255, 0.06);
@@ -2005,6 +2048,11 @@ onMounted(load)
     justify-content: space-between;
     align-items: baseline;
     gap: 8px;
+    /* Breathing room under the bars, so the figures read as their own block
+       rather than as a fourth bar row. .especie-row is a flex column, so this
+       does NOT collapse with .especie-bars' 4px bottom margin — the two add up
+       to a 14px break, well clear of the 4px gap between the bars themselves. */
+    margin-top: 10px;
     /* Safety net, same as .resumo-total: with non-shrinking columns an absurd
        amount pushes a column onto a second line instead of overlapping. */
     flex-wrap: wrap;

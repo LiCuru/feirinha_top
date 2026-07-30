@@ -27,6 +27,12 @@ Table usuario [headercolor: #4B82B0] {
   expert_verified_by uuid [ref: > usuario.id]
   expert_verified_at timestamp(3)
   perfil_publico boolean [not null, default: false, note: 'Opt-in public storefront. When true, /u/<slug> is viewable by logged-out visitors.']
+  horario_pedidos_inicio varchar(5) [note: 'HH:MM. With _fim/_dias, the window in which the seller accepts orders — listings only show in the feirinha inside it. All null = always visible.']
+  horario_pedidos_fim varchar(5) [note: 'HH:MM. Set/cleared together with _inicio.']
+  horario_pedidos_dias varchar(13) [note: 'CSV of weekday numbers 0-6 (0 = domingo), ascending. Null = every day.']
+  horario_entregas_inicio varchar(5) [note: 'HH:MM. Informational delivery window shown on the profile header.']
+  horario_entregas_fim varchar(5) [note: 'HH:MM. Set/cleared together with _inicio.']
+  horario_entregas_dias varchar(13) [note: 'CSV of weekday numbers 0-6 (0 = domingo), ascending. Null = every day.']
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
@@ -35,6 +41,7 @@ Table usuario_social_profile [headercolor: #4B82B0] {
   usuario_id uuid [not null, ref: > usuario.id]
   social_profile varchar(255) [not null]
   on_display boolean [not null, default: true]
+  publico boolean [not null, default: false, note: "Visible on the person's public profile when TRUE."]
   added_by uuid [not null, ref: > usuario.id]
   added_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted_by uuid [ref: > usuario.id]
@@ -94,6 +101,12 @@ Table grupo [headercolor: #9B59B6] {
   pix_key varchar(255)
   pix_key_type varchar(20)
   is_vendedor boolean [default: false]
+  horario_pedidos_inicio varchar(5) [note: 'HH:MM. With _fim/_dias, the window in which the grupo accepts orders — its listings only show in the feirinha inside it. All null = always visible.']
+  horario_pedidos_fim varchar(5) [note: 'HH:MM. Set/cleared together with _inicio.']
+  horario_pedidos_dias varchar(13) [note: 'CSV of weekday numbers 0-6 (0 = domingo), ascending. Null = every day.']
+  horario_entregas_inicio varchar(5) [note: 'HH:MM. Informational delivery window shown on the profile header.']
+  horario_entregas_fim varchar(5) [note: 'HH:MM. Set/cleared together with _inicio.']
+  horario_entregas_dias varchar(13) [note: 'CSV of weekday numbers 0-6 (0 = domingo), ascending. Null = every day.']
 }
 
 Table grupo_commission [headercolor: #9B59B6] {
@@ -647,6 +660,9 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers.
   compliance_attested_at timestamp(3) [note: 'When the seller declared this listing complies with Lei 10.711/2003 (required when semente_crioula=true)']
   aprovado_por uuid [ref: > usuario.id, note: 'Lens approval flow: who approved this group-branded listing (grupo produtos/aprovar grant); NULL on personal listings']
   aprovado_em timestamp(3) [note: 'When the group listing was approved; NULL = pending, hidden from the storefront']
+  reprovado_por uuid [ref: > usuario.id, note: 'Lens approval flow: who turned this group-branded listing down']
+  reprovado_em timestamp(3) [note: 'When it was turned down; NOT NULL removes it from the approval queue']
+  reprovado_motivo varchar(500) [note: 'Optional reason, sent as the body of the notificacao to whoever submitted the anuncio']
   vinculado_por uuid [ref: > usuario.id, note: 'Who last linked produção (plantio/colheita/processamento) to this listing — feeds the producao_vinculada history event']
   vinculado_em timestamp(3)
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -1724,6 +1740,7 @@ Table usuario_endereco [headercolor: #4B82B0] {
   endereco_id uuid [not null]
   modified_by uuid [not null]
   modification_type varchar(20) [not null]
+  publico boolean [not null, default: false, note: "Visible on the person's public profile when TRUE. Event-sourced like modification_type: the latest non-DELETE row for an endereco_id carries the current value."]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 

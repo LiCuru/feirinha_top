@@ -397,6 +397,8 @@ taskRouter.get('/auth/profile/full', ...A, userProfile_controllers_1.getFullProf
 taskRouter.put('/auth/profile/nome', ...A, (0, validation_1.validateBody)(validationPerfil_1.updateNomeBody), userProfile_controllers_1.updateNome);
 taskRouter.put('/auth/profile/bio', ...A, userProfile_controllers_1.updateBio);
 taskRouter.put('/auth/profile/slug', ...A, (0, validation_1.validateBody)(validationPerfil_1.updateSlugBody), userProfile_controllers_1.updateSlug);
+// Horário dos pedidos (gates the user's listings in the feirinha) + entregas.
+taskRouter.put('/auth/profile/horarios', ...A, (0, validation_1.validateBody)(validationPerfil_1.updateHorariosBody), userProfile_controllers_1.updateHorarios);
 taskRouter.put('/auth/profile/avatar', ...A, (0, validation_1.validateBody)(validationPerfil_1.setAvatarBody), userProfile_controllers_1.setAvatar);
 taskRouter.post('/auth/profile/enderecos/preview', ...A, (0, validation_1.validateBody)(validationPerfil_1.cepPreviewBody), userEndereco_controllers_1.previewCep);
 taskRouter.get('/auth/profile/enderecos', ...A, userEndereco_controllers_1.listEnderecos);
@@ -422,6 +424,8 @@ taskRouter.put('/auth/grupos/:grupoId', ...A, (0, validation_1.validateParams)(v
 // ── Grupo sub-resources ────────────────────────────────────────────────────
 taskRouter.put('/auth/grupos/:grupoId/nome', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateNomeBody), grupoSubresources_controllers_1.updateGrupoNome);
 taskRouter.put('/auth/grupos/:grupoId/bio', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateGrupoBioBody), grupo_controllers_1.updateGrupoBio);
+// Horário dos pedidos (gates the grupo's listings in the feirinha) + entregas.
+taskRouter.put('/auth/grupos/:grupoId/horarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateHorariosBody), grupo_controllers_1.updateGrupoHorarios);
 taskRouter.post('/auth/grupos/:grupoId/enderecos/preview', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.cepPreviewBody), grupoSubresources_controllers_1.previewGrupoCep);
 taskRouter.get('/auth/grupos/:grupoId/enderecos', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoSubresources_controllers_1.listGrupoEnderecos);
 taskRouter.post('/auth/grupos/:grupoId/enderecos', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.addEnderecoBody), grupoSubresources_controllers_1.addGrupoEndereco);
@@ -552,6 +556,9 @@ taskRouter.get('/auth/produtos/meus', ...A, marketplace_controllers_1.listMeusPr
 // Lens approval flow — fila de aprovação + stamp (grupo `produtos/aprovar`).
 taskRouter.get('/auth/produtos/aprovacao', ...A, marketplace_controllers_1.listProdutosPendentesAprovacao);
 taskRouter.post('/auth/produtos/:produtoId/aprovar', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.aprovarProduto);
+// The same queue's other outcome. Same grant (`produtos / aprovar`), checked in
+// the controller; the optional `motivo` becomes the submitter's notificacao.
+taskRouter.post('/auth/produtos/:produtoId/reprovar', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), (0, validation_1.validateBody)(validationPerfil_1.reprovarProdutoBody), marketplace_controllers_1.reprovarProduto);
 taskRouter.get('/auth/produtos/:produtoId/historico', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.getProdutoHistorico);
 taskRouter.post('/auth/produtos', ...A, (0, validation_1.validateBody)(validationPerfil_1.createProdutoBody), marketplace_controllers_1.createProduto);
 taskRouter.get('/auth/produtos/:produtoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.getProduto);

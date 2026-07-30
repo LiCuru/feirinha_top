@@ -114,10 +114,14 @@
                     :pode-remover-avatar="true"
                     slug-hint="Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres."
                     com-contatos
+                    com-endereco-principal
                     :whatsapps="whatsappsHeader"
                     :redes-sociais="sociaisHeader"
                     :enderecos="enderecosHeader"
                     :buscar-cep="buscarCepHeader"
+                    com-horarios
+                    :horario-pedidos="horarioPedidos"
+                    :horario-entregas="horarioEntregas"
                     @salvar="onSalvarIdentidade"
                     @trocar-avatar="handleTrocarLogo"
                     @remover-avatar="handleClearLogo"
@@ -128,6 +132,7 @@
                     @adicionar-endereco="handleAddEndereco"
                     @remover-endereco="handleRemoveEndereco"
                     @endereco-principal="handleSetEnderecoPrincipal"
+                    @salvar-horario="salvarHorario"
                 />
             </div>
 
@@ -273,6 +278,7 @@ import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto } from '../stores/GrupoContexto'
 import { useGrupoContatos } from '../utils/useGrupoContatos'
+import { useGrupoHorarios } from '../utils/useGrupoHorarios'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import GrupoPerfil from '../components/GrupoPerfil.vue'
 import AcessoTag from '../components/AcessoTag.vue'
@@ -342,7 +348,7 @@ const slugSaving = ref(false)
 // One flag for the header: any identity/contact save in flight disables it.
 const identidadeSaving = computed(() =>
   nomeSaving.value || bioSaving.value || slugSaving.value || logoSaving.value
-  || contatosSalvando.value,
+  || contatosSalvando.value || horariosSalvando.value,
 )
 
 
@@ -389,6 +395,14 @@ const {
   handleAddWhatsapp, handleRemoveWhatsapp,
 } = useGrupoContatos(grupoId)
 
+// ── Horários (pedidos / entregas) — shared with GrupoPerfil ──
+const {
+  horarioPedidos, horarioEntregas,
+  salvando: horariosSalvando,
+  aplicarDoGrupo: aplicarHorariosDoGrupo,
+  salvarHorario,
+} = useGrupoHorarios(grupoId)
+
 // ── Members / access ──
 const members             = ref<Member[]>([])
 const membersLoading      = ref(true)
@@ -431,6 +445,7 @@ async function loadGrupo() {
     const data = await res.json()
     grupo.value = data
     bioAtual.value = data.bio ?? ''
+    aplicarHorariosDoGrupo(data)
     basicForm.value = {
       cnpj:         data.cnpj ?? '',
       pix_key:      data.pix_key ?? '',

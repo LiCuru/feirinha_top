@@ -90,8 +90,9 @@ describe('GrupoPerfil — contact block', () => {
 // ── The same header on a PERSON's own profile ────────────────────────────────
 // AtualizarPerfil is far too heavy to mount here (2FA, senha, termos, avatar
 // upload…), so this exercises PerfilHeader directly with the props that view
-// passes: contacts on, but `contatosPublicaveis` false, because the profile
-// API ignores `publico` and has no `enderecos/:id/principal` route.
+// passes: contacts on WITH the público/privado flag (a person's contacts are
+// now publishable, same as a grupo's), but `comEnderecoPrincipal` off, because
+// there is no `/auth/profile/enderecos/:id/principal` route for a person.
 describe('PerfilHeader — contact block on a person\'s profile', () => {
     const mountHeader = (extra: Record<string, unknown> = {}) => mount(
         defineComponent({
@@ -102,7 +103,7 @@ describe('PerfilHeader — contact block on a person\'s profile', () => {
         {
             attrs: {
                 nome: 'Lígia', slug: 'ligia', bio: 'oi',
-                editavel: true, comContatos: true, contatosPublicaveis: false,
+                editavel: true, comContatos: true,
                 whatsapps: [{ id: 'w1', numero: '11999999999', publico: false }],
                 redesSociais: [{ id: 's1', perfil: '@ligia', publico: false }],
                 enderecos: [{ id: 'e1', texto: 'Praça da Sé · CEP 01001-000', publico: false, principal: false }],
@@ -127,19 +128,351 @@ describe('PerfilHeader — contact block on a person\'s profile', () => {
         w.unmount()
     })
 
-    it('hides the público tags and the "display this one" star', () => {
+    it('labels each contact público/privado, like a grupo\'s', () => {
         const w = mountHeader()
-        expect(w.text()).not.toContain('privado')
-        expect(w.text()).not.toContain('público')
-        // The star would POST to a route that does not exist for a person.
+        // One tag per contact — whatsapp, rede social, endereço.
+        expect(w.text().match(/privado/g) ?? []).toHaveLength(3)
+        w.unmount()
+    })
+
+    it('reflects a contact already marked público', () => {
+        const w = mountHeader({ whatsapps: [{ id: 'w1', numero: '11999999999', publico: true }] })
+        expect(w.text()).toContain('público')
+        w.unmount()
+    })
+
+    it('hides the "display this one" star, which a person has no route for', () => {
+        const w = mountHeader()
         expect(w.findAll('.ph-estrela')).toHaveLength(0)
         w.unmount()
     })
 
-    it('still shows them for a grupo, where both concepts are real', () => {
-        const w = mountHeader({ contatosPublicaveis: true })
-        expect(w.text()).toContain('privado')
+    it('shows the star for a grupo, where the concept is real', () => {
+        const w = mountHeader({ comEnderecoPrincipal: true })
         expect(w.findAll('.ph-estrela').length).toBeGreaterThan(0)
+        w.unmount()
+    })
+
+    it('drops the visibility tags entirely when the host has no such concept', () => {
+        const w = mountHeader({ contatosPublicaveis: false })
+        expect(w.text()).not.toContain('privado')
+        expect(w.text()).not.toContain('público')
+        w.unmount()
+    })
+})
+
+// ── nome / @slug / descrição edit in a modal ─────────────────────────────────
+// Same header, both hosts (a person and a grupo pass the identical `editavel`
+// props), so covering the component covers both. The modal is teleported to
+// body, hence the document-level assertions.
+describe('PerfilHeader — nome/slug/bio edit modal', () => {
+    const mountHeader = (extra: Record<string, unknown> = {}) => mount(
+        defineComponent({
+            components: { NMessageProvider, PerfilHeader },
+            template: '<n-message-provider><perfil-header v-bind="$attrs" /></n-message-provider>',
+            inheritAttrs: false,
+        }),
+        {
+            attrs: { nome: 'Lígia', slug: 'ligia', bio: 'oi', editavel: true, ...extra },
+            global: { plugins: [naive] },
+        },
+    )
+
+    /** The teleported modal lives on body, not inside the wrapper. */
+    const modalTexto = () => document.body.textContent ?? ''
+    const clicarLapis = async (w: ReturnType<typeof mountHeader>, titulo: string) => {
+        await w.find(`button[title="${titulo}"]`).trigger('click')
+        await flushPromises()
+    }
+    /** The mobile/system back button. */
+    const voltar = async () => {
+        window.dispatchEvent(new PopStateEvent('popstate'))
+        await flushPromises()
+    }
+
+    it.each([
+        ['Editar nome', 'Editar nome'],
+        ['Editar @', 'Editar @'],
+        ['Editar descrição', 'Editar descrição'],
+    ])('%s opens a modal instead of an inline input', async (titulo, tituloModal) => {
+        const w = mountHeader()
+        expect(modalTexto()).not.toContain(tituloModal)
+        await clicarLapis(w, titulo)
+        expect(modalTexto()).toContain(tituloModal)
+        // The value stays rendered in the header behind the modal — editing no
+        // longer swaps the text out for a field.
+        expect(w.text()).toContain('Lígia')
+        w.unmount()
+    })
+
+    it('closes on the mobile back button without saving', async () => {
+        const w = mountHeader()
+        await clicarLapis(w, 'Editar nome')
+        expect(modalTexto()).toContain('Editar nome')
+
+        await voltar()
+        expect(modalTexto()).not.toContain('Editar nome')
+        expect(w.findComponent(PerfilHeader).emitted('salvar')).toBeUndefined()
+        // Reopening proves the state actually reset (not just hidden).
+        await clicarLapis(w, 'Editar nome')
+        expect(modalTexto()).toContain('Editar nome')
+        w.unmount()
+    })
+
+    it('emits the edited field on Salvar', async () => {
+        const w = mountHeader()
+        await clicarLapis(w, 'Editar nome')
+
+        const input = document.body.querySelector('input') as HTMLInputElement
+        input.value = 'Lígia Curupana'
+        input.dispatchEvent(new Event('input'))
+        await flushPromises()
+
+        const salvar = [...document.body.querySelectorAll('button')]
+            .find((b) => b.textContent?.trim() === 'Salvar') as HTMLButtonElement
+        salvar.click()
+        await flushPromises()
+
+        expect(w.findComponent(PerfilHeader).emitted('salvar')).toEqual([
+            [{ campo: 'nome', valor: 'Lígia Curupana' }],
+        ])
+        w.unmount()
+    })
+
+    it('shows the slug hint inside the slug modal', async () => {
+        const w = mountHeader({ slugHint: 'apenas letras minúsculas' })
+        await clicarLapis(w, 'Editar @')
+        expect(modalTexto()).toContain('apenas letras minúsculas')
+        w.unmount()
+    })
+
+    it('offers no pencils at all on a read-only header', () => {
+        const w = mountHeader({ editavel: false })
+        expect(w.findAll('button[title^="Editar"]')).toHaveLength(0)
+        w.unmount()
+    })
+})
+
+// ── WhatsApp number field: keypad + '(DD) NNNNN-NNNN' mask ───────────────────
+describe('PerfilHeader — WhatsApp number field', () => {
+    const mountHeader = () => mount(
+        defineComponent({
+            components: { NMessageProvider, PerfilHeader },
+            template: '<n-message-provider><perfil-header v-bind="$attrs" /></n-message-provider>',
+            inheritAttrs: false,
+        }),
+        { attrs: { editavel: true, comContatos: true }, global: { plugins: [naive] } },
+    )
+
+    /** Opens the WhatsApp modal ("+ whatsapp" is the first add button). */
+    async function abrirModalWhatsapp(w: ReturnType<typeof mountHeader>) {
+        await w.findAll('.ph-add-btn')[0]!.trigger('click')
+        await flushPromises()
+        return document.body.querySelector('input[placeholder^="Ex: (11)"]') as HTMLInputElement
+    }
+
+    /** One keystroke: the browser appends to the input, then Vue re-masks it. */
+    async function digitar(input: HTMLInputElement, texto: string) {
+        for (const c of texto) {
+            input.value = input.value + c
+            input.dispatchEvent(new Event('input'))
+            await flushPromises()
+        }
+    }
+
+    it('marks the field as a telephone input so mobile opens the keypad', async () => {
+        const w = mountHeader()
+        const input = await abrirModalWhatsapp(w)
+        expect(input).toBeTruthy()
+        expect(input.getAttribute('type')).toBe('tel')
+        expect(input.getAttribute('inputmode')).toBe('tel')
+        w.unmount()
+    })
+
+    it('masks bare digits into (DD) NNNNN-NNNN as they are typed', async () => {
+        const w = mountHeader()
+        const input = await abrirModalWhatsapp(w)
+        await digitar(input, '11912345678')
+        expect(input.value).toBe('(11) 91234-5678')
+        w.unmount()
+    })
+
+    it('puts the DDD in parentheses from the third digit on', async () => {
+        const w = mountHeader()
+        const input = await abrirModalWhatsapp(w)
+        await digitar(input, '119')
+        expect(input.value).toBe('(11) 9')
+        w.unmount()
+    })
+
+    it('lays out a 10-digit landline as (DD) NNNN-NNNN', async () => {
+        const w = mountHeader()
+        const input = await abrirModalWhatsapp(w)
+        await digitar(input, '1132654321')
+        expect(input.value).toBe('(11) 3265-4321')
+        w.unmount()
+    })
+
+    it('prefixes +CC once the entry passes 11 digits', async () => {
+        const w = mountHeader()
+        const input = await abrirModalWhatsapp(w)
+        await digitar(input, '5511912345678')
+        expect(input.value).toBe('+55 (11) 91234-5678')
+        w.unmount()
+    })
+
+    it('emits the masked number (the API stores it as digits)', async () => {
+        const w = mountHeader()
+        const input = await abrirModalWhatsapp(w)
+        await digitar(input, '11912345678')
+
+        const adicionar = [...document.body.querySelectorAll('button')]
+            .find((b) => b.textContent?.trim() === 'Adicionar') as HTMLButtonElement
+        adicionar.click()
+        await flushPromises()
+
+        expect(w.findComponent(PerfilHeader).emitted('adicionar-whatsapp')).toEqual([
+            [{ numero: '(11) 91234-5678', publico: false }],
+        ])
+        w.unmount()
+    })
+
+    it('masks the CEP as NNNNN-NNN and looks it up with bare digits', async () => {
+        const buscarCep = vi.fn(async () => 'Praça da Sé · São Paulo/SP')
+        const w = mount(
+            defineComponent({
+                components: { NMessageProvider, PerfilHeader },
+                template: '<n-message-provider><perfil-header v-bind="$attrs" /></n-message-provider>',
+                inheritAttrs: false,
+            }),
+            { attrs: { editavel: true, comContatos: true, buscarCep }, global: { plugins: [naive] } },
+        )
+
+        // "+ Endereço" is the third add button.
+        await w.findAll('.ph-add-btn')[2]!.trigger('click')
+        await flushPromises()
+
+        const cep = document.body.querySelector('input[placeholder^="CEP"]') as HTMLInputElement
+        expect(cep.getAttribute('inputmode')).toBe('numeric')
+
+        for (const c of '01001000') {
+            cep.value = cep.value + c
+            cep.dispatchEvent(new Event('input'))
+            await flushPromises()
+            // The hyphen must not show up before there is a digit after it.
+            expect(cep.value.endsWith('-')).toBe(false)
+        }
+        expect(cep.value).toBe('01001-000')
+
+        // The mask is display-only: the lookup still receives 8 bare digits.
+        cep.dispatchEvent(new Event('blur'))
+        await flushPromises()
+        expect(buscarCep).toHaveBeenCalledWith('01001000')
+        w.unmount()
+    })
+
+    it('no longer offers a free-text working-hours field on the address', async () => {
+        const w = mount(
+            defineComponent({
+                components: { NMessageProvider, PerfilHeader },
+                template: '<n-message-provider><perfil-header v-bind="$attrs" /></n-message-provider>',
+                inheritAttrs: false,
+            }),
+            { attrs: { editavel: true, comContatos: true }, global: { plugins: [naive] } },
+        )
+        await w.findAll('.ph-add-btn')[2]!.trigger('click')
+        await flushPromises()
+
+        const placeholders = [...document.body.querySelectorAll('input')].map((i) => i.getAttribute('placeholder') ?? '')
+        expect(placeholders.some((p) => /hor[áa]rio/i.test(p))).toBe(false)
+        // The fields that remain.
+        expect(placeholders.some((p) => p.startsWith('CEP'))).toBe(true)
+        expect(placeholders.some((p) => p.startsWith('Complemento'))).toBe(true)
+        expect(placeholders.some((p) => p.startsWith('Apelido'))).toBe(true)
+        w.unmount()
+    })
+
+    it('omits horario from the add-endereço payload', async () => {
+        const buscarCep = vi.fn(async () => 'Praça da Sé · São Paulo/SP')
+        const w = mount(
+            defineComponent({
+                components: { NMessageProvider, PerfilHeader },
+                template: '<n-message-provider><perfil-header v-bind="$attrs" /></n-message-provider>',
+                inheritAttrs: false,
+            }),
+            { attrs: { editavel: true, comContatos: true, buscarCep }, global: { plugins: [naive] } },
+        )
+        await w.findAll('.ph-add-btn')[2]!.trigger('click')
+        await flushPromises()
+
+        const cep = document.body.querySelector('input[placeholder^="CEP"]') as HTMLInputElement
+        cep.value = '01001000'
+        cep.dispatchEvent(new Event('input'))
+        await flushPromises()
+        cep.dispatchEvent(new Event('blur'))
+        await flushPromises()
+
+        const adicionar = [...document.body.querySelectorAll('button')]
+            .find((b) => b.textContent?.trim() === 'Adicionar') as HTMLButtonElement
+        adicionar.click()
+        await flushPromises()
+
+        const payload = w.findComponent(PerfilHeader).emitted('adicionar-endereco')?.[0]?.[0] as Record<string, unknown>
+        expect(payload).toBeTruthy()
+        expect(Object.keys(payload).sort()).toEqual(['cep', 'complemento', 'nome', 'publico'])
+        w.unmount()
+    })
+
+    it('shows the CEP hyphen only from the sixth digit', async () => {
+        const w = mount(
+            defineComponent({
+                components: { NMessageProvider, PerfilHeader },
+                template: '<n-message-provider><perfil-header v-bind="$attrs" /></n-message-provider>',
+                inheritAttrs: false,
+            }),
+            { attrs: { editavel: true, comContatos: true }, global: { plugins: [naive] } },
+        )
+        await w.findAll('.ph-add-btn')[2]!.trigger('click')
+        await flushPromises()
+
+        const cep = document.body.querySelector('input[placeholder^="CEP"]') as HTMLInputElement
+        const digitar = async (t: string) => {
+            cep.value = t
+            cep.dispatchEvent(new Event('input'))
+            await flushPromises()
+        }
+        await digitar('01001')
+        expect(cep.value).toBe('01001')
+        await digitar('010010')
+        expect(cep.value).toBe('01001-0')
+        // Extra digits past 8 are dropped rather than appended.
+        await digitar('010010009999')
+        expect(cep.value).toBe('01001-000')
+        w.unmount()
+    })
+
+    it('removes one digit per backspace instead of sticking on a separator', async () => {
+        const w = mountHeader()
+        const input = await abrirModalWhatsapp(w)
+        await digitar(input, '119')
+        expect(input.value).toBe('(11) 9')
+
+        // Backspacing the '9' leaves '(11) ' — whose trailing separator the mask
+        // would otherwise re-add forever.
+        input.value = '(11) '
+        input.dispatchEvent(new Event('input'))
+        await flushPromises()
+        expect(input.value).toBe('(11')
+
+        input.value = '(1'
+        input.dispatchEvent(new Event('input'))
+        await flushPromises()
+        expect(input.value).toBe('(1')
+
+        input.value = '('
+        input.dispatchEvent(new Event('input'))
+        await flushPromises()
+        expect(input.value).toBe('')
         w.unmount()
     })
 })

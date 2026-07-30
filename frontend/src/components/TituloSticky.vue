@@ -102,9 +102,10 @@ $tablet: 640px
   left: 50%
   transform: translateX(-50%)
   width: 100vw
-  // Above scrolling content, but BELOW AcessoTag (z 20) so a screen's access
-  // badge (top-right, same band) stays visible over the strip instead of being
-  // covered by it.
+  // Above scrolling content, but below AcessoTag (z 20). The two no longer
+  // share a band — the badge measures this strip's height and starts below it —
+  // so the ordering is now only a safety net for the frame before that
+  // measurement lands.
   z-index: 15
   display: flex
   align-items: center

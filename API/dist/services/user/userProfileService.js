@@ -4,6 +4,7 @@ exports.UserProfileService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const slugValidation_1 = require("../../utils/slugValidation");
+const horarioComercial_1 = require("../../utils/horarioComercial");
 class UserProfileService {
     /**
      * Append a new name row to usuario_nome. Latest row by timestamp = current name.
@@ -99,6 +100,12 @@ class UserProfileService {
                 email: true,
                 username_slug: true,
                 website: true,
+                horario_pedidos_inicio: true,
+                horario_pedidos_fim: true,
+                horario_pedidos_dias: true,
+                horario_entregas_inicio: true,
+                horario_entregas_fim: true,
+                horario_entregas_dias: true,
                 usuario_nomes: {
                     orderBy: { timestamp: 'desc' },
                     take: 1,
@@ -121,6 +128,26 @@ class UserProfileService {
             bio: usuario_bios[0]?.bio ?? null,
             avatar_url: avatarUrl,
         };
+    }
+    /**
+     * Set/clear the seller's daily windows ('HH:MM' pairs). The pedidos window
+     * gates the user's listings in the feirinha; entregas is informational.
+     * Fields absent from `input` are left untouched.
+     */
+    static async updateHorarios(usuarioId, input) {
+        const patch = (0, horarioComercial_1.buildHorariosPatch)(input);
+        return prismaClient_1.prisma.usuario.update({
+            where: { id: usuarioId },
+            data: patch,
+            select: {
+                horario_pedidos_inicio: true,
+                horario_pedidos_fim: true,
+                horario_pedidos_dias: true,
+                horario_entregas_inicio: true,
+                horario_entregas_fim: true,
+                horario_entregas_dias: true,
+            },
+        });
     }
 }
 exports.UserProfileService = UserProfileService;

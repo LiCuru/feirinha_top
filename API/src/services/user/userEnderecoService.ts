@@ -33,7 +33,10 @@ export class UserEnderecoService {
 
         return Array.from(latestByEnderecoId.values())
             .filter((ev) => ev.modification_type !== 'DELETE')
-            .map((ev) => ({ ...ev.endereco, link_timestamp: ev.timestamp }));
+            // `publico` lives on the link event, not on endereco (the same CEP
+            // can be linked by several people with different visibility), so it
+            // is spread in from the event AFTER the endereco fields.
+            .map((ev) => ({ ...ev.endereco, publico: ev.publico, link_timestamp: ev.timestamp }));
     }
 
     /**
@@ -46,6 +49,7 @@ export class UserEnderecoService {
         cep: string,
         complemento?: string,
         nome?: string,
+        publico = false,
     ) {
         const endereco = await enderecoService.createEndereco({
             cep,
@@ -60,10 +64,11 @@ export class UserEnderecoService {
                 endereco_id: endereco.id,
                 modified_by: usuarioId,
                 modification_type: 'CREATE',
+                publico,
             },
         });
 
-        return endereco;
+        return { ...endereco, publico };
     }
 
     /**

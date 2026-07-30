@@ -38,6 +38,15 @@ model Usuario {
   two_factor_recovery_token    String?   @db.VarChar(64)
   two_factor_recovery_expires  DateTime? @db.Timestamp(3)
   perfil_publico               Boolean   @default(false)
+  // 'HH:MM' pairs + weekday CSV '0-6' (América/São Paulo, 0 = domingo, null =
+  // every day). The pedidos window gates the feirinha (all null = listings
+  // always visible); entregas is informational.
+  horario_pedidos_inicio       String?   @db.VarChar(5)
+  horario_pedidos_fim          String?   @db.VarChar(5)
+  horario_pedidos_dias         String?   @db.VarChar(13)
+  horario_entregas_inicio      String?   @db.VarChar(5)
+  horario_entregas_fim         String?   @db.VarChar(5)
+  horario_entregas_dias        String?   @db.VarChar(13)
   created_at                   DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
@@ -224,6 +233,8 @@ model UsuarioSocialProfile {
   usuario_id     String    @db.Uuid
   social_profile String    @db.VarChar(255)
   on_display     Boolean   @default(true)
+  // Visible on the person's public profile when true (private by default).
+  publico        Boolean   @default(false)
   added_by       String    @db.Uuid
   added_at       DateTime  @default(now()) @db.Timestamp(3)
   deleted_by     String?   @db.Uuid
@@ -242,6 +253,8 @@ model UsuarioWhatsapp {
   usuario_id      String    @db.Uuid
   whatsapp_number String    @db.VarChar(30)
   on_display      Boolean   @default(true)
+  // Visible on the person's public profile when true (private by default).
+  publico         Boolean   @default(false)
   added_by        String    @db.Uuid
   added_at        DateTime  @default(now()) @db.Timestamp(3)
   deleted_by      String?   @db.Uuid
@@ -787,6 +800,13 @@ model Grupo {
   pix_key       String?  @db.VarChar(255)
   pix_key_type  String?  @db.VarChar(20)
   is_vendedor   Boolean  @default(false)
+  // Same semantics as Usuario's horario_* columns.
+  horario_pedidos_inicio  String? @db.VarChar(5)
+  horario_pedidos_fim     String? @db.VarChar(5)
+  horario_pedidos_dias    String? @db.VarChar(13)
+  horario_entregas_inicio String? @db.VarChar(5)
+  horario_entregas_fim    String? @db.VarChar(5)
+  horario_entregas_dias   String? @db.VarChar(13)
 
   // Relations
   criador               Usuario?                           @relation(fields: [created_by], references: [id], onDelete: SetNull)
@@ -1255,6 +1275,13 @@ model ProdutoVenda {
   // them. NULL on personal listings — they need no approval.
   aprovado_por           String?   @db.Uuid
   aprovado_em            DateTime? @db.Timestamp(3)
+  // The other outcome of that queue: turned down, by whom, when, and optionally
+  // why. `reprovado_em` NOT NULL takes the listing out of the pending queue;
+  // an edit clears both stamps so a fixed anúncio comes back for a fresh
+  // decision. The motivo becomes the body of the submitter's notificacao.
+  reprovado_por          String?   @db.Uuid
+  reprovado_em           DateTime? @db.Timestamp(3)
+  reprovado_motivo       String?   @db.VarChar(500)
   // Who last linked produção (plantio/colheita/processamento) to this listing
   // and when — feeds the "producao_vinculada" event in the history log.
   vinculado_por          String?   @db.Uuid
@@ -2555,6 +2582,10 @@ model UsuarioEndereco {
   endereco_id       String   @db.Uuid
   modified_by       String   @db.Uuid
   modification_type String   @db.VarChar(20)
+  // Visible on the person's public profile when true (private by default).
+  // Event-sourced like modification_type: the latest non-DELETE row for an
+  // endereco_id carries its current visibility.
+  publico           Boolean  @default(false)
   timestamp         DateTime @default(now()) @db.Timestamp(3)
 
   // Relations

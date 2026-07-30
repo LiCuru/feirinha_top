@@ -2,6 +2,7 @@ import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { GrupoAuthService } from './grupoAuthService';
 import { assertSlugAvailable } from '../../utils/slugValidation';
+import { buildHorariosPatch, HorariosInput } from '../../utils/horarioComercial';
 
 const PIX_KEY_TYPES = new Set(['cpf', 'cnpj', 'email', 'telefone', 'aleatoria']);
 
@@ -179,6 +180,12 @@ export class GrupoService {
                 pix_key: true,
                 pix_key_type: true,
                 is_vendedor: true,
+                horario_pedidos_inicio: true,
+                horario_pedidos_fim: true,
+                horario_pedidos_dias: true,
+                horario_entregas_inicio: true,
+                horario_entregas_fim: true,
+                horario_entregas_dias: true,
                 grupo_nomes: {
                     orderBy: { created_at: 'desc' },
                     take: 1,
@@ -354,5 +361,27 @@ export class GrupoService {
         }
 
         return this.getById(grupoId, userId);
+    }
+
+    /**
+     * Set/clear the grupo's daily windows ('HH:MM' pairs) — same semantics as
+     * UserProfileService.updateHorarios: the pedidos window gates the grupo's
+     * listings in the feirinha; entregas is informational.
+     */
+    static async updateHorarios(grupoId: string, userId: string, input: HorariosInput) {
+        await GrupoAuthService.assertCanManage(userId, grupoId);
+        const patch = buildHorariosPatch(input);
+        return prisma.grupo.update({
+            where: { id: grupoId },
+            data: patch,
+            select: {
+                horario_pedidos_inicio: true,
+                horario_pedidos_fim: true,
+                horario_pedidos_dias: true,
+                horario_entregas_inicio: true,
+                horario_entregas_fim: true,
+                horario_entregas_dias: true,
+            },
+        });
     }
 }

@@ -29,7 +29,7 @@ const addWhatsapp = async (req, res) => {
             res.status(400).json({ error: 'whatsapp_number é obrigatório' });
             return;
         }
-        const result = await userWhatsappService_1.UserWhatsappService.add(String(req.user.id), whatsapp_number);
+        const result = await userWhatsappService_1.UserWhatsappService.add(String(req.user.id), whatsapp_number, req.body?.publico === true);
         res.status(201).json({ message: 'WhatsApp adicionado', whatsapp: result });
     }
     catch (error) {

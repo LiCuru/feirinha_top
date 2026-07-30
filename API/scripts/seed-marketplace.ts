@@ -34,6 +34,10 @@
  *     above (paid → seller, delivery → buyer, refund → buyer, etc.).
  *   • Phase 11b — chat threads with a few back-and-forth messages on three
  *     orders (one pending, one paid, one delivered).
+ *   • Horários — working hours on sellers/grupos: Maria seg–sáb 06:00–12:00
+ *     and Ana every day 07:00–19:00 (pedidos), the Associação seg–sex
+ *     08:00–18:00; José and the Rede have none, so their listings show around
+ *     the clock (the "not set" path).
  *
  * EFI PIX is *stubbed in-process* (the same shape the Jest suite uses) so this
  * runs without real credentials and never hits Efí. Pass `--with-efi` to leave
@@ -41,10 +45,16 @@
  * actually set.
  *
  * Usage (from API/):
- *   npx ts-node scripts/seed-marketplace.ts             # uses .env.test (default)
- *   npx ts-node scripts/seed-marketplace.ts --env prod  # uses .env
- *   npx ts-node scripts/seed-marketplace.ts --reset     # wipe seeded users + reseed
+ *   npx ts-node scripts/seed-marketplace.ts               # uses .env.test (default)
+ *   npx ts-node scripts/seed-marketplace.ts --env prod    # uses .env
+ *   npx ts-node scripts/seed-marketplace.ts --env docker  # uses .env.docker (o banco do compose)
+ *   npx ts-node scripts/seed-marketplace.ts --reset       # wipe seeded users + reseed
  *   npm run seed:marketplace
+ *   npm run seed:marketplace:docker                       # mesmo banco, de dentro ou de fora do container
+ *
+ * `--env <nome>` carrega `.env.<nome>`. Um DATABASE_URL já presente no
+ * ambiente vence qualquer arquivo — é o que acontece dentro do container `api`,
+ * onde o compose já injeta o .env.docker inteiro via `env_file`.
  *
  * Idempotent: re-running creates only what's missing. `--reset` drops every row
  * the seed previously created (cascade-wise) and starts fresh.
@@ -52,17 +62,44 @@
 
 import * as dotenv from 'dotenv';
 import * as path from 'path';
+import * as fs from 'fs';
 import { randomUUID } from 'crypto';
 import bcrypt from 'bcrypt';
 
-// DATABASE_URL already in environment takes priority over any file.
+// DATABASE_URL already in environment takes priority over any file. That is
+// the case inside the api container, where compose injects API/.env.docker via
+// `env_file` — so `docker exec api npm run seed:marketplace` already runs with
+// every value from that file and never reaches this branch.
 if (!process.env.DATABASE_URL) {
     const envFlag = process.argv.includes('--env')
         ? process.argv[process.argv.indexOf('--env') + 1]
         : null;
-    const envFile = envFlag === 'prod' ? '.env' : '.env.test';
-    dotenv.config({ path: path.resolve(__dirname, '..', envFile) });
+    // `prod` → .env, no flag → .env.test, any other name → `.env.<name>`
+    // (so `--env docker` loads .env.docker without another case here).
+    const envFile = !envFlag ? '.env.test'
+        : envFlag === 'prod' ? '.env'
+        : envFlag === 'test' ? '.env.test'
+        : `.env.${envFlag.replace(/^\.env\.?/, '')}`;
+    const envPath = path.resolve(__dirname, '..', envFile);
+    if (!fs.existsSync(envPath)) {
+        // dotenv fails silently on a missing file, which then surfaces much
+        // later as the connection timeout below — say it here instead.
+        console.error(`[seed-marketplace] ${envFile} não encontrado em ${envPath}`);
+        process.exit(1);
+    }
+    dotenv.config({ path: envPath });
     console.log(`[seed-marketplace] Loaded ${envFile}`);
+
+    // .env.docker is written for the compose network, where Postgres answers
+    // at `database:5432`. That hostname doesn't resolve on the host, so when
+    // the seed runs outside a container, aim it at the port compose publishes.
+    // The marker is `/.dockerenv`, not RUNNING_IN_DOCKER: .env.docker sets that
+    // variable to true, so by this point it says "true" on the host as well.
+    const url = process.env.DATABASE_URL;
+    if (url && url.includes('database:5432') && !fs.existsSync('/.dockerenv')) {
+        process.env.DATABASE_URL = url.replace('database:5432', 'localhost:5432');
+        console.log('[seed-marketplace] Rodando fora do Docker: database:5432 → localhost:5432');
+    }
 } else {
     console.log('[seed-marketplace] Using DATABASE_URL from environment');
 }
@@ -73,7 +110,7 @@ if (!process.env.DATABASE_URL) {
 const _maskedUrl = (process.env.DATABASE_URL ?? '(unset)')
     .replace(/(:\/\/[^:]+:)[^@]+(@)/, '$1***$2');
 console.log(`[seed-marketplace] Target DB: ${_maskedUrl}`);
-console.log('[seed-marketplace] (override with `unset DATABASE_URL` to fall back to .env.test)');
+console.log('[seed-marketplace] (`unset DATABASE_URL` to fall back to a file; `--env docker` for .env.docker)');
 
 import { prisma } from '../src/prismaClient';
 import { ProdutoVendaService } from '../src/services/marketplace/produtoVendaService';
@@ -160,10 +197,38 @@ const LISTINGS: SeedListing[] = [
     { sellerEmail: 'ana.seller@example.com',   titulo: 'Muda de Pimenta Dedo-de-Moça',  descricao: 'Vaso 11cm, já com primeiros frutinhos.',                 preco: 18.0, unidade: 'vaso',     quantidade_disponivel: 16, fotoKeywords: ['seedling', 'plant'] },
 ];
 
+// ─── Horários de funcionamento ('HH:MM' + dias da semana) ────────────────────
+// 'horário dos pedidos' gates the feirinha: the seller's listings only show
+// while the current moment (weekday + time) is inside the window. 'horário
+// das entregas' is informational (profile header). Dias: 0 = domingo … 6 =
+// sábado, omitted = every day. José and the segundo grupo deliberately have
+// NO window, covering the "not set → always visible" path; Ana has hours on
+// every day; Maria and the Associação restrict weekdays too.
+interface SeedHorarios {
+    pedidos?: [string, string];
+    pedidosDias?: number[];
+    entregas?: [string, string];
+    entregasDias?: number[];
+}
+const USER_HORARIOS: Record<string, SeedHorarios> = {
+    'maria.seller@example.com': {
+        pedidos: ['06:00', '12:00'], pedidosDias: [1, 2, 3, 4, 5, 6],   // seg–sáb
+        entregas: ['08:00', '14:00'], entregasDias: [3, 6],             // qua e sáb
+    },
+    'ana.seller@example.com': { pedidos: ['07:00', '19:00'], entregas: ['09:00', '21:00'] },
+};
+// Keyed by grupo slug (set at creation in the lens phases below).
+const GRUPO_HORARIOS: Record<string, SeedHorarios> = {
+    'associacao-feirinha-da-esquina': {
+        pedidos: ['08:00', '18:00'], pedidosDias: [1, 2, 3, 4, 5],      // seg–sex
+        entregas: ['10:00', '16:00'], entregasDias: [1, 2, 3, 4, 5],
+    },
+};
+
 // Tracks every entity the seed created so the final summary can be honest about
 // "created" vs "skipped (already existed)".
 const counters = {
-    usuarios: 0, bios: 0, listings: 0, listings_vinculados: 0, imagens: 0, enderecos: 0,
+    usuarios: 0, bios: 0, listings: 0, listings_vinculados: 0, imagens: 0, enderecos: 0, horarios: 0,
     plantas: 0, plantios: 0, colheitas: 0, processamentos: 0, gastos: 0, nomes_populares: 0,
     compras_pending: 0, compras_paid: 0, compras_separado: 0, compras_conferido: 0,
     compras_entregue: 0, compras_nao_entregue: 0, compras_reembolsado: 0,
@@ -236,6 +301,45 @@ async function findOrCreateUser(u: SeedUser): Promise<string> {
     counters.usuarios++;
     counters.bios++;
     return created.id;
+}
+
+/**
+ * Backfill the seeded working hours (usuario + grupo). Idempotent AND
+ * non-clobbering: a seller/grupo that already has any of the four horario
+ * columns set is skipped, so re-runs backfill older seeds without overwriting
+ * hours tweaked by hand through the UI.
+ */
+async function ensureHorarios(byEmail: Record<string, string>): Promise<void> {
+    const paraPatch = (h: SeedHorarios) => ({
+        ...(h.pedidos ? { horario_pedidos_inicio: h.pedidos[0], horario_pedidos_fim: h.pedidos[1] } : {}),
+        ...(h.pedidosDias ? { horario_pedidos_dias: h.pedidosDias.join(',') } : {}),
+        ...(h.entregas ? { horario_entregas_inicio: h.entregas[0], horario_entregas_fim: h.entregas[1] } : {}),
+        ...(h.entregasDias ? { horario_entregas_dias: h.entregasDias.join(',') } : {}),
+    });
+    const temAlgum = (r: { horario_pedidos_inicio: string | null; horario_pedidos_fim: string | null; horario_entregas_inicio: string | null; horario_entregas_fim: string | null }) =>
+        !!(r.horario_pedidos_inicio || r.horario_pedidos_fim || r.horario_entregas_inicio || r.horario_entregas_fim);
+    const selectHorarios = {
+        horario_pedidos_inicio: true, horario_pedidos_fim: true,
+        horario_entregas_inicio: true, horario_entregas_fim: true,
+    } as const;
+
+    for (const [email, h] of Object.entries(USER_HORARIOS)) {
+        const id = byEmail[email];
+        if (!id) continue;
+        const atual = await prisma.usuario.findUnique({ where: { id }, select: selectHorarios });
+        if (!atual || temAlgum(atual)) { substep(`horários de ${email} (já definidos)`); continue; }
+        await prisma.usuario.update({ where: { id }, data: paraPatch(h) });
+        substep(`horários de ${email}: pedidos ${h.pedidos?.join('–') ?? '—'} · entregas ${h.entregas?.join('–') ?? '—'}`);
+        counters.horarios++;
+    }
+    for (const [slug, h] of Object.entries(GRUPO_HORARIOS)) {
+        const grupo = await prisma.grupo.findUnique({ where: { username_slug: slug }, select: { id: true, ...selectHorarios } });
+        if (!grupo) continue;
+        if (temAlgum(grupo)) { substep(`horários do grupo @${slug} (já definidos)`); continue; }
+        await prisma.grupo.update({ where: { id: grupo.id }, data: paraPatch(h) });
+        substep(`horários do grupo @${slug}: pedidos ${h.pedidos?.join('–') ?? '—'} · entregas ${h.entregas?.join('–') ?? '—'}`);
+        counters.horarios++;
+    }
 }
 
 async function ensureEndereco(userId: string, cep: string, logradouro: string, bairro: string): Promise<string> {
@@ -1262,6 +1366,11 @@ async function main(): Promise<void> {
     step('Nomes populares das espécies…');
     await seedNomesPopulares(byEmail);
 
+    // Working hours — after the grupos exist (the grupo entries key on slug).
+    // Runs before the jaTem bail so re-runs backfill an already-seeded DB.
+    step('Horários de pedidos/entregas (usuários + grupos)…');
+    await ensureHorarios(byEmail);
+
     // Bail out of the order/review/chat block if any compra already exists for
     // these buyers — that means a previous run already covered all of this.
     const jaTem = await prisma.compra.count({
@@ -1510,6 +1619,7 @@ function printSummary(): void {
     console.log(`    processamentos criados  : ${counters.processamentos}`);
     console.log(`    gastos registrados      : ${counters.gastos}`);
     console.log(`    nomes populares         : ${counters.nomes_populares}`);
+    console.log(`    horários definidos      : ${counters.horarios}`);
     console.log(`    endereços de entrega    : ${counters.enderecos}`);
     console.log( '    compras por status:');
     console.log(`       pending              : ${counters.compras_pending}`);

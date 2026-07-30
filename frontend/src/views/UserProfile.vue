@@ -134,6 +134,46 @@
         </div>
       </div>
       <p v-if="bio" class="seller-bio">{{ bio }}</p>
+
+      <!--
+        Contacts this person marked público. The API double-gates them (the
+        contact must be público AND `perfil_publico` on), so anything that
+        arrives here is already cleared for public view — no filtering to do
+        client-side. Same layout as PerfilHeader's read-only contact block, so
+        a person and a grupo storefront read identically.
+      -->
+      <div v-if="temContatos" class="seller-contatos">
+        <a
+          v-for="w in whatsapps"
+          :key="'w-' + w.id"
+          class="seller-contato seller-contato-link"
+          :href="linkWhatsapp(w.whatsapp_number)"
+          target="_blank"
+          rel="noopener"
+        >
+          <span class="seller-contato-icone"><svg viewBox="0 0 24 24" fill="currentColor"><path :d="WHATSAPP_PATH" /></svg></span>
+          <span class="seller-contato-texto">{{ formatarTelefone(w.whatsapp_number) }}</span>
+        </a>
+
+        <component
+          :is="linkSocial(s.social_profile) ? 'a' : 'div'"
+          v-for="s in redesSociais"
+          :key="'s-' + s.id"
+          class="seller-contato"
+          :class="{ 'seller-contato-link': !!linkSocial(s.social_profile) }"
+          :href="linkSocial(s.social_profile) ?? undefined"
+          :target="linkSocial(s.social_profile) ? '_blank' : undefined"
+          rel="noopener"
+        >
+          <span class="seller-contato-icone"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10.59,13.41C11,13.8 11,14.44 10.59,14.83C10.2,15.22 9.56,15.22 9.17,14.83C7.22,12.88 7.22,9.71 9.17,7.76V7.76L12.71,4.22C14.66,2.27 17.83,2.27 19.78,4.22C21.73,6.17 21.73,9.34 19.78,11.29L18.29,12.78C18.3,11.96 18.17,11.14 17.89,10.36L18.36,9.88C19.54,8.71 19.54,6.81 18.36,5.64C17.19,4.46 15.29,4.46 14.12,5.64L10.59,9.17C9.41,10.34 9.41,12.24 10.59,13.41M13.41,9.17C13.8,8.78 14.44,8.78 14.83,9.17C16.78,11.12 16.78,14.29 14.83,16.24V16.24L11.29,19.78C9.34,21.73 6.17,21.73 4.22,19.78C2.27,17.83 2.27,14.66 4.22,12.71L5.71,11.22C5.7,12.04 5.83,12.86 6.11,13.65L5.64,14.12C4.46,15.29 4.46,17.19 5.64,18.36C6.81,19.54 8.71,19.54 9.88,18.36L13.41,14.83C14.59,13.66 14.59,11.76 13.41,10.59C13,10.2 13,9.56 13.41,9.17Z" /></svg></span>
+          <span class="seller-contato-texto">{{ s.social_profile }}</span>
+        </component>
+
+        <div v-for="e in enderecos" :key="'e-' + e.id" class="seller-contato">
+          <span class="seller-contato-icone"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5M12,2A7,7 0 0,0 5,9C5,14.25 12,22 12,22C12,22 19,14.25 19,9A7,7 0 0,0 12,2Z" /></svg></span>
+          <span class="seller-contato-texto">{{ textoEndereco(e) }}</span>
+        </div>
+      </div>
     </div>
 
     <div class="container">
@@ -192,6 +232,7 @@ import { useChatStore } from '../stores/ChatStore'
 import ProdutoCard from '../components/ProdutoCard.vue'
 import ChatModal from '../components/ChatModal.vue'
 import API_BASE from '../environment/environment'
+import { formatarTelefone, linkWhatsapp, linkSocial } from '../utils/contatoFormat'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
 interface ProdutoImg { id: string; imagem_url: string | null; principal: boolean }
@@ -266,6 +307,40 @@ const vendedor = ref<UserRef | null>(null)
 interface GrupoRef { id: string; nome: string | null; username_slug: string | null }
 const grupos = ref<GrupoRef[]>([])
 
+// Contacts the person opted into publishing. The API only ever sends the ones
+// marked público (and only while perfil_publico is on), so these arrive
+// pre-filtered — see UserService.getUserByUsernameSlug.
+interface WhatsappPublico { id: string; whatsapp_number: string }
+interface SocialPublico { id: string; social_profile: string }
+interface EnderecoPublico {
+  id: string
+  logradouro?: string | null
+  bairro?: string | null
+  localidade?: string | null
+  uf?: string | null
+  nome?: string | null
+}
+const whatsapps = ref<WhatsappPublico[]>([])
+const redesSociais = ref<SocialPublico[]>([])
+const enderecos = ref<EnderecoPublico[]>([])
+const temContatos = computed(() =>
+  whatsapps.value.length > 0 || redesSociais.value.length > 0 || enderecos.value.length > 0,
+)
+
+// Official WhatsApp glyph — same path PerfilHeader uses.
+const WHATSAPP_PATH = 'M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z'
+
+/** "Apelido — Logradouro, Bairro, Cidade/UF", skipping whatever is missing. */
+function textoEndereco(e: EnderecoPublico): string {
+  const partes = [
+    e.logradouro,
+    e.bairro,
+    e.localidade && e.uf ? `${e.localidade}/${e.uf}` : (e.localidade || e.uf),
+  ].filter(Boolean)
+  const corpo = partes.length ? partes.join(', ') : 'Endereço sem detalhes'
+  return e.nome ? `${e.nome} — ${corpo}` : corpo
+}
+
 // Compact sticky seller strip — fades in once the full seller header scrolls
 // out from under the fixed TopMenu, so who-you're-buying-from stays anchored
 // during a long product scroll without permanently eating screen space.
@@ -329,6 +404,9 @@ async function carregarPerfil() {
   perfilPublico.value = null
   bio.value = null
   grupos.value = []
+  whatsapps.value = []
+  redesSociais.value = []
+  enderecos.value = []
   if (!slug.value) return
   try {
     const r = await fetch(`${API_BASE}/usuarios/username/${encodeURIComponent(slug.value)}`)
@@ -337,6 +415,9 @@ async function carregarPerfil() {
       perfilPublico.value = !!u.perfil_publico
       bio.value = u.bio ?? null
       grupos.value = Array.isArray(u.grupos) ? u.grupos : []
+      whatsapps.value = Array.isArray(u.whatsapps) ? u.whatsapps : []
+      redesSociais.value = Array.isArray(u.redes_sociais) ? u.redes_sociais : []
+      enderecos.value = Array.isArray(u.enderecos) ? u.enderecos : []
     } else {
       perfilPublico.value = false
     }
@@ -544,6 +625,44 @@ $tablet: 640px
   font-size: 0.9rem
   line-height: 1.4
   white-space: pre-wrap  // preserve the line breaks the seller typed
+
+// Público contacts under the bio — mirrors PerfilHeader's .ph-contato block so
+// a person's storefront and a grupo's read the same.
+.seller-contatos
+  display: flex
+  flex-direction: column
+  gap: 6px
+  margin-top: 10px
+  padding: 0 4px
+
+.seller-contato
+  display: flex
+  align-items: center
+  gap: 8px
+  min-width: 0
+  font-size: 0.85rem
+  color: rgba(255, 255, 255, 0.75)
+  text-decoration: none
+
+.seller-contato-link
+  cursor: pointer
+
+  &:hover .seller-contato-texto
+    color: #fff
+    text-decoration: underline
+
+.seller-contato-icone
+  display: flex
+  flex: none
+  color: rgba(255, 255, 255, 0.55)
+
+  svg
+    width: 16px
+    height: 16px
+
+.seller-contato-texto
+  min-width: 0
+  overflow-wrap: anywhere
 
 // Owner public/private switch — pushed to the right of the seller header.
 .perfil-publico-toggle

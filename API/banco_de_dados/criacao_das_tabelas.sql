@@ -37,6 +37,29 @@ CREATE TABLE usuario (
     -- Opt-in public storefront profile. When TRUE, /u/<slug> is viewable by
     -- logged-out visitors (their listings storefront). Default private.
     perfil_publico BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Seller working hours ('HH:MM', América/São Paulo). 'horário dos pedidos'
+    -- gates the feirinha: listings only show while the current time is inside
+    -- [inicio, fim] (inicio > fim = window crosses midnight) on an allowed day.
+    -- The *_dias columns are a CSV of weekday numbers 0-6 (0 = domingo),
+    -- normalized ascending; NULL = every day. Hours NULL + dias NULL = no
+    -- window, listings show permanently; hours NULL with dias set = the whole
+    -- selected days. 'horário das entregas' is informational (shown on the
+    -- profile header). Hour pairs are set/cleared together (enforced by the
+    -- API and the CHECKs below).
+    horario_pedidos_inicio VARCHAR(5)
+        CHECK (horario_pedidos_inicio IS NULL OR horario_pedidos_inicio ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    horario_pedidos_fim VARCHAR(5)
+        CHECK (horario_pedidos_fim IS NULL OR horario_pedidos_fim ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    horario_pedidos_dias VARCHAR(13)
+        CHECK (horario_pedidos_dias IS NULL OR horario_pedidos_dias ~ '^[0-6](,[0-6]){0,6}$'),
+    horario_entregas_inicio VARCHAR(5)
+        CHECK (horario_entregas_inicio IS NULL OR horario_entregas_inicio ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    horario_entregas_fim VARCHAR(5)
+        CHECK (horario_entregas_fim IS NULL OR horario_entregas_fim ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    horario_entregas_dias VARCHAR(13)
+        CHECK (horario_entregas_dias IS NULL OR horario_entregas_dias ~ '^[0-6](,[0-6]){0,6}$'),
+    CHECK ((horario_pedidos_inicio IS NULL) = (horario_pedidos_fim IS NULL)),
+    CHECK ((horario_entregas_inicio IS NULL) = (horario_entregas_fim IS NULL)),
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -61,6 +84,8 @@ CREATE TABLE usuario_social_profile (
     usuario_id UUID NOT NULL,
     social_profile VARCHAR(255) NOT NULL,
     on_display BOOLEAN NOT NULL DEFAULT TRUE,
+    -- Visible on the person's public profile when TRUE (private by default).
+    publico BOOLEAN NOT NULL DEFAULT FALSE,
     added_by UUID NOT NULL,
     added_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_by UUID,
@@ -128,7 +153,25 @@ CREATE TABLE grupo (
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
     pix_key VARCHAR(255),
     pix_key_type VARCHAR(20),
-    is_vendedor BOOLEAN DEFAULT FALSE
+    is_vendedor BOOLEAN DEFAULT FALSE,
+    -- Seller working hours — same semantics as usuario's columns: 'horário
+    -- dos pedidos' (hours + weekday CSV) gates the grupo's listings in the
+    -- feirinha (all NULL = always visible), 'horário das entregas' is
+    -- informational. *_dias: CSV of 0-6 (0 = domingo), NULL = every day.
+    horario_pedidos_inicio VARCHAR(5)
+        CHECK (horario_pedidos_inicio IS NULL OR horario_pedidos_inicio ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    horario_pedidos_fim VARCHAR(5)
+        CHECK (horario_pedidos_fim IS NULL OR horario_pedidos_fim ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    horario_pedidos_dias VARCHAR(13)
+        CHECK (horario_pedidos_dias IS NULL OR horario_pedidos_dias ~ '^[0-6](,[0-6]){0,6}$'),
+    horario_entregas_inicio VARCHAR(5)
+        CHECK (horario_entregas_inicio IS NULL OR horario_entregas_inicio ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    horario_entregas_fim VARCHAR(5)
+        CHECK (horario_entregas_fim IS NULL OR horario_entregas_fim ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    horario_entregas_dias VARCHAR(13)
+        CHECK (horario_entregas_dias IS NULL OR horario_entregas_dias ~ '^[0-6](,[0-6]){0,6}$'),
+    CHECK ((horario_pedidos_inicio IS NULL) = (horario_pedidos_fim IS NULL)),
+    CHECK ((horario_entregas_inicio IS NULL) = (horario_entregas_fim IS NULL))
 );
 
 -- grupo_commission
@@ -979,6 +1022,13 @@ CREATE TABLE produto_venda (
     -- listings — they need no approval.
     aprovado_por UUID,
     aprovado_em TIMESTAMP(3),
+    -- The other outcome of that same queue: turned down, by whom, when, and
+    -- optionally why (the motivo becomes the body of the notificacao sent to
+    -- whoever submitted it). Editing the listing clears BOTH stamps, so a fixed
+    -- anúncio returns to the queue for a fresh decision.
+    reprovado_por UUID,
+    reprovado_em TIMESTAMP(3),
+    reprovado_motivo VARCHAR(500),
     -- Who last linked produção (plantio/colheita/processamento) to this
     -- listing and when — feeds the "producao_vinculada" history event.
     vinculado_por UUID,
@@ -2487,6 +2537,10 @@ CREATE TABLE usuario_endereco (
     endereco_id UUID NOT NULL,
     modified_by UUID NOT NULL,
     modification_type VARCHAR(20) NOT NULL,
+    -- Visible on the person's public profile when TRUE (private by default).
+    -- Event-sourced like modification_type: the latest non-DELETE row for an
+    -- endereco_id carries its current visibility.
+    publico BOOLEAN NOT NULL DEFAULT FALSE,
     timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

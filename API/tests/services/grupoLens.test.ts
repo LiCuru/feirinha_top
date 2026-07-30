@@ -222,6 +222,62 @@ describe('lens approval flow — anúncios do grupo', () => {
         expect(aprovadoEv.usuario?.id).toBe(criadorId);
     });
 
+    it('reprovar takes the listing off the queue and notifies whoever submitted it', async () => {
+        const criado = await ProdutoVendaService.create(membroGerenciarId, {
+            titulo: 'Geleia sem rótulo',
+            unidades_tipo: [{ unidade: 'un', quantidade_por_unidade: 1, preco: 9, quantidade_inicial: 2 }],
+        } as any, grupoId) as any;
+
+        expect((await ProdutoVendaService.listPendentesAprovacao(criadorId, grupoId))
+            .some((p: any) => p.id === criado.id)).toBe(true);
+
+        await ProdutoVendaService.reprovar(criadorId, grupoId, criado.id, 'Falta o rótulo com ingredientes.');
+
+        // Off the queue — the whole point, so it stops sitting there forever.
+        expect((await ProdutoVendaService.listPendentesAprovacao(criadorId, grupoId))
+            .some((p: any) => p.id === criado.id)).toBe(false);
+        // Still not on the shelf or in the storefront: rejection withholds the
+        // grupo's endorsement, it does not publish anything.
+        expect((await ProdutoVendaService.listMine(criadorId, grupoId))
+            .some((p: any) => p.id === criado.id)).toBe(false);
+        expect((await ProdutoVendaService.search({})).items
+            .some((p: any) => p.id === criado.id)).toBe(false);
+
+        // The submitter — not the approver — gets told, with the motivo as body.
+        const notif = await prisma.notificacao.findFirst({
+            where: { usuario_id: membroGerenciarId, tipo: 'anuncio_reprovado', ref_id: criado.id },
+            select: { corpo: true, created_by: true },
+        });
+        expect(notif).not.toBeNull();
+        expect(notif!.corpo).toContain('Falta o rótulo com ingredientes.');
+        expect(notif!.created_by).toBe(criadorId);
+
+        // Audit trail records it alongside 'criado'.
+        const hist = await ProdutoVendaService.historico(membroGerenciarId, criado.id, null) as any[];
+        expect(hist.map((e) => e.tipo)).toContain('reprovado');
+
+        // Rejecting twice is refused — the second approver sees it is decided.
+        await expect(ProdutoVendaService.reprovar(criadorId, grupoId, criado.id))
+            .rejects.toThrow();
+    });
+
+    it('editing a reprovado listing sends it back to the queue', async () => {
+        const criado = await ProdutoVendaService.create(membroGerenciarId, {
+            titulo: 'Doce de leite',
+            unidades_tipo: [{ unidade: 'un', quantidade_por_unidade: 1, preco: 11, quantidade_inicial: 3 }],
+        } as any, grupoId) as any;
+        await ProdutoVendaService.reprovar(criadorId, grupoId, criado.id, 'Foto ilegível.');
+        expect((await ProdutoVendaService.listPendentesAprovacao(criadorId, grupoId))
+            .some((p: any) => p.id === criado.id)).toBe(false);
+
+        // Fixing what was wrong is the seller's route back — an edit clears the
+        // rejection stamp exactly as it clears an approval.
+        await ProdutoVendaService.update(criado.id, membroGerenciarId, { titulo: 'Doce de leite artesanal' });
+
+        expect((await ProdutoVendaService.listPendentesAprovacao(criadorId, grupoId))
+            .some((p: any) => p.id === criado.id)).toBe(true);
+    });
+
     it('group listings stay out of the personal shelf; personal ones out of the grupo queue', async () => {
         const pessoal = await ProdutoVendaService.create(membroGerenciarId, {
             titulo: 'Ovos do quintal',

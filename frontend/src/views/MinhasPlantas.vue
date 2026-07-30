@@ -1354,7 +1354,7 @@
                                 format="dd/MM/yyyy"
                                 clearable
                             />
-                            <n-space justify="end">
+                            <div class="foto-picker-acoes">
                                 <n-button size="small" :disabled="detailUploading" @click="clearDetailFile">Cancelar</n-button>
                                 <n-button
                                     size="small"
@@ -1364,7 +1364,7 @@
                                 >
                                     Enviar {{ detailFiles.length === 1 ? 'foto' : `${detailFiles.length} fotos` }}
                                 </n-button>
-                            </n-space>
+                            </div>
                         </n-space>
                     </div>
                     <div v-else style="display: flex; justify-content: center;">
@@ -1567,12 +1567,12 @@
                                 Data {{ colheitaDetailFiles.length === 1 ? 'da foto' : `das ${colheitaDetailFiles.length} fotos` }} (opcional)
                             </n-text>
                             <n-date-picker v-model:value="colheitaDetailFileDate" type="date" :disabled="colheitaDetailUploading" format="dd/MM/yyyy" clearable />
-                            <n-space justify="end">
+                            <div class="foto-picker-acoes">
                                 <n-button size="small" :disabled="colheitaDetailUploading" @click="clearColheitaDetailFile">Cancelar</n-button>
                                 <n-button size="small" type="primary" :loading="colheitaDetailUploading" @click="handleAddColheitaDetailPhotos">
                                     Enviar {{ colheitaDetailFiles.length === 1 ? 'foto' : `${colheitaDetailFiles.length} fotos` }}
                                 </n-button>
-                            </n-space>
+                            </div>
                         </n-space>
                     </div>
                     <div v-else style="display: flex; justify-content: center;">
@@ -2496,10 +2496,10 @@
                         </div>
                         <n-space vertical size="small" style="margin-top: 8px;">
                             <n-date-picker v-model:value="procDetailFileDate" type="date" :disabled="procDetailUploading" format="dd/MM/yyyy" clearable />
-                            <n-space justify="end">
+                            <div class="foto-picker-acoes">
                                 <n-button size="small" :disabled="procDetailUploading" @click="clearProcDetailFile">Cancelar</n-button>
                                 <n-button size="small" type="primary" :loading="procDetailUploading" @click="handleAddProcDetailPhotos">Enviar</n-button>
-                            </n-space>
+                            </div>
                         </n-space>
                     </div>
                     <div v-else style="display: flex; justify-content: center;">
@@ -7532,6 +7532,19 @@ h1
 .produto-avatar
     background-color: rgba(255, 255, 255, 0.08)
     font-size: 0.95rem
+
+// Footer of the inline "+ foto" picker, shared by the plantio, colheita and
+// processamento/fabricação detail modals. A plain flex row rather than the
+// n-space it replaced: space-around needs the row to span the full width, which
+// n-space's shrink-to-fit wrapper does not guarantee. The margin keeps the
+// actions off the date field directly above them.
+.foto-picker-acoes
+    display: flex
+    justify-content: space-around
+    align-items: center
+    gap: 8px
+    width: 100%
+    margin-top: 14px
 
 .inline-edit-pencil
     margin-left: 6px

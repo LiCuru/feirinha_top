@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.fetchUserProfiles = fetchUserProfiles;
 exports.fetchGrupoRefs = fetchGrupoRefs;
+exports.fetchJanelasPedidos = fetchJanelasPedidos;
 exports.resolveUnidadeId = resolveUnidadeId;
 exports.decToNum = decToNum;
 const prismaClient_1 = require("../../prismaClient");
@@ -54,6 +55,34 @@ async function fetchGrupoRefs(ids) {
         });
     }
     return map;
+}
+/**
+ * Batch-fetch the horário-dos-pedidos windows for a set of sellers (users and
+ * grupos), mirroring fetchUserProfiles/fetchGrupoRefs. Used by the storefront
+ * search to hide listings whose seller is outside their order window; sellers
+ * absent from the maps (or with null ends) have no window and are always open.
+ */
+async function fetchJanelasPedidos(userIds, grupoIds) {
+    const uIds = [...new Set(userIds.filter((x) => !!x))];
+    const gIds = [...new Set(grupoIds.filter((x) => !!x))];
+    const [usuarios, grupos] = await Promise.all([
+        uIds.length
+            ? prismaClient_1.prisma.usuario.findMany({
+                where: { id: { in: uIds } },
+                select: { id: true, horario_pedidos_inicio: true, horario_pedidos_fim: true, horario_pedidos_dias: true },
+            })
+            : Promise.resolve([]),
+        gIds.length
+            ? prismaClient_1.prisma.grupo.findMany({
+                where: { id: { in: gIds } },
+                select: { id: true, horario_pedidos_inicio: true, horario_pedidos_fim: true, horario_pedidos_dias: true },
+            })
+            : Promise.resolve([]),
+    ]);
+    return {
+        usuarios: new Map(usuarios.map((u) => [u.id, { inicio: u.horario_pedidos_inicio, fim: u.horario_pedidos_fim, dias: u.horario_pedidos_dias }])),
+        grupos: new Map(grupos.map((g) => [g.id, { inicio: g.horario_pedidos_inicio, fim: g.horario_pedidos_fim, dias: g.horario_pedidos_dias }])),
+    };
 }
 /** Resolve a unit name (e.g. "kg") to its `unidade` row id, defaulting to "unidade". */
 async function resolveUnidadeId(unidade) {

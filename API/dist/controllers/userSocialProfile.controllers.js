@@ -29,7 +29,7 @@ const addSocialProfile = async (req, res) => {
             res.status(400).json({ error: 'social_profile é obrigatório' });
             return;
         }
-        const result = await userSocialProfileService_1.UserSocialProfileService.add(String(req.user.id), social_profile);
+        const result = await userSocialProfileService_1.UserSocialProfileService.add(String(req.user.id), social_profile, req.body?.publico === true);
         res.status(201).json({ message: 'Perfil social adicionado', social_profile: result });
     }
     catch (error) {

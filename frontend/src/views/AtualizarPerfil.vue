@@ -70,11 +70,13 @@
                 :salvando="identidadeSaving"
                 slug-hint="URL pública: feirinhadesementes.com/<seu-slug>. Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres."
                 com-contatos
-                :contatos-publicaveis="false"
                 :whatsapps="whatsappsHeader"
                 :redes-sociais="sociaisHeader"
                 :enderecos="enderecosHeader"
                 :buscar-cep="buscarCepHeader"
+                com-horarios
+                :horario-pedidos="horarioPedidos"
+                :horario-entregas="horarioEntregas"
                 @salvar="onSalvarIdentidade"
                 @trocar-avatar="onTrocarAvatar"
                 @adicionar-whatsapp="onHeaderAddWhatsapp"
@@ -83,6 +85,7 @@
                 @remover-social="handleRemoveSocial"
                 @adicionar-endereco="onHeaderAddEndereco"
                 @remover-endereco="handleRemoveEndereco"
+                @salvar-horario="onSalvarHorario"
             />
         </div>
 
@@ -739,7 +742,8 @@ const bioSaving      = ref(false)
 
 // One flag for the identity header: any field mid-save disables its pencils.
 const identidadeSaving = computed(() =>
-  profileLoading.value || nomeSaving.value || slugSaving.value || bioSaving.value || avatarSaving.value,
+  profileLoading.value || nomeSaving.value || slugSaving.value || bioSaving.value || avatarSaving.value
+  || horariosSaving.value,
 )
 
 /**
@@ -768,6 +772,43 @@ function onSalvarIdentidade({ campo, valor }: { campo: 'nome' | 'slug' | 'bio'; 
     if (v === originalBio.value) return
     bioInput.value = v
     void handleSaveBio()
+  }
+}
+
+// ── Horários (pedidos / entregas) ────────────────────────────────────────────
+// 'Horário dos pedidos' is the weekly window (weekdays + hours) in which this
+// seller's listings show in the feirinha (null = always visible); 'entregas'
+// is informational. `dias` is 0 = domingo … 6 = sábado, null = every day.
+interface JanelaHorario { inicio: string | null; fim: string | null; dias: number[] | null }
+const horarioPedidos  = ref<JanelaHorario | null>(null)
+const horarioEntregas = ref<JanelaHorario | null>(null)
+const horariosSaving  = ref(false)
+
+function parseJanela(inicio?: string | null, fim?: string | null, diasCsv?: string | null): JanelaHorario | null {
+  const dias = diasCsv
+    ? diasCsv.split(',').map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+    : null
+  const temHoras = !!(inicio && fim)
+  if (!temHoras && !dias?.length) return null
+  return { inicio: temHoras ? inicio! : null, fim: temHoras ? fim! : null, dias: dias?.length ? dias : null }
+}
+
+async function onSalvarHorario({ tipo, inicio, fim, dias }: { tipo: 'pedidos' | 'entregas'; inicio: string | null; fim: string | null; dias: number[] | null }) {
+  horariosSaving.value = true
+  try {
+    const body = tipo === 'pedidos'
+      ? { horario_pedidos_inicio: inicio, horario_pedidos_fim: fim, horario_pedidos_dias: dias }
+      : { horario_entregas_inicio: inicio, horario_entregas_fim: fim, horario_entregas_dias: dias }
+    const res = await api.put('/auth/profile/horarios', body)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao salvar horário'); return }
+    horarioPedidos.value  = parseJanela(data.horario_pedidos_inicio, data.horario_pedidos_fim, data.horario_pedidos_dias)
+    horarioEntregas.value = parseJanela(data.horario_entregas_inicio, data.horario_entregas_fim, data.horario_entregas_dias)
+    message.success(inicio || dias ? 'Horário atualizado' : 'Horário removido')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    horariosSaving.value = false
   }
 }
 
@@ -859,6 +900,8 @@ async function loadProfile() {
     originalNome.value = data.nome ?? ''
     originalSlug.value = data.username_slug ?? ''
     originalBio.value  = data.bio ?? ''
+    horarioPedidos.value  = parseJanela(data.horario_pedidos_inicio, data.horario_pedidos_fim, data.horario_pedidos_dias)
+    horarioEntregas.value = parseJanela(data.horario_entregas_inicio, data.horario_entregas_fim, data.horario_entregas_dias)
   } catch {
     message.error('Erro de conexão ao carregar perfil')
   } finally {
@@ -935,6 +978,7 @@ interface EnderecoItem {
   estado?: string | null
   regiao?: string | null
   nome?: string | null
+  publico?: boolean
 }
 
 const enderecos             = ref<EnderecoItem[]>([])
@@ -980,24 +1024,24 @@ async function loadEnderecos() {
 
 // ── Header contact block ────────────────────────────────────────────────────
 // Projections of the lists below into the shape PerfilHeader consumes, plus
-// handlers matching its payloads. `contatosPublicaveis` is false for a person:
-// the API shares its request schemas with the grupo routes, so `publico` is
-// accepted and then ignored here, and there is no `/auth/profile/enderecos/
-// :id/principal` route — so the header hides both controls rather than
-// offering ones that do nothing.
+// handlers matching its payloads.
+//
+// `publico` is a real, persisted flag here (same as a grupo): a contact marked
+// público shows on /u/<slug>, but ONLY while `perfil_publico` is also on — the
+// API double-gates it. `comEnderecoPrincipal` stays off: a person has no
+// "display just this one" address, so all their público addresses show.
 const whatsappsHeader = computed(() =>
-  whatsapps.value.map((w) => ({ id: w.id, numero: w.whatsapp_number, publico: false })),
+  whatsapps.value.map((w) => ({ id: w.id, numero: w.whatsapp_number, publico: !!w.publico })),
 )
 const sociaisHeader = computed(() =>
-  socials.value.map((sp) => ({ id: sp.id, perfil: sp.social_profile, publico: false })),
+  socials.value.map((sp) => ({ id: sp.id, perfil: sp.social_profile, publico: !!sp.publico })),
 )
 const enderecosHeader = computed(() =>
   enderecos.value.map((e) => ({
     id: e.id,
     texto: `${e.nome ? e.nome + ' — ' : ''}${formatEndereco(e)} · CEP ${formatCep(e.cep)}`,
-    publico: false,
-    // No `principal` concept on a person's profile; `editavel` is always true
-    // here, so PerfilHeader lists them all regardless.
+    publico: !!e.publico,
+    // No `principal` concept on a person's profile — see comEnderecoPrincipal.
     principal: false,
   })),
 )
@@ -1014,11 +1058,14 @@ async function buscarCepHeader(cep: string): Promise<string | null> {
   } catch { message.error('Erro de conexão ao buscar CEP'); return null }
 }
 
-async function onHeaderAddWhatsapp(payload: { numero: string }) {
+async function onHeaderAddWhatsapp(payload: { numero: string; publico: boolean }) {
   if (!payload.numero.trim()) return
   whatsappSaving.value = true
   try {
-    const res = await api.post('/auth/profile/whatsapp', { whatsapp_number: payload.numero.trim() })
+    const res = await api.post('/auth/profile/whatsapp', {
+      whatsapp_number: payload.numero.trim(),
+      publico: payload.publico,
+    })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? 'Erro ao adicionar WhatsApp'); return }
     whatsapps.value = [data.whatsapp, ...whatsapps.value]
@@ -1027,11 +1074,14 @@ async function onHeaderAddWhatsapp(payload: { numero: string }) {
   finally  { whatsappSaving.value = false }
 }
 
-async function onHeaderAddSocial(payload: { perfil: string }) {
+async function onHeaderAddSocial(payload: { perfil: string; publico: boolean }) {
   if (!payload.perfil.trim()) return
   socialSaving.value = true
   try {
-    const res = await api.post('/auth/profile/social-profiles', { social_profile: payload.perfil.trim() })
+    const res = await api.post('/auth/profile/social-profiles', {
+      social_profile: payload.perfil.trim(),
+      publico: payload.publico,
+    })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? 'Erro ao adicionar rede social'); return }
     socials.value = [data.social_profile, ...socials.value]
@@ -1040,13 +1090,14 @@ async function onHeaderAddSocial(payload: { perfil: string }) {
   finally  { socialSaving.value = false }
 }
 
-async function onHeaderAddEndereco(payload: { cep: string; complemento: string; nome: string }) {
+async function onHeaderAddEndereco(payload: { cep: string; complemento: string; nome: string; publico: boolean }) {
   enderecoSaving.value = true
   try {
     const res = await api.post('/auth/profile/enderecos', {
       cep: normalizeCep(payload.cep),
       complemento: payload.complemento.trim() || undefined,
       nome: payload.nome.trim() || undefined,
+      publico: payload.publico,
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? 'Erro ao adicionar endereço'); return }
@@ -1080,6 +1131,7 @@ async function handleRemoveEndereco(enderecoId: string) {
 interface SocialProfileItem {
   id: string
   social_profile: string
+  publico: boolean
   added_at: string
 }
 
@@ -1127,6 +1179,7 @@ async function handleRemoveSocial(id: string) {
 interface WhatsappItem {
   id: string
   whatsapp_number: string
+  publico: boolean
   added_at: string
 }
 

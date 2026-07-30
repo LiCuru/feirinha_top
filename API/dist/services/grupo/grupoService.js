@@ -5,6 +5,7 @@ const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const grupoAuthService_1 = require("./grupoAuthService");
 const slugValidation_1 = require("../../utils/slugValidation");
+const horarioComercial_1 = require("../../utils/horarioComercial");
 const PIX_KEY_TYPES = new Set(['cpf', 'cnpj', 'email', 'telefone', 'aleatoria']);
 class GrupoService {
     static normalizeCnpj(cnpj) {
@@ -155,6 +156,12 @@ class GrupoService {
                 pix_key: true,
                 pix_key_type: true,
                 is_vendedor: true,
+                horario_pedidos_inicio: true,
+                horario_pedidos_fim: true,
+                horario_pedidos_dias: true,
+                horario_entregas_inicio: true,
+                horario_entregas_fim: true,
+                horario_entregas_dias: true,
                 grupo_nomes: {
                     orderBy: { created_at: 'desc' },
                     take: 1,
@@ -319,6 +326,27 @@ class GrupoService {
             await prismaClient_1.prisma.grupo.update({ where: { id: grupoId }, data });
         }
         return this.getById(grupoId, userId);
+    }
+    /**
+     * Set/clear the grupo's daily windows ('HH:MM' pairs) — same semantics as
+     * UserProfileService.updateHorarios: the pedidos window gates the grupo's
+     * listings in the feirinha; entregas is informational.
+     */
+    static async updateHorarios(grupoId, userId, input) {
+        await grupoAuthService_1.GrupoAuthService.assertCanManage(userId, grupoId);
+        const patch = (0, horarioComercial_1.buildHorariosPatch)(input);
+        return prismaClient_1.prisma.grupo.update({
+            where: { id: grupoId },
+            data: patch,
+            select: {
+                horario_pedidos_inicio: true,
+                horario_pedidos_fim: true,
+                horario_pedidos_dias: true,
+                horario_entregas_inicio: true,
+                horario_entregas_fim: true,
+                horario_entregas_dias: true,
+            },
+        });
     }
 }
 exports.GrupoService = GrupoService;

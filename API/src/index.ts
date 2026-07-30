@@ -26,11 +26,11 @@ import {
 
 // Import authentication controllers
 import { register, login, logout, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, deleteMyAccount, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession, enableEmail2FA, disableEmail2FA } from './controllers/auth.controllers';
-import { getFullProfile, updateNome, updateBio, updateSlug, setAvatar } from './controllers/userProfile.controllers';
+import { getFullProfile, updateNome, updateBio, updateSlug, updateHorarios, setAvatar } from './controllers/userProfile.controllers';
 import { previewCep, listEnderecos, addEndereco, removeEndereco } from './controllers/userEndereco.controllers';
 import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
 import { listWhatsapp, addWhatsapp, removeWhatsapp } from './controllers/userWhatsapp.controllers';
-import { createGrupo, listMyGrupos, getGrupo, updateGrupo, updateGrupoBio, getMinhasPermissoesGrupo, getGrupoPublicoBySlug } from './controllers/grupo.controllers';
+import { createGrupo, listMyGrupos, getGrupo, updateGrupo, updateGrupoBio, updateGrupoHorarios, getMinhasPermissoesGrupo, getGrupoPublicoBySlug } from './controllers/grupo.controllers';
 import {
     updateGrupoNome,
     previewGrupoCep, listGrupoEnderecos, addGrupoEndereco, removeGrupoEndereco, setGrupoEnderecoPrincipal,
@@ -41,7 +41,7 @@ import {
 import {
     grupoIdParams, grupoEnderecoParams, grupoSocialParams, grupoWhatsappParams,
     enderecoIdParams, socialProfileIdParams, whatsappIdParams,
-    updateNomeBody, updateSlugBody, setAvatarBody, updateGrupoBioBody,
+    updateNomeBody, updateSlugBody, setAvatarBody, updateGrupoBioBody, updateHorariosBody,
     cepPreviewBody, addEnderecoBody, socialProfileBody, whatsappBody,
     createGrupoBody, updateGrupoBody,
     grupoGrantParams, grantAccessBody,
@@ -70,7 +70,7 @@ import {
     createEspecieBody, especieIdParams, createVariedadeBody,
     mergeEspeciesBody, unificacaoIdParams,
     createLocalizacaoBody, localizacaoIdParams, koppenCodeParams,
-    produtoIdParams, compraIdParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
+    produtoIdParams, reprovarProdutoBody, compraIdParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
     produtoImagemParams, addProdutoImagemBody, notificacaoIdParams,
     createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, setCarrinhoItemBody,
     conversaIdParams, enviarMensagemBody, mensagemParams,
@@ -108,7 +108,7 @@ import {
 } from './controllers/geo.controllers';
 import {
     createProduto, listMeusProdutos, searchProdutos, searchProdutosPublic, getProduto, updateProduto, deleteProduto,
-    listProdutosPendentesAprovacao, aprovarProduto, getProdutoHistorico,
+    listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico,
     createCompra, getCompra, listMinhasCompras, listMinhasVendas,
     separarCompra, conferirCompra, entregarCompra, reverterCompra, cancelarCompra,
     listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus, efiPixWebhook,
@@ -642,6 +642,8 @@ taskRouter.get('/auth/profile/full',                     ...A, getFullProfile);
 taskRouter.put('/auth/profile/nome',                     ...A, validateBody(updateNomeBody), updateNome);
 taskRouter.put('/auth/profile/bio',                      ...A, updateBio);
 taskRouter.put('/auth/profile/slug',                     ...A, validateBody(updateSlugBody), updateSlug);
+// Horário dos pedidos (gates the user's listings in the feirinha) + entregas.
+taskRouter.put('/auth/profile/horarios',                 ...A, validateBody(updateHorariosBody), updateHorarios);
 taskRouter.put('/auth/profile/avatar',                   ...A, validateBody(setAvatarBody),  setAvatar);
 
 taskRouter.post('/auth/profile/enderecos/preview',       ...A, validateBody(cepPreviewBody),  previewCep);
@@ -672,6 +674,8 @@ taskRouter.put('/auth/grupos/:grupoId',  ...A, validateParams(grupoIdParams), va
 // ── Grupo sub-resources ────────────────────────────────────────────────────
 taskRouter.put('/auth/grupos/:grupoId/nome',                        ...A, validateParams(grupoIdParams),       validateBody(updateNomeBody),     updateGrupoNome);
 taskRouter.put('/auth/grupos/:grupoId/bio',                         ...A, validateParams(grupoIdParams),       validateBody(updateGrupoBioBody), updateGrupoBio);
+// Horário dos pedidos (gates the grupo's listings in the feirinha) + entregas.
+taskRouter.put('/auth/grupos/:grupoId/horarios',                    ...A, validateParams(grupoIdParams),       validateBody(updateHorariosBody), updateGrupoHorarios);
 
 taskRouter.post('/auth/grupos/:grupoId/enderecos/preview',          ...A, validateParams(grupoIdParams),       validateBody(cepPreviewBody),     previewGrupoCep);
 taskRouter.get('/auth/grupos/:grupoId/enderecos',                   ...A, validateParams(grupoIdParams),                                         listGrupoEnderecos);
@@ -821,6 +825,9 @@ taskRouter.get   ('/auth/produtos/meus',             ...A,                      
 // Lens approval flow — fila de aprovação + stamp (grupo `produtos/aprovar`).
 taskRouter.get   ('/auth/produtos/aprovacao',        ...A,                                                        listProdutosPendentesAprovacao);
 taskRouter.post  ('/auth/produtos/:produtoId/aprovar', ...A, validateParams(produtoIdParams),                     aprovarProduto);
+// The same queue's other outcome. Same grant (`produtos / aprovar`), checked in
+// the controller; the optional `motivo` becomes the submitter's notificacao.
+taskRouter.post  ('/auth/produtos/:produtoId/reprovar', ...A, validateParams(produtoIdParams), validateBody(reprovarProdutoBody), reprovarProduto);
 taskRouter.get   ('/auth/produtos/:produtoId/historico', ...A, validateParams(produtoIdParams),                   getProdutoHistorico);
 taskRouter.post  ('/auth/produtos',                  ...A, validateBody(createProdutoBody),                       createProduto);
 taskRouter.get   ('/auth/produtos/:produtoId',       ...A, validateParams(produtoIdParams),                       getProduto);

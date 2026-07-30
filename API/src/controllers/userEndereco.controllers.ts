@@ -41,6 +41,7 @@ export const addEndereco = async (req: Request, res: Response): Promise<void> =>
             cep,
             typeof complemento === 'string' && complemento.trim() ? complemento.trim() : undefined,
             typeof nome === 'string' && nome.trim() ? nome.trim() : undefined,
+            req.body?.publico === true,
         );
         res.status(201).json({ message: 'Endereço adicionado com sucesso', endereco: result });
     } catch (error) {

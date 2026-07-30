@@ -56,6 +56,48 @@ export async function fetchGrupoRefs(ids: (string | null | undefined)[]): Promis
     return map;
 }
 
+/**
+ * One seller's horário-dos-pedidos window: 'HH:MM' pair (null = whole day)
+ * plus a weekday CSV '0-6' (null = every day).
+ */
+export interface JanelaPedidos {
+    inicio: string | null;
+    fim: string | null;
+    dias: string | null;
+}
+
+/**
+ * Batch-fetch the horário-dos-pedidos windows for a set of sellers (users and
+ * grupos), mirroring fetchUserProfiles/fetchGrupoRefs. Used by the storefront
+ * search to hide listings whose seller is outside their order window; sellers
+ * absent from the maps (or with null ends) have no window and are always open.
+ */
+export async function fetchJanelasPedidos(
+    userIds: (string | null | undefined)[],
+    grupoIds: (string | null | undefined)[],
+): Promise<{ usuarios: Map<string, JanelaPedidos>; grupos: Map<string, JanelaPedidos> }> {
+    const uIds = [...new Set(userIds.filter((x): x is string => !!x))];
+    const gIds = [...new Set(grupoIds.filter((x): x is string => !!x))];
+    const [usuarios, grupos] = await Promise.all([
+        uIds.length
+            ? prisma.usuario.findMany({
+                where: { id: { in: uIds } },
+                select: { id: true, horario_pedidos_inicio: true, horario_pedidos_fim: true, horario_pedidos_dias: true },
+            })
+            : Promise.resolve([]),
+        gIds.length
+            ? prisma.grupo.findMany({
+                where: { id: { in: gIds } },
+                select: { id: true, horario_pedidos_inicio: true, horario_pedidos_fim: true, horario_pedidos_dias: true },
+            })
+            : Promise.resolve([]),
+    ]);
+    return {
+        usuarios: new Map(usuarios.map((u) => [u.id, { inicio: u.horario_pedidos_inicio, fim: u.horario_pedidos_fim, dias: u.horario_pedidos_dias }])),
+        grupos: new Map(grupos.map((g) => [g.id, { inicio: g.horario_pedidos_inicio, fim: g.horario_pedidos_fim, dias: g.horario_pedidos_dias }])),
+    };
+}
+
 /** Resolve a unit name (e.g. "kg") to its `unidade` row id, defaulting to "unidade". */
 export async function resolveUnidadeId(unidade?: string | null): Promise<string> {
     const nome = (unidade ?? '').trim() || 'unidade';

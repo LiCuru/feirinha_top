@@ -134,14 +134,16 @@ export function useGrupoContatos(grupoId: Ref<string> | ComputedRef<string>) {
         } catch { message.error('Erro de conexão'); return null }
     }
 
-    async function handleAddEndereco(payload: { cep: string; complemento: string; nome: string; horario: string; publico: boolean }) {
+    async function handleAddEndereco(payload: { cep: string; complemento: string; nome: string; publico: boolean }) {
         enderecoSaving.value = true
         try {
+            // No `horario`: the address form no longer collects one. The column
+            // and the API field stay, so addresses that already carry a value
+            // keep rendering it (see enderecosHeader below).
             const res = await api.post(`/auth/grupos/${grupoId.value}/enderecos`, {
                 cep: payload.cep,
                 complemento: payload.complemento || undefined,
                 nome: payload.nome || undefined,
-                horario: payload.horario || undefined,
                 publico: payload.publico,
             })
             const data = await res.json().catch(() => ({}))

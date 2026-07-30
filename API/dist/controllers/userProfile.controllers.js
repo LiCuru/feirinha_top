@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.setAvatar = exports.updateSlug = exports.updateBio = exports.updateNome = exports.getFullProfile = void 0;
+exports.setAvatar = exports.updateHorarios = exports.updateSlug = exports.updateBio = exports.updateNome = exports.getFullProfile = void 0;
 const userProfileService_1 = require("../services/user/userProfileService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
@@ -75,6 +75,20 @@ const updateSlug = async (req, res) => {
     }
 };
 exports.updateSlug = updateSlug;
+const updateHorarios = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        const result = await userProfileService_1.UserProfileService.updateHorarios(String(req.user.id), req.body ?? {});
+        res.status(200).json({ message: 'Horários atualizados com sucesso', ...result });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.updateHorarios = updateHorarios;
 const setAvatar = async (req, res) => {
     try {
         if (!req.user) {

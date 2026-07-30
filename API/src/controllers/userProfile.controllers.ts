@@ -58,6 +58,16 @@ export const updateSlug = async (req: Request, res: Response): Promise<void> => 
     }
 };
 
+export const updateHorarios = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        const result = await UserProfileService.updateHorarios(String(req.user.id), req.body ?? {});
+        res.status(200).json({ message: 'Horários atualizados com sucesso', ...result });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
 export const setAvatar = async (req: Request, res: Response): Promise<void> => {
     try {
         if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }

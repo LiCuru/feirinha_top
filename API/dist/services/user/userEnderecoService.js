@@ -31,14 +31,17 @@ class UserEnderecoService {
         }
         return Array.from(latestByEnderecoId.values())
             .filter((ev) => ev.modification_type !== 'DELETE')
-            .map((ev) => ({ ...ev.endereco, link_timestamp: ev.timestamp }));
+            // `publico` lives on the link event, not on endereco (the same CEP
+            // can be linked by several people with different visibility), so it
+            // is spread in from the event AFTER the endereco fields.
+            .map((ev) => ({ ...ev.endereco, publico: ev.publico, link_timestamp: ev.timestamp }));
     }
     /**
      * Create a new endereco record (with full CEP enrichment) and link it to
      * the user. Always creates a new endereco — supports per-user complementos
      * for the same CEP.
      */
-    static async addEndereco(usuarioId, cep, complemento, nome) {
+    static async addEndereco(usuarioId, cep, complemento, nome, publico = false) {
         const endereco = await enderecoService.createEndereco({
             cep,
             complemento,
@@ -51,9 +54,10 @@ class UserEnderecoService {
                 endereco_id: endereco.id,
                 modified_by: usuarioId,
                 modification_type: 'CREATE',
+                publico,
             },
         });
-        return endereco;
+        return { ...endereco, publico };
     }
     /**
      * Soft-remove by appending a DELETE event. Verifies the address is

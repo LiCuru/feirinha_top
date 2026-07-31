@@ -17,6 +17,58 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-07-29 (até a madrugada de 30) — a feirinha que abre e fecha
+`commits f2f0792 e a55f9ba, misturados com o trabalho de pagamento/localização` ·
+`o seed ainda sem commit`
+
+**Horário de funcionamento no perfil**
+- Pessoa e grupo agora definem **horário dos pedidos** e **horário das entregas**
+  no próprio header do perfil, pelo mesmo lápis que já editava nome e bio. Vale
+  nas três telas que mostram esse header (perfil, configurações do grupo e
+  "Nosso perfil"), porque as três são o mesmo componente desde 24/07.
+- O horário dos pedidos tem dentes: fora da janela os produtos daquele vendedor
+  **somem da feirinha**, e dentro dela voltam. Sem horário definido aparecem
+  sempre — quem não quiser pensar nisso não precisa.
+- Modal de aviso antes de gravar o horário dos pedidos, porque a consequência
+  (esconder os próprios produtos) não é óbvia olhando o formulário. Fecha com o
+  botão voltar do celular, como todo o resto.
+- O horário das entregas é informativo: aparece no perfil, não filtra nada.
+
+**Dias da semana**
+- As duas janelas passaram a aceitar dias: "seg a sex, 08:00 às 18:00",
+  "qua e sáb", ou só os dias sem hora nenhuma (aí é o dia inteiro).
+- Janela que atravessa a meia-noite pertence ao dia em que começou — sexta
+  18:00–02:00 cobre a madrugada de sábado sem precisar marcar sábado. Detalhe
+  pequeno que, errado, viraria um bug estranho de fim de semana.
+- Anúncio de grupo segue a janela do grupo; anúncio pessoal, a da pessoa.
+
+**Banco e seed**
+- Colunas direto em `criacao_das_tabelas.sql` e no arquivo de diagrama, sem
+  arquivo de migração; banco atualizado com SQL cirúrgico.
+- Horários plausíveis no seed: Maria seg–sáb de manhã, Ana todo dia, a
+  Associação em horário comercial — e José e a Rede **sem** horário, de
+  propósito, para o caminho "não definido = sempre visível" seguir exercitado.
+
+**O seed passou a achar o `.env.docker`**
+- Ele só sabia carregar `.env.test` e `.env`. Agora `--env <nome>` carrega
+  `.env.<nome>`, então `--env docker` usa o mesmo arquivo que o compose entrega
+  ao container. Rodando fora do Docker ele reescreve `database:5432` →
+  `localhost:5432` sozinho, porque esse host só existe dentro da rede do compose.
+- Arquivo de env inexistente agora falha na hora, dizendo o caminho que
+  procurou, em vez de virar um timeout de conexão oito segundos depois.
+
+**O usuário meio-criado** (diagnóstico)
+- Ana não logava: "Credenciais inválidas", mesmo com anúncios no ar e perfil
+  normal na listagem. Ela existia em `usuario` e **não tinha linha em
+  `usuario_password`** — e sem senha gravada não há login que preste.
+- Como chegou nesse estado: um `seed | head` matou o processo no meio (o `head`
+  fecha o pipe, o processo morre) entre o insert do usuário e o da senha. Como
+  a idempotência do seed era só o email, toda re-execução dizia "já existe" e
+  pulava o conserto: o estado quebrado era permanente por construção.
+- O seed agora confere senha/nome/bio uma a uma e recria o que faltar.
+- Lição do dia: idempotência por chave de existência não basta quando "criar" são
+  quatro escritas sem transação. O que garante é conferir o resultado, não a chave.
+
 ## 2026-07-28 — instalar de verdade: o diagnóstico com evidência
 `trabalho ainda sem commit`
 

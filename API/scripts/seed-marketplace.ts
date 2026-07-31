@@ -310,28 +310,62 @@ function stubEfi(): void {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 async function findOrCreateUser(u: SeedUser): Promise<string> {
     const existing = await prisma.usuario.findUnique({ where: { email: u.email }, select: { id: true } });
-    if (existing) { substep(`${u.email} (já existe)`); return existing.id; }
+    if (existing) return completarUsuario(existing.id, u, false);
     substep(`criando ${u.email}…`);
 
-    // Slug is UNIQUE — `findOrCreateUser` only runs after `findUnique(email)`
-    // misses, so a colliding slug here means a previous half-finished seed; the
-    // SQL UNIQUE on `username_slug` will surface it as a clear error.
+    // Slug is UNIQUE — this only runs after `findUnique(email)` misses, so a
+    // colliding slug here means a previous half-finished seed; the SQL UNIQUE
+    // on `username_slug` will surface it as a clear error.
     const created = await prisma.usuario.create({
         data: { email: u.email, email_validado: true, username_slug: u.slug },
         select: { id: true },
     });
-    await prisma.usuarioPassword.create({
-        data: { usuario_id: created.id, senha_hash: await bcrypt.hash(PASS, 10), created_by: created.id },
-    });
-    await prisma.usuarioNome.create({ data: { usuario_id: created.id, nome: u.nome } });
-    // usuario_bio is append-only history; insert one row on first create so
-    // each seeded user lands with a populated bio (visible on their /u/<slug>
-    // profile page). Re-runs short-circuit above on the email match, so this
-    // row is never duplicated.
-    await prisma.usuarioBio.create({ data: { usuario_id: created.id, bio: u.bio } });
     counters.usuarios++;
-    counters.bios++;
-    return created.id;
+    return completarUsuario(created.id, u, true);
+}
+
+/**
+ * Garante as linhas que pendem do usuario: senha, nome e bio.
+ *
+ * Separado do insert do `usuario` porque os quatro writes NÃO são uma
+ * transação: uma execução interrompida no meio (Ctrl-C, pipe fechado por um
+ * `| head`) deixa o usuario criado e o resto faltando — e como a idempotência
+ * do seed é a busca por email, toda re-execução via "já existe" e pulava o
+ * conserto. O sintoma é caro de diagnosticar: o usuario aparece na listagem,
+ * tem anúncios, mas sem linha em `usuario_password` o login responde
+ * "Credenciais inválidas" para sempre. Checar linha a linha faz a re-execução
+ * reparar em vez de ignorar.
+ */
+async function completarUsuario(usuarioId: string, u: SeedUser, novo: boolean): Promise<string> {
+    const [senha, nome, bio] = await Promise.all([
+        prisma.usuarioPassword.findFirst({ where: { usuario_id: usuarioId }, select: { id: true } }),
+        prisma.usuarioNome.findFirst({ where: { usuario_id: usuarioId }, select: { usuario_id: true } }),
+        prisma.usuarioBio.findFirst({ where: { usuario_id: usuarioId }, select: { id: true } }),
+    ]);
+    const faltando: string[] = [];
+    if (!senha) {
+        await prisma.usuarioPassword.create({
+            data: { usuario_id: usuarioId, senha_hash: await bcrypt.hash(PASS, 10), created_by: usuarioId },
+        });
+        faltando.push('senha');
+    }
+    if (!nome) {
+        await prisma.usuarioNome.create({ data: { usuario_id: usuarioId, nome: u.nome } });
+        faltando.push('nome');
+    }
+    // usuario_bio é histórico append-only; uma linha basta para o perfil
+    // /u/<slug> aparecer preenchido.
+    if (!bio) {
+        await prisma.usuarioBio.create({ data: { usuario_id: usuarioId, bio: u.bio } });
+        counters.bios++;
+        faltando.push('bio');
+    }
+    if (!novo) {
+        substep(faltando.length
+            ? `${u.email} (já existia, faltava ${faltando.join(' + ')} — recriado)`
+            : `${u.email} (já existe)`);
+    }
+    return usuarioId;
 }
 
 /**

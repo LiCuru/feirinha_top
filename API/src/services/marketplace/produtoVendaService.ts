@@ -1,10 +1,11 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
-import { fetchUserProfiles, fetchGrupoRefs, fetchJanelasPedidos, resolveUnidadeId, decToNum } from './marketplaceUtils';
+import { fetchUserProfiles, fetchGrupoRefs, fetchJanelasPedidos, fetchEntregaConfigs, resolveUnidadeId, decToNum, areaCobreDestino, LocalRef } from './marketplaceUtils';
 import { horaAtualBrasil, diaAtualBrasil, dentroDaJanela } from '../../utils/horarioComercial';
 import { AvaliacaoVendedorService } from './avaliacaoVendedorService';
 import { SementesAutorizacaoService } from './sementesAutorizacaoService';
+import { VendedorAutorizacaoService } from './vendedorAutorizacaoService';
 import { PlantioService } from '../plantio/plantioService';
 import { ColheitaService } from '../colheita/colheitaService';
 import { ProcessamentoService } from '../processamento/processamentoService';
@@ -36,6 +37,12 @@ interface CreateProdutoInput {
      * when `semente_crioula` is true; the service rejects un-attested ones.
      */
     compliance_attested?: boolean | null;
+    /** Frete: enviável pelos Correios (não perecível) + dados de cotação. */
+    enviavel_correios?: boolean | null;
+    peso_gramas?: number | null;
+    altura_cm?: number | null;
+    largura_cm?: number | null;
+    comprimento_cm?: number | null;
     /** Variants offered for sale. Must contain at least one element. */
     unidades_tipo: VariantInput[];
     /** ids of already-uploaded `imagem` rows to link, in display order. */
@@ -55,6 +62,12 @@ interface UpdateProdutoInput {
     descricao?: string | null;
     ativo?: boolean | null;
     destaque?: boolean | null;
+    /** Frete — `undefined` leaves untouched; null clears peso/dimensões. */
+    enviavel_correios?: boolean | null;
+    peso_gramas?: number | null;
+    altura_cm?: number | null;
+    largura_cm?: number | null;
+    comprimento_cm?: number | null;
     /** Variant-level mutations. Each entry maps to one tipo by id (existing)
      * or creates a new tipo when `id` is omitted. `preco` writes a new
      * price-history row; `quantidade_inicial` only takes effect on create. */
@@ -139,6 +152,11 @@ const listingSelect = {
     semente_crioula: true,
     is_doacao: true,
     compliance_attested_at: true,
+    enviavel_correios: true,
+    peso_gramas: true,
+    altura_cm: true,
+    largura_cm: true,
+    comprimento_cm: true,
     denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 },
     created_at: true,
     // Provenance links — id + date + species name so the card can render a
@@ -219,11 +237,12 @@ function summarizeVariant(t: any, disponivel: number) {
     };
 }
 
-async function toSummary(p: any, forUserId: string | null | undefined = null) {
+async function toSummary(p: any, forUserId: string | null | undefined = null, comprador: LocalRef | null = null) {
     const map = await fetchUserProfiles([p.usuario_vendedor_id]);
     const grupos = await fetchGrupoRefs([p.grupo_vendedor_id]);
     const counts = await countDisponivelPerTipo((p.unidades_tipo ?? []).map((t: any) => t.id));
     const [item] = await attachVendedorRatings([summarize(p, map, counts, grupos)]);
+    await attachEntregaDisponivel([item], comprador);
     await attachMinhaNota([item], forUserId);
     return item;
 }
@@ -258,6 +277,11 @@ function summarize(p: any, vendedores: Map<string, any>, counts: Map<string, num
         semente_crioula: p.semente_crioula,
         is_doacao: p.is_doacao,
         compliance_attested_at: p.compliance_attested_at,
+        enviavel_correios: p.enviavel_correios,
+        peso_gramas: p.peso_gramas,
+        altura_cm: p.altura_cm,
+        largura_cm: p.largura_cm,
+        comprimento_cm: p.comprimento_cm,
         denunciado: (p.denuncias?.length ?? 0) > 0,
         especie_id: p.especie_id,
         variedade_id: p.variedade_id,
@@ -320,6 +344,44 @@ async function attachVendedorRatings(items: any[]): Promise<any[]> {
     return items;
 }
 
+/**
+ * Selo de entrega do card — a disponibilidade REAL, combinando o produto com
+ * a config do dono da venda (o grupo num anúncio grupo-branded, senão o
+ * usuário): Correios só quando o produto é enviável E o dono fez o opt-in;
+ * entrega local só quando o dono a oferece (entrega_local_valor != null).
+ *
+ * Os dois métodos PRESENCIAIS — entrega local e retirada no local — dependem
+ * ainda da LOCALIZAÇÃO do comprador: só aparecem quando ele está na área que
+ * o vendedor/grupo atende (município de origem + cidades declaradas). É a
+ * mesma regra que o FreteService aplica no checkout (areaCobreDestino), então
+ * o selo da vitrine não promete um método que o checkout depois recusa.
+ *
+ * `comprador` = localização pinada do comprador (device/endereço/seleção
+ * manual). Sem pin não dá para decidir: os selos presenciais caem para o
+ * opt-in do dono e o card marca `entrega_local_confirmada = false`, para o
+ * frontend mostrar "a confirmar" em vez de afirmar disponibilidade.
+ */
+async function attachEntregaDisponivel(items: any[], comprador: LocalRef | null = null): Promise<any[]> {
+    const { usuarios, grupos } = await fetchEntregaConfigs(
+        items.filter((i) => !i.grupo_vendedor?.id).map((i) => i.usuario_vendedor_id),
+        items.map((i) => i.grupo_vendedor?.id),
+    );
+    const temPin = !!comprador && (!!comprador.ibge_code || (!!comprador.localidade && !!comprador.uf));
+    for (const it of items) {
+        const cfg = it.grupo_vendedor?.id
+            ? grupos.get(it.grupo_vendedor.id)
+            : (it.usuario_vendedor_id ? usuarios.get(it.usuario_vendedor_id) : undefined);
+        // Sem pin: não filtra (só sinaliza que não está confirmado). Com pin:
+        // o comprador precisa estar dentro da área atendida.
+        const cobre = temPin ? areaCobreDestino(cfg?.origem ?? null, cfg?.cidades ?? [], comprador) : true;
+        it.entrega_local_disponivel = (cfg?.entrega_local ?? false) && cobre;
+        it.entrega_correios_disponivel = !!it.enviavel_correios && !!cfg?.envio_correios;
+        it.entrega_retirada_disponivel = (cfg?.retirada_local ?? false) && cobre;
+        it.entrega_local_confirmada = temPin;
+    }
+    return items;
+}
+
 async function attachMinhaNota(items: any[], forUserId: string | null | undefined): Promise<any[]> {
     for (const it of items) it.minha_nota = null;
     if (!forUserId || items.length === 0) return items;
@@ -342,6 +404,17 @@ export class ProdutoVendaService {
      * 'disponivel' status) + its first title/descrição. Single transaction.
      */
     static async create(userId: string, input: CreateProdutoInput, grupoId: string | null = null) {
+        // Tier 0 do onboarding de vendedor: todo anúncio exige a aprovação
+        // manual na fila usuario_vendedor_autorizacao (documentos + revisão de
+        // moderador). Desligável em dev via MARKETPLACE_EXIGIR_VENDEDOR_APROVADO=false.
+        if (VendedorAutorizacaoService.aprovacaoExigida()) {
+            const aprovado = await VendedorAutorizacaoService.isApproved(userId);
+            if (!aprovado) {
+                throw new ForbiddenError(
+                    'Seu cadastro de vendedor ainda não foi aprovado. Envie sua solicitação com documentos em "Quero vender".',
+                );
+            }
+        }
         const titulo = (input.titulo ?? '').trim();
         if (titulo.length < 2) throw new ValidationError('Título do produto é obrigatório');
         // Whether this listing is a semente crioula is the seller's choice. Only
@@ -406,6 +479,12 @@ export class ProdutoVendaService {
                     semente_crioula: isSementeCrioula,
                     is_doacao: isDoacao,
                     compliance_attested_at: complianceAttestedAt,
+                    // Frete: perecível (default) não vai pelos Correios.
+                    enviavel_correios: input.enviavel_correios === true,
+                    peso_gramas: input.peso_gramas ?? null,
+                    altura_cm: input.altura_cm ?? null,
+                    largura_cm: input.largura_cm ?? null,
+                    comprimento_cm: input.comprimento_cm ?? null,
                     // History: creating with produção already linked stamps
                     // the creator as the linker.
                     ...(plantioId || colheitaId || processamentoId
@@ -496,6 +575,7 @@ export class ProdutoVendaService {
         const map = await fetchUserProfiles(rows.map((r) => r.usuario_vendedor_id));
         const grupos = await fetchGrupoRefs(rows.map((r) => r.grupo_vendedor_id));
         const items = await attachVendedorRatings(rows.map((r) => summarize(r, map, counts, grupos)));
+        await attachEntregaDisponivel(items);
         return attachMinhaNota(items, userId);
     }
 
@@ -519,6 +599,7 @@ export class ProdutoVendaService {
         const map = await fetchUserProfiles(rows.map((r) => r.usuario_vendedor_id));
         const grupos = await fetchGrupoRefs(rows.map((r) => r.grupo_vendedor_id));
         const items = await attachVendedorRatings(rows.map((r) => summarize(r, map, counts, grupos)));
+        await attachEntregaDisponivel(items);
         return attachMinhaNota(items, userId);
     }
 
@@ -780,6 +861,13 @@ export class ProdutoVendaService {
         vendedorSlug?: string | null;
         grupoSlug?: string | null;
         forUserId?: string | null;
+        /**
+         * Localização pinada do comprador (device, endereço salvo ou seleção
+         * manual do município). Decide se os selos de entrega local / retirada
+         * no local aparecem — os dois só valem dentro da área que o vendedor
+         * atende. Ausente = selos não confirmados (ver attachEntregaDisponivel).
+         */
+        comprador?: LocalRef | null;
     }) {
         let vendedorId: string | null = null;
         let grupoId: string | null = null;
@@ -873,14 +961,30 @@ export class ProdutoVendaService {
         const pageSize = Math.min(Math.max(args.pageSize ?? 24, 1), 60);
         const start = (page - 1) * pageSize;
         const pageItems = await attachVendedorRatings(items.slice(start, start + pageSize));
+        await attachEntregaDisponivel(pageItems, args.comprador ?? null);
         await attachMinhaNota(pageItems, args.forUserId ?? null);
         return { items: pageItems, total, page, pageSize };
     }
 
-    static async getById(id: string, forUserId: string | null = null) {
+    static async getById(id: string, forUserId: string | null = null, comprador: LocalRef | null = null) {
         const row = await prisma.produtoVenda.findUnique({ where: { id }, select: listingSelect });
         if (!row) throw new NotFoundError('Produto');
-        return toSummary(row, forUserId);
+        const item = await toSummary(row, forUserId, comprador);
+        // Disponibilidade AGORA, para a página do produto (links de "Compras
+        // feitas" podem apontar para anúncios pausados/fora do horário — a
+        // página mostra o status e trava o carrinho em vez de sumir):
+        //   fora_da_janela  : vendedor fora do horário de pedidos
+        //   aprovacao_pendente: anúncio de grupo ainda sem aprovação
+        const janelas = await fetchJanelasPedidos(
+            row.grupo_vendedor_id ? [] : [row.usuario_vendedor_id],
+            [row.grupo_vendedor_id],
+        );
+        const janela = row.grupo_vendedor_id
+            ? janelas.grupos.get(row.grupo_vendedor_id)
+            : (row.usuario_vendedor_id ? janelas.usuarios.get(row.usuario_vendedor_id) : null);
+        item.fora_da_janela = !dentroDaJanela(janela, horaAtualBrasil(), diaAtualBrasil());
+        item.aprovacao_pendente = !!row.grupo_vendedor_id && !row.aprovado_em;
+        return item;
     }
 
     /**
@@ -1040,6 +1144,12 @@ export class ProdutoVendaService {
             }
             if (input.ativo != null) patch.ativo = input.ativo;
             if (input.destaque != null) patch.destaque = input.destaque;
+            // Frete — undefined deixa como está; null limpa peso/dimensões.
+            if (input.enviavel_correios != null) patch.enviavel_correios = input.enviavel_correios;
+            if (input.peso_gramas !== undefined) patch.peso_gramas = input.peso_gramas;
+            if (input.altura_cm !== undefined) patch.altura_cm = input.altura_cm;
+            if (input.largura_cm !== undefined) patch.largura_cm = input.largura_cm;
+            if (input.comprimento_cm !== undefined) patch.comprimento_cm = input.comprimento_cm;
             // Grupo listing edited → back to the approval queue.
             Object.assign(patch, this.aprovacaoResetPatch(grupoVendedorId));
             await tx.produtoVenda.update({ where: { id }, data: patch });

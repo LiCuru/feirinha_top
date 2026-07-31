@@ -19,8 +19,17 @@
  *     used before.
  *   • Phase 5 — every order's `pagamento_pix` records its seller/platform split
  *     (uses MARKETPLACE_COMMISSION_PCT — set 10 in `.env.test` to see it move).
- *   • Phase 7 — both buyers have a delivery `endereco` linked to their account;
- *     some orders attach it.
+ *   • Phase 7 — everyone is placed in LONDRINA/PR e região (the pilot's real
+ *     footprint): sellers in Londrina, Ibiporã and Cambé; grupos in Londrina
+ *     and Tamarana; buyers in Londrina (Pedro) and Rolândia (Lia). Both
+ *     buyers have a delivery `endereco` linked to their account; some orders
+ *     attach it. Sellers (and both grupos) get their own pinned endereço
+ *     (origem da entrega) + a list of cities they serve
+ *     (`entrega_local_cidade`). Coverage is deliberately UNEVEN so the
+ *     buyer's location pin visibly changes what's on offer — the FreteService
+ *     only offers entrega local, and RETIRADA NO LOCAL (retirada_local, frete
+ *     0), when the buyer is in the seller's own município or one of those
+ *     cities. Both presencial methods share that same area.
  *   • Phase 6 — one multi-seller cart checkout (two compras, one PIX each).
  *   • Batch orders — single-seller multi-item purchases (one Compra carrying
  *     several itens, across a few statuses) so "Compras feitas" shows multi-line
@@ -125,8 +134,19 @@ import { ColheitaService } from '../src/services/colheita/colheitaService';
 import { ProcessamentoService } from '../src/services/processamento/processamentoService';
 import { GastoService } from '../src/services/gasto/gastoService';
 import { GrupoService } from '../src/services/grupo/grupoService';
+import { RepasseService } from '../src/services/marketplace/repasseService';
+import { DenunciaService } from '../src/services/social/denunciaService';
 
 const RESET = process.argv.includes('--reset');
+// Por padrão o --reset PRESERVA as fotos enviadas de verdade pelo app (upload
+// no R2/Spaces), recriando-as e re-vinculando no fim. `--drop-images` abre mão
+// disso e derruba tudo, voltando só com as fotos placeholder do LoremFlickr.
+const DROP_IMAGES = process.argv.includes('--drop-images');
+// Ignora o bail "já tem compras" e semeia a matriz de pedidos por cima do que
+// existe. É a alternativa NÃO-destrutiva ao --reset para completar um banco
+// meio semeado: nada é apagado, então fotos, anúncios e histórico de login
+// ficam intactos. Os pedidos antigos continuam lá — a matriz é somada.
+const FORCE_ORDERS = process.argv.includes('--force-orders');
 const WITH_EFI = process.argv.includes('--with-efi');
 const PASS = 'Senha123!';
 
@@ -145,11 +165,11 @@ interface SeedUser {
 }
 const USERS: SeedUser[] = [
     { email: 'maria.seller@example.com', nome: 'Maria Vendedora', slug: 'maria-vendedora', role: 'seller',
-      bio: 'Hortaliças e folhas frescas direto da minha horta orgânica em São Paulo. Colheita semanal, sem agrotóxicos. Atendo encomendas pelo WhatsApp.' },
+      bio: 'Hortaliças e folhas frescas direto da minha horta orgânica em Londrina. Colheita semanal, sem agrotóxicos. Atendo encomendas pelo WhatsApp.' },
     { email: 'jose.seller@example.com',  nome: 'José Vendedor',   slug: 'jose-vendedor',   role: 'seller',
-      bio: 'Pequeno produtor artesanal há 12 anos — café especial torrado em casa, mel silvestre do apiário, ovos caipira e queijo Minas frescal.' },
+      bio: 'Pequeno produtor artesanal há 12 anos, no sítio em Ibiporã — café especial torrado em casa, mel silvestre do apiário, ovos caipira e queijo frescal.' },
     { email: 'ana.seller@example.com',   nome: 'Ana Vendedora',   slug: 'ana-vendedora',   role: 'seller',
-      bio: 'Frutas, raízes e mudas/sementes para quem quer começar a própria horta. Ana, da roça — também troco sementes crioulas, me chama!' },
+      bio: 'Viveiro em Cambé: frutas, raízes e mudas/sementes para quem quer começar a própria horta. Ana, da roça — também troco sementes crioulas, me chama!' },
     { email: 'pedro.buyer@example.com',  nome: 'Pedro Comprador', slug: 'pedro-comprador', role: 'buyer',
       bio: 'Comprador da feirinha desde o começo. Gosto de produtos orgânicos e locais — sempre na quarta de manhã.' },
     { email: 'lia.buyer@example.com',    nome: 'Lia Compradora',  slug: 'lia-compradora',  role: 'buyer',
@@ -170,6 +190,17 @@ interface SeedListing {
      * LoremFlickr returns the largest pool of relevant Flickr photos that way.
      */
     fotoKeywords: string[];
+    /**
+     * Entrega: `true` = não perecível, pode ir pelos Correios (o vendedor
+     * também precisa do opt-in `envio_correios` no perfil). Ausente/`false` =
+     * perecível → só entrega local, e o carrinho avisa quem mora fora da
+     * região. Quando enviável, `peso` (g) e `dim` [alt, larg, compr] em cm
+     * alimentam a cotação de frete; sem eles a cotação usa 500 g / caixa
+     * mínima dos Correios.
+     */
+    enviavelCorreios?: boolean;
+    peso?: number;
+    dim?: [number, number, number];
 }
 const LISTINGS: SeedListing[] = [
     // Maria — hortaliças e folhas frescas (mercearia agrícola).
@@ -178,23 +209,23 @@ const LISTINGS: SeedListing[] = [
     { sellerEmail: 'maria.seller@example.com', titulo: 'Cenoura Brasília', descricao: 'Doce, ideal para sucos.',             preco: 6.5,   unidade: 'kg',      quantidade_disponivel: 15, fotoKeywords: ['carrot', 'carrots'] },
     { sellerEmail: 'maria.seller@example.com', titulo: 'Manjericão Fresco',descricao: 'Vasinho com raiz, dura semanas.',     preco: 8.0,   unidade: 'maço',    quantidade_disponivel: 12, fotoKeywords: ['basil', 'herbs'] },
     // José — itens de despensa.
-    { sellerEmail: 'jose.seller@example.com',  titulo: 'Mel Silvestre',    descricao: '500g, apicultor da região.',          preco: 45.0,  unidade: 'pote',    quantidade_disponivel: 8,  fotoKeywords: ['honey', 'honeycomb'] },
-    { sellerEmail: 'jose.seller@example.com',  titulo: 'Café Especial',    descricao: 'Torra média, 250g, arábica.',         preco: 38.0,  unidade: 'pacote',  quantidade_disponivel: 20, fotoKeywords: ['coffee', 'beans', 'roasted'] },
+    { sellerEmail: 'jose.seller@example.com',  titulo: 'Mel Silvestre',    descricao: '500g, apicultor da região.',          preco: 45.0,  unidade: 'pote',    quantidade_disponivel: 8,  fotoKeywords: ['honey', 'honeycomb'], enviavelCorreios: true, peso: 750,  dim: [12, 10, 10] },
+    { sellerEmail: 'jose.seller@example.com',  titulo: 'Café Especial',    descricao: 'Torra média, 250g, arábica.',         preco: 38.0,  unidade: 'pacote',  quantidade_disponivel: 20, fotoKeywords: ['coffee', 'beans', 'roasted'], enviavelCorreios: true, peso: 300,  dim: [6, 12, 20] },
     { sellerEmail: 'jose.seller@example.com',  titulo: 'Ovos Caipira',     descricao: 'Dúzia, galinhas livres.',             preco: 22.0,  unidade: 'dúzia',   quantidade_disponivel: 30, fotoKeywords: ['eggs', 'farm'] },
     { sellerEmail: 'jose.seller@example.com',  titulo: 'Queijo Minas',     descricao: 'Frescal artesanal, 500g.',            preco: 32.0,  unidade: 'peça',    quantidade_disponivel: 6,  fotoKeywords: ['cheese', 'dairy'] },
     // Ana — frutas e raízes.
     { sellerEmail: 'ana.seller@example.com',   titulo: 'Banana Prata',     descricao: 'Cacho do dia, ponto de doce.',        preco: 5.5,   unidade: 'kg',      quantidade_disponivel: 40, fotoKeywords: ['banana', 'bananas'] },
     { sellerEmail: 'ana.seller@example.com',   titulo: 'Mandioca Amarela', descricao: 'Da roça, raspada na hora.',           preco: 7.0,   unidade: 'kg',      quantidade_disponivel: 18, fotoKeywords: ['cassava', 'manioc'] },
     { sellerEmail: 'ana.seller@example.com',   titulo: 'Goiaba Vermelha',  descricao: 'Madura, pronta para compota.',        preco: 9.5,   unidade: 'kg',      quantidade_disponivel: 12, fotoKeywords: ['guava', 'fruit'] },
-    { sellerEmail: 'ana.seller@example.com',   titulo: 'Pimenta Biquinho', descricao: 'Vidro 200g em conserva caseira.',     preco: 18.0,  unidade: 'pote',    quantidade_disponivel: 10, fotoKeywords: ['pepper', 'chili'] },
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Pimenta Biquinho', descricao: 'Vidro 200g em conserva caseira.',     preco: 18.0,  unidade: 'pote',    quantidade_disponivel: 10, fotoKeywords: ['pepper', 'chili'], enviavelCorreios: true, peso: 350,  dim: [11, 8, 8] },
     // Ana — sementes e mudas. Same seller as her produce, so a buyer browsing
     // Ana's profile sees both the harvest *and* the inputs to grow it — the
     // pattern small produtores actually run on. Filters/search land on these
     // through the same `produto_titulo` index; no new model needed.
-    { sellerEmail: 'ana.seller@example.com',   titulo: 'Sementes de Tomate Cereja',     descricao: 'Envelope com 30 sementes, germinação testada (95%).',    preco: 6.0,  unidade: 'envelope', quantidade_disponivel: 50, fotoKeywords: ['seeds', 'gardening'] },
-    { sellerEmail: 'ana.seller@example.com',   titulo: 'Muda de Manjericão',            descricao: 'Vaso 9cm, planta com ~15cm pronta para o solo.',         preco: 15.0, unidade: 'vaso',     quantidade_disponivel: 24, fotoKeywords: ['seedling', 'basil'] },
-    { sellerEmail: 'ana.seller@example.com',   titulo: 'Sementes de Alface Mimosa',     descricao: 'Envelope com 100 sementes orgânicas.',                   preco: 5.0,  unidade: 'envelope', quantidade_disponivel: 40, fotoKeywords: ['seeds', 'sprout'] },
-    { sellerEmail: 'ana.seller@example.com',   titulo: 'Muda de Pimenta Dedo-de-Moça',  descricao: 'Vaso 11cm, já com primeiros frutinhos.',                 preco: 18.0, unidade: 'vaso',     quantidade_disponivel: 16, fotoKeywords: ['seedling', 'plant'] },
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Sementes de Tomate Cereja',     descricao: 'Envelope com 30 sementes, germinação testada (95%).',    preco: 6.0,  unidade: 'envelope', quantidade_disponivel: 50, fotoKeywords: ['seeds', 'gardening'], enviavelCorreios: true, peso: 20,   dim: [2, 11, 16] },
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Muda de Manjericão',            descricao: 'Vaso 9cm, planta com ~15cm pronta para o solo.',         preco: 15.0, unidade: 'vaso',     quantidade_disponivel: 24, fotoKeywords: ['seedling', 'basil'], enviavelCorreios: true, peso: 600,  dim: [22, 12, 12] },
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Sementes de Alface Mimosa',     descricao: 'Envelope com 100 sementes orgânicas.',                   preco: 5.0,  unidade: 'envelope', quantidade_disponivel: 40, fotoKeywords: ['seeds', 'sprout'], enviavelCorreios: true, peso: 25,   dim: [2, 11, 16] },
+    { sellerEmail: 'ana.seller@example.com',   titulo: 'Muda de Pimenta Dedo-de-Moça',  descricao: 'Vaso 11cm, já com primeiros frutinhos.',                 preco: 18.0, unidade: 'vaso',     quantidade_disponivel: 16, fotoKeywords: ['seedling', 'plant'], enviavelCorreios: true, peso: 800,  dim: [26, 14, 14] },
 ];
 
 // ─── Horários de funcionamento ('HH:MM' + dias da semana) ────────────────────
@@ -309,6 +340,68 @@ async function findOrCreateUser(u: SeedUser): Promise<string> {
  * columns set is skipped, so re-runs backfill older seeds without overwriting
  * hours tweaked by hand through the UI.
  */
+/**
+ * Backfill dos dados de entrega nos anúncios já semeados. `ensureListings`
+ * pula anúncios existentes, então sem isto um banco semeado antes do frete
+ * ficaria com todo mundo marcado como perecível (só entrega local). Roda
+ * sempre e é idempotente: reescreve os campos de frete a partir de LISTINGS,
+ * casando pelo título atual do anúncio.
+ */
+async function ensureFreteProdutos(): Promise<void> {
+    let atualizados = 0;
+    for (const l of LISTINGS) {
+        const t = await prisma.produtoTitulo.findFirst({
+            where: { titulo: l.titulo },
+            orderBy: { created_at: 'desc' },
+            select: { produto_id: true },
+        });
+        if (!t) continue;
+        const enviavel = l.enviavelCorreios === true;
+        const { count } = await prisma.produtoVenda.updateMany({
+            where: {
+                id: t.produto_id,
+                // Só escreve quando algo mudou — mantém o log honesto.
+                NOT: {
+                    enviavel_correios: enviavel,
+                    peso_gramas: l.peso ?? null,
+                },
+            },
+            data: {
+                enviavel_correios: enviavel,
+                peso_gramas: l.peso ?? null,
+                altura_cm: l.dim?.[0] ?? null,
+                largura_cm: l.dim?.[1] ?? null,
+                comprimento_cm: l.dim?.[2] ?? null,
+            },
+        });
+        atualizados += count;
+    }
+
+    // Anúncios semeados FORA de LISTINGS: os envelopes de semente da Ana
+    // (ANA_EARNINGS) e os anúncios secos dos grupos. Todos não perecíveis.
+    const extras: Array<{ titulo: string; peso: number; dim: [number, number, number] }> = [
+        ...ANA_EARNINGS.map((e) => ({ titulo: e.produto, peso: 25, dim: [2, 11, 16] as [number, number, number] })),
+        { titulo: 'Farinha de Mandioca Artesanal (1kg)', peso: 1000, dim: [8, 15, 22] },
+        { titulo: 'Feijão do Mutirão',                   peso: 1000, dim: [8, 15, 22] },
+        { titulo: 'Semente de Milho Crioulo Palha Roxa', peso: 500,  dim: [5, 12, 18] },
+    ];
+    for (const e of extras) {
+        const t = await prisma.produtoTitulo.findFirst({
+            where: { titulo: e.titulo }, orderBy: { created_at: 'desc' }, select: { produto_id: true },
+        });
+        if (!t) continue;
+        const { count } = await prisma.produtoVenda.updateMany({
+            where: { id: t.produto_id, NOT: { enviavel_correios: true, peso_gramas: e.peso } },
+            data: {
+                enviavel_correios: true, peso_gramas: e.peso,
+                altura_cm: e.dim[0], largura_cm: e.dim[1], comprimento_cm: e.dim[2],
+            },
+        });
+        atualizados += count;
+    }
+    if (atualizados > 0) substep(`entrega dos anúncios atualizada em ${atualizados} anúncio(s)`);
+}
+
 async function ensureHorarios(byEmail: Record<string, string>): Promise<void> {
     const paraPatch = (h: SeedHorarios) => ({
         ...(h.pedidos ? { horario_pedidos_inicio: h.pedidos[0], horario_pedidos_fim: h.pedidos[1] } : {}),
@@ -342,20 +435,174 @@ async function ensureHorarios(byEmail: Record<string, string>): Promise<void> {
     }
 }
 
-async function ensureEndereco(userId: string, cep: string, logradouro: string, bairro: string): Promise<string> {
+async function ensureEndereco(
+    userId: string,
+    cep: string,
+    logradouro: string,
+    bairro: string,
+    opts?: { localidade?: string; uf?: string; ibge?: string },
+): Promise<string> {
+    const localidade = opts?.localidade ?? CIDADE_LONDRINA.cidade;
+    const uf = opts?.uf ?? CIDADE_LONDRINA.uf;
+    // ibge_code alimenta o match de entrega local por cidade (FreteService);
+    // 4113700 = Londrina/PR.
+    const ibge = opts?.ibge ?? CIDADE_LONDRINA.ibge!;
     const existing = await prisma.usuarioEndereco.findFirst({
         where: { usuario_id: userId, endereco: { logradouro } },
         select: { endereco_id: true },
     });
-    if (existing) return existing.endereco_id;
+    if (existing) {
+        // Backfill do ibge_code em bancos semeados antes do frete por cidade.
+        await prisma.endereco.updateMany({
+            where: { id: existing.endereco_id, ibge_code: null },
+            data: { ibge_code: ibge },
+        });
+        return existing.endereco_id;
+    }
     const e = await prisma.endereco.create({
-        data: { cep, logradouro, bairro, localidade: 'São Paulo', uf: 'SP', created_by: userId },
+        data: { cep, logradouro, bairro, localidade, uf, ibge_code: ibge, created_by: userId },
     });
     await prisma.usuarioEndereco.create({
         data: { usuario_id: userId, endereco_id: e.id, modified_by: userId, modification_type: 'CREATE' },
     });
     counters.enderecos++;
     return e.id;
+}
+
+// ─── Entrega local: endereço "pinado" dos vendedores + cidades atendidas ─────
+// A disponibilidade da entrega local — e da RETIRADA NO LOCAL, que vale na
+// mesma área — vem da LOCALIZAÇÃO: o comprador precisa estar no município do
+// vendedor (origem = endereço pinado) OU numa das cidades que ele declarou
+// atender (entrega_local_cidade). Este bloco dá a cada vendedor um endereço
+// próprio e uma lista de cidades — e o mesmo para os grupos (a entrega de uma
+// venda grupo-branded é do GRUPO).
+//
+// A base do seed é LONDRINA/PR e região (norte do Paraná), o recorte real do
+// piloto. As coberturas são deliberadamente DESIGUAIS para dar material de
+// teste ao pin de localização do comprador: um comprador de Cambé enxerga
+// retirada/entrega de uns vendedores e não de outros, e um de Rolândia vê
+// um conjunto diferente.
+interface SeedCidade { cidade: string; uf: string; ibge: string | null }
+// Geocódigos IBGE da microrregião de Londrina + vizinhas usadas no seed.
+const CIDADE_LONDRINA:  SeedCidade = { cidade: 'Londrina',  uf: 'PR', ibge: '4113700' };
+const CIDADE_CAMBE:     SeedCidade = { cidade: 'Cambé',     uf: 'PR', ibge: '4103701' };
+const CIDADE_IBIPORA:   SeedCidade = { cidade: 'Ibiporã',   uf: 'PR', ibge: '4109807' };
+const CIDADE_ROLANDIA:  SeedCidade = { cidade: 'Rolândia',  uf: 'PR', ibge: '4122404' };
+const CIDADE_TAMARANA:  SeedCidade = { cidade: 'Tamarana',  uf: 'PR', ibge: '4126678' };
+const CIDADE_JATAIZINHO: SeedCidade = { cidade: 'Jataizinho', uf: 'PR', ibge: '4112702' };
+const CIDADE_ARAPONGAS: SeedCidade = { cidade: 'Arapongas', uf: 'PR', ibge: '4101507' };
+const SELLER_ENTREGA: Record<string, {
+    endereco: { cep: string; logradouro: string; bairro: string; localidade?: string; uf?: string; ibge?: string };
+    cidades: SeedCidade[];
+}> = {
+    // Maria mora em Londrina e atende o eixo oeste (Cambé, Rolândia).
+    'maria.seller@example.com': {
+        endereco: { cep: '86050-000', logradouro: 'Rua Horta Comunitária 12', bairro: 'Gleba Palhano' },
+        cidades: [CIDADE_LONDRINA, CIDADE_CAMBE, CIDADE_ROLANDIA],
+    },
+    // José é sitiante em Ibiporã e desce até Londrina e Jataizinho — NÃO
+    // atende Cambé, então um comprador de Cambé não vê retirada com ele.
+    'jose.seller@example.com': {
+        endereco: {
+            cep: '86200-000', logradouro: 'Estrada do Sítio 88', bairro: 'Zona Rural',
+            localidade: CIDADE_IBIPORA.cidade, uf: CIDADE_IBIPORA.uf, ibge: CIDADE_IBIPORA.ibge!,
+        },
+        cidades: [CIDADE_IBIPORA, CIDADE_LONDRINA, CIDADE_JATAIZINHO],
+    },
+    // Ana tem viveiro em Cambé e atende a conurbação Londrina–Cambé mais
+    // Arapongas.
+    'ana.seller@example.com': {
+        endereco: {
+            cep: '86181-000', logradouro: 'Estrada da Roça 45', bairro: 'Jardim Novo Bandeirantes',
+            localidade: CIDADE_CAMBE.cidade, uf: CIDADE_CAMBE.uf, ibge: CIDADE_CAMBE.ibge!,
+        },
+        cidades: [CIDADE_CAMBE, CIDADE_LONDRINA, CIDADE_ARAPONGAS],
+    },
+};
+const GRUPO_ENTREGA: Record<string, {
+    endereco: { cep: string; logradouro: string; bairro: string; localidade?: string; uf?: string; ibge?: string };
+    cidades: SeedCidade[];
+}> = {
+    // A associação é do centro de Londrina e atende a conurbação.
+    'associacao-feirinha-da-esquina': {
+        endereco: { cep: '86010-907', logradouro: 'Rua da Associação 100', bairro: 'Centro' },
+        cidades: [CIDADE_LONDRINA, CIDADE_CAMBE, CIDADE_IBIPORA],
+    },
+    // A rede de sementes é de Tamarana e atende só ela + Londrina — a
+    // cobertura mais estreita do seed, boa para ver o pin excluindo retirada.
+    'rede-de-sementes-crioulas': {
+        endereco: {
+            cep: '86125-000', logradouro: 'Rua das Sementes 7', bairro: 'Centro',
+            localidade: CIDADE_TAMARANA.cidade, uf: CIDADE_TAMARANA.uf, ibge: CIDADE_TAMARANA.ibge!,
+        },
+        cidades: [CIDADE_TAMARANA, CIDADE_LONDRINA],
+    },
+};
+
+async function ensureEntregaLocalizacao(byEmail: Record<string, string>): Promise<void> {
+    // Vendedores: endereço próprio (origem da entrega local) + cidades.
+    for (const [email, cfg] of Object.entries(SELLER_ENTREGA)) {
+        const userId = byEmail[email];
+        if (!userId) continue;
+        // O município do endereço é a ORIGEM da área atendida — José em
+        // Ibiporã e Ana em Cambé precisam do seu, não do default de Londrina.
+        await ensureEndereco(userId, cfg.endereco.cep, cfg.endereco.logradouro, cfg.endereco.bairro, {
+            localidade: cfg.endereco.localidade,
+            uf: cfg.endereco.uf,
+            ibge: cfg.endereco.ibge,
+        });
+        // Retirada no local: todo vendedor semeado aceita (todos têm endereço).
+        await prisma.usuario.updateMany({ where: { id: userId, retirada_local: false }, data: { retirada_local: true } });
+        const jaTem = await prisma.entregaLocalCidade.count({ where: { usuario_id: userId } });
+        if (jaTem > 0) { substep(`cidades de entrega de ${email} (já definidas)`); continue; }
+        await prisma.entregaLocalCidade.createMany({
+            data: cfg.cidades.map((c) => ({
+                usuario_id: userId, cidade: c.cidade, uf: c.uf, ibge_code: c.ibge,
+            })),
+        });
+        substep(`cidades de entrega de ${email}: ${cfg.cidades.map((c) => c.cidade).join(', ')}`);
+    }
+
+    // Grupos: endereço principal + cidades — a entrega grupo-branded é deles.
+    for (const [slug, cfg] of Object.entries(GRUPO_ENTREGA)) {
+        const grupo = await prisma.grupo.findUnique({
+            where: { username_slug: slug },
+            select: { id: true, created_by: true },
+        });
+        if (!grupo) continue;
+        const criador = grupo.created_by ?? Object.values(byEmail)[0];
+        const temEndereco = await prisma.grupoEndereco.findFirst({
+            where: { grupo_id: grupo.id, deleted: false },
+            select: { id: true },
+        });
+        if (!temEndereco) {
+            const e = await prisma.endereco.create({
+                data: {
+                    cep: cfg.endereco.cep, logradouro: cfg.endereco.logradouro,
+                    bairro: cfg.endereco.bairro,
+                    localidade: cfg.endereco.localidade ?? CIDADE_LONDRINA.cidade,
+                    uf: cfg.endereco.uf ?? CIDADE_LONDRINA.uf,
+                    ibge_code: cfg.endereco.ibge ?? CIDADE_LONDRINA.ibge,
+                    created_by: criador,
+                },
+            });
+            await prisma.grupoEndereco.create({
+                data: { grupo_id: grupo.id, endereco_id: e.id, principal: true, created_by: criador },
+            });
+            counters.enderecos++;
+            substep(`endereço do grupo @${slug} criado`);
+        }
+        // Retirada no local: os dois grupos aceitam (ambos têm endereço).
+        await prisma.grupo.updateMany({ where: { id: grupo.id, retirada_local: false }, data: { retirada_local: true } });
+        const jaTem = await prisma.entregaLocalCidade.count({ where: { grupo_id: grupo.id } });
+        if (jaTem > 0) { substep(`cidades de entrega do grupo @${slug} (já definidas)`); continue; }
+        await prisma.entregaLocalCidade.createMany({
+            data: cfg.cidades.map((c) => ({
+                grupo_id: grupo.id, cidade: c.cidade, uf: c.uf, ibge_code: c.ibge,
+            })),
+        });
+        substep(`cidades de entrega do grupo @${slug}: ${cfg.cidades.map((c) => c.cidade).join(', ')}`);
+    }
 }
 
 /**
@@ -381,6 +628,49 @@ async function ensureSementesAutorizado(userId: string): Promise<void> {
             observacao: 'Autorização semeada automaticamente (MVP crioula-only).',
         },
     });
+}
+
+/**
+ * Habilita um vendedor semeado nos tiers do onboarding do marketplace:
+ *
+ *   Tier 0 (anunciar) — `usuario_vendedor_autorizacao` aprovada. Vendedores
+ *     reais enviam documentos e passam pela fila de moderação; o seed insere a
+ *     linha já `aprovada` (mesmo atalho do ensureSementesAutorizado acima).
+ *   Tier 1 (receber)  — CPF + chave Pix no perfil, senão o checkout recusa a
+ *     compra ("vendedor ainda não configurou o recebimento").
+ *
+ * Também configura a entrega (taxa local + opt-in Correios) para que o seed
+ * exercite o fluxo de frete. Idempotente: não duplica autorização nem
+ * sobrescreve dados de recebimento já preenchidos.
+ */
+async function ensureVendedorHabilitado(userId: string, cpf: string): Promise<void> {
+    const existing = await prisma.usuarioVendedorAutorizacao.findFirst({
+        where: { usuario_id: userId, status: 'aprovada' },
+        select: { id: true },
+    });
+    if (!existing) {
+        await prisma.usuarioVendedorAutorizacao.create({
+            data: {
+                usuario_id: userId,
+                status: 'aprovada',
+                reviewed_at: new Date(),
+                observacao: 'Cadastro de vendedor semeado automaticamente (seed).',
+            },
+        });
+    }
+    const u = await prisma.usuario.findUnique({
+        where: { id: userId },
+        select: { cpf: true, pix_key: true, entrega_local_valor: true },
+    });
+    const patch: Record<string, unknown> = {};
+    if (!u?.cpf) patch.cpf = cpf;
+    if (!u?.pix_key) { patch.pix_key = cpf; patch.pix_key_type = 'cpf'; }
+    // Entrega local grátis + despacho pelos Correios + retirada no local, para
+    // que o checkout do seed tenha as TRÊS opções de entrega disponíveis.
+    if (u?.entrega_local_valor == null) patch.entrega_local_valor = 0;
+    patch.envio_correios = true;
+    patch.retirada_local = true;
+    await prisma.usuario.update({ where: { id: userId }, data: patch });
 }
 
 async function ensureListings(byEmail: Record<string, string>): Promise<Record<string, string>> {
@@ -424,6 +714,13 @@ async function ensureListings(byEmail: Record<string, string>): Promise<Record<s
             titulo: l.titulo,
             descricao: l.descricao,
             imagem_ids: imagemIds,
+            // Entrega: perecíveis (sem `enviavelCorreios`) ficam só na entrega
+            // local; os demais viajam pelos Correios com peso/dimensões reais.
+            enviavel_correios: l.enviavelCorreios === true,
+            peso_gramas: l.peso ?? null,
+            altura_cm: l.dim?.[0] ?? null,
+            largura_cm: l.dim?.[1] ?? null,
+            comprimento_cm: l.dim?.[2] ?? null,
             // MVP: crioula-seeds-only marketplace. `create` forces
             // semente_crioula and gates on authorization + attestation, so the
             // seeded sellers are pre-authorized (see ensureSementesAutorizado)
@@ -772,6 +1069,8 @@ async function seedAnaEarnings(anaId: string, buyers: { pedro: string; lia: stri
             imagem_ids: imagemIds,
             semente_crioula: true,
             compliance_attested: true,
+            // Envelope de sementes secas — o caso mais típico de envio postal.
+            enviavel_correios: true, peso_gramas: 25, altura_cm: 2, largura_cm: 11, comprimento_cm: 16,
             unidades_tipo: [{ unidade: 'envelope', quantidade_por_unidade: 1, preco: e.preco, quantidade_inicial: 300 }],
         });
         counters.listings++;
@@ -1024,6 +1323,20 @@ async function seedGrupoLens(
     // one. Seeding without it left the grupo credit on every card inert.
     const grupo = await GrupoService.create(maria, { nome: GRUPO_NOME, slug: GRUPO_SLUG } as any);
     counters.grupos++;
+    // Split de pagamento da associação: 15% de cada venda grupo-branded fica
+    // com o grupo, 85% vai ao produtor que anunciou. Precisa da chave Pix — o
+    // grupo recebe repasse (comissão e, quando há, o frete). Sem isso o
+    // checkout dos anúncios do grupo seria recusado.
+    await prisma.grupo.update({
+        where: { id: grupo.id },
+        data: {
+            pix_key: GRUPO_SLUG + '@feirinha.local', pix_key_type: 'email',
+            entrega_local_valor: 0, envio_correios: true,
+            // Retirada no local: o comprador busca na sede da associação.
+            retirada_local: true,
+        },
+    });
+    await GrupoService.setComissao(grupo.id, maria, 15);
     await grantGrupo(grupo.id, maria, jose, 'plantas', 'gerenciar');
     await grantGrupo(grupo.id, maria, jose, 'produtos', 'gerenciar');
     await grantGrupo(grupo.id, maria, jose, 'financeiro', 'visualizar');
@@ -1128,6 +1441,8 @@ async function seedGrupoLens(
     const farinhaAnuncio = await ProdutoVendaService.create(maria, {
         titulo: 'Farinha da Associação',
         descricao: 'Farinhada coletiva de junho, torrada no forno a lenha.',
+        // Seca e ensacada — sai pelos Correios sem problema.
+        enviavel_correios: true, peso_gramas: 1000, altura_cm: 8, largura_cm: 15, comprimento_cm: 22,
         unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 14, quantidade_inicial: 30 }],
     } as any, grupo.id) as any;
     counters.listings++;
@@ -1140,6 +1455,7 @@ async function seedGrupoLens(
     await ProdutoVendaService.create(jose, {
         titulo: 'Feijão do Mutirão',
         descricao: 'Lote colhido em conjunto — aguardando aprovação da associação.',
+        enviavel_correios: true, peso_gramas: 1000, altura_cm: 8, largura_cm: 15, comprimento_cm: 22,
         unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 11, quantidade_inicial: 15 }],
     } as any, grupo.id);
     counters.listings++; counters.grupo_anuncios_pendentes++;
@@ -1225,6 +1541,7 @@ async function seedSegundoGrupo(
     const sementeMilho = await ProdutoVendaService.create(jose, {
         titulo: 'Semente de Milho Crioulo Palha Roxa',
         descricao: 'Sementes selecionadas da safra 2026, guardadas pela Rede. Pacote de 500 g.',
+        enviavel_correios: true, peso_gramas: 500, altura_cm: 5, largura_cm: 12, comprimento_cm: 18,
         colheita_id: colheitaMilho.id,
         unidades_tipo: [{ unidade: 'pacote', quantidade_por_unidade: 0.5, preco: 18, quantidade_inicial: 12 }],
     } as any, grupo2.id) as any;
@@ -1243,11 +1560,210 @@ async function seedSegundoGrupo(
     substep('perfil do José marcado como público (para os dois grupos aparecerem)');
 }
 
-async function resetSeed(): Promise<void> {
+// ─── Preservação de fotos reais no --reset ───────────────────────────────────
+// O seed cria fotos apontando para LoremFlickr (URLs descartáveis). Qualquer
+// OUTRA imagem dos usuários semeados foi enviada de verdade pelo app (upload
+// no R2/Spaces) — normalmente fotos que você curou à mão nos anúncios, plantas
+// e perfis. O `--reset` apaga os usuários, e o CASCADE em `imagem.uploaded_by`
+// levaria essas fotos junto.
+//
+// O arquivo no R2 sobrevive (aqui é um DELETE de linha, sem chamada de
+// storage), então basta guardar a URL + a que entidade estava vinculada e
+// recriar o vínculo depois que o seed reconstruir tudo. A re-vinculação usa
+// chaves estáveis (título do anúncio, e-mail, nome do grupo/planta, data +
+// descrição do plantio/colheita) — as mesmas que o seed regenera.
+type VinculoImagem = 'produto' | 'avatar' | 'grupo' | 'planta' | 'plantio' | 'colheita';
+interface FotoPreservada {
+    url: string;
+    video_url: string | null;
+    vinculo: VinculoImagem;
+    /** Chave estável da entidade dona (ver comentário acima). */
+    chave: string;
+    principal: boolean;
+    /** E-mail de quem enviou — o dono é recriado com o mesmo e-mail. */
+    email: string;
+}
+
+const PLACEHOLDER_HOST = 'loremflickr';
+
+/** Fotos reais (não-placeholder) dos usuários semeados + onde estavam presas. */
+async function snapshotFotosReais(userIds: string[]): Promise<FotoPreservada[]> {
+    const reais = await prisma.imagem.findMany({
+        where: {
+            uploaded_by: { in: userIds },
+            deleted: false,
+            NOT: { imagem_url: { contains: PLACEHOLDER_HOST } },
+        },
+        select: { id: true, imagem_url: true, video_url: true, uploader: { select: { email: true } } },
+    });
+    if (reais.length === 0) return [];
+    const byId = new Map(reais.map((i) => [i.id, i]));
+    const ids = [...byId.keys()];
+    const out: FotoPreservada[] = [];
+    const push = (imagemId: string, vinculo: VinculoImagem, chave: string | null | undefined, principal: boolean) => {
+        const img = byId.get(imagemId);
+        if (!img || !chave) return;
+        out.push({ url: img.imagem_url, video_url: img.video_url, vinculo, chave, principal, email: img.uploader.email });
+    };
+
+    // produto → título atual do anúncio
+    for (const l of await prisma.produtoImagem.findMany({
+        where: { imagem_id: { in: ids }, deleted: false },
+        select: {
+            imagem_id: true, principal: true,
+            produto: { select: { titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } } } },
+        },
+    })) push(l.imagem_id, 'produto', l.produto?.titulos[0]?.titulo, l.principal);
+
+    // avatar → e-mail do dono
+    for (const l of await prisma.usuarioImagem.findMany({
+        where: { imagem_id: { in: ids } },
+        select: { imagem_id: true, usuario: { select: { email: true } } },
+    })) push(l.imagem_id, 'avatar', l.usuario?.email, true);
+
+    // logo do grupo → nome atual do grupo
+    for (const l of await prisma.grupoImagem.findMany({
+        where: { imagem_id: { in: ids }, deleted: false },
+        select: {
+            imagem_id: true,
+            grupo: { select: { grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } },
+        },
+    })) push(l.imagem_id, 'grupo', l.grupo?.grupo_nomes[0]?.nome, true);
+
+    // planta → nome atual da planta
+    for (const l of await prisma.plantaImagem.findMany({
+        where: { imagem_id: { in: ids }, deleted: false },
+        select: {
+            imagem_id: true, principal: true,
+            planta_ou_semente: { select: { planta_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } },
+        },
+    })) push(l.imagem_id, 'planta', l.planta_ou_semente?.planta_nomes[0]?.nome, l.principal);
+
+    // plantio / colheita → data + descrição (estáveis em PROVENANCE_CHAINS)
+    for (const l of await prisma.plantioImagem.findMany({
+        where: { imagem_id: { in: ids }, deleted: false },
+        select: { imagem_id: true, principal: true, plantio: { select: { data_plantio: true, descricao: true } } },
+    })) push(l.imagem_id, 'plantio', chaveData(l.plantio?.data_plantio, l.plantio?.descricao), l.principal);
+
+    for (const l of await prisma.colheitaImagem.findMany({
+        where: { imagem_id: { in: ids }, deleted: false },
+        select: { imagem_id: true, principal: true, colheita: { select: { data_colheita: true, descricao: true } } },
+    })) push(l.imagem_id, 'colheita', chaveData(l.colheita?.data_colheita, l.colheita?.descricao), l.principal);
+
+    // Fotos reais sem vínculo nenhum (upload solto) também são preservadas,
+    // para não perder o arquivo — ficam sem re-vinculação.
+    const vinculadas = new Set(out.map((f) => f.url));
+    for (const img of reais) {
+        if (!vinculadas.has(img.imagem_url)) {
+            out.push({
+                url: img.imagem_url, video_url: img.video_url, vinculo: 'produto',
+                chave: '', principal: false, email: img.uploader.email,
+            });
+        }
+    }
+    return out;
+}
+
+function chaveData(data: Date | null | undefined, descricao: string | null | undefined): string | null {
+    if (!data && !descricao) return null;
+    return `${data ? data.toISOString().slice(0, 10) : ''}|${(descricao ?? '').trim()}`;
+}
+
+/**
+ * Recria as fotos preservadas e as re-vincula às entidades reconstruídas.
+ * Roda no fim do seed. Idempotente por URL: se a foto já existe (re-run sem
+ * reset), nada é duplicado.
+ */
+async function restaurarFotosReais(fotos: FotoPreservada[]): Promise<void> {
+    if (fotos.length === 0) return;
+    let revinculadas = 0;
+    let soltas = 0;
+    for (const f of fotos) {
+        const dono = await prisma.usuario.findUnique({ where: { email: f.email }, select: { id: true } });
+        if (!dono) continue;
+        const jaExiste = await prisma.imagem.findFirst({
+            where: { imagem_url: f.url, deleted: false },
+            select: { id: true },
+        });
+        const imagemId = jaExiste?.id ?? (await prisma.imagem.create({
+            data: { imagem_url: f.url, video_url: f.video_url, uploaded_by: dono.id },
+            select: { id: true },
+        })).id;
+
+        const alvo = f.chave ? await resolverAlvo(f.vinculo, f.chave) : null;
+        if (!alvo) { soltas++; continue; }
+        await vincularFoto(f.vinculo, alvo, imagemId, dono.id, f.principal);
+        revinculadas++;
+    }
+    substep(`fotos reais preservadas: ${revinculadas} re-vinculada(s), ${soltas} mantida(s) sem vínculo`);
+}
+
+/** Resolve a entidade dona a partir da chave estável do snapshot. */
+async function resolverAlvo(vinculo: VinculoImagem, chave: string): Promise<string | null> {
+    if (vinculo === 'produto') {
+        const t = await prisma.produtoTitulo.findFirst({
+            where: { titulo: chave }, orderBy: { created_at: 'desc' }, select: { produto_id: true },
+        });
+        return t?.produto_id ?? null;
+    }
+    if (vinculo === 'avatar') {
+        const u = await prisma.usuario.findUnique({ where: { email: chave }, select: { id: true } });
+        return u?.id ?? null;
+    }
+    if (vinculo === 'grupo') {
+        const g = await prisma.grupoNome.findFirst({ where: { nome: chave }, select: { grupo_id: true } });
+        return g?.grupo_id ?? null;
+    }
+    if (vinculo === 'planta') {
+        const p = await prisma.plantaNome.findFirst({
+            where: { nome: chave }, orderBy: { created_at: 'desc' }, select: { planta_ou_semente_id: true },
+        });
+        return p?.planta_ou_semente_id ?? null;
+    }
+    const [dataIso, descricao] = chave.split('|');
+    const where: any = {};
+    if (descricao) where.descricao = descricao;
+    if (dataIso) where[vinculo === 'plantio' ? 'data_plantio' : 'data_colheita'] = new Date(dataIso);
+    const row = vinculo === 'plantio'
+        ? await prisma.plantio.findFirst({ where, select: { id: true } })
+        : await prisma.colheita.findFirst({ where, select: { id: true } });
+    return row?.id ?? null;
+}
+
+/** Cria o vínculo na tabela certa (todas compartilham imagem_id + created_by). */
+async function vincularFoto(
+    vinculo: VinculoImagem, alvoId: string, imagemId: string, autorId: string, principal: boolean,
+): Promise<void> {
+    const base = { imagem_id: imagemId, created_by: autorId, principal };
+    if (vinculo === 'produto') {
+        await prisma.produtoImagem.create({ data: { produto_id: alvoId, ...base } });
+    } else if (vinculo === 'avatar') {
+        await prisma.usuarioImagem.create({
+            data: { usuario_id: alvoId, imagem_id: imagemId, modified_by: autorId, on_display: true },
+        });
+    } else if (vinculo === 'grupo') {
+        await prisma.grupoImagem.create({ data: { grupo_id: alvoId, imagem_id: imagemId, created_by: autorId } });
+    } else if (vinculo === 'planta') {
+        await prisma.plantaImagem.create({ data: { planta_ou_semente_id: alvoId, ...base } });
+    } else if (vinculo === 'plantio') {
+        await prisma.plantioImagem.create({ data: { plantio_id: alvoId, ...base } });
+    } else {
+        await prisma.colheitaImagem.create({ data: { colheita_id: alvoId, ...base } });
+    }
+    counters.imagens++;
+}
+
+async function resetSeed(): Promise<FotoPreservada[]> {
     const emails = USERS.map((u) => u.email);
     const rows = await prisma.usuario.findMany({ where: { email: { in: emails } }, select: { id: true } });
     const ids = rows.map((r) => r.id);
-    if (ids.length === 0) { console.log('[seed-marketplace] --reset: nothing to drop'); return; }
+    if (ids.length === 0) { console.log('[seed-marketplace] --reset: nothing to drop'); return []; }
+    // Guarda as fotos REAIS (upload no R2/Spaces) antes de derrubar tudo — o
+    // seed as recria e re-vincula no fim. `--drop-images` pula a preservação.
+    const fotos = DROP_IMAGES ? [] : await snapshotFotosReais(ids);
+    if (fotos.length > 0) {
+        console.log(`[seed-marketplace] --reset: preservando ${fotos.length} foto(s) real(is) enviada(s) pelo app`);
+    }
     console.log(`[seed-marketplace] --reset: dropping data for ${ids.length} user(s)…`);
     // Mirrors the cleanMarketplace helper in marketplaceService.test.ts: order
     // matters because some FKs are SET NULL, not CASCADE.
@@ -1286,8 +1802,36 @@ async function resetSeed(): Promise<void> {
     await prisma.usuarioEndereco.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.endereco.deleteMany({ where: { created_by: { in: ids } } });
     await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } });
+
+    // Rastros de AUTENTICAÇÃO — só aparecem num banco onde alguém realmente
+    // logou com as contas semeadas (o banco de testes nunca vê isso, por isso
+    // o --reset passava lá e quebrava aqui). Todas essas FKs para `usuario`
+    // são ON DELETE RESTRICT, então precisam sair ANTES do usuario.deleteMany
+    // ou ele aborta no meio — deixando o banco sem anúncios e sem as fotos
+    // que o snapshot ia restaurar.
+    await prisma.loginAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
+    await prisma.twoFactorAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
+    await prisma.sessao.deleteMany({
+        where: { OR: [{ usuario_id: { in: ids } }, { revoked_by: { in: ids } }] },
+    });
+    await prisma.passwordResetToken.deleteMany({
+        where: { OR: [{ usuario_id: { in: ids } }, { revoked_by: { in: ids } }] },
+    });
+    await prisma.usuarioPassword.deleteMany({
+        where: { OR: [{ usuario_id: { in: ids } }, { created_by: { in: ids } }] },
+    });
+    // `added_by` (RESTRICT) em contatos próprios e de grupos.
+    await prisma.usuarioWhatsapp.deleteMany({ where: { OR: [{ usuario_id: { in: ids } }, { added_by: { in: ids } }] } });
+    await prisma.usuarioSocialProfile.deleteMany({ where: { OR: [{ usuario_id: { in: ids } }, { added_by: { in: ids } }] } });
+    await prisma.grupoWhatsapp.deleteMany({ where: { added_by: { in: ids } } });
+    await prisma.grupoSocialProfile.deleteMany({ where: { added_by: { in: ids } } });
+    // Catálogo/financeiro: `unified_by` e `created_by` também são RESTRICT.
+    await prisma.especieUnificacao.deleteMany({ where: { unified_by: { in: ids } } });
+    await prisma.plataformaComissao.deleteMany({ where: { created_by: { in: ids } } });
+
     await prisma.usuario.deleteMany({ where: { id: { in: ids } } });
     console.log('[seed-marketplace] --reset done.');
+    return fotos;
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
@@ -1308,7 +1852,8 @@ async function main(): Promise<void> {
     ]);
     console.log('[seed-marketplace] DB connection OK');
 
-    if (RESET) await resetSeed();
+    // Fotos reais preservadas pelo --reset; recriadas e re-vinculadas no fim.
+    const fotosPreservadas = RESET ? await resetSeed() : [];
     stubEfi();
 
     // Phase 0 — users
@@ -1328,10 +1873,31 @@ async function main(): Promise<void> {
     step('Fase 0b: autorização de sementes crioulas…');
     for (const sellerId of [maria, jose, ana]) await ensureSementesAutorizado(sellerId);
 
+    // Phase 0c — habilita os vendedores nos tiers do marketplace: aprovação
+    // manual (Tier 0, senão ensureListings → create é recusado) + CPF/Pix
+    // (Tier 1, senão o checkout das compras semeadas é recusado). CPFs de
+    // teste com dígitos verificadores válidos.
+    step('Fase 0c: cadastro de vendedor (tiers 0 e 1)…');
+    const CPFS_SELLER: Record<string, string> = {
+        [maria]: '52998224725',
+        [jose]:  '11144477735',
+        [ana]:   '12345678909',
+    };
+    for (const sellerId of [maria, jose, ana]) {
+        await ensureVendedorHabilitado(sellerId, CPFS_SELLER[sellerId]);
+    }
+
     // Phase 7 — buyer addresses
+    // Os dois compradores ficam em municípios DIFERENTES da região de
+    // Londrina de propósito: Pedro no centro de Londrina (dentro da área de
+    // todos os vendedores e grupos) e Lia em Rolândia (atendida só pela
+    // Maria). Assim dá para ver o pin de localização mudando os selos de
+    // entrega local / retirada no local de um comprador para o outro.
     step('Fase 7: endereços de entrega…');
-    const pedroEndereco = await ensureEndereco(pedro, '01310-100', 'Av Paulista 1000', 'Bela Vista');
-    const liaEndereco   = await ensureEndereco(lia,   '04567-001', 'Rua das Flores 42','Vila Mariana');
+    const pedroEndereco = await ensureEndereco(pedro, '86020-000', 'Av Higienópolis 1000', 'Centro');
+    const liaEndereco   = await ensureEndereco(lia,   '86600-000', 'Rua das Flores 42', 'Jardim Bela Vista', {
+        localidade: CIDADE_ROLANDIA.cidade, uf: CIDADE_ROLANDIA.uf, ibge: CIDADE_ROLANDIA.ibge!,
+    });
 
     // Phase 1 + 4 — listings (with one image each)
     step(`Fase 1+4: anúncios (${LISTINGS.length})…`);
@@ -1345,6 +1911,14 @@ async function main(): Promise<void> {
     await ensureProvenanciaLink(ana, produtos['Sementes de Tomate Cereja']);
     step(`Cadeias de proveniência (${PROVENANCE_CHAINS.length} plantas)…`);
     await ensureProvenanceChains(byEmail);
+    // Quantas compras JÁ existiam antes desta execução. Medido AQUI, e não
+    // junto do bail lá embaixo, porque a fase da lente (logo abaixo) cria
+    // pedidos nos anúncios do grupo: contar depois dela fazia o `jaTem` nascer
+    // > 0 num banco limpo e pular todo o bloco de pedidos/avaliações/chat.
+    const comprasAntes = await prisma.compra.count({
+        where: { usuario_comprador_id: { in: [pedro, lia] } },
+    });
+
     // Lens — the associação: collective produção, shared finanças, and the
     // anúncio approval flow. Runs BEFORE the jaTem bail below (it has its own
     // idempotency guard on the grupo name), so a re-run against an already
@@ -1371,13 +1945,156 @@ async function main(): Promise<void> {
     step('Horários de pedidos/entregas (usuários + grupos)…');
     await ensureHorarios(byEmail);
 
-    // Bail out of the order/review/chat block if any compra already exists for
-    // these buyers — that means a previous run already covered all of this.
-    const jaTem = await prisma.compra.count({
-        where: { usuario_comprador_id: { in: [pedro, lia] } },
+    // Entrega (Correios × local) dos anúncios — backfill idempotente, antes do
+    // bail, para atualizar bancos semeados antes do frete existir.
+    step('Entrega dos anúncios (Correios × local)…');
+    await ensureFreteProdutos();
+
+    // Entrega local por localização: endereço pinado de cada vendedor/grupo +
+    // cidades atendidas (entrega_local_cidade). Depois dos grupos existirem;
+    // antes do bail (backfill idempotente em bancos já semeados).
+    step('Entrega local: endereços dos vendedores + cidades atendidas…');
+    await ensureEntregaLocalizacao(byEmail);
+
+    // Bail out of the order/review/chat block if any compra already existed for
+    // these buyers ANTES desta execução — aí uma run anterior já cobriu tudo.
+    // (Os pedidos criados agora pela fase da lente não contam; ver comentário
+    // em `comprasAntes` acima.)
+    // Backfill: pedidos entregues semeados ANTES da liberação existir ficaram
+    // com liberacao_prevista NULL — invisíveis para a fila de repasses para
+    // sempre. Estampa pela mesma regra do CompraService (qualquer item não
+    // perecível → entrega + 7 dias; só perecíveis → imediato), usando o
+    // timestamp real do evento de entrega. Idempotente: só preenche NULLs.
+    {
+        const semLiberacao = await prisma.compra.findMany({
+            where: { status: 'entregue', liberacao_prevista: null, pagamento: { pix_status: 'paid' } },
+            select: {
+                id: true,
+                itens: { select: { post_id: true } },
+                eventos: {
+                    where: { para_status: 'entregue' },
+                    orderBy: { criado_em: 'desc' }, take: 1, select: { criado_em: true },
+                },
+            },
+        });
+        for (const c of semLiberacao) {
+            const entregueEm = c.eventos[0]?.criado_em;
+            if (!entregueEm) continue;
+            const prods = await prisma.produtoVenda.findMany({
+                where: { id: { in: c.itens.map((i) => i.post_id) } },
+                select: { enviavel_correios: true },
+            });
+            const temNaoPerecivel = prods.some((p) => p.enviavel_correios);
+            await prisma.compra.update({
+                where: { id: c.id },
+                data: {
+                    liberacao_prevista: temNaoPerecivel
+                        ? new Date(entregueEm.getTime() + 7 * 24 * 60 * 60 * 1000)
+                        : entregueEm,
+                },
+            });
+        }
+        if (semLiberacao.length > 0) substep(`liberação backfillada em ${semLiberacao.length} pedido(s) entregue(s)`);
+    }
+
+    // ── Fase 13 — ciclo repasse/arrependimento ──────────────────────────────
+    // Roda ANTES do bail "já tem compras" com guarda própria, para backfillar
+    // um banco já semeado sem duplicar a cada re-run: se existe repasse no
+    // ledger OU devolução em análise, a fase já rodou.
+    const temFase13 =
+        (await prisma.repasse.count()) > 0 ||
+        (await prisma.compra.count({ where: { status: 'devolucao_solicitada' } })) > 0;
+    if (temFase13) {
+        substep('fase repasses/arrependimento já semeada — pulando');
+    } else {
+    // Cobre TODOS os estados entre a entrega e o dinheiro no bolso do
+    // vendedor, para o painel /financeiro → Repasses e o fluxo de devolução
+    // nascerem populados:
+    //
+    //   a. entregue não perecível HOJE      → repasse "aguardando janela" (7d)
+    //   b. entregue com janela VENCIDA      → fila "liberados" (backdate)
+    //   c. repasse EXECUTADO (manual)       → histórico/ledger `repasse`
+    //   d. devolução SOLICITADA (em análise)→ fora da fila, workflow travado
+    //   e. devolução ACEITA → reembolsado   → ciclo do arrependimento completo
+    //      + denúncia de comprador abusivo  → fila da moderação (Pessoas)
+    //
+    // (Perecíveis entregues acima já caem em "liberados" na hora — janela
+    // zero — então o caso f. vem de graça das fases anteriores.)
+    step('Fase 13: repasses + arrependimento (CDC art. 49)…');
+
+    // a. aguardando janela — Café (não perecível) entregue agora.
+    substep('repasse aguardando janela (Café, 7 dias)…');
+    await seedOrder({
+        buyerId: pedro, produtoId: produtos['Café Especial'], quantidade: 1,
+        target: 'entregue', sellerId: jose, enderecoId: pedroEndereco,
     });
-    if (jaTem > 0) {
-        console.log(`[seed-marketplace] ${jaTem} compra(s) já existentes — pulando orders/reviews/chat.`);
+
+    // b. janela vencida → fila "liberados". A entrega aconteceu "há 8 dias":
+    // backdate direto na coluna (o seed é o único lugar onde isso é legítimo).
+    substep('repasse liberado (Mel, janela vencida)…');
+    const melLiberadoId = await seedOrder({
+        buyerId: lia, produtoId: produtos['Mel Silvestre'], quantidade: 1,
+        target: 'entregue', sellerId: jose, enderecoId: liaEndereco,
+    });
+    await prisma.compra.update({
+        where: { id: melLiberadoId },
+        data: { liberacao_prevista: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+    });
+
+    // c. repasse executado → ledger. Pimenta entregue, janela vencida, e a
+    // Maria (admin financeiro do seed) registra o Pix manual ao José.
+    substep('repasse executado (Pimenta → ledger)…');
+    const pimentaPagaId = await seedOrder({
+        buyerId: pedro, produtoId: produtos['Pimenta Biquinho'], quantidade: 1,
+        target: 'entregue', sellerId: ana, enderecoId: pedroEndereco,
+    });
+    await prisma.compra.update({
+        where: { id: pimentaPagaId },
+        data: { liberacao_prevista: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000) },
+    });
+    await RepasseService.pagar(maria, {
+        compra_id: pimentaPagaId, favorecido_tipo: 'produtor', automatico: false,
+        observacao: 'Pix feito pelo app do banco (seed).',
+    });
+
+    // d. devolução em análise — comprador desistiu dentro da janela; o pedido
+    // some da fila de repasses e o workflow do vendedor trava.
+    substep('devolução solicitada (Café da Lia, em análise)…');
+    const cafeDevolucaoId = await seedOrder({
+        buyerId: lia, produtoId: produtos['Café Especial'], quantidade: 2,
+        target: 'entregue', sellerId: jose, enderecoId: liaEndereco,
+    });
+    await CompraService.solicitarDevolucao(cafeDevolucaoId, lia, 'A torra veio mais escura do que eu esperava.');
+    await seedChat(cafeDevolucaoId, lia, jose, [
+        { from: 'buyer',  msg: 'Oi José! Pedi a devolução do café — combinamos a retirada?' },
+        { from: 'seller', msg: 'Claro, Lia! Passo aí amanhã de manhã para buscar e o reembolso sai na hora.' },
+    ]);
+
+    // e. arrependimento completo — solicitado e ACEITO (reembolso integral);
+    // o vendedor ainda denuncia o comprador (caso de abuso claro) — o
+    // reembolso sai mesmo assim: o direito do art. 49 é potestativo.
+    substep('devolução aceita + denúncia de comprador (Mel do Pedro)…');
+    const melDevolvidoId = await seedOrder({
+        buyerId: pedro, produtoId: produtos['Mel Silvestre'], quantidade: 1,
+        target: 'entregue', sellerId: jose, enderecoId: pedroEndereco,
+    });
+    await CompraService.solicitarDevolucao(melDevolvidoId, pedro, 'Me arrependi da compra.');
+    await DenunciaService.file(jose, 'usuario', pedro, {
+        motivo: 'golpe',
+        detalhe: `[Devolução do pedido ${melDevolvidoId.slice(0, 8)}] Pote voltou pela metade — padrão repetido de devolução após consumo.`,
+    });
+    await CompraService.aceitarDevolucao(melDevolvidoId, jose);
+
+    }
+
+    if (comprasAntes > 0 && FORCE_ORDERS) {
+        console.log(`[seed-marketplace] ${comprasAntes} compra(s) já existentes — --force-orders: semeando a matriz por cima.`);
+    }
+    if (comprasAntes > 0 && !FORCE_ORDERS) {
+        console.log(`[seed-marketplace] ${comprasAntes} compra(s) já existentes — pulando orders/reviews/chat.`);
+        console.log('[seed-marketplace] (use --force-orders para semear a matriz de pedidos sem apagar nada)');
+        // Mesmo saindo cedo, as fotos reais guardadas pelo --reset voltam.
+        await restaurarFotosReais(fotosPreservadas);
         printSummary();
         return;
     }
@@ -1601,6 +2318,11 @@ async function main(): Promise<void> {
     // Ana's earnings across many species (Finanças → ganhos por espécie).
     step(`Ganhos da Ana por espécie (${ANA_EARNINGS.length} lotes)…`);
     await seedAnaEarnings(ana, { pedro, lia });
+
+    // Fotos reais preservadas pelo --reset — recriadas e re-vinculadas agora
+    // que anúncios/plantas/plantios já existem de novo.
+    if (fotosPreservadas.length > 0) step('Restaurando fotos reais preservadas…');
+    await restaurarFotosReais(fotosPreservadas);
 
     step('Concluído — gerando resumo.');
     printSummary();

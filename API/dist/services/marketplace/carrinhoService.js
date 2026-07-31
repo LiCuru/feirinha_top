@@ -28,6 +28,7 @@ const cartItemSelect = {
                     id: true,
                     ativo: true,
                     usuario_vendedor_id: true,
+                    grupo_vendedor_id: true,
                     titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } },
                 },
             },
@@ -47,7 +48,7 @@ async function countDisponivel(tipoIds) {
     });
     return new Map(rows.map((r) => [r.produto_unidade_tipo_id, r._count._all]));
 }
-async function toCartItem(row, vendedores, disponiveis) {
+async function toCartItem(row, vendedores, grupos, disponiveis) {
     const tipo = row.tipo;
     return {
         quantidade: row.quantidade,
@@ -56,6 +57,11 @@ async function toCartItem(row, vendedores, disponiveis) {
             titulo: tipo.produto.titulos?.[0]?.titulo ?? null,
             vendedor: tipo.produto.usuario_vendedor_id
                 ? vendedores.get(tipo.produto.usuario_vendedor_id) ?? null
+                : null,
+            // Anúncio grupo-branded: o checkout agrupa pelo GRUPO (itens de
+            // produtores diferentes do mesmo grupo fecham num Pix só).
+            grupo_vendedor: tipo.produto.grupo_vendedor_id
+                ? grupos.get(tipo.produto.grupo_vendedor_id) ?? null
                 : null,
         },
         variante: {
@@ -80,8 +86,9 @@ class CarrinhoService {
             .map((r) => r.tipo.produto.usuario_vendedor_id)
             .filter((v) => !!v);
         const vendedores = await (0, marketplaceUtils_1.fetchUserProfiles)(sellerIds);
+        const grupos = await (0, marketplaceUtils_1.fetchGrupoRefs)(rows.map((r) => r.tipo.produto.grupo_vendedor_id));
         const disponiveis = await countDisponivel(rows.map((r) => r.tipo.id));
-        return Promise.all(rows.map((r) => toCartItem(r, vendedores, disponiveis)));
+        return Promise.all(rows.map((r) => toCartItem(r, vendedores, grupos, disponiveis)));
     }
     /**
      * Upsert a cart line for `produto_unidade_tipo_id` to an absolute pack

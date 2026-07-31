@@ -139,6 +139,16 @@ export const whatsappBody = Joi.object({
     publico: Joi.boolean().optional(),
 });
 
+// Dados de recebimento do vendedor (CPF + Pix + conta Efí para split nativo).
+export const updateRecebimentoBody = Joi.object({
+    cpf: Joi.string().trim().max(18).allow('', null).optional(),
+    pix_key: Joi.string().trim().max(255).allow('', null).optional(),
+    pix_key_type: Joi.string().trim().lowercase().valid('cpf', 'cnpj', 'email', 'telefone', 'aleatoria').allow('', null).optional(),
+    efi_conta: Joi.string().trim().max(25).allow('', null).optional(),
+}).min(1).messages({
+    'object.min': 'Ao menos um campo deve ser informado',
+});
+
 // ── Bodies — grupo ──────────────────────────────────────────────────────────
 const PIX_TYPES = ['cpf', 'cnpj', 'email', 'telefone', 'aleatoria'];
 
@@ -159,14 +169,39 @@ export const updateGrupoBioBody = Joi.object({
     }),
 });
 
+// Uma cidade atendida na entrega local (replace-all no PUT — a lista enviada
+// é o estado final; vazia = entrega só no próprio município). Compartilhado
+// pelo updateGrupoBody e pelo updateEntregaBody do perfil pessoal.
+const entregaCidadeItem = Joi.object({
+    cidade: Joi.string().trim().min(2).max(120).required(),
+    uf: Joi.string().trim().uppercase().length(2).pattern(/^[A-Z]{2}$/).required(),
+    ibge_code: Joi.string().trim().max(10).allow('', null).optional(),
+});
+
 export const updateGrupoBody = Joi.object({
     slug: Joi.string().trim().lowercase().min(2).max(100).pattern(SLUG_REGEX).allow('', null).optional(),
     cnpj: Joi.string().trim().max(18).allow('', null).optional(),
     pix_key: Joi.string().trim().max(255).allow('', null).optional(),
     pix_key_type: Joi.string().trim().lowercase().valid(...PIX_TYPES).allow('', null).optional(),
+    efi_conta: Joi.string().trim().max(25).allow('', null).optional(),
     is_vendedor: Joi.boolean().optional(),
+    // Entrega: taxa fixa da entrega local (null = não oferece; 0 = grátis) e
+    // opt-in de despacho pelos Correios.
+    entrega_local_valor: Joi.number().min(0).max(999999).allow(null).optional(),
+    envio_correios: Joi.boolean().optional(),
+    retirada_local: Joi.boolean().optional(),
+    entrega_cidades: Joi.array().items(entregaCidadeItem).max(100).optional(),
 }).min(1).messages({
     'object.min': 'Ao menos um campo deve ser informado',
+});
+
+// Split de pagamento do grupo: % que fica com o grupo numa venda grupo-branded.
+export const setGrupoComissaoBody = Joi.object({
+    percentual_grupo: Joi.number().min(0).max(100).required().messages({
+        'any.required': 'percentual_grupo é obrigatório',
+        'number.min':   'Percentual do grupo deve estar entre 0 e 100',
+        'number.max':   'Percentual do grupo deve estar entre 0 e 100',
+    }),
 });
 
 // ── Grupo member access ─────────────────────────────────────────────────────
@@ -877,6 +912,13 @@ export const createProdutoBody = Joi.object({
     semente_crioula:       Joi.boolean(),
     is_doacao:             Joi.boolean(),
     compliance_attested:   Joi.boolean(),
+    // Frete: enviável pelos Correios (não perecível) + dados de cotação POR
+    // UNIDADE. Ausentes → defaults na cotação (500 g / caixa mínima).
+    enviavel_correios:     Joi.boolean(),
+    peso_gramas:           Joi.number().integer().min(1).max(30000).allow(null),
+    altura_cm:             Joi.number().integer().min(1).max(150).allow(null),
+    largura_cm:            Joi.number().integer().min(1).max(150).allow(null),
+    comprimento_cm:        Joi.number().integer().min(1).max(150).allow(null),
     imagem_ids:            Joi.array().items(Joi.string().guid({ version: ['uuidv4'] })).max(10),
     // Optional provenance links to the seller's plantio/colheita/processamento.
     plantio_id:            Joi.string().guid({ version: ['uuidv4'] }).allow(null),
@@ -892,6 +934,11 @@ export const updateProdutoBody = Joi.object({
     quantidade_disponivel: Joi.number().integer().min(0),
     ativo:                 Joi.boolean(),
     destaque:              Joi.boolean(),
+    enviavel_correios:     Joi.boolean(),
+    peso_gramas:           Joi.number().integer().min(1).max(30000).allow(null),
+    altura_cm:             Joi.number().integer().min(1).max(150).allow(null),
+    largura_cm:            Joi.number().integer().min(1).max(150).allow(null),
+    comprimento_cm:        Joi.number().integer().min(1).max(150).allow(null),
     // Variant-level edits. Each entry maps to one variant by `id` (edit existing)
     // or creates a new one when `id` is omitted. `preco` writes a new price-history
     // row; `quantidade_inicial` mints additional stock; `ativo:false` deactivates.
@@ -912,17 +959,82 @@ export const updateProdutoBody = Joi.object({
 }).min(1);
 
 export const createCompraBody = Joi.object({
-    produto_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    // Phase A shape (preferred): the buyer transacts on a variant. The legacy
+    // produto_id shape stays accepted — the controller resolves the default
+    // variant. Exactly one of the two is required.
+    produto_unidade_tipo_id: Joi.string().guid({ version: ['uuidv4'] }),
+    produto_id: Joi.string().guid({ version: ['uuidv4'] }),
     quantidade: Joi.number().integer().min(1),
     endereco_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    // Entrega escolhida (opcional): 'local' (taxa fixa do vendedor),
+    // 'correios' ou 'retirada' (o comprador busca no endereço do vendedor —
+    // frete 0). Exige endereco_id; o valor é recalculado no servidor.
+    frete_metodo: Joi.string().valid('local', 'correios', 'retirada').allow(null),
+}).xor('produto_unidade_tipo_id', 'produto_id');
+
+// Uma escolha de frete por grupo de venda (vendedor × grupo) do carrinho.
+const freteEscolhaItem = Joi.object({
+    usuario_vendedor_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    grupo_vendedor_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    metodo: Joi.string().valid('local', 'correios', 'retirada').required(),
 });
 
 export const createCarrinhoBody = Joi.object({
+    // Phase A: cart lines transact on variants (produto_unidade_tipo_id) —
+    // this schema previously still required the pre-variant `produto_id`,
+    // which stripUnknown turned into a guaranteed 400 on checkout.
     itens: Joi.array().items(Joi.object({
-        produto_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+        produto_unidade_tipo_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
         quantidade: Joi.number().integer().min(1),
     })).min(1).max(50).required(),
     endereco_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    fretes: Joi.array().items(freteEscolhaItem).max(50),
+});
+
+// POST /auth/compras/frete — avaliação de entrega do carrinho: quais métodos
+// existem por vendedor, cotação dos Correios e itens sem opção de entrega.
+export const avaliarFreteBody = Joi.object({
+    itens: Joi.array().items(Joi.object({
+        produto_unidade_tipo_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+        quantidade: Joi.number().integer().min(1),
+    })).min(1).max(50).required(),
+    endereco_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+});
+
+// Arrependimento (CDC art. 49): motivo é opcional (a lei não exige
+// justificativa). Não há recusa — o direito é potestativo; abuso vira
+// denúncia de usuário, não bloqueio do reembolso.
+export const solicitarDevolucaoBody = Joi.object({
+    motivo: Joi.string().trim().max(2000).allow('', null),
+});
+
+// Admin financeiro: executar/registrar um repasse da fila.
+export const pagarRepasseBody = Joi.object({
+    compra_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    favorecido_tipo: Joi.string().valid('produtor', 'grupo').required(),
+    automatico: Joi.boolean(),
+    observacao: Joi.string().trim().max(500).allow('', null),
+});
+
+// Admin financeiro: % da plataforma em cada venda.
+export const setPlataformaComissaoBody = Joi.object({
+    percentual_plataforma: Joi.number().min(0).max(100).required().messages({
+        'any.required': 'percentual_plataforma é obrigatório',
+        'number.min':   'Percentual da plataforma deve estar entre 0 e 100',
+        'number.max':   'Percentual da plataforma deve estar entre 0 e 100',
+    }),
+});
+
+// Configuração de entrega do vendedor (perfil pessoal). null em
+// entrega_local_valor = não oferece entrega local; 0 = grátis.
+export const updateEntregaBody = Joi.object({
+    entrega_local_valor: Joi.number().min(0).max(999999).allow(null),
+    envio_correios: Joi.boolean(),
+    // Retirada no local: o comprador busca no endereço do vendedor.
+    retirada_local: Joi.boolean(),
+    entrega_cidades: Joi.array().items(entregaCidadeItem).max(100),
+}).min(1).messages({
+    'object.min': 'Ao menos um campo deve ser informado',
 });
 
 export const avaliarProdutoBody = Joi.object({

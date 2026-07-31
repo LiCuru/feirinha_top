@@ -105,6 +105,7 @@ const ipSpoofingDetection_1 = require("./middleware/ipSpoofingDetection");
 // Import session cleanup service
 const sessionCleanupService_1 = require("./services/infra/sessionCleanupService");
 const passwordResetTokenCleanupService_1 = require("./services/infra/passwordResetTokenCleanupService");
+const devolucaoAutoAceiteService_1 = require("./services/marketplace/devolucaoAutoAceiteService");
 require('dotenv').config({ path: __dirname + '/./../../.env' });
 // Create an Express application
 exports.app = (0, express_1.default)();
@@ -399,6 +400,10 @@ taskRouter.put('/auth/profile/bio', ...A, userProfile_controllers_1.updateBio);
 taskRouter.put('/auth/profile/slug', ...A, (0, validation_1.validateBody)(validationPerfil_1.updateSlugBody), userProfile_controllers_1.updateSlug);
 // Horário dos pedidos (gates the user's listings in the feirinha) + entregas.
 taskRouter.put('/auth/profile/horarios', ...A, (0, validation_1.validateBody)(validationPerfil_1.updateHorariosBody), userProfile_controllers_1.updateHorarios);
+// Dados de recebimento do vendedor (CPF + chave Pix + conta Efí p/ split).
+taskRouter.put('/auth/profile/recebimento', ...A, (0, validation_1.validateBody)(validationPerfil_1.updateRecebimentoBody), userProfile_controllers_1.updateRecebimento);
+// Configuração de entrega do vendedor (taxa local fixa + opt-in Correios).
+taskRouter.put('/auth/profile/entrega', ...A, (0, validation_1.validateBody)(validationPerfil_1.updateEntregaBody), userProfile_controllers_1.updateEntrega);
 taskRouter.put('/auth/profile/avatar', ...A, (0, validation_1.validateBody)(validationPerfil_1.setAvatarBody), userProfile_controllers_1.setAvatar);
 taskRouter.post('/auth/profile/enderecos/preview', ...A, (0, validation_1.validateBody)(validationPerfil_1.cepPreviewBody), userEndereco_controllers_1.previewCep);
 taskRouter.get('/auth/profile/enderecos', ...A, userEndereco_controllers_1.listEnderecos);
@@ -426,6 +431,11 @@ taskRouter.put('/auth/grupos/:grupoId/nome', ...A, (0, validation_1.validatePara
 taskRouter.put('/auth/grupos/:grupoId/bio', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateGrupoBioBody), grupo_controllers_1.updateGrupoBio);
 // Horário dos pedidos (gates the grupo's listings in the feirinha) + entregas.
 taskRouter.put('/auth/grupos/:grupoId/horarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateHorariosBody), grupo_controllers_1.updateGrupoHorarios);
+// Split de pagamento do grupo — % de cada venda grupo-branded que fica com o
+// grupo (o restante vai ao produtor). Leitura: qualquer membro; escrita: quem
+// gerencia o perfil (validado no service).
+taskRouter.get('/auth/grupos/:grupoId/comissao', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupo_controllers_1.getGrupoComissao);
+taskRouter.put('/auth/grupos/:grupoId/comissao', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.setGrupoComissaoBody), grupo_controllers_1.setGrupoComissao);
 taskRouter.post('/auth/grupos/:grupoId/enderecos/preview', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.cepPreviewBody), grupoSubresources_controllers_1.previewGrupoCep);
 taskRouter.get('/auth/grupos/:grupoId/enderecos', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoSubresources_controllers_1.listGrupoEnderecos);
 taskRouter.post('/auth/grupos/:grupoId/enderecos', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.addEnderecoBody), grupoSubresources_controllers_1.addGrupoEndereco);
@@ -545,6 +555,9 @@ taskRouter.get('/auth/zarc/avaliar', ...A, geo_controllers_1.assessZarc);
 taskRouter.get('/auth/zarc/recomendacoes', ...A, geo_controllers_1.listZarcRecomendacoes);
 taskRouter.get('/auth/zarc/o-que-plantar', ...A, geo_controllers_1.recommendZarcCrops);
 taskRouter.get('/auth/zarc/municipios', ...A, geo_controllers_1.searchZarcMunicipios);
+// Coordenada do device → município: o "pin" de localização do comprador no
+// Mercado, que decide quais vendedores entregam/atendem retirada para ele.
+taskRouter.get('/auth/geo/municipio', ...A, geo_controllers_1.getMunicipioPorCoordenada);
 taskRouter.get('/auth/zarc/culturas', ...A, geo_controllers_1.searchZarcCulturas);
 taskRouter.get('/auth/zarc/risco-anual', ...A, geo_controllers_1.getZarcRiscoAnual);
 // ── Marketplace (produto_venda + compra + pagamento PIX via Efí + avaliações) ─
@@ -587,6 +600,21 @@ taskRouter.get('/auth/sementes/autorizacao', ...A, (0, adminAuth_1.requireGrant)
 taskRouter.post('/auth/sementes/autorizacao/:autorizacaoId/aprovar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.approveSementesAutorizacao);
 taskRouter.post('/auth/sementes/autorizacao/:autorizacaoId/rejeitar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.rejectSementesAutorizacao);
 taskRouter.post('/auth/sementes/autorizacao/:autorizacaoId/revogar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.revokeSementesAutorizacao);
+// Vendedor — fila de aprovação manual (Tier 0 do onboarding do marketplace).
+// Mesmo desenho da fila de sementes: o usuário solicita com documentos, um
+// moderador aprova/rejeita/revoga. GET /auth/vendedor/tier devolve o
+// checklist completo de tiers (anunciar / receber / categorias restritas)
+// que a tela "Quero vender" renderiza.
+taskRouter.post('/auth/vendedor/autorizacao', ...A, marketplace_controllers_1.requestVendedorAutorizacao);
+taskRouter.get('/auth/vendedor/autorizacao/minhas', ...A, marketplace_controllers_1.listMinhasVendedorAutorizacoes);
+taskRouter.get('/auth/vendedor/tier', ...A, marketplace_controllers_1.getVendedorTierStatus);
+taskRouter.get('/auth/vendedor/autorizacao', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.listVendedorAutorizacoes);
+taskRouter.post('/auth/vendedor/autorizacao/:autorizacaoId/aprovar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.approveVendedorAutorizacao);
+taskRouter.post('/auth/vendedor/autorizacao/:autorizacaoId/rejeitar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.rejectVendedorAutorizacao);
+taskRouter.post('/auth/vendedor/autorizacao/:autorizacaoId/revogar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.revokeVendedorAutorizacao);
+// LGPD (minimização): após a decisão, o moderador apaga os documentos; o
+// veredito (quem revisou, quando, resultado) permanece.
+taskRouter.post('/auth/vendedor/autorizacao/:autorizacaoId/purgar-documentos', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.purgeVendedorAutorizacaoDocs);
 // Denúncias — moderation queue + review action (same grant gate).
 taskRouter.get('/auth/denuncias', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.listDenuncias);
 taskRouter.post('/auth/denuncias/:denunciaId/review', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.reviewDenuncia);
@@ -594,6 +622,17 @@ taskRouter.get('/auth/compras/minhas', ...A, marketplace_controllers_1.listMinha
 taskRouter.get('/auth/compras/vendas', ...A, marketplace_controllers_1.listMinhasVendas);
 taskRouter.post('/auth/compras', ...A, (0, validation_1.validateBody)(validationPerfil_1.createCompraBody), marketplace_controllers_1.createCompra);
 taskRouter.post('/auth/compras/carrinho', ...A, (0, validation_1.validateBody)(validationPerfil_1.createCarrinhoBody), marketplace_controllers_1.createCarrinho);
+// Avaliação de entrega do carrinho — métodos por vendedor (local × correios
+// com cotação) + itens sem opção de entrega para o endereço do comprador.
+taskRouter.post('/auth/compras/frete', ...A, (0, validation_1.validateBody)(validationPerfil_1.avaliarFreteBody), marketplace_controllers_1.avaliarFrete);
+// Comissão da plataforma — admin financeiro (grant financeiro/gerenciar).
+taskRouter.get('/auth/financeiro/comissao', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), marketplace_controllers_1.getPlataformaComissao);
+taskRouter.put('/auth/financeiro/comissao', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), (0, validation_1.validateBody)(validationPerfil_1.setPlataformaComissaoBody), marketplace_controllers_1.setPlataformaComissao);
+// Repasses aos vendedores/grupos — fila derivada (pagas + entregues +
+// liberacao_prevista vencida − repasses executados) e execução manual ou via
+// Envio Pix da Efí. Mesmo grant do resto do painel financeiro.
+taskRouter.get('/auth/financeiro/repasses', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), marketplace_controllers_1.listRepasses);
+taskRouter.post('/auth/financeiro/repasses/pagar', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), (0, validation_1.validateBody)(validationPerfil_1.pagarRepasseBody), marketplace_controllers_1.pagarRepasse);
 // Persistent shopping cart (frontend `CartStore` write-through). Distinct
 // from `/auth/compras/carrinho` above, which is the *checkout* endpoint that
 // turns a cart payload into compras + PIX charges.
@@ -609,6 +648,12 @@ taskRouter.post('/auth/compras/:compraId/reverter', ...A, (0, validation_1.valid
 taskRouter.post('/auth/compras/:compraId/cancelar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.cancelarCompra);
 taskRouter.post('/auth/compras/:compraId/reembolsar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.reembolsarCompra);
 taskRouter.post('/auth/compras/:compraId/itens/:itemId/nao-entregue', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraItemParams), (0, validation_1.validateBody)(validationPerfil_1.naoEntregueBody), marketplace_controllers_1.reportarNaoEntregue);
+// Arrependimento (CDC art. 49): comprador desiste do pedido entregue dentro
+// da janela (o mesmo relógio que segura o repasse); o vendedor aceita e o
+// reembolso é integral. NÃO há rota de recusa — o direito é potestativo;
+// abuso vira denúncia de usuário (POST /auth/usuarios/:id/denuncias).
+taskRouter.post('/auth/compras/:compraId/devolucao', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), (0, validation_1.validateBody)(validationPerfil_1.solicitarDevolucaoBody), marketplace_controllers_1.solicitarDevolucao);
+taskRouter.post('/auth/compras/:compraId/devolucao/aceitar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.aceitarDevolucao);
 taskRouter.get('/auth/vendedores/:vendedorId/avaliacoes', ...A, (0, validation_1.validateParams)(validationPerfil_1.vendedorIdParams), marketplace_controllers_1.getVendedorAvaliacao);
 taskRouter.post('/auth/vendedores/:vendedorId/avaliacoes', ...A, (0, validation_1.validateParams)(validationPerfil_1.vendedorIdParams), (0, validation_1.validateBody)(validationPerfil_1.avaliarProdutoBody), marketplace_controllers_1.avaliarVendedor);
 // Notificações (Phase 11a)
@@ -630,6 +675,13 @@ taskRouter.post('/auth/conversas/:conversaId/ler', ...A, (0, validation_1.valida
 // EventSource can't set custom auth headers.
 taskRouter.get('/auth/stream', sessionAuth_1.authenticateStream, marketplace_controllers_1.streamEvents);
 taskRouter.get('/auth/pagamento/status', ...A, marketplace_controllers_1.getPagamentoStatus);
+// Modo do provedor de pagamento — o front usa para exibir (ou não) o botão
+// "Simular pagamento" no modal do Pix.
+taskRouter.get('/auth/pagamento/modo', ...A, marketplace_controllers_1.getPagamentoModo);
+// Sandbox local: confirma um pagamento fake pelo mesmo caminho do webhook.
+// O service recusa quando EFI_FAKE não está ligado (e NODE_ENV=production
+// desliga o modo simulado por completo).
+taskRouter.post('/auth/pagamento/:txid/simular', ...A, marketplace_controllers_1.simularPagamento);
 // Efí PIX webhook — no session auth (Efí calls it).
 taskRouter.post('/webhooks/efi/pix', marketplace_controllers_1.efiPixWebhook);
 // ── Plantios (Stage 2) ──────────────────────────────────────────────────────
@@ -1194,6 +1246,8 @@ if (process.env.NODE_ENV !== 'test') {
         sessionCleanupService_1.sessionCleanupService.startCleanup(cleanupInterval);
         // Start password reset token cleanup service (cleanup expired tokens every hour)
         passwordResetTokenCleanupService_1.passwordResetTokenCleanupService.start(); // Default: 1 hour
+        // Aceite automático de devoluções silenciosas (CDC art. 49) — a cada hora.
+        devolucaoAutoAceiteService_1.devolucaoAutoAceiteService.start();
     });
 }
 // Graceful shutdown
@@ -1201,12 +1255,14 @@ process.on('SIGTERM', () => {
     console.log('SIGTERM received, shutting down gracefully...');
     sessionCleanupService_1.sessionCleanupService.stopCleanup();
     passwordResetTokenCleanupService_1.passwordResetTokenCleanupService.stop();
+    devolucaoAutoAceiteService_1.devolucaoAutoAceiteService.stop();
     process.exit(0);
 });
 process.on('SIGINT', () => {
     console.log('SIGINT received, shutting down gracefully...');
     sessionCleanupService_1.sessionCleanupService.stopCleanup();
     passwordResetTokenCleanupService_1.passwordResetTokenCleanupService.stop();
+    devolucaoAutoAceiteService_1.devolucaoAutoAceiteService.stop();
     process.exit(0);
 });
 //# sourceMappingURL=index.js.map

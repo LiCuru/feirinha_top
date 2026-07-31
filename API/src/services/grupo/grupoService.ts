@@ -3,6 +3,7 @@ import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { GrupoAuthService } from './grupoAuthService';
 import { assertSlugAvailable } from '../../utils/slugValidation';
 import { buildHorariosPatch, HorariosInput } from '../../utils/horarioComercial';
+import { parseEntregaCidades, replaceEntregaCidades } from '../marketplace/marketplaceUtils';
 
 const PIX_KEY_TYPES = new Set(['cpf', 'cnpj', 'email', 'telefone', 'aleatoria']);
 
@@ -20,7 +21,15 @@ interface UpdateGrupoInput {
     cnpj?: string | null;
     pix_key?: string | null;
     pix_key_type?: string | null;
+    efi_conta?: string | null;
     is_vendedor?: boolean;
+    /** Taxa fixa da entrega local (null = não oferece; 0 = grátis). */
+    entrega_local_valor?: number | null;
+    envio_correios?: boolean;
+    /** Retirada no local: o comprador busca no endereço do grupo. */
+    retirada_local?: boolean;
+    /** Cidades atendidas na entrega local (replace-all; vazio = só o próprio município). */
+    entrega_cidades?: Array<{ cidade: string; uf: string; ibge_code?: string | null }>;
 }
 
 export class GrupoService {
@@ -179,6 +188,10 @@ export class GrupoService {
                 created_at: true,
                 pix_key: true,
                 pix_key_type: true,
+                efi_conta: true,
+                entrega_local_valor: true,
+                envio_correios: true,
+                retirada_local: true,
                 is_vendedor: true,
                 horario_pedidos_inicio: true,
                 horario_pedidos_fim: true,
@@ -197,16 +210,30 @@ export class GrupoService {
                     take: 1,
                     select: { bio: true },
                 },
+                // Latest commission row — the split the grupo takes on
+                // group-branded sales (rest goes to the produtor).
+                grupo_commissions: {
+                    orderBy: { created_at: 'desc' },
+                    take: 1,
+                    select: { commission_percent: true },
+                },
             },
         });
         if (!grupo) throw new NotFoundError('Grupo');
 
         const canManage = await GrupoAuthService.canManage(viewerId, grupoId);
-        const { grupo_nomes, grupo_bios, ...rest } = grupo;
+        const entregaCidades = await prisma.entregaLocalCidade.findMany({
+            where: { grupo_id: grupoId },
+            orderBy: [{ uf: 'asc' }, { cidade: 'asc' }],
+            select: { cidade: true, uf: true, ibge_code: true },
+        });
+        const { grupo_nomes, grupo_bios, grupo_commissions, ...rest } = grupo;
         return {
             ...rest,
             nome: grupo_nomes[0]?.nome ?? null,
             bio: grupo_bios[0]?.bio ?? null,
+            comissao_percent: grupo_commissions[0] ? Number(grupo_commissions[0].commission_percent) : 0,
+            entrega_cidades: entregaCidades,
             can_manage: canManage,
         };
     }
@@ -352,8 +379,29 @@ export class GrupoService {
         if (input.pix_key_type !== undefined) {
             data.pix_key_type = input.pix_key_type === null ? null : this.normalizePixType(input.pix_key_type);
         }
+        if (input.efi_conta !== undefined) {
+            // Conta Efí do grupo (favorecido do split nativo Pix) — só dígitos.
+            const digits = (input.efi_conta ?? '').replace(/\D/g, '');
+            if (digits.length > 20) throw new ValidationError('Conta Efí inválida (máximo 20 dígitos)');
+            data.efi_conta = digits || null;
+        }
         if (input.is_vendedor !== undefined) {
             data.is_vendedor = input.is_vendedor;
+        }
+        if (input.entrega_local_valor !== undefined) {
+            if (input.entrega_local_valor != null && (!Number.isFinite(input.entrega_local_valor) || input.entrega_local_valor < 0)) {
+                throw new ValidationError('Valor de entrega local inválido');
+            }
+            data.entrega_local_valor = input.entrega_local_valor;
+        }
+        if (input.envio_correios !== undefined) {
+            data.envio_correios = input.envio_correios;
+        }
+        if (input.retirada_local !== undefined) {
+            data.retirada_local = input.retirada_local;
+        }
+        if (input.entrega_cidades !== undefined) {
+            await replaceEntregaCidades({ grupoId }, parseEntregaCidades(input.entrega_cidades));
         }
 
         if (Object.keys(data).length > 0) {
@@ -383,5 +431,47 @@ export class GrupoService {
                 horario_entregas_dias: true,
             },
         });
+    }
+
+    /**
+     * Split de pagamento do grupo — quanto de cada venda grupo-branded fica
+     * com o GRUPO; o restante vai ao produtor (o membro que anunciou). Leitura
+     * para qualquer membro (mesmo gate do getById); a alteração é de quem
+     * gerencia o perfil. Histórico append-only em grupo_commission — a divisão
+     * de cada pagamento é congelada em pagamento_pix.splits na hora da compra,
+     * então mudar o percentual nunca reescreve vendas passadas.
+     */
+    static async getComissao(grupoId: string, viewerId: string) {
+        await GrupoAuthService.assertCanView(viewerId, grupoId);
+        const rows = await prisma.grupoCommission.findMany({
+            where: { grupo_id: grupoId },
+            orderBy: { created_at: 'desc' },
+            take: 20,
+            select: { commission_percent: true, created_at: true, created_by: true },
+        });
+        const atual = rows[0] ? Number(rows[0].commission_percent) : 0;
+        return {
+            percentual_grupo: atual,
+            percentual_produtor: Math.round((100 - atual) * 100) / 100,
+            historico: rows.map((r) => ({
+                percentual_grupo: Number(r.commission_percent),
+                alterado_em: r.created_at,
+                alterado_por: r.created_by,
+            })),
+        };
+    }
+
+    static async setComissao(grupoId: string, userId: string, percentualGrupo: number) {
+        await GrupoAuthService.assertCanManage(userId, grupoId);
+        const pct = Number(percentualGrupo);
+        if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+            throw new ValidationError('Percentual do grupo deve estar entre 0 e 100');
+        }
+        // DECIMAL(5,2): duas casas.
+        const rounded = Math.round(pct * 100) / 100;
+        await prisma.grupoCommission.create({
+            data: { grupo_id: grupoId, commission_percent: rounded, created_by: userId },
+        });
+        return this.getComissao(grupoId, userId);
     }
 }

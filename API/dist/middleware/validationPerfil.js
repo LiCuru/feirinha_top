@@ -3,9 +3,9 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.setColheitaQuantidadeBody = exports.setColheitaVisibilityBody = exports.setColheitaPublicBody = exports.createColheitaBody = exports.colheitaComentarioParams = exports.colheitaImagemParams = exports.colheitaIdParams = exports.blockUserBody = exports.targetUserIdParams = exports.plantaVisibilityVoteBody = exports.plantaVisibilityProposalParams = exports.proposePlantaVisibilityBody = exports.setPlantioVisibilityBody = exports.setPlantaVisibilityBody = exports.setPlantaPublicBody = exports.updatePlantaVariedadeBody = exports.updatePlantaEspecieBody = exports.updatePlantaDescricaoBody = exports.updatePlantaNomeBody = exports.koppenCodeParams = exports.localizacaoIdParams = exports.createLocalizacaoBody = exports.unificacaoIdParams = exports.mergeEspeciesBody = exports.createVariedadeBody = exports.especieIdParams = exports.createEspecieBody = exports.createPlantaBody = exports.plantaImagemParams = exports.plantaIdParams = exports.grantAccessBody = exports.grupoGrantParams = exports.updateGrupoBody = exports.updateGrupoBioBody = exports.createGrupoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateHorariosBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
-exports.compraItemParams = exports.notificacaoIdParams = exports.vendedorIdParams = exports.avaliacaoIdParams = exports.compraIdParams = exports.reprovarProdutoBody = exports.produtoIdParams = exports.plantaGastoParams = exports.processamentoGastoParams = exports.colheitaGastoParams = exports.plantioGastoParams = exports.gastoRestoreParams = exports.updateAtividadeFinanceiraBody = exports.updateGastoBody = exports.atividadeFinanceiraParams = exports.gastoAlvoProcessamentoBody = exports.addAtividadeFinanceiraBody = exports.addGastoBody = exports.plantioComentarioParams = exports.addPlantioComentarioBody = exports.addPlantioImagemBody = exports.setPlantioPublicBody = exports.createPlantioBody = exports.plantioImagemParams = exports.plantioIdParams = exports.addPlantaImagemBody = exports.addProdutoArtesanalImagemBody = exports.setProdutoArtesanalVisibilityBody = exports.setProdutoArtesanalPublicBody = exports.updateProdutoArtesanalDescricaoBody = exports.updateProdutoArtesanalNomeBody = exports.createProdutoArtesanalBody = exports.produtoArtesanalImagemParams = exports.produtoArtesanalIdParams = exports.linkProcessamentoProdutoArtesanalBody = exports.linkProcessamentoColheitaBody = exports.addProcessamentoComentarioBody = exports.addProcessamentoImagemBody = exports.setProcessamentoLoteBody = exports.setProcessamentoTaxaBody = exports.setProcessamentoVisibilityBody = exports.setProcessamentoPublicBody = exports.createProcessamentoBody = exports.processamentoComentarioParams = exports.processamentoImagemParams = exports.processamentoIdParams = exports.linkColheitaPlantioBody = exports.addColheitaComentarioBody = exports.addColheitaImagemBody = exports.setColheitaUnidadeBody = void 0;
-exports.reviewDenunciaUsuarioBody = exports.denunciaUsuarioIdParams = exports.reportUserBody = exports.mensagemParams = exports.enviarMensagemBody = exports.conversaIdParams = exports.comentarAvaliacaoBody = exports.setCarrinhoItemBody = exports.avaliarProdutoBody = exports.createCarrinhoBody = exports.createCompraBody = exports.updateProdutoBody = exports.createProdutoBody = exports.naoEntregueBody = exports.addProdutoImagemBody = exports.produtoImagemParams = void 0;
+exports.setColheitaPublicBody = exports.createColheitaBody = exports.colheitaComentarioParams = exports.colheitaImagemParams = exports.colheitaIdParams = exports.blockUserBody = exports.targetUserIdParams = exports.plantaVisibilityVoteBody = exports.plantaVisibilityProposalParams = exports.proposePlantaVisibilityBody = exports.setPlantioVisibilityBody = exports.setPlantaVisibilityBody = exports.setPlantaPublicBody = exports.updatePlantaVariedadeBody = exports.updatePlantaEspecieBody = exports.updatePlantaDescricaoBody = exports.updatePlantaNomeBody = exports.koppenCodeParams = exports.localizacaoIdParams = exports.createLocalizacaoBody = exports.unificacaoIdParams = exports.mergeEspeciesBody = exports.createVariedadeBody = exports.especieIdParams = exports.createEspecieBody = exports.createPlantaBody = exports.plantaImagemParams = exports.plantaIdParams = exports.grantAccessBody = exports.grupoGrantParams = exports.setGrupoComissaoBody = exports.updateGrupoBody = exports.updateGrupoBioBody = exports.createGrupoBody = exports.updateRecebimentoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateHorariosBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
+exports.vendedorIdParams = exports.avaliacaoIdParams = exports.compraIdParams = exports.reprovarProdutoBody = exports.produtoIdParams = exports.plantaGastoParams = exports.processamentoGastoParams = exports.colheitaGastoParams = exports.plantioGastoParams = exports.gastoRestoreParams = exports.updateAtividadeFinanceiraBody = exports.updateGastoBody = exports.atividadeFinanceiraParams = exports.gastoAlvoProcessamentoBody = exports.addAtividadeFinanceiraBody = exports.addGastoBody = exports.plantioComentarioParams = exports.addPlantioComentarioBody = exports.addPlantioImagemBody = exports.setPlantioPublicBody = exports.createPlantioBody = exports.plantioImagemParams = exports.plantioIdParams = exports.addPlantaImagemBody = exports.addProdutoArtesanalImagemBody = exports.setProdutoArtesanalVisibilityBody = exports.setProdutoArtesanalPublicBody = exports.updateProdutoArtesanalDescricaoBody = exports.updateProdutoArtesanalNomeBody = exports.createProdutoArtesanalBody = exports.produtoArtesanalImagemParams = exports.produtoArtesanalIdParams = exports.linkProcessamentoProdutoArtesanalBody = exports.linkProcessamentoColheitaBody = exports.addProcessamentoComentarioBody = exports.addProcessamentoImagemBody = exports.setProcessamentoLoteBody = exports.setProcessamentoTaxaBody = exports.setProcessamentoVisibilityBody = exports.setProcessamentoPublicBody = exports.createProcessamentoBody = exports.processamentoComentarioParams = exports.processamentoImagemParams = exports.processamentoIdParams = exports.linkColheitaPlantioBody = exports.addColheitaComentarioBody = exports.addColheitaImagemBody = exports.setColheitaUnidadeBody = exports.setColheitaQuantidadeBody = exports.setColheitaVisibilityBody = void 0;
+exports.reviewDenunciaUsuarioBody = exports.denunciaUsuarioIdParams = exports.reportUserBody = exports.mensagemParams = exports.enviarMensagemBody = exports.conversaIdParams = exports.comentarAvaliacaoBody = exports.setCarrinhoItemBody = exports.avaliarProdutoBody = exports.updateEntregaBody = exports.setPlataformaComissaoBody = exports.pagarRepasseBody = exports.solicitarDevolucaoBody = exports.avaliarFreteBody = exports.createCarrinhoBody = exports.createCompraBody = exports.updateProdutoBody = exports.createProdutoBody = exports.naoEntregueBody = exports.addProdutoImagemBody = exports.produtoImagemParams = exports.compraItemParams = exports.notificacaoIdParams = void 0;
 // Joi validation schemas for the /auth/profile and /auth/grupos endpoints.
 const joi_1 = __importDefault(require("joi"));
 const SLUG_REGEX = /^[a-z0-9-]+$/;
@@ -132,6 +132,15 @@ exports.whatsappBody = joi_1.default.object({
     }),
     publico: joi_1.default.boolean().optional(),
 });
+// Dados de recebimento do vendedor (CPF + Pix + conta Efí para split nativo).
+exports.updateRecebimentoBody = joi_1.default.object({
+    cpf: joi_1.default.string().trim().max(18).allow('', null).optional(),
+    pix_key: joi_1.default.string().trim().max(255).allow('', null).optional(),
+    pix_key_type: joi_1.default.string().trim().lowercase().valid('cpf', 'cnpj', 'email', 'telefone', 'aleatoria').allow('', null).optional(),
+    efi_conta: joi_1.default.string().trim().max(25).allow('', null).optional(),
+}).min(1).messages({
+    'object.min': 'Ao menos um campo deve ser informado',
+});
 // ── Bodies — grupo ──────────────────────────────────────────────────────────
 const PIX_TYPES = ['cpf', 'cnpj', 'email', 'telefone', 'aleatoria'];
 exports.createGrupoBody = joi_1.default.object({
@@ -149,14 +158,37 @@ exports.updateGrupoBioBody = joi_1.default.object({
         'any.required': 'Campo "bio" é obrigatório',
     }),
 });
+// Uma cidade atendida na entrega local (replace-all no PUT — a lista enviada
+// é o estado final; vazia = entrega só no próprio município). Compartilhado
+// pelo updateGrupoBody e pelo updateEntregaBody do perfil pessoal.
+const entregaCidadeItem = joi_1.default.object({
+    cidade: joi_1.default.string().trim().min(2).max(120).required(),
+    uf: joi_1.default.string().trim().uppercase().length(2).pattern(/^[A-Z]{2}$/).required(),
+    ibge_code: joi_1.default.string().trim().max(10).allow('', null).optional(),
+});
 exports.updateGrupoBody = joi_1.default.object({
     slug: joi_1.default.string().trim().lowercase().min(2).max(100).pattern(SLUG_REGEX).allow('', null).optional(),
     cnpj: joi_1.default.string().trim().max(18).allow('', null).optional(),
     pix_key: joi_1.default.string().trim().max(255).allow('', null).optional(),
     pix_key_type: joi_1.default.string().trim().lowercase().valid(...PIX_TYPES).allow('', null).optional(),
+    efi_conta: joi_1.default.string().trim().max(25).allow('', null).optional(),
     is_vendedor: joi_1.default.boolean().optional(),
+    // Entrega: taxa fixa da entrega local (null = não oferece; 0 = grátis) e
+    // opt-in de despacho pelos Correios.
+    entrega_local_valor: joi_1.default.number().min(0).max(999999).allow(null).optional(),
+    envio_correios: joi_1.default.boolean().optional(),
+    retirada_local: joi_1.default.boolean().optional(),
+    entrega_cidades: joi_1.default.array().items(entregaCidadeItem).max(100).optional(),
 }).min(1).messages({
     'object.min': 'Ao menos um campo deve ser informado',
+});
+// Split de pagamento do grupo: % que fica com o grupo numa venda grupo-branded.
+exports.setGrupoComissaoBody = joi_1.default.object({
+    percentual_grupo: joi_1.default.number().min(0).max(100).required().messages({
+        'any.required': 'percentual_grupo é obrigatório',
+        'number.min': 'Percentual do grupo deve estar entre 0 e 100',
+        'number.max': 'Percentual do grupo deve estar entre 0 e 100',
+    }),
 });
 // ── Grupo member access ─────────────────────────────────────────────────────
 exports.grupoGrantParams = joi_1.default.object({
@@ -777,6 +809,13 @@ exports.createProdutoBody = joi_1.default.object({
     semente_crioula: joi_1.default.boolean(),
     is_doacao: joi_1.default.boolean(),
     compliance_attested: joi_1.default.boolean(),
+    // Frete: enviável pelos Correios (não perecível) + dados de cotação POR
+    // UNIDADE. Ausentes → defaults na cotação (500 g / caixa mínima).
+    enviavel_correios: joi_1.default.boolean(),
+    peso_gramas: joi_1.default.number().integer().min(1).max(30000).allow(null),
+    altura_cm: joi_1.default.number().integer().min(1).max(150).allow(null),
+    largura_cm: joi_1.default.number().integer().min(1).max(150).allow(null),
+    comprimento_cm: joi_1.default.number().integer().min(1).max(150).allow(null),
     imagem_ids: joi_1.default.array().items(joi_1.default.string().guid({ version: ['uuidv4'] })).max(10),
     // Optional provenance links to the seller's plantio/colheita/processamento.
     plantio_id: joi_1.default.string().guid({ version: ['uuidv4'] }).allow(null),
@@ -791,6 +830,11 @@ exports.updateProdutoBody = joi_1.default.object({
     quantidade_disponivel: joi_1.default.number().integer().min(0),
     ativo: joi_1.default.boolean(),
     destaque: joi_1.default.boolean(),
+    enviavel_correios: joi_1.default.boolean(),
+    peso_gramas: joi_1.default.number().integer().min(1).max(30000).allow(null),
+    altura_cm: joi_1.default.number().integer().min(1).max(150).allow(null),
+    largura_cm: joi_1.default.number().integer().min(1).max(150).allow(null),
+    comprimento_cm: joi_1.default.number().integer().min(1).max(150).allow(null),
     // Variant-level edits. Each entry maps to one variant by `id` (edit existing)
     // or creates a new one when `id` is omitted. `preco` writes a new price-history
     // row; `quantidade_inicial` mints additional stock; `ativo:false` deactivates.
@@ -810,16 +854,75 @@ exports.updateProdutoBody = joi_1.default.object({
     processamento_id: joi_1.default.string().guid({ version: ['uuidv4'] }).allow(null),
 }).min(1);
 exports.createCompraBody = joi_1.default.object({
-    produto_id: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+    // Phase A shape (preferred): the buyer transacts on a variant. The legacy
+    // produto_id shape stays accepted — the controller resolves the default
+    // variant. Exactly one of the two is required.
+    produto_unidade_tipo_id: joi_1.default.string().guid({ version: ['uuidv4'] }),
+    produto_id: joi_1.default.string().guid({ version: ['uuidv4'] }),
     quantidade: joi_1.default.number().integer().min(1),
     endereco_id: joi_1.default.string().guid({ version: ['uuidv4'] }).allow(null),
+    // Entrega escolhida (opcional): 'local' (taxa fixa do vendedor),
+    // 'correios' ou 'retirada' (o comprador busca no endereço do vendedor —
+    // frete 0). Exige endereco_id; o valor é recalculado no servidor.
+    frete_metodo: joi_1.default.string().valid('local', 'correios', 'retirada').allow(null),
+}).xor('produto_unidade_tipo_id', 'produto_id');
+// Uma escolha de frete por grupo de venda (vendedor × grupo) do carrinho.
+const freteEscolhaItem = joi_1.default.object({
+    usuario_vendedor_id: joi_1.default.string().guid({ version: ['uuidv4'] }).allow(null),
+    grupo_vendedor_id: joi_1.default.string().guid({ version: ['uuidv4'] }).allow(null),
+    metodo: joi_1.default.string().valid('local', 'correios', 'retirada').required(),
 });
 exports.createCarrinhoBody = joi_1.default.object({
+    // Phase A: cart lines transact on variants (produto_unidade_tipo_id) —
+    // this schema previously still required the pre-variant `produto_id`,
+    // which stripUnknown turned into a guaranteed 400 on checkout.
     itens: joi_1.default.array().items(joi_1.default.object({
-        produto_id: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+        produto_unidade_tipo_id: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
         quantidade: joi_1.default.number().integer().min(1),
     })).min(1).max(50).required(),
     endereco_id: joi_1.default.string().guid({ version: ['uuidv4'] }).allow(null),
+    fretes: joi_1.default.array().items(freteEscolhaItem).max(50),
+});
+// POST /auth/compras/frete — avaliação de entrega do carrinho: quais métodos
+// existem por vendedor, cotação dos Correios e itens sem opção de entrega.
+exports.avaliarFreteBody = joi_1.default.object({
+    itens: joi_1.default.array().items(joi_1.default.object({
+        produto_unidade_tipo_id: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+        quantidade: joi_1.default.number().integer().min(1),
+    })).min(1).max(50).required(),
+    endereco_id: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+});
+// Arrependimento (CDC art. 49): motivo é opcional (a lei não exige
+// justificativa). Não há recusa — o direito é potestativo; abuso vira
+// denúncia de usuário, não bloqueio do reembolso.
+exports.solicitarDevolucaoBody = joi_1.default.object({
+    motivo: joi_1.default.string().trim().max(2000).allow('', null),
+});
+// Admin financeiro: executar/registrar um repasse da fila.
+exports.pagarRepasseBody = joi_1.default.object({
+    compra_id: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
+    favorecido_tipo: joi_1.default.string().valid('produtor', 'grupo').required(),
+    automatico: joi_1.default.boolean(),
+    observacao: joi_1.default.string().trim().max(500).allow('', null),
+});
+// Admin financeiro: % da plataforma em cada venda.
+exports.setPlataformaComissaoBody = joi_1.default.object({
+    percentual_plataforma: joi_1.default.number().min(0).max(100).required().messages({
+        'any.required': 'percentual_plataforma é obrigatório',
+        'number.min': 'Percentual da plataforma deve estar entre 0 e 100',
+        'number.max': 'Percentual da plataforma deve estar entre 0 e 100',
+    }),
+});
+// Configuração de entrega do vendedor (perfil pessoal). null em
+// entrega_local_valor = não oferece entrega local; 0 = grátis.
+exports.updateEntregaBody = joi_1.default.object({
+    entrega_local_valor: joi_1.default.number().min(0).max(999999).allow(null),
+    envio_correios: joi_1.default.boolean(),
+    // Retirada no local: o comprador busca no endereço do vendedor.
+    retirada_local: joi_1.default.boolean(),
+    entrega_cidades: joi_1.default.array().items(entregaCidadeItem).max(100),
+}).min(1).messages({
+    'object.min': 'Ao menos um campo deve ser informado',
 });
 exports.avaliarProdutoBody = joi_1.default.object({
     nota: joi_1.default.number().integer().min(1).max(5).required(),

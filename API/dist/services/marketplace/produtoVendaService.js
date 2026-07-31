@@ -7,6 +7,7 @@ const marketplaceUtils_1 = require("./marketplaceUtils");
 const horarioComercial_1 = require("../../utils/horarioComercial");
 const avaliacaoVendedorService_1 = require("./avaliacaoVendedorService");
 const sementesAutorizacaoService_1 = require("./sementesAutorizacaoService");
+const vendedorAutorizacaoService_1 = require("./vendedorAutorizacaoService");
 const plantioService_1 = require("../plantio/plantioService");
 const colheitaService_1 = require("../colheita/colheitaService");
 const processamentoService_1 = require("../processamento/processamentoService");
@@ -71,6 +72,11 @@ const listingSelect = {
     semente_crioula: true,
     is_doacao: true,
     compliance_attested_at: true,
+    enviavel_correios: true,
+    peso_gramas: true,
+    altura_cm: true,
+    largura_cm: true,
+    comprimento_cm: true,
     denuncias: { where: denunciaService_1.DENUNCIA_ATIVA, select: { id: true }, take: 1 },
     created_at: true,
     // Provenance links — id + date + species name so the card can render a
@@ -149,11 +155,12 @@ function summarizeVariant(t, disponivel) {
         ativo: t.ativo,
     };
 }
-async function toSummary(p, forUserId = null) {
+async function toSummary(p, forUserId = null, comprador = null) {
     const map = await (0, marketplaceUtils_1.fetchUserProfiles)([p.usuario_vendedor_id]);
     const grupos = await (0, marketplaceUtils_1.fetchGrupoRefs)([p.grupo_vendedor_id]);
     const counts = await countDisponivelPerTipo((p.unidades_tipo ?? []).map((t) => t.id));
     const [item] = await attachVendedorRatings([summarize(p, map, counts, grupos)]);
+    await attachEntregaDisponivel([item], comprador);
     await attachMinhaNota([item], forUserId);
     return item;
 }
@@ -185,6 +192,11 @@ function summarize(p, vendedores, counts, grupos = new Map()) {
         semente_crioula: p.semente_crioula,
         is_doacao: p.is_doacao,
         compliance_attested_at: p.compliance_attested_at,
+        enviavel_correios: p.enviavel_correios,
+        peso_gramas: p.peso_gramas,
+        altura_cm: p.altura_cm,
+        largura_cm: p.largura_cm,
+        comprimento_cm: p.comprimento_cm,
         denunciado: (p.denuncias?.length ?? 0) > 0,
         especie_id: p.especie_id,
         variedade_id: p.variedade_id,
@@ -245,6 +257,40 @@ async function attachVendedorRatings(items) {
     }
     return items;
 }
+/**
+ * Selo de entrega do card — a disponibilidade REAL, combinando o produto com
+ * a config do dono da venda (o grupo num anúncio grupo-branded, senão o
+ * usuário): Correios só quando o produto é enviável E o dono fez o opt-in;
+ * entrega local só quando o dono a oferece (entrega_local_valor != null).
+ *
+ * Os dois métodos PRESENCIAIS — entrega local e retirada no local — dependem
+ * ainda da LOCALIZAÇÃO do comprador: só aparecem quando ele está na área que
+ * o vendedor/grupo atende (município de origem + cidades declaradas). É a
+ * mesma regra que o FreteService aplica no checkout (areaCobreDestino), então
+ * o selo da vitrine não promete um método que o checkout depois recusa.
+ *
+ * `comprador` = localização pinada do comprador (device/endereço/seleção
+ * manual). Sem pin não dá para decidir: os selos presenciais caem para o
+ * opt-in do dono e o card marca `entrega_local_confirmada = false`, para o
+ * frontend mostrar "a confirmar" em vez de afirmar disponibilidade.
+ */
+async function attachEntregaDisponivel(items, comprador = null) {
+    const { usuarios, grupos } = await (0, marketplaceUtils_1.fetchEntregaConfigs)(items.filter((i) => !i.grupo_vendedor?.id).map((i) => i.usuario_vendedor_id), items.map((i) => i.grupo_vendedor?.id));
+    const temPin = !!comprador && (!!comprador.ibge_code || (!!comprador.localidade && !!comprador.uf));
+    for (const it of items) {
+        const cfg = it.grupo_vendedor?.id
+            ? grupos.get(it.grupo_vendedor.id)
+            : (it.usuario_vendedor_id ? usuarios.get(it.usuario_vendedor_id) : undefined);
+        // Sem pin: não filtra (só sinaliza que não está confirmado). Com pin:
+        // o comprador precisa estar dentro da área atendida.
+        const cobre = temPin ? (0, marketplaceUtils_1.areaCobreDestino)(cfg?.origem ?? null, cfg?.cidades ?? [], comprador) : true;
+        it.entrega_local_disponivel = (cfg?.entrega_local ?? false) && cobre;
+        it.entrega_correios_disponivel = !!it.enviavel_correios && !!cfg?.envio_correios;
+        it.entrega_retirada_disponivel = (cfg?.retirada_local ?? false) && cobre;
+        it.entrega_local_confirmada = temPin;
+    }
+    return items;
+}
 async function attachMinhaNota(items, forUserId) {
     for (const it of items)
         it.minha_nota = null;
@@ -268,6 +314,15 @@ class ProdutoVendaService {
      * 'disponivel' status) + its first title/descrição. Single transaction.
      */
     static async create(userId, input, grupoId = null) {
+        // Tier 0 do onboarding de vendedor: todo anúncio exige a aprovação
+        // manual na fila usuario_vendedor_autorizacao (documentos + revisão de
+        // moderador). Desligável em dev via MARKETPLACE_EXIGIR_VENDEDOR_APROVADO=false.
+        if (vendedorAutorizacaoService_1.VendedorAutorizacaoService.aprovacaoExigida()) {
+            const aprovado = await vendedorAutorizacaoService_1.VendedorAutorizacaoService.isApproved(userId);
+            if (!aprovado) {
+                throw new errorHandler_1.ForbiddenError('Seu cadastro de vendedor ainda não foi aprovado. Envie sua solicitação com documentos em "Quero vender".');
+            }
+        }
         const titulo = (input.titulo ?? '').trim();
         if (titulo.length < 2)
             throw new errorHandler_1.ValidationError('Título do produto é obrigatório');
@@ -324,6 +379,12 @@ class ProdutoVendaService {
                     semente_crioula: isSementeCrioula,
                     is_doacao: isDoacao,
                     compliance_attested_at: complianceAttestedAt,
+                    // Frete: perecível (default) não vai pelos Correios.
+                    enviavel_correios: input.enviavel_correios === true,
+                    peso_gramas: input.peso_gramas ?? null,
+                    altura_cm: input.altura_cm ?? null,
+                    largura_cm: input.largura_cm ?? null,
+                    comprimento_cm: input.comprimento_cm ?? null,
                     // History: creating with produção already linked stamps
                     // the creator as the linker.
                     ...(plantioId || colheitaId || processamentoId
@@ -409,6 +470,7 @@ class ProdutoVendaService {
         const map = await (0, marketplaceUtils_1.fetchUserProfiles)(rows.map((r) => r.usuario_vendedor_id));
         const grupos = await (0, marketplaceUtils_1.fetchGrupoRefs)(rows.map((r) => r.grupo_vendedor_id));
         const items = await attachVendedorRatings(rows.map((r) => summarize(r, map, counts, grupos)));
+        await attachEntregaDisponivel(items);
         return attachMinhaNota(items, userId);
     }
     /**
@@ -429,6 +491,7 @@ class ProdutoVendaService {
         const map = await (0, marketplaceUtils_1.fetchUserProfiles)(rows.map((r) => r.usuario_vendedor_id));
         const grupos = await (0, marketplaceUtils_1.fetchGrupoRefs)(rows.map((r) => r.grupo_vendedor_id));
         const items = await attachVendedorRatings(rows.map((r) => summarize(r, map, counts, grupos)));
+        await attachEntregaDisponivel(items);
         return attachMinhaNota(items, userId);
     }
     /** Lens approval: stamp a pending group listing as approved by the caller. */
@@ -762,14 +825,27 @@ class ProdutoVendaService {
         const pageSize = Math.min(Math.max(args.pageSize ?? 24, 1), 60);
         const start = (page - 1) * pageSize;
         const pageItems = await attachVendedorRatings(items.slice(start, start + pageSize));
+        await attachEntregaDisponivel(pageItems, args.comprador ?? null);
         await attachMinhaNota(pageItems, args.forUserId ?? null);
         return { items: pageItems, total, page, pageSize };
     }
-    static async getById(id, forUserId = null) {
+    static async getById(id, forUserId = null, comprador = null) {
         const row = await prismaClient_1.prisma.produtoVenda.findUnique({ where: { id }, select: listingSelect });
         if (!row)
             throw new errorHandler_1.NotFoundError('Produto');
-        return toSummary(row, forUserId);
+        const item = await toSummary(row, forUserId, comprador);
+        // Disponibilidade AGORA, para a página do produto (links de "Compras
+        // feitas" podem apontar para anúncios pausados/fora do horário — a
+        // página mostra o status e trava o carrinho em vez de sumir):
+        //   fora_da_janela  : vendedor fora do horário de pedidos
+        //   aprovacao_pendente: anúncio de grupo ainda sem aprovação
+        const janelas = await (0, marketplaceUtils_1.fetchJanelasPedidos)(row.grupo_vendedor_id ? [] : [row.usuario_vendedor_id], [row.grupo_vendedor_id]);
+        const janela = row.grupo_vendedor_id
+            ? janelas.grupos.get(row.grupo_vendedor_id)
+            : (row.usuario_vendedor_id ? janelas.usuarios.get(row.usuario_vendedor_id) : null);
+        item.fora_da_janela = !(0, horarioComercial_1.dentroDaJanela)(janela, (0, horarioComercial_1.horaAtualBrasil)(), (0, horarioComercial_1.diaAtualBrasil)());
+        item.aprovacao_pendente = !!row.grupo_vendedor_id && !row.aprovado_em;
+        return item;
     }
     /**
      * Gate for every mutation on a listing.
@@ -917,6 +993,17 @@ class ProdutoVendaService {
                 patch.ativo = input.ativo;
             if (input.destaque != null)
                 patch.destaque = input.destaque;
+            // Frete — undefined deixa como está; null limpa peso/dimensões.
+            if (input.enviavel_correios != null)
+                patch.enviavel_correios = input.enviavel_correios;
+            if (input.peso_gramas !== undefined)
+                patch.peso_gramas = input.peso_gramas;
+            if (input.altura_cm !== undefined)
+                patch.altura_cm = input.altura_cm;
+            if (input.largura_cm !== undefined)
+                patch.largura_cm = input.largura_cm;
+            if (input.comprimento_cm !== undefined)
+                patch.comprimento_cm = input.comprimento_cm;
             // Grupo listing edited → back to the approval queue.
             Object.assign(patch, this.aprovacaoResetPatch(grupoVendedorId));
             await tx.produtoVenda.update({ where: { id }, data: patch });

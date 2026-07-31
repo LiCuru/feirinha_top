@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getZarcRiscoAnual = exports.searchZarcCulturas = exports.searchZarcMunicipios = exports.listZarcRecomendacoes = exports.recommendZarcCrops = exports.assessZarc = exports.getPrevisaoTempo = exports.getLocalizacao = exports.createLocalizacao = exports.classifyClima = exports.getClimaByCode = exports.listClimas = void 0;
+exports.getZarcRiscoAnual = exports.searchZarcCulturas = exports.searchZarcMunicipios = exports.getMunicipioPorCoordenada = exports.listZarcRecomendacoes = exports.recommendZarcCrops = exports.assessZarc = exports.getPrevisaoTempo = exports.getLocalizacao = exports.createLocalizacao = exports.classifyClima = exports.getClimaByCode = exports.listClimas = void 0;
 const climaService_1 = require("../services/geo/climaService");
 const observacaoLocalizacaoService_1 = require("../services/geo/observacaoLocalizacaoService");
 const climaPrevisaoService_1 = require("../services/geo/climaPrevisaoService");
@@ -180,6 +180,37 @@ const listZarcRecomendacoes = async (req, res) => {
     }
 };
 exports.listZarcRecomendacoes = listZarcRecomendacoes;
+// Coordenada do device → município IBGE. É como o Mercado "pina" a
+// localização do comprador antes de mostrar os produtos: o navegador entrega
+// lat/lon (navigator.geolocation), aqui viram {geocodigo, nome, uf}, e o
+// frontend repassa isso na busca da vitrine (loc_ibge/loc_cidade/loc_uf) para
+// os selos de entrega local e retirada no local refletirem quem realmente
+// atende aquele endereço.
+//
+// 404 quando a coordenada não resolve (sem LOCATIONIQ_API_KEY, ou município
+// sem linha de referência) — o frontend cai no seletor manual de município.
+const getMunicipioPorCoordenada = async (req, res) => {
+    try {
+        if (!requireAuth(req, res))
+            return;
+        const lat = toNum(req.query.lat);
+        const lon = toNum(req.query.lon);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+            res.status(400).json({ error: 'informe lat e lon', code: 'VALIDATION_ERROR' });
+            return;
+        }
+        const municipio = await zarcService_1.ZarcService.municipioDeCoordenada(lat, lon);
+        if (!municipio) {
+            res.status(404).json({ error: 'Não foi possível identificar seu município', code: 'MUNICIPIO_NAO_RESOLVIDO' });
+            return;
+        }
+        res.json(municipio);
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getMunicipioPorCoordenada = getMunicipioPorCoordenada;
 // Município reference search — powers the município picker in the
 // "risco ZARC ao longo do ano" graph.
 const searchZarcMunicipios = async (req, res) => {

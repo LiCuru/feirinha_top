@@ -40,13 +40,15 @@ async function resolveAccessFlags(userId: string): Promise<{
     hasPlantaAdminAccess: boolean;
     hasModerationAccess: boolean;
     hasRevisorBotanicoAccess: boolean;
+    hasFinanceiroAccess: boolean;
 }> {
-    const [segurancaFunc, complianceFunc, plantaAdminFunc, moderacaoFunc, revisorBotanicoFunc, gerenciarAcesso] = await Promise.all([
+    const [segurancaFunc, complianceFunc, plantaAdminFunc, moderacaoFunc, revisorBotanicoFunc, financeiroFunc, gerenciarAcesso] = await Promise.all([
         prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
         prisma.funcionalidade.findUnique({ where: { funcionalidade: 'compliance' } }),
         prisma.funcionalidade.findUnique({ where: { funcionalidade: 'planta_admin' } }),
         prisma.funcionalidade.findUnique({ where: { funcionalidade: 'moderacao' } }),
         prisma.funcionalidade.findUnique({ where: { funcionalidade: 'revisor_botanico' } }),
+        prisma.funcionalidade.findUnique({ where: { funcionalidade: 'financeiro' } }),
         prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
     ]);
     const hasGrant = async (func: { id: string } | null): Promise<boolean> => {
@@ -62,14 +64,15 @@ async function resolveAccessFlags(userId: string): Promise<{
         });
         return grant !== null;
     };
-    const [isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess] = await Promise.all([
+    const [isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess] = await Promise.all([
         hasGrant(segurancaFunc),
         hasGrant(complianceFunc),
         hasGrant(plantaAdminFunc),
         hasGrant(moderacaoFunc),
         hasGrant(revisorBotanicoFunc),
+        hasGrant(financeiroFunc),
     ]);
-    return { isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess };
+    return { isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess };
 }
 
 /**
@@ -274,8 +277,9 @@ export const login = async (req: Request, res: Response): Promise<void> => {
             let hasPlantaAdminAccess = false;
             let hasModerationAccess = false;
             let hasRevisorBotanicoAccess = false;
+            let hasFinanceiroAccess = false;
             if (result.user?.id) {
-                ({ isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess } = await resolveAccessFlags(String(result.user.id)));
+                ({ isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess } = await resolveAccessFlags(String(result.user.id)));
             }
 
             logAuthenticatedAction(String(result.user!.id), req as any, 200, { deviceDetailId: (result as any).deviceDetailId ?? null }).catch(() => { /* non-fatal */ });
@@ -300,6 +304,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
                 hasPlantaAdminAccess,
                 hasModerationAccess,
                 hasRevisorBotanicoAccess,
+                hasFinanceiroAccess,
                 consentStatus,
             });
         } else {
@@ -380,11 +385,11 @@ export const getCurrentUser = async (req: Request, res: Response): Promise<void>
             return;
         }
 
-        const { isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess } = await resolveAccessFlags(String(req.user.id));
+        const { isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess } = await resolveAccessFlags(String(req.user.id));
 
         const consentStatus = await TermsService.getUserConsentStatus(req.user.id);
 
-        res.status(200).json({ user: req.user, isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, consentStatus });
+        res.status(200).json({ user: req.user, isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess, consentStatus });
     } catch (error) {
         handleServiceError(error, res);
     }

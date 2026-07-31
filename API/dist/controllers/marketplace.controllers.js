@@ -33,8 +33,8 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.deletarMensagem = exports.getOrCreateConversaComVendedor = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.entregarCompra = exports.conferirCompra = exports.separarCompra = exports.getProdutoHistorico = exports.reprovarProduto = exports.aprovarProduto = exports.listProdutosPendentesAprovacao = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
-exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = void 0;
+exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.entregarCompra = exports.conferirCompra = exports.separarCompra = exports.getProdutoHistorico = exports.reprovarProduto = exports.aprovarProduto = exports.listProdutosPendentesAprovacao = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.setPlataformaComissao = exports.getPlataformaComissao = exports.pagarRepasse = exports.listRepasses = exports.aceitarDevolucao = exports.solicitarDevolucao = exports.getPagamentoModo = exports.simularPagamento = exports.avaliarFrete = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
+exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.purgeVendedorAutorizacaoDocs = exports.revokeVendedorAutorizacao = exports.rejectVendedorAutorizacao = exports.approveVendedorAutorizacao = exports.listVendedorAutorizacoes = exports.getVendedorTierStatus = exports.listMinhasVendedorAutorizacoes = exports.requestVendedorAutorizacao = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.deletarMensagem = exports.getOrCreateConversaComVendedor = void 0;
 const produtoVendaService_1 = require("../services/marketplace/produtoVendaService");
 const compraService_1 = require("../services/marketplace/compraService");
 const carrinhoService_1 = require("../services/marketplace/carrinhoService");
@@ -45,6 +45,10 @@ const chatService_1 = require("../services/marketplace/chatService");
 const realtimeBus_1 = require("../services/marketplace/realtimeBus");
 const efiPixService_1 = require("../services/marketplace/efiPixService");
 const sementesAutorizacaoService_1 = require("../services/marketplace/sementesAutorizacaoService");
+const vendedorAutorizacaoService_1 = require("../services/marketplace/vendedorAutorizacaoService");
+const plataformaComissaoService_1 = require("../services/marketplace/plataformaComissaoService");
+const repasseService_1 = require("../services/marketplace/repasseService");
+const freteService_1 = require("../services/marketplace/freteService");
 const denunciaService_1 = require("../services/social/denunciaService");
 const errorHandler_1 = require("../middleware/errorHandler");
 const grupoContexto_1 = require("../middleware/grupoContexto");
@@ -55,6 +59,25 @@ const requireAuth = (req, res) => {
         return null;
     }
     return String(req.user.id);
+};
+/**
+ * Localização pinada do comprador, vinda da query (`loc_ibge` + `loc_cidade`
+ * + `loc_uf`). O frontend a obtém do device (navigator.geolocation →
+ * `GET /auth/geo/municipio`), do endereço salvo ou da escolha manual no
+ * seletor de município, e a repassa em toda busca da vitrine.
+ *
+ * É o que decide se o card mostra "entrega local" / "retirada no local": os
+ * dois métodos presenciais só valem dentro da área que o vendedor atende.
+ * Retorna null quando nada utilizável veio — aí o selo fica "a confirmar".
+ */
+const parseCompradorLocal = (req) => {
+    const str = (v) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
+    const ibge = str(req.query.loc_ibge)?.replace(/\D/g, '').slice(0, 10) || null;
+    const cidade = str(req.query.loc_cidade);
+    const uf = str(req.query.loc_uf)?.toUpperCase().slice(0, 2) || null;
+    if (!ibge && !(cidade && uf))
+        return null;
+    return { localidade: cidade, uf, ibge_code: ibge };
 };
 // ── Produtos (listings) ─────────────────────────────────────────────────────
 const createProduto = async (req, res) => {
@@ -88,6 +111,11 @@ const createProduto = async (req, res) => {
             semente_crioula: b.semente_crioula === true,
             is_doacao: b.is_doacao === true,
             compliance_attested: b.compliance_attested === true,
+            enviavel_correios: b.enviavel_correios === true,
+            peso_gramas: b.peso_gramas ?? null,
+            altura_cm: b.altura_cm ?? null,
+            largura_cm: b.largura_cm ?? null,
+            comprimento_cm: b.comprimento_cm ?? null,
             imagem_ids: Array.isArray(b.imagem_ids) ? b.imagem_ids : null,
             plantio_id: b.plantio_id ?? null,
             colheita_id: b.colheita_id ?? null,
@@ -134,6 +162,7 @@ const searchProdutos = async (req, res) => {
             // Surface this viewer's own rating per item so the Mercado card can
             // pre-fill the "Sua nota" stars (upsert obviousness — see service).
             forUserId: userId,
+            comprador: parseCompradorLocal(req),
         }));
     }
     catch (e) {
@@ -160,6 +189,7 @@ const searchProdutosPublic = async (req, res) => {
             vendedorSlug: typeof req.query.vendedor_slug === 'string' ? req.query.vendedor_slug : null,
             grupoSlug: typeof req.query.grupo_slug === 'string' ? req.query.grupo_slug : null,
             forUserId: null,
+            comprador: parseCompradorLocal(req),
         }));
     }
     catch (e) {
@@ -172,7 +202,7 @@ const getProduto = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await produtoVendaService_1.ProdutoVendaService.getById(req.params.produtoId, userId));
+        res.json(await produtoVendaService_1.ProdutoVendaService.getById(req.params.produtoId, userId, parseCompradorLocal(req)));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -255,6 +285,7 @@ const createCompra = async (req, res) => {
                 produto_unidade_tipo_id: tipoId,
                 quantidade: b.quantidade ?? null,
                 endereco_id: b.endereco_id ?? null,
+                frete_metodo: b.frete_metodo ?? null,
             }));
             return;
         }
@@ -271,6 +302,7 @@ const createCompra = async (req, res) => {
             produto_unidade_tipo_id: fallback.id,
             quantidade: b.quantidade ?? null,
             endereco_id: b.endereco_id ?? null,
+            frete_metodo: b.frete_metodo ?? null,
         }));
     }
     catch (e) {
@@ -283,13 +315,144 @@ const createCarrinho = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.status(201).json(await compraService_1.CompraService.createFromCart(userId, req.body?.itens ?? [], req.body?.endereco_id ?? null));
+        res.status(201).json(await compraService_1.CompraService.createFromCart(userId, req.body?.itens ?? [], req.body?.endereco_id ?? null, Array.isArray(req.body?.fretes) ? req.body.fretes : []));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
     }
 };
 exports.createCarrinho = createCarrinho;
+/**
+ * Avaliação de entrega do carrinho: por grupo de venda, os métodos possíveis
+ * (local × correios com cotação) e os itens SEM opção de entrega para o
+ * endereço — o frontend abre o modal de aviso e os remove do carrinho.
+ */
+const avaliarFrete = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await freteService_1.FreteService.avaliar(userId, req.body?.itens ?? [], req.body?.endereco_id));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.avaliarFrete = avaliarFrete;
+/**
+ * Confirma um pagamento simulado (só com EFI_FAKE=true, nunca em produção).
+ * É o "botão de pagar" do sandbox local: dispara o mesmo fluxo do webhook Efí.
+ */
+const simularPagamento = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await compraService_1.CompraService.simularPagamento(req.params.txid, userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.simularPagamento = simularPagamento;
+/** O front usa isto para saber se mostra o botão "Simular pagamento" e para
+ *  escrever o prazo do aceite automático de devoluções nas telas. */
+const getPagamentoModo = async (_req, res) => {
+    const dias = Number(process.env.MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS ?? 3);
+    res.json({
+        simulado: efiPixService_1.EfiPixService.isFake(),
+        configurado: efiPixService_1.EfiPixService.isConfigured(),
+        devolucao_auto_aceite_dias: Number.isFinite(dias) && dias > 0 ? dias : null,
+    });
+};
+exports.getPagamentoModo = getPagamentoModo;
+// ── Arrependimento (CDC art. 49) ────────────────────────────────────────────
+/** Comprador desiste dentro da janela (7 dias do recebimento; perecíveis não têm). */
+const solicitarDevolucao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await compraService_1.CompraService.solicitarDevolucao(req.params.compraId, userId, typeof req.body?.motivo === 'string' ? req.body.motivo : null));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.solicitarDevolucao = solicitarDevolucao;
+/** Vendedor aceita → reembolso integral (produtos + frete). */
+const aceitarDevolucao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await compraService_1.CompraService.aceitarDevolucao(req.params.compraId, userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.aceitarDevolucao = aceitarDevolucao;
+// ── Repasses (admin financeiro) ─────────────────────────────────────────────
+/** Fila de repasses (liberados + aguardando janela) + histórico executado. */
+const listRepasses = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await repasseService_1.RepasseService.fila());
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listRepasses = listRepasses;
+/** Executa/registra um repasse: automatico=true → Envio Pix; false → manual. */
+const pagarRepasse = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const b = req.body ?? {};
+        res.json(await repasseService_1.RepasseService.pagar(userId, {
+            compra_id: b.compra_id,
+            favorecido_tipo: b.favorecido_tipo,
+            favorecido_id: typeof b.favorecido_id === 'string' ? b.favorecido_id : null,
+            automatico: b.automatico === true,
+            observacao: typeof b.observacao === 'string' ? b.observacao : null,
+        }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.pagarRepasse = pagarRepasse;
+// ── Comissão da plataforma (admin financeiro) ───────────────────────────────
+/** % vigente + histórico. Rota gated por requireGrant('financeiro','gerenciar'). */
+const getPlataformaComissao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await plataformaComissaoService_1.PlataformaComissaoService.get());
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getPlataformaComissao = getPlataformaComissao;
+const setPlataformaComissao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await plataformaComissaoService_1.PlataformaComissaoService.set(userId, Number(req.body?.percentual_plataforma)));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.setPlataformaComissao = setPlataformaComissao;
 // ── Persistent shopping cart (distinct from `createCarrinho`, which is the
 // checkout-from-cart bulk-order endpoint). These four operate on
 // `carrinho_item` so the cart survives reloads / re-logins.
@@ -938,6 +1101,113 @@ const revokeSementesAutorizacao = async (req, res) => {
     }
 };
 exports.revokeSementesAutorizacao = revokeSementesAutorizacao;
+// ── Vendedor — fila de aprovação manual (Tier 0 do onboarding) ─────────────
+/** Submete a solicitação de cadastro de vendedor com documentos anexados. */
+const requestVendedorAutorizacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const b = req.body ?? {};
+        res.status(201).json(await vendedorAutorizacaoService_1.VendedorAutorizacaoService.request(userId, {
+            documentos: Array.isArray(b.documentos) ? b.documentos : [],
+            observacao: typeof b.observacao === 'string' ? b.observacao : null,
+        }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.requestVendedorAutorizacao = requestVendedorAutorizacao;
+/** Histórico de solicitações do próprio usuário. */
+const listMinhasVendedorAutorizacoes = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await vendedorAutorizacaoService_1.VendedorAutorizacaoService.list({ usuarioId: userId }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listMinhasVendedorAutorizacoes = listMinhasVendedorAutorizacoes;
+/** Checklist de tiers do vendedor — alimenta a tela "Quero vender". */
+const getVendedorTierStatus = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await vendedorAutorizacaoService_1.VendedorAutorizacaoService.tierStatus(userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getVendedorTierStatus = getVendedorTierStatus;
+/** Fila de moderação (grant moderacao/gerenciar). `?status=pendente` = a revisar. */
+const listVendedorAutorizacoes = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const status = typeof req.query.status === 'string' ? req.query.status : null;
+        res.json(await vendedorAutorizacaoService_1.VendedorAutorizacaoService.list({ status }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listVendedorAutorizacoes = listVendedorAutorizacoes;
+const approveVendedorAutorizacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await vendedorAutorizacaoService_1.VendedorAutorizacaoService.approve(req.params.autorizacaoId, userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.approveVendedorAutorizacao = approveVendedorAutorizacao;
+const rejectVendedorAutorizacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await vendedorAutorizacaoService_1.VendedorAutorizacaoService.reject(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.rejectVendedorAutorizacao = rejectVendedorAutorizacao;
+const revokeVendedorAutorizacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await vendedorAutorizacaoService_1.VendedorAutorizacaoService.revoke(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.revokeVendedorAutorizacao = revokeVendedorAutorizacao;
+/** LGPD: apaga os documentos de uma solicitação já decidida (mantém o veredito). */
+const purgeVendedorAutorizacaoDocs = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await vendedorAutorizacaoService_1.VendedorAutorizacaoService.purgeDocumentos(req.params.autorizacaoId, userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.purgeVendedorAutorizacaoDocs = purgeVendedorAutorizacaoDocs;
 // ── Denúncias de produto ───────────────────────────────────────────────────
 /** Anyone signed in can file a denúncia (one per produto). */
 const fileDenunciaProduto = async (req, res) => {

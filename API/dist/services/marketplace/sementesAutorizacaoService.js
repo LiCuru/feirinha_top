@@ -197,7 +197,7 @@ class SementesAutorizacaoService {
             refId: id,
             createdBy: moderatorId,
         });
-        return this.getById(id, moderatorId);
+        return this.getById(id, moderatorId, { allowOwner: true });
     }
     static async reject(id, moderatorId, reason) {
         const trimmed = (reason ?? '').trim();
@@ -233,7 +233,7 @@ class SementesAutorizacaoService {
             refId: id,
             createdBy: moderatorId,
         });
-        return this.getById(id, moderatorId);
+        return this.getById(id, moderatorId, { allowOwner: true });
     }
     /**
      * Revoke a previously-approved authorization. Used when a moderator later
@@ -270,7 +270,7 @@ class SementesAutorizacaoService {
             refId: id,
             createdBy: moderatorId,
         });
-        return this.getById(id, moderatorId);
+        return this.getById(id, moderatorId, { allowOwner: true });
     }
     /**
      * Is `userId` currently authorized to list sementes? "Currently" = the most

@@ -212,7 +212,7 @@ export class SementesAutorizacaoService {
             refId: id,
             createdBy: moderatorId,
         });
-        return this.getById(id, moderatorId);
+        return this.getById(id, moderatorId, { allowOwner: true });
     }
 
     static async reject(id: string, moderatorId: string, reason: string) {
@@ -247,7 +247,7 @@ export class SementesAutorizacaoService {
             refId: id,
             createdBy: moderatorId,
         });
-        return this.getById(id, moderatorId);
+        return this.getById(id, moderatorId, { allowOwner: true });
     }
 
     /**
@@ -283,7 +283,7 @@ export class SementesAutorizacaoService {
             refId: id,
             createdBy: moderatorId,
         });
-        return this.getById(id, moderatorId);
+        return this.getById(id, moderatorId, { allowOwner: true });
     }
 
     /**

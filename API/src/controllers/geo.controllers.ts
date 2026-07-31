@@ -154,6 +154,33 @@ export const listZarcRecomendacoes = async (req: Request, res: Response): Promis
   } catch (e) { handleServiceError(e, res); }
 };
 
+// Coordenada do device → município IBGE. É como o Mercado "pina" a
+// localização do comprador antes de mostrar os produtos: o navegador entrega
+// lat/lon (navigator.geolocation), aqui viram {geocodigo, nome, uf}, e o
+// frontend repassa isso na busca da vitrine (loc_ibge/loc_cidade/loc_uf) para
+// os selos de entrega local e retirada no local refletirem quem realmente
+// atende aquele endereço.
+//
+// 404 quando a coordenada não resolve (sem LOCATIONIQ_API_KEY, ou município
+// sem linha de referência) — o frontend cai no seletor manual de município.
+export const getMunicipioPorCoordenada = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!requireAuth(req, res)) return;
+    const lat = toNum(req.query.lat);
+    const lon = toNum(req.query.lon);
+    if (!Number.isFinite(lat as number) || !Number.isFinite(lon as number)) {
+      res.status(400).json({ error: 'informe lat e lon', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    const municipio = await ZarcService.municipioDeCoordenada(lat as number, lon as number);
+    if (!municipio) {
+      res.status(404).json({ error: 'Não foi possível identificar seu município', code: 'MUNICIPIO_NAO_RESOLVIDO' });
+      return;
+    }
+    res.json(municipio);
+  } catch (e) { handleServiceError(e, res); }
+};
+
 // Município reference search — powers the município picker in the
 // "risco ZARC ao longo do ano" graph.
 export const searchZarcMunicipios = async (req: Request, res: Response): Promise<void> => {

@@ -1,4 +1,5 @@
 import { prisma } from '../../prismaClient';
+import { ValidationError } from '../../middleware/errorHandler';
 import { userProfileSelect, toUserProfile, PublicUserProfile } from '../user/userProfileSelect';
 
 /**
@@ -112,4 +113,264 @@ export async function resolveUnidadeId(unidade?: string | null): Promise<string>
 export function decToNum(v: unknown): number | null {
     if (v == null) return null;
     return Number(v as any);
+}
+
+/**
+ * CPF check-digit validation (mod-11 on both verification digits). This only
+ * proves the number is well-formed — NOT that it belongs to the person; real
+ * identity verification happens at the PSP when the seller onboards to
+ * receive money (Tier 1). Accepts punctuated ("123.456.789-09") or bare input.
+ */
+export function isValidCpf(cpf: string | null | undefined): boolean {
+    const digits = (cpf ?? '').replace(/\D/g, '');
+    if (digits.length !== 11) return false;
+    if (/^(\d)\1{10}$/.test(digits)) return false; // 000…, 111…, etc.
+    const dv = (len: number): number => {
+        let sum = 0;
+        for (let i = 0; i < len; i++) sum += Number(digits[i]) * (len + 1 - i);
+        const rest = (sum * 10) % 11;
+        return rest === 10 ? 0 : rest;
+    };
+    return dv(9) === Number(digits[9]) && dv(10) === Number(digits[10]);
+}
+
+// ─── Área atendida: município do vendedor + cidades declaradas ───────────────
+// Os DOIS métodos presenciais — entrega local (o vendedor leva) e retirada no
+// local (o comprador busca) — valem para a MESMA área: o município de origem
+// do dono da venda mais as cidades que ele declarou em `entrega_local_cidade`.
+// Retirada não é irrestrita: quem está fora da região que o vendedor atende
+// não a vê. Estes helpers são a definição única dessa regra — o FreteService
+// (checkout) e o selo do card (browse) importam daqui para não divergirem.
+
+/** Município de um lado da comparação (origem do vendedor ou destino do comprador). */
+export interface LocalRef {
+    localidade: string | null;
+    uf: string | null;
+    ibge_code: string | null;
+}
+
+/** Uma cidade declarada na área de entrega. */
+export interface CidadeCobertura {
+    cidade: string;
+    uf: string;
+    ibge_code: string | null;
+}
+
+/** Mesmo município? Casa por ibge_code quando os dois lados têm; senão (cidade, UF). */
+export function mesmoMunicipio(a: LocalRef | null, b: LocalRef | null): boolean {
+    if (!a || !b) return false;
+    if (a.ibge_code && b.ibge_code) return a.ibge_code === b.ibge_code;
+    if (a.localidade && b.localidade && a.uf && b.uf) {
+        return (
+            a.localidade.trim().toLowerCase() === b.localidade.trim().toLowerCase() &&
+            a.uf.trim().toUpperCase() === b.uf.trim().toUpperCase()
+        );
+    }
+    return false;
+}
+
+/** Destino do comprador ∈ cidades declaradas? Mesma regra de casamento. */
+export function destinoNasCidades(cidades: CidadeCobertura[], destino: LocalRef | null): boolean {
+    if (!destino || cidades.length === 0) return false;
+    return cidades.some((c) =>
+        mesmoMunicipio({ localidade: c.cidade, uf: c.uf, ibge_code: c.ibge_code }, destino),
+    );
+}
+
+/**
+ * A área atendida (origem + cidades declaradas) cobre este destino? É o gate
+ * único de entrega local E de retirada no local.
+ */
+export function areaCobreDestino(
+    origem: LocalRef | null,
+    cidades: CidadeCobertura[],
+    destino: LocalRef | null,
+): boolean {
+    if (!destino) return false;
+    return mesmoMunicipio(origem, destino) || destinoNasCidades(cidades, destino);
+}
+
+/** Config de entrega do dono de uma venda (usuário ou grupo), para o selo do card. */
+export interface EntregaOwnerConfig {
+    entrega_local: boolean;   // entrega_local_valor != null
+    envio_correios: boolean;
+    retirada_local: boolean;
+    /** Município de origem — o endereço pinado do vendedor / o principal do grupo. */
+    origem: LocalRef | null;
+    /** Cidades declaradas além do próprio município. */
+    cidades: CidadeCobertura[];
+}
+
+/** Endereço "atual" de cada usuário: último evento não-DELETE por endereço. */
+async function fetchOrigensUsuarios(ids: string[]): Promise<Map<string, LocalRef>> {
+    if (ids.length === 0) return new Map();
+    const events = await prisma.usuarioEndereco.findMany({
+        where: { usuario_id: { in: ids } },
+        orderBy: { timestamp: 'desc' },
+        select: {
+            usuario_id: true,
+            endereco_id: true,
+            modification_type: true,
+            endereco: { select: { localidade: true, uf: true, ibge_code: true } },
+        },
+    });
+    const out = new Map<string, LocalRef>();
+    const vistos = new Set<string>();
+    for (const ev of events) {
+        const chave = `${ev.usuario_id}|${ev.endereco_id}`;
+        if (vistos.has(chave)) continue;
+        vistos.add(chave);
+        if (ev.modification_type === 'DELETE') continue;
+        if (!out.has(ev.usuario_id)) out.set(ev.usuario_id, ev.endereco);
+    }
+    return out;
+}
+
+/** Endereço principal de cada grupo (fallback: o mais recente não-deletado). */
+async function fetchOrigensGrupos(ids: string[]): Promise<Map<string, LocalRef>> {
+    if (ids.length === 0) return new Map();
+    const rows = await prisma.grupoEndereco.findMany({
+        where: { grupo_id: { in: ids }, deleted: false },
+        orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
+        select: {
+            grupo_id: true,
+            endereco: { select: { localidade: true, uf: true, ibge_code: true } },
+        },
+    });
+    const out = new Map<string, LocalRef>();
+    for (const r of rows) if (!out.has(r.grupo_id)) out.set(r.grupo_id, r.endereco);
+    return out;
+}
+
+/** Cidades declaradas, agrupadas por dono. */
+async function fetchCidadesCobertura(
+    uIds: string[],
+    gIds: string[],
+): Promise<{ usuarios: Map<string, CidadeCobertura[]>; grupos: Map<string, CidadeCobertura[]> }> {
+    const usuarios = new Map<string, CidadeCobertura[]>();
+    const grupos = new Map<string, CidadeCobertura[]>();
+    if (uIds.length === 0 && gIds.length === 0) return { usuarios, grupos };
+    const rows = await prisma.entregaLocalCidade.findMany({
+        where: {
+            OR: [
+                ...(uIds.length ? [{ usuario_id: { in: uIds } }] : []),
+                ...(gIds.length ? [{ grupo_id: { in: gIds } }] : []),
+            ],
+        },
+        select: { usuario_id: true, grupo_id: true, cidade: true, uf: true, ibge_code: true },
+    });
+    for (const r of rows) {
+        const alvo = r.grupo_id ? grupos : usuarios;
+        const chave = r.grupo_id ?? r.usuario_id;
+        if (!chave) continue;
+        const lista = alvo.get(chave) ?? [];
+        lista.push({ cidade: r.cidade, uf: r.uf, ibge_code: r.ibge_code });
+        alvo.set(chave, lista);
+    }
+    return { usuarios, grupos };
+}
+
+/**
+ * Batch-fetch da config de entrega dos donos das vendas (usuários e grupos),
+ * no mesmo padrão de fetchUserProfiles/fetchJanelasPedidos. Alimenta o selo
+ * de entrega dos cards: um produto só "vai pelos Correios" se o PRODUTO é
+ * enviável E o dono (grupo num anúncio grupo-branded, senão o usuário) fez o
+ * opt-in `envio_correios`. Traz também a ÁREA ATENDIDA (município de origem +
+ * cidades declaradas), para o selo de entrega local / retirada só aparecer
+ * para quem está dentro dela.
+ */
+export async function fetchEntregaConfigs(
+    userIds: (string | null | undefined)[],
+    grupoIds: (string | null | undefined)[],
+): Promise<{ usuarios: Map<string, EntregaOwnerConfig>; grupos: Map<string, EntregaOwnerConfig> }> {
+    const uIds = [...new Set(userIds.filter((x): x is string => !!x))];
+    const gIds = [...new Set(grupoIds.filter((x): x is string => !!x))];
+    const [usuarios, grupos, origensU, origensG, cidades] = await Promise.all([
+        uIds.length
+            ? prisma.usuario.findMany({
+                  where: { id: { in: uIds } },
+                  select: { id: true, entrega_local_valor: true, envio_correios: true, retirada_local: true },
+              })
+            : Promise.resolve([]),
+        gIds.length
+            ? prisma.grupo.findMany({
+                  where: { id: { in: gIds } },
+                  select: { id: true, entrega_local_valor: true, envio_correios: true, retirada_local: true },
+              })
+            : Promise.resolve([]),
+        fetchOrigensUsuarios(uIds),
+        fetchOrigensGrupos(gIds),
+        fetchCidadesCobertura(uIds, gIds),
+    ]);
+    return {
+        usuarios: new Map(usuarios.map((u) => [u.id, {
+            entrega_local: u.entrega_local_valor != null,
+            envio_correios: u.envio_correios,
+            retirada_local: u.retirada_local,
+            origem: origensU.get(u.id) ?? null,
+            cidades: cidades.usuarios.get(u.id) ?? [],
+        }])),
+        grupos: new Map(grupos.map((g) => [g.id, {
+            entrega_local: g.entrega_local_valor != null,
+            envio_correios: g.envio_correios,
+            retirada_local: g.retirada_local,
+            origem: origensG.get(g.id) ?? null,
+            cidades: cidades.grupos.get(g.id) ?? [],
+        }])),
+    };
+}
+
+/** Uma cidade de entrega local declarada pelo vendedor (usuário ou grupo). */
+export interface EntregaCidadeInput {
+    cidade: string;
+    uf: string;
+    ibge_code?: string | null;
+}
+
+/**
+ * Valida e normaliza a lista de cidades de entrega local vinda do cliente.
+ * Deduplica por (cidade minúscula, UF); lança em cidade vazia ou UF inválida.
+ */
+export function parseEntregaCidades(raw: unknown): EntregaCidadeInput[] {
+    if (!Array.isArray(raw)) return [];
+    const vistas = new Set<string>();
+    const out: EntregaCidadeInput[] = [];
+    for (const item of raw.slice(0, 100)) {
+        const cidade = String((item as any)?.cidade ?? '').trim().slice(0, 120);
+        const uf = String((item as any)?.uf ?? '').trim().toUpperCase().slice(0, 2);
+        const ibgeRaw = String((item as any)?.ibge_code ?? '').replace(/\D/g, '');
+        if (cidade.length < 2) throw new ValidationError('Cidade de entrega inválida');
+        if (!/^[A-Z]{2}$/.test(uf)) throw new ValidationError(`UF inválida para a cidade "${cidade}"`);
+        const chave = `${cidade.toLowerCase()}|${uf}`;
+        if (vistas.has(chave)) continue;
+        vistas.add(chave);
+        out.push({ cidade, uf, ibge_code: ibgeRaw ? ibgeRaw.slice(0, 10) : null });
+    }
+    return out;
+}
+
+/**
+ * Substitui (replace-all) as cidades de entrega local do dono — usuário XOR
+ * grupo. A lista enviada é o estado final; vazia = só o próprio município.
+ */
+export async function replaceEntregaCidades(
+    dono: { usuarioId?: string | null; grupoId?: string | null },
+    cidades: EntregaCidadeInput[],
+): Promise<EntregaCidadeInput[]> {
+    const where = dono.grupoId ? { grupo_id: dono.grupoId } : { usuario_id: dono.usuarioId ?? undefined };
+    await prisma.$transaction(async (tx) => {
+        await tx.entregaLocalCidade.deleteMany({ where });
+        if (cidades.length > 0) {
+            await tx.entregaLocalCidade.createMany({
+                data: cidades.map((c) => ({
+                    usuario_id: dono.grupoId ? null : dono.usuarioId ?? null,
+                    grupo_id: dono.grupoId ?? null,
+                    cidade: c.cidade,
+                    uf: c.uf,
+                    ibge_code: c.ibge_code ?? null,
+                })),
+            });
+        }
+    });
+    return cidades;
 }

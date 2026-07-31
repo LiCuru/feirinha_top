@@ -5,6 +5,7 @@ const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const slugValidation_1 = require("../../utils/slugValidation");
 const horarioComercial_1 = require("../../utils/horarioComercial");
+const marketplaceUtils_1 = require("../marketplace/marketplaceUtils");
 class UserProfileService {
     /**
      * Append a new name row to usuario_nome. Latest row by timestamp = current name.
@@ -100,6 +101,13 @@ class UserProfileService {
                 email: true,
                 username_slug: true,
                 website: true,
+                cpf: true,
+                pix_key: true,
+                pix_key_type: true,
+                efi_conta: true,
+                entrega_local_valor: true,
+                envio_correios: true,
+                retirada_local: true,
                 horario_pedidos_inicio: true,
                 horario_pedidos_fim: true,
                 horario_pedidos_dias: true,
@@ -121,12 +129,18 @@ class UserProfileService {
         if (!user)
             throw new errorHandler_1.NotFoundError('Usuário');
         const avatarUrl = await this.getCurrentAvatarUrl(usuarioId);
+        const entregaCidades = await prismaClient_1.prisma.entregaLocalCidade.findMany({
+            where: { usuario_id: usuarioId },
+            orderBy: [{ uf: 'asc' }, { cidade: 'asc' }],
+            select: { cidade: true, uf: true, ibge_code: true },
+        });
         const { usuario_nomes, usuario_bios, ...rest } = user;
         return {
             ...rest,
             nome: usuario_nomes[0]?.nome ?? null,
             bio: usuario_bios[0]?.bio ?? null,
             avatar_url: avatarUrl,
+            entrega_cidades: entregaCidades,
         };
     }
     /**
@@ -148,6 +162,88 @@ class UserProfileService {
                 horario_entregas_dias: true,
             },
         });
+    }
+    /**
+     * Dados de recebimento do vendedor: CPF (Tier 0 — exigido pela fila de
+     * aprovação), chave Pix (Tier 1 — sem ela os compradores não fecham
+     * pedido) e conta Efí (opcional — habilita o split nativo no PSP).
+     * Campos ausentes ficam intocados; string vazia/null limpa.
+     */
+    static async updateRecebimento(usuarioId, input) {
+        const data = {};
+        if (input.cpf !== undefined) {
+            const digits = (input.cpf ?? '').replace(/\D/g, '');
+            if (digits && !(0, marketplaceUtils_1.isValidCpf)(digits)) {
+                throw new errorHandler_1.ValidationError('CPF inválido (confira os dígitos)');
+            }
+            data.cpf = digits || null;
+        }
+        if (input.pix_key !== undefined) {
+            const trimmed = (input.pix_key ?? '').trim();
+            if (trimmed.length > 255)
+                throw new errorHandler_1.ValidationError('Chave Pix muito longa (máximo 255 caracteres)');
+            data.pix_key = trimmed || null;
+        }
+        if (input.pix_key_type !== undefined) {
+            const lowered = (input.pix_key_type ?? '').trim().toLowerCase();
+            const valid = ['cpf', 'cnpj', 'email', 'telefone', 'aleatoria'];
+            if (lowered && !valid.includes(lowered)) {
+                throw new errorHandler_1.ValidationError(`Tipo de chave Pix inválido (válidos: ${valid.join(', ')})`);
+            }
+            data.pix_key_type = lowered || null;
+        }
+        if (input.efi_conta !== undefined) {
+            const digits = (input.efi_conta ?? '').replace(/\D/g, '');
+            if (digits.length > 20)
+                throw new errorHandler_1.ValidationError('Conta Efí inválida (máximo 20 dígitos)');
+            data.efi_conta = digits || null;
+        }
+        if (Object.keys(data).length === 0) {
+            throw new errorHandler_1.ValidationError('Ao menos um campo deve ser informado');
+        }
+        return prismaClient_1.prisma.usuario.update({
+            where: { id: usuarioId },
+            data,
+            select: { cpf: true, pix_key: true, pix_key_type: true, efi_conta: true },
+        });
+    }
+    /**
+     * Configuração de entrega do vendedor: taxa fixa da entrega local
+     * (null = não oferece; 0 = grátis), opt-in de despacho pelos Correios,
+     * opt-in de retirada no local (o comprador busca no endereço dele) e as
+     * cidades que ele atende na entrega local (replace-all; vazio = só o
+     * próprio município). O frete cotado/cobrado no checkout deriva daqui
+     * (FreteService).
+     */
+    static async updateEntrega(usuarioId, input) {
+        const data = {};
+        if (input.entrega_local_valor !== undefined) {
+            if (input.entrega_local_valor != null && (!Number.isFinite(input.entrega_local_valor) || input.entrega_local_valor < 0)) {
+                throw new errorHandler_1.ValidationError('Valor de entrega local inválido');
+            }
+            data.entrega_local_valor = input.entrega_local_valor;
+        }
+        if (input.envio_correios !== undefined)
+            data.envio_correios = input.envio_correios;
+        if (input.retirada_local !== undefined)
+            data.retirada_local = input.retirada_local;
+        const temCidades = input.entrega_cidades !== undefined;
+        if (Object.keys(data).length === 0 && !temCidades) {
+            throw new errorHandler_1.ValidationError('Ao menos um campo deve ser informado');
+        }
+        if (temCidades) {
+            await (0, marketplaceUtils_1.replaceEntregaCidades)({ usuarioId }, (0, marketplaceUtils_1.parseEntregaCidades)(input.entrega_cidades));
+        }
+        const selectEntrega = { entrega_local_valor: true, envio_correios: true, retirada_local: true };
+        const row = Object.keys(data).length > 0
+            ? await prismaClient_1.prisma.usuario.update({ where: { id: usuarioId }, data, select: selectEntrega })
+            : await prismaClient_1.prisma.usuario.findUniqueOrThrow({ where: { id: usuarioId }, select: selectEntrega });
+        const entrega_cidades = await prismaClient_1.prisma.entregaLocalCidade.findMany({
+            where: { usuario_id: usuarioId },
+            orderBy: [{ uf: 'asc' }, { cidade: 'asc' }],
+            select: { cidade: true, uf: true, ibge_code: true },
+        });
+        return { ...row, entrega_cidades };
     }
 }
 exports.UserProfileService = UserProfileService;

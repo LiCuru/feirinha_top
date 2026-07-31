@@ -1,6 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
-import { fetchUserProfiles, decToNum } from './marketplaceUtils';
+import { fetchUserProfiles, fetchGrupoRefs, decToNum } from './marketplaceUtils';
 
 /**
  * Persistent shopping cart (one row per (usuario, variant) in `carrinho_item`).
@@ -26,6 +26,7 @@ const cartItemSelect = {
                     id: true,
                     ativo: true,
                     usuario_vendedor_id: true,
+                    grupo_vendedor_id: true,
                     titulos: { orderBy: { created_at: 'desc' as const }, take: 1, select: { titulo: true } },
                 },
             },
@@ -46,7 +47,7 @@ async function countDisponivel(tipoIds: string[]): Promise<Map<string, number>> 
     return new Map(rows.map((r) => [r.produto_unidade_tipo_id, r._count._all]));
 }
 
-async function toCartItem(row: any, vendedores: Map<string, any>, disponiveis: Map<string, number>) {
+async function toCartItem(row: any, vendedores: Map<string, any>, grupos: Map<string, any>, disponiveis: Map<string, number>) {
     const tipo = row.tipo;
     return {
         quantidade: row.quantidade,
@@ -55,6 +56,11 @@ async function toCartItem(row: any, vendedores: Map<string, any>, disponiveis: M
             titulo: tipo.produto.titulos?.[0]?.titulo ?? null,
             vendedor: tipo.produto.usuario_vendedor_id
                 ? vendedores.get(tipo.produto.usuario_vendedor_id) ?? null
+                : null,
+            // Anúncio grupo-branded: o checkout agrupa pelo GRUPO (itens de
+            // produtores diferentes do mesmo grupo fecham num Pix só).
+            grupo_vendedor: tipo.produto.grupo_vendedor_id
+                ? grupos.get(tipo.produto.grupo_vendedor_id) ?? null
                 : null,
         },
         variante: {
@@ -80,8 +86,9 @@ export class CarrinhoService {
             .map((r) => r.tipo.produto.usuario_vendedor_id)
             .filter((v): v is string => !!v);
         const vendedores = await fetchUserProfiles(sellerIds);
+        const grupos = await fetchGrupoRefs(rows.map((r) => r.tipo.produto.grupo_vendedor_id));
         const disponiveis = await countDisponivel(rows.map((r) => r.tipo.id));
-        return Promise.all(rows.map((r) => toCartItem(r, vendedores, disponiveis)));
+        return Promise.all(rows.map((r) => toCartItem(r, vendedores, grupos, disponiveis)));
     }
 
     /**

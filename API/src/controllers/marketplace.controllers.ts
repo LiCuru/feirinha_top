@@ -9,6 +9,10 @@ import { ChatService } from '../services/marketplace/chatService';
 import { RealtimeBus, RealtimePayload } from '../services/marketplace/realtimeBus';
 import { EfiPixService } from '../services/marketplace/efiPixService';
 import { SementesAutorizacaoService } from '../services/marketplace/sementesAutorizacaoService';
+import { VendedorAutorizacaoService } from '../services/marketplace/vendedorAutorizacaoService';
+import { PlataformaComissaoService } from '../services/marketplace/plataformaComissaoService';
+import { RepasseService } from '../services/marketplace/repasseService';
+import { FreteService } from '../services/marketplace/freteService';
 import { DenunciaService } from '../services/social/denunciaService';
 import { handleServiceError } from '../middleware/errorHandler';
 import { resolveGrupoContexto } from '../middleware/grupoContexto';
@@ -20,6 +24,25 @@ const requireAuth = (req: Request, res: Response): string | null => {
     return null;
   }
   return String(req.user.id);
+};
+
+/**
+ * Localização pinada do comprador, vinda da query (`loc_ibge` + `loc_cidade`
+ * + `loc_uf`). O frontend a obtém do device (navigator.geolocation →
+ * `GET /auth/geo/municipio`), do endereço salvo ou da escolha manual no
+ * seletor de município, e a repassa em toda busca da vitrine.
+ *
+ * É o que decide se o card mostra "entrega local" / "retirada no local": os
+ * dois métodos presenciais só valem dentro da área que o vendedor atende.
+ * Retorna null quando nada utilizável veio — aí o selo fica "a confirmar".
+ */
+const parseCompradorLocal = (req: Request): { localidade: string | null; uf: string | null; ibge_code: string | null } | null => {
+  const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
+  const ibge = str(req.query.loc_ibge)?.replace(/\D/g, '').slice(0, 10) || null;
+  const cidade = str(req.query.loc_cidade);
+  const uf = str(req.query.loc_uf)?.toUpperCase().slice(0, 2) || null;
+  if (!ibge && !(cidade && uf)) return null;
+  return { localidade: cidade, uf, ibge_code: ibge };
 };
 
 // ── Produtos (listings) ─────────────────────────────────────────────────────
@@ -53,6 +76,11 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
       semente_crioula: b.semente_crioula === true,
       is_doacao: b.is_doacao === true,
       compliance_attested: b.compliance_attested === true,
+      enviavel_correios: b.enviavel_correios === true,
+      peso_gramas: b.peso_gramas ?? null,
+      altura_cm: b.altura_cm ?? null,
+      largura_cm: b.largura_cm ?? null,
+      comprimento_cm: b.comprimento_cm ?? null,
       imagem_ids: Array.isArray(b.imagem_ids) ? b.imagem_ids : null,
       plantio_id: b.plantio_id ?? null,
       colheita_id: b.colheita_id ?? null,
@@ -89,6 +117,7 @@ export const searchProdutos = async (req: Request, res: Response): Promise<void>
       // Surface this viewer's own rating per item so the Mercado card can
       // pre-fill the "Sua nota" stars (upsert obviousness — see service).
       forUserId: userId,
+      comprador: parseCompradorLocal(req),
     }));
   } catch (e) { handleServiceError(e, res); }
 };
@@ -112,6 +141,7 @@ export const searchProdutosPublic = async (req: Request, res: Response): Promise
       vendedorSlug: typeof req.query.vendedor_slug === 'string' ? req.query.vendedor_slug : null,
       grupoSlug: typeof req.query.grupo_slug === 'string' ? req.query.grupo_slug : null,
       forUserId: null,
+      comprador: parseCompradorLocal(req),
     }));
   } catch (e) { handleServiceError(e, res); }
 };
@@ -119,7 +149,7 @@ export const searchProdutosPublic = async (req: Request, res: Response): Promise
 export const getProduto = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await ProdutoVendaService.getById(req.params.produtoId, userId));
+    res.json(await ProdutoVendaService.getById(req.params.produtoId, userId, parseCompradorLocal(req)));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -174,6 +204,7 @@ export const createCompra = async (req: Request, res: Response): Promise<void> =
         produto_unidade_tipo_id: tipoId,
         quantidade: b.quantidade ?? null,
         endereco_id: b.endereco_id ?? null,
+        frete_metodo: b.frete_metodo ?? null,
       }));
       return;
     }
@@ -190,6 +221,7 @@ export const createCompra = async (req: Request, res: Response): Promise<void> =
       produto_unidade_tipo_id: fallback.id,
       quantidade: b.quantidade ?? null,
       endereco_id: b.endereco_id ?? null,
+      frete_metodo: b.frete_metodo ?? null,
     }));
   } catch (e) { handleServiceError(e, res); }
 };
@@ -197,7 +229,109 @@ export const createCompra = async (req: Request, res: Response): Promise<void> =
 export const createCarrinho = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.status(201).json(await CompraService.createFromCart(userId, req.body?.itens ?? [], req.body?.endereco_id ?? null));
+    res.status(201).json(await CompraService.createFromCart(
+      userId,
+      req.body?.itens ?? [],
+      req.body?.endereco_id ?? null,
+      Array.isArray(req.body?.fretes) ? req.body.fretes : [],
+    ));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/**
+ * Avaliação de entrega do carrinho: por grupo de venda, os métodos possíveis
+ * (local × correios com cotação) e os itens SEM opção de entrega para o
+ * endereço — o frontend abre o modal de aviso e os remove do carrinho.
+ */
+export const avaliarFrete = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await FreteService.avaliar(userId, req.body?.itens ?? [], req.body?.endereco_id));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/**
+ * Confirma um pagamento simulado (só com EFI_FAKE=true, nunca em produção).
+ * É o "botão de pagar" do sandbox local: dispara o mesmo fluxo do webhook Efí.
+ */
+export const simularPagamento = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.simularPagamento(req.params.txid, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** O front usa isto para saber se mostra o botão "Simular pagamento" e para
+ *  escrever o prazo do aceite automático de devoluções nas telas. */
+export const getPagamentoModo = async (_req: Request, res: Response): Promise<void> => {
+  const dias = Number(process.env.MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS ?? 3);
+  res.json({
+    simulado: EfiPixService.isFake(),
+    configurado: EfiPixService.isConfigured(),
+    devolucao_auto_aceite_dias: Number.isFinite(dias) && dias > 0 ? dias : null,
+  });
+};
+
+// ── Arrependimento (CDC art. 49) ────────────────────────────────────────────
+
+/** Comprador desiste dentro da janela (7 dias do recebimento; perecíveis não têm). */
+export const solicitarDevolucao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.solicitarDevolucao(
+      req.params.compraId, userId, typeof req.body?.motivo === 'string' ? req.body.motivo : null,
+    ));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Vendedor aceita → reembolso integral (produtos + frete). */
+export const aceitarDevolucao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.aceitarDevolucao(req.params.compraId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+
+// ── Repasses (admin financeiro) ─────────────────────────────────────────────
+
+/** Fila de repasses (liberados + aguardando janela) + histórico executado. */
+export const listRepasses = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await RepasseService.fila());
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Executa/registra um repasse: automatico=true → Envio Pix; false → manual. */
+export const pagarRepasse = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const b = req.body ?? {};
+    res.json(await RepasseService.pagar(userId, {
+      compra_id: b.compra_id,
+      favorecido_tipo: b.favorecido_tipo,
+      favorecido_id: typeof b.favorecido_id === 'string' ? b.favorecido_id : null,
+      automatico: b.automatico === true,
+      observacao: typeof b.observacao === 'string' ? b.observacao : null,
+    }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Comissão da plataforma (admin financeiro) ───────────────────────────────
+
+/** % vigente + histórico. Rota gated por requireGrant('financeiro','gerenciar'). */
+export const getPlataformaComissao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await PlataformaComissaoService.get());
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const setPlataformaComissao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await PlataformaComissaoService.set(userId, Number(req.body?.percentual_plataforma)));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -631,6 +765,74 @@ export const revokeSementesAutorizacao = async (req: Request, res: Response): Pr
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     res.json(await SementesAutorizacaoService.revoke(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Vendedor — fila de aprovação manual (Tier 0 do onboarding) ─────────────
+
+/** Submete a solicitação de cadastro de vendedor com documentos anexados. */
+export const requestVendedorAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const b = req.body ?? {};
+    res.status(201).json(await VendedorAutorizacaoService.request(userId, {
+      documentos: Array.isArray(b.documentos) ? b.documentos : [],
+      observacao: typeof b.observacao === 'string' ? b.observacao : null,
+    }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Histórico de solicitações do próprio usuário. */
+export const listMinhasVendedorAutorizacoes = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await VendedorAutorizacaoService.list({ usuarioId: userId }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Checklist de tiers do vendedor — alimenta a tela "Quero vender". */
+export const getVendedorTierStatus = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await VendedorAutorizacaoService.tierStatus(userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Fila de moderação (grant moderacao/gerenciar). `?status=pendente` = a revisar. */
+export const listVendedorAutorizacoes = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const status = typeof req.query.status === 'string' ? req.query.status : null;
+    res.json(await VendedorAutorizacaoService.list({ status }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const approveVendedorAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await VendedorAutorizacaoService.approve(req.params.autorizacaoId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const rejectVendedorAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await VendedorAutorizacaoService.reject(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const revokeVendedorAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await VendedorAutorizacaoService.revoke(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** LGPD: apaga os documentos de uma solicitação já decidida (mantém o veredito). */
+export const purgeVendedorAutorizacaoDocs = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await VendedorAutorizacaoService.purgeDocumentos(req.params.autorizacaoId, userId));
   } catch (e) { handleServiceError(e, res); }
 };
 

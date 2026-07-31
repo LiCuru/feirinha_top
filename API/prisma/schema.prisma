@@ -27,6 +27,15 @@ model Usuario {
   website                      String?   @db.VarChar(255)
   pix_key                      String?   @db.VarChar(255)
   pix_key_type                 String?   @db.VarChar(20)
+  // Conta Efí do usuário — favorecido do split nativo Pix (o split da Efí só
+  // funciona entre contas Efí). NULL = repasse via ledger.
+  efi_conta                    String?   @db.VarChar(20)
+  // Entrega: taxa fixa da entrega local feita pelo vendedor (0 = grátis,
+  // NULL = não oferece) + opt-in de despacho pelos Correios + opt-in de
+  // retirada no local (o comprador busca no endereço do vendedor, frete 0).
+  entrega_local_valor          Decimal?  @default(0) @db.Decimal(14, 2)
+  envio_correios               Boolean   @default(false)
+  retirada_local               Boolean   @default(false)
   banned                       Boolean   @default(false)
   banned_by                    String?   @db.Uuid
   deleted                      Boolean   @default(false)
@@ -185,6 +194,8 @@ model Usuario {
   // Seed-seller authorization queue (Lei 10.711/2003)
   sementes_autorizacoes_requested      UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoRequester")
   sementes_autorizacoes_reviewed       UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoReviewer")
+  vendedor_autorizacoes_requested      UsuarioVendedorAutorizacao[]       @relation("VendedorAutorizacaoRequester")
+  vendedor_autorizacoes_reviewed       UsuarioVendedorAutorizacao[]       @relation("VendedorAutorizacaoReviewer")
   // Moderation denúncias (generic — any target type)
   denuncias_feitas                     Denuncia[]                         @relation("DenunciaReporter")
   denuncias_revisadas                  Denuncia[]                         @relation("DenunciaReviewer")
@@ -799,6 +810,12 @@ model Grupo {
   created_at    DateTime @default(now()) @db.Timestamp(3)
   pix_key       String?  @db.VarChar(255)
   pix_key_type  String?  @db.VarChar(20)
+  // Conta Efí do grupo — favorecido do split nativo Pix. NULL = ledger.
+  efi_conta     String?  @db.VarChar(20)
+  // Entrega — mesma semântica das colunas do Usuario.
+  entrega_local_valor Decimal? @default(0) @db.Decimal(14, 2)
+  envio_correios      Boolean  @default(false)
+  retirada_local      Boolean  @default(false)
   is_vendedor   Boolean  @default(false)
   // Same semantics as Usuario's horario_* columns.
   horario_pedidos_inicio  String? @db.VarChar(5)
@@ -859,6 +876,21 @@ model GrupoBio {
 
   @@index([grupo_id, created_at])
   @@map("grupo_bio")
+}
+
+// % da PLATAFORMA em cada venda — definido pelo admin financeiro (grant
+// financeiro/gerenciar) em vez de env var. Append-only como GrupoCommission:
+// a última linha por created_at vale; env MARKETPLACE_COMMISSION_PCT é
+// fallback enquanto a tabela está vazia. `created_by` é coluna simples (sem
+// relação Prisma) para não inflar o Usuario — resolvido no service.
+model PlataformaComissao {
+  id                 String   @id @default(uuid()) @db.Uuid
+  commission_percent Decimal  @db.Decimal(5, 2)
+  created_at         DateTime @default(now()) @db.Timestamp(3)
+  created_by         String   @db.Uuid
+
+  @@index([created_at(sort: Desc)])
+  @@map("plataforma_comissao")
 }
 
 model GrupoCommission {
@@ -1226,6 +1258,7 @@ model Imagem {
   colheita_imagens ColheitaImagem[]
   processamento_imagens ProcessamentoImagem[]
   documentos       DocumentoImagem[]
+  vendedor_documentos VendedorDocumentoImagem[]
 
   @@map("imagem")
   atividade_imagens AtividadeFinanceiraImagem[]
@@ -1265,6 +1298,13 @@ model ProdutoVenda {
   // seller has an `aprovada` row in usuario_sementes_autorizacao.
   semente_crioula        Boolean   @default(false)
   is_doacao              Boolean   @default(false)
+  // Frete: FALSE (default) = perecível/só entrega local. Peso/dimensões POR
+  // UNIDADE alimentam a cotação (NULL → 500 g / caixa mínima dos Correios).
+  enviavel_correios      Boolean   @default(false)
+  peso_gramas            Int?
+  altura_cm              Int?
+  largura_cm             Int?
+  comprimento_cm         Int?
   // Self-attestation that this listing complies with Lei 10.711/2003. Required
   // when semente_crioula=true; null = never attested. Stored as a timestamp so
   // the row also captures *when* the seller declared compliance.
@@ -1423,6 +1463,51 @@ model DocumentoImagem {
   @@map("documento_imagem")
 }
 
+// Fila de aprovação manual de VENDEDORES (Tier 0 do onboarding do
+// marketplace). Todo usuário que quer anunciar passa por aqui uma vez: envia
+// a solicitação com documentos (CPF etc. — VendedorDocumentoImagem), um
+// moderador (grant moderacao/gerenciar) aprova/rejeita/revoga. Mesmo shape da
+// UsuarioSementesAutorizacao — que segue sendo a fila ESPECÍFICA de sementes
+// crioulas (Tier 2, categoria restrita). "Está aprovado?" = última linha por
+// submitted_at com status='aprovada'.
+model UsuarioVendedorAutorizacao {
+  id               String    @id @default(uuid()) @db.Uuid
+  usuario_id       String    @db.Uuid
+  // pendente | aprovada | rejeitada | revogada
+  status           String    @default("pendente") @db.VarChar(20)
+  observacao       String?   @db.Text
+  submitted_at     DateTime  @default(now()) @db.Timestamp(3)
+  reviewed_by      String?   @db.Uuid
+  reviewed_at      DateTime? @db.Timestamp(3)
+  rejection_reason String?   @db.Text
+
+  usuario    Usuario                    @relation("VendedorAutorizacaoRequester", fields: [usuario_id], references: [id], onDelete: Cascade)
+  reviewer   Usuario?                   @relation("VendedorAutorizacaoReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
+  documentos VendedorDocumentoImagem[]
+
+  @@index([usuario_id, status])
+  @@index([status, submitted_at])
+  @@map("usuario_vendedor_autorizacao")
+}
+
+// Documentos anexados à solicitação de aprovação de vendedor. Mesmo pipeline
+// de upload (`imagem`); tabela própria (não reutiliza documento_imagem) para
+// não mexer no FK NOT NULL da fila de sementes. LGPD (minimização): revisar e
+// apagar após a decisão; o veredito é o que fica.
+model VendedorDocumentoImagem {
+  id             String   @id @default(uuid()) @db.Uuid
+  autorizacao_id String   @db.Uuid
+  imagem_id      String   @db.Uuid
+  descricao      String?  @db.VarChar(255)
+  uploaded_at    DateTime @default(now()) @db.Timestamp(3)
+
+  autorizacao UsuarioVendedorAutorizacao @relation(fields: [autorizacao_id], references: [id], onDelete: Cascade)
+  imagem      Imagem                     @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+
+  @@index([autorizacao_id])
+  @@map("vendedor_documento_imagem")
+}
+
 // Generic moderation report. Exactly one target FK is set (exclusive arc,
 // enforced by a DB CHECK). A target is "denounced" while it has a row with
 // status pendente|procedente — the per-entity services derive that from the
@@ -1568,9 +1653,22 @@ model Compra {
   payment_method       String?   @db.VarChar(50)
   total_amount         Decimal?  @db.Decimal(14, 4)
   paid_at              DateTime? @db.Timestamp(3)
+  // Frete escolhido no checkout: 'local' | 'correios'. Valor somado ao total
+  // mas FORA da base de comissão (vai ao grupo em venda grupo-branded, senão
+  // ao produtor).
+  frete_metodo         String?   @db.VarChar(20)
+  frete_valor          Decimal?  @db.Decimal(14, 2)
+  frete_servico        String?   @db.VarChar(30)
+  frete_prazo_dias     Int?
+  // Quando o repasse ao vendedor/grupo é liberado. Estampada na confirmação
+  // de entrega: pedido só de perecíveis → imediato (CDC art. 49 não alcança
+  // perecíveis); qualquer item não perecível → entrega + 7 dias corridos.
+  // NULL = ainda não entregue.
+  liberacao_prevista   DateTime? @db.Timestamp(3)
 
   itens     CompraProduto[]
   pagamento PagamentoPix?
+  repasses  Repasse[]
   endereco  Endereco?            @relation(fields: [endereco_id], references: [id], onDelete: SetNull)
   eventos   CompraStatusEvento[]
 
@@ -1655,6 +1753,10 @@ model PagamentoPix {
   seller_amount        Decimal?  @db.Decimal(14, 4)
   platform_amount      Decimal?  @db.Decimal(14, 4)
   splits               Json?
+  // 'ledger' = divisão registrada em `splits`, repasse manual; 'psp' = split
+  // nativo Efí vinculado à cobrança (split_config_id = config na Efí).
+  split_mode           String?   @db.VarChar(10)
+  split_config_id      String?   @db.VarChar(60)
   last_webhook_type    String?   @db.VarChar(50)
   last_webhook_payload Json?
   last_webhook_at      DateTime? @db.Timestamp(3)
@@ -1664,6 +1766,36 @@ model PagamentoPix {
   compra Compra @relation(fields: [compra_id], references: [id], onDelete: Cascade)
 
   @@map("pagamento_pix")
+}
+
+// Ledger append-only dos repasses EXECUTADOS ao produtor/grupo — um por
+// (compra × favorecido). A fila de pendências do /financeiro é DERIVADA
+// (compras pagas + entregues + liberacao_prevista vencida − linhas daqui),
+// então não há estado duplicado para dessincronizar. `usuario_id` XOR
+// `grupo_id` (CHECK no banco). `pago_por` e favorecidos são colunas com FK
+// mas sem relação Prisma no Usuario/Grupo — resolvidos via fetchUserProfiles/
+// fetchGrupoRefs no service, como o resto do marketplace.
+model Repasse {
+  id         String   @id @default(uuid()) @db.Uuid
+  compra_id  String   @db.Uuid
+  usuario_id String?  @db.Uuid
+  grupo_id   String?  @db.Uuid
+  valor      Decimal  @db.Decimal(14, 2)
+  // Snapshot da chave no momento do repasse.
+  pix_key    String?  @db.VarChar(255)
+  // pix_manual | efi_envio | simulado (EFI_FAKE em dev)
+  metodo     String   @db.VarChar(20)
+  e2e_id     String?  @db.VarChar(100)
+  observacao String?  @db.Text
+  pago_por   String   @db.Uuid
+  pago_em    DateTime @default(now()) @db.Timestamp(3)
+
+  compra Compra @relation(fields: [compra_id], references: [id], onDelete: Cascade)
+
+  @@unique([compra_id, usuario_id, grupo_id])
+  @@index([compra_id])
+  @@index([pago_em(sort: Desc)])
+  @@map("repasse")
 }
 
 model AvaliacaoProduto {
@@ -2619,6 +2751,28 @@ model GrupoEndereco {
 
   @@index([grupo_id, created_at])
   @@map("grupo_endereco")
+}
+
+// Cidades onde um vendedor faz entrega LOCAL, além do próprio município.
+// Exatamente um de (usuario_id, grupo_id) preenchido (CHECK no banco) — a
+// config pertence ao dono da venda: o grupo num anúncio grupo-branded, senão
+// o usuário. Sem linhas = entrega local só no município do endereço do
+// vendedor (comportamento antigo). O FreteService casa o destino por
+// ibge_code quando ambos têm, senão por (cidade, uf) normalizados. Colunas
+// sem relação Prisma de propósito — mesmo padrão do resto do marketplace
+// (resolvidas por query direta no service).
+model EntregaLocalCidade {
+  id         String   @id @default(uuid()) @db.Uuid
+  usuario_id String?  @db.Uuid
+  grupo_id   String?  @db.Uuid
+  cidade     String   @db.VarChar(120)
+  uf         String   @db.VarChar(2)
+  ibge_code  String?  @db.VarChar(10)
+  created_at DateTime @default(now()) @db.Timestamp(3)
+
+  @@index([usuario_id])
+  @@index([grupo_id])
+  @@map("entrega_local_cidade")
 }
 
 // =============================================================================

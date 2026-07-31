@@ -629,6 +629,22 @@ export class ZarcService {
         });
     }
 
+    /**
+     * Reverse-geocode a device coordinate to its IBGE município. Public seam
+     * over `resolveMunicipio` for callers outside ZARC — the marketplace pins
+     * the buyer's location this way (`GET /auth/geo/municipio`) to decide
+     * whether entrega local / retirada no local reach them.
+     *
+     * Returns null when the coordinate cannot be resolved (no
+     * LOCATIONIQ_API_KEY, geocode miss, or a place with no `municipio` row);
+     * the caller falls back to the manual município picker.
+     */
+    static async municipioDeCoordenada(lat: number, lon: number): Promise<MunicipioOption | null> {
+        const ref = await this.resolveMunicipio(lat, lon);
+        if (!ref) return null;
+        return { geocodigo: ref.municipio_ibge, nome: ref.municipio_nome ?? '', uf: ref.uf };
+    }
+
     /** Coerce a stored `decendios` JSON value into a clean number[] (1..36). */
     private static asDecendioList(value: unknown): number[] {
         if (!Array.isArray(value)) return [];

@@ -83,6 +83,12 @@
           <div class="container search-container">
             <n-input v-model:value="busca" placeholder="Buscar produtos…" clearable @update:value="onBuscaInput" />
           </div>
+          <!-- Pin de localização: define a região do comprador antes de
+               oferecer os produtos, para os selos de entrega local e retirada
+               no local só aparecerem em quem realmente atende essa cidade. -->
+          <div class="container">
+            <LocalizacaoComprador @mudou="onLocalizacaoMudou" />
+          </div>
           <div class="container">
             <n-button text size="small" @click="showFiltros = !showFiltros">{{ showFiltros ? 'Ocultar filtros ▴' : 'Filtros ▾' }}</n-button>
             <div v-if="showFiltros" class="filtros">
@@ -153,7 +159,7 @@
                 @keydown.space.prevent="toggleCompra(c.id)"
               >
                 <div class="pedido-topo">
-                  <span class="pedido-titulo">{{ nomeUser(c.vendedor) }}</span>
+                  <span class="pedido-titulo">{{ nomeVendedorCompra(c) }}</span>
                   <n-tag size="small" :type="statusType(c.status)" round>{{ statusLabel(c.status) }}</n-tag>
                 </div>
                 <div class="pedido-sub">
@@ -164,13 +170,29 @@
               </div>
 
               <div v-if="comprasExpandidas[c.id]" class="batch-body">
-                <div class="pedido-sub">Vendedor: {{ nomeUser(c.vendedor) }}</div>
+                <div class="pedido-sub">Vendedor: {{ nomeVendedorCompra(c) }}</div>
                 <div v-if="c.endereco" class="pedido-sub">📦 {{ c.endereco.resumo }}</div>
+                <!-- Como o pedido chega: retirada no local aparece aqui como o
+                     combinado (frete 0), não como uma linha de frete. -->
+                <div v-if="c.frete" class="pedido-sub">{{ freteResumo(c) }}</div>
 
-                <!-- The whole listing: every unit bought in this batch. -->
+                <!-- The whole listing: every unit bought in this batch. Each
+                     title links to the product page (which shows the status if
+                     the listing is no longer live); numa compra de grupo cada
+                     item também credita seu produtor. -->
                 <ul class="batch-itens">
                   <li v-for="it in c.itens" :key="it.id" class="batch-item">
-                    <span class="batch-item-nome">{{ it.titulo || 'Item' }}</span>
+                    <a
+                      class="batch-item-nome batch-item-link"
+                      role="link"
+                      tabindex="0"
+                      title="Ver o anúncio deste produto"
+                      @click.stop="verProdutoDoItem(it)"
+                      @keydown.enter.prevent="verProdutoDoItem(it)"
+                    >{{ it.titulo || 'Item' }}</a>
+                    <span v-if="!c.vendedor && it.vendedor" class="batch-item-produtor">
+                      de {{ nomeUser(it.vendedor) }}
+                    </span>
                     <span class="batch-item-qtd">
                       {{ it.quantidade }}{{ it.unidade ? ' ' + it.unidade : '' }} × {{ formatBRL(it.preco_unitario) }}
                     </span>
@@ -184,6 +206,9 @@
                   <strong>{{ formatBRL(c.total) }}</strong>
                 </div>
 
+                <!-- Divisão do pagamento (plataforma × grupo × frete × produtor). -->
+                <DivisaoPagamento :divisao="(c as any).divisao ?? null" />
+
                 <div class="pedido-acoes">
                   <n-button v-if="c.pix && c.status === 'pending'" size="tiny" type="primary" @click="reabrirPix(c)">Ver PIX</n-button>
                   <n-button v-if="['pending'].includes(c.status)" size="tiny" tertiary @click="cancelar(c)">Cancelar</n-button>
@@ -194,6 +219,21 @@
                   -->
                   <n-button v-if="c.status === 'entregue' && !temNaoEntregue(c)" size="tiny" tertiary type="error" @click="naoRecebi(c)">Não recebi</n-button>
                   <n-tag v-else-if="c.status === 'entregue' && temNaoEntregue(c)" size="small" type="warning" round>Aguardando vendedor</n-tag>
+                  <!--
+                    Arrependimento (CDC art. 49): aparece só na janela — pedido
+                    entregue com item não perecível, até 7 dias do recebimento
+                    (o servidor manda `devolucao.elegivel`; perecíveis nunca
+                    têm janela).
+                  -->
+                  <n-button
+                    v-if="(c as any).devolucao?.elegivel"
+                    size="tiny"
+                    tertiary
+                    @click="abrirDevolucao(c)"
+                  >
+                    ↩️ Quero devolver
+                  </n-button>
+                  <n-tag v-else-if="(c as any).devolucao?.solicitada" size="small" type="warning" round>devolução em análise</n-tag>
                   <n-button size="tiny" tertiary @click="conversarPedido(c)">💬 Conversar</n-button>
                 </div>
               </div>
@@ -513,6 +553,9 @@
 
               <div v-if="vendasExpandidas[c.id]" class="batch-body">
                 <div v-if="c.endereco" class="pedido-sub">📦 {{ c.endereco.resumo }}</div>
+                <!-- O combinado de entrega — o vendedor precisa saber se leva,
+                     posta ou se o comprador vem buscar. -->
+                <div v-if="c.frete" class="pedido-sub">{{ freteResumo(c) }}</div>
 
                 <!-- One warn line per flagged unit, so the seller sees exactly
                      which items in the batch the buyer reported. -->
@@ -524,10 +567,23 @@
                   ⚠ {{ it.titulo || 'Item' }}: {{ it.nao_entregue_note || 'Comprador reportou não recebimento' }}
                 </div>
 
-                <!-- The whole listing; each unit shows its own não-recebido flag. -->
+                <!-- The whole listing; each unit shows its own não-recebido
+                     flag. Titles link to the product page (status shown there
+                     when the listing is gone); numa venda de grupo cada item
+                     credita seu produtor. -->
                 <ul class="batch-itens">
                   <li v-for="it in c.itens" :key="it.id" class="batch-item">
-                    <span class="batch-item-nome">{{ it.titulo || 'Item' }}</span>
+                    <a
+                      class="batch-item-nome batch-item-link"
+                      role="link"
+                      tabindex="0"
+                      title="Ver o anúncio deste produto"
+                      @click.stop="verProdutoDoItem(it)"
+                      @keydown.enter.prevent="verProdutoDoItem(it)"
+                    >{{ it.titulo || 'Item' }}</a>
+                    <span v-if="!c.vendedor && it.vendedor" class="batch-item-produtor">
+                      de {{ nomeUser(it.vendedor) }}
+                    </span>
                     <span class="batch-item-qtd">
                       {{ it.quantidade }}{{ it.unidade ? ' ' + it.unidade : '' }} × {{ formatBRL(it.preco_unitario) }}
                     </span>
@@ -551,7 +607,7 @@
                   recent one); `pago` is never uncheckable (the PIX webhook owns
                   it). Terminal states (cancelado / reembolsado) hide the row.
                 -->
-                <div v-if="!['cancelado', 'reembolsado'].includes(c.status)" class="workflow-row" @click.stop>
+                <div v-if="!['cancelado', 'reembolsado', 'devolucao_solicitada'].includes(c.status)" class="workflow-row" @click.stop>
                   <n-checkbox
                     v-for="step in workflowSteps"
                     :key="step.key"
@@ -566,6 +622,20 @@
                 <div class="pedido-acoes">
                   <n-button size="tiny" tertiary @click="abrirAuditoria(c)">🕘 Histórico</n-button>
                   <n-button v-if="['pago', 'separado', 'conferido'].includes(c.status)" size="tiny" type="error" tertiary @click="reembolsar(c)">Reembolsar</n-button>
+                  <!--
+                    Devolução solicitada (CDC art. 49): o arrependimento é
+                    direito potestativo — não existe recusa. Aceitar reembolsa
+                    integral (produtos + frete). Abuso claro (produto
+                    consumido, golpe) não bloqueia o reembolso: o vendedor
+                    denuncia o comprador e a moderação decide sobre a conta.
+                  -->
+                  <template v-if="c.status === 'devolucao_solicitada'">
+                    <n-button size="tiny" type="primary" :loading="devolucaoBusy === c.id" @click="aceitarDevolucao(c)">Aceitar devolução</n-button>
+                    <n-button size="tiny" tertiary @click="abrirDenunciaComprador(c)">🚩 Denunciar comprador</n-button>
+                    <n-tag v-if="devolucaoAutoAceiteDias" size="tiny" type="warning" round>
+                      aceite automático em {{ devolucaoAutoAceiteDias }} dia(s) sem resposta
+                    </n-tag>
+                  </template>
                   <n-button size="tiny" tertiary @click="conversarPedido(c)">💬 Conversar</n-button>
                 </div>
               </div>
@@ -782,6 +852,32 @@
             <n-checkbox v-model:checked="novoForm.is_doacao">
               É uma doação (sem preço)
             </n-checkbox>
+            <!--
+              Frete: perecíveis (default) só saem por entrega local; marcar
+              aqui habilita o despacho pelos Correios para este anúncio (o
+              vendedor também precisa do opt-in de Correios no perfil).
+            -->
+            <n-checkbox v-model:checked="novoForm.enviavel_correios">
+              Pode ser enviado pelos Correios (produto não perecível)
+            </n-checkbox>
+          </n-space>
+        </div>
+
+        <div v-if="novoForm.enviavel_correios" class="campo">
+          <label class="campo-label">Peso e embalagem (por unidade — usados na cotação do frete)</label>
+          <n-space>
+            <n-input-number v-model:value="novoForm.peso_gramas" :min="1" :max="30000" placeholder="500" style="width: 130px;">
+              <template #suffix>g</template>
+            </n-input-number>
+            <n-input-number v-model:value="novoForm.altura_cm" :min="1" :max="150" placeholder="alt." style="width: 100px;">
+              <template #suffix>cm</template>
+            </n-input-number>
+            <n-input-number v-model:value="novoForm.largura_cm" :min="1" :max="150" placeholder="larg." style="width: 100px;">
+              <template #suffix>cm</template>
+            </n-input-number>
+            <n-input-number v-model:value="novoForm.comprimento_cm" :min="1" :max="150" placeholder="compr." style="width: 106px;">
+              <template #suffix>cm</template>
+            </n-input-number>
           </n-space>
         </div>
 
@@ -1087,6 +1183,127 @@
         />
       </n-modal>
 
+      <!-- ══════════════ FRETE: ITENS SEM ENTREGA (aviso) ══════════════ -->
+      <n-modal v-model:show="showFreteAviso" preset="card" title="Alguns itens não chegam até você" style="width: 92vw; max-width: 480px;">
+        <p class="modal-sub" style="margin-bottom: 10px;">
+          Estes itens não têm opção de entrega para o endereço escolhido —
+          produtos perecíveis só saem por entrega local do vendedor:
+        </p>
+        <div v-for="i in itensSemEntrega" :key="i.produto_unidade_tipo_id" class="frete-orfao">
+          <strong>{{ i.titulo ?? 'Produto' }}</strong>
+          <div class="frete-orfao-motivo">{{ i.motivo }}</div>
+        </div>
+        <n-space justify="end" style="margin-top: 16px;">
+          <n-button @click="showFreteAviso = false">Cancelar</n-button>
+          <n-button type="warning" @click="removerItensSemEntrega">
+            Remover do carrinho e continuar
+          </n-button>
+        </n-space>
+      </n-modal>
+
+      <!-- ══════════════ FRETE: ESCOLHA DO MÉTODO ══════════════ -->
+      <n-modal v-model:show="showFreteEscolha" preset="card" title="Como você quer receber?" style="width: 92vw; max-width: 480px;">
+        <div v-for="g in gruposComOpcoes" :key="grupoFreteKey(g)" class="frete-grupo">
+          <n-radio-group v-model:value="freteEscolhas[grupoFreteKey(g)]">
+            <n-space vertical>
+              <n-radio v-for="op in g.opcoes" :key="op.metodo" :value="op.metodo">
+                <template v-if="op.metodo === 'local'">
+                  <strong>Entrega local pelo vendedor</strong>
+                  — {{ op.valor === 0 ? 'grátis' : `R$ ${op.valor.toFixed(2)}` }}
+                </template>
+                <!-- Retirada: sem frete; o comprador busca no endereço abaixo. -->
+                <template v-else-if="op.metodo === 'retirada'">
+                  <strong>Retirada no local</strong> — sem frete
+                  <div v-if="op.endereco" class="frete-retirada-endereco">📍 {{ op.endereco }}</div>
+                </template>
+                <template v-else>
+                  <strong>Correios{{ op.servico && op.servico !== 'estimado' ? ` (${op.servico})` : '' }}</strong>
+                  — R$ {{ op.valor.toFixed(2) }}
+                  <span v-if="op.prazo_dias"> · {{ op.prazo_dias }} dia(s) útil(eis)</span>
+                  <n-tag v-if="op.estimado" size="tiny" type="warning" style="margin-left: 6px;">estimado</n-tag>
+                </template>
+              </n-radio>
+            </n-space>
+          </n-radio-group>
+        </div>
+        <p v-if="freteTotalEscolhido > 0" class="modal-sub" style="margin-top: 10px;">
+          Frete total: <strong>R$ {{ freteTotalEscolhido.toFixed(2) }}</strong> (somado ao Pix)
+        </p>
+        <n-space justify="end" style="margin-top: 12px;">
+          <n-button @click="showFreteEscolha = false">Cancelar</n-button>
+          <n-button type="primary" @click="confirmarFreteEFinalizar">Confirmar e gerar Pix</n-button>
+        </n-space>
+      </n-modal>
+
+      <!-- ══════════════ DEVOLUÇÃO (CDC art. 49) — comprador ══════════════ -->
+      <n-modal v-model:show="showDevolucaoModal" preset="card" title="Quero devolver esta compra" style="width: 92vw; max-width: 460px;">
+        <p class="modal-sub" style="margin-bottom: 8px;">
+          Pelo <strong>art. 49 do Código de Defesa do Consumidor</strong> você
+          pode desistir da compra em até <strong>7 dias após o recebimento</strong>
+          (produtos perecíveis não têm essa janela). O reembolso é integral —
+          produtos e frete. Combine a entrega de volta com o vendedor pelo chat;
+          o custo do retorno é do vendedor.
+        </p>
+        <p v-if="devolucaoTarget && (devolucaoTarget as any).devolucao?.ate" class="modal-sub" style="margin-bottom: 8px;">
+          Prazo: até <strong>{{ formatData(String((devolucaoTarget as any).devolucao.ate)) }}</strong>
+        </p>
+        <p v-if="devolucaoAutoAceiteDias" class="modal-sub" style="margin-bottom: 8px;">
+          Se o vendedor não responder em <strong>{{ devolucaoAutoAceiteDias }} dia(s)</strong>,
+          a devolução é aceita automaticamente e o reembolso sai sozinho.
+        </p>
+        <n-input
+          v-model:value="devolucaoMotivo"
+          type="textarea"
+          :rows="3"
+          :maxlength="2000"
+          placeholder="Motivo (opcional — a lei não exige justificativa)"
+        />
+        <n-space justify="end" style="margin-top: 12px;">
+          <n-button @click="showDevolucaoModal = false">Voltar</n-button>
+          <n-button type="warning" :loading="devolucaoBusy !== null" @click="confirmarDevolucao">
+            Solicitar devolução
+          </n-button>
+        </n-space>
+      </n-modal>
+
+      <!-- ══════════════ DEVOLUÇÃO — denunciar comprador abusivo ══════════════ -->
+      <n-modal v-model:show="showDenunciaCompradorModal" preset="card" title="Denunciar comprador" style="width: 92vw; max-width: 460px;">
+        <p class="modal-sub" style="margin-bottom: 8px;">
+          O arrependimento em 7 dias é um <strong>direito do consumidor</strong> —
+          o reembolso não pode ser negado. Se você acredita que este comprador
+          está abusando (produto consumido/danificado, padrão de golpe), aceite
+          a devolução e registre a denúncia: a <strong>moderação</strong> analisa a
+          conta dele.
+        </p>
+        <n-select
+          v-model:value="denunciaCompradorMotivo"
+          :options="[
+            { label: 'Golpe / má-fé', value: 'golpe' },
+            { label: 'Comportamento ofensivo', value: 'ofensivo' },
+            { label: 'Assédio', value: 'assedio' },
+            { label: 'Outro', value: 'outro' },
+          ]"
+          placeholder="Motivo"
+          style="margin-bottom: 8px;"
+        />
+        <n-input
+          v-model:value="denunciaCompradorDetalhe"
+          type="textarea"
+          :rows="3"
+          :maxlength="2000"
+          placeholder="Detalhe o que aconteceu (vai para a moderação)"
+        />
+        <n-space justify="end" style="margin-top: 12px;">
+          <n-button @click="showDenunciaCompradorModal = false">Voltar</n-button>
+          <n-button type="error" :disabled="!denunciaCompradorMotivo" :loading="devolucaoBusy !== null" @click="confirmarDenunciaComprador">
+            Enviar denúncia
+          </n-button>
+        </n-space>
+      </n-modal>
+
+      <!-- ══════════════ ONBOARDING DE VENDEDOR (Tier 0) ══════════════ -->
+      <VendedorOnboarding v-model:show="showVendedorOnboarding" />
+
       <!-- ══════════════ SOLICITAR AUTORIZAÇÃO MODAL ══════════════ -->
       <n-modal
         v-model:show="showAutorizacaoModal"
@@ -1215,8 +1432,12 @@
             click below.
           -->
           <div v-if="enderecos.length" class="campo" style="margin-top: 0;">
-            <label class="campo-label">Endereço de entrega (opcional)</label>
+            <label class="campo-label">Endereço de entrega</label>
             <n-select v-model:value="enderecoSel" :options="enderecoOptions" />
+            <p v-if="!enderecoSel" class="modal-sub" style="margin: 4px 0 0;">
+              Sem endereço o pedido é retirada/combinação direta — nenhum frete
+              é cobrado no Pix.
+            </p>
           </div>
           <div v-if="!pixConfigurado" class="modal-sub" style="margin-top: 10px;">
             Pagamento PIX não configurado neste servidor.
@@ -1234,19 +1455,28 @@
             class="cart-vendedor-grupo"
           >
             <div class="cart-vendedor-header">
-              <n-avatar
-                v-if="grupo.vendedor?.avatar_url"
-                round
-                :size="28"
-                :src="grupo.vendedor.avatar_url"
-                object-fit="cover"
-              />
-              <n-avatar
-                v-else
-                round
-                :size="28"
-              >{{ initialsFromUser(grupo.vendedor) }}</n-avatar>
-              <span class="cart-vendedor-nome">{{ nomeUser(grupo.vendedor) }}</span>
+              <template v-if="grupo.grupoVendedor">
+                <!-- Bloco do GRUPO: um pagamento e uma entrega para itens de
+                     todos os produtores do grupo. -->
+                <n-avatar round :size="28">{{ (grupo.grupoVendedor.nome ?? 'G').slice(0, 1).toUpperCase() }}</n-avatar>
+                <span class="cart-vendedor-nome">{{ grupo.grupoVendedor.nome ?? grupo.grupoVendedor.username_slug ?? 'Grupo' }}</span>
+                <n-tag size="tiny" type="info" round>grupo</n-tag>
+              </template>
+              <template v-else>
+                <n-avatar
+                  v-if="grupo.vendedor?.avatar_url"
+                  round
+                  :size="28"
+                  :src="grupo.vendedor.avatar_url"
+                  object-fit="cover"
+                />
+                <n-avatar
+                  v-else
+                  round
+                  :size="28"
+                >{{ initialsFromUser(grupo.vendedor) }}</n-avatar>
+                <span class="cart-vendedor-nome">{{ nomeUser(grupo.vendedor) }}</span>
+              </template>
             </div>
 
             <div
@@ -1272,6 +1502,11 @@
                     </n-icon>
                   </template>
                 </n-button>
+              </div>
+              <!-- Produtor do item dentro do bloco do grupo — vários produtores
+                   podem dividir o mesmo pagamento. -->
+              <div v-if="grupo.grupoVendedor && item.produto.vendedor" class="pedido-sub">
+                de {{ nomeUser(item.produto.vendedor as any) }}
               </div>
               <div class="pedido-sub">
                 {{ formatBRL(item.variante.preco) }} / {{ item.variante.unidade
@@ -1332,6 +1567,38 @@
         @close="cancelRemove"
         @mask-click="cancelRemove"
       />
+
+      <!--
+        Confirmar cancelamento de um pedido (Compras feitas → "Cancelar").
+        Card em vez do preset `dialog` porque os botões ficam numa linha
+        space-around (mesma forma do confirm de reprovar anúncio); o Back do
+        celular fecha pelo bridge `compraCancelOpen`.
+      -->
+      <n-modal
+        v-model:show="compraCancelOpen"
+        preset="card"
+        title="Cancelar pedido?"
+        style="width: min(92vw, 420px);"
+        size="small"
+        :bordered="false"
+      >
+        <div class="confirm-form">
+          <span class="confirm-hint">
+            O pedido de <strong>{{ compraToCancel ? nomeVendedorCompra(compraToCancel) : '' }}</strong>
+            no valor de <strong>{{ formatBRL(compraToCancel?.total ?? null) }}</strong>
+            será cancelado e os itens voltam para o estoque do vendedor.
+            Esta ação não pode ser desfeita.
+          </span>
+          <div class="confirm-acoes">
+            <n-button size="small" secondary :disabled="cancelandoCompra" @click="compraToCancel = null">
+              Voltar
+            </n-button>
+            <n-button size="small" type="error" :loading="cancelandoCompra" @click="confirmarCancelamento">
+              Cancelar pedido
+            </n-button>
+          </div>
+        </div>
+      </n-modal>
 
       <!-- Confirm approving a pending listing (Aprovar Anúncios → "Aprovar"). -->
       <n-modal
@@ -1474,16 +1741,35 @@
 
       <!-- ══════════════ CHECKOUT (multi-PIX) MODAL ══════════════ -->
       <n-modal v-model:show="showCheckoutModal" preset="card" title="Pagamento PIX" style="width: 92vw; max-width: 440px;">
-        <p class="modal-sub">{{ checkoutCompras.length }} pagamento(s) — um por vendedor.</p>
+        <p class="modal-sub">{{ checkoutCompras.length }} pagamento(s) — um por vendedor/grupo.</p>
         <div v-for="c in checkoutCompras" :key="c.id" class="pedido-row" style="margin-bottom: 12px;">
           <div class="pedido-topo">
             <span class="pedido-titulo">{{ tituloPedido(c) }}</span>
             <span>{{ formatBRL(c.total) }}</span>
           </div>
-          <div class="pedido-sub">Vendedor: {{ nomeUser(c.vendedor) }}</div>
+          <div class="pedido-sub">Vendedor: {{ nomeVendedorCompra(c) }}</div>
+          <!-- Transparência: para onde vai cada parte do pagamento. -->
+          <DivisaoPagamento :divisao="(c as any).divisao ?? null" />
           <img v-if="c.pix?.qr_code_base64" :src="c.pix.qr_code_base64" class="pix-qr" alt="QR Code PIX" />
           <n-input :value="c.pix?.copia_cola ?? ''" type="textarea" readonly :autosize="{ minRows: 2, maxRows: 3 }" />
-          <n-button size="small" tertiary style="margin-top: 6px;" @click="copiar(c.pix?.copia_cola ?? null)">Copiar código</n-button>
+          <n-space style="margin-top: 6px;">
+            <n-button size="small" tertiary @click="copiar(c.pix?.copia_cola ?? null)">Copiar código</n-button>
+            <!--
+              Sandbox local (EFI_FAKE=true): confirma o pagamento pelo mesmo
+              caminho do webhook da Efí. Só aparece quando o servidor está em
+              modo simulado — em produção o endpoint nem existe.
+            -->
+            <n-button
+              v-if="pagamentoSimulado && c.pix?.status !== 'paid'"
+              size="small"
+              type="primary"
+              :loading="simulandoTxid === c.pix?.txid"
+              @click="simularPagamento(c)"
+            >
+              ✅ Simular pagamento
+            </n-button>
+            <n-tag v-else-if="c.pix?.status === 'paid'" type="success" size="small">Pago</n-tag>
+          </n-space>
         </div>
       </n-modal>
 
@@ -1564,7 +1850,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, h } from 'vue'
 import { useMessage } from 'naive-ui'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import { useChatStore } from '../stores/ChatStore'
@@ -1576,11 +1862,15 @@ import ProcessamentoDetailView from '../components/ProcessamentoDetailView.vue'
 import { grupoContexto } from '../stores/GrupoContexto'
 import { acessoDe, podeAprovar, type NivelAcesso } from '../stores/GrupoPermissoes'
 import AcessoTag from '../components/AcessoTag.vue'
+import VendedorOnboarding from '../components/VendedorOnboarding.vue'
+import DivisaoPagamento from '../components/DivisaoPagamento.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { selectOnFocus } from '../utils/selectOnFocus'
 import { persistRef } from '../utils/persistState'
 import { useCartStore } from '../stores/CartStore'
+import { useLocalizacaoComprador } from '../stores/LocalizacaoCompradorStore'
+import LocalizacaoComprador from '../components/LocalizacaoComprador.vue'
 import { storeToRefs } from 'pinia'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 
@@ -1635,6 +1925,12 @@ interface ProvenanciaOpcao { id: string; especie_nome: string | null; data: stri
 interface PixInfo { status: string; copia_cola: string | null; qr_code_base64: string | null; txid: string | null; valor: number | null }
 interface CompraItem {
   id: string; titulo: string | null; unidade: string | null; quantidade: number; preco_unitario: number | null
+  // Anúncio de origem — cada item da lista vira um link para a página do
+  // produto (que mostra o status se o anúncio saiu do ar).
+  post_id: string | null
+  // Produtor do item (via o anúncio) — discrimina quem vende o quê numa
+  // compra de grupo com vários produtores.
+  vendedor: UserRef | null
   // Phase 8 — buyer reported non-delivery. Hides the buyer's "Não recebi"
   // button after the report (already done — visible on the seller side as a
   // red tag next to the status).
@@ -1655,7 +1951,13 @@ interface CompraEvento {
 interface Compra {
   id: string; status: string; total: number | null; criado_em: string;
   comprador: UserRef | null; vendedor: UserRef | null; itens: CompraItem[]; pix: PixInfo | null;
+  // Grupo dono da venda (anúncio grupo-branded). Numa compra de grupo com
+  // vários produtores `vendedor` é null e este é o nome exibido.
+  grupo_vendedor: { id: string; nome: string | null; username_slug: string | null } | null;
   endereco: EnderecoResumo | null;
+  // Combinado de entrega da compra: local (taxa fixa), correios ou retirada
+  // (o comprador busca — valor 0). Null em compras antigas / sem endereço.
+  frete: { metodo: string; valor: number | null; servico: string | null; prazo_dias: number | null } | null;
   // Per-step summary (latest event per status); the full ordered timeline,
   // including reverts, is `eventos`. Both feed the seller's audit modal.
   workflow: CompraWorkflow;
@@ -1765,6 +2067,14 @@ const comprasExpandidas = ref<Record<string, boolean>>({})
 function toggleCompra(id: string) {
   comprasExpandidas.value[id] = !comprasExpandidas.value[id]
 }
+// Mobile/system back collapses the expanded batch card(s) instead of leaving
+// the view — same stack the modals use, bridged via a writable computed
+// (aberto = any batch expanded; Back fecha todos os abertos).
+const compraBatchAberto = computed<boolean>({
+  get: () => Object.values(comprasExpandidas.value).some(Boolean),
+  set: (v) => { if (!v) comprasExpandidas.value = {} },
+})
+useBackButtonClose(compraBatchAberto)
 
 // "Vendas feitas" mirrors the batch layout: each sale is a collapsible batch
 // (one order from a buyer, holding many units). Separate map from the buyer
@@ -1773,10 +2083,51 @@ const vendasExpandidas = ref<Record<string, boolean>>({})
 function toggleVenda(id: string) {
   vendasExpandidas.value[id] = !vendasExpandidas.value[id]
 }
+// Same back-button behaviour on the seller side.
+const vendaBatchAberto = computed<boolean>({
+  get: () => Object.values(vendasExpandidas.value).some(Boolean),
+  set: (v) => { if (!v) vendasExpandidas.value = {} },
+})
+useBackButtonClose(vendaBatchAberto)
+
+// Sair da rota com um lote AINDA expandido dispararia a limpeza do
+// useBackButtonClose (history.back() no unmount, para não vazar a entrada do
+// Back) — o que desfazia a navegação que acabou de acontecer: era exatamente
+// isso que impedia o link do produto em "Compras feitas" de abrir a página do
+// anúncio. Colapsar antes de sair zera o `open` que essa limpeza consulta.
+// Os ids ficam guardados para reabrir o mesmo lote na volta.
+const LOTES_ABERTOS_KEY = 'mercado:lotesAbertos'
+onBeforeRouteLeave(() => {
+  const abertos = {
+    compras: Object.keys(comprasExpandidas.value).filter((id) => comprasExpandidas.value[id]),
+    vendas: Object.keys(vendasExpandidas.value).filter((id) => vendasExpandidas.value[id]),
+  }
+  try {
+    if (abertos.compras.length || abertos.vendas.length) {
+      sessionStorage.setItem(LOTES_ABERTOS_KEY, JSON.stringify(abertos))
+    }
+  } catch { /* storage indisponível — só não reabre na volta */ }
+  comprasExpandidas.value = {}
+  vendasExpandidas.value = {}
+})
+
+/** Reabre os lotes que estavam expandidos antes do desvio (ver acima). */
+function restaurarLotesAbertos() {
+  try {
+    const raw = sessionStorage.getItem(LOTES_ABERTOS_KEY)
+    if (!raw) return
+    sessionStorage.removeItem(LOTES_ABERTOS_KEY)
+    const abertos = JSON.parse(raw) as { compras?: string[]; vendas?: string[] }
+    for (const id of abertos.compras ?? []) comprasExpandidas.value[id] = true
+    for (const id of abertos.vendas ?? []) vendasExpandidas.value[id] = true
+  } catch { /* nada a restaurar */ }
+}
 
 
-// PIX modal
+// PIX modal ("Ver PIX" de um pedido pendente em Compras feitas). Back fecha o
+// modal em vez de sair do Mercado.
 const showPixModal = ref(false)
+useBackButtonClose(showPixModal)
 const pixCompra = ref<Compra | null>(null)
 const atualizandoPix = ref(false)
 
@@ -1789,13 +2140,20 @@ function enderecoLabel(e: Endereco): string {
   return [e.logradouro, e.bairro, cidade].filter(Boolean).join(', ') || e.cep
 }
 const enderecoOptions = computed(() => [
-  { label: '— sem endereço —', value: null },
+  { label: '— retirada / combinar com o vendedor (sem frete) —', value: null },
   ...enderecos.value.map((e) => ({ label: enderecoLabel(e), value: e.id })),
 ])
 async function loadEnderecos() {
   try {
     const r = await api.get('/auth/profile/enderecos')
     if (r.ok) enderecos.value = await r.json()
+    // Endereço padrão = o primeiro do comprador: sem isso o checkout nascia
+    // em "sem endereço" e pulava o frete SILENCIOSAMENTE — um vendedor/grupo
+    // com taxa de entrega configurada nunca a recebia. Retirada continua
+    // disponível, mas como escolha explícita.
+    if (enderecoSel.value == null && enderecos.value.length > 0) {
+      enderecoSel.value = enderecos.value[0].id
+    }
   } catch { /* ignore */ }
 }
 
@@ -1803,6 +2161,15 @@ async function loadEnderecos() {
 // view share the same source of truth. `showCartModal` is destructured as a
 // ref so v-model:show + useBackButtonClose can both bind to it.
 const cartStore = useCartStore()
+
+// Localização "pinada" do comprador — decide quais anúncios podem prometer
+// entrega local / retirada no local (os dois só valem na área que o vendedor
+// declarou atender). Trocar a cidade recarrega a vitrine com os selos novos.
+const localizacao = useLocalizacaoComprador()
+function onLocalizacaoMudou() {
+    page.value = 1
+    loadProdutos()
+}
 
 // Cart steppers accept both the +/- buttons and direct typing. `inputmode:
 // 'numeric'` makes mobile pop the number pad when the field is tapped, so a
@@ -1834,8 +2201,52 @@ const { showModal: showCartModal } = storeToRefs(cartStore)
 // using the same composable that handles the bell + chat popovers.
 useBackButtonClose(showCartModal)
 
+// Modal de pagamento aberto pelo "Confirmar e gerar Pix" (um Pix por
+// vendedor/grupo). Back fecha em vez de navegar para fora do Mercado.
 const showCheckoutModal = ref(false)
+useBackButtonClose(showCheckoutModal)
 const checkoutCompras = ref<Compra[]>([])
+
+// ── Sandbox de pagamento ────────────────────────────────────────────────────
+// Com EFI_FAKE=true o servidor gera cobranças Pix falsas e expõe um endpoint
+// que confirma o pagamento pelo mesmo caminho do webhook real. O botão só
+// aparece nesse modo (a flag vem do servidor, não do cliente).
+const pagamentoSimulado = ref(false)
+const simulandoTxid = ref<string | null>(null)
+
+const devolucaoAutoAceiteDias = ref<number | null>(null)
+
+async function carregarModoPagamento() {
+  try {
+    const r = await api.get('/auth/pagamento/modo')
+    if (r.ok) {
+      const d = await r.json()
+      pagamentoSimulado.value = d?.simulado === true
+      devolucaoAutoAceiteDias.value = typeof d?.devolucao_auto_aceite_dias === 'number' ? d.devolucao_auto_aceite_dias : null
+    }
+  } catch { /* sem modo simulado, sem botão */ }
+}
+
+async function simularPagamento(c: Compra) {
+  const txid = (c as any).pix?.txid
+  if (!txid) return
+  simulandoTxid.value = txid
+  try {
+    const r = await api.post(`/auth/pagamento/${txid}/simular`)
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) { message.error(data?.error ?? 'Falha ao simular pagamento'); return }
+    message.success('Pagamento confirmado (simulado)')
+    // Recarrega o pedido para refletir status pago + estoque vendido.
+    const det = await api.get(`/auth/compras/${c.id}`)
+    if (det.ok) {
+      const atualizado = await det.json()
+      const i = checkoutCompras.value.findIndex((x) => x.id === c.id)
+      if (i >= 0) checkoutCompras.value[i] = atualizado
+    }
+    await loadMinhasCompras()
+  } catch { message.error('Erro de conexão') }
+  finally { simulandoTxid.value = null }
+}
 // Distinct sellers represented in the cart — drives the multi-seller warning
 // at the top of the cart modal. Cart items with no individual vendedor (e.g.,
 // future grupo-sellers) collapse into a single bucket so the count stays
@@ -1843,7 +2254,9 @@ const checkoutCompras = ref<Compra[]>([])
 const vendedoresNoCarrinho = computed(() => {
   const set = new Set<string>()
   for (const i of cartStore.items) {
-    set.add(i.produto.vendedor?.id ?? '__grupo__')
+    // Anúncios grupo-branded contam pelo GRUPO (o checkout junta produtores
+    // do mesmo grupo num pagamento só); pessoais, pelo vendedor.
+    set.add(i.produto.grupo_vendedor?.id ? `g:${i.produto.grupo_vendedor.id}` : `u:${i.produto.vendedor?.id ?? ''}`)
   }
   return set.size
 })
@@ -1902,16 +2315,26 @@ interface CartLine {
 interface CartGrupo {
   vendedorKey: string
   vendedor: UserRef | null
+  // Grupo dono (anúncios grupo-branded) — o bloco é do GRUPO: itens de
+  // produtores diferentes do mesmo grupo fecham num Pix só (uma entrega).
+  grupoVendedor: { id: string; nome: string | null; username_slug: string | null } | null
   items: CartLine[]
   total: number
 }
 const carrinhoPorVendedor = computed<CartGrupo[]>(() => {
   const map = new Map<string, CartGrupo>()
   for (const item of cartStore.items) {
-    const key = item.produto.vendedor?.id ?? '__grupo__'
+    const g = (item.produto as any).grupo_vendedor ?? null
+    const key = g?.id ? `g:${g.id}` : `u:${item.produto.vendedor?.id ?? ''}`
     let grupo = map.get(key)
     if (!grupo) {
-      grupo = { vendedorKey: key, vendedor: item.produto.vendedor as UserRef | null, items: [], total: 0 }
+      grupo = {
+        vendedorKey: key,
+        vendedor: g ? null : (item.produto.vendedor as UserRef | null),
+        grupoVendedor: g,
+        items: [],
+        total: 0,
+      }
       map.set(key, grupo)
     }
     grupo.items.push({ produto: item.produto, variante: item.variante, quantidade: item.quantidade } as CartLine)
@@ -1923,26 +2346,140 @@ const carrinhoPorVendedor = computed<CartGrupo[]>(() => {
 // Per-seller "Finalizar com PIX" state. While one seller is checking out the
 // other groups' buttons disable so the user can't race two requests.
 const finalizandoVendedorKey = ref<string | null>(null)
+
+// ── Frete no checkout ───────────────────────────────────────────────────────
+// Antes de fechar o pedido, o carrinho é avaliado em POST /auth/compras/frete:
+//   1. itens SEM opção de entrega (perecível + vendedor sem entrega local na
+//      região do comprador) → modal de AVISO que os remove do carrinho;
+//   2. métodos disponíveis por grupo de venda (local × correios com cotação)
+//      → modal de ESCOLHA; a escolha vai no POST do checkout e o backend
+//      recalcula o valor (nunca confia no cliente).
+// Sem endereço selecionado o fluxo antigo segue direto (retirada combinada).
+type FreteMetodo = 'local' | 'correios' | 'retirada'
+interface FreteOpcao {
+  metodo: FreteMetodo; valor: number; prazo_dias?: number | null; servico?: string; estimado?: boolean
+  /** Só em 'retirada': onde o comprador busca. */
+  endereco?: string | null
+}
+interface GrupoFrete {
+  usuario_vendedor_id: string | null
+  grupo_vendedor_id: string | null
+  opcoes: FreteOpcao[]
+  itens_sem_entrega: { produto_unidade_tipo_id: string; titulo: string | null; motivo: string }[]
+  itens_so_correios: string[]
+}
+type CheckoutItens = { produto_unidade_tipo_id: string; quantidade: number }[]
+const freteCtx = ref<{ itens: CheckoutItens; grupos: GrupoFrete[] } | null>(null)
+const showFreteAviso = ref(false)
+const showFreteEscolha = ref(false)
+const freteEscolhas = ref<Record<string, FreteMetodo>>({})
+useBackButtonClose(showFreteAviso)
+useBackButtonClose(showFreteEscolha)
+
+function grupoFreteKey(g: GrupoFrete): string {
+  return `${g.usuario_vendedor_id ?? ''}::${g.grupo_vendedor_id ?? ''}`
+}
+const itensSemEntrega = computed(() => freteCtx.value?.grupos.flatMap((g) => g.itens_sem_entrega) ?? [])
+const gruposComOpcoes = computed(() => freteCtx.value?.grupos.filter((g) => g.opcoes.length > 0) ?? [])
+const freteTotalEscolhido = computed(() => {
+  let total = 0
+  for (const g of gruposComOpcoes.value) {
+    const op = g.opcoes.find((o) => o.metodo === freteEscolhas.value[grupoFreteKey(g)])
+    if (op) total += op.valor
+  }
+  return total
+})
+
 async function finalizarVendedor(grupo: CartGrupo) {
   if (grupo.items.length === 0) return
+  // Phase A: cart lines transact on variants (produto_unidade_tipo_id), not
+  // listings. Each cart item now carries `variante.id` (the tipo id) which
+  // the backend SKIP LOCKED claim runs against.
+  const itens = grupo.items.map((i) => ({
+    produto_unidade_tipo_id: i.variante.id,
+    quantidade: i.quantidade,
+  }))
   finalizandoVendedorKey.value = grupo.vendedorKey
   try {
-    // Phase A: cart lines transact on variants (produto_unidade_tipo_id), not
-    // listings. Each cart item now carries `variante.id` (the tipo id) which
-    // the backend SKIP LOCKED claim runs against.
-    const itens = grupo.items.map((i) => ({
-      produto_unidade_tipo_id: i.variante.id,
-      quantidade: i.quantidade,
-    }))
-    const res = await api.post('/auth/compras/carrinho', { itens, endereco_id: enderecoSel.value })
+    await iniciarCheckoutComFrete(itens)
+  } finally {
+    finalizandoVendedorKey.value = null
+  }
+}
+
+async function iniciarCheckoutComFrete(itens: CheckoutItens) {
+  if (itens.length === 0) return
+  // Sem endereço de entrega: retirada/combinação direta — sem frete.
+  if (!enderecoSel.value) { await executarCheckout(itens, []); return }
+  let aval: { grupos: GrupoFrete[] } | null = null
+  try {
+    const r = await api.post('/auth/compras/frete', { itens, endereco_id: enderecoSel.value })
+    if (r.ok) aval = await r.json()
+  } catch { /* avaliação de frete nunca bloqueia o checkout */ }
+  if (!aval) { await executarCheckout(itens, []); return }
+
+  freteCtx.value = { itens, grupos: aval.grupos }
+  if (aval.grupos.some((g) => g.itens_sem_entrega.length > 0)) {
+    showFreteAviso.value = true
+    return
+  }
+  const esc: Record<string, FreteMetodo> = {}
+  for (const g of aval.grupos) {
+    if (g.opcoes.length > 0) esc[grupoFreteKey(g)] = g.opcoes[0].metodo
+  }
+  freteEscolhas.value = esc
+  if (aval.grupos.some((g) => g.opcoes.length > 0)) {
+    showFreteEscolha.value = true
+  } else {
+    await executarCheckout(itens, [])
+  }
+}
+
+/** Modal de aviso → remove do carrinho os itens sem entrega e recomeça. */
+async function removerItensSemEntrega() {
+  const ctx = freteCtx.value
+  if (!ctx) return
+  const remover = new Set(itensSemEntrega.value.map((i) => i.produto_unidade_tipo_id))
+  await Promise.all([...remover].map((id) => cartStore.removeByVariantId(id)))
+  const restantes = ctx.itens.filter((i) => !remover.has(i.produto_unidade_tipo_id))
+  showFreteAviso.value = false
+  if (restantes.length === 0) {
+    message.info('Nenhum item restante deste vendedor pode ser entregue no seu endereço.')
+    return
+  }
+  await iniciarCheckoutComFrete(restantes)
+}
+
+/** Modal de escolha → confirma métodos e fecha o pedido. */
+async function confirmarFreteEFinalizar() {
+  const ctx = freteCtx.value
+  if (!ctx) return
+  const fretes = gruposComOpcoes.value.map((g) => ({
+    usuario_vendedor_id: g.usuario_vendedor_id,
+    grupo_vendedor_id: g.grupo_vendedor_id,
+    metodo: freteEscolhas.value[grupoFreteKey(g)],
+  }))
+  showFreteEscolha.value = false
+  await executarCheckout(ctx.itens, fretes)
+}
+
+async function executarCheckout(
+  itens: CheckoutItens,
+  fretes: { usuario_vendedor_id: string | null; grupo_vendedor_id: string | null; metodo: FreteMetodo }[],
+) {
+  try {
+    const res = await api.post('/auth/compras/carrinho', { itens, endereco_id: enderecoSel.value, fretes })
     if (res.status === 503) { message.error('Pagamento PIX não está configurado neste servidor'); return }
-    if (!res.ok) { message.error('Não foi possível finalizar a compra'); return }
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível finalizar a compra')
+      return
+    }
     checkoutCompras.value = await res.json()
-    await Promise.all(grupo.items.map((i) => cartStore.removeByVariantId(i.variante.id)))
+    await Promise.all(itens.map((i) => cartStore.removeByVariantId(i.produto_unidade_tipo_id)))
     if (cartStore.items.length === 0) cartStore.showModal = false
     showCheckoutModal.value = true
   } catch { message.error('Erro de conexão') }
-  finally { finalizandoVendedorKey.value = null }
 }
 
 // ── Inline product rating (Phase 2/3, surfaced on the card) ─────────────────
@@ -1996,12 +2533,17 @@ const novoForm = ref<{
   titulo: string; descricao: string;
   unidades_tipo: NovaVariante[];
   semente_crioula: boolean; is_doacao: boolean; compliance_attested: boolean;
+  enviavel_correios: boolean;
+  peso_gramas: number | null; altura_cm: number | null; largura_cm: number | null; comprimento_cm: number | null;
   plantio_id: string | null; colheita_id: string | null; processamento_id: string | null;
 }>({
   titulo: '', descricao: '',
   unidades_tipo: [blankVariante()],
   // Ordinary listing by default; the seller opts in to "semente crioula".
   semente_crioula: false, is_doacao: false, compliance_attested: false,
+  // Frete: perecível por default (não vai pelos Correios).
+  enviavel_correios: false,
+  peso_gramas: null, altura_cm: null, largura_cm: null, comprimento_cm: null,
   // Optional provenance links (plantio/colheita/processamento this seed came from).
   plantio_id: null, colheita_id: null, processamento_id: null,
 })
@@ -2255,6 +2797,28 @@ function formatDataHora(s: string | null | undefined): string {
 function nomeUser(u: UserRef | null): string {
   return u?.nome ?? u?.username_slug ?? 'usuário'
 }
+// Nome do "vendedor" de uma compra: o produtor de registro, ou o GRUPO numa
+// compra grupo-branded multi-produtor (vendedor null).
+function nomeVendedorCompra(c: Compra): string {
+  if (c.vendedor) return nomeUser(c.vendedor)
+  return c.grupo_vendedor?.nome ?? c.grupo_vendedor?.username_slug ?? 'grupo'
+}
+/** Como o pedido foi combinado: entrega local, Correios ou retirada. */
+function freteResumo(c: Compra): string {
+  const f = c.frete
+  if (!f) return ''
+  if (f.metodo === 'retirada') return '🏠 Retirada no local (sem frete)'
+  if (f.metodo === 'correios') {
+    const servico = f.servico && f.servico !== 'estimado' ? ` (${f.servico})` : ''
+    return `📦 Correios${servico} · ${formatBRL(f.valor)}`
+  }
+  return `🛵 Entrega local · ${f.valor === 0 ? 'grátis' : formatBRL(f.valor)}`
+}
+// Cada item de "Compras/Vendas feitas" linka para a página do produto — que
+// mostra o status quando o anúncio saiu do ar (pausado/aprovação/horário).
+function verProdutoDoItem(it: CompraItem) {
+  if (it.post_id) router.push({ name: 'produto', params: { id: it.post_id } })
+}
 // Initials avatar fallback — until the marketplace endpoint embeds the seller's
 // avatar URL, render the first letter of their first + last word so each seller
 // is still visually distinguishable.
@@ -2288,11 +2852,12 @@ function statusLabel(s: string): string {
   const m: Record<string, string> = {
     pending: 'aguardando pagamento', pago: 'pago', separado: 'separado',
     conferido: 'conferido', entregue: 'entregue', cancelado: 'cancelado',
+    reembolsado: 'reembolsado', devolucao_solicitada: 'devolução solicitada',
   }
   return m[s] ?? s
 }
 function statusType(s: string): 'default' | 'warning' | 'success' | 'info' | 'error' {
-  if (s === 'pending') return 'warning'
+  if (s === 'pending' || s === 'devolucao_solicitada') return 'warning'
   if (s === 'cancelado') return 'error'
   if (s === 'entregue' || s === 'pago') return 'success'
   return 'info'
@@ -2330,6 +2895,10 @@ async function loadProdutos() {
     if (ordenar.value) params.set('ordenar', ordenar.value)
     params.set('page', String(page.value))
     params.set('page_size', String(pageSize))
+    // Localização pinada do comprador: o backend a usa para decidir se cada
+    // anúncio mostra entrega local / retirada no local (só dentro da área
+    // atendida pelo vendedor ou grupo). Sem pin os selos vêm "a confirmar".
+    localizacao.aplicarParams(params)
     const res = await api.get(`/auth/produtos?${params.toString()}`)
     const data = res.ok ? await res.json() : { items: [], total: 0 }
     produtos.value = data.items ?? []
@@ -2522,9 +3091,38 @@ async function irMinhasVendas() {
   try { const r = await api.get('/auth/compras/vendas'); vendas.value = r.ok ? await r.json() : [] }
   finally { loadingPedidos.value = false }
 }
-async function cancelar(c: Compra) {
-  const r = await api.post(`/auth/compras/${c.id}/cancelar`, {})
-  if (r.ok) { message.success('Pedido cancelado'); irMinhasCompras() } else message.error('Não foi possível cancelar')
+// ── Cancelar pedido (Compras feitas) ────────────────────────────────────────
+// Cancelar libera o estoque reservado e encerra o pedido, então passa por uma
+// confirmação — mesmo padrão dos outros confirms do view. Ref nullable
+// bridgeada para um boolean writable para o Back do celular fechar o modal.
+const compraToCancel = ref<Compra | null>(null)
+const cancelandoCompra = ref(false)
+const compraCancelOpen = computed<boolean>({
+  get: () => compraToCancel.value !== null,
+  set: (v) => { if (!v) compraToCancel.value = null },
+})
+useBackButtonClose(compraCancelOpen)
+
+function cancelar(c: Compra) {
+  compraToCancel.value = c
+}
+
+async function confirmarCancelamento() {
+  const c = compraToCancel.value
+  if (!c || cancelandoCompra.value) return
+  cancelandoCompra.value = true
+  try {
+    const r = await api.post(`/auth/compras/${c.id}/cancelar`, {})
+    if (r.ok) {
+      message.success('Pedido cancelado')
+      compraToCancel.value = null
+      irMinhasCompras()
+    } else {
+      const body = await r.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível cancelar')
+    }
+  } catch { message.error('Erro de conexão') }
+  finally { cancelandoCompra.value = false }
 }
 // ── "Não recebi" confirm modal ─────────────────────────────────────────────
 // The buyer's "Não recebi" button is destructive in tone (the seller gets a
@@ -2710,14 +3308,18 @@ function abrirAuditoria(c: Compra) {
 const ACAO_LABEL: Record<string, string> = {
   criar: 'Pedido criado', pagar: 'Pago', separar: 'Separado',
   conferir: 'Conferido', entregar: 'Entregue', cancelar: 'Cancelado', reembolsar: 'Reembolsado',
+  solicitar_devolucao: 'Devolução solicitada (CDC art. 49)',
+  aceitar_devolucao: 'Devolução aceita pelo vendedor',
 }
 const ACAO_TONE: Record<string, 'ok' | 'error' | 'muted'> = {
   criar: 'ok', pagar: 'ok', separar: 'ok', conferir: 'ok', entregar: 'ok',
   reverter: 'muted', cancelar: 'error', reembolsar: 'muted',
+  solicitar_devolucao: 'muted', aceitar_devolucao: 'ok',
 }
 const STATUS_LABEL_PT: Record<string, string> = {
   pending: 'Pendente', pago: 'Pago', separado: 'Separado', conferido: 'Conferido',
   entregue: 'Entregue', cancelado: 'Cancelado', reembolsado: 'Reembolsado',
+  devolucao_solicitada: 'Devolução solicitada',
 }
 // The audit timeline now renders the full append-only event history (oldest →
 // newest), so undos appear as their own "Desfeito" rows rather than silently
@@ -2737,6 +3339,77 @@ function auditoriaRows(c: Compra): Array<{ key: string; label: string; at: strin
     tone: ACAO_TONE[e.acao] ?? 'ok',
   }))
 }
+// ── Arrependimento (CDC art. 49) ────────────────────────────────────────────
+// Comprador: modal "Quero devolver" (motivo opcional) → POST /devolucao.
+// Vendedor: Aceitar (reembolso integral — o direito é potestativo, não há
+// recusa) e, em caso de abuso claro, denunciar o comprador à moderação.
+// Enquanto a devolução está em análise o repasse fica travado no servidor.
+const showDevolucaoModal = ref(false)
+const showDenunciaCompradorModal = ref(false)
+const devolucaoTarget = ref<Compra | null>(null)
+const devolucaoMotivo = ref('')
+const denunciaCompradorMotivo = ref<string | null>(null)
+const denunciaCompradorDetalhe = ref('')
+const devolucaoBusy = ref<string | null>(null)
+useBackButtonClose(showDevolucaoModal)
+useBackButtonClose(showDenunciaCompradorModal)
+
+function abrirDevolucao(c: Compra) {
+  devolucaoTarget.value = c
+  devolucaoMotivo.value = ''
+  showDevolucaoModal.value = true
+}
+async function confirmarDevolucao() {
+  const c = devolucaoTarget.value
+  if (!c) return
+  devolucaoBusy.value = c.id
+  try {
+    const r = await api.post(`/auth/compras/${c.id}/devolucao`, { motivo: devolucaoMotivo.value.trim() || null })
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) { message.error(data?.error ?? 'Falha ao solicitar devolução'); return }
+    message.success('Devolução solicitada — combine a entrega de volta pelo chat.')
+    showDevolucaoModal.value = false
+    await loadMinhasCompras()
+  } catch { message.error('Erro de conexão') }
+  finally { devolucaoBusy.value = null }
+}
+
+async function aceitarDevolucao(c: Compra) {
+  devolucaoBusy.value = c.id
+  try {
+    const r = await api.post(`/auth/compras/${c.id}/devolucao/aceitar`)
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) { message.error(data?.error ?? 'Falha ao aceitar devolução'); return }
+    message.success('Devolução aceita — pedido reembolsado integralmente.')
+    irMinhasVendas()
+  } catch { message.error('Erro de conexão') }
+  finally { devolucaoBusy.value = null }
+}
+
+function abrirDenunciaComprador(c: Compra) {
+  devolucaoTarget.value = c
+  denunciaCompradorMotivo.value = null
+  denunciaCompradorDetalhe.value = ''
+  showDenunciaCompradorModal.value = true
+}
+async function confirmarDenunciaComprador() {
+  const c = devolucaoTarget.value
+  const compradorId = c?.comprador?.id
+  if (!c || !compradorId || !denunciaCompradorMotivo.value) return
+  devolucaoBusy.value = c.id
+  try {
+    const r = await api.post(`/auth/usuarios/${compradorId}/denuncias`, {
+      motivo: denunciaCompradorMotivo.value,
+      detalhe: `[Devolução do pedido ${c.id.slice(0, 8)}] ${denunciaCompradorDetalhe.value.trim()}`.trim(),
+    })
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) { message.error(data?.error ?? 'Falha ao enviar denúncia'); return }
+    message.success('Denúncia enviada — a moderação vai analisar a conta do comprador.')
+    showDenunciaCompradorModal.value = false
+  } catch { message.error('Erro de conexão') }
+  finally { devolucaoBusy.value = null }
+}
+
 async function reembolsar(c: Compra) {
   const r = await api.post(`/auth/compras/${c.id}/reembolsar`, {})
   if (r.status === 503) { message.error('Pagamento PIX não está configurado neste servidor'); return }
@@ -2909,12 +3582,28 @@ function historicoLabel(e: HistoricoEvento): string {
   if (e.detalhe) return `${base}: ${e.detalhe}`
   return base
 }
-function abrirNovoProduto() {
+async function abrirNovoProduto() {
+  // Tier 0 do onboarding: anunciar exige o cadastro de vendedor aprovado
+  // (fila de moderação). Checado a cada abertura — o usuário pode ter sido
+  // aprovado entre uma tentativa e outra. Se não liberado, abre o onboarding
+  // ("Quero vender") no lugar do modal de anúncio.
+  try {
+    const r = await api.get('/auth/vendedor/tier')
+    if (r.ok) {
+      const t = await r.json()
+      if (!t?.anunciar?.liberado) {
+        showVendedorOnboarding.value = true
+        return
+      }
+    }
+  } catch { /* rede fora: deixa o backend barrar na criação */ }
   novoForm.value = {
     titulo: '', descricao: '',
     unidades_tipo: [blankVariante()],
     // Ordinary listing by default; the seller opts in to "semente crioula".
     semente_crioula: false, is_doacao: false, compliance_attested: false,
+    enviavel_correios: false,
+    peso_gramas: null, altura_cm: null, largura_cm: null, comprimento_cm: null,
     plantio_id: null, colheita_id: null, processamento_id: null,
   }
   provenanciaCarregada.value = false
@@ -2971,6 +3660,11 @@ function removerNovaImagem(i: number) {
 // shows a toast pointing the user at the moderation queue. The Anunciar
 // modal stays open so the user can keep working on the listing while the
 // review is in flight (next attempt re-checks status).
+// Onboarding de vendedor (Tier 0) — aberto quando o usuário tenta anunciar
+// sem cadastro aprovado; ver components/VendedorOnboarding.vue.
+const showVendedorOnboarding = ref(false)
+useBackButtonClose(showVendedorOnboarding)
+
 const showAutorizacaoModal = ref(false)
 const enviandoAutorizacao = ref(false)
 const uploadingDoc = ref(false)
@@ -3083,6 +3777,13 @@ async function criarProduto() {
       // stamps the timestamp from this boolean (it ignores
       // `compliance_attested = true` on non-semente listings).
       compliance_attested: f.semente_crioula && f.compliance_attested,
+      // Frete: só produtos não perecíveis viajam pelos Correios; peso e
+      // dimensões (por unidade) alimentam a cotação.
+      enviavel_correios: f.enviavel_correios,
+      peso_gramas: f.enviavel_correios ? f.peso_gramas : null,
+      altura_cm: f.enviavel_correios ? f.altura_cm : null,
+      largura_cm: f.enviavel_correios ? f.largura_cm : null,
+      comprimento_cm: f.enviavel_correios ? f.comprimento_cm : null,
       imagem_ids: novoImagemIds.value,
       // Optional provenance links. Linking promotes the record to super_public
       // server-side so buyers can open it from the produto card.
@@ -3451,6 +4152,9 @@ onMounted(async () => {
     const r = await api.get('/auth/pagamento/status')
     if (r.ok) pixConfigurado.value = (await r.json()).pix_efi_configurado ?? false
   } catch { /* ignore */ }
+  // Modo do provedor (sandbox simulado × Efí real) — decide o botão de
+  // "Simular pagamento" no modal do Pix.
+  void carregarModoPagamento()
   loadProdutos()
   loadEnderecos()
   // Silent — feeds `produtosComprados` so the "Sua nota" widget shows up on
@@ -3483,6 +4187,9 @@ onMounted(async () => {
   const savedTab = (history.state as { mercadoTab?: MercadoTab } | null)?.mercadoTab ?? tabMemoria.value
   if (savedTab && !route.query.aba) applyTab(savedTab)
   await handleDeepLink()
+  // Volta de um desvio (ex.: abrir o anúncio de um item): reabre o lote que
+  // estava expandido em Compras/Vendas feitas.
+  restaurarLotesAbertos()
   // After the tab snapshot and any deep-link have settled, so we scroll within
   // the sub-view the user actually lands on. Returning from a provenance detour
   // is the more specific intent and wins; otherwise put the shelf back where it
@@ -4107,6 +4814,30 @@ $tablet: 640px
   justify-content: space-around
   flex-wrap: wrap
 
+// Confirmação com os botões espalhados (space-around) — usada no cancelamento
+// de pedido em Compras feitas.
+.confirm-form
+  display: flex
+  flex-direction: column
+  gap: 12px
+
+.confirm-hint
+  font-size: 0.85rem
+  color: rgba(255, 255, 255, 0.75)
+  line-height: 1.4
+
+.confirm-acoes
+  display: flex
+  justify-content: space-around
+  align-items: center
+  gap: 8px
+
+// Endereço da retirada dentro do radio de escolha de entrega.
+.frete-retirada-endereco
+  font-size: 0.78rem
+  color: rgba(255, 255, 255, 0.6)
+  margin-top: 2px
+
 .reprovar-form
   display: flex
   flex-direction: column
@@ -4216,6 +4947,22 @@ $tablet: 640px
   white-space: normal
   overflow-wrap: anywhere
   font-weight: 500
+
+// Item titles are links to the product page — underline on hover so the
+// affordance is discoverable without shouting on every row.
+.batch-item-link
+  cursor: pointer
+  text-decoration: none
+  color: inherit
+  &:hover, &:focus-visible
+    text-decoration: underline
+
+// "de Fulano" — o produtor do item numa compra/venda de grupo multi-produtor.
+.batch-item-produtor
+  flex: 0 0 100%
+  margin-top: -2px
+  color: rgba(255, 255, 255, 0.55)
+  font-size: 0.75rem
 
 .batch-item-qtd
   color: rgba(255, 255, 255, 0.6)
@@ -4508,6 +5255,18 @@ $tablet: 640px
   font-size: 0.8rem
   color: rgba(255, 255, 255, 0.55)
   margin-bottom: 6px
+
+// Frete no checkout — modais de aviso (itens sem entrega) e de escolha.
+.frete-orfao
+  padding: 6px 0
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08)
+
+.frete-orfao-motivo
+  font-size: 0.78rem
+  color: rgba(255, 255, 255, 0.55)
+
+.frete-grupo
+  padding: 6px 0
 
 .avaliar-linha
   display: flex

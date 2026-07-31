@@ -2,6 +2,7 @@ import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { assertSlugAvailable } from '../../utils/slugValidation';
 import { buildHorariosPatch, HorariosInput } from '../../utils/horarioComercial';
+import { isValidCpf, parseEntregaCidades, replaceEntregaCidades } from '../marketplace/marketplaceUtils';
 
 export class UserProfileService {
     /**
@@ -102,6 +103,13 @@ export class UserProfileService {
                 email: true,
                 username_slug: true,
                 website: true,
+                cpf: true,
+                pix_key: true,
+                pix_key_type: true,
+                efi_conta: true,
+                entrega_local_valor: true,
+                envio_correios: true,
+                retirada_local: true,
                 horario_pedidos_inicio: true,
                 horario_pedidos_fim: true,
                 horario_pedidos_dias: true,
@@ -123,12 +131,18 @@ export class UserProfileService {
         if (!user) throw new NotFoundError('Usuário');
 
         const avatarUrl = await this.getCurrentAvatarUrl(usuarioId);
+        const entregaCidades = await prisma.entregaLocalCidade.findMany({
+            where: { usuario_id: usuarioId },
+            orderBy: [{ uf: 'asc' }, { cidade: 'asc' }],
+            select: { cidade: true, uf: true, ibge_code: true },
+        });
         const { usuario_nomes, usuario_bios, ...rest } = user;
         return {
             ...rest,
             nome: usuario_nomes[0]?.nome ?? null,
             bio: usuario_bios[0]?.bio ?? null,
             avatar_url: avatarUrl,
+            entrega_cidades: entregaCidades,
         };
     }
 
@@ -151,5 +165,96 @@ export class UserProfileService {
                 horario_entregas_dias: true,
             },
         });
+    }
+
+    /**
+     * Dados de recebimento do vendedor: CPF (Tier 0 — exigido pela fila de
+     * aprovação), chave Pix (Tier 1 — sem ela os compradores não fecham
+     * pedido) e conta Efí (opcional — habilita o split nativo no PSP).
+     * Campos ausentes ficam intocados; string vazia/null limpa.
+     */
+    static async updateRecebimento(
+        usuarioId: string,
+        input: { cpf?: string | null; pix_key?: string | null; pix_key_type?: string | null; efi_conta?: string | null },
+    ) {
+        const data: Record<string, string | null> = {};
+        if (input.cpf !== undefined) {
+            const digits = (input.cpf ?? '').replace(/\D/g, '');
+            if (digits && !isValidCpf(digits)) {
+                throw new ValidationError('CPF inválido (confira os dígitos)');
+            }
+            data.cpf = digits || null;
+        }
+        if (input.pix_key !== undefined) {
+            const trimmed = (input.pix_key ?? '').trim();
+            if (trimmed.length > 255) throw new ValidationError('Chave Pix muito longa (máximo 255 caracteres)');
+            data.pix_key = trimmed || null;
+        }
+        if (input.pix_key_type !== undefined) {
+            const lowered = (input.pix_key_type ?? '').trim().toLowerCase();
+            const valid = ['cpf', 'cnpj', 'email', 'telefone', 'aleatoria'];
+            if (lowered && !valid.includes(lowered)) {
+                throw new ValidationError(`Tipo de chave Pix inválido (válidos: ${valid.join(', ')})`);
+            }
+            data.pix_key_type = lowered || null;
+        }
+        if (input.efi_conta !== undefined) {
+            const digits = (input.efi_conta ?? '').replace(/\D/g, '');
+            if (digits.length > 20) throw new ValidationError('Conta Efí inválida (máximo 20 dígitos)');
+            data.efi_conta = digits || null;
+        }
+        if (Object.keys(data).length === 0) {
+            throw new ValidationError('Ao menos um campo deve ser informado');
+        }
+        return prisma.usuario.update({
+            where: { id: usuarioId },
+            data,
+            select: { cpf: true, pix_key: true, pix_key_type: true, efi_conta: true },
+        });
+    }
+
+    /**
+     * Configuração de entrega do vendedor: taxa fixa da entrega local
+     * (null = não oferece; 0 = grátis), opt-in de despacho pelos Correios,
+     * opt-in de retirada no local (o comprador busca no endereço dele) e as
+     * cidades que ele atende na entrega local (replace-all; vazio = só o
+     * próprio município). O frete cotado/cobrado no checkout deriva daqui
+     * (FreteService).
+     */
+    static async updateEntrega(
+        usuarioId: string,
+        input: {
+            entrega_local_valor?: number | null;
+            envio_correios?: boolean;
+            retirada_local?: boolean;
+            entrega_cidades?: Array<{ cidade: string; uf: string; ibge_code?: string | null }>;
+        },
+    ) {
+        const data: Record<string, unknown> = {};
+        if (input.entrega_local_valor !== undefined) {
+            if (input.entrega_local_valor != null && (!Number.isFinite(input.entrega_local_valor) || input.entrega_local_valor < 0)) {
+                throw new ValidationError('Valor de entrega local inválido');
+            }
+            data.entrega_local_valor = input.entrega_local_valor;
+        }
+        if (input.envio_correios !== undefined) data.envio_correios = input.envio_correios;
+        if (input.retirada_local !== undefined) data.retirada_local = input.retirada_local;
+        const temCidades = input.entrega_cidades !== undefined;
+        if (Object.keys(data).length === 0 && !temCidades) {
+            throw new ValidationError('Ao menos um campo deve ser informado');
+        }
+        if (temCidades) {
+            await replaceEntregaCidades({ usuarioId }, parseEntregaCidades(input.entrega_cidades));
+        }
+        const selectEntrega = { entrega_local_valor: true, envio_correios: true, retirada_local: true } as const;
+        const row = Object.keys(data).length > 0
+            ? await prisma.usuario.update({ where: { id: usuarioId }, data, select: selectEntrega })
+            : await prisma.usuario.findUniqueOrThrow({ where: { id: usuarioId }, select: selectEntrega });
+        const entrega_cidades = await prisma.entregaLocalCidade.findMany({
+            where: { usuario_id: usuarioId },
+            orderBy: [{ uf: 'asc' }, { cidade: 'asc' }],
+            select: { cidade: true, uf: true, ibge_code: true },
+        });
+        return { ...row, entrega_cidades };
     }
 }

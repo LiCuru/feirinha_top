@@ -149,6 +149,20 @@
                 </n-icon>
               </template>
             </n-tab-pane>
+            <!--
+              Financeiro tab — visible only with the `financeiro / gerenciar`
+              grant (same pattern as moderação above). Cash glyph; opens the
+              platform-commission admin.
+            -->
+            <n-tab-pane v-if="authStore.hasFinanceiroAccess" name="financeiro">
+              <template #tab>
+                <n-icon :size="20" title="Financeiro" style="vertical-align: middle;">
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M3,6H21V18H3V6M12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9M7,8A2,2 0 0,1 5,10V14A2,2 0 0,1 7,16H17A2,2 0 0,1 19,14V10A2,2 0 0,1 17,8H7Z" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
           </n-tabs>
         </n-card>
         <!--
@@ -335,6 +349,7 @@ const ehDonoDoPerfil = computed(() =>
 const activeTab = computed(() => {
   if (route.name === 'seguranca') return 'seguranca'
   if (route.name === 'moderacao') return 'moderacao'
+  if (route.name === 'financeiro') return 'financeiro'
   if (route.name === 'admin-termos') return 'admin-termos'
   if (route.name === 'planta-admin') return 'planta-admin'
   // `gastos` (Finanças), `perfil-especie` and `zarc` are sub-tabs inside
@@ -362,6 +377,7 @@ const visibleTabs = computed(() => {
   if (authStore.isAdmin) tabs.push('seguranca')
   if (authStore.hasPlantaAdminAccess) tabs.push('planta-admin')
   if (authStore.hasModerationAccess) tabs.push('moderacao')
+  if (authStore.hasFinanceiroAccess) tabs.push('financeiro')
   return tabs
 })
 

@@ -13,6 +13,9 @@ Table usuario [headercolor: #4B82B0] {
   website varchar(255)
   pix_key varchar(255)
   pix_key_type varchar(20)
+  efi_conta varchar(20) [note: 'Conta Efí do usuário — favorecido do split nativo Pix (split só entre contas Efí). NULL = repasse via ledger.']
+  entrega_local_valor decimal(14,2) [default: 0, note: 'Taxa fixa da entrega local feita pelo vendedor (0 = grátis; NULL = não oferece).']
+  envio_correios boolean [not null, default: false, note: 'Vendedor aceita despachar pelos Correios (só produtos enviavel_correios).']
   banned boolean [not null, default: false]
   banned_by uuid [ref: > usuario.id]
   deleted boolean [not null, default: false]
@@ -100,6 +103,9 @@ Table grupo [headercolor: #9B59B6] {
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
   pix_key varchar(255)
   pix_key_type varchar(20)
+  efi_conta varchar(20) [note: 'Conta Efí do grupo — favorecido do split nativo Pix. NULL = repasse via ledger.']
+  entrega_local_valor decimal(14,2) [default: 0, note: 'Taxa fixa da entrega local do grupo (0 = grátis; NULL = não oferece).']
+  envio_correios boolean [not null, default: false, note: 'Grupo aceita despachar pelos Correios.']
   is_vendedor boolean [default: false]
   horario_pedidos_inicio varchar(5) [note: 'HH:MM. With _fim/_dias, the window in which the grupo accepts orders — its listings only show in the feirinha inside it. All null = always visible.']
   horario_pedidos_fim varchar(5) [note: 'HH:MM. Set/cleared together with _inicio.']
@@ -109,12 +115,23 @@ Table grupo [headercolor: #9B59B6] {
   horario_entregas_dias varchar(13) [note: 'CSV of weekday numbers 0-6 (0 = domingo), ascending. Null = every day.']
 }
 
-Table grupo_commission [headercolor: #9B59B6] {
+Table grupo_commission [headercolor: #9B59B6, note: 'Histórico append-only do % de comissão do grupo — última linha vale. commission_percent = parte do GRUPO numa venda grupo-branded; 100 − x vai ao produtor. Editável no perfil do grupo.'] {
   id uuid [pk]
   grupo_id uuid [not null, ref: > grupo.id]
+  commission_percent decimal(5,2) [not null, note: '0.00–100.00 — parte do grupo; o restante vai ao produtor']
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  created_by uuid [not null, ref: > usuario.id]
+}
+
+Table plataforma_comissao [headercolor: #9B59B6, note: 'Histórico append-only do % da PLATAFORMA em cada venda — última linha vale. Editado pelo admin financeiro (grant financeiro/gerenciar); env MARKETPLACE_COMMISSION_PCT é fallback quando vazio.'] {
+  id uuid [pk]
   commission_percent decimal(5,2) [not null]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   created_by uuid [not null, ref: > usuario.id]
+
+  indexes {
+    created_at [name: 'idx_plataforma_comissao_created']
+  }
 }
 
 Table grupo_nome [headercolor: #9B59B6] {
@@ -656,6 +673,11 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers.
   ativo boolean [not null, default: true]
   destaque boolean [not null, default: false, note: 'Featured product']
   semente_crioula boolean [not null, default: false, note: 'Listing is a semente crioula (Lei 11.326/2006 family-farmer exemption; gated by usuario_sementes_autorizacao)']
+  enviavel_correios boolean [not null, default: false, note: 'FALSE = perecível/só entrega local; TRUE = pode ir pelos Correios']
+  peso_gramas int [note: 'Peso por unidade p/ cotação de frete (NULL → 500 g)']
+  altura_cm int [note: 'Dimensões da embalagem p/ cotação (NULL → mínimos Correios)']
+  largura_cm int
+  comprimento_cm int
   is_doacao boolean [not null, default: false, note: 'Listing is a donation (no PIX), typically combined with semente_crioula for troca entre agricultores']
   compliance_attested_at timestamp(3) [note: 'When the seller declared this listing complies with Lei 10.711/2003 (required when semente_crioula=true)']
   aprovado_por uuid [ref: > usuario.id, note: 'Lens approval flow: who approved this group-branded listing (grupo produtos/aprovar grant); NULL on personal listings']
@@ -722,6 +744,34 @@ Table documento_imagem [headercolor: #2ECC71, note: 'Image-backed documents atta
 
   indexes {
     autorizacao_id [name: 'idx_documento_imagem_autorizacao']
+  }
+}
+
+Table usuario_vendedor_autorizacao [headercolor: #2ECC71, note: 'Fila de aprovação manual de VENDEDORES (Tier 0 do marketplace). Última linha aprovada = pode anunciar. Tier 1 = pix_key; Tier 2 = filas por categoria restrita (ex.: sementes).'] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id]
+  status varchar(20) [not null, default: 'pendente', note: 'pendente | aprovada | rejeitada | revogada']
+  observacao text [note: 'Nota do solicitante (o que pretende vender etc.)']
+  submitted_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  reviewed_by uuid [ref: > usuario.id]
+  reviewed_at timestamp(3)
+  rejection_reason text
+
+  indexes {
+    (usuario_id, status) [name: 'idx_usuario_vendedor_autorizacao_user_status']
+    (status, submitted_at) [name: 'idx_usuario_vendedor_autorizacao_pending']
+  }
+}
+
+Table vendedor_documento_imagem [headercolor: #2ECC71, note: 'Documentos anexados à solicitação de aprovação de vendedor (CPF, comprovantes etc.). LGPD: revisar e apagar após a decisão.'] {
+  id uuid [pk]
+  autorizacao_id uuid [not null, ref: > usuario_vendedor_autorizacao.id]
+  imagem_id uuid [not null, ref: > imagem.id]
+  descricao varchar(255)
+  uploaded_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    autorizacao_id [name: 'idx_vendedor_documento_imagem_autorizacao']
   }
 }
 
@@ -1146,10 +1196,15 @@ Table compra [headercolor: #c0392b, note: 'Customer orders. status is the curren
   grupo_vendedor_id uuid [ref: > grupo.id]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   endereco_id uuid [ref: > endereco.id]
-  status varchar(50) [default: 'pending', note: 'Current state (cache of latest compra_status_evento): pending, pago, separado, conferido, entregue, cancelado, reembolsado']
+  status varchar(50) [default: 'pending', note: 'Current state (cache of latest compra_status_evento): pending, pago, separado, conferido, entregue, devolucao_solicitada (CDC art. 49), cancelado, reembolsado']
   payment_method varchar(50)
   total_amount decimal(14,4)
   paid_at timestamp(3)
+  frete_metodo varchar(20) [note: 'local (vendedor entrega, taxa fixa) | correios']
+  frete_valor decimal(14,2) [note: 'Somado ao total; 100% do produtor — fora da base de comissão']
+  frete_servico varchar(30) [note: 'PAC | SEDEX | estimado | local']
+  frete_prazo_dias int
+  liberacao_prevista timestamp(3) [note: 'Quando o repasse é liberado. Estampada na entrega: perecíveis → imediato; item não perecível → +7 dias (CDC art. 49). NULL = não entregue.']
 
   indexes {
     usuario_comprador_id [name: 'idx_compra_usuario_comprador_id']
@@ -1219,6 +1274,8 @@ Table pagamento_pix [headercolor: #E74C3C, note: 'PIX payment details with webho
   seller_amount decimal(14,4)
   platform_amount decimal(14,4)
   splits jsonb [note: 'Payment split details for marketplace commission']
+  split_mode varchar(10) [note: 'ledger = divisão só registrada em splits (repasse manual); psp = split nativo Efí vinculado à cobrança']
+  split_config_id varchar(60) [note: 'ID da config de split na Efí (/v2/gn/split/config) quando split_mode=psp']
   last_webhook_type varchar(50)
   last_webhook_payload jsonb [note: 'Last webhook payload from payment provider']
   last_webhook_at timestamp(3)
@@ -1230,6 +1287,25 @@ Table pagamento_pix [headercolor: #E74C3C, note: 'PIX payment details with webho
     pix_status [name: 'idx_pagamento_pix_status']
     txid [name: 'idx_pagamento_pix_txid']
     end_to_end_id [name: 'idx_pagamento_pix_end_to_end_id']
+  }
+}
+
+Table repasse [headercolor: #E74C3C, note: 'Ledger append-only dos repasses EXECUTADOS ao produtor/grupo (um por compra × favorecido). Fila de pendências do /financeiro é derivada: pagas + entregues + liberacao_prevista vencida − linhas daqui.'] {
+  id uuid [pk]
+  compra_id uuid [not null, ref: > compra.id]
+  usuario_id uuid [ref: > usuario.id, note: 'Favorecido produtor (XOR com grupo_id)']
+  grupo_id uuid [ref: > grupo.id, note: 'Favorecido grupo (XOR com usuario_id)']
+  valor decimal(14,2) [not null]
+  pix_key varchar(255) [note: 'Snapshot da chave no momento do repasse']
+  metodo varchar(20) [not null, note: 'pix_manual | efi_envio | simulado']
+  e2e_id varchar(100) [note: 'endToEndId do Pix de envio (via Efí)']
+  observacao text
+  pago_por uuid [not null, ref: > usuario.id]
+  pago_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    compra_id [name: 'idx_repasse_compra']
+    pago_em [name: 'idx_repasse_pago_em']
   }
 }
 

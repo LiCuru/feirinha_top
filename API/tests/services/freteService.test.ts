@@ -1,0 +1,279 @@
+import { describe, it, expect, beforeAll, beforeEach, afterAll, jest } from '@jest/globals';
+import { randomUUID } from 'crypto';
+import { prisma } from '../../src/prismaClient';
+import { createUserWithPassword } from '../helpers/testHelpers';
+import { CorreiosFreteService } from '../../src/services/marketplace/correiosFreteService';
+import { FreteService } from '../../src/services/marketplace/freteService';
+import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
+import { CompraService } from '../../src/services/marketplace/compraService';
+import { PlataformaComissaoService } from '../../src/services/marketplace/plataformaComissaoService';
+import { GrupoService } from '../../src/services/grupo/grupoService';
+import { EfiPixService } from '../../src/services/marketplace/efiPixService';
+
+// ── About this suite ─────────────────────────────────────────────────────────
+// Frete + comissão da plataforma:
+//   - CorreiosFreteService.estimar (fallback sem contrato): faixas de CEP × peso;
+//   - FreteService.avaliar: local (mesmo município) × correios (enviável +
+//     opt-in) × itens sem entrega (perecível fora do município);
+//   - checkout com frete: total = subtotal + frete, frete 100% do produtor
+//     (fora da base de comissão), colunas frete_* na compra;
+//   - PlataformaComissaoService: fallback env → tabela append-only.
+// Efí é mockada; tier gates globais estão OFF (tests/test-environment.ts).
+
+let vendedor: any;
+let comprador: any;
+
+const CEP_BH = '30110001';      // Belo Horizonte (prefixo-5 30110)
+const CEP_BH2 = '30190000';     // BH, outro bairro — mesmo prefixo-3 (301) → faixa regional
+const CEP_SP = '01001000';      // São Paulo — primeiro dígito difere → faixa nacional
+
+async function criarEndereco(userId: string, cep: string, localidade: string, uf: string, ibge: string | null) {
+    const e = await prisma.endereco.create({
+        data: { cep, localidade, uf, ibge_code: ibge, created_by: userId },
+        select: { id: true },
+    });
+    await prisma.usuarioEndereco.create({
+        data: { usuario_id: userId, endereco_id: e.id, modified_by: userId, modification_type: 'CREATE' },
+    });
+    return e.id;
+}
+
+async function limpar(ids: string[]) {
+    if (!ids.length) return;
+    await prisma.compra.deleteMany({
+        where: { OR: [{ usuario_comprador_id: { in: ids } }, { usuario_vendedor_id: { in: ids } }] },
+    });
+    await prisma.produtoVenda.deleteMany({ where: { usuario_vendedor_id: { in: ids } } });
+    await prisma.produtoUnidade.deleteMany({ where: { created_by: { in: ids } } });
+    await prisma.usuarioEndereco.deleteMany({ where: { usuario_id: { in: ids } } });
+    await prisma.endereco.deleteMany({ where: { created_by: { in: ids } } });
+    await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } });
+    await prisma.plataformaComissao.deleteMany({ where: { created_by: { in: ids } } });
+    await prisma.grupo.deleteMany({ where: { created_by: { in: ids } } });
+}
+
+async function novoProduto(extra: Record<string, unknown> = {}) {
+    const created = await ProdutoVendaService.create(vendedor.id, {
+        titulo: 'Queijo da Serra',
+        unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 50, quantidade_inicial: 5 }],
+        ...extra,
+    } as any);
+    return { produtoId: (created as any).id, tipoId: (created as any).variantes[0].id };
+}
+
+beforeAll(async () => {
+    vendedor = await createUserWithPassword({ email: `frete-vend-${randomUUID()}@example.com`, senha: 'Senha123!' });
+    comprador = await createUserWithPassword({ email: `frete-comp-${randomUUID()}@example.com`, senha: 'Senha123!' });
+});
+
+afterAll(async () => {
+    await limpar([vendedor.id, comprador.id]);
+    await prisma.usuario.deleteMany({ where: { id: { in: [vendedor.id, comprador.id] } } });
+});
+
+beforeEach(async () => {
+    await limpar([vendedor.id, comprador.id]);
+    // Config default do vendedor: entrega local grátis, sem Correios.
+    await prisma.usuario.update({
+        where: { id: vendedor.id },
+        data: { entrega_local_valor: 0, envio_correios: false },
+    });
+    jest.spyOn(EfiPixService, 'createCharge').mockImplementation((async (a: any) => ({
+        txid: 'tx' + randomUUID().replace(/-/g, ''),
+        locId: null,
+        pixCopiaCola: '00020126BRPIX' + a.valorCentavos,
+        qrcodeImagem: null,
+        expiracaoSegundos: 3600,
+    })) as any);
+});
+
+describe('CorreiosFreteService.estimar (fallback sem contrato)', () => {
+    it('escala por distância (prefixo de CEP) e marca estimado', () => {
+        const base = { pesoGramas: 500, alturaCm: 2, larguraCm: 11, comprimentoCm: 16 };
+        const local = CorreiosFreteService.estimar({ ...base, cepOrigem: CEP_BH, cepDestino: CEP_BH });
+        const regional = CorreiosFreteService.estimar({ ...base, cepOrigem: CEP_BH, cepDestino: CEP_BH2 });
+        const nacional = CorreiosFreteService.estimar({ ...base, cepOrigem: CEP_BH, cepDestino: CEP_SP });
+        expect(local.estimado).toBe(true);
+        expect(local.servico).toBe('estimado');
+        expect(local.valor).toBeLessThan(regional.valor);
+        expect(regional.valor).toBeLessThan(nacional.valor);
+        expect(nacional.prazo_dias).toBeGreaterThan(local.prazo_dias!);
+    });
+
+    it('cobra adicional por kg acima de 1 kg', () => {
+        const leve = CorreiosFreteService.estimar({ cepOrigem: CEP_BH, cepDestino: CEP_SP, pesoGramas: 800, alturaCm: 2, larguraCm: 11, comprimentoCm: 16 });
+        const pesado = CorreiosFreteService.estimar({ cepOrigem: CEP_BH, cepDestino: CEP_SP, pesoGramas: 5000, alturaCm: 2, larguraCm: 11, comprimentoCm: 16 });
+        expect(pesado.valor).toBeGreaterThan(leve.valor);
+    });
+});
+
+describe('FreteService.avaliar', () => {
+    it('mesmo município → opção local com a taxa do vendedor', async () => {
+        await prisma.usuario.update({ where: { id: vendedor.id }, data: { entrega_local_valor: 7.5 } });
+        await criarEndereco(vendedor.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
+        const destinoId = await criarEndereco(comprador.id, CEP_BH2, 'Belo Horizonte', 'MG', '3106200');
+        const { tipoId } = await novoProduto();
+
+        const { grupos } = await FreteService.avaliar(comprador.id, [{ produto_unidade_tipo_id: tipoId, quantidade: 1 }], destinoId);
+        expect(grupos).toHaveLength(1);
+        expect(grupos[0].opcoes).toEqual([{ metodo: 'local', valor: 7.5 }]);
+        expect(grupos[0].itens_sem_entrega).toHaveLength(0);
+    });
+
+    it('outro município + perecível → item sem entrega (modal no front)', async () => {
+        await criarEndereco(vendedor.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
+        const destinoId = await criarEndereco(comprador.id, CEP_SP, 'São Paulo', 'SP', '3550308');
+        const { tipoId } = await novoProduto(); // enviavel_correios default FALSE
+
+        const { grupos } = await FreteService.avaliar(comprador.id, [{ produto_unidade_tipo_id: tipoId, quantidade: 1 }], destinoId);
+        expect(grupos[0].opcoes).toHaveLength(0);
+        expect(grupos[0].itens_sem_entrega).toHaveLength(1);
+        expect(grupos[0].itens_sem_entrega[0].motivo).toMatch(/perecível/i);
+    });
+
+    it('outro município + enviável + opt-in Correios → cotação correios; perecível do mesmo grupo fica órfão', async () => {
+        await prisma.usuario.update({ where: { id: vendedor.id }, data: { envio_correios: true } });
+        await criarEndereco(vendedor.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
+        const destinoId = await criarEndereco(comprador.id, CEP_SP, 'São Paulo', 'SP', '3550308');
+        const enviavel = await novoProduto({ titulo: 'Doce de Leite', enviavel_correios: true, peso_gramas: 800 });
+        const perecivel = await novoProduto({ titulo: 'Queijo Fresco' });
+
+        const { grupos } = await FreteService.avaliar(comprador.id, [
+            { produto_unidade_tipo_id: enviavel.tipoId, quantidade: 2 },
+            { produto_unidade_tipo_id: perecivel.tipoId, quantidade: 1 },
+        ], destinoId);
+        expect(grupos).toHaveLength(1);
+        const correios = grupos[0].opcoes.find((o) => o.metodo === 'correios') as any;
+        expect(correios).toBeTruthy();
+        expect(correios.estimado).toBe(true);
+        expect(correios.valor).toBeGreaterThan(0);
+        expect(grupos[0].itens_sem_entrega.map((i) => i.titulo)).toEqual(['Queijo Fresco']);
+        expect(grupos[0].itens_so_correios).toContain(enviavel.tipoId);
+    });
+
+    it('vendedor sem entrega local (valor null) não oferece local nem no mesmo município', async () => {
+        await prisma.usuario.update({ where: { id: vendedor.id }, data: { entrega_local_valor: null } });
+        await criarEndereco(vendedor.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
+        const destinoId = await criarEndereco(comprador.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
+        const { tipoId } = await novoProduto();
+        const { grupos } = await FreteService.avaliar(comprador.id, [{ produto_unidade_tipo_id: tipoId, quantidade: 1 }], destinoId);
+        expect(grupos[0].opcoes).toHaveLength(0);
+        expect(grupos[0].itens_sem_entrega).toHaveLength(1);
+    });
+});
+
+describe('Checkout com frete', () => {
+    it('soma o frete ao total, credita 100% ao produtor e grava frete_* na compra', async () => {
+        await prisma.usuario.update({ where: { id: vendedor.id }, data: { entrega_local_valor: 10 } });
+        await criarEndereco(vendedor.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
+        const destinoId = await criarEndereco(comprador.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
+        const { tipoId } = await novoProduto(); // R$50
+
+        // Comissão da plataforma via tabela (10%) — o frete fica fora da base.
+        await PlataformaComissaoService.set(vendedor.id, 10);
+
+        const compra = await CompraService.create(comprador.id, {
+            produto_unidade_tipo_id: tipoId,
+            endereco_id: destinoId,
+            frete_metodo: 'local',
+        });
+        expect((compra as any).total).toBeCloseTo(60, 2);       // 50 + 10 frete
+        expect((compra as any).frete).toEqual({ metodo: 'local', valor: 10, servico: 'local', prazo_dias: null });
+
+        const pag = await prisma.pagamentoPix.findFirst({
+            where: { compra: { usuario_comprador_id: comprador.id } },
+            orderBy: { created_at: 'desc' },
+        });
+        const splits = pag!.splits as any;
+        expect(Number(pag!.pix_amount)).toBeCloseTo(60, 2);
+        // Plataforma: 10% de 50 = 5 (não 10% de 60).
+        expect(Number(pag!.platform_amount)).toBeCloseTo(5, 2);
+        // Produtor: 45 + 10 de frete.
+        expect(splits.produtor.amount).toBeCloseTo(55, 2);
+        expect(splits.frete).toEqual({ valor: 10, para: 'produtor' });
+    });
+
+    it('venda de GRUPO: frete vai para o grupo e a divisão sai na compra', async () => {
+        // Grupo com comissão de 20%, entrega local de R$8 e endereço em BH.
+        const g = await GrupoService.create(vendedor.id, { nome: `Grupo Frete ${randomUUID().slice(0, 8)}` });
+        await GrupoService.setComissao(g.id, vendedor.id, 20);
+        await prisma.grupo.update({ where: { id: g.id }, data: { entrega_local_valor: 8 } });
+        const e = await prisma.endereco.create({
+            data: { cep: CEP_BH, localidade: 'Belo Horizonte', uf: 'MG', ibge_code: '3106200', created_by: vendedor.id },
+            select: { id: true },
+        });
+        await prisma.grupoEndereco.create({
+            data: { grupo_id: g.id, endereco_id: e.id, principal: true, created_by: vendedor.id },
+        });
+        const destinoId = await criarEndereco(comprador.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
+
+        const created = await ProdutoVendaService.create(vendedor.id, {
+            titulo: 'Cesta do Grupo',
+            unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 100, quantidade_inicial: 3 }],
+        } as any, g.id);
+        const tipoId = (created as any).variantes[0].id;
+
+        const compra = await CompraService.create(comprador.id, {
+            produto_unidade_tipo_id: tipoId,
+            endereco_id: destinoId,
+            frete_metodo: 'local',
+        });
+        // R$100 produtos + R$8 frete = 108. Grupo: 20 (comissão) + 8 (frete) = 28.
+        expect((compra as any).total).toBeCloseTo(108, 2);
+        const divisao = (compra as any).divisao;
+        expect(divisao).toBeTruthy();
+        expect(divisao.frete).toMatchObject({ valor: 8, para: 'grupo', metodo: 'local' });
+        expect(divisao.grupo.valor).toBeCloseTo(28, 2);
+        expect(divisao.produtor.valor).toBeCloseTo(80, 2);
+        expect(divisao.impostos).toMatchObject({ retido: false });
+
+        const pag = await prisma.pagamentoPix.findFirst({
+            where: { compra: { usuario_comprador_id: comprador.id } },
+            orderBy: { created_at: 'desc' },
+        });
+        const splits = pag!.splits as any;
+        expect(splits.frete.para).toBe('grupo');
+        expect(splits.grupo.amount).toBeCloseTo(28, 2);
+        expect(splits.produtor.amount).toBeCloseTo(80, 2);
+    });
+
+    it('rejeita checkout com frete quando há item sem opção de entrega', async () => {
+        await criarEndereco(vendedor.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
+        const destinoId = await criarEndereco(comprador.id, CEP_SP, 'São Paulo', 'SP', '3550308');
+        const { tipoId } = await novoProduto(); // perecível, outro município
+        await expect(CompraService.create(comprador.id, {
+            produto_unidade_tipo_id: tipoId,
+            endereco_id: destinoId,
+            frete_metodo: 'local',
+        })).rejects.toThrow(/sem opção de entrega/i);
+    });
+
+    it('sem frete_metodo o fluxo antigo continua igual (retirada combinada)', async () => {
+        const { tipoId } = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId });
+        expect((compra as any).total).toBeCloseTo(50, 2);
+        expect((compra as any).frete).toBeNull();
+    });
+});
+
+describe('PlataformaComissaoService', () => {
+    it('cai para a env quando a tabela está vazia; tabela passa a valer depois do set', async () => {
+        const prev = process.env.MARKETPLACE_COMMISSION_PCT;
+        process.env.MARKETPLACE_COMMISSION_PCT = '7';
+        try {
+            expect(await PlataformaComissaoService.currentPercent()).toBe(7);
+            await PlataformaComissaoService.set(vendedor.id, 12.5);
+            expect(await PlataformaComissaoService.currentPercent()).toBe(12.5);
+            const info = await PlataformaComissaoService.get();
+            expect(info.fonte).toBe('tabela');
+            expect(info.historico[0].percentual_plataforma).toBe(12.5);
+        } finally {
+            process.env.MARKETPLACE_COMMISSION_PCT = prev;
+        }
+    });
+
+    it('rejeita percentuais fora de 0–100', async () => {
+        await expect(PlataformaComissaoService.set(vendedor.id, 101)).rejects.toThrow(/entre 0 e 100/);
+        await expect(PlataformaComissaoService.set(vendedor.id, -1)).rejects.toThrow(/entre 0 e 100/);
+    });
+});

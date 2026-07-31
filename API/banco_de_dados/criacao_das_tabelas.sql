@@ -21,6 +21,19 @@ CREATE TABLE usuario (
     website VARCHAR(255),
     pix_key VARCHAR(255),
     pix_key_type VARCHAR(20),
+    -- Número da conta Efí do usuário — favorecido do split nativo Pix (o split
+    -- da Efí só funciona entre contas Efí). NULL = repasse via ledger (o valor
+    -- fica registrado em pagamento_pix.splits e é repassado manualmente).
+    efi_conta VARCHAR(20),
+    -- Configuração de entrega do vendedor: taxa fixa da entrega local feita
+    -- por ele mesmo (0 = grátis; NULL = não oferece entrega local) e opt-in
+    -- de despacho pelos Correios (só vale para produtos enviavel_correios).
+    entrega_local_valor DECIMAL(14,2) DEFAULT 0,
+    envio_correios BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Retirada no local: o comprador busca no endereço do vendedor (frete 0).
+    -- Vale na MESMA área da entrega local — o município de origem mais as
+    -- cidades de entrega_local_cidade. Quem está fora dela não vê a retirada.
+    retirada_local BOOLEAN NOT NULL DEFAULT FALSE,
     banned BOOLEAN NOT NULL DEFAULT FALSE,
     banned_by UUID,
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
@@ -153,6 +166,13 @@ CREATE TABLE grupo (
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
     pix_key VARCHAR(255),
     pix_key_type VARCHAR(20),
+    -- Conta Efí do grupo — favorecido do split nativo Pix. NULL = ledger.
+    efi_conta VARCHAR(20),
+    -- Configuração de entrega — mesma semântica das colunas do usuario.
+    entrega_local_valor DECIMAL(14,2) DEFAULT 0,
+    envio_correios BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Retirada no local — mesma semântica da coluna do usuario.
+    retirada_local BOOLEAN NOT NULL DEFAULT FALSE,
     is_vendedor BOOLEAN DEFAULT FALSE,
     -- Seller working hours — same semantics as usuario's columns: 'horário
     -- dos pedidos' (hours + weekday CSV) gates the grupo's listings in the
@@ -175,6 +195,12 @@ CREATE TABLE grupo (
 );
 
 -- grupo_commission
+-- Histórico append-only do percentual de comissão do grupo — a última linha
+-- por created_at vale. `commission_percent` = % de uma venda com marca do
+-- grupo (produto_venda.grupo_vendedor_id set) que fica com o GRUPO; o
+-- restante (100 − x) vai ao produtor (usuario_vendedor_id). Editável no
+-- perfil do grupo por quem pode gerenciá-lo; o split de cada pagamento é
+-- congelado em pagamento_pix.splits no momento da compra.
 CREATE TABLE grupo_commission (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     grupo_id UUID NOT NULL,
@@ -182,6 +208,26 @@ CREATE TABLE grupo_commission (
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_by UUID NOT NULL
 );
+
+COMMENT ON TABLE grupo_commission IS 'Histórico append-only do percentual de comissão do grupo: a última linha por created_at vale. commission_percent = parte do GRUPO numa venda grupo-branded; 100 − x = parte do produtor.';
+
+-- plataforma_comissao
+-- % da PLATAFORMA em cada venda — definido pelo admin financeiro (grant
+-- financeiro/gerenciar) numa tela própria, em vez de env var. Append-only
+-- como grupo_commission: a última linha por created_at vale; a env
+-- MARKETPLACE_COMMISSION_PCT funciona como fallback enquanto a tabela está
+-- vazia. A divisão de cada pagamento é congelada em pagamento_pix.splits na
+-- compra, então mudar o percentual nunca reescreve vendas passadas.
+CREATE TABLE plataforma_comissao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    commission_percent DECIMAL(5,2) NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_by UUID NOT NULL
+);
+
+CREATE INDEX idx_plataforma_comissao_created ON plataforma_comissao (created_at DESC);
+
+COMMENT ON TABLE plataforma_comissao IS 'Histórico append-only do % da plataforma em cada venda — última linha vale. Editado pelo admin financeiro (grant financeiro/gerenciar); env MARKETPLACE_COMMISSION_PCT é fallback quando vazio.';
 
 -- grupo_nome
 -- Append-only history (no soft-delete columns) — the latest row by
@@ -223,6 +269,26 @@ CREATE TABLE grupo_endereco (
     deleted_at TIMESTAMP(3),
     deleted_by UUID
 );
+
+-- entrega_local_cidade
+-- Cidades onde um vendedor faz entrega LOCAL, além do próprio município.
+-- Exatamente um de (usuario_id, grupo_id) preenchido — a config pertence ao
+-- dono da venda: o grupo num anúncio grupo-branded, senão o usuário. Sem
+-- linhas = entrega local só no município do endereço do vendedor. O
+-- FreteService casa o destino por ibge_code quando ambos têm, senão por
+-- (cidade, uf) normalizados.
+CREATE TABLE entrega_local_cidade (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID,
+    grupo_id UUID,
+    cidade VARCHAR(120) NOT NULL,
+    uf VARCHAR(2) NOT NULL,
+    ibge_code VARCHAR(10),
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK ((usuario_id IS NULL) <> (grupo_id IS NULL))
+);
+CREATE INDEX idx_entrega_local_cidade_usuario ON entrega_local_cidade (usuario_id);
+CREATE INDEX idx_entrega_local_cidade_grupo ON entrega_local_cidade (grupo_id);
 
 -- grupo_imagem
 CREATE TABLE grupo_imagem (
@@ -1007,6 +1073,14 @@ CREATE TABLE produto_venda (
     -- family-farmer status).
     semente_crioula BOOLEAN NOT NULL DEFAULT FALSE,
     is_doacao BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Frete: FALSE (default) = perecível/só entrega local; TRUE = pode ser
+    -- despachado pelos Correios. Peso e dimensões POR UNIDADE alimentam a
+    -- cotação de frete (NULL → defaults na cotação: 500 g e caixa mínima).
+    enviavel_correios BOOLEAN NOT NULL DEFAULT FALSE,
+    peso_gramas INTEGER,
+    altura_cm INTEGER,
+    largura_cm INTEGER,
+    comprimento_cm INTEGER,
     -- Self-attestation that this listing complies with Lei 10.711/2003 (Sementes
     -- e Mudas). Only required when `semente_crioula = true`; the create-produto modal
     -- shows the checkbox conditionally. Recorded as a timestamp (NULL = never
@@ -1264,6 +1338,60 @@ CREATE TABLE documento_imagem (
 CREATE INDEX idx_documento_imagem_autorizacao ON documento_imagem (autorizacao_id);
 
 COMMENT ON TABLE documento_imagem IS 'Image-backed verification documents attached to a usuario_sementes_autorizacao request.';
+
+-- usuario_vendedor_autorizacao
+-- Fila de aprovação manual de VENDEDORES (Tier 0 do onboarding do marketplace).
+-- Todo usuário que quer anunciar qualquer produto passa por aqui uma vez: envia
+-- a solicitação com documentos (CPF etc. — `vendedor_documento_imagem`), um
+-- moderador (grant moderacao/gerenciar) revisa e aprova/rejeita/revoga. Mesmo
+-- shape da usuario_sementes_autorizacao, que continua sendo a fila ESPECÍFICA
+-- para sementes crioulas (Tier 2 — categoria restrita); esta aqui é a fila
+-- GERAL de quem pode vender. "Está aprovado?" = última linha por submitted_at
+-- com status='aprovada'. Tiers seguintes: Tier 1 (receber) = pix_key
+-- configurada; Tier 2 = autorizações por categoria restrita.
+CREATE TABLE usuario_vendedor_autorizacao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    -- pendente   : aguardando revisão do moderador
+    -- aprovada   : revisor aceitou; o usuário pode publicar anúncios
+    -- rejeitada  : documentos insuficientes (rejection_reason preenchido)
+    -- revogada   : moderador revogou uma aprovação anterior
+    status VARCHAR(20) NOT NULL DEFAULT 'pendente'
+        CHECK (status IN ('pendente', 'aprovada', 'rejeitada', 'revogada')),
+    observacao TEXT,
+    submitted_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reviewed_by UUID,
+    reviewed_at TIMESTAMP(3),
+    rejection_reason TEXT
+);
+
+CREATE INDEX idx_usuario_vendedor_autorizacao_user_status
+    ON usuario_vendedor_autorizacao (usuario_id, status);
+CREATE INDEX idx_usuario_vendedor_autorizacao_pending
+    ON usuario_vendedor_autorizacao (status, submitted_at)
+    WHERE status = 'pendente';
+
+COMMENT ON TABLE usuario_vendedor_autorizacao IS 'Fila de aprovação manual de vendedores (Tier 0). Última linha aprovada = vendedor autorizado a anunciar.';
+COMMENT ON COLUMN usuario_vendedor_autorizacao.status IS 'pendente → aprovada/rejeitada/revogada. Última linha aprovada = autorização ativa.';
+
+-- vendedor_documento_imagem
+-- Documentos (imagens) anexados a uma solicitação de aprovação de vendedor —
+-- mesmo pipeline de upload (`imagem`) e mesmo shape da documento_imagem da
+-- fila de sementes, em tabela própria para não tocar o FK daquela fila.
+-- LGPD (minimização): revisar e apagar os documentos após a decisão; o
+-- veredito (status + reviewed_by + reviewed_at) é o que fica.
+CREATE TABLE vendedor_documento_imagem (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    autorizacao_id UUID NOT NULL,
+    imagem_id UUID NOT NULL,
+    descricao VARCHAR(255),
+    uploaded_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_vendedor_documento_imagem_autorizacao
+    ON vendedor_documento_imagem (autorizacao_id);
+
+COMMENT ON TABLE vendedor_documento_imagem IS 'Documentos anexados a uma solicitação de aprovação de vendedor (CPF, comprovantes etc.).';
 
 -- denuncia — generic moderation report against any moderatable target. Replaces
 -- the old denuncia_produto + denuncia_usuario. Exactly one target FK is set
@@ -1862,11 +1990,24 @@ CREATE TABLE compra (
     status VARCHAR(50) DEFAULT 'pending',
     payment_method VARCHAR(50),
     total_amount DECIMAL(14,4),
-    paid_at TIMESTAMP(3)
+    paid_at TIMESTAMP(3),
+    -- Frete escolhido no checkout: 'local' (entrega pelo vendedor, taxa fixa
+    -- dele) ou 'correios' (cotação PAC/SEDEX ou estimativa). O valor entra em
+    -- total_amount mas fica FORA da base de comissão — 100% do produtor.
+    frete_metodo VARCHAR(20),
+    frete_valor DECIMAL(14,2),
+    frete_servico VARCHAR(30),
+    frete_prazo_dias INTEGER,
+    -- Quando o repasse ao vendedor/grupo é liberado. Estampada na CONFIRMAÇÃO
+    -- DE ENTREGA: pedido só de perecíveis → imediato (CDC art. 49 não alcança
+    -- perecíveis); qualquer item não perecível → entrega + 7 dias corridos
+    -- (janela de arrependimento — o prazo conta do RECEBIMENTO).
+    -- NULL = ainda não entregue, o relógio nem começou.
+    liberacao_prevista TIMESTAMP(3)
 );
 
 COMMENT ON TABLE compra IS 'Customer orders. Current state is `status` (denormalized cache); the full who/when transition history — including reverts — lives in compra_status_evento.';
-COMMENT ON COLUMN compra.status IS 'Current order status (cache of the latest compra_status_evento): pending, pago, separado, conferido, entregue, cancelado, reembolsado.';
+COMMENT ON COLUMN compra.status IS 'Current order status (cache of the latest compra_status_evento): pending, pago, separado, conferido, entregue, devolucao_solicitada (arrependimento CDC art. 49 em análise), cancelado, reembolsado.';
 
 -- compra_status_evento (append-only audit log of every status transition).
 -- Source of truth for the order workflow history: each forward step, payment,
@@ -1877,7 +2018,7 @@ CREATE TABLE compra_status_evento (
     compra_id UUID NOT NULL,
     de_status VARCHAR(50),                 -- NULL on the 'criar' (creation) event
     para_status VARCHAR(50) NOT NULL,
-    acao VARCHAR(20) NOT NULL,             -- criar|pagar|separar|conferir|entregar|reverter|cancelar|reembolsar
+    acao VARCHAR(20) NOT NULL,             -- criar|pagar|separar|conferir|entregar|reverter|cancelar|reembolsar|solicitar_devolucao|aceitar_devolucao|recusar_devolucao
     ator_id UUID,                          -- usuario who triggered it; NULL = PIX webhook/system
     nota TEXT,
     criado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -1954,6 +2095,11 @@ CREATE TABLE pagamento_pix (
     seller_amount DECIMAL(14,4),
     platform_amount DECIMAL(14,4),
     splits JSONB,
+    -- Como a divisão foi executada: 'ledger' = registrada em `splits` e
+    -- repassada manualmente; 'psp' = split nativo Efí vinculado à cobrança
+    -- (exige conta Efí de todos os favorecidos).
+    split_mode VARCHAR(10),
+    split_config_id VARCHAR(60),
     last_webhook_type VARCHAR(50),
     last_webhook_payload JSONB,
     last_webhook_at TIMESTAMP(3),
@@ -1965,6 +2111,40 @@ COMMENT ON TABLE pagamento_pix IS 'PIX payment details with webhook integration 
 COMMENT ON COLUMN pagamento_pix.txid IS 'PIX transaction ID from payment provider';
 COMMENT ON COLUMN pagamento_pix.end_to_end_id IS 'PIX end-to-end transaction identifier';
 COMMENT ON COLUMN pagamento_pix.splits IS 'JSON object containing payment split details for marketplace commission';
+COMMENT ON COLUMN pagamento_pix.split_mode IS 'ledger = divisão registrada em `splits` (repasse manual); psp = split nativo Efí vinculado à cobrança.';
+
+-- repasse
+-- Ledger append-only dos repasses EXECUTADOS ao produtor/grupo — um por
+-- (compra × favorecido). A fila de pendências do painel /financeiro é
+-- DERIVADA: compras pagas + entregues + liberacao_prevista vencida, menos as
+-- linhas desta tabela — sem estado duplicado para dessincronizar.
+CREATE TABLE repasse (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    compra_id UUID NOT NULL,
+    -- Exatamente um dos dois: o favorecido é o produtor OU o grupo.
+    usuario_id UUID,
+    grupo_id UUID,
+    valor DECIMAL(14,2) NOT NULL,
+    -- Snapshot da chave no momento do repasse (a do perfil pode mudar depois).
+    pix_key VARCHAR(255),
+    -- pix_manual | efi_envio | simulado (EFI_FAKE em dev)
+    metodo VARCHAR(20) NOT NULL,
+    e2e_id VARCHAR(100),
+    observacao TEXT,
+    pago_por UUID NOT NULL,
+    pago_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_repasse_compra_favorecido UNIQUE (compra_id, usuario_id, grupo_id),
+    CONSTRAINT ck_repasse_favorecido CHECK (
+        (usuario_id IS NOT NULL AND grupo_id IS NULL) OR
+        (usuario_id IS NULL AND grupo_id IS NOT NULL)
+    )
+);
+
+CREATE INDEX idx_repasse_compra ON repasse (compra_id);
+CREATE INDEX idx_repasse_pago_em ON repasse (pago_em DESC);
+
+COMMENT ON TABLE repasse IS 'Ledger append-only dos repasses executados (um por compra × favorecido). Fila de pendências é derivada, não armazenada.';
+COMMENT ON COLUMN pagamento_pix.split_config_id IS 'ID da configuração de split na Efí (/v2/gn/split/config) quando split_mode=psp.';
 COMMENT ON COLUMN pagamento_pix.last_webhook_payload IS 'Last webhook payload received from payment provider';
 COMMENT ON COLUMN pagamento_pix.webhook_count IS 'Total number of webhooks received for this payment';
 
@@ -3375,6 +3555,67 @@ ADD CONSTRAINT fk_documento_imagem_imagem_id
     FOREIGN KEY (imagem_id)
     REFERENCES imagem(id)
     ON DELETE CASCADE;
+
+-- usuario_vendedor_autorizacao FKs (fila de aprovação de vendedores, Tier 0)
+ALTER TABLE usuario_vendedor_autorizacao
+ADD CONSTRAINT fk_vendedor_autorizacao_usuario
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE usuario_vendedor_autorizacao
+ADD CONSTRAINT fk_vendedor_autorizacao_reviewer
+    FOREIGN KEY (reviewed_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+-- vendedor_documento_imagem FKs
+ALTER TABLE vendedor_documento_imagem
+ADD CONSTRAINT fk_vendedor_documento_autorizacao
+    FOREIGN KEY (autorizacao_id)
+    REFERENCES usuario_vendedor_autorizacao(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE vendedor_documento_imagem
+ADD CONSTRAINT fk_vendedor_documento_imagem
+    FOREIGN KEY (imagem_id)
+    REFERENCES imagem(id)
+    ON DELETE CASCADE;
+
+-- plataforma_comissao FK — RESTRICT porque a linha é registro histórico de
+-- quem definiu a comissão; apagar o admin não pode apagar o histórico.
+ALTER TABLE plataforma_comissao
+ADD CONSTRAINT fk_plataforma_comissao_creator
+    FOREIGN KEY (created_by)
+    REFERENCES usuario(id)
+    ON DELETE RESTRICT;
+
+-- repasse FKs — a compra leva o repasse junto (CASCADE); favorecidos viram
+-- NULL se a conta some (o ledger sobrevive); pago_por é RESTRICT porque a
+-- linha é registro de auditoria de quem executou o pagamento.
+ALTER TABLE repasse
+ADD CONSTRAINT fk_repasse_compra
+    FOREIGN KEY (compra_id)
+    REFERENCES compra(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE repasse
+ADD CONSTRAINT fk_repasse_usuario
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE repasse
+ADD CONSTRAINT fk_repasse_grupo
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE repasse
+ADD CONSTRAINT fk_repasse_pago_por
+    FOREIGN KEY (pago_por)
+    REFERENCES usuario(id)
+    ON DELETE RESTRICT;
 
 -- denuncia FKs — one per possible target, all ON DELETE CASCADE so a denúncia
 -- disappears with its target. Plus denunciante/reviewer (usuario) and the

@@ -3,14 +3,19 @@
 // The card visual (seller header, carousel + provenance slides, title, price,
 // description, rating + reviews) is the shared ProdutoCard so it looks exactly
 // like the Mercado storefront card. This page keeps its own richer buy flow —
-// variant picker, "Comprar com PIX", inline PIX box, share — injected through
-// the card's #footer / #title-action slots.
+// variant picker, endereço + frete, "Comprar com PIX", inline PIX box, share —
+// injected through the card's #footer / #title-action slots.
+//
+// Links de "Compras/Vendas feitas" apontam para cá mesmo quando o anúncio já
+// saiu do ar — nesse caso a página mostra o STATUS (pausado / aguardando
+// aprovação / fora do horário / sem estoque) e trava o carrinho e a compra.
 import { ref, computed, onMounted, watch } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { useCartStore } from '../stores/CartStore'
+import { useLocalizacaoComprador } from '../stores/LocalizacaoCompradorStore'
 import { copyText, canWebShare } from '../utils/clipboard'
 import { useChatStore } from '../stores/ChatStore'
 import ProdutoCard from '../components/ProdutoCard.vue'
@@ -28,21 +33,42 @@ interface Produto {
   preco_min: number | null; preco_max: number | null;
   preco: number | null; unidade: string | null; quantidade_disponivel: number;
   ativo: boolean; vendedor: UserRef | null; imagens: ProdutoImg[];
+  grupo_vendedor?: { id: string; username_slug: string | null; nome: string | null } | null;
   avaliacao_media: number | null; avaliacao_count: number;
   vendedor_avaliacao_media: number | null; vendedor_avaliacao_count: number;
   plantio_id: string | null; colheita_id: string | null; processamento_id: string | null;
   plantio: ProvenanciaRef | null; colheita: ProvenanciaRef | null; processamento: ProvenanciaRef | null;
+  // Disponibilidade agora (getById): fora do horário de pedidos do vendedor /
+  // anúncio de grupo ainda sem aprovação.
+  fora_da_janela?: boolean;
+  aprovacao_pendente?: boolean;
 }
 interface ProvenanciaRef {
   id: string; especie_nome: string | null; imagem_url?: string | null;
   data_plantio?: string | null; data_colheita?: string | null; data_processamento?: string | null
 }
 interface PixInfo { status: string; copia_cola: string | null; valor: number | null }
+interface Endereco { id: string; cep: string; logradouro: string | null; bairro: string | null; localidade: string | null; uf: string | null }
+type FreteMetodo = 'local' | 'correios' | 'retirada'
+interface FreteOpcao {
+  metodo: FreteMetodo; valor: number; prazo_dias?: number | null; servico?: string; estimado?: boolean
+  /** Só em 'retirada': onde o comprador busca. */
+  endereco?: string | null
+}
+interface GrupoFrete {
+  usuario_vendedor_id: string | null
+  grupo_vendedor_id: string | null
+  opcoes: FreteOpcao[]
+  itens_sem_entrega: { produto_unidade_tipo_id: string; titulo: string | null; motivo: string }[]
+}
 
 const route = useRoute()
 const router = useRouter()
 const message = useMessage()
 const cartStore = useCartStore()
+// Localização pinada na vitrine — reaproveitada aqui para os selos de entrega
+// local / retirada refletirem a mesma área atendida.
+const localizacao = useLocalizacaoComprador()
 const chatStore = useChatStore()
 
 // Cart stepper updates only via the +/- buttons. `readonly` on the native input
@@ -91,16 +117,31 @@ const variantSel = computed<ProdutoVariante | null>(() => {
 })
 const estoque = computed(() => variantSel.value?.disponivel ?? produto.value?.quantidade_disponivel ?? 0)
 const precoUnit = computed(() => variantSel.value?.preco ?? produto.value?.preco ?? 0)
+
+// ── Status do anúncio ───────────────────────────────────────────────────────
+// Quando o anúncio não está comprável AGORA (o link pode ter vindo de uma
+// compra antiga), a página mostra o motivo e desliga carrinho + compra.
+const statusIndisponivel = computed<string | null>(() => {
+  const p = produto.value
+  if (!p) return null
+  if (!p.ativo) return 'Este anúncio foi pausado ou removido pelo vendedor — não está mais à venda.'
+  if (p.aprovacao_pendente) return 'Este anúncio aguarda a aprovação do grupo — ainda não está à venda.'
+  if (p.fora_da_janela) return 'O vendedor está fora do horário de pedidos agora. Volte mais tarde!'
+  if ((p.quantidade_disponivel ?? 0) < 1) return 'Sem estoque no momento.'
+  return null
+})
+const podeComprar = computed(() => statusIndisponivel.value === null && estoque.value > 0)
+
 // The cart stepper's value IS the selected variant's cart quantity (Mercado's
 // model — +/- updates the cart live). Buy-now uses at least 1.
 const cartQty = computed(() => (variantSel.value ? cartStore.quantityOf(variantSel.value.id) : 0))
 const buyQty = computed(() => Math.max(1, cartQty.value))
 async function setCartQty(v: number | null) {
   const p = produto.value; const variante = variantSel.value
-  if (!p || !variante) return
+  if (!p || !variante || !podeComprar.value) return
   const anterior = cartStore.quantityOf(variante.id)
   const res = await cartStore.setQuantity(
-    { id: p.id, titulo: p.titulo, vendedor: p.vendedor },
+    { id: p.id, titulo: p.titulo, vendedor: p.vendedor, grupo_vendedor: p.grupo_vendedor ?? null },
     { id: variante.id, unidade: variante.unidade, quantidade_por_unidade: variante.quantidade_por_unidade, rotulo: variante.rotulo, preco: variante.preco, disponivel: variante.disponivel },
     v,
   )
@@ -110,12 +151,74 @@ async function setCartQty(v: number | null) {
   }
 }
 
+// ── Endereço + frete (compra direta) ────────────────────────────────────────
+// O frete é avaliado no servidor (POST /auth/compras/frete) para o item/qty
+// atuais e o endereço escolhido; a escolha vai no POST /auth/compras e o valor
+// entra no Pix (o backend recalcula — nunca confia no cliente). Sem endereço:
+// retirada/combinação direta, sem frete (comportamento antigo).
+const enderecos = ref<Endereco[]>([])
+const enderecoSel = ref<string | null>(null)
+const freteGrupo = ref<GrupoFrete | null>(null)
+const freteMetodoSel = ref<FreteMetodo | null>(null)
+const avaliandoFrete = ref(false)
+
+function enderecoLabel(e: Endereco): string {
+  const cidade = e.localidade && e.uf ? `${e.localidade}/${e.uf}` : e.localidade ?? ''
+  return [e.logradouro, e.bairro, cidade].filter(Boolean).join(', ') || e.cep
+}
+const enderecoOptions = computed(() => [
+  { label: '— retirada / combinar com o vendedor —', value: null },
+  ...enderecos.value.map((e) => ({ label: enderecoLabel(e), value: e.id })),
+])
+async function loadEnderecos() {
+  try {
+    const r = await api.get('/auth/profile/enderecos')
+    if (r.ok) enderecos.value = await r.json()
+    // Endereço padrão = o primeiro do comprador — o frete configurado pelo
+    // vendedor/grupo entra no Pix por default; retirada é escolha explícita.
+    if (enderecoSel.value == null && enderecos.value.length > 0) {
+      enderecoSel.value = enderecos.value[0].id
+    }
+  } catch { /* sem endereços — só retirada */ }
+}
+
+const freteOpcaoSel = computed<FreteOpcao | null>(() =>
+  freteGrupo.value?.opcoes.find((o) => o.metodo === freteMetodoSel.value) ?? null,
+)
+const semEntrega = computed(() => (freteGrupo.value?.itens_sem_entrega.length ?? 0) > 0)
+const totalComFrete = computed(() => precoUnit.value * buyQty.value + (freteOpcaoSel.value?.valor ?? 0))
+
+async function avaliarFrete() {
+  freteGrupo.value = null
+  freteMetodoSel.value = null
+  const v = variantSel.value
+  if (!v || !enderecoSel.value || !podeComprar.value) return
+  avaliandoFrete.value = true
+  try {
+    const r = await api.post('/auth/compras/frete', {
+      itens: [{ produto_unidade_tipo_id: v.id, quantidade: buyQty.value }],
+      endereco_id: enderecoSel.value,
+    })
+    if (!r.ok) return
+    const aval = (await r.json()) as { grupos: GrupoFrete[] }
+    freteGrupo.value = aval.grupos?.[0] ?? null
+    freteMetodoSel.value = freteGrupo.value?.opcoes[0]?.metodo ?? null
+  } catch { /* avaliação de frete nunca bloqueia a página */ }
+  finally { avaliandoFrete.value = false }
+}
+watch([enderecoSel, variantSelId, buyQty], () => { void avaliarFrete() })
+
 async function carregar(id: string) {
   loading.value = true
   notFound.value = false
   pix.value = null
   try {
-    const r = await api.get(`/auth/produtos/${id}`)
+    // Mesmo pin da vitrine: sem ele o backend não sabe se entrega local e
+    // retirada no local alcançam este comprador, e o selo fica "a confirmar".
+    const params = new URLSearchParams()
+    localizacao.aplicarParams(params)
+    const qs = params.toString()
+    const r = await api.get(`/auth/produtos/${id}${qs ? `?${qs}` : ''}`)
     if (!r.ok) { notFound.value = true; return }
     const p = await r.json() as Produto
     produto.value = p
@@ -131,11 +234,26 @@ async function carregar(id: string) {
 async function comprar() {
   const v = variantSel.value
   if (!v) { message.error('Selecione uma variante'); return }
+  if (!podeComprar.value) return
+  if (enderecoSel.value && semEntrega.value) {
+    message.error('Este produto não tem opção de entrega para o endereço escolhido')
+    return
+  }
   comprando.value = true
   try {
-    const r = await api.post('/auth/compras', { produto_unidade_tipo_id: v.id, quantidade: buyQty.value })
+    // Frete escolhido entra no Pix; sem endereço é retirada (sem frete).
+    const r = await api.post('/auth/compras', {
+      produto_unidade_tipo_id: v.id,
+      quantidade: buyQty.value,
+      endereco_id: enderecoSel.value,
+      frete_metodo: enderecoSel.value ? freteMetodoSel.value : null,
+    })
     if (r.status === 503) { message.error('Pagamento PIX não está configurado neste servidor'); return }
-    if (!r.ok) { message.error('Não foi possível criar o pedido'); return }
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível criar o pedido')
+      return
+    }
     const compra = await r.json()
     pix.value = compra.pix ?? null
     message.success('Pedido criado! Use o PIX abaixo para pagar.')
@@ -160,7 +278,7 @@ async function compartilhar() {
   else message.info(url, { duration: 10000 }) // couldn't copy — show it to copy manually
 }
 
-onMounted(() => carregar(String(route.params.id)))
+onMounted(() => { void carregar(String(route.params.id)); void loadEnderecos() })
 // Support client-side navigation between two product pages.
 watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
 
@@ -173,13 +291,13 @@ useBackButtonClose(showChat)
     <button class="voltar" @click="router.push({ name: 'mercado' })">← Voltar à feirinha</button>
 
     <n-spin v-if="loading" />
-    <n-empty v-else-if="notFound || !produto" description="Produto não encontrado" />
+    <n-empty v-else-if="notFound || !produto" description="Produto não encontrado — o anúncio pode ter sido removido" />
 
     <!--
       The card shell matches Mercado exactly. `clickable=false` (we're already on
       the product page), `show-stepper=false` and `show-avaliar=false` because the
       buy flow + rating live elsewhere; the footer slot carries the variant
-      picker, the Comprar-com-PIX action and the inline PIX box.
+      picker, endereço + frete, the Comprar-com-PIX action and the inline PIX box.
     -->
     <ProdutoCard
       v-else
@@ -197,12 +315,23 @@ useBackButtonClose(showChat)
       </template>
 
       <template #footer>
+        <!-- Status: anúncio pausado / aguardando aprovação / fora do horário /
+             sem estoque — mostra o motivo e trava carrinho + compra. -->
+        <n-alert
+          v-if="statusIndisponivel"
+          type="warning"
+          :show-icon="true"
+          style="margin-top: 10px;"
+        >
+          {{ statusIndisponivel }}
+        </n-alert>
+
         <!-- Variant picker (multi-variant) or a simple stock line. -->
         <div v-if="(produto.variantes?.length ?? 0) > 1" class="variantes">
           <label class="campo-label">Escolha a variante</label>
           <n-radio-group v-model:value="variantSelId" size="small">
             <n-space vertical :size="6" style="width: 100%;">
-              <n-radio v-for="v in produto.variantes" :key="v.id" :value="v.id" :disabled="v.disponivel < 1 || !v.ativo" style="width: 100%;">
+              <n-radio v-for="v in produto.variantes" :key="v.id" :value="v.id" :disabled="v.disponivel < 1 || !v.ativo || !podeComprar" style="width: 100%;">
                 <span class="variante-row">
                   <span>{{ v.rotulo ?? (v.quantidade_por_unidade != null ? `${v.quantidade_por_unidade} ${v.unidade}` : v.unidade) }}</span>
                   <span>{{ formatBRL(v.preco) }}</span>
@@ -220,7 +349,7 @@ useBackButtonClose(showChat)
             :value="cartQty"
             :min="0"
             :max="Math.max(0, estoque)"
-            :disabled="estoque < 1"
+            :disabled="estoque < 1 || !podeComprar"
             :show-button="true"
             button-placement="both"
             :input-props="noKeyboardInput"
@@ -229,8 +358,52 @@ useBackButtonClose(showChat)
             @update:value="setCartQty"
           />
         </div>
-        <n-button type="primary" block :loading="comprando" :disabled="estoque < 1" style="margin-top: 8px;" @click="comprar">
-          Comprar com PIX · {{ formatBRL(precoUnit * buyQty) }}
+
+        <!-- Endereço de entrega + frete da compra direta. -->
+        <template v-if="podeComprar">
+          <div class="campo" style="margin-top: 10px;">
+            <label class="campo-label">Endereço de entrega</label>
+            <n-select v-model:value="enderecoSel" :options="enderecoOptions" size="small" />
+          </div>
+          <n-spin v-if="avaliandoFrete" size="small" style="margin-top: 6px;" />
+          <template v-else-if="enderecoSel && freteGrupo">
+            <n-alert v-if="semEntrega" type="warning" :show-icon="false" style="margin-top: 6px;">
+              {{ freteGrupo.itens_sem_entrega[0]?.motivo ?? 'Sem opção de entrega para este endereço' }}
+            </n-alert>
+            <n-radio-group v-else-if="freteGrupo.opcoes.length > 0" v-model:value="freteMetodoSel" size="small" style="margin-top: 6px;">
+              <n-space vertical :size="4">
+                <n-radio v-for="op in freteGrupo.opcoes" :key="op.metodo" :value="op.metodo">
+                  <template v-if="op.metodo === 'local'">
+                    <strong>Entrega local pelo vendedor</strong>
+                    — {{ op.valor === 0 ? 'grátis' : formatBRL(op.valor) }}
+                  </template>
+                  <!-- Retirada: sem frete; o comprador busca no endereço abaixo. -->
+                  <template v-else-if="op.metodo === 'retirada'">
+                    <strong>Retirada no local</strong> — sem frete
+                    <div v-if="op.endereco" class="frete-retirada-endereco">📍 {{ op.endereco }}</div>
+                  </template>
+                  <template v-else>
+                    <strong>Correios{{ op.servico && op.servico !== 'estimado' ? ` (${op.servico})` : '' }}</strong>
+                    — {{ formatBRL(op.valor) }}
+                    <span v-if="op.prazo_dias"> · {{ op.prazo_dias }} dia(s)</span>
+                    <n-tag v-if="op.estimado" size="tiny" type="warning" style="margin-left: 6px;">estimado</n-tag>
+                  </template>
+                </n-radio>
+              </n-space>
+            </n-radio-group>
+          </template>
+        </template>
+
+        <n-button
+          type="primary"
+          block
+          :loading="comprando"
+          :disabled="estoque < 1 || !podeComprar || (!!enderecoSel && semEntrega)"
+          style="margin-top: 8px;"
+          @click="comprar"
+        >
+          Comprar com PIX · {{ formatBRL(totalComFrete) }}
+          <template v-if="freteOpcaoSel && freteOpcaoSel.valor > 0"> (com frete)</template>
         </n-button>
 
         <!-- PIX shown inline after a successful purchase. -->
@@ -263,8 +436,8 @@ useBackButtonClose(showChat)
   padding: 8px 0
   font-size: 0.9rem
 
-// Footer-slot controls (variant picker + buy + PIX). The card visual itself is
-// styled inside ProdutoCard.vue.
+// Footer-slot controls (variant picker + endereço/frete + buy + PIX). The card
+// visual itself is styled inside ProdutoCard.vue.
 .variantes
   margin-top: 6px
 
@@ -285,6 +458,12 @@ useBackButtonClose(showChat)
   font-size: 0.82rem
   color: rgba(255, 255, 255, 0.55)
   margin-top: 6px
+
+// Endereço da retirada, dentro do radio de escolha de entrega.
+.frete-retirada-endereco
+  font-size: 0.78rem
+  color: rgba(255, 255, 255, 0.6)
+  margin-top: 2px
 
 .muted
   color: rgba(255, 255, 255, 0.5)

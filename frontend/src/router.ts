@@ -15,6 +15,7 @@ declare module 'vue-router' {
     requiresLegal?: boolean
     requiresPlantaAdmin?: boolean
     requiresModeration?: boolean
+    requiresFinanceiro?: boolean
     requiresGuest?: boolean
   }
 }
@@ -73,6 +74,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/g/:slug',                name: 'grupo-publico',   component: () => import('./views/GrupoPublico.vue') },
   { path: '/seguranca',       name: 'seguranca',       component: () => import('./views/SecurityDashboard.vue'), meta: { requiresAuth: true, requiresAdmin: true } },
   { path: '/moderacao',       name: 'moderacao',       component: () => import('./views/Moderacao.vue'),        meta: { requiresAuth: true, requiresModeration: true } },
+  { path: '/financeiro',      name: 'financeiro',      component: () => import('./views/AdminFinanceiro.vue'),  meta: { requiresAuth: true, requiresFinanceiro: true } },
   { path: '/reset-password',  name: 'reset-password',  component: () => import('./views/ResetPassword.vue') },
   { path: '/2fa-recovery',    name: '2fa-recovery',    component: () => import('./views/TwoFactorRecovery.vue') },
   { path: '/verify-email',    name: 'verify-email',    component: () => import('./views/VerifyEmail.vue') },
@@ -111,6 +113,9 @@ router.beforeEach(async (to) => {
     return { name: 'perfil' }
   }
   if (to.meta.requiresModeration && !authStore.hasModerationAccess) {
+    return { name: 'perfil' }
+  }
+  if (to.meta.requiresFinanceiro && !authStore.hasFinanceiroAccess) {
     return { name: 'perfil' }
   }
   if (to.meta.requiresGuest && authStore.isAuthenticated) {

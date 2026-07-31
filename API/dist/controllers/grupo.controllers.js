@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.updateGrupo = exports.updateGrupoHorarios = exports.updateGrupoBio = exports.getMinhasPermissoesGrupo = exports.getGrupoPublicoBySlug = exports.getGrupo = exports.listMyGrupos = exports.createGrupo = void 0;
+exports.setGrupoComissao = exports.getGrupoComissao = exports.updateGrupo = exports.updateGrupoHorarios = exports.updateGrupoBio = exports.getMinhasPermissoesGrupo = exports.getGrupoPublicoBySlug = exports.getGrupo = exports.listMyGrupos = exports.createGrupo = void 0;
 const grupoService_1 = require("../services/grupo/grupoService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
@@ -120,7 +120,7 @@ const updateGrupo = async (req, res) => {
             res.status(401).json({ error: 'Usuário não autenticado' });
             return;
         }
-        const { slug, cnpj, pix_key, pix_key_type, is_vendedor } = req.body ?? {};
+        const { slug, cnpj, pix_key, pix_key_type, efi_conta, is_vendedor } = req.body ?? {};
         const update = {};
         if (slug !== undefined)
             update.slug = typeof slug === 'string' ? slug : null;
@@ -130,8 +130,21 @@ const updateGrupo = async (req, res) => {
             update.pix_key = typeof pix_key === 'string' ? pix_key : null;
         if (pix_key_type !== undefined)
             update.pix_key_type = typeof pix_key_type === 'string' ? pix_key_type : null;
+        if (efi_conta !== undefined)
+            update.efi_conta = typeof efi_conta === 'string' ? efi_conta : null;
         if (typeof is_vendedor === 'boolean')
             update.is_vendedor = is_vendedor;
+        const { entrega_local_valor, envio_correios, retirada_local, entrega_cidades } = req.body ?? {};
+        if (entrega_local_valor !== undefined) {
+            update.entrega_local_valor = entrega_local_valor === null ? null : Number(entrega_local_valor);
+        }
+        if (typeof envio_correios === 'boolean')
+            update.envio_correios = envio_correios;
+        if (typeof retirada_local === 'boolean')
+            update.retirada_local = retirada_local;
+        if (entrega_cidades !== undefined) {
+            update.entrega_cidades = Array.isArray(entrega_cidades) ? entrega_cidades : [];
+        }
         const grupo = await grupoService_1.GrupoService.update(req.params.grupoId, String(req.user.id), update);
         res.status(200).json({ message: 'Grupo atualizado', grupo });
     }
@@ -140,4 +153,33 @@ const updateGrupo = async (req, res) => {
     }
 };
 exports.updateGrupo = updateGrupo;
+/** Split de pagamento do grupo — leitura (qualquer membro). */
+const getGrupoComissao = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        res.status(200).json(await grupoService_1.GrupoService.getComissao(req.params.grupoId, String(req.user.id)));
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.getGrupoComissao = getGrupoComissao;
+/** Split de pagamento do grupo — alteração (quem gerencia o perfil). */
+const setGrupoComissao = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        const data = await grupoService_1.GrupoService.setComissao(req.params.grupoId, String(req.user.id), Number(req.body?.percentual_grupo));
+        res.status(200).json({ message: 'Comissão do grupo atualizada', ...data });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.setGrupoComissao = setGrupoComissao;
 //# sourceMappingURL=grupo.controllers.js.map

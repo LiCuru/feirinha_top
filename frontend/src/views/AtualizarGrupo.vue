@@ -247,6 +247,54 @@
                                 style="flex: 1; min-width: 200px;"
                             />
                         </n-space>
+                        <n-input
+                            v-model:value="basicForm.efi_conta"
+                            placeholder="Conta Efí (opcional — habilita o split automático no Pix)"
+                            :disabled="!grupo.can_manage || basicSaving"
+                            maxlength="25"
+                        />
+                        <!-- Entrega: taxa fixa da entrega local + opt-in Correios. -->
+                        <n-space align="center">
+                            <n-checkbox v-model:checked="basicForm.entrega_local_ativa" :disabled="!grupo.can_manage || basicSaving">
+                                Fazemos entrega local
+                            </n-checkbox>
+                            <n-input-number
+                                v-if="basicForm.entrega_local_ativa"
+                                v-model:value="basicForm.entrega_local_valor"
+                                :min="0"
+                                :step="0.5"
+                                :disabled="!grupo.can_manage || basicSaving"
+                                placeholder="0 = grátis"
+                                style="width: 160px;"
+                            >
+                                <template #prefix>R$</template>
+                            </n-input-number>
+                        </n-space>
+                        <template v-if="basicForm.entrega_local_ativa">
+                            <p class="split-explicacao" style="margin: 0;">
+                                Cidades onde o grupo entrega — além do próprio município (do
+                                endereço do grupo). O comprador só vê a entrega local se
+                                estiver numa delas.
+                            </p>
+                            <EntregaCidadesPicker
+                                v-model="basicForm.entrega_cidades"
+                                :disabled="!grupo.can_manage || basicSaving"
+                            />
+                        </template>
+                        <n-checkbox v-model:checked="basicForm.envio_correios" :disabled="!grupo.can_manage || basicSaving">
+                            Despachamos pelos Correios (produtos não perecíveis)
+                        </n-checkbox>
+                        <!-- Retirada: frete 0, na MESMA área da entrega do grupo
+                             (município do grupo + cidades declaradas) — cobre
+                             até os perecíveis de quem está nessa região. -->
+                        <n-checkbox v-model:checked="basicForm.retirada_local" :disabled="!grupo.can_manage || basicSaving">
+                            Aceitamos retirada no local (o comprador busca no endereço do grupo)
+                        </n-checkbox>
+                        <p v-if="basicForm.retirada_local" class="split-explicacao" style="margin: 0;">
+                            Sem frete, para compradores do município do grupo e das
+                            cidades que vocês atendem. O endereço do grupo aparece
+                            para o comprador na hora de escolher a entrega.
+                        </p>
                         <n-switch v-model:value="basicForm.is_vendedor" :disabled="!grupo.can_manage || basicSaving">
                             <template #checked>É vendedor</template>
                             <template #unchecked>Não é vendedor</template>
@@ -260,6 +308,47 @@
                             @click="handleSaveBasic"
                         >
                             Salvar dados básicos
+                        </n-button>
+                    </n-space>
+                </n-card>
+            </div>
+
+            <!-- ── Split de pagamento (comissão do grupo) ── -->
+            <div class="container">
+                <h2 class="subtitulo">Split de pagamento</h2>
+            </div>
+            <div class="container">
+                <n-card class="grupo-card" size="small">
+                    <n-space vertical size="medium">
+                        <p class="split-explicacao">
+                            Em cada venda com a marca do grupo, esta porcentagem fica com o
+                            <strong>grupo</strong> e o restante vai para o
+                            <strong>produtor</strong> que anunciou. A divisão de cada pedido é
+                            congelada no momento da compra — mudar o percentual não afeta
+                            vendas passadas.
+                        </p>
+                        <n-space align="center">
+                            <n-input-number
+                                v-model:value="comissaoForm"
+                                :min="0"
+                                :max="100"
+                                :step="0.5"
+                                :disabled="!grupo.can_manage || comissaoSaving"
+                                style="width: 140px;"
+                            >
+                                <template #suffix>%</template>
+                            </n-input-number>
+                            <n-tag type="info">Grupo: {{ comissaoForm ?? 0 }}%</n-tag>
+                            <n-tag type="success">Produtor: {{ (100 - (comissaoForm ?? 0)).toFixed(1).replace(/\.0$/, '') }}%</n-tag>
+                        </n-space>
+                        <n-button
+                            v-if="grupo.can_manage"
+                            type="primary"
+                            :loading="comissaoSaving"
+                            :disabled="comissaoForm === comissaoOriginal || comissaoForm == null"
+                            @click="salvarComissao"
+                        >
+                            Salvar split
                         </n-button>
                     </n-space>
                 </n-card>
@@ -282,6 +371,7 @@ import { useGrupoHorarios } from '../utils/useGrupoHorarios'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import GrupoPerfil from '../components/GrupoPerfil.vue'
 import AcessoTag from '../components/AcessoTag.vue'
+import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
 
@@ -292,6 +382,10 @@ interface GrupoData {
   created_by: string | null
   pix_key: string | null
   pix_key_type: string | null
+  efi_conta: string | null
+  entrega_local_valor: number | string | null
+  envio_correios: boolean
+  retirada_local: boolean
   is_vendedor: boolean
   nome: string | null
   can_manage: boolean
@@ -363,7 +457,16 @@ const basicForm = ref({
   cnpj: '',
   pix_key: '',
   pix_key_type: null as string | null,
+  efi_conta: '',
   is_vendedor: false,
+  // Entrega: ativa + valor (null no backend = não oferece; 0 = grátis).
+  entrega_local_ativa: true,
+  entrega_local_valor: 0 as number | null,
+  envio_correios: false,
+  // Retirada no local: o comprador busca no endereço do grupo.
+  retirada_local: false,
+  // Cidades atendidas na entrega local (replace-all no PUT).
+  entrega_cidades: [] as EntregaCidade[],
 })
 const originalBasic = ref({ ...basicForm.value })
 const basicSaving = ref(false)
@@ -450,14 +553,42 @@ async function loadGrupo() {
       cnpj:         data.cnpj ?? '',
       pix_key:      data.pix_key ?? '',
       pix_key_type: data.pix_key_type ?? null,
+      efi_conta:    data.efi_conta ?? '',
       is_vendedor:  Boolean(data.is_vendedor),
+      entrega_local_ativa: data.entrega_local_valor != null,
+      entrega_local_valor: data.entrega_local_valor != null ? Number(data.entrega_local_valor) : 0,
+      envio_correios: Boolean(data.envio_correios),
+      retirada_local: Boolean(data.retirada_local),
+      entrega_cidades: Array.isArray(data.entrega_cidades) ? data.entrega_cidades : [],
     }
     originalBasic.value = { ...basicForm.value }
+    // Split de pagamento — getById já devolve o percentual vigente.
+    comissaoForm.value = Number(data.comissao_percent ?? 0)
+    comissaoOriginal.value = comissaoForm.value
   } catch {
     message.error('Erro de conexão')
   } finally {
     grupoLoading.value = false
   }
+}
+
+// ── Split de pagamento (comissão do grupo) ──
+const comissaoForm = ref<number | null>(0)
+const comissaoOriginal = ref<number | null>(0)
+const comissaoSaving = ref(false)
+
+async function salvarComissao() {
+  if (comissaoForm.value == null) return
+  comissaoSaving.value = true
+  try {
+    const res = await api.put(`/auth/grupos/${grupoId.value}/comissao`, { percentual_grupo: comissaoForm.value })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Erro ao salvar split'); return }
+    comissaoForm.value = Number(data.percentual_grupo ?? comissaoForm.value)
+    comissaoOriginal.value = comissaoForm.value
+    message.success('Split de pagamento atualizado')
+  } catch { message.error('Erro de conexão') }
+  finally  { comissaoSaving.value = false }
 }
 
 async function loadLogo() {
@@ -549,7 +680,18 @@ async function handleSaveBasic() {
     if (basicForm.value.cnpj         !== originalBasic.value.cnpj)         body.cnpj         = basicForm.value.cnpj.trim()         || null
     if (basicForm.value.pix_key      !== originalBasic.value.pix_key)      body.pix_key      = basicForm.value.pix_key.trim()      || null
     if (basicForm.value.pix_key_type !== originalBasic.value.pix_key_type) body.pix_key_type = basicForm.value.pix_key_type        || null
+    if (basicForm.value.efi_conta    !== originalBasic.value.efi_conta)    body.efi_conta    = basicForm.value.efi_conta.trim()    || null
     if (basicForm.value.is_vendedor  !== originalBasic.value.is_vendedor)  body.is_vendedor  = basicForm.value.is_vendedor
+    // Entrega: desmarcar "entrega local" grava null (não oferece).
+    if (basicForm.value.entrega_local_ativa !== originalBasic.value.entrega_local_ativa
+        || basicForm.value.entrega_local_valor !== originalBasic.value.entrega_local_valor) {
+      body.entrega_local_valor = basicForm.value.entrega_local_ativa ? (basicForm.value.entrega_local_valor ?? 0) : null
+    }
+    if (basicForm.value.envio_correios !== originalBasic.value.envio_correios) body.envio_correios = basicForm.value.envio_correios
+    if (basicForm.value.retirada_local !== originalBasic.value.retirada_local) body.retirada_local = basicForm.value.retirada_local
+    if (JSON.stringify(basicForm.value.entrega_cidades) !== JSON.stringify(originalBasic.value.entrega_cidades)) {
+      body.entrega_cidades = basicForm.value.entrega_cidades
+    }
 
     const res = await api.put(`/auth/grupos/${grupoId.value}`, body)
     const data = await res.json().catch(() => ({}))
@@ -559,7 +701,13 @@ async function handleSaveBasic() {
       cnpj:         data.grupo.cnpj ?? '',
       pix_key:      data.grupo.pix_key ?? '',
       pix_key_type: data.grupo.pix_key_type ?? null,
+      efi_conta:    data.grupo.efi_conta ?? '',
       is_vendedor:  Boolean(data.grupo.is_vendedor),
+      entrega_local_ativa: data.grupo.entrega_local_valor != null,
+      entrega_local_valor: data.grupo.entrega_local_valor != null ? Number(data.grupo.entrega_local_valor) : 0,
+      envio_correios: Boolean(data.grupo.envio_correios),
+      retirada_local: Boolean(data.grupo.retirada_local),
+      entrega_cidades: Array.isArray(data.grupo.entrega_cidades) ? data.grupo.entrega_cidades : [],
     }
     originalBasic.value = { ...basicForm.value }
     message.success('Dados atualizados')
@@ -866,4 +1014,9 @@ h1
         width: 50vw
         margin: auto
         margin-bottom: 2rem
+
+.split-explicacao
+    margin: 0
+    font-size: 0.9rem
+    opacity: 0.85
 </style>

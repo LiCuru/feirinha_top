@@ -36,12 +36,36 @@ interface EfiChargeResult {
     expiracaoSegundos: number;
 }
 
+/** One favorecido of a PSP-level split. Efí only splits between Efí accounts:
+ *  `conta` is the favorecido's Efí account number (usuario.efi_conta /
+ *  grupo.efi_conta) and exactly one of cpf/cnpj identifies the holder. */
+export interface EfiSplitRepasse {
+    /** Share of the charge, in percent (two decimals ok, e.g. 12.5). */
+    percent: number;
+    favorecido: { cpf?: string; cnpj?: string; conta: string };
+}
+
 let cachedToken: { value: string; expiresAt: number } | null = null;
 let cachedAgent: https.Agent | null = null;
 
 export class EfiPixService {
+    /**
+     * Modo SIMULADO (`EFI_FAKE=true`): gera cobranças Pix falsas, sem rede e
+     * sem credenciais, para clicar o fluxo de compra inteiro em dev. O QR é um
+     * BR Code sintético — nenhum banco o reconhece. A confirmação vem do
+     * endpoint de simulação (POST /auth/dev/pagamento/:txid/pagar), que passa
+     * pelo MESMO caminho do webhook real.
+     *
+     * Bloqueado em produção: NODE_ENV=production ignora o flag, para nunca
+     * existir um "pagar de graça" num ambiente real.
+     */
+    static isFake(): boolean {
+        return process.env.EFI_FAKE === 'true' && process.env.NODE_ENV !== 'production';
+    }
+
     /** True only when every credential needed to talk to Efí is present. */
     static isConfigured(): boolean {
+        if (this.isFake()) return true;
         return Boolean(
             process.env.EFI_CLIENT_ID &&
                 process.env.EFI_CLIENT_SECRET &&
@@ -116,10 +140,21 @@ export class EfiPixService {
         if (!this.isConfigured()) {
             throw new AppError(503, 'Pagamento PIX (Efí) não configurado no servidor', 'EFI_NOT_CONFIGURED');
         }
-        const token = await this.getToken();
         const txid = args.txid ?? this.newTxid();
         const expiracaoSegundos = args.expiracaoSegundos ?? 3600;
         const valor = (args.valorCentavos / 100).toFixed(2);
+
+        // Modo simulado: devolve um BR Code sintético (mesmo formato geral do
+        // Pix copia-e-cola, com o txid embutido) sem tocar a rede.
+        if (this.isFake()) {
+            const pixCopiaCola =
+                `00020126FAKE-SANDBOX-FEIRINHA` +
+                `52040000530398654${valor.length.toString().padStart(2, '0')}${valor}` +
+                `5802BR5913Feirinha Dev6009SAO PAULO62${txid.length.toString().padStart(2, '0')}${txid}6304FAKE`;
+            return { txid, locId: null, pixCopiaCola, qrcodeImagem: null, expiracaoSegundos };
+        }
+
+        const token = await this.getToken();
 
         const cob = await axios.put(
             `${this.baseUrl()}/v2/cob/${txid}`,
@@ -167,6 +202,9 @@ export class EfiPixService {
      * cob status is CONCLUIDA.
      */
     static async isCharguePaid(txid: string): Promise<boolean> {
+        // No modo simulado a confirmação vem do endpoint de simulação, que já
+        // é a fonte da verdade — o read-back sempre confirma.
+        if (this.isFake()) return true;
         if (!this.isConfigured()) return false;
         const token = await this.getToken();
         const { data } = await axios.get(`${this.baseUrl()}/v2/cob/${txid}`, {
@@ -180,6 +218,131 @@ export class EfiPixService {
     /** A fresh devolução (refund) id: 32 hex chars (Efí's [A-Za-z0-9]{1,35}). */
     static newRefundId(): string {
         return randomUUID().replace(/-/g, '');
+    }
+
+    // ── Split de pagamento (PSP-level) ─────────────────────────────────────────
+    //
+    // Efí's payment split runs INSIDE the PSP: the charge settles already
+    // divided between Efí accounts (max 20 favorecidos, never your own
+    // account — the platform's share is `minhaParte`). That means it only
+    // works when every favorecido has an Efí account (usuario.efi_conta /
+    // grupo.efi_conta). When they don't, CompraService falls back to the
+    // ledger split (amounts recorded in pagamento_pix.splits, paid out
+    // manually) — the sale is never blocked by a missing conta.
+
+    /** PSP-level split is opt-in on top of the base Efí config. Nunca no modo
+     *  simulado — sem Efí de verdade não há contas para dividir; a divisão
+     *  continua registrada no ledger (pagamento_pix.splits). */
+    static isSplitEnabled(): boolean {
+        if (this.isFake()) return false;
+        return this.isConfigured() && process.env.EFI_SPLIT_ENABLED === 'true';
+    }
+
+    /**
+     * Create a reusable split configuration (`POST /v2/gn/split/config`).
+     * `minhaParte` (the platform's share) is 100 − Σ repasses, computed here so
+     * callers only describe the repasses. Returns the config id to be attached
+     * to charges via `attachSplitToCob`.
+     */
+    static async createSplitConfig(descricao: string, repasses: EfiSplitRepasse[]): Promise<string> {
+        if (!this.isSplitEnabled()) {
+            throw new AppError(503, 'Split de pagamento Efí não habilitado no servidor', 'EFI_SPLIT_DISABLED');
+        }
+        if (repasses.length === 0 || repasses.length > 19) {
+            throw new AppError(400, 'Split exige entre 1 e 19 repasses', 'EFI_SPLIT_REPASSES');
+        }
+        const somaRepasses = repasses.reduce((s, r) => s + r.percent, 0);
+        const minhaParte = Math.round((100 - somaRepasses) * 100) / 100;
+        if (minhaParte < 0) {
+            throw new AppError(400, 'Repasses do split somam mais de 100%', 'EFI_SPLIT_PCT');
+        }
+        const token = await this.getToken();
+        const { data } = await axios.post(
+            `${this.baseUrl()}/v2/gn/split/config`,
+            {
+                descricao: descricao.slice(0, 80),
+                lancamento: { imediato: true },
+                split: {
+                    // A tarifa da cobrança fica com a conta da plataforma.
+                    divisaoTarifa: 'assumir_total',
+                    minhaParte: { tipo: 'porcentagem', valor: minhaParte.toFixed(2) },
+                    repasses: repasses.map((r) => ({
+                        tipo: 'porcentagem',
+                        valor: r.percent.toFixed(2),
+                        favorecido: r.favorecido,
+                    })),
+                },
+            },
+            {
+                httpsAgent: this.agent(),
+                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                timeout: 15000,
+            },
+        );
+        const id = data?.id as string | undefined;
+        if (!id) throw new AppError(502, 'Efí não retornou o id da configuração de split', 'EFI_SPLIT_NO_ID');
+        return id;
+    }
+
+    /** Link a split config to an immediate charge (`PUT /v2/gn/split/cob/:txid/vinculo/:id`). */
+    static async attachSplitToCob(txid: string, splitConfigId: string): Promise<void> {
+        if (!this.isSplitEnabled()) {
+            throw new AppError(503, 'Split de pagamento Efí não habilitado no servidor', 'EFI_SPLIT_DISABLED');
+        }
+        const token = await this.getToken();
+        await axios.put(
+            `${this.baseUrl()}/v2/gn/split/cob/${txid}/vinculo/${splitConfigId}`,
+            undefined,
+            {
+                httpsAgent: this.agent(),
+                headers: { Authorization: `Bearer ${token}` },
+                timeout: 15000,
+            },
+        );
+    }
+
+    // ── Envio Pix (repasses automatizados) ─────────────────────────────────────
+
+    /**
+     * O Envio Pix (pagar alguém a partir do saldo da conta Efí) é um escopo à
+     * parte (`pix.send`), habilitado na aplicação junto com EFI_ENVIO_ENABLED.
+     * No modo simulado o envio "funciona" sem rede — o painel /financeiro fica
+     * clicável em dev.
+     */
+    static isEnvioEnabled(): boolean {
+        if (this.isFake()) return true;
+        return this.isConfigured() && process.env.EFI_ENVIO_ENABLED === 'true';
+    }
+
+    /**
+     * Envia um Pix do saldo da conta (Efí `PUT /v2/gn/pix/:idEnvio`) para a
+     * chave do favorecido. `idEnvio` é o idempotency key — reenviar com o
+     * mesmo id não paga duas vezes. Retorna o endToEndId.
+     */
+    static async enviarPix(args: { idEnvio: string; chaveFavorecido: string; valorReais: number; descricao?: string }): Promise<{ e2e_id: string }> {
+        if (this.isFake()) {
+            return { e2e_id: `E2E-FAKE-ENVIO-${args.idEnvio.slice(0, 20)}` };
+        }
+        if (!this.isEnvioEnabled()) {
+            throw new AppError(503, 'Envio Pix (Efí) não habilitado no servidor', 'EFI_ENVIO_DISABLED');
+        }
+        const token = await this.getToken();
+        const { data } = await axios.put(
+            `${this.baseUrl()}/v2/gn/pix/${args.idEnvio}`,
+            {
+                valor: args.valorReais.toFixed(2),
+                pagador: { chave: process.env.EFI_PIX_KEY, infoPagador: args.descricao?.slice(0, 140) ?? 'Repasse Feirinha' },
+                favorecido: { chave: args.chaveFavorecido },
+            },
+            {
+                httpsAgent: this.agent(),
+                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                timeout: 15000,
+            },
+        );
+        const e2e = data?.e2eId ?? data?.endToEndId;
+        if (!e2e) throw new AppError(502, 'Efí não retornou o endToEndId do envio', 'EFI_ENVIO_NO_E2E');
+        return { e2e_id: e2e };
     }
 
     // ── Webhook (Phase 10) ─────────────────────────────────────────────────────
@@ -240,6 +403,7 @@ export class EfiPixService {
      * unconfigured. Returns the refund id + status.
      */
     static async refund(e2eId: string, refundId: string, valorReais: number): Promise<{ id: string; status: string }> {
+        if (this.isFake()) return { id: refundId, status: 'DEVOLVIDO' };
         if (!this.isConfigured()) {
             throw new AppError(503, 'Pagamento PIX (Efí) não configurado no servidor', 'EFI_NOT_CONFIGURED');
         }

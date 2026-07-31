@@ -30,6 +30,19 @@ interface Produto {
   quantidade_disponivel: number;
   vendedor?: UserRef | null; grupo_vendedor?: GrupoRef | null; imagens: ProdutoImg[];
   avaliacao_media: number | null; avaliacao_count: number;
+  /** Entrega: true = não perecível, pode ir pelos Correios; false/ausente =
+   *  perecível, só entrega local do vendedor. */
+  enviavel_correios?: boolean | null;
+  /** Disponibilidade REAL de entrega (produto × opt-in do dono da venda),
+   *  calculada no backend. Ausente em respostas antigas → fallback no flag
+   *  do produto. */
+  entrega_correios_disponivel?: boolean | null;
+  entrega_local_disponivel?: boolean | null;
+  entrega_retirada_disponivel?: boolean | null;
+  /** O comprador tinha localização pinada quando a vitrine foi montada? Se
+   *  não, os dois métodos presenciais não puderam ser conferidos contra a
+   *  área atendida e o selo diz "a confirmar". */
+  entrega_local_confirmada?: boolean | null;
   plantio?: ProvenanciaRef | null; colheita?: ProvenanciaRef | null; processamento?: ProvenanciaRef | null;
 }
 interface ProvSlide { kind: 'plantio' | 'colheita' | 'processamento'; id: string; imagem_url: string | null; label: string }
@@ -141,6 +154,34 @@ function packLabel(v: ProdutoVariante | null | undefined): string {
 /** Single-variant card: the only pack there is. */
 const unidadeLabel = computed(() => packLabel(props.produto.variantes?.[0]))
 
+// Selo de entrega: Correios só com o opt-in do dono da venda; entrega local
+// só quando o dono a oferece. Fallback nos flags antigos quando o backend
+// ainda não manda os campos calculados.
+const entregaCorreios = computed(() =>
+  props.produto.entrega_correios_disponivel ?? Boolean(props.produto.enviavel_correios),
+)
+const entregaLocal = computed(() => props.produto.entrega_local_disponivel ?? true)
+const entregaRetirada = computed(() => props.produto.entrega_retirada_disponivel === true)
+// Entrega local e retirada no local só valem na área que o vendedor declarou
+// atender, então dependem de saber a cidade do comprador. Sem pin o backend
+// devolve entrega_local_confirmada = false e o selo se declara provisório em
+// vez de prometer um método que o checkout pode recusar.
+const entregaLocalConfirmada = computed(() => props.produto.entrega_local_confirmada !== false)
+// Frase do selo, montada a partir dos métodos realmente oferecidos.
+const entregaLabel = computed(() => {
+  const partes: string[] = []
+  if (entregaCorreios.value) partes.push('Envio pelos Correios')
+  if (entregaLocal.value) partes.push(partes.length ? 'entrega local' : 'Entrega local')
+  if (entregaRetirada.value) partes.push(partes.length ? 'retirada no local' : 'Retirada no local')
+  if (partes.length === 0) return 'Retirada / entrega a combinar com o vendedor'
+  if (partes.length === 1) return partes[0]
+  return `${partes.slice(0, -1).join(', ')} ou ${partes[partes.length - 1]}`
+})
+/** Há método presencial no selo cuja cobertura ainda não foi conferida? */
+const entregaAConfirmar = computed(
+  () => !entregaLocalConfirmada.value && (entregaLocal.value || entregaRetirada.value),
+)
+
 /**
  * Multi-variant card: the pack the "desde" price refers to, i.e. the CHEAPEST
  * variant — not `variantes[0]`, which is merely the first listed and may be a
@@ -166,7 +207,7 @@ async function setQuantidadeVariante(variante: ProdutoVariante, v: number | null
   const produto = props.produto
   const anterior = cartStore.quantityOf(variante.id)
   const res = await cartStore.setQuantity(
-    { id: produto.id, titulo: produto.titulo, vendedor: produto.vendedor ?? null },
+    { id: produto.id, titulo: produto.titulo, vendedor: produto.vendedor ?? null, grupo_vendedor: produto.grupo_vendedor ?? null },
     {
       id: variante.id, unidade: variante.unidade,
       quantidade_por_unidade: variante.quantidade_por_unidade,
@@ -435,6 +476,29 @@ async function confirmarAvaliacao() {
         <template v-else>
           {{ formatBRL(produto.preco) }}<span class="produto-unidade"> / {{ unidadeLabel }}</span>
         </template>
+      </div>
+
+      <!--
+        Como o produto chega ao comprador. Correios só aparece quando o
+        PRODUTO é enviável (não perecível) E o dono da venda (grupo num
+        anúncio grupo-branded, senão o vendedor) fez o opt-in envio_correios;
+        entrega local só quando o dono a oferece — vem do backend em
+        entrega_correios_disponivel / entrega_local_disponivel (fallback para
+        o flag do produto em respostas antigas).
+
+        Entrega local e RETIRADA NO LOCAL são regionais: valem só nas cidades
+        que o vendedor/grupo atende. Com a localização do comprador pinada o
+        backend já filtra os dois aqui, casando com o que o checkout aceita;
+        sem pin ele marca entrega_local_confirmada = false e o selo avisa que
+        depende do endereço, em vez de prometer.
+      -->
+      <div class="produto-entrega" :class="entregaCorreios ? 'entrega-correios' : 'entrega-local'">
+        <span class="produto-entrega-icone" aria-hidden="true">{{ entregaCorreios ? '📦' : (entregaLocal ? '🛵' : '🏠') }}</span>
+        <span>
+          {{ entregaLabel }}
+          <span v-if="entregaAConfirmar" class="produto-entrega-nota">· a confirmar pela sua cidade</span>
+          <span v-if="!produto.enviavel_correios && !entregaCorreios" class="produto-entrega-nota">· perecível</span>
+        </span>
       </div>
 
       <p v-if="produto.descricao" class="produto-descricao">{{ produto.descricao }}</p>
@@ -913,6 +977,35 @@ async function confirmarAvaliacao() {
   margin-right: 4px
   text-transform: uppercase
   letter-spacing: 0.5px
+
+// Selo de entrega — verde para "vai pelos Correios", âmbar para perecível
+// (só entrega local). Discreto: uma linha, mesma escala da descrição.
+.produto-entrega
+  display: inline-flex
+  align-items: center
+  gap: 5px
+  margin: 6px 0 2px
+  padding: 2px 8px
+  border-radius: 999px
+  font-size: 0.74rem
+  line-height: 1.5
+  border: 1px solid transparent
+
+.produto-entrega-icone
+  font-size: 0.82rem
+
+.produto-entrega-nota
+  opacity: 0.75
+
+.entrega-correios
+  color: #63e2b7
+  background: rgba(99, 226, 183, 0.10)
+  border-color: rgba(99, 226, 183, 0.28)
+
+.entrega-local
+  color: #f2c97d
+  background: rgba(242, 201, 125, 0.10)
+  border-color: rgba(242, 201, 125, 0.28)
 
 .produto-descricao
   font-size: 0.82rem

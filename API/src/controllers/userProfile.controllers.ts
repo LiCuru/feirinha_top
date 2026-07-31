@@ -68,6 +68,28 @@ export const updateHorarios = async (req: Request, res: Response): Promise<void>
     }
 };
 
+/** Configuração de entrega do vendedor: taxa local fixa + opt-in Correios. */
+export const updateEntrega = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        const result = await UserProfileService.updateEntrega(String(req.user.id), req.body ?? {});
+        res.status(200).json({ message: 'Configuração de entrega atualizada', ...result });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+/** Dados de recebimento do vendedor: CPF + chave Pix + conta Efí (split nativo). */
+export const updateRecebimento = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        const result = await UserProfileService.updateRecebimento(String(req.user.id), req.body ?? {});
+        res.status(200).json({ message: 'Dados de recebimento atualizados', ...result });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
 export const setAvatar = async (req: Request, res: Response): Promise<void> => {
     try {
         if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }

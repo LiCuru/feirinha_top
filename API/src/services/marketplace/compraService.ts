@@ -2,9 +2,12 @@ import QRCode from 'qrcode';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError, ConflictError } from '../../middleware/errorHandler';
-import { fetchUserProfiles, decToNum } from './marketplaceUtils';
-import { EfiPixService } from './efiPixService';
+import { fetchUserProfiles, fetchGrupoRefs, decToNum, isValidCpf } from './marketplaceUtils';
+import { EfiPixService, EfiSplitRepasse } from './efiPixService';
 import { NotificacaoService } from './notificacaoService';
+import { PlataformaComissaoService } from './plataformaComissaoService';
+import { FreteService, FreteEscolha, FreteMetodo } from './freteService';
+import { GrupoAuthService } from '../grupo/grupoAuthService';
 
 // ── About this service ──────────────────────────────────────────────────────
 // Phase A multi-variant marketplace. The buyer transacts on a variant
@@ -22,11 +25,17 @@ const compraSelect = {
     id: true,
     usuario_comprador_id: true,
     usuario_vendedor_id: true,
+    grupo_vendedor_id: true,
     status: true,
     payment_method: true,
     total_amount: true,
     timestamp: true,
     paid_at: true,
+    frete_metodo: true,
+    frete_valor: true,
+    frete_servico: true,
+    frete_prazo_dias: true,
+    liberacao_prevista: true,
     eventos: {
         select: { de_status: true, para_status: true, acao: true, ator_id: true, nota: true, criado_em: true },
         orderBy: { criado_em: 'asc' as const },
@@ -55,6 +64,10 @@ const compraSelect = {
             pix_amount: true,
             expires_at: true,
             paid_at: true,
+            seller_amount: true,
+            platform_amount: true,
+            splits: true,
+            split_mode: true,
         },
     },
     endereco: {
@@ -67,11 +80,32 @@ async function toCompra(c: any) {
         de_status: string | null; para_status: string; acao: string;
         ator_id: string | null; nota: string | null; criado_em: Date;
     }> = c.eventos ?? [];
+    // Produtor de cada item (via o anúncio de origem) — numa compra de grupo
+    // com vários produtores é o que diz "quem vende o quê" pro comprador.
+    const postIds = [...new Set(((c.itens ?? []) as any[]).map((i) => i.post_id).filter(Boolean))];
+    const postSellers = postIds.length
+        ? await prisma.produtoVenda.findMany({
+              where: { id: { in: postIds } },
+              select: { id: true, usuario_vendedor_id: true },
+          })
+        : [];
+    const sellerByPost = new Map(postSellers.map((p) => [p.id, p.usuario_vendedor_id]));
+    // Divisão por produtor congelada em splits.produtores (compras novas);
+    // compras antigas caem no `produtor` único.
+    const spRaw: any = c.pagamento?.splits ?? null;
+    const produtoresSplit: any[] = Array.isArray(spRaw?.produtores)
+        ? spRaw.produtores
+        : spRaw?.produtor?.id
+        ? [spRaw.produtor]
+        : [];
     const map = await fetchUserProfiles([
         c.usuario_comprador_id,
         c.usuario_vendedor_id,
         ...eventos.map((e) => e.ator_id),
+        ...postSellers.map((p) => p.usuario_vendedor_id),
+        ...produtoresSplit.map((p) => p.id),
     ]);
+    const gruposRef = await fetchGrupoRefs([c.grupo_vendedor_id]);
     // The latest event that reached a given status drives the per-step who/when.
     // (Latest, not first, so a re-advance after an undo shows the current actor.)
     const latestPara = (status: string) => {
@@ -87,16 +121,81 @@ async function toCompra(c: any) {
     if (copia && c.pagamento?.pix_status !== 'paid') {
         qr_code_base64 = await QRCode.toDataURL(copia).catch(() => null);
     }
+    // Divisão do dinheiro em formato amigável para o checkout e o "Compras
+    // feitas": plataforma × grupo × frete (com método) × impostos (estimativa
+    // informativa — nada é retido) × produtor. Derivada do JSON `splits`
+    // congelado na compra; compras antigas (sem esse shape) devolvem null.
+    const sp: any = spRaw;
+    const divisao = sp && sp.subtotal_produtos != null
+        ? {
+              total: decToNum(c.total_amount),
+              subtotal_produtos: sp.subtotal_produtos,
+              plataforma: { valor: sp.platform?.amount ?? decToNum(c.pagamento?.platform_amount) ?? 0, pct: sp.commission_pct ?? null },
+              grupo: sp.grupo
+                  ? {
+                        id: sp.grupo.id ?? null,
+                        nome: gruposRef.get(sp.grupo.id ?? '')?.nome ?? null,
+                        valor: sp.grupo.amount ?? 0,
+                        pct: sp.grupo_commission_pct ?? null,
+                    }
+                  : null,
+              frete: sp.frete
+                  ? {
+                        valor: sp.frete.valor,
+                        para: sp.frete.para ?? 'produtor',
+                        metodo: c.frete_metodo ?? null,
+                        servico: c.frete_servico ?? null,
+                        prazo_dias: c.frete_prazo_dias ?? null,
+                    }
+                  : null,
+              impostos: sp.impostos ?? { pct: 0, valor: 0, retido: false },
+              produtor: {
+                  valor: sp.produtor?.amount
+                      ?? Math.round(produtoresSplit.reduce((s, p) => s + (p.amount ?? 0), 0) * 100) / 100,
+              },
+              // Um por produtor, com nome resolvido — é o "para onde vai o seu
+              // dinheiro" discriminado numa compra de grupo multi-produtor.
+              produtores: produtoresSplit.map((p) => ({
+                  id: p.id ?? null,
+                  nome: p.id ? map.get(p.id)?.nome ?? map.get(p.id)?.username_slug ?? null : null,
+                  valor: p.amount ?? 0,
+                  subtotal: p.subtotal ?? null,
+              })),
+          }
+        : null;
     return {
         id: c.id,
         status: c.status,
         payment_method: c.payment_method,
         total: decToNum(c.total_amount),
+        frete: c.frete_metodo
+            ? {
+                  metodo: c.frete_metodo,
+                  valor: decToNum(c.frete_valor),
+                  servico: c.frete_servico,
+                  prazo_dias: c.frete_prazo_dias,
+              }
+            : null,
+        divisao,
+        // Quando o repasse ao vendedor libera (CDC art. 49) — null enquanto
+        // o pedido não for entregue.
+        liberacao_prevista: c.liberacao_prevista ?? null,
+        // Arrependimento: o comprador pode desistir enquanto a janela estiver
+        // aberta (mesmo relógio da liberação). O front mostra o botão "Quero
+        // devolver" quando elegivel — a checagem real é do servidor.
+        devolucao: {
+            elegivel: c.status === 'entregue' && c.liberacao_prevista != null && new Date(c.liberacao_prevista) > new Date(),
+            ate: c.status === 'entregue' ? c.liberacao_prevista ?? null : null,
+            solicitada: c.status === 'devolucao_solicitada',
+        },
         criado_em: c.timestamp,
         pago_em: c.paid_at,
         cancelado_em: latestPara('cancelado')?.criado_em ?? null,
         comprador: map.get(c.usuario_comprador_id) ?? null,
         vendedor: c.usuario_vendedor_id ? map.get(c.usuario_vendedor_id) ?? null : null,
+        // Grupo dono da venda (anúncio grupo-branded). Numa compra de grupo com
+        // vários produtores `vendedor` é NULL e este é o "nome do vendedor".
+        grupo_vendedor: c.grupo_vendedor_id ? gruposRef.get(c.grupo_vendedor_id) ?? null : null,
         // Per-step summary (latest event per status), kept for back-compat with
         // existing consumers. The full ordered timeline — including reverts — is
         // `eventos` below.
@@ -122,6 +221,11 @@ async function toCompra(c: any) {
             id: i.id,
             produto_unidade_tipo_id: i.produto_unidade_tipo_id,
             post_id: i.post_id,
+            // Produtor deste item — discrimina quem vende o quê numa compra de
+            // grupo com vários produtores.
+            vendedor: sellerByPost.get(i.post_id)
+                ? map.get(sellerByPost.get(i.post_id)!) ?? null
+                : null,
             titulo: i.titulo_snapshot,
             unidade: i.unidade_snapshot,
             rotulo: i.rotulo_snapshot,
@@ -141,6 +245,15 @@ async function toCompra(c: any) {
                   valor: decToNum(c.pagamento.pix_amount),
                   expira_em: c.pagamento.expires_at,
                   pago_em: c.pagamento.paid_at,
+                  // Divisão congelada no momento da compra (grupo × produtor ×
+                  // plataforma). split_mode: 'psp' = dividido na Efí; 'ledger'
+                  // = registrado aqui, repasse manual.
+                  split: {
+                      modo: c.pagamento.split_mode ?? null,
+                      vendedor: decToNum(c.pagamento.seller_amount),
+                      plataforma: decToNum(c.pagamento.platform_amount),
+                      detalhe: c.pagamento.splits ?? null,
+                  },
               }
             : null,
         endereco: c.endereco
@@ -250,7 +363,12 @@ export class CompraService {
      *      line. If the claim returns < N, throw to roll back; the Efí charge
      *      becomes an orphan and simply expires.
      */
-    static async create(userId: string, input: { produto_unidade_tipo_id: string; quantidade?: number | null; endereco_id?: string | null }) {
+    static async create(userId: string, input: {
+        produto_unidade_tipo_id: string;
+        quantidade?: number | null;
+        endereco_id?: string | null;
+        frete_metodo?: FreteMetodo | null;
+    }) {
         const tipo = await prisma.produtoUnidadeTipo.findUnique({
             where: { id: input.produto_unidade_tipo_id },
             select: {
@@ -264,6 +382,12 @@ export class CompraService {
                         id: true,
                         ativo: true,
                         usuario_vendedor_id: true,
+                        grupo_vendedor_id: true,
+                        enviavel_correios: true,
+                        peso_gramas: true,
+                        altura_cm: true,
+                        largura_cm: true,
+                        comprimento_cm: true,
                         titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } },
                         descricoes: { orderBy: { created_at: 'desc' }, take: 1, select: { descricao: true } },
                     },
@@ -284,13 +408,34 @@ export class CompraService {
         const preco = decToNum(tipo.precos?.[0]?.preco_unitario);
         if (preco == null || preco <= 0) throw new ValidationError('Variante sem preço definido');
         const titulo = tipo.produto.titulos?.[0]?.titulo ?? 'Produto';
-        const total = Math.round(preco * quantidade * 100) / 100;
-        const split = await this.computeSplit(total, tipo.produto.usuario_vendedor_id);
+        const subtotal = Math.round(preco * quantidade * 100) / 100;
+
+        // Frete (opcional — sem frete_metodo o comportamento antigo se mantém):
+        // valor recalculado no servidor e validado contra as opções reais.
+        let frete: { metodo: string; valor: number; servico: string; prazo_dias: number | null } | null = null;
+        if (input.frete_metodo) {
+            if (!input.endereco_id) throw new ValidationError('Escolha um endereço de entrega para calcular o frete');
+            const destino = await FreteService.destinoDoComprador(userId, input.endereco_id);
+            frete = await FreteService.resolverEscolha(
+                tipo.produto.usuario_vendedor_id,
+                tipo.produto.grupo_vendedor_id,
+                [FreteService.itemAvaliado({ id: tipo.id, quantidade, titulo, produto: tipo.produto })],
+                destino,
+                input.frete_metodo,
+            );
+        }
+
+        const split = await this.computeSplit(
+            [{ sellerId: tipo.produto.usuario_vendedor_id, subtotal }],
+            tipo.produto.grupo_vendedor_id,
+            frete?.valor ?? 0,
+        );
 
         const charge = await EfiPixService.createCharge({
-            valorCentavos: Math.round(total * 100),
+            valorCentavos: Math.round(split.total * 100),
             descricao: `Feirinha: ${titulo}`,
         });
+        const psp = await this.tryAttachPspSplit(charge.txid, `Feirinha: ${titulo}`, split.repasses);
 
         const compra = await prisma.$transaction(async (tx) => {
             // 1. SKIP LOCKED claim. If we can't get all N, abort → the rest
@@ -303,10 +448,15 @@ export class CompraService {
                 data: {
                     usuario_comprador_id: userId,
                     usuario_vendedor_id: tipo.produto.usuario_vendedor_id,
+                    grupo_vendedor_id: tipo.produto.grupo_vendedor_id,
                     status: 'pending',
                     payment_method: 'pix',
-                    total_amount: total,
+                    total_amount: split.total,
                     endereco_id: input.endereco_id || null,
+                    frete_metodo: frete?.metodo ?? null,
+                    frete_valor: frete?.valor ?? null,
+                    frete_servico: frete?.servico ?? null,
+                    frete_prazo_dias: frete?.prazo_dias ?? null,
                 },
                 select: { id: true },
             });
@@ -331,7 +481,7 @@ export class CompraService {
                 data: {
                     compra_id: c.id,
                     pix_key: process.env.EFI_PIX_KEY ?? null,
-                    pix_amount: total,
+                    pix_amount: split.total,
                     pix_status: 'pending',
                     txid: charge.txid,
                     qr_code_text: charge.pixCopiaCola,
@@ -339,6 +489,8 @@ export class CompraService {
                     seller_amount: split.seller_amount,
                     platform_amount: split.platform_amount,
                     splits: split.splits,
+                    split_mode: psp.split_mode,
+                    split_config_id: psp.split_config_id,
                 },
             });
             return c;
@@ -346,22 +498,203 @@ export class CompraService {
         return this.getById(compra.id, userId);
     }
 
-    private static async computeSplit(total: number, sellerId: string | null) {
-        const vendedorPix = sellerId
-            ? await prisma.usuario.findUnique({ where: { id: sellerId }, select: { pix_key: true } })
-            : null;
-        const commissionPct = Math.min(Math.max(Number(process.env.MARKETPLACE_COMMISSION_PCT ?? 0) || 0, 0), 100);
-        const platform_amount = Math.round(total * (commissionPct / 100) * 100) / 100;
-        const seller_amount = Math.round((total - platform_amount) * 100) / 100;
+    /**
+     * Freeze the payment split for one compra at purchase time.
+     *
+     * `produtoresInput` = um par (produtor, subtotal) por produtor da compra.
+     * Vendas pessoais têm exatamente um; uma compra grupo-branded pode juntar
+     * itens de VÁRIOS produtores do mesmo grupo (um pagamento só).
+     *
+     * Division of the subtotal (produtos, SEM frete):
+     *   plataforma : plataforma_comissao (admin financeiro; env
+     *                MARKETPLACE_COMMISSION_PCT como fallback)
+     *   grupo      : latest grupo_commission.commission_percent — only for
+     *                group-branded listings (grupoId set); the percent is set
+     *                by the grupo's managers on the grupo profile
+     *   produtores : o restante, rateado na proporção do subtotal de cada um
+     *                (residual no último, para as partes somarem exatamente)
+     *
+     * `freteValor` fica FORA da base de comissão: soma no total e é creditado
+     * 100% a quem organiza a entrega — o GRUPO numa venda grupo-branded,
+     * senão o produtor único.
+     *
+     * Tier 1 gate: every produtor must have a Pix key before buyers can order
+     * (and the grupo too when its cut is > 0) — otherwise there is no way to
+     * pay the repasse. Skippable in dev via MARKETPLACE_EXIGIR_PIX_VENDEDOR=false.
+     *
+     * PSP-level split (Efí) only works between Efí accounts, so `repasses` is
+     * non-null only when every favorecido has an efi_conta + a valid CPF/CNPJ.
+     * Callers try to attach it to the charge and fall back to 'ledger'.
+     */
+    private static async computeSplit(
+        produtoresInput: Array<{ sellerId: string | null; subtotal: number }>,
+        grupoId: string | null = null,
+        freteValor = 0,
+    ) {
+        // Merge de entradas do mesmo produtor (dois itens dele na mesma compra).
+        const porProdutor = new Map<string | null, number>();
+        for (const p of produtoresInput) {
+            porProdutor.set(p.sellerId, (porProdutor.get(p.sellerId) ?? 0) + p.subtotal);
+        }
+        const entradas = [...porProdutor.entries()].map(([sellerId, sub]) => ({
+            sellerId,
+            subtotal: Math.round(sub * 100) / 100,
+        }));
+        const subtotal = Math.round(entradas.reduce((s, e) => s + e.subtotal, 0) * 100) / 100;
+
+        const [vendedores, grupo] = await Promise.all([
+            Promise.all(entradas.map((e) =>
+                e.sellerId
+                    ? prisma.usuario.findUnique({
+                          where: { id: e.sellerId },
+                          select: { pix_key: true, efi_conta: true, cpf: true },
+                      })
+                    : Promise.resolve(null),
+            )),
+            grupoId
+                ? prisma.grupo.findUnique({
+                      where: { id: grupoId },
+                      select: {
+                          pix_key: true,
+                          efi_conta: true,
+                          cnpj: true,
+                          grupo_commissions: {
+                              orderBy: { created_at: 'desc' as const },
+                              take: 1,
+                              select: { commission_percent: true },
+                          },
+                      },
+                  })
+                : Promise.resolve(null),
+        ]);
+
+        const exigirPix = process.env.MARKETPLACE_EXIGIR_PIX_VENDEDOR !== 'false';
+        for (let i = 0; i < entradas.length; i++) {
+            if (exigirPix && entradas[i].sellerId && !vendedores[i]?.pix_key) {
+                throw new ValidationError(
+                    'Um dos vendedores ainda não configurou o recebimento (chave Pix). Avise-o para completar o cadastro.',
+                );
+            }
+        }
+
+        const platformPct = await PlataformaComissaoService.currentPercent();
+        const grupoPct = grupo
+            ? Math.min(Math.max(decToNum(grupo.grupo_commissions[0]?.commission_percent) ?? 0, 0), 100 - platformPct)
+            : 0;
+        // O grupo recebe dinheiro quando tem comissão OU quando há frete numa
+        // venda grupo-branded (o frete é dele) — nos dois casos precisa de Pix.
+        if (exigirPix && grupo && !grupo.pix_key && (grupoPct > 0 || (freteValor || 0) > 0)) {
+            throw new ValidationError(
+                'O grupo deste anúncio ainda não configurou a chave Pix para receber sua parte.',
+            );
+        }
+
+        const frete = Math.round((freteValor || 0) * 100) / 100;
+        const total = Math.round((subtotal + frete) * 100) / 100;
+        // O frete vai para quem organiza a entrega: o GRUPO numa venda
+        // grupo-branded, senão o produtor (único, nesse caso).
+        const freteDoGrupo = Boolean(grupoId);
+        // Comissões incidem só sobre o SUBTOTAL dos produtos.
+        const platform_amount = Math.round(subtotal * (platformPct / 100) * 100) / 100;
+        const grupo_amount = Math.round((subtotal * (grupoPct / 100) + (freteDoGrupo ? frete : 0)) * 100) / 100;
+        // O bolo dos produtores é o residual — as partes sempre somam o total.
+        const produtores_total = Math.round((total - platform_amount - grupo_amount) * 100) / 100;
+        // Rateio proporcional ao subtotal de cada produtor; o último leva o
+        // residual de arredondamento para fechar o centavo.
+        const produtor_amounts: number[] = [];
+        let acumulado = 0;
+        for (let i = 0; i < entradas.length; i++) {
+            const amount = i === entradas.length - 1
+                ? Math.round((produtores_total - acumulado) * 100) / 100
+                : Math.round(produtores_total * (subtotal > 0 ? entradas[i].subtotal / subtotal : 1 / entradas.length) * 100) / 100;
+            produtor_amounts.push(amount);
+            acumulado = Math.round((acumulado + amount) * 100) / 100;
+        }
+        const produtor_amount = produtores_total;
+        // seller_amount mantém a semântica antiga da coluna: tudo que não é
+        // da plataforma (produtores + grupo).
+        const seller_amount = Math.round((produtores_total + grupo_amount) * 100) / 100;
+
+        // Estimativa INFORMATIVA de impostos (MARKETPLACE_IMPOSTOS_PCT, default
+        // 0): nada é retido — vendedores da feirinha são em geral produtores
+        // rurais PF não contribuintes. Quando > 0, o valor é exibido como
+        // "incluído na parte do produtor/grupo", nunca subtraído do total.
+        const impostosPct = Math.min(Math.max(Number(process.env.MARKETPLACE_IMPOSTOS_PCT ?? 0) || 0, 0), 100);
+        const impostos_amount = Math.round(subtotal * (impostosPct / 100) * 100) / 100;
+
+        // Elegibilidade do split nativo no PSP: todo favorecido com conta Efí.
+        // Percentuais derivados dos VALORES (o frete distorce os % nominais).
+        const cpfs = vendedores.map((v) => (v?.cpf ?? '').replace(/\D/g, ''));
+        const grupoCnpj = (grupo?.cnpj ?? '').replace(/\D/g, '');
+        const produtoresOk = entradas.every((e, i) =>
+            Boolean(e.sellerId && vendedores[i]?.efi_conta && isValidCpf(cpfs[i])),
+        );
+        const grupoOk = grupo_amount <= 0 || Boolean(grupo?.efi_conta && grupoCnpj.length === 14);
+        let repasses: EfiSplitRepasse[] | null = null;
+        if (EfiPixService.isSplitEnabled() && produtoresOk && grupoOk && total > 0) {
+            repasses = entradas.map((e, i) => ({
+                percent: Math.round((produtor_amounts[i] / total) * 100 * 100) / 100,
+                favorecido: { cpf: cpfs[i], conta: vendedores[i]!.efi_conta! },
+            }));
+            if (grupo_amount > 0) {
+                repasses.push({
+                    percent: Math.round((grupo_amount / total) * 100 * 100) / 100,
+                    favorecido: { cnpj: grupoCnpj, conta: grupo!.efi_conta! },
+                });
+            }
+        }
+
+        const unico = entradas.length === 1 ? entradas[0] : null;
         return {
+            total,
             seller_amount,
             platform_amount,
+            repasses,
             splits: {
-                commission_pct: commissionPct,
-                seller: { pix_key: vendedorPix?.pix_key ?? null, amount: seller_amount },
+                commission_pct: platformPct,
+                grupo_commission_pct: grupoPct,
+                subtotal_produtos: subtotal,
+                frete: frete > 0 ? { valor: frete, para: freteDoGrupo ? 'grupo' : 'produtor' } : null,
+                // Informativo — nada é retido; estimativa incluída nos repasses.
+                impostos: { pct: impostosPct, valor: impostos_amount, retido: false },
+                // `produtor` mantido para consumidores antigos: presente só
+                // quando há UM produtor; a forma canônica agora é `produtores`.
+                produtor: unico
+                    ? { id: unico.sellerId, pix_key: vendedores[0]?.pix_key ?? null, amount: produtor_amount }
+                    : null,
+                produtores: entradas.map((e, i) => ({
+                    id: e.sellerId,
+                    pix_key: vendedores[i]?.pix_key ?? null,
+                    subtotal: e.subtotal,
+                    amount: produtor_amounts[i],
+                })),
+                grupo: grupoId
+                    ? { id: grupoId, pix_key: grupo?.pix_key ?? null, amount: grupo_amount }
+                    : null,
                 platform: { amount: platform_amount },
             },
         };
+    }
+
+    /**
+     * Try to attach a PSP-level split to a fresh charge. Never blocks the sale:
+     * any Efí error (conta inexistente no sandbox, escopo ausente, etc.) logs
+     * and falls back to the ledger split already recorded in `splits`.
+     */
+    private static async tryAttachPspSplit(
+        txid: string,
+        descricao: string,
+        repasses: EfiSplitRepasse[] | null,
+    ): Promise<{ split_mode: string; split_config_id: string | null }> {
+        if (!repasses || repasses.length === 0) return { split_mode: 'ledger', split_config_id: null };
+        try {
+            const configId = await EfiPixService.createSplitConfig(descricao, repasses);
+            await EfiPixService.attachSplitToCob(txid, configId);
+            return { split_mode: 'psp', split_config_id: configId };
+        } catch (e) {
+            console.error(`tryAttachPspSplit: falha ao vincular split à cobrança ${txid}; usando ledger`, e);
+            return { split_mode: 'ledger', split_config_id: null };
+        }
     }
 
     /**
@@ -373,9 +706,13 @@ export class CompraService {
         userId: string,
         cart: { produto_unidade_tipo_id: string; quantidade?: number | null }[],
         enderecoId?: string | null,
+        fretes: FreteEscolha[] = [],
     ) {
         if (!Array.isArray(cart) || cart.length === 0) throw new ValidationError('Carrinho vazio');
         if (enderecoId) await assertEnderecoOwned(userId, enderecoId);
+        if (fretes.length > 0 && !enderecoId) {
+            throw new ValidationError('Escolha um endereço de entrega para calcular o frete');
+        }
 
         // Merge duplicate cart lines for the same variant by summing quantities.
         const merged = new Map<string, number>();
@@ -398,6 +735,12 @@ export class CompraService {
                         id: true,
                         ativo: true,
                         usuario_vendedor_id: true,
+                        grupo_vendedor_id: true,
+                        enviavel_correios: true,
+                        peso_gramas: true,
+                        altura_cm: true,
+                        largura_cm: true,
+                        comprimento_cm: true,
                         titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } },
                         descricoes: { orderBy: { created_at: 'desc' }, take: 1, select: { descricao: true } },
                     },
@@ -419,39 +762,92 @@ export class CompraService {
             if (preco == null || preco <= 0) throw new ValidationError('Variante sem preço definido');
         }
 
-        // Group by seller.
-        const groups = new Map<string | null, string[]>();
+        // Partition: anúncios grupo-branded agrupam pelo GRUPO — itens de
+        // produtores diferentes do mesmo grupo fecham numa compra só (um
+        // pagamento, um frete: a entrega é do grupo), com o split
+        // discriminando a parte de cada produtor. Anúncios pessoais agrupam
+        // pelo vendedor, e nunca compartilham cobrança com os do grupo.
+        const groups = new Map<string, { grupoId: string | null; ids: string[] }>();
         for (const id of tipoIds) {
-            const sellerId = byId.get(id)!.produto.usuario_vendedor_id;
-            const arr = groups.get(sellerId) ?? [];
-            arr.push(id);
-            groups.set(sellerId, arr);
+            const p = byId.get(id)!.produto;
+            const key = p.grupo_vendedor_id ? `g:${p.grupo_vendedor_id}` : `u:${p.usuario_vendedor_id ?? ''}`;
+            const g = groups.get(key) ?? { grupoId: p.grupo_vendedor_id, ids: [] };
+            g.ids.push(id);
+            groups.set(key, g);
         }
+
+        // Destino resolvido uma vez quando há escolhas de frete.
+        const destino = fretes.length > 0 && enderecoId
+            ? await FreteService.destinoDoComprador(userId, enderecoId)
+            : null;
+        // Venda grupo-branded casa só pelo grupo (o usuario do aval é NULL);
+        // venda pessoal casa pelo vendedor.
+        const escolhaDe = (sellerId: string | null, grupoId: string | null) =>
+            fretes.find((f) =>
+                grupoId
+                    ? (f.grupo_vendedor_id ?? null) === grupoId
+                    : (f.grupo_vendedor_id ?? null) === null &&
+                      (f.usuario_vendedor_id ?? null) === (sellerId ?? null),
+            ) ?? null;
 
         const plans: Array<{
             sellerId: string | null;
+            grupoId: string | null;
             total: number;
+            frete: { metodo: string; valor: number; servico: string; prazo_dias: number | null } | null;
             itens: {
                 tipo: typeof tipos[number];
                 quantidade: number;
                 preco: number;
             }[];
-            split: { seller_amount: number; platform_amount: number; splits: any };
+            split: Awaited<ReturnType<typeof CompraService.computeSplit>>;
             charge: { txid: string; pixCopiaCola: string; expiracaoSegundos: number };
+            psp: { split_mode: string; split_config_id: string | null };
         }> = [];
-        for (const [sellerId, groupIds] of groups) {
+        for (const { grupoId, ids: groupIds } of groups.values()) {
             const itens = groupIds.map((id) => {
                 const t = byId.get(id)!;
                 const preco = decToNum(t.precos[0].preco_unitario)!;
                 return { tipo: t, quantidade: merged.get(id)!, preco };
             });
-            const total = Math.round(itens.reduce((s, i) => s + i.preco * i.quantidade, 0) * 100) / 100;
-            const split = await this.computeSplit(total, sellerId);
+
+            // Subtotal por PRODUTOR — alimenta o split discriminado. Numa
+            // compra de grupo pode haver vários; em compra pessoal, um só.
+            const produtores = itens.map((i) => ({
+                sellerId: i.tipo.produto.usuario_vendedor_id,
+                subtotal: Math.round(i.preco * i.quantidade * 100) / 100,
+            }));
+            // usuario_vendedor_id da compra: o produtor quando é um só; NULL
+            // numa compra de grupo multi-produtor (o "vendedor" é o grupo).
+            const distintos = [...new Set(produtores.map((p) => p.sellerId).filter(Boolean))];
+            const sellerId = distintos.length === 1 ? (distintos[0] as string) : null;
+
+            // Frete deste grupo de venda (opcional — sem escolha, sem frete).
+            // Grupos de venda grupo-branded casam a escolha pelo grupoId (o
+            // FreteService avalia com usuario_vendedor_id NULL nesses casos).
+            const escolha = escolhaDe(grupoId ? null : sellerId, grupoId);
+            let frete: typeof plans[number]['frete'] = null;
+            if (escolha && destino) {
+                frete = await FreteService.resolverEscolha(
+                    grupoId ? null : sellerId, grupoId,
+                    itens.map((i) => FreteService.itemAvaliado({
+                        id: i.tipo.id,
+                        quantidade: i.quantidade,
+                        titulo: i.tipo.produto.titulos?.[0]?.titulo ?? null,
+                        produto: i.tipo.produto,
+                    })),
+                    destino,
+                    escolha.metodo,
+                );
+            }
+
+            const split = await this.computeSplit(produtores, grupoId, frete?.valor ?? 0);
             const charge = await EfiPixService.createCharge({
-                valorCentavos: Math.round(total * 100),
+                valorCentavos: Math.round(split.total * 100),
                 descricao: `Feirinha: ${itens.length} item(ns)`,
             });
-            plans.push({ sellerId, total, itens, split, charge });
+            const psp = await this.tryAttachPspSplit(charge.txid, `Feirinha: ${itens.length} item(ns)`, split.repasses);
+            plans.push({ sellerId, grupoId, total: split.total, frete, itens, split, charge, psp });
         }
 
         const createdIds = await prisma.$transaction(async (tx) => {
@@ -461,10 +857,15 @@ export class CompraService {
                     data: {
                         usuario_comprador_id: userId,
                         usuario_vendedor_id: plan.sellerId,
+                        grupo_vendedor_id: plan.grupoId,
                         status: 'pending',
                         payment_method: 'pix',
                         total_amount: plan.total,
                         endereco_id: enderecoId || null,
+                        frete_metodo: plan.frete?.metodo ?? null,
+                        frete_valor: plan.frete?.valor ?? null,
+                        frete_servico: plan.frete?.servico ?? null,
+                        frete_prazo_dias: plan.frete?.prazo_dias ?? null,
                     },
                     select: { id: true },
                 });
@@ -503,6 +904,8 @@ export class CompraService {
                         seller_amount: plan.split.seller_amount,
                         platform_amount: plan.split.platform_amount,
                         splits: plan.split.splits,
+                        split_mode: plan.psp.split_mode,
+                        split_config_id: plan.psp.split_config_id,
                     },
                 });
                 out.push(c.id);
@@ -516,7 +919,10 @@ export class CompraService {
     static async getById(id: string, userId: string) {
         const c = await prisma.compra.findUnique({ where: { id }, select: compraSelect });
         if (!c) throw new NotFoundError('Pedido');
-        if (c.usuario_comprador_id !== userId && c.usuario_vendedor_id !== userId) {
+        if (
+            c.usuario_comprador_id !== userId &&
+            !(await this.isSellerParty({ id: c.id, usuario_vendedor_id: c.usuario_vendedor_id, grupo_vendedor_id: c.grupo_vendedor_id }, userId))
+        ) {
             throw new ForbiddenError('Você não tem acesso a este pedido');
         }
         return toCompra(c);
@@ -578,12 +984,20 @@ export class CompraService {
      * transaction. Reads the current status inside the tx so the event's
      * de_status is accurate. Used by the simple status transitions.
      */
-    private static async transicionar(id: string, paraStatus: string, acao: string, atorId: string | null): Promise<void> {
+    private static async transicionar(id: string, paraStatus: string, acao: string, atorId: string | null, nota: string | null = null): Promise<void> {
         await prisma.$transaction(async (tx) => {
             const cur = await tx.compra.findUnique({ where: { id }, select: { status: true } });
             if (!cur) throw new NotFoundError('Pedido');
+            // Estados terminais/disputa não aceitam os passos do workflow do
+            // vendedor: marcarEntregue num pedido com devolução solicitada
+            // apagaria a solicitação silenciosamente.
+            const TRAVADOS = ['cancelado', 'reembolsado', 'devolucao_solicitada'];
+            const ACOES_DE_DEVOLUCAO = ['solicitar_devolucao', 'aceitar_devolucao'];
+            if (TRAVADOS.includes(cur.status) && !ACOES_DE_DEVOLUCAO.includes(acao)) {
+                throw new ValidationError(`Pedido está "${cur.status}" — etapa não pode ser alterada`);
+            }
             await tx.compra.update({ where: { id }, data: { status: paraStatus } });
-            await this.logEvento(tx, id, cur.status, paraStatus, acao, atorId);
+            await this.logEvento(tx, id, cur.status, paraStatus, acao, atorId, nota);
         });
     }
 
@@ -604,9 +1018,41 @@ export class CompraService {
     static async marcarEntregue(id: string, userId: string) {
         await this.assertSeller(id, userId);
         await this.transicionar(id, 'entregue', 'entregar', userId);
+        await this.estamparLiberacao(id);
         const res = await this.getById(id, userId);
         await this.notify(res.comprador?.id, userId, 'pedido_entregue', 'Pedido entregue', 'Seu pedido foi marcado como entregue.', id);
         return res;
+    }
+
+    /**
+     * Estampa `liberacao_prevista` na confirmação de entrega — o gatilho do
+     * repasse ao vendedor/grupo:
+     *
+     *   • pedido só com itens PERECÍVEIS (enviavel_correios = false em todos)
+     *     → libera imediatamente: o direito de arrependimento do CDC art. 49
+     *     não alcança perecíveis;
+     *   • QUALQUER item não perecível no pedido → entrega + 7 dias corridos
+     *     (a janela de arrependimento conta do RECEBIMENTO do produto, não do
+     *     pagamento — por isso o relógio só começa aqui).
+     *
+     * Um reembolso dentro da janela simplesmente tira a compra da fila de
+     * repasses (o RepasseService filtra por status) — o dinheiro nunca saiu.
+     */
+    private static async estamparLiberacao(compraId: string): Promise<void> {
+        const itens = await prisma.compraProduto.findMany({
+            where: { compra_id: compraId },
+            select: { post_id: true },
+        });
+        const produtos = await prisma.produtoVenda.findMany({
+            where: { id: { in: itens.map((i) => i.post_id) } },
+            select: { enviavel_correios: true },
+        });
+        const temNaoPerecivel = produtos.some((p) => p.enviavel_correios);
+        const base = new Date();
+        const liberacao = temNaoPerecivel
+            ? new Date(base.getTime() + 7 * 24 * 60 * 60 * 1000)
+            : base;
+        await prisma.compra.update({ where: { id: compraId }, data: { liberacao_prevista: liberacao } });
     }
 
     /**
@@ -625,6 +1071,11 @@ export class CompraService {
         const prev = PREV[c.status];
         if (!prev) throw new ValidationError('Esta etapa não pode ser desfeita');
         await this.transicionar(id, prev, 'reverter', userId);
+        // Desfazer a entrega zera o relógio do repasse — a liberação será
+        // re-estampada quando o pedido for entregue de novo.
+        if (c.status === 'entregue') {
+            await prisma.compra.update({ where: { id }, data: { liberacao_prevista: null } });
+        }
         return this.getById(id, userId);
     }
 
@@ -635,13 +1086,16 @@ export class CompraService {
     static async cancelar(id: string, userId: string) {
         const c = await prisma.compra.findUnique({
             where: { id },
-            select: { usuario_comprador_id: true, usuario_vendedor_id: true, status: true },
+            select: { usuario_comprador_id: true, usuario_vendedor_id: true, grupo_vendedor_id: true, status: true },
         });
         if (!c) throw new NotFoundError('Pedido');
-        if (c.usuario_comprador_id !== userId && c.usuario_vendedor_id !== userId) {
+        if (
+            c.usuario_comprador_id !== userId &&
+            !(await this.isSellerParty({ id, usuario_vendedor_id: c.usuario_vendedor_id, grupo_vendedor_id: c.grupo_vendedor_id }, userId))
+        ) {
             throw new ForbiddenError('Você não tem acesso a este pedido');
         }
-        if (['pago', 'paid', 'entregue', 'cancelado', 'reembolsado'].includes(c.status)) {
+        if (['pago', 'paid', 'entregue', 'cancelado', 'reembolsado', 'devolucao_solicitada'].includes(c.status)) {
             throw new ValidationError('Pedido não pode mais ser cancelado');
         }
         await prisma.$transaction(async (tx) => {
@@ -652,8 +1106,11 @@ export class CompraService {
                 await transitionCompraProdutoUnits(tx, it.id, ['reservado'], 'disponivel');
             }
         });
-        const counterparty = userId === c.usuario_comprador_id ? c.usuario_vendedor_id : c.usuario_comprador_id;
-        await this.notify(counterparty, userId, 'pedido_cancelado', 'Pedido cancelado', 'Um pedido foi cancelado.', id);
+        if (userId === c.usuario_comprador_id) {
+            await this.notifySellers(id, c.usuario_vendedor_id, userId, 'pedido_cancelado', 'Pedido cancelado', 'Um pedido foi cancelado.');
+        } else {
+            await this.notify(c.usuario_comprador_id, userId, 'pedido_cancelado', 'Pedido cancelado', 'Um pedido foi cancelado.', id);
+        }
         return this.getById(id, userId);
     }
 
@@ -681,7 +1138,7 @@ export class CompraService {
                 nao_entregue_note: note?.trim() || null,
             },
         });
-        await this.notify(compra.usuario_vendedor_id, userId, 'pedido_nao_entregue', 'Item não recebido', 'O comprador reportou um item como não entregue.', compraId);
+        await this.notifySellers(compraId, compra.usuario_vendedor_id, userId, 'pedido_nao_entregue', 'Item não recebido', 'O comprador reportou um item como não entregue.');
         return this.getById(compraId, userId);
     }
 
@@ -695,6 +1152,24 @@ export class CompraService {
     static async refund(compraId: string, userId: string) {
         const compra = await prisma.compra.findUnique({
             where: { id: compraId },
+            select: { id: true, usuario_vendedor_id: true, grupo_vendedor_id: true },
+        });
+        if (!compra) throw new NotFoundError('Pedido');
+        if (!(await this.isSellerParty(compra, userId))) {
+            throw new ForbiddenError('Apenas o vendedor pode reembolsar');
+        }
+        return this.executarReembolso(compraId, userId, 'Seu pagamento foi reembolsado pelo vendedor.');
+    }
+
+    /**
+     * Núcleo do reembolso — compartilhado pelo refund do vendedor e pelo
+     * aceite AUTOMÁTICO de devoluções (atorId NULL = sistema, mesmo padrão do
+     * webhook em markPaidByTxid). Devolve o pix_amount INTEIRO (CDC: inclusive
+     * frete), fecha em 'reembolsado' e marca as unidades como devolvidas.
+     */
+    private static async executarReembolso(compraId: string, atorId: string | null, corpoNotificacao: string) {
+        const compra = await prisma.compra.findUnique({
+            where: { id: compraId },
             select: {
                 id: true,
                 usuario_vendedor_id: true,
@@ -704,9 +1179,10 @@ export class CompraService {
             },
         });
         if (!compra) throw new NotFoundError('Pedido');
-        if (compra.usuario_vendedor_id !== userId) throw new ForbiddenError('Apenas o vendedor pode reembolsar');
-        if (!['pago', 'separado', 'conferido'].includes(compra.status)) {
-            throw new ValidationError('Só pedidos pagos (e ainda não entregues) podem ser reembolsados');
+        // 'devolucao_solicitada' entra aqui: aceitar a devolução do CDC art. 49
+        // desemboca neste mesmo reembolso (aceitarDevolucao chama refund).
+        if (!['pago', 'separado', 'conferido', 'devolucao_solicitada'].includes(compra.status)) {
+            throw new ValidationError('Só pedidos pagos (não entregues) ou com devolução solicitada podem ser reembolsados');
         }
 
         const pag = compra.pagamento;
@@ -730,15 +1206,168 @@ export class CompraService {
                 },
             });
             await tx.compra.update({ where: { id: compraId }, data: { status: 'reembolsado' } });
-            await this.logEvento(tx, compraId, compra.status, 'reembolsado', 'reembolsar', userId);
+            await this.logEvento(tx, compraId, compra.status, 'reembolsado', 'reembolsar', atorId);
             const itens = await tx.compraProduto.findMany({ where: { compra_id: compraId }, select: { id: true } });
             for (const it of itens) {
                 await transitionCompraProdutoUnits(tx, it.id, ['vendido', 'reservado'], 'devolvido');
             }
         });
-        await this.notify(compra.usuario_comprador_id, userId, 'pedido_reembolsado', 'Pedido reembolsado', 'Seu pagamento foi reembolsado pelo vendedor.', compraId);
+        // `createdBy` da notificação precisa de um usuário real; no aceite
+        // automático (ator NULL) creditamos ao vendedor — é em nome dele que o
+        // sistema age.
+        await this.notify(
+            compra.usuario_comprador_id,
+            atorId ?? compra.usuario_vendedor_id ?? compra.usuario_comprador_id,
+            'pedido_reembolsado', 'Pedido reembolsado', corpoNotificacao, compraId,
+        );
+        return this.getById(compraId, compra.usuario_comprador_id);
+    }
+
+    /**
+     * Aceite AUTOMÁTICO de devoluções silenciosas — o "seguro" do art. 49:
+     * sem ele, um vendedor que simplesmente ignora a solicitação deixaria o
+     * dinheiro do comprador preso para sempre.
+     *
+     * Varre pedidos em 'devolucao_solicitada' cuja solicitação (evento
+     * `solicitar_devolucao` mais recente) tem mais de N dias
+     * (MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS, default 3; valor ≤ 0 desliga) e
+     * executa o reembolso como SISTEMA (ator NULL no audit, nota explicando).
+     * Falha em um pedido (ex.: Efí fora do ar) não derruba a varredura — fica
+     * para a próxima rodada.
+     */
+    static async autoAceitarDevolucoesSilenciosas(): Promise<{ aceitas: number }> {
+        const dias = Number(process.env.MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS ?? 3);
+        if (!Number.isFinite(dias) || dias <= 0) return { aceitas: 0 };
+        const corte = new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
+
+        const pendentes = await prisma.compra.findMany({
+            where: { status: 'devolucao_solicitada' },
+            select: {
+                id: true,
+                usuario_vendedor_id: true,
+                usuario_comprador_id: true,
+                eventos: {
+                    where: { acao: 'solicitar_devolucao' },
+                    orderBy: { criado_em: 'desc' },
+                    take: 1,
+                    select: { criado_em: true },
+                },
+            },
+        });
+
+        let aceitas = 0;
+        for (const c of pendentes) {
+            const solicitadaEm = c.eventos[0]?.criado_em;
+            if (!solicitadaEm || solicitadaEm > corte) continue;
+            try {
+                // Evento de aceite com ator NULL (sistema) + nota — mesmo shape
+                // do aceite manual, então o Histórico lê igual.
+                await prisma.compraStatusEvento.create({
+                    data: {
+                        compra_id: c.id,
+                        de_status: 'devolucao_solicitada',
+                        para_status: 'devolucao_solicitada',
+                        acao: 'aceitar_devolucao',
+                        ator_id: null,
+                        nota: `Aceite automático: vendedor não respondeu em ${dias} dia(s) (CDC art. 49).`,
+                    },
+                });
+                await this.executarReembolso(
+                    c.id, null,
+                    `Devolução aceita automaticamente após ${dias} dia(s) sem resposta do vendedor. Reembolso integral a caminho.`,
+                );
+                // O vendedor também fica sabendo que o sistema agiu por ele.
+                await this.notify(
+                    c.usuario_vendedor_id, c.usuario_comprador_id,
+                    'devolucao_auto_aceita', 'Devolução aceita automaticamente',
+                    `A devolução foi aceita pelo sistema após ${dias} dia(s) sem resposta (CDC art. 49) e o pedido foi reembolsado.`,
+                    c.id,
+                );
+                aceitas++;
+            } catch (e) {
+                console.error(`autoAceitarDevolucoesSilenciosas: falha na compra ${c.id} — fica para a próxima rodada`, e);
+            }
+        }
+        return { aceitas };
+    }
+
+    // ── Arrependimento (CDC art. 49) ───────────────────────────────────────────
+    //
+    // O comprador pode desistir de um pedido ENTREGUE enquanto a janela de
+    // arrependimento estiver aberta — exatamente o intervalo em que o repasse
+    // ao vendedor fica retido (`liberacao_prevista`, estampada na entrega:
+    // perecíveis liberam na hora ⇒ janela zero; qualquer item não perecível ⇒
+    // 7 dias corridos do recebimento). Fluxo:
+    //
+    //   entregue ──solicitar──► devolucao_solicitada ──aceitar──► reembolsado
+    //
+    // NÃO existe "recusar": o arrependimento do art. 49 é direito potestativo
+    // do consumidor — o fornecedor não pode negá-lo. O aceite do vendedor
+    // existe só para coordenar a logística (receber o produto de volta; pelo
+    // entendimento dominante o retorno é às custas do vendedor), combinada no
+    // chat do pedido. Abuso claro (produto consumido, golpe) não bloqueia o
+    // reembolso — o vendedor denuncia o comprador (denúncia de usuário) e a
+    // moderação decide sobre a conta.
+    //
+    // Enquanto 'devolucao_solicitada', a compra sai da fila de repasses
+    // (RepasseService filtra status 'entregue') — o dinheiro não anda até o
+    // reembolso resolver.
+
+    /** Janela do art. 49 ainda aberta? (status entregue + liberação futura). */
+    private static devolucaoElegivel(c: { status: string; liberacao_prevista: Date | null }): boolean {
+        return c.status === 'entregue' && c.liberacao_prevista != null && c.liberacao_prevista > new Date();
+    }
+
+    /** Comprador solicita a devolução dentro da janela. `motivo` é opcional —
+     *  o art. 49 não exige justificativa. */
+    static async solicitarDevolucao(compraId: string, userId: string, motivo: string | null) {
+        const c = await prisma.compra.findUnique({
+            where: { id: compraId },
+            select: {
+                usuario_comprador_id: true, usuario_vendedor_id: true,
+                status: true, liberacao_prevista: true,
+                pagamento: { select: { pix_status: true } },
+            },
+        });
+        if (!c) throw new NotFoundError('Pedido');
+        if (c.usuario_comprador_id !== userId) throw new ForbiddenError('Apenas o comprador pode solicitar a devolução');
+        if (c.pagamento?.pix_status !== 'paid') throw new ValidationError('Pedido sem pagamento confirmado');
+        if (!this.devolucaoElegivel(c)) {
+            throw new ValidationError(
+                c.status === 'entregue'
+                    ? 'Janela de arrependimento encerrada (7 dias do recebimento — CDC art. 49; perecíveis não têm janela)'
+                    : 'Só pedidos entregues podem entrar em devolução',
+            );
+        }
+        const nota = (motivo ?? '').trim().slice(0, 2000) || null;
+        await this.transicionar(compraId, 'devolucao_solicitada', 'solicitar_devolucao', userId, nota);
+        await this.notifySellers(
+            compraId, c.usuario_vendedor_id, userId, 'devolucao_solicitada', 'Devolução solicitada',
+            'O comprador desistiu da compra (CDC art. 49). Combine a devolução pelo chat e aceite para reembolsar.',
+        );
         return this.getById(compraId, userId);
     }
+
+    /** Vendedor aceita a devolução → reembolso integral (produtos + frete). */
+    static async aceitarDevolucao(compraId: string, userId: string) {
+        const c = await prisma.compra.findUnique({
+            where: { id: compraId },
+            select: { id: true, usuario_vendedor_id: true, grupo_vendedor_id: true, status: true },
+        });
+        if (!c) throw new NotFoundError('Pedido');
+        if (!(await this.isSellerParty(c, userId))) {
+            throw new ForbiddenError('Apenas o vendedor pode aceitar a devolução');
+        }
+        if (c.status !== 'devolucao_solicitada') throw new ValidationError('Não há devolução solicitada neste pedido');
+        // O evento de aceite entra no audit; o refund fecha em 'reembolsado',
+        // devolve o pix_amount INTEIRO (CDC: inclusive frete) e marca as
+        // unidades como devolvidas.
+        await prisma.compraStatusEvento.create({
+            data: { compra_id: compraId, de_status: 'devolucao_solicitada', para_status: 'devolucao_solicitada', acao: 'aceitar_devolucao', ator_id: userId },
+        });
+        return this.refund(compraId, userId);
+    }
+
 
     private static async notify(
         recipientId: string | null | undefined,
@@ -754,10 +1383,89 @@ export class CompraService {
         });
     }
 
+    /**
+     * Quem age como "vendedor" de um pedido:
+     *   • o vendedor de registro (usuario_vendedor_id) — vendas pessoais e
+     *     vendas de grupo com um único produtor;
+     *   • numa venda GRUPO-BRANDED (grupo_vendedor_id set — inclusive as
+     *     multi-produtor, onde usuario_vendedor_id é NULL): qualquer produtor
+     *     de um item do pedido, ou qualquer membro com o grant
+     *     `produtos / gerenciar` no grupo (é o grupo quem organiza a entrega).
+     */
+    private static async isSellerParty(
+        c: { id: string; usuario_vendedor_id: string | null; grupo_vendedor_id: string | null },
+        userId: string,
+    ): Promise<boolean> {
+        if (c.usuario_vendedor_id === userId) return true;
+        if (!c.grupo_vendedor_id) return false;
+        if (await GrupoAuthService.hasGrupoGrant(userId, c.grupo_vendedor_id, 'produtos', 'gerenciar')) return true;
+        const item = await prisma.compraProduto.findFirst({
+            where: { compra_id: c.id, tipo: { produto: { usuario_vendedor_id: userId } } },
+            select: { id: true },
+        });
+        return !!item;
+    }
+
     private static async assertSeller(id: string, userId: string) {
-        const c = await prisma.compra.findUnique({ where: { id }, select: { usuario_vendedor_id: true } });
+        const c = await prisma.compra.findUnique({
+            where: { id },
+            select: { id: true, usuario_vendedor_id: true, grupo_vendedor_id: true },
+        });
         if (!c) throw new NotFoundError('Pedido');
-        if (c.usuario_vendedor_id !== userId) throw new ForbiddenError('Apenas o vendedor pode atualizar o pedido');
+        if (!(await this.isSellerParty(c, userId))) {
+            throw new ForbiddenError('Apenas o vendedor pode atualizar o pedido');
+        }
+    }
+
+    /** Produtores distintos dos itens — destinatários das notificações quando
+     *  a compra de grupo não tem um vendedor de registro (multi-produtor). */
+    private static async produtoresDaCompra(compraId: string): Promise<string[]> {
+        const itens = await prisma.compraProduto.findMany({
+            where: { compra_id: compraId },
+            select: { tipo: { select: { produto: { select: { usuario_vendedor_id: true } } } } },
+        });
+        return [...new Set(
+            itens.map((i) => i.tipo.produto.usuario_vendedor_id).filter((v): v is string => !!v),
+        )];
+    }
+
+    /** Notifica o(s) vendedor(es) do pedido — o vendedor de registro, ou todos
+     *  os produtores dos itens numa compra de grupo multi-produtor. */
+    private static async notifySellers(
+        compraId: string,
+        vendedorId: string | null | undefined,
+        actorId: string,
+        tipo: string,
+        titulo: string,
+        corpo: string,
+    ): Promise<void> {
+        const alvos = vendedorId ? [vendedorId] : await this.produtoresDaCompra(compraId);
+        for (const alvo of alvos) {
+            await this.notify(alvo, actorId, tipo, titulo, corpo, compraId);
+        }
+    }
+
+    /**
+     * Confirma um pagamento SIMULADO (EFI_FAKE=true). Passa exatamente pelo
+     * mesmo `markPaidByTxid` do webhook real — mesma transição de status,
+     * mesmas unidades vendidas, mesma notificação — então o que você exercita
+     * em dev é o caminho de produção, não um atalho paralelo.
+     */
+    static async simularPagamento(txid: string, userId: string): Promise<{ pago: boolean; compra_id: string | null }> {
+        if (!EfiPixService.isFake()) {
+            throw new ForbiddenError('Simulação de pagamento só existe com EFI_FAKE=true');
+        }
+        const pag = await prisma.pagamentoPix.findUnique({
+            where: { txid },
+            select: { compra_id: true, compra: { select: { usuario_comprador_id: true } } },
+        });
+        if (!pag) throw new NotFoundError('Cobrança');
+        // Só o comprador do pedido simula o próprio pagamento.
+        if (pag.compra.usuario_comprador_id !== userId) {
+            throw new ForbiddenError('Este pagamento não é seu');
+        }
+        const ok = await this.markPaidByTxid(txid, `E2E-FAKE-${txid.slice(0, 20)}`, { simulado: true });
+        return { pago: ok, compra_id: pag.compra_id };
     }
 
     static async handleWebhook(body: any): Promise<{ confirmados: number }> {
@@ -813,9 +1521,9 @@ export class CompraService {
             where: { id: compraId },
             select: { usuario_vendedor_id: true, usuario_comprador_id: true },
         });
-        await this.notify(
-            compra?.usuario_vendedor_id, compra?.usuario_comprador_id ?? '',
-            'pedido_pago', 'Pagamento recebido', 'Você recebeu um pagamento PIX de um pedido.', compraId,
+        await this.notifySellers(
+            compraId, compra?.usuario_vendedor_id, compra?.usuario_comprador_id ?? '',
+            'pedido_pago', 'Pagamento recebido', 'Você recebeu um pagamento PIX de um pedido.',
         );
         return true;
     }

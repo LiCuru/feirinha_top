@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.setAvatar = exports.updateHorarios = exports.updateSlug = exports.updateBio = exports.updateNome = exports.getFullProfile = void 0;
+exports.setAvatar = exports.updateRecebimento = exports.updateEntrega = exports.updateHorarios = exports.updateSlug = exports.updateBio = exports.updateNome = exports.getFullProfile = void 0;
 const userProfileService_1 = require("../services/user/userProfileService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
@@ -89,6 +89,36 @@ const updateHorarios = async (req, res) => {
     }
 };
 exports.updateHorarios = updateHorarios;
+/** Configuração de entrega do vendedor: taxa local fixa + opt-in Correios. */
+const updateEntrega = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        const result = await userProfileService_1.UserProfileService.updateEntrega(String(req.user.id), req.body ?? {});
+        res.status(200).json({ message: 'Configuração de entrega atualizada', ...result });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.updateEntrega = updateEntrega;
+/** Dados de recebimento do vendedor: CPF + chave Pix + conta Efí (split nativo). */
+const updateRecebimento = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        const result = await userProfileService_1.UserProfileService.updateRecebimento(String(req.user.id), req.body ?? {});
+        res.status(200).json({ message: 'Dados de recebimento atualizados', ...result });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.updateRecebimento = updateRecebimento;
 const setAvatar = async (req, res) => {
     try {
         if (!req.user) {

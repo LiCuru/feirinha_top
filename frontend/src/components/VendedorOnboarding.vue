@@ -32,6 +32,12 @@
           <li :class="{ ok: tier.anunciar.requisitos.termos_assinados }">
             Termos de uso e política de privacidade assinados
           </li>
+          <!-- O endereço define a REGIÃO ATENDIDA: entrega local e retirada no
+               local só valem no município do vendedor (mais as cidades que ele
+               declarar). Sem ele o anúncio não alcançaria comprador nenhum. -->
+          <li :class="{ ok: tier.anunciar.requisitos.endereco_definido }">
+            Endereço com cidade e UF no perfil — define a região que você atende
+          </li>
           <li :class="{ ok: tier.anunciar.requisitos.aprovado_como_vendedor }">
             Cadastro de vendedor aprovado pela moderação
             <n-tag v-if="solicitacaoStatus" size="tiny" :type="solicitacaoTagType">
@@ -42,6 +48,20 @@
             WhatsApp cadastrado (recomendado — contato com compradores)
           </li>
         </ul>
+        <!-- Único requisito do Tier 0 que o vendedor resolve sozinho e na hora:
+             leva direto ao perfil em vez de só apontar o que falta. -->
+        <n-alert
+          v-if="!tier.anunciar.requisitos.endereco_definido"
+          type="warning"
+          :show-icon="false"
+          style="margin-top: 8px;"
+        >
+          Falta seu endereço. É ele que diz em qual município você entrega e
+          aceita retirada — sem isso o anúncio não chega a nenhum comprador.
+          <n-button size="tiny" secondary style="margin-top: 6px;" @click="irParaPerfil">
+            Cadastrar endereço no perfil
+          </n-button>
+        </n-alert>
       </div>
 
       <div class="tier-bloco">
@@ -52,10 +72,13 @@
         </div>
         <ul class="tier-lista">
           <li :class="{ ok: tier.receber.pix_configurado }">Chave Pix configurada</li>
-          <li :class="{ ok: tier.receber.efi_conta_configurada }" class="opcional">
-            Conta Efí (opcional — repasse automático no split)
-          </li>
         </ul>
+        <!-- Os campos de recebimento e de entrega saíram deste modal: agora
+             moram em "Dados financeiros" e "Entregas e/ou retiradas", no
+             perfil. Aqui fica só o estado + o atalho. -->
+        <n-button size="tiny" secondary style="margin-top: 6px;" @click="irParaPerfil">
+          {{ tier.receber.pix_configurado ? 'Revisar dados financeiros' : 'Cadastrar chave Pix no perfil' }}
+        </n-button>
       </div>
 
       <div class="tier-bloco">
@@ -70,72 +93,6 @@
         </ul>
       </div>
 
-      <!-- ── Dados de recebimento (CPF + Pix + conta Efí) ── -->
-      <n-divider style="margin: 12px 0;" />
-      <div class="campo-label">Dados de recebimento</div>
-      <n-space vertical size="small" style="margin-bottom: 12px;">
-        <n-input v-model:value="receb.cpf" placeholder="CPF (somente números)" maxlength="14" />
-        <n-space>
-          <n-select
-            v-model:value="receb.pix_key_type"
-            :options="pixTypeOptions"
-            placeholder="Tipo de chave Pix"
-            clearable
-            style="width: 170px;"
-          />
-          <n-input v-model:value="receb.pix_key" placeholder="Chave Pix" maxlength="255" style="flex: 1; min-width: 180px;" />
-        </n-space>
-        <n-input v-model:value="receb.efi_conta" placeholder="Conta Efí (opcional)" maxlength="25" />
-        <n-button size="small" :loading="salvandoReceb" @click="salvarRecebimento">
-          Salvar dados de recebimento
-        </n-button>
-      </n-space>
-
-      <!-- ── Entrega (taxa local fixa + Correios) ── -->
-      <n-divider style="margin: 12px 0;" />
-      <div class="campo-label">Como você entrega</div>
-      <n-space vertical size="small" style="margin-bottom: 12px;">
-        <n-space align="center">
-          <n-checkbox v-model:checked="entrega.local_ativa">Faço entrega local</n-checkbox>
-          <n-input-number
-            v-if="entrega.local_ativa"
-            v-model:value="entrega.local_valor"
-            :min="0"
-            :step="0.5"
-            placeholder="0 = grátis"
-            style="width: 150px;"
-          >
-            <template #prefix>R$</template>
-          </n-input-number>
-        </n-space>
-        <template v-if="entrega.local_ativa">
-          <p class="modal-sub" style="margin: 0;">
-            Cidades onde você entrega — além do seu próprio município (do seu
-            endereço). O comprador só vê a entrega local se estiver numa delas.
-          </p>
-          <EntregaCidadesPicker v-model="entrega.cidades" />
-        </template>
-        <n-checkbox v-model:checked="entrega.correios">
-          Despacho pelos Correios (só produtos marcados como não perecíveis)
-        </n-checkbox>
-        <!--
-          Retirada: frete 0, e vale na MESMA área da entrega local (seu
-          município + as cidades acima) — é a região que você atende, levando
-          ou recebendo. Cobre perecíveis de quem está nessa região.
-        -->
-        <n-checkbox v-model:checked="entrega.retirada">
-          Aceito retirada no local (o comprador busca no meu endereço)
-        </n-checkbox>
-        <p v-if="entrega.retirada" class="modal-sub" style="margin: 0;">
-          Sem frete, para compradores do seu município e das cidades que você
-          atende. Seu endereço aparece para o comprador na hora de escolher a
-          entrega — cadastre-o no perfil se ainda não tiver.
-        </p>
-        <n-button size="small" :loading="salvandoEntrega" @click="salvarEntrega">
-          Salvar configuração de entrega
-        </n-button>
-      </n-space>
-
       <!-- ── Solicitação de aprovação (Tier 0) ── -->
       <template v-if="!tier.anunciar.requisitos.aprovado_como_vendedor && solicitacaoStatus !== 'pendente'">
         <n-divider style="margin: 12px 0;" />
@@ -145,6 +102,18 @@
           moderação a confirmar quem você é. Após a revisão, os documentos são
           apagados — fica apenas o resultado.
         </p>
+        <!--
+          A moderação precisa falar com uma pessoa de verdade para concluir a
+          análise; sem WhatsApp e sem nome no perfil o pedido trava na fila.
+        -->
+        <n-alert type="info" :show-icon="false" style="margin-bottom: 8px;">
+          Confira seus dados de contato antes de enviar — nome, WhatsApp e
+          endereço atualizados no perfil. É por eles que a moderação entra em
+          contato para concluir a análise.
+          <n-button size="tiny" secondary style="margin-top: 6px;" @click="irParaPerfil">
+            Revisar meus dados
+          </n-button>
+        </n-alert>
         <div class="docs-upload">
           <div
             v-for="(d, i) in docs"
@@ -190,10 +159,11 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
-import EntregaCidadesPicker, { type EntregaCidade } from './EntregaCidadesPicker.vue'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 
 interface TierStatus {
@@ -205,10 +175,11 @@ interface TierStatus {
       termos_assinados: boolean
       whatsapp_cadastrado: boolean
       aprovado_como_vendedor: boolean
+      endereco_definido: boolean
     }
     solicitacao: { id: string; status: string; submitted_at: string; rejection_reason: string | null } | null
   }
-  receber: { liberado: boolean; pix_configurado: boolean; efi_conta_configurada: boolean }
+  receber: { liberado: boolean; pix_configurado: boolean }
   categorias: { sementes_crioulas: boolean }
 }
 
@@ -217,6 +188,21 @@ const emit = defineEmits<{ (e: 'update:show', v: boolean): void; (e: 'liberado')
 
 const message = useMessage()
 const authStore = useAuthStore()
+const router = useRouter()
+
+// Botão voltar (Android / gesto) fecha o modal em vez de sair da tela — o
+// mesmo tratamento que os modais do Mercado recebem.
+const aberto = computed<boolean>({
+  get: () => props.show,
+  set: (v) => emit('update:show', v),
+})
+useBackButtonClose(aberto)
+
+/** Fecha o onboarding e leva ao perfil, onde o endereço é cadastrado. */
+function irParaPerfil() {
+  emit('update:show', false)
+  void router.push({ name: 'perfil' })
+}
 
 const loading = ref(false)
 const tier = ref<TierStatus | null>(null)
@@ -230,44 +216,6 @@ const solicitacaoTagType = computed(() => {
   return 'error'
 })
 
-const pixTypeOptions = [
-  { label: 'CPF', value: 'cpf' },
-  { label: 'CNPJ', value: 'cnpj' },
-  { label: 'Email', value: 'email' },
-  { label: 'Telefone', value: 'telefone' },
-  { label: 'Aleatória', value: 'aleatoria' },
-]
-
-const receb = ref({ cpf: '', pix_key: '', pix_key_type: null as string | null, efi_conta: '' })
-const salvandoReceb = ref(false)
-
-// Entrega: local_ativa=false grava entrega_local_valor null (não oferece).
-// `cidades` = onde o vendedor entrega além do próprio município (replace-all).
-const entrega = ref({
-  local_ativa: true,
-  local_valor: 0 as number | null,
-  correios: false,
-  retirada: false,
-  cidades: [] as EntregaCidade[],
-})
-const salvandoEntrega = ref(false)
-
-async function salvarEntrega() {
-  salvandoEntrega.value = true
-  try {
-    const r = await api.put('/auth/profile/entrega', {
-      entrega_local_valor: entrega.value.local_ativa ? (entrega.value.local_valor ?? 0) : null,
-      envio_correios: entrega.value.correios,
-      retirada_local: entrega.value.retirada,
-      entrega_cidades: entrega.value.cidades,
-    })
-    const data = await r.json().catch(() => ({}))
-    if (!r.ok) { message.error(data?.error ?? 'Falha ao salvar entrega'); return }
-    message.success('Configuração de entrega salva')
-  } catch { message.error('Erro de conexão') }
-  finally { salvandoEntrega.value = false }
-}
-
 const docs = ref<{ imagem_id: string; descricao: string; preview: string }[]>([])
 const observacao = ref('')
 const uploadingDoc = ref(false)
@@ -276,49 +224,14 @@ const enviando = ref(false)
 async function carregar() {
   loading.value = true
   try {
-    const [tierRes, perfilRes] = await Promise.all([
-      api.get('/auth/vendedor/tier'),
-      api.get('/auth/profile/full'),
-    ])
+    // Só o tier: recebimento e entrega são editados no perfil, não aqui.
+    const tierRes = await api.get('/auth/vendedor/tier')
     if (tierRes.ok) {
       tier.value = await tierRes.json()
       if (tier.value?.anunciar.liberado) emit('liberado')
     } else message.error('Falha ao carregar seu status de vendedor')
-    if (perfilRes.ok) {
-      const p = await perfilRes.json()
-      receb.value = {
-        cpf: p.cpf ?? '',
-        pix_key: p.pix_key ?? '',
-        pix_key_type: p.pix_key_type ?? null,
-        efi_conta: p.efi_conta ?? '',
-      }
-      entrega.value = {
-        local_ativa: p.entrega_local_valor != null,
-        local_valor: p.entrega_local_valor != null ? Number(p.entrega_local_valor) : 0,
-        correios: Boolean(p.envio_correios),
-        retirada: Boolean(p.retirada_local),
-        cidades: Array.isArray(p.entrega_cidades) ? p.entrega_cidades : [],
-      }
-    }
   } catch { message.error('Erro de conexão') }
   finally { loading.value = false }
-}
-
-async function salvarRecebimento() {
-  salvandoReceb.value = true
-  try {
-    const r = await api.put('/auth/profile/recebimento', {
-      cpf: receb.value.cpf.trim() || null,
-      pix_key: receb.value.pix_key.trim() || null,
-      pix_key_type: receb.value.pix_key_type || null,
-      efi_conta: receb.value.efi_conta.trim() || null,
-    })
-    const data = await r.json().catch(() => ({}))
-    if (!r.ok) { message.error(data?.error ?? 'Falha ao salvar'); return }
-    message.success('Dados de recebimento salvos')
-    await carregar()
-  } catch { message.error('Erro de conexão') }
-  finally { salvandoReceb.value = false }
 }
 
 // Mesmo pipeline de upload que o Mercado usa para fotos de produto e a fila

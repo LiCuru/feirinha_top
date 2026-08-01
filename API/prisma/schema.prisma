@@ -817,6 +817,12 @@ model Grupo {
   envio_correios      Boolean  @default(false)
   retirada_local      Boolean  @default(false)
   is_vendedor   Boolean  @default(false)
+  // Vitrine pública do grupo (/g/<slug>) visível a quem não está logado.
+  // Default TRUE, ao contrário do `perfil_publico` do Usuario: a página do
+  // grupo sempre foi pública, e nascer `false` tiraria do ar todo grupo já
+  // existente. Um grupo é uma entidade coletiva que se anuncia; a pessoa é
+  // quem começa fechada.
+  perfil_publico Boolean @default(true)
   // Same semantics as Usuario's horario_* columns.
   horario_pedidos_inicio  String? @db.VarChar(5)
   horario_pedidos_fim     String? @db.VarChar(5)

@@ -14,16 +14,20 @@
     vitrine não pode afirmar que um anúncio chega até ele.
   -->
   <div class="local-pin">
-    <div v-if="loc.temPin" class="pin-ativo">
+    <!-- `!trocando` no v-if: sem ele o ramo com pin sempre vence e o painel de
+         troca (v-else-if) nunca chega a aparecer — o "trocar" não fazia nada. -->
+    <div v-if="loc.temPin && !trocando" class="pin-ativo">
+      <span class="pin-nota">produtos em</span>
       <span class="pin-cidade">📍 {{ loc.rotulo }}</span>
-      <span class="pin-nota">— mostrando quem entrega e atende retirada aqui</span>
-      <n-button text size="tiny" @click="abrirTroca">trocar</n-button>
+      <n-button size="tiny" secondary round class="pin-trocar" @click="abrirTroca">trocar</n-button>
     </div>
 
     <n-alert v-else-if="loc.deveConvidar || trocando" type="default" :show-icon="false" class="pin-convite">
       <div class="convite-topo">
         <strong>De onde você compra?</strong>
-        <n-button v-if="!trocando" text size="tiny" @click="loc.dispensar()">agora não</n-button>
+        <!-- Com pin já definido a saída é voltar ao chip; sem pin, dispensar. -->
+        <n-button v-if="trocando && loc.temPin" text size="tiny" @click="trocando = false">cancelar</n-button>
+        <n-button v-else-if="!trocando" text size="tiny" @click="loc.dispensar()">agora não</n-button>
       </div>
       <p class="convite-texto">
         Entrega local e retirada no local dependem da região: cada vendedor
@@ -142,6 +146,19 @@ function escolherManual(v: string | null) {
 }
 .pin-nota {
   color: rgba(255, 255, 255, 0.6);
+}
+/* O "trocar" era um link de texto e passava despercebido ao lado da cidade.
+   Como chip contornado ele lê como ação sem competir com o nome do município. */
+.pin-trocar {
+  margin-left: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background-color: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.82);
+}
+.pin-trocar:hover {
+  border-color: rgba(255, 255, 255, 0.42);
+  background-color: rgba(255, 255, 255, 0.16);
+  color: #fff;
 }
 .convite-topo {
   display: flex;

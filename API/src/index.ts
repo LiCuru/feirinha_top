@@ -112,6 +112,7 @@ import {
     createProduto, listMeusProdutos, searchProdutos, searchProdutosPublic, getProduto, updateProduto, deleteProduto,
     listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico,
     createCompra, getCompra, listMinhasCompras, listMinhasVendas,
+    listEntregas, listEntregasHistorico,
     separarCompra, conferirCompra, entregarCompra, reverterCompra, cancelarCompra,
     listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus, efiPixWebhook,
     getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue,
@@ -903,6 +904,11 @@ taskRouter.post  ('/auth/denuncias/:denunciaId/review',        ...A, requireGran
 
 taskRouter.get   ('/auth/compras/minhas',            ...A,                                                        listMinhasCompras);
 taskRouter.get   ('/auth/compras/vendas',            ...A,                                                        listMinhasVendas);
+// Aba Entregas — fila de hand-off (pedidos pagos aguardando retirada/postagem/
+// entrega) e histórico com totais por entregador. Registradas antes de
+// /auth/compras/:compraId para "entregas" não ser capturado como compraId.
+taskRouter.get   ('/auth/compras/entregas',            ...A,                                                      listEntregas);
+taskRouter.get   ('/auth/compras/entregas/historico',  ...A,                                                      listEntregasHistorico);
 taskRouter.post  ('/auth/compras',                   ...A, validateBody(createCompraBody),                        createCompra);
 taskRouter.post  ('/auth/compras/carrinho',          ...A, validateBody(createCarrinhoBody),                      createCarrinho);
 // Avaliação de entrega do carrinho — métodos por vendedor (local × correios

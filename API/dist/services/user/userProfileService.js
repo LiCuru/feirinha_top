@@ -105,6 +105,8 @@ class UserProfileService {
                 pix_key: true,
                 pix_key_type: true,
                 efi_conta: true,
+                // A edição do perfil é onde o toggle público/privado vive agora.
+                perfil_publico: true,
                 entrega_local_valor: true,
                 envio_correios: true,
                 retirada_local: true,

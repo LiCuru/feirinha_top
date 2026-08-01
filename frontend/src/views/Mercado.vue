@@ -106,7 +106,12 @@
 
           <div class="container">
             <n-spin v-if="loadingProdutos" />
-            <n-empty v-else-if="produtos.length === 0" description="Nenhum produto à venda" />
+            <n-empty
+              v-else-if="produtos.length === 0"
+              :description="produtosOcultos > 0
+                ? `Nenhum vendedor atende ${localizacao.rotulo} ainda`
+                : 'Nenhum produto à venda'"
+            />
             <div v-else class="grid">
               <ProdutoCard
                 v-for="p in produtos"
@@ -123,6 +128,10 @@
                 @conversar="conversarVendedor"
               />
             </div>
+            <p v-if="produtos.length > 0 && produtosOcultos > 0" class="fora-da-area">
+              {{ produtosOcultos }} {{ produtosOcultos === 1 ? 'anúncio oculto' : 'anúncios ocultos' }} —
+              não chegam em {{ localizacao.rotulo }}.
+            </p>
             <div v-if="produtosTotal > pageSize" class="pager">
               <n-button size="small" :disabled="page <= 1" @click="mudarPagina(-1)">Anterior</n-button>
               <span class="pager-info">{{ page }} / {{ totalPaginas }}</span>
@@ -311,6 +320,36 @@
                 </n-icon>
               </template>
             </n-tab-pane>
+            <!-- The hand-off queue (retirada / correios / entrega na cidade).
+                 In grupo context it only shows for members who can deliver at
+                 least one method (or manage produtos) — mirroring the
+                 server-side gate on /auth/compras/entregas. -->
+            <n-tab-pane v-if="podeVerEntregas" name="entregas">
+              <template #tab>
+                <n-icon :size="20" title="Entregas" style="vertical-align: middle;">
+                  <!-- Material truck-delivery — the bar's only vehicle glyph,
+                       so "who takes it to the buyer" reads at a glance. -->
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M3,4A2,2 0 0,0 1,6V17H3A3,3 0 0,0 6,20A3,3 0 0,0 9,17H15A3,3 0 0,0 18,20A3,3 0 0,0 21,17H23V12L20,8H17V4M10,6L14,10L10,14V11H4V9H10M17,9.5H19.5L21.47,12H17M6,15.5A1.5,1.5 0 0,1 7.5,17A1.5,1.5 0 0,1 6,18.5A1.5,1.5 0 0,1 4.5,17A1.5,1.5 0 0,1 6,15.5M18,15.5A1.5,1.5 0 0,1 19.5,17A1.5,1.5 0 0,1 18,18.5A1.5,1.5 0 0,1 16.5,17A1.5,1.5 0 0,1 18,15.5Z" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
+            <!-- Rightmost: delivery history (who delivered what + payouts).
+                 Needs `gerenciar` on some delivery method — same rule as the
+                 server gate on /auth/compras/entregas/historico. `gerenciar`
+                 implies `entregar`, so this pane never shows without the
+                 Entregas pane beside it. -->
+            <n-tab-pane v-if="podeGerenciarEntregas" name="entregas-historico">
+              <template #tab>
+                <n-icon :size="20" title="Histórico de entregas" style="vertical-align: middle;">
+                  <!-- Material history (clock with a back arrow). -->
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
           </n-tabs>
         </Teleport>
 
@@ -483,6 +522,115 @@
               </template>
             </ProdutoCard>
           </div>
+        </div>
+
+        <!-- ══════════════ ENTREGAS — fila de hand-off ══════════════ -->
+        <div v-else-if="venderView === 'entregas'" class="container">
+          <TituloSticky :texto="grupoContexto ? 'Nossas entregas' : 'Entregas'" />
+
+          <!-- Quantas ainda faltam sair — o número que a pessoa da entrega
+               abre esta aba para ver. Sempre o total pendente, não o filtro
+               ativo (os chips abaixo já mostram a conta por método). -->
+          <div class="entregas-contador">
+            <strong>{{ entregas.length }}</strong>
+            {{ entregas.length === 1 ? 'entrega pendente' : 'entregas pendentes' }}
+          </div>
+
+          <!-- Mesmo idioma dos chips de status de Vendas feitas: um chip por
+               método de entrega, com a contagem, "Todas" limpa o filtro. -->
+          <div class="status-filter-row">
+            <n-tag
+              v-for="opt in entregasFilterOptions"
+              :key="opt.value ?? 'all'"
+              :checked="entregasFiltro === opt.value"
+              checkable
+              round
+              size="small"
+              @update:checked="(v: boolean) => entregasFiltro = v ? opt.value : null"
+            >
+              {{ opt.label }} <span class="status-filter-count">({{ opt.count }})</span>
+            </n-tag>
+          </div>
+
+          <n-spin v-if="loadingEntregas" />
+          <n-empty
+            v-else-if="entregasFiltradas.length === 0"
+            :description="entregasFiltro ? 'Nenhuma entrega pendente desse tipo' : 'Nenhuma entrega pendente'"
+          />
+          <div v-else class="lista">
+            <!-- Enxuto de propósito: quem entrega precisa do nome do
+                 comprador, do endereço e do botão de dar baixa — o resto
+                 (itens, pagamento, workflow) mora em Vendas feitas. -->
+            <div v-for="e in entregasFiltradas" :key="e.id" class="batch-card entrega-card">
+              <div class="entrega-info">
+                <div class="pedido-topo">
+                  <span class="pedido-titulo">{{ nomeUser(e.comprador) }}</span>
+                </div>
+                <div class="pedido-sub">{{ metodoIcone(e.frete_metodo) }} {{ metodoLabel(e.frete_metodo) }}</div>
+                <div v-if="e.endereco" class="pedido-sub">
+                  📍 {{ e.endereco.resumo }}<template v-if="e.endereco.cep"> · CEP {{ e.endereco.cep }}</template>
+                </div>
+              </div>
+              <n-button
+                size="small"
+                type="primary"
+                :disabled="!podeEntregarMetodo(e.frete_metodo)"
+                :loading="checkoutPendente === e.id"
+                :title="podeEntregarMetodo(e.frete_metodo) ? 'Marcar como entregue' : 'Você não tem permissão para entregas desse tipo'"
+                @click="pedirCheckout(e)"
+              >
+                Entregue ✓
+              </n-button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ══════ ENTREGAS — histórico (quem entregou o quê + a receber) ══════ -->
+        <div v-else-if="venderView === 'entregas-historico'" class="container">
+          <TituloSticky texto="Histórico de entregas" />
+          <n-spin v-if="loadingHistoricoEntregas" />
+          <n-empty v-else-if="entregasHistorico.length === 0" description="Nenhuma entrega concluída ainda" />
+          <template v-else>
+            <!-- Resumo por entregador — quem entregou quantas de cada tipo e
+                 quanto tem a receber. Só o frete das entregas na cidade vira
+                 repasse ao entregador (retirada não tem frete; o frete de
+                 Correios paga a postagem). -->
+            <div class="lista entregadores-resumo">
+              <div
+                v-for="(r, i) in entregadoresResumo"
+                :key="r.entregador?.id ?? `sistema-${i}`"
+                class="batch-card entregador-card"
+              >
+                <div class="pedido-topo">
+                  <span class="pedido-titulo">{{ r.entregador ? nomeUser(r.entregador) : 'Sistema' }}</span>
+                  <strong class="entregador-valor">{{ formatBRL(r.a_receber) }}</strong>
+                </div>
+                <div class="pedido-sub">
+                  {{ r.total }} {{ r.total === 1 ? 'entrega' : 'entregas' }}
+                  — 🛵 {{ r.por_metodo.local ?? 0 }} · 📦 {{ r.por_metodo.correios ?? 0 }} · 🏠 {{ r.por_metodo.retirada ?? 0 }}
+                </div>
+              </div>
+            </div>
+
+            <div class="lista">
+              <div v-for="e in entregasHistorico" :key="e.id" class="batch-card entrega-card">
+                <div class="entrega-info">
+                  <div class="pedido-topo">
+                    <span class="pedido-titulo">{{ nomeUser(e.comprador) }}</span>
+                  </div>
+                  <div class="pedido-sub">
+                    {{ metodoIcone(e.frete_metodo) }} {{ metodoLabel(e.frete_metodo) }}
+                    <template v-if="e.entregue_em"> · {{ formatData(e.entregue_em) }}</template>
+                  </div>
+                  <div v-if="e.endereco" class="pedido-sub">📍 {{ e.endereco.resumo }}</div>
+                  <div class="pedido-sub">
+                    ✔ por {{ e.entregador ? nomeUser(e.entregador) : 'sistema' }}
+                    <template v-if="e.frete_metodo === 'local' && e.frete_valor != null"> · {{ formatBRL(e.frete_valor) }}</template>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
         </div>
 
         <div v-else class="container">
@@ -1433,12 +1581,15 @@
           -->
           <div v-if="enderecos.length" class="campo" style="margin-top: 0;">
             <label class="campo-label">Endereço de entrega</label>
-            <n-select v-model:value="enderecoSel" :options="enderecoOptions" />
-            <p v-if="!enderecoSel" class="modal-sub" style="margin: 4px 0 0;">
-              Sem endereço o pedido é retirada/combinação direta — nenhum frete
-              é cobrado no Pix.
-            </p>
+            <n-select v-model:value="enderecoSel" :options="enderecoOptions" placeholder="escolha um endereço" />
           </div>
+          <!-- Endereço é obrigatório mesmo na retirada: retirada no local só
+               vale onde o vendedor faz entrega local, e é o endereço que diz
+               se o comprador está nessa área. -->
+          <n-alert v-else type="warning" :show-icon="false" style="margin-top: 0;">
+            Cadastre um endereço no seu perfil para finalizar — é por ele que
+            conferimos se cada vendedor entrega ou aceita retirada na sua região.
+          </n-alert>
           <div v-if="!pixConfigurado" class="modal-sub" style="margin-top: 10px;">
             Pagamento PIX não configurado neste servidor.
           </div>
@@ -1534,7 +1685,7 @@
               type="primary"
               block
               :loading="finalizandoVendedorKey === grupo.vendedorKey"
-              :disabled="!pixConfigurado || (finalizandoVendedorKey !== null && finalizandoVendedorKey !== grupo.vendedorKey)"
+              :disabled="!pixConfigurado || !enderecoSel || (finalizandoVendedorKey !== null && finalizandoVendedorKey !== grupo.vendedorKey)"
               style="margin-top: 8px;"
               @click="finalizarVendedor(grupo)"
             >
@@ -1595,6 +1746,36 @@
             </n-button>
             <n-button size="small" type="error" :loading="cancelandoCompra" @click="confirmarCancelamento">
               Cancelar pedido
+            </n-button>
+          </div>
+        </div>
+      </n-modal>
+
+      <!--
+        Confirmar o hand-off de uma entrega (aba Entregas → "Entregue ✓").
+        Marcar entregue dispara o relógio do repasse e notifica o comprador,
+        então passa pela mesma confirmação dos outros atos do view.
+      -->
+      <n-modal
+        v-model:show="entregaCheckoutOpen"
+        preset="card"
+        title="Confirmar entrega?"
+        style="width: min(92vw, 420px);"
+        size="small"
+        :bordered="false"
+      >
+        <div class="confirm-form">
+          <span class="confirm-hint">
+            O pedido de <strong>{{ nomeUser(entregaToCheckout?.comprador ?? null) }}</strong>
+            ({{ metodoLabel(entregaToCheckout?.frete_metodo ?? null) }})
+            será marcado como <strong>entregue</strong> e o comprador será avisado.
+          </span>
+          <div class="confirm-acoes">
+            <n-button size="small" secondary :disabled="checkoutPendente !== null" @click="entregaToCheckout = null">
+              Voltar
+            </n-button>
+            <n-button size="small" type="primary" :loading="checkoutPendente !== null" @click="confirmarCheckout">
+              Confirmar entrega
             </n-button>
           </div>
         </div>
@@ -1860,7 +2041,7 @@ import PlantioDetailView from '../components/PlantioDetailView.vue'
 import ColheitaDetailView from '../components/ColheitaDetailView.vue'
 import ProcessamentoDetailView from '../components/ProcessamentoDetailView.vue'
 import { grupoContexto } from '../stores/GrupoContexto'
-import { acessoDe, podeAprovar, type NivelAcesso } from '../stores/GrupoPermissoes'
+import { acessoDe, podeAprovar, podeEntregar, ENTREGA_FUNCIONALIDADES, type NivelAcesso } from '../stores/GrupoPermissoes'
 import AcessoTag from '../components/AcessoTag.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
 import DivisaoPagamento from '../components/DivisaoPagamento.vue'
@@ -2021,7 +2202,7 @@ function onScroll() {
   }
   lastScrollY = y
 }
-const venderView = ref<'anuncios' | 'vendas' | 'aprovar'>('anuncios')
+const venderView = ref<'anuncios' | 'vendas' | 'aprovar' | 'entregas' | 'entregas-historico'>('anuncios')
 
 /**
  * Access level to report on the Aprovar Anúncios queue.
@@ -2045,6 +2226,11 @@ const busca = ref('')
 const produtos = ref<Produto[]>([])
 const loadingProdutos = ref(false)
 const produtosTotal = ref(0)
+// Anúncios que a vitrine escondeu por não alcançarem a cidade pinada — nem
+// entrega local, nem retirada (as duas valem só na área atendida), nem
+// Correios. Contado no backend antes da paginação; aqui só explica o vazio,
+// para a lista curta não parecer falta de produto.
+const produtosOcultos = ref(0)
 const page = ref(1)
 const pageSize = 24
 const precoMin = ref<number | null>(null)
@@ -2139,10 +2325,12 @@ function enderecoLabel(e: Endereco): string {
   const cidade = e.localidade && e.uf ? `${e.localidade}/${e.uf}` : e.localidade ?? ''
   return [e.logradouro, e.bairro, cidade].filter(Boolean).join(', ') || e.cep
 }
-const enderecoOptions = computed(() => [
-  { label: '— retirada / combinar com o vendedor (sem frete) —', value: null },
-  ...enderecos.value.map((e) => ({ label: enderecoLabel(e), value: e.id })),
-])
+// Sem a opção "sem endereço": a retirada no local é regional como a entrega
+// local, e aferir isso exige um destino — o backend recusa a compra sem
+// endereco_id (ver CompraService.createFromCart).
+const enderecoOptions = computed(() =>
+  enderecos.value.map((e) => ({ label: enderecoLabel(e), value: e.id })),
+)
 async function loadEnderecos() {
   try {
     const r = await api.get('/auth/profile/enderecos')
@@ -2409,8 +2597,12 @@ async function finalizarVendedor(grupo: CartGrupo) {
 
 async function iniciarCheckoutComFrete(itens: CheckoutItens) {
   if (itens.length === 0) return
-  // Sem endereço de entrega: retirada/combinação direta — sem frete.
-  if (!enderecoSel.value) { await executarCheckout(itens, []); return }
+  // Endereço é obrigatório: é ele que diz se o vendedor atende a região, e
+  // isso vale também para a retirada no local. O backend recusa sem ele.
+  if (!enderecoSel.value) {
+    message.error('Escolha um endereço — é por ele que conferimos se o vendedor atende sua região')
+    return
+  }
   let aval: { grupos: GrupoFrete[] } | null = null
   try {
     const r = await api.post('/auth/compras/frete', { itens, endereco_id: enderecoSel.value })
@@ -2903,7 +3095,8 @@ async function loadProdutos() {
     const data = res.ok ? await res.json() : { items: [], total: 0 }
     produtos.value = data.items ?? []
     produtosTotal.value = data.total ?? 0
-  } catch { produtos.value = []; produtosTotal.value = 0 } finally { loadingProdutos.value = false }
+    produtosOcultos.value = data.ocultos_fora_da_area ?? 0
+  } catch { produtos.value = []; produtosTotal.value = 0; produtosOcultos.value = 0 } finally { loadingProdutos.value = false }
 }
 // Clicking a produto now navigates to its dedicated, shareable page
 // (/produto/:id) instead of opening a modal — see ProdutoDetalhe.vue.
@@ -3079,9 +3272,11 @@ function onComprarViewChange(name: string | number) {
  * already set the view and fetch their respective list, so we just dispatch.
  */
 function onVenderViewChange(name: string | number) {
-  const v = String(name) as 'anuncios' | 'vendas' | 'aprovar'
+  const v = String(name) as 'anuncios' | 'vendas' | 'aprovar' | 'entregas' | 'entregas-historico'
   if (v === 'vendas') irMinhasVendas()
   else if (v === 'aprovar') irAprovarAnuncios()
+  else if (v === 'entregas') irEntregas()
+  else if (v === 'entregas-historico') irHistoricoEntregas()
   else irMeusAnuncios()
   pushTabHistory()
 }
@@ -3456,6 +3651,150 @@ async function irAprovarAnuncios() {
   } finally {
     loadingAprovacao.value = false
   }
+}
+
+// ── Aba Entregas — fila de hand-off + histórico ─────────────────────────────
+// A fila lista as compras pagas ainda não entregues (retirada / correios /
+// entrega na cidade); dar baixa chama o mesmo POST /entregar do workflow de
+// Vendas feitas, só que autorizado também pelo grant `entrega_* / entregar`
+// do método daquele pedido. O histórico (quem entregou o quê + total a
+// receber por entregador) fica atrás do sub-menu inferior, restrito a quem
+// tem `gerenciar` em algum método.
+interface EntregaPendente {
+  id: string; status: string; criado_em: string
+  comprador: UserRef | null
+  endereco: EnderecoResumo | null
+  frete_metodo: string | null; frete_valor: number | null; itens_count: number
+}
+interface EntregaFeita {
+  id: string; comprador: UserRef | null; endereco: EnderecoResumo | null
+  frete_metodo: string | null; frete_valor: number | null
+  entregue_em: string | null; entregador: UserRef | null
+}
+interface EntregadorResumo {
+  entregador: UserRef | null; total: number
+  por_metodo: Record<string, number>; a_receber: number
+}
+
+const entregas = ref<EntregaPendente[]>([])
+const loadingEntregas = ref(false)
+const entregasFiltro = ref<'local' | 'correios' | 'retirada' | null>(null)
+const entregasHistorico = ref<EntregaFeita[]>([])
+const entregadoresResumo = ref<EntregadorResumo[]>([])
+const loadingHistoricoEntregas = ref(false)
+
+const ENTREGA_METODO_LABEL: Record<string, string> = {
+  local: 'Entrega na cidade', correios: 'Correios', retirada: 'Retirada',
+}
+const ENTREGA_METODO_ICONE: Record<string, string> = { local: '🛵', correios: '📦', retirada: '🏠' }
+function metodoLabel(m: string | null): string { return m ? (ENTREGA_METODO_LABEL[m] ?? m) : '—' }
+function metodoIcone(m: string | null): string { return m ? (ENTREGA_METODO_ICONE[m] ?? '') : '' }
+
+const ENTREGA_FUNCS = ['entrega_local', 'entrega_correios', 'entrega_retirada'] as const
+
+// Tab visibility mirrors the server gate on GET /auth/compras/entregas:
+// personal context = own sales, always in; grupo lens needs `entregar` on at
+// least one method or `produtos / gerenciar` (who can already mark delivered).
+const podeVerEntregas = computed(() => {
+  if (!grupoContexto.value) return true
+  if (acessoDe('produtos') === 'gerenciar') return true
+  return ENTREGA_FUNCS.some((f) => podeEntregar(f))
+})
+// The histórico tab ("who delivered what + payouts") needs `gerenciar` on some
+// delivery method — same rule as GET /auth/compras/entregas/historico.
+const podeGerenciarEntregas = computed(() => {
+  if (!grupoContexto.value) return true
+  if (acessoDe('produtos') === 'gerenciar') return true
+  return ENTREGA_FUNCS.some((f) => acessoDe(f) === 'gerenciar')
+})
+/** Per-order gate for the "Entregue ✓" button: the grant of THAT method. */
+function podeEntregarMetodo(metodo: string | null): boolean {
+  if (!grupoContexto.value) return true
+  if (acessoDe('produtos') === 'gerenciar') return true
+  const f = metodo === 'local' || metodo === 'correios' || metodo === 'retirada'
+    ? ENTREGA_FUNCIONALIDADES[metodo]
+    : null
+  return f ? podeEntregar(f) : false
+}
+
+const entregasFilterOptions = computed(() => ([
+  { label: 'Todas', value: null as 'local' | 'correios' | 'retirada' | null, count: entregas.value.length },
+  { label: 'Retirada', value: 'retirada' as const, count: entregas.value.filter((e) => e.frete_metodo === 'retirada').length },
+  { label: 'Correios', value: 'correios' as const, count: entregas.value.filter((e) => e.frete_metodo === 'correios').length },
+  { label: 'Entrega na cidade', value: 'local' as const, count: entregas.value.filter((e) => e.frete_metodo === 'local').length },
+]))
+const entregasFiltradas = computed(() =>
+  entregasFiltro.value ? entregas.value.filter((e) => e.frete_metodo === entregasFiltro.value) : entregas.value,
+)
+
+async function loadEntregas() {
+  loadingEntregas.value = true
+  try {
+    const r = await api.get('/auth/compras/entregas')
+    if (r.ok) entregas.value = await r.json()
+    else {
+      entregas.value = []
+      const body = await r.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível carregar as entregas')
+    }
+  } catch { message.error('Erro de conexão') }
+  finally { loadingEntregas.value = false }
+}
+async function loadHistoricoEntregas() {
+  loadingHistoricoEntregas.value = true
+  try {
+    const r = await api.get('/auth/compras/entregas/historico')
+    if (r.ok) {
+      const data = await r.json()
+      entregasHistorico.value = Array.isArray(data?.entregas) ? data.entregas : []
+      entregadoresResumo.value = Array.isArray(data?.entregadores) ? data.entregadores : []
+    } else {
+      entregasHistorico.value = []
+      entregadoresResumo.value = []
+      const body = await r.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível carregar o histórico de entregas')
+    }
+  } catch { message.error('Erro de conexão') }
+  finally { loadingHistoricoEntregas.value = false }
+}
+function irEntregas() {
+  venderView.value = 'entregas'
+  void loadEntregas()
+}
+function irHistoricoEntregas() {
+  venderView.value = 'entregas-historico'
+  void loadHistoricoEntregas()
+}
+
+// Checkout de uma entrega — mesma forma dos outros confirms do view: ref
+// nullable + bridge booleana para o Back do celular fechar o modal.
+const entregaToCheckout = ref<EntregaPendente | null>(null)
+const checkoutPendente = ref<string | null>(null)
+const entregaCheckoutOpen = computed<boolean>({
+  get: () => entregaToCheckout.value !== null,
+  set: (v) => { if (!v) entregaToCheckout.value = null },
+})
+useBackButtonClose(entregaCheckoutOpen)
+function pedirCheckout(e: EntregaPendente) {
+  if (!podeEntregarMetodo(e.frete_metodo) || checkoutPendente.value) return
+  entregaToCheckout.value = e
+}
+async function confirmarCheckout() {
+  const e = entregaToCheckout.value
+  if (!e || checkoutPendente.value) return
+  checkoutPendente.value = e.id
+  try {
+    const r = await api.post(`/auth/compras/${e.id}/entregar`, {})
+    if (r.ok) {
+      message.success('Entrega confirmada')
+      // Remove localmente — o contador do topo acompanha sem refetch.
+      entregas.value = entregas.value.filter((x) => x.id !== e.id)
+    } else {
+      const body = await r.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível confirmar a entrega')
+    }
+  } catch { message.error('Erro de conexão') }
+  finally { checkoutPendente.value = null; entregaToCheckout.value = null }
 }
 
 // Approval is a one-way, group-visible act (it publishes the listing to the
@@ -4011,7 +4350,7 @@ function setModo(m: 'comprar' | 'vender') {
 // the modals use via useBackButtonClose. The popstate handler restores the
 // snapshot the user backed into, so Back walks the tab trail before leaving
 // Mercado instead of jumping straight off the page.
-interface MercadoTab { modo: 'comprar' | 'vender'; comprarView: 'produtos' | 'compras'; venderView: 'anuncios' | 'vendas' | 'aprovar' }
+interface MercadoTab { modo: 'comprar' | 'vender'; comprarView: 'produtos' | 'compras'; venderView: 'anuncios' | 'vendas' | 'aprovar' | 'entregas' | 'entregas-historico' }
 const DEFAULT_TAB: MercadoTab = { modo: 'comprar', comprarView: 'produtos', venderView: 'anuncios' }
 let restoringTab = false
 function tabSnapshot(): MercadoTab {
@@ -4056,8 +4395,11 @@ function applyTab(snap: MercadoTab) {
     } else {
       if (snap.venderView === 'vendas') irMinhasVendas()
       // The aprovar queue only exists in grupo context — a stale snapshot
-      // (context switched off meanwhile) falls back to anúncios.
+      // (context switched off meanwhile) falls back to anúncios. Same for a
+      // stale entregas snapshot after losing the delivery grants.
       else if (snap.venderView === 'aprovar' && grupoContexto.value) irAprovarAnuncios()
+      else if (snap.venderView === 'entregas' && podeVerEntregas.value) irEntregas()
+      else if (snap.venderView === 'entregas-historico' && podeGerenciarEntregas.value) irHistoricoEntregas()
       else irMeusAnuncios()
     }
   } finally {
@@ -4130,7 +4472,14 @@ function onMercadoSwipeEnd(e: TouchEvent) {
   // skip straight off the view instead of stepping into it.
   const subViews = modo.value === 'comprar'
     ? ['produtos', 'compras']
-    : (grupoContexto.value ? ['aprovar', 'anuncios', 'vendas'] : ['anuncios', 'vendas'])
+    : [
+        ...(grupoContexto.value ? ['aprovar', 'anuncios', 'vendas'] : ['anuncios', 'vendas']),
+        // Entregas + its histórico close the strip and, like aprovar, are
+        // only present when their tab-panes render — otherwise the swipe
+        // would land on a hidden view.
+        ...(podeVerEntregas.value ? ['entregas'] : []),
+        ...(podeGerenciarEntregas.value ? ['entregas-historico'] : []),
+      ]
   const current = modo.value === 'comprar' ? comprarView.value : venderView.value
   const idx = subViews.indexOf(current as string)
   if (idx === -1) return
@@ -4386,6 +4735,14 @@ $tablet: 640px
 .pager-info
   font-size: 0.85rem
   color: rgba(255, 255, 255, 0.6)
+
+// Nota do que ficou de fora da vitrine por causa da cidade pinada — discreta,
+// abaixo da grade: explica a lista curta sem competir com os produtos.
+.fora-da-area
+  margin: 14px 0 0
+  text-align: center
+  font-size: 0.82rem
+  color: rgba(255, 255, 255, 0.55)
 
 .grid
   display: grid
@@ -5411,6 +5768,42 @@ $tablet: 640px
 
     &::before
       background-color: #e8a24a
+
+// ── Aba Entregas ────────────────────────────────────────────────────────────
+// The "N entregas pendentes" headline — the number the delivery person opens
+// the tab to see, so it gets the only big digit on the page.
+.entregas-contador
+  text-align: center
+  font-size: 0.9rem
+  color: rgba(255, 255, 255, 0.75)
+  margin: 2px 0 10px
+  strong
+    font-size: 1.35rem
+    margin-right: 5px
+    color: rgba(255, 255, 255, 0.95)
+
+// One pending hand-off: buyer + address on the left, the check-out button
+// pinned right. Reuses .batch-card's surface; flex here replaces the
+// header/body split the vendas cards use (nothing to expand).
+.entrega-card
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: 10px
+  padding: 10px 12px
+
+.entrega-info
+  flex: 1
+  min-width: 0
+
+.entregadores-resumo
+  margin-bottom: 14px
+
+.entregador-card
+  padding: 10px 12px
+
+.entregador-valor
+  white-space: nowrap
 </style>
 
 <!--

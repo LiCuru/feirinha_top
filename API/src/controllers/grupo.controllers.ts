@@ -99,6 +99,8 @@ export const updateGrupo = async (req: Request, res: Response): Promise<void> =>
         if (pix_key_type !== undefined) update.pix_key_type = typeof pix_key_type === 'string' ? pix_key_type : null;
         if (efi_conta !== undefined) update.efi_conta = typeof efi_conta === 'string' ? efi_conta : null;
         if (typeof is_vendedor === 'boolean') update.is_vendedor = is_vendedor;
+        const { perfil_publico } = req.body ?? {};
+        if (typeof perfil_publico === 'boolean') update.perfil_publico = perfil_publico;
         const { entrega_local_valor, envio_correios, retirada_local, entrega_cidades } = req.body ?? {};
         if (entrega_local_valor !== undefined) {
             update.entrega_local_valor = entrega_local_valor === null ? null : Number(entrega_local_valor);

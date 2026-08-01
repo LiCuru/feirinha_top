@@ -185,6 +185,8 @@ export const updateGrupoBody = Joi.object({
     pix_key_type: Joi.string().trim().lowercase().valid(...PIX_TYPES).allow('', null).optional(),
     efi_conta: Joi.string().trim().max(25).allow('', null).optional(),
     is_vendedor: Joi.boolean().optional(),
+    // Vitrine pública em /g/<slug> (opt-out: o grupo nasce visível).
+    perfil_publico: Joi.boolean().optional(),
     // Entrega: taxa fixa da entrega local (null = não oferece; 0 = grátis) e
     // opt-in de despacho pelos Correios.
     entrega_local_valor: Joi.number().min(0).max(999999).allow(null).optional(),

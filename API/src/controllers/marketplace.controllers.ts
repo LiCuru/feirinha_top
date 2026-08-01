@@ -15,7 +15,7 @@ import { RepasseService } from '../services/marketplace/repasseService';
 import { FreteService } from '../services/marketplace/freteService';
 import { DenunciaService } from '../services/social/denunciaService';
 import { handleServiceError } from '../middleware/errorHandler';
-import { resolveGrupoContexto } from '../middleware/grupoContexto';
+import { resolveGrupoContexto, resolveGrupoContextoEntregas } from '../middleware/grupoContexto';
 import '../middleware/sessionAuth';
 
 const requireAuth = (req: Request, res: Response): string | null => {
@@ -386,6 +386,33 @@ export const listMinhasVendas = async (req: Request, res: Response): Promise<voi
     // Lens: grupo context lists sales of the grupo's listings only.
     const grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'visualizar');
     res.json(await CompraService.listSales(userId, grupoId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** `?metodo=` narrows both entrega lists to one frete_metodo; absent = all. */
+function parseFreteMetodo(req: Request): 'local' | 'correios' | 'retirada' | null {
+  const raw = typeof req.query.metodo === 'string' ? req.query.metodo : null;
+  return raw === 'local' || raw === 'correios' || raw === 'retirada' ? raw : null;
+}
+
+// A fila de hand-off da aba Entregas. No contexto de grupo basta poder
+// entregar QUALQUER um dos métodos (o checkout por pedido re-checa o grant do
+// método daquele pedido); contexto pessoal lista as próprias vendas.
+export const listEntregas = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const grupoId = await resolveGrupoContextoEntregas(req, userId, 'entregar');
+    res.json(await CompraService.listEntregas(userId, grupoId, parseFreteMetodo(req)));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// Histórico de entregas (quem entregou o quê + totais por entregador) — no
+// grupo exige `gerenciar` em algum dos métodos de entrega.
+export const listEntregasHistorico = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const grupoId = await resolveGrupoContextoEntregas(req, userId, 'gerenciar');
+    res.json(await CompraService.historicoEntregas(userId, grupoId, parseFreteMetodo(req)));
   } catch (e) { handleServiceError(e, res); }
 };
 

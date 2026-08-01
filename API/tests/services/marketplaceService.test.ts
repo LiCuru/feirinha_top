@@ -24,6 +24,26 @@ import { app } from '../test-app';
 
 let vendedor: any;
 let comprador: any;
+// Endereço padrão do comprador, recriado a cada teste (cleanMarketplace apaga
+// os endereços). O checkout exige um: mesmo a retirada no local é regional —
+// só vale onde o vendedor faz entrega local — e conferir isso precisa de um
+// destino. Fica no MESMO município da origem do vendedor, então a retirada
+// (método default, sem escolha explícita de frete) resolve.
+let enderecoComprador: any;
+
+/** Município usado pelos dois lados nos testes de checkout. */
+const MUNICIPIO_PADRAO = { localidade: 'São Paulo', uf: 'SP', ibge_code: '3550308' };
+
+/** Cria um endereço no município padrão e o vincula ao usuário. */
+async function enderecoNoMunicipioPadrao(userId: string, cep = '01310-100') {
+    const e = await prisma.endereco.create({
+        data: { cep, logradouro: 'Av Paulista', ...MUNICIPIO_PADRAO, created_by: userId },
+    });
+    await prisma.usuarioEndereco.create({
+        data: { usuario_id: userId, endereco_id: e.id, modified_by: userId, modification_type: 'CREATE' },
+    });
+    return e;
+}
 
 async function cleanMarketplace(ids: string[]): Promise<void> {
     if (!ids.length) return;
@@ -124,6 +144,13 @@ afterAll(async () => {
 
 beforeEach(async () => {
     await cleanMarketplace([vendedor.id, comprador.id]);
+    // Origem do vendedor + destino do comprador no mesmo município, e retirada
+    // no local ligada: é o cenário mínimo para o checkout aceitar a compra
+    // agora que TODA compra passa pelo FreteService (sem método escolhido, o
+    // pedido é a retirada combinada — que também exige área atendida).
+    await enderecoNoMunicipioPadrao(vendedor.id, '01310-200');
+    enderecoComprador = await enderecoNoMunicipioPadrao(comprador.id);
+    await prisma.usuario.update({ where: { id: vendedor.id }, data: { retirada_local: true } });
     // EFI mocked (restoreMocks:true → must re-spy each test).
     jest.spyOn(EfiPixService, 'createCharge').mockImplementation((async (a: any) => ({
         txid: 'tx' + randomUUID().replace(/-/g, ''),
@@ -170,6 +197,9 @@ describe('ProdutoVendaService', () => {
 
     it('rejects a CRIOULA listing from a seller without sementes authorization; allows a common one', async () => {
         const semAuth = await createUserWithPassword({ email: `noauth-${randomUUID()}@example.com`, senha: 'Senha123!' });
+        // Anunciar exige endereço (define a região atendida) — este teste é
+        // sobre a autorização de sementes, então o endereço sai da frente.
+        await enderecoNoMunicipioPadrao(semAuth.id, '01310-500');
         try {
             await expect(ProdutoVendaService.create(semAuth.id, {
                 titulo: 'Milho Crioulo',
@@ -214,7 +244,7 @@ describe('ProdutoVendaService', () => {
         const p = await novoProduto();
         // The buyer needs a (non-cancelled) compra on the produto to be allowed
         // to rate it, so the "minha_nota" path has something to surface.
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid! }] });
         await AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 5 });
 
@@ -226,6 +256,117 @@ describe('ProdutoVendaService', () => {
         // Authed path: the viewer's own rating is surfaced for the card.
         const autenticado = (await ProdutoVendaService.search({ forUserId: comprador.id })).items.find((x) => x.id === p.id) as any;
         expect(autenticado.minha_nota).toBe(5);
+    });
+
+    // Anunciar exige endereço: sem município de origem o vendedor não tem área
+    // atendida, e o anúncio nasceria invisível para todo comprador localizado.
+    describe('endereço obrigatório para anunciar', () => {
+        it('recusa vendedor sem endereço e aceita depois de cadastrar', async () => {
+            const semEndereco = await createUserWithPassword({
+                email: `semend-${randomUUID()}@example.com`, senha: 'Senha123!',
+            });
+            try {
+                const anunciar = () => ProdutoVendaService.create(semEndereco.id, {
+                    titulo: 'Couve sem endereço',
+                    unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 4, quantidade_inicial: 2 }],
+                } as any);
+                await expect(anunciar()).rejects.toThrow(/Cadastre seu endereço/i);
+
+                await enderecoNoMunicipioPadrao(semEndereco.id, '01310-700');
+                expect((await anunciar() as any).id).toBeTruthy();
+            } finally {
+                await cleanMarketplace([semEndereco.id]);
+                await prisma.usuario.deleteMany({ where: { id: semEndereco.id } });
+            }
+        });
+
+        it('endereço sem cidade/UF não conta — não dá para situar a região', async () => {
+            const semCidade = await createUserWithPassword({
+                email: `semcid-${randomUUID()}@example.com`, senha: 'Senha123!',
+            });
+            try {
+                const e = await prisma.endereco.create({
+                    data: { cep: '01310-800', logradouro: 'Rua Sem Cidade', created_by: semCidade.id },
+                });
+                await prisma.usuarioEndereco.create({
+                    data: { usuario_id: semCidade.id, endereco_id: e.id, modified_by: semCidade.id, modification_type: 'CREATE' },
+                });
+                await expect(ProdutoVendaService.create(semCidade.id, {
+                    titulo: 'Rúcula sem cidade',
+                    unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 4, quantidade_inicial: 2 }],
+                } as any)).rejects.toThrow(/Cadastre seu endereço/i);
+            } finally {
+                await cleanMarketplace([semCidade.id]);
+                await prisma.usuario.deleteMany({ where: { id: semCidade.id } });
+            }
+        });
+    });
+
+    // Vitrine × área atendida: entrega local e retirada valem só nas cidades
+    // que o vendedor atende, e um anúncio perecível não tem Correios para
+    // compensar. Com o pin do comprador em outra cidade ele some da vitrine —
+    // mostrá-lo só levaria a um carrinho que o checkout recusa.
+    describe('filtro por área atendida', () => {
+        it('esconde do comprador de outra cidade e conta os ocultos', async () => {
+            const p = await novoProduto(); // perecível (enviavel_correios = false)
+
+            const outraCidade = await ProdutoVendaService.search({
+                comprador: { localidade: 'Belo Horizonte', uf: 'MG', ibge_code: '3106200' },
+            });
+            expect(outraCidade.items.some((x) => x.id === p.id)).toBe(false);
+            expect(outraCidade.ocultos_fora_da_area).toBeGreaterThanOrEqual(1);
+        });
+
+        it('mostra no município atendido, com os selos presenciais confirmados', async () => {
+            const p = await novoProduto();
+
+            const mesmaCidade = await ProdutoVendaService.search({ comprador: MUNICIPIO_PADRAO });
+            const achado = mesmaCidade.items.find((x) => x.id === p.id) as any;
+            expect(achado).toBeTruthy();
+            expect(achado.entrega_retirada_disponivel).toBe(true);
+            expect(achado.entrega_local_confirmada).toBe(true);
+            expect(mesmaCidade.ocultos_fora_da_area).toBe(0);
+        });
+
+        it('sem pin não esconde nada — a cobertura fica "a confirmar"', async () => {
+            const p = await novoProduto();
+
+            const semPin = await ProdutoVendaService.search({});
+            const achado = semPin.items.find((x) => x.id === p.id) as any;
+            expect(achado).toBeTruthy();
+            expect(achado.entrega_local_confirmada).toBe(false);
+            expect(semPin.ocultos_fora_da_area).toBe(0);
+        });
+
+        it('Correios mantém o anúncio visível fora da área', async () => {
+            const p = await novoProduto({ enviavel_correios: true });
+            await prisma.usuario.update({ where: { id: vendedor.id }, data: { envio_correios: true } });
+
+            const outraCidade = await ProdutoVendaService.search({
+                comprador: { localidade: 'Belo Horizonte', uf: 'MG', ibge_code: '3106200' },
+            });
+            const achado = outraCidade.items.find((x) => x.id === p.id) as any;
+            expect(achado).toBeTruthy();
+            expect(achado.entrega_correios_disponivel).toBe(true);
+            expect(achado.entrega_retirada_disponivel).toBe(false);
+        });
+
+        it('cidade declarada na entrega local também libera a retirada', async () => {
+            const p = await novoProduto();
+            await prisma.entregaLocalCidade.create({
+                data: { usuario_id: vendedor.id, cidade: 'Belo Horizonte', uf: 'MG', ibge_code: '3106200' },
+            });
+            try {
+                const bh = await ProdutoVendaService.search({
+                    comprador: { localidade: 'Belo Horizonte', uf: 'MG', ibge_code: '3106200' },
+                });
+                const achado = bh.items.find((x) => x.id === p.id) as any;
+                expect(achado).toBeTruthy();
+                expect(achado.entrega_retirada_disponivel).toBe(true);
+            } finally {
+                await prisma.entregaLocalCidade.deleteMany({ where: { usuario_id: vendedor.id } });
+            }
+        });
     });
 
     it('GET /produtos is public (no auth); GET /auth/produtos still requires a session', async () => {
@@ -347,7 +488,7 @@ describe('ProcessamentoService', () => {
 describe('CompraService + PIX', () => {
     it('creates an order with a PIX charge and shows it to buyer and seller', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 2 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 2, endereco_id: enderecoComprador.id });
 
         expect(compra.total).toBe(21);
         expect(compra.status).toBe('pending');
@@ -360,12 +501,12 @@ describe('CompraService + PIX', () => {
 
     it('forbids buying your own product', async () => {
         const p = await novoProduto();
-        await expect(CompraService.create(vendedor.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 })).rejects.toThrow();
+        await expect(CompraService.create(vendedor.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id })).rejects.toThrow();
     });
 
     it('webhook marks the order paid and decrements stock (idempotent)', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 2 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 2, endereco_id: enderecoComprador.id });
         const txid = compra.pix!.txid!;
 
         const r1 = await CompraService.handleWebhook({ pix: [{ txid }] });
@@ -383,19 +524,19 @@ describe('CompraService + PIX', () => {
 
     it('runs the seller workflow and allows cancelling an unpaid order', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
 
         expect((await CompraService.marcarSeparado(compra.id, vendedor.id)).status).toBe('separado');
         expect((await CompraService.marcarConferido(compra.id, vendedor.id)).status).toBe('conferido');
         expect((await CompraService.marcarEntregue(compra.id, vendedor.id)).status).toBe('entregue');
 
-        const outra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const outra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         expect((await CompraService.cancelar(outra.id, comprador.id)).status).toBe('cancelado');
     });
 
     it('records a status event for every transition and supports undo (reverter)', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid! }] });
         await CompraService.marcarSeparado(compra.id, vendedor.id);
         await CompraService.marcarConferido(compra.id, vendedor.id);
@@ -423,7 +564,7 @@ describe('CompraService + PIX', () => {
 
     it('refuses to undo past the pago floor, and only the seller may undo', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid! }] });
 
         // pago is the floor — the PIX webhook owns it, so it can't be reverted.
@@ -443,12 +584,15 @@ describe('CompraService + PIX', () => {
         const comprador2 = await createUserWithPassword({
             email: `cmp2-${randomUUID()}@example.com`, senha: 'Senha123!',
         });
+        // Cada comprador com o SEU endereço: o checkout recusa endereço alheio
+        // antes mesmo de disputar o estoque, e a corrida nunca aconteceria.
+        const endereco2 = await enderecoNoMunicipioPadrao(comprador2.id);
         try {
             // Single available pack.
             const p = await novoProduto({ quantidade_disponivel: 1 });
             const settled = await Promise.allSettled([
-                CompraService.create(comprador.id,  { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 }),
-                CompraService.create(comprador2.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 }),
+                CompraService.create(comprador.id,  { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id }),
+                CompraService.create(comprador2.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: endereco2.id }),
             ]);
             const ok = settled.filter((s) => s.status === 'fulfilled');
             const fail = settled.filter((s) => s.status === 'rejected');
@@ -471,7 +615,7 @@ describe('CompraService + PIX', () => {
     it('expireStaleReservations releases reservados past the TTL', async () => {
         const p = await novoProduto({ quantidade_disponivel: 1 });
         // First buyer reserves but never pays; stock is 0 immediately after.
-        await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         const beforeRefresh: any = await ProdutoVendaService.getById(p.id);
         expect(beforeRefresh.quantidade_disponivel_total).toBe(0);
 
@@ -487,7 +631,7 @@ describe('AvaliacaoService', () => {
     it('records a rating (one per user) and computes the average', async () => {
         const p = await novoProduto();
         // Must buy before rating now — see "Must have bought" gate in service.
-        await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
 
         const res = await AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 5 });
         expect(res.total).toBe(1);
@@ -509,7 +653,7 @@ describe('AvaliacaoService', () => {
 
     it('adds a comment to a review and lists it (Phase 3)', async () => {
         const p = await novoProduto();
-        await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         const res = await AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 5 });
         const avaliacaoId = res.avaliacoes[0].id;
 
@@ -535,7 +679,7 @@ describe('AvaliacaoService', () => {
 
     it('a cancelled order does not grant the right to rate', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await CompraService.cancelar(compra.id, comprador.id);
         await expect(
             AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 4 }),
@@ -607,7 +751,7 @@ describe('Commission split (Phase 5)', () => {
         process.env.MARKETPLACE_COMMISSION_PCT = '10';
         let compra;
         try {
-            compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+            compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         } finally {
             delete process.env.MARKETPLACE_COMMISSION_PCT;
         }
@@ -653,6 +797,10 @@ describe('Multi-item cart (Phase 6)', () => {
     it('groups cart items by seller into one order each', async () => {
         const vendedor2 = await createUserWithPassword({ email: `vend2-${randomUUID()}@example.com`, senha: 'Senha123!' });
         await autorizarSementes(vendedor2.id);
+        // Mesmo município do comprador + retirada ligada: sem isso o checkout
+        // recusa os itens deste vendedor por falta de método de entrega.
+        await enderecoNoMunicipioPadrao(vendedor2.id, '01310-300');
+        await prisma.usuario.update({ where: { id: vendedor2.id }, data: { retirada_local: true } });
         try {
             const pA = await ProdutoVendaService.create(vendedor.id, { titulo: 'Alface', semente_crioula: true, compliance_attested: true, unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 10, quantidade_inicial: 5 }] });
             const pB = await ProdutoVendaService.create(vendedor.id, { titulo: 'Beterraba', semente_crioula: true, compliance_attested: true, unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 5 }] });
@@ -662,7 +810,7 @@ describe('Multi-item cart (Phase 6)', () => {
                 { produto_unidade_tipo_id: pA.variantes[0].id, quantidade: 2 },
                 { produto_unidade_tipo_id: pB.variantes[0].id, quantidade: 1 },
                 { produto_unidade_tipo_id: pC.variantes[0].id, quantidade: 3 },
-            ]);
+            ], enderecoComprador.id);
 
             expect(compras.length).toBe(2);
             const fromV1 = compras.find((c: any) => c.vendedor?.id === vendedor.id)!;
@@ -684,13 +832,20 @@ describe('Multi-item cart (Phase 6)', () => {
         const compras = await CompraService.createFromCart(comprador.id, [
             { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 },
             { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 2 },
-        ]);
+        ], enderecoComprador.id);
         expect(compras.length).toBe(1);
         expect(compras[0].itens.length).toBe(1);
         expect(compras[0].itens[0].quantidade).toBe(3);
         expect(compras[0].total).toBe(30);
 
-        await expect(CompraService.createFromCart(vendedor.id, [{ produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 }])).rejects.toThrow();
+        const seuEndereco = await enderecoNoMunicipioPadrao(vendedor.id, '01310-400');
+        await expect(
+            CompraService.createFromCart(
+                vendedor.id,
+                [{ produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 }],
+                seuEndereco.id,
+            ),
+        ).rejects.toThrow();
     });
 });
 
@@ -786,13 +941,9 @@ describe('CarrinhoService — persistent shopping cart', () => {
 });
 
 describe('Delivery address (Phase 7)', () => {
-    async function novoEndereco(userId: string) {
-        const e = await prisma.endereco.create({ data: { cep: '01310-100', logradouro: 'Av Paulista', created_by: userId } });
-        await prisma.usuarioEndereco.create({
-            data: { usuario_id: userId, endereco_id: e.id, modified_by: userId, modification_type: 'CREATE' },
-        });
-        return e;
-    }
+    // Município preenchido: o checkout confere a área atendida em toda compra,
+    // e um endereço sem localidade/UF não casa com origem nenhuma.
+    const novoEndereco = (userId: string) => enderecoNoMunicipioPadrao(userId);
 
     it('attaches the buyer address and rejects an address that is not theirs', async () => {
         const p = await novoProduto();
@@ -810,7 +961,7 @@ describe('Delivery address (Phase 7)', () => {
 describe('Notifications (Phase 11a)', () => {
     it('notifies seller on payment + buyer on delivery; list/count/markRead/markAllRead', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E1' }] });
 
         const vend = await NotificacaoService.list(vendedor.id, {});
@@ -864,7 +1015,7 @@ describe('Refund (Phase 9)', () => {
         jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf' + randomUUID().replace(/-/g, ''), status: 'DEVOLVIDO' } as any);
 
         const p = await novoProduto({ quantidade_disponivel: 5 });
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 2 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 2, endereco_id: enderecoComprador.id });
         await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E12345678' }] });
         expect((await ProdutoVendaService.getById(p.id)).quantidade_disponivel_total).toBe(3);
 
@@ -892,7 +1043,7 @@ describe('Refund (Phase 9)', () => {
     it('rejects refunding an unpaid order', async () => {
         jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf', status: 'DEVOLVIDO' } as any);
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await expect(CompraService.refund(compra.id, vendedor.id)).rejects.toThrow();
     });
 });
@@ -900,7 +1051,7 @@ describe('Refund (Phase 9)', () => {
 describe('Non-delivery dispute (Phase 8)', () => {
     it('lets the buyer flag an item as not delivered after delivery', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid }] });
         await CompraService.marcarSeparado(compra.id, vendedor.id);
         await CompraService.marcarConferido(compra.id, vendedor.id);
@@ -922,7 +1073,7 @@ describe('Non-delivery dispute (Phase 8)', () => {
 describe('Chat (Phase 11b)', () => {
     it('getOrCreate is participant-only and idempotent per order', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
 
         // Buyer creates it; seller's subsequent call returns the same thread.
         const c1 = await ChatService.getOrCreateConversa(compra.id, comprador.id);
@@ -943,7 +1094,7 @@ describe('Chat (Phase 11b)', () => {
 
     it('send + listMensagens marks the counterpart read and emits nova_mensagem', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
 
         await ChatService.send(conv.id, comprador.id, 'Oi, posso retirar amanhã?');
@@ -975,7 +1126,7 @@ describe('Chat (Phase 11b)', () => {
 
     it('rejects empty and oversized messages, and non-participants on send', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
 
         await expect(ChatService.send(conv.id, comprador.id, '   ')).rejects.toThrow();
@@ -1006,7 +1157,7 @@ describe('RealtimeBus (Phase 11c)', () => {
 
     it('a real send fans out to both notificacao and mensagem on the bus', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
 
         const seen: { event: string; data: any }[] = [];
@@ -1058,6 +1209,7 @@ describe('Search — extra filters (Phase 1)', () => {
             const mine = await novoProduto({ titulo: 'Pera Williams', preco: 9 });
             const v2 = await createUserWithPassword({ email: `vend2-${randomUUID()}@example.com`, senha: 'Senha123!' });
             await autorizarSementes(v2.id);
+            await enderecoNoMunicipioPadrao(v2.id, '01310-600'); // anunciar exige endereço
             try {
                 await ProdutoVendaService.create(v2.id, { titulo: 'Pera Packham', semente_crioula: true, compliance_attested: true, unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 9, quantidade_inicial: 5 }] });
 
@@ -1139,7 +1291,7 @@ describe('Commission split — 0% default (Phase 5)', () => {
     it('with no MARKETPLACE_COMMISSION_PCT, the platform takes nothing', async () => {
         delete process.env.MARKETPLACE_COMMISSION_PCT;
         const p = await novoProduto({ preco: 50, quantidade_disponivel: 5 });
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         const pag = await prisma.pagamentoPix.findUnique({
             where: { compra_id: compra.id },
             select: { seller_amount: true, platform_amount: true, splits: true },
@@ -1176,7 +1328,7 @@ describe('Cart — edge cases (Phase 6)', () => {
         const compras = await CompraService.createFromCart(comprador.id, [
             { produto_unidade_tipo_id: a.default_tipo_id, quantidade: 1 },
             { produto_unidade_tipo_id: b.default_tipo_id, quantidade: 2 },
-        ]);
+        ], enderecoComprador.id);
         expect(compras.length).toBe(1);
         expect(compras[0].itens.length).toBe(2);
         expect(compras[0].total).toBe(10 + 14);
@@ -1186,7 +1338,7 @@ describe('Cart — edge cases (Phase 6)', () => {
 describe('Non-delivery dispute — guards (Phase 8)', () => {
     it('rejects reporting before delivery and rejects unknown item ids', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         const full = await CompraService.getById(compra.id, comprador.id);
         const itemId = full.itens[0].id;
 
@@ -1206,7 +1358,7 @@ describe('Refund — state guards (Phase 9)', () => {
     it('cannot refund an order that has already been cancelled', async () => {
         jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf', status: 'DEVOLVIDO' } as any);
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await CompraService.cancelar(compra.id, comprador.id);
         await expect(CompraService.refund(compra.id, vendedor.id)).rejects.toThrow();
     });
@@ -1214,7 +1366,7 @@ describe('Refund — state guards (Phase 9)', () => {
     it('cannot refund an order that was already marked entregue', async () => {
         jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf', status: 'DEVOLVIDO' } as any);
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E1' }] });
         await CompraService.marcarSeparado(compra.id, vendedor.id);
         await CompraService.marcarConferido(compra.id, vendedor.id);
@@ -1225,7 +1377,7 @@ describe('Refund — state guards (Phase 9)', () => {
     it('requires the original endToEndId from the webhook to refund', async () => {
         jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf', status: 'DEVOLVIDO' } as any);
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         // Webhook arrives without an e2e id — that field is what /devolucao expects to anchor to.
         await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid }] });
         await expect(CompraService.refund(compra.id, vendedor.id)).rejects.toThrow();
@@ -1235,7 +1387,7 @@ describe('Refund — state guards (Phase 9)', () => {
 describe('Notification fan-out — every emission point (Phase 11a)', () => {
     it('walks an order through the workflow and asserts each side gets the right tipo', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E1' }] });
 
         await CompraService.marcarSeparado(compra.id, vendedor.id);
@@ -1256,8 +1408,8 @@ describe('Notification fan-out — every emission point (Phase 11a)', () => {
     it('cancel by buyer notifies the seller, and cancel by seller notifies the buyer', async () => {
         const p1 = await novoProduto();
         const p2 = await novoProduto();
-        const buyerSide = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p1.variantes[0].id, quantidade: 1 });
-        const sellerSide = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p2.variantes[0].id, quantidade: 1 });
+        const buyerSide = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p1.variantes[0].id, quantidade: 1, endereco_id: enderecoComprador.id });
+        const sellerSide = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p2.variantes[0].id, quantidade: 1, endereco_id: enderecoComprador.id });
 
         await CompraService.cancelar(buyerSide.id, comprador.id);   // buyer cancels → seller notified
         await CompraService.cancelar(sellerSide.id, vendedor.id);   // seller cancels → buyer notified
@@ -1271,7 +1423,7 @@ describe('Notification fan-out — every emission point (Phase 11a)', () => {
     it('refund emits pedido_reembolsado to the buyer', async () => {
         jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf' + randomUUID().slice(0,8), status: 'DEVOLVIDO' } as any);
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E1' }] });
         await CompraService.refund(compra.id, vendedor.id);
 
@@ -1281,7 +1433,7 @@ describe('Notification fan-out — every emission point (Phase 11a)', () => {
 
     it('reportarNaoEntregue emits pedido_nao_entregue to the seller', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid }] });
         await CompraService.marcarSeparado(compra.id, vendedor.id);
         await CompraService.marcarConferido(compra.id, vendedor.id);
@@ -1297,7 +1449,7 @@ describe('Notification fan-out — every emission point (Phase 11a)', () => {
         const p = await novoProduto();
         // Bought-gate now applies to product reviews — the buyer must have a
         // non-cancelled compra carrying this produto before rating it.
-        await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 5 });
         const sellerNotifs = await NotificacaoService.list(vendedor.id, {});
         expect(sellerNotifs.some((n: any) => n.tipo === 'nova_avaliacao')).toBe(true);
@@ -1349,7 +1501,7 @@ describe('Notifications — listing & marking semantics (Phase 11a)', () => {
 describe('Chat — threads listing & mark-read (Phase 11b)', () => {
     it('listConversas surfaces both sides of a thread with previews + per-side unread', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
         await ChatService.send(conv.id, comprador.id, 'oi');
         await ChatService.send(conv.id, vendedor.id, 'oi de volta');
@@ -1374,7 +1526,7 @@ describe('Chat — threads listing & mark-read (Phase 11b)', () => {
 
     it('markThreadRead flips only the *other* side\'s messages to lida', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
         await ChatService.send(conv.id, comprador.id, 'mine 1');
         await ChatService.send(conv.id, vendedor.id, 'theirs 1');
@@ -1392,7 +1544,7 @@ describe('Chat — threads listing & mark-read (Phase 11b)', () => {
 
     it('listMensagens with `before` walks back through history', async () => {
         const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
         for (let i = 0; i < 4; i++) await ChatService.send(conv.id, comprador.id, `m${i}`);
 

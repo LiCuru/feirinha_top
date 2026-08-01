@@ -15,7 +15,16 @@ import { grupoContexto } from './GrupoContexto'
  */
 
 /** The funcionalidades that can be granted at the grupo level. */
-export type Funcionalidade = 'plantas' | 'pessoas' | 'produtos' | 'financeiro' | 'perfil'
+export type Funcionalidade =
+  | 'plantas' | 'pessoas' | 'produtos' | 'financeiro' | 'perfil'
+  | 'entrega_local' | 'entrega_correios' | 'entrega_retirada'
+
+/** Delivery funcionalidade for each compra frete_metodo. */
+export const ENTREGA_FUNCIONALIDADES: Record<'local' | 'correios' | 'retirada', Funcionalidade> = {
+  local: 'entrega_local',
+  correios: 'entrega_correios',
+  retirada: 'entrega_retirada',
+}
 
 /** Effective level on a surface. `null` = no access at all. */
 export type NivelAcesso = 'gerenciar' | 'visualizar' | null
@@ -83,6 +92,21 @@ export function podeAprovar(funcionalidade: Funcionalidade): boolean {
   if (!grupoContexto.value) return false
   if (canManage.value) return true
   return permissoes.value.some((p) => p.funcionalidade === funcionalidade && p.acesso === 'aprovar')
+}
+
+/**
+ * Delivery hand-off on one of the `entrega_*` funcionalidades, mirroring the
+ * server: `gerenciar` implies `entregar` (whoever manages a delivery surface
+ * can also perform it), and can_manage short-circuits. Only meaningful in a
+ * grupo lens — in the personal context the caller IS the seller and the
+ * views gate on that directly.
+ */
+export function podeEntregar(funcionalidade: Funcionalidade): boolean {
+  if (!grupoContexto.value) return false
+  if (canManage.value) return true
+  return permissoes.value.some(
+    (p) => p.funcionalidade === funcionalidade && (p.acesso === 'entregar' || p.acesso === 'gerenciar'),
+  )
 }
 
 /** Re-fetch whenever the lens changes; `immediate` covers a hard page load. */

@@ -1,44 +1,6 @@
 <template>
     <n-dialog-provider>
         <!--
-          Sub-tab strip teleported into TopMenu's icons row — the same
-          Perfil/Meus-grupos strip AtualizarPerfil shows, with "Meus grupos"
-          active so this grupo page reads as nested inside that option.
-          Clicking a tab navigates back to the corresponding /perfil or
-          /grupos view.
-        -->
-        <!--
-          Lens: in grupo context the nested strip disappears entirely — the
-          identity in play IS this grupo, so there's no personal/grupos pair
-          to navigate; the bottom bar (Configurações / Nosso perfil) is the
-          grupo's own menu.
-        -->
-        <Teleport v-if="!grupoContexto" to="#topmenu-actions-slot">
-            <n-tabs
-                value="grupos"
-                type="line"
-                justify-content="space-evenly"
-                class="perfil-subtabs"
-                @update:value="onSubTabChange"
-            >
-                <n-tab-pane name="perfil">
-                    <template #tab>
-                        <n-icon :size="20" title="Perfil" style="vertical-align: middle;">
-                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z"/></svg>
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
-                <n-tab-pane name="grupos">
-                    <template #tab>
-                        <n-icon :size="20" title="Meus grupos" style="vertical-align: middle;">
-                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z"/></svg>
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
-            </n-tabs>
-        </Teleport>
-
-        <!--
           Bottom menu — Configurações (this settings view) and Nosso perfil
           (the grupo's profile). Same layout as AtualizarPerfil's bar; the
           "Nosso perfil" button reuses the Meus-grupos two-people glyph.
@@ -63,19 +25,6 @@
         <!-- "Nosso perfil" sub-view — everything below is the settings view. -->
         <GrupoPerfil v-if="isPerfilView" />
         <template v-else>
-        <!-- Back to the Meus grupos list (/grupos). Hidden in grupo context:
-             the lens pre-selects this grupo, and /grupos redirects right back
-             here — the button would be a loop. -->
-        <div v-if="!grupoContexto" class="container voltar-container">
-            <n-button strong secondary type="primary" size="small" @click="router.push({ name: 'grupos' })">
-                <template #icon>
-                    <n-icon>
-                        <svg viewBox="0 0 512 512"><path fill="none" stroke="currentColor" stroke-linecap="square" stroke-miterlimit="10" stroke-width="48" d="M244 400L100 256l144-144"/><path fill="none" stroke="currentColor" stroke-linecap="square" stroke-miterlimit="10" stroke-width="48" d="M120 256h292"/></svg>
-                    </n-icon>
-                </template>
-                Voltar
-            </n-button>
-        </div>
         <n-spin v-if="grupoLoading" style="display: flex; justify-content: center; padding: 40px;" />
         <template v-else-if="!grupo">
             <div class="container">
@@ -133,7 +82,29 @@
                     @remover-endereco="handleRemoveEndereco"
                     @endereco-principal="handleSetEnderecoPrincipal"
                     @salvar-horario="salvarHorario"
-                />
+                >
+                    <!--
+                      Privacidade da vitrine no canto superior direito do
+                      cabeçalho — só para quem administra; membro sem gerência
+                      não muda o estado do grupo. É campo do formulário: vale
+                      depois de "Salvar dados básicos".
+                    -->
+                    <template v-if="grupo.can_manage" #acoes>
+                        <n-switch
+                            v-model:value="basicForm.perfil_publico"
+                            :disabled="basicSaving"
+                            size="small"
+                        >
+                            <template #checked>Público</template>
+                            <template #unchecked>Privado</template>
+                        </n-switch>
+                        <span class="privacidade-hint">
+                            {{ basicForm.perfil_publico
+                                ? 'Qualquer pessoa vê o grupo'
+                                : 'Só quem participa vê o grupo' }}
+                        </span>
+                    </template>
+                </PerfilHeader>
             </div>
 
             <!-- ── Membros ── -->
@@ -148,16 +119,37 @@
                         <n-space v-else vertical size="medium" style="margin-bottom: 16px;">
                             <n-card v-for="m in members" :key="m.id" size="small" :bordered="true">
                                 <n-space vertical size="small">
-                                    <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 8px;">
-                                        <div>
-                                            <n-text strong>{{ m.nome ?? m.email }}</n-text>
-                                            <n-tag v-if="m.is_creator" type="success" size="small" style="margin-left: 8px;">
-                                                Criador
-                                            </n-tag>
-                                            <br v-if="m.nome"/>
-                                            <n-text v-if="m.nome" depth="3" style="font-size: 0.85rem;">{{ m.email }}</n-text>
+                                    <!--
+                                      Mesmo formato do vendedor no card do
+                                      produto: avatar + nome (e-mail embaixo),
+                                      levando ao perfil público. Sem slug não
+                                      há perfil para abrir — aí a linha fica
+                                      só informativa.
+                                    -->
+                                    <div
+                                        class="membro-linha"
+                                        :class="{ 'is-link': !!m.username_slug }"
+                                        @click="irPerfilMembro(m)"
+                                    >
+                                        <n-avatar
+                                            v-if="m.avatar_url"
+                                            round
+                                            :size="28"
+                                            class="membro-avatar"
+                                            :src="m.avatar_url"
+                                            object-fit="cover"
+                                        />
+                                        <n-avatar v-else round :size="28" class="membro-avatar">
+                                            {{ iniciaisMembro(m) }}
+                                        </n-avatar>
+                                        <div class="membro-textos">
+                                            <span class="membro-nome">{{ m.nome ?? m.email }}</span>
+                                            <span v-if="m.nome" class="membro-email">{{ m.email }}</span>
                                         </div>
-                                    </n-space>
+                                        <n-tag v-if="m.is_creator" type="success" size="small">
+                                            Criador
+                                        </n-tag>
+                                    </div>
                                     <n-space v-if="m.grants.length > 0" size="small" style="flex-wrap: wrap;">
                                         <n-tag
                                             v-for="g in m.grants" :key="g.id"
@@ -175,7 +167,7 @@
                         </n-space>
 
                         <template v-if="grupo.can_manage">
-                            <n-divider style="margin: 12px 0;">Conceder acesso a um usuário</n-divider>
+                            <div class="grupo-campo-titulo">Conceder acesso a um usuário</div>
                             <n-form label-placement="top" style="margin-bottom: 12px;">
                                 <n-form-item label="Usuário">
                                     <n-auto-complete
@@ -204,89 +196,78 @@
                                         clearable
                                     />
                                 </n-form-item>
-                                <n-button
-                                    type="primary"
-                                    :loading="grantSaving"
-                                    :disabled="!grantForm.targetUserId || !grantForm.funcionalidadeId || !grantForm.acessoId"
-                                    @click="handleGrantAccess"
-                                >
-                                    Conceder acesso
-                                </n-button>
+                                <div class="salvar-centro">
+                                    <n-button
+                                        type="primary"
+                                        :loading="grantSaving"
+                                        :disabled="!grantForm.targetUserId || !grantForm.funcionalidadeId || !grantForm.acessoId"
+                                        @click="handleGrantAccess"
+                                    >
+                                        Conceder acesso
+                                    </n-button>
+                                </div>
                             </n-form>
                         </template>
                     </template>
                 </n-card>
             </div>
-            <!-- ── Outros dados (CNPJ, PIX, vendedor) ── -->
+            <!--
+              ── Entregas e/ou retiradas ──
+              Os três meios pelos quais o produto chega ao comprador — regras
+              de operação, por isso separadas dos dados financeiros.
+
+              Os campos continuam no mesmo `basicForm` de "Dados financeiros",
+              então o botão daqui salva o formulário inteiro — editar o CNPJ e
+              salvar por este botão grava tudo, de propósito.
+            -->
             <div class="container">
-                <h2 class="subtitulo">Outros dados</h2>
+                <h2 class="subtitulo">Entregas e/ou retiradas</h2>
             </div>
             <div class="container">
                 <n-card class="grupo-card" size="small">
                     <n-space vertical size="medium">
-                        <n-input
-                            v-model:value="basicForm.cnpj"
-                            placeholder="CNPJ (opcional)"
-                            :disabled="!grupo.can_manage || basicSaving"
-                            maxlength="18"
-                        />
-                        <n-space align="center">
-                            <n-select
-                                v-model:value="basicForm.pix_key_type"
-                                :options="pixTypeOptions"
-                                placeholder="Tipo de chave PIX"
-                                :disabled="!grupo.can_manage || basicSaving"
-                                clearable
-                                style="width: 200px;"
-                            />
-                            <n-input
-                                v-model:value="basicForm.pix_key"
-                                placeholder="Chave PIX"
-                                :disabled="!grupo.can_manage || basicSaving"
-                                maxlength="255"
-                                style="flex: 1; min-width: 200px;"
-                            />
-                        </n-space>
-                        <n-input
-                            v-model:value="basicForm.efi_conta"
-                            placeholder="Conta Efí (opcional — habilita o split automático no Pix)"
-                            :disabled="!grupo.can_manage || basicSaving"
-                            maxlength="25"
-                        />
-                        <!-- Entrega: taxa fixa da entrega local + opt-in Correios. -->
-                        <n-space align="center">
-                            <n-checkbox v-model:checked="basicForm.entrega_local_ativa" :disabled="!grupo.can_manage || basicSaving">
-                                Fazemos entrega local
-                            </n-checkbox>
+                        <!-- Primeiro do cartão: sem o respiro de cima, que só
+                             existe para separar de um bloco anterior. -->
+                        <div class="grupo-campo-titulo sem-topo">Entrega na cidade</div>
+                        <n-checkbox v-model:checked="basicForm.entrega_local_ativa" :disabled="!grupo.can_manage || basicSaving">
+                            Fazemos entrega na cidade
+                        </n-checkbox>
+                        <n-form-item v-if="basicForm.entrega_local_ativa" label="Taxa de entrega na cidade" :show-feedback="false">
                             <n-input-number
-                                v-if="basicForm.entrega_local_ativa"
                                 v-model:value="basicForm.entrega_local_valor"
                                 :min="0"
                                 :step="0.5"
                                 :disabled="!grupo.can_manage || basicSaving"
                                 placeholder="0 = grátis"
-                                style="width: 160px;"
+                                style="width: 140px;"
                             >
                                 <template #prefix>R$</template>
                             </n-input-number>
-                        </n-space>
-                        <template v-if="basicForm.entrega_local_ativa">
-                            <p class="split-explicacao" style="margin: 0;">
-                                Cidades onde o grupo entrega — além do próprio município (do
-                                endereço do grupo). O comprador só vê a entrega local se
-                                estiver numa delas.
-                            </p>
+                        </n-form-item>
+                        <n-form-item
+                            v-if="basicForm.entrega_local_ativa"
+                            label="Cidades onde o grupo entrega"
+                            :show-feedback="false"
+                        >
                             <EntregaCidadesPicker
                                 v-model="basicForm.entrega_cidades"
                                 :disabled="!grupo.can_manage || basicSaving"
                             />
-                        </template>
+                        </n-form-item>
+                        <p v-if="basicForm.entrega_local_ativa" class="split-explicacao" style="margin: 0;">
+                            Além do próprio município (do endereço do grupo). O comprador
+                            só vê a entrega na cidade se estiver numa delas.
+                        </p>
+
+                        <div class="grupo-campo-titulo">Despacho pelos correios</div>
                         <n-checkbox v-model:checked="basicForm.envio_correios" :disabled="!grupo.can_manage || basicSaving">
                             Despachamos pelos Correios (produtos não perecíveis)
                         </n-checkbox>
+
                         <!-- Retirada: frete 0, na MESMA área da entrega do grupo
                              (município do grupo + cidades declaradas) — cobre
                              até os perecíveis de quem está nessa região. -->
+                        <div class="grupo-campo-titulo">Retirada no local</div>
                         <n-checkbox v-model:checked="basicForm.retirada_local" :disabled="!grupo.can_manage || basicSaving">
                             Aceitamos retirada no local (o comprador busca no endereço do grupo)
                         </n-checkbox>
@@ -295,31 +276,98 @@
                             cidades que vocês atendem. O endereço do grupo aparece
                             para o comprador na hora de escolher a entrega.
                         </p>
-                        <n-switch v-model:value="basicForm.is_vendedor" :disabled="!grupo.can_manage || basicSaving">
-                            <template #checked>É vendedor</template>
-                            <template #unchecked>Não é vendedor</template>
-                        </n-switch>
 
-                        <n-button
-                            v-if="grupo.can_manage"
-                            type="primary"
-                            :loading="basicSaving"
-                            :disabled="!basicChanged"
-                            @click="handleSaveBasic"
-                        >
-                            Salvar dados básicos
-                        </n-button>
+                        <div v-if="grupo.can_manage" class="salvar-centro">
+                            <n-button
+                                type="primary"
+                                :loading="basicSaving"
+                                :disabled="!basicChanged"
+                                @click="handleSaveBasic"
+                            >
+                                Salvar entregas e retiradas
+                            </n-button>
+                        </div>
                     </n-space>
                 </n-card>
             </div>
 
-            <!-- ── Split de pagamento (comissão do grupo) ── -->
+
+            <!--
+              ── Dados financeiros ──
+              Última seção da página: o que o grupo precisa para RECEBER —
+              identificação fiscal, chave Pix e a fatia que fica com o grupo em
+              cada venda. A comissão morava numa seção própria ("Split de
+              pagamento"); virou um bloco daqui, porque é a mesma pergunta
+              (para onde vai o dinheiro) vista de outro ângulo.
+            -->
             <div class="container">
-                <h2 class="subtitulo">Split de pagamento</h2>
+                <h2 class="subtitulo">Dados financeiros</h2>
             </div>
             <div class="container">
                 <n-card class="grupo-card" size="small">
                     <n-space vertical size="medium">
+                        <!--
+                          Vendedor abre a seção: é a chave que decide se o resto
+                          (Pix, comissão) tem qualquer efeito. Centralizado para
+                          ler como um estado do grupo, não como mais um campo.
+                          Ligar abre o pedido de autorização — vender exige
+                          aprovação da moderação (Tier 0), e o toggle sozinho
+                          não libera nada. Ver onToggleVendedor.
+                        -->
+                        <div class="vendedor-toggle">
+                            <n-switch
+                                :value="basicForm.is_vendedor"
+                                :disabled="!grupo.can_manage || basicSaving"
+                                @update:value="onToggleVendedor"
+                            >
+                                <template #checked>Vendedor</template>
+                                <template #unchecked>Não vendedor</template>
+                            </n-switch>
+                        </div>
+
+                        <!--
+                          Um campo por linha, cada um com rótulo próprio: o par
+                          "tipo de chave + chave" dividia a linha e os dois
+                          dependiam do placeholder para se explicar, o que
+                          sumia assim que o campo era preenchido.
+                        -->
+                        <n-form-item label="CNPJ (opcional)" :show-feedback="false">
+                            <n-input
+                                v-model:value="basicForm.cnpj"
+                                placeholder="00.000.000/0000-00"
+                                :disabled="!grupo.can_manage || basicSaving"
+                                maxlength="18"
+                            />
+                        </n-form-item>
+                        <n-form-item label="Tipo de chave PIX" :show-feedback="false">
+                            <n-select
+                                v-model:value="basicForm.pix_key_type"
+                                :options="pixTypeOptions"
+                                placeholder="Selecione o tipo"
+                                :disabled="!grupo.can_manage || basicSaving"
+                                clearable
+                            />
+                        </n-form-item>
+                        <n-form-item label="Chave PIX" :show-feedback="false">
+                            <n-input
+                                v-model:value="basicForm.pix_key"
+                                placeholder="A chave que recebe os repasses do grupo"
+                                :disabled="!grupo.can_manage || basicSaving"
+                                maxlength="255"
+                            />
+                        </n-form-item>
+                        <div v-if="grupo.can_manage" class="salvar-centro">
+                            <n-button
+                                type="primary"
+                                :loading="basicSaving"
+                                :disabled="!basicChanged"
+                                @click="handleSaveBasic"
+                            >
+                                Salvar dados básicos
+                            </n-button>
+                        </div>
+
+                        <div class="grupo-campo-titulo">Comissão do grupo</div>
                         <p class="split-explicacao">
                             Em cada venda com a marca do grupo, esta porcentagem fica com o
                             <strong>grupo</strong> e o restante vai para o
@@ -327,7 +375,7 @@
                             congelada no momento da compra — mudar o percentual não afeta
                             vendas passadas.
                         </p>
-                        <n-space align="center">
+                        <div class="comissao-linha">
                             <n-input-number
                                 v-model:value="comissaoForm"
                                 :min="0"
@@ -340,22 +388,31 @@
                             </n-input-number>
                             <n-tag type="info">Grupo: {{ comissaoForm ?? 0 }}%</n-tag>
                             <n-tag type="success">Produtor: {{ (100 - (comissaoForm ?? 0)).toFixed(1).replace(/\.0$/, '') }}%</n-tag>
-                        </n-space>
-                        <n-button
-                            v-if="grupo.can_manage"
-                            type="primary"
-                            :loading="comissaoSaving"
-                            :disabled="comissaoForm === comissaoOriginal || comissaoForm == null"
-                            @click="salvarComissao"
-                        >
-                            Salvar split
-                        </n-button>
+                        </div>
+                        <div v-if="grupo.can_manage" class="salvar-centro">
+                            <n-button
+                                type="primary"
+                                :loading="comissaoSaving"
+                                :disabled="comissaoForm === comissaoOriginal || comissaoForm == null"
+                                @click="salvarComissao"
+                            >
+                                Salvar comissão
+                            </n-button>
+                        </div>
                     </n-space>
                 </n-card>
             </div>
 
         </template>
         </template>
+
+        <!--
+          Autorização de vendedor. Vender exige aprovação da moderação, e essa
+          aprovação é da PESSOA que administra o grupo — é com ela que a
+          moderação fala. Por isso o toggle abre o mesmo onboarding pessoal que
+          o Mercado usa, em vez de uma fila separada de grupo.
+        -->
+        <VendedorOnboarding v-model:show="showVendedorAutorizacao" />
     </n-dialog-provider>
 </template>
 
@@ -365,7 +422,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
-import { grupoContexto } from '../stores/GrupoContexto'
+import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
 import { useGrupoContatos } from '../utils/useGrupoContatos'
 import { useGrupoHorarios } from '../utils/useGrupoHorarios'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
@@ -374,6 +431,7 @@ import AcessoTag from '../components/AcessoTag.vue'
 import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
+import VendedorOnboarding from '../components/VendedorOnboarding.vue'
 
 interface GrupoData {
   id: string
@@ -382,11 +440,11 @@ interface GrupoData {
   created_by: string | null
   pix_key: string | null
   pix_key_type: string | null
-  efi_conta: string | null
   entrega_local_valor: number | string | null
   envio_correios: boolean
   retirada_local: boolean
   is_vendedor: boolean
+  perfil_publico: boolean
   nome: string | null
   can_manage: boolean
 }
@@ -401,6 +459,9 @@ interface Member {
   id: string
   email: string
   nome: string | null
+  // Já vinham de listMembers; passaram a ser usados pela linha com avatar.
+  username_slug: string | null
+  avatar_url: string | null
   is_creator: boolean
   grants: MemberGrant[]
 }
@@ -415,11 +476,6 @@ const grupoId = computed(() => String(route.params.grupoId))
 // Both /grupos/:grupoId (settings) and /grupos/:grupoId/perfil (Nosso perfil)
 // map to this component; route.name picks the sub-view.
 const isPerfilView = computed(() => route.name === 'grupo-perfil')
-
-// Top strip — jump back to the Perfil-cluster views.
-function onSubTabChange(name: string | number) {
-    router.push({ name: name === 'perfil' ? 'perfil' : 'grupos' })
-}
 
 // Bottom menu — flip between the settings and profile sub-views.
 function irConfiguracoesGrupo() {
@@ -457,8 +513,9 @@ const basicForm = ref({
   cnpj: '',
   pix_key: '',
   pix_key_type: null as string | null,
-  efi_conta: '',
   is_vendedor: false,
+  // Vitrine pública — o grupo nasce visível, então o default espelha o banco.
+  perfil_publico: true,
   // Entrega: ativa + valor (null no backend = não oferece; 0 = grátis).
   entrega_local_ativa: true,
   entrega_local_valor: 0 as number | null,
@@ -471,6 +528,17 @@ const basicForm = ref({
 const originalBasic = ref({ ...basicForm.value })
 const basicSaving = ref(false)
 const basicChanged = computed(() => JSON.stringify(basicForm.value) !== JSON.stringify(originalBasic.value))
+
+// ── "Vendedor" → autorização ────────────────────────────────────────────────
+// O toggle sozinho não libera venda nenhuma: anunciar depende da aprovação da
+// moderação (Tier 0), que é da PESSOA que administra o grupo. Ligar o toggle
+// marca a intenção no formulário e abre o pedido de autorização na mesma hora
+// — desligar não abre nada.
+const showVendedorAutorizacao = ref(false)
+function onToggleVendedor(v: boolean) {
+  basicForm.value.is_vendedor = v
+  if (v) showVendedorAutorizacao.value = true
+}
 
 const pixTypeOptions = [
   { label: 'CPF',         value: 'cpf' },
@@ -525,7 +593,14 @@ const grantForm = ref<{ targetUserId: string | null; funcionalidadeId: string | 
 
 // `perfil` (+ acesso `gerenciar`) is what GrupoAuthService.canManage checks —
 // granting it lets a member manage the grupo (settings + Nosso perfil edits).
-const GRUPO_FUNCIONALIDADES = new Set(['plantas', 'produtos', 'financeiro', 'pessoas', 'perfil'])
+// The `entrega_*` trio pairs with the `entregar` acesso: it lets a member
+// check out (marcar entregue) the grupo's orders of that delivery method in
+// the Mercado "Entregas" tab; `gerenciar` on any of them also opens the
+// delivery history with payout totals.
+const GRUPO_FUNCIONALIDADES = new Set([
+  'plantas', 'produtos', 'financeiro', 'pessoas', 'perfil',
+  'entrega_local', 'entrega_correios', 'entrega_retirada',
+])
 
 const funcionalidadeOptions = computed(() =>
   funcionalidades.value
@@ -553,8 +628,8 @@ async function loadGrupo() {
       cnpj:         data.cnpj ?? '',
       pix_key:      data.pix_key ?? '',
       pix_key_type: data.pix_key_type ?? null,
-      efi_conta:    data.efi_conta ?? '',
       is_vendedor:  Boolean(data.is_vendedor),
+      perfil_publico: data.perfil_publico !== false,
       entrega_local_ativa: data.entrega_local_valor != null,
       entrega_local_valor: data.entrega_local_valor != null ? Number(data.entrega_local_valor) : 0,
       envio_correios: Boolean(data.envio_correios),
@@ -680,8 +755,8 @@ async function handleSaveBasic() {
     if (basicForm.value.cnpj         !== originalBasic.value.cnpj)         body.cnpj         = basicForm.value.cnpj.trim()         || null
     if (basicForm.value.pix_key      !== originalBasic.value.pix_key)      body.pix_key      = basicForm.value.pix_key.trim()      || null
     if (basicForm.value.pix_key_type !== originalBasic.value.pix_key_type) body.pix_key_type = basicForm.value.pix_key_type        || null
-    if (basicForm.value.efi_conta    !== originalBasic.value.efi_conta)    body.efi_conta    = basicForm.value.efi_conta.trim()    || null
     if (basicForm.value.is_vendedor  !== originalBasic.value.is_vendedor)  body.is_vendedor  = basicForm.value.is_vendedor
+    if (basicForm.value.perfil_publico !== originalBasic.value.perfil_publico) body.perfil_publico = basicForm.value.perfil_publico
     // Entrega: desmarcar "entrega local" grava null (não oferece).
     if (basicForm.value.entrega_local_ativa !== originalBasic.value.entrega_local_ativa
         || basicForm.value.entrega_local_valor !== originalBasic.value.entrega_local_valor) {
@@ -701,8 +776,8 @@ async function handleSaveBasic() {
       cnpj:         data.grupo.cnpj ?? '',
       pix_key:      data.grupo.pix_key ?? '',
       pix_key_type: data.grupo.pix_key_type ?? null,
-      efi_conta:    data.grupo.efi_conta ?? '',
       is_vendedor:  Boolean(data.grupo.is_vendedor),
+      perfil_publico: data.grupo.perfil_publico !== false,
       entrega_local_ativa: data.grupo.entrega_local_valor != null,
       entrega_local_valor: data.grupo.entrega_local_valor != null ? Number(data.grupo.entrega_local_valor) : 0,
       envio_correios: Boolean(data.grupo.envio_correios),
@@ -772,6 +847,22 @@ async function handleClearLogo() {
 // ── WhatsApp ──
 
 // ── Members ──
+/** Iniciais do membro para o avatar vazio — mesma regra do ProdutoCard. */
+function iniciaisMembro(m: Member): string {
+  const nome = m.nome ?? m.username_slug ?? m.email ?? ''
+  if (!nome) return '?'
+  const partes = nome.trim().split(/\s+/).filter(Boolean)
+  const primeira = partes[0]?.[0] ?? ''
+  const segunda = partes[1]?.[0] ?? ''
+  return ((primeira + segunda) || primeira || '?').toUpperCase()
+}
+
+/** Abre o perfil público do membro. Sem slug não há rota — não faz nada. */
+function irPerfilMembro(m: Member) {
+  if (!m.username_slug) return
+  router.push({ name: 'user-profile', params: { slug: m.username_slug } })
+}
+
 function onUserSearchInput(value: string) {
   if (userSearchTimer) clearTimeout(userSearchTimer)
   // Picking an option also fires update:value (with the option's full label),
@@ -839,6 +930,14 @@ async function handleRevokeGrant(grantId: string) {
 }
 
 onMounted(async () => {
+  // Configurações e perfil de um grupo só se veem DENTRO da lente dele: chegar
+  // aqui como você mesmo (link antigo, bookmark, criação) troca a lente e
+  // recarrega. Sem isso a página oferecia acesso ao grupo no contexto pessoal.
+  if (grupoContexto.value?.id !== grupoId.value) {
+    setGrupoContexto({ id: grupoId.value, nome: grupoContexto.value?.nome ?? 'Grupo' })
+    window.location.reload()
+    return
+  }
   await loadGrupo()
   if (grupo.value) {
     await Promise.all([
@@ -885,7 +984,7 @@ h1
     padding: 0 16px
     color: white
     font-weight: bold
-    font-size: 1.1rem
+    font-size: 1.45rem
     margin-top: 2rem
 
     &::before,
@@ -916,24 +1015,6 @@ h1
 .grupo-card
     width: 100%
     max-width: 600px
-
-// "Voltar" row — left-aligned inside the same centered column the rest of
-// the page uses, with clearance to the icons row above.
-.voltar-container
-    justify-content: flex-start
-    margin-top: 1.25rem
-    margin-bottom: 0
-
-// Teleported sub-tab strip — same sizing AtualizarPerfil gives its strip
-// (scoped styles travel with the teleported markup, so they must live here).
-.perfil-subtabs
-    flex: 1
-    min-width: 0
-    :deep(.n-tabs-nav)
-        padding-bottom: 0
-    :deep(.n-tabs-tab)
-        padding-left: 6px
-        padding-right: 6px
 
 // ── Bottom navbar (mirrors AtualizarPerfil/Mercado's `.bottom-action-bar`) ──
 .bottom-action-bar
@@ -1019,4 +1100,93 @@ h1
     margin: 0
     font-size: 0.9rem
     opacity: 0.85
+
+// Toggle Vendedor/Não vendedor — abre "Outros dados", centralizado.
+.vendedor-toggle
+    display: flex
+    justify-content: center
+    padding: 4px 0 2px
+
+// Botão de salvar centralizado no cartão (n-space embrulha cada filho, então
+// `align-self` no botão não pegaria — o item flex é o wrapper).
+.salvar-centro
+    display: flex
+    justify-content: center
+
+// Linha do membro — espelha `.produto-seller` do ProdutoCard (avatar 28px +
+// nome, e-mail em segunda linha), para uma pessoa ler igual em toda a app.
+.membro-linha
+    display: flex
+    align-items: center
+    gap: 10px
+
+    &.is-link
+        cursor: pointer
+        border-radius: 6px
+        margin: -4px -6px
+        padding: 4px 6px
+        &:hover
+            background-color: rgba(255, 255, 255, 0.06)
+
+.membro-avatar
+    flex: none
+
+// min-width: 0 deixa as duas linhas usarem ellipsis em vez de esticar a linha.
+.membro-textos
+    display: flex
+    flex-direction: column
+    min-width: 0
+    flex: 1
+
+.membro-nome
+    font-size: 0.9rem
+    font-weight: 500
+    color: rgba(255, 255, 255, 0.92)
+    white-space: nowrap
+    overflow: hidden
+    text-overflow: ellipsis
+
+.membro-email
+    font-size: 0.8rem
+    color: rgba(255, 255, 255, 0.55)
+    white-space: nowrap
+    overflow: hidden
+    text-overflow: ellipsis
+
+// Comissão: o campo e as duas fatias resultantes espalhados na linha, para a
+// soma ler como uma divisão e não como três controles enfileirados.
+.comissao-linha
+    display: flex
+    align-items: center
+    justify-content: space-around
+    flex-wrap: wrap
+    gap: 10px
+
+// Rótulo de um grupo de opções dentro do cartão (ex.: "Entrega na cidade").
+// Mesmo peso e mesmo respiro dos rótulos do n-form-item, para os dois lerem
+// como o mesmo nível de título.
+.grupo-campo-titulo
+    margin-top: 50px
+    font-size: 1.2rem
+    font-weight: 700
+    opacity: 1
+
+    // Abre o cartão: não há bloco anterior do qual se separar.
+    &.sem-topo
+        margin-top: 0
+
+// Ar acima de cada rótulo do formulário: sem isso o label de um campo colava
+// no campo anterior e os dois liam como um bloco só. Negrito para o rótulo
+// se separar do valor digitado logo abaixo.
+.grupo-card :deep(.n-form-item .n-form-item-label)
+    padding-top: 20px
+    font-weight: 700
+
+// Legenda do toggle de privacidade, no canto do cabeçalho.
+.privacidade-hint
+    font-size: 0.72rem
+    color: white
+    max-width: 150px
+    text-align: right
+    line-height: 1.25
 </style>

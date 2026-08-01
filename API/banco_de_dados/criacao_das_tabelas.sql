@@ -174,6 +174,10 @@ CREATE TABLE grupo (
     -- Retirada no local — mesma semântica da coluna do usuario.
     retirada_local BOOLEAN NOT NULL DEFAULT FALSE,
     is_vendedor BOOLEAN DEFAULT FALSE,
+    -- Vitrine pública em /g/<slug>. TRUE por padrão (ao contrário do
+    -- usuario.perfil_publico, que nasce FALSE): a página do grupo sempre foi
+    -- pública, e um grupo é uma entidade coletiva que se anuncia.
+    perfil_publico BOOLEAN NOT NULL DEFAULT TRUE,
     -- Seller working hours — same semantics as usuario's columns: 'horário
     -- dos pedidos' (hours + weekday CSV) gates the grupo's listings in the
     -- feirinha (all NULL = always visible), 'horário das entregas' is
@@ -387,6 +391,15 @@ CREATE TABLE funcionalidade (
 --                     confirmation surfaces as a badge on the entry; non-confirmed
 --                     entries still display. Gated by
 --                     `requireGrant('revisor_botanico', 'gerenciar')`.
+--   Group-scoped delivery surfaces (one per frete_metodo of a compra):
+--     entrega_local     → entrega na cidade (frete_metodo 'local')
+--     entrega_correios  → postagem nos Correios (frete_metodo 'correios')
+--     entrega_retirada  → retirada no local (frete_metodo 'retirada')
+--                     Paired with the `entregar` acesso these let a member
+--                     check out (marcar entregue) the grupo's orders of that
+--                     delivery type without holding `produtos / gerenciar`;
+--                     `gerenciar` on any of them unlocks the delivery history
+--                     (who delivered what + payout totals).
 INSERT INTO funcionalidade (funcionalidade) VALUES
     ('plantas'),
     ('pessoas'),
@@ -397,7 +410,10 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('seguranca'),
     ('compliance'),
     ('moderacao'),
-    ('revisor_botanico')
+    ('revisor_botanico'),
+    ('entrega_local'),
+    ('entrega_correios'),
+    ('entrega_retirada')
 ON CONFLICT (funcionalidade) DO NOTHING;
 
 -- acesso
@@ -412,10 +428,14 @@ CREATE TABLE acesso (
 --   aprovar    → lens approval flow: grupo-level `produtos / aprovar` lets a
 --                member approve group-branded listings before they reach the
 --                storefront
+--   entregar   → delivery hand-off: grupo-level `entrega_* / entregar` lets a
+--                member mark the grupo's orders of that delivery type as
+--                entregue (gerenciar implies it)
 INSERT INTO acesso (acesso) VALUES
     ('visualizar'),
     ('gerenciar'),
-    ('aprovar')
+    ('aprovar'),
+    ('entregar')
 ON CONFLICT (acesso) DO NOTHING;
 
 -- usuario_commission
@@ -4819,7 +4839,8 @@ ANALYZE tabela_modificada;
 
 INSERT INTO acesso (acesso) VALUES
     ('gerenciar'),
-    ('visualizar')
+    ('visualizar'),
+    ('entregar')
 ON CONFLICT (acesso) DO NOTHING;
 
 INSERT INTO funcionalidade (funcionalidade) VALUES
@@ -4829,7 +4850,10 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('produtos'),
     ('financeiro'),
     ('pessoas'),
-    ('perfil')
+    ('perfil'),
+    ('entrega_local'),
+    ('entrega_correios'),
+    ('entrega_retirada')
 ON CONFLICT (funcionalidade) DO NOTHING;
 
 -- =============================================================================

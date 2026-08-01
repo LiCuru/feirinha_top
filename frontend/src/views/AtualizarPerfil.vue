@@ -86,7 +86,160 @@
                 @adicionar-endereco="onHeaderAddEndereco"
                 @remover-endereco="handleRemoveEndereco"
                 @salvar-horario="onSalvarHorario"
-            />
+            >
+                <!--
+                  Privacidade no canto superior direito do cabeçalho: é um
+                  estado da vitrine, então fica junto da identidade que ela
+                  publica, não numa seção à parte lá embaixo.
+                -->
+                <template #acoes>
+                    <n-switch
+                        :value="!!perfilPublico"
+                        :loading="togglingPublico"
+                        :disabled="togglingPublico"
+                        size="small"
+                        @update:value="togglePerfilPublico"
+                    >
+                        <template #checked>Público</template>
+                        <template #unchecked>Privado</template>
+                    </n-switch>
+                    <span class="privacidade-hint">
+                        {{ perfilPublico ? 'Qualquer pessoa vê seu perfil' : 'Só você vê seu perfil' }}
+                    </span>
+                </template>
+            </PerfilHeader>
+        </div>
+
+
+        <!--
+          ── Entregas e/ou retiradas ──
+          Mesmo desenho da tela do grupo, na primeira pessoa. Estes campos já
+          existiam, mas só dentro do modal "Quero vender" — aqui ficam à mão,
+          junto do resto do perfil. Os dois lados gravam no mesmo
+          PUT /auth/profile/entrega.
+        -->
+        <div class='container'>
+            <h2 class="subtitulo">Entregas e/ou retiradas</h2>
+        </div>
+        <div class='container'>
+            <n-card class="perfil-card" size="small">
+                <n-space vertical size="medium">
+                    <div class="grupo-campo-titulo sem-topo">Entrega na cidade</div>
+                    <n-checkbox v-model:checked="entregaForm.local_ativa" :disabled="entregaSaving">
+                        Faço entrega na cidade
+                    </n-checkbox>
+                    <n-form-item v-if="entregaForm.local_ativa" label="Taxa de entrega na cidade" :show-feedback="false">
+                        <n-input-number
+                            v-model:value="entregaForm.local_valor"
+                            :min="0"
+                            :step="0.5"
+                            :disabled="entregaSaving"
+                            placeholder="0 = grátis"
+                            style="width: 140px;"
+                        >
+                            <template #prefix>R$</template>
+                        </n-input-number>
+                    </n-form-item>
+                    <n-form-item v-if="entregaForm.local_ativa" label="Cidades onde eu entrego" :show-feedback="false">
+                        <EntregaCidadesPicker v-model="entregaForm.cidades" :disabled="entregaSaving" />
+                    </n-form-item>
+                    <p v-if="entregaForm.local_ativa" class="campo-explicacao">
+                        Além do seu próprio município (do seu endereço). O comprador só vê
+                        a entrega na cidade se estiver numa delas.
+                    </p>
+
+                    <div class="grupo-campo-titulo">Despacho pelos correios</div>
+                    <n-checkbox v-model:checked="entregaForm.correios" :disabled="entregaSaving">
+                        Despacho pelos Correios (produtos não perecíveis)
+                    </n-checkbox>
+
+                    <!-- Retirada: frete 0, na MESMA área da entrega na cidade
+                         (seu município + as cidades declaradas). -->
+                    <div class="grupo-campo-titulo">Retirada no local</div>
+                    <n-checkbox v-model:checked="entregaForm.retirada" :disabled="entregaSaving">
+                        Aceito retirada no local (o comprador busca no meu endereço)
+                    </n-checkbox>
+                    <p v-if="entregaForm.retirada" class="campo-explicacao">
+                        Sem frete, para compradores do seu município e das cidades que
+                        você atende. Seu endereço aparece para o comprador na hora de
+                        escolher a entrega.
+                    </p>
+
+                    <div class="salvar-centro">
+                        <n-button type="primary" :loading="entregaSaving" @click="salvarEntrega">
+                            Salvar entregas e retiradas
+                        </n-button>
+                    </div>
+                </n-space>
+            </n-card>
+        </div>
+
+        <!--
+          ── Dados financeiros ──
+          O que você precisa para RECEBER. Sem "Comissão do grupo": a divisão
+          por comissão é do grupo, não de uma pessoa.
+        -->
+        <div class='container'>
+            <h2 class="subtitulo">Dados financeiros</h2>
+        </div>
+        <div class='container'>
+            <n-card class="perfil-card" size="small">
+                <n-space vertical size="medium">
+                    <!--
+                      Ser vendedor é a aprovação da moderação (Tier 0), não um
+                      campo: ligar abre o pedido; já aprovado, o switch fica
+                      travado — quem revoga é a moderação.
+                    -->
+                    <div class="vendedor-toggle">
+                        <n-switch
+                            :value="vendedorAprovado"
+                            :disabled="vendedorAprovado || vendedorPendente"
+                            @update:value="onToggleVendedor"
+                        >
+                            <template #checked>Vendedor</template>
+                            <template #unchecked>Não vendedor</template>
+                        </n-switch>
+                        <n-tag v-if="vendedorPendente" type="warning" size="small">em análise</n-tag>
+                        <n-tag v-else-if="vendedorRecusado" type="error" size="small">
+                            {{ vendedorSolicitacao?.status === 'revogada' ? 'revogado' : 'recusado' }}
+                        </n-tag>
+                    </div>
+                    <p class="campo-explicacao" style="text-align: center;">
+                        {{ vendedorStatusTexto }}
+                    </p>
+
+                    <n-form-item label="CPF" :show-feedback="false">
+                        <n-input
+                            v-model:value="recebForm.cpf"
+                            placeholder="Somente números"
+                            :disabled="recebSaving"
+                            maxlength="14"
+                        />
+                    </n-form-item>
+                    <n-form-item label="Tipo de chave PIX" :show-feedback="false">
+                        <n-select
+                            v-model:value="recebForm.pix_key_type"
+                            :options="pixTypeOptions"
+                            placeholder="Selecione o tipo"
+                            :disabled="recebSaving"
+                            clearable
+                        />
+                    </n-form-item>
+                    <n-form-item label="Chave PIX" :show-feedback="false">
+                        <n-input
+                            v-model:value="recebForm.pix_key"
+                            placeholder="A chave que recebe suas vendas"
+                            :disabled="recebSaving"
+                            maxlength="255"
+                        />
+                    </n-form-item>
+                    <div class="salvar-centro">
+                        <n-button type="primary" :loading="recebSaving" @click="salvarRecebimento">
+                            Salvar dados financeiros
+                        </n-button>
+                    </div>
+                </n-space>
+            </n-card>
         </div>
 
         <div class='container'>
@@ -509,7 +662,9 @@
                 <n-spin v-if="termsLoading" />
 
                 <template v-else>
-                    <n-tabs type="line" animated>
+                    <!-- justify-content: as duas abas dividem a largura em vez
+                         de se amontoarem à esquerda do cartão. -->
+                    <n-tabs type="line" animated justify-content="space-evenly">
                         <n-tab-pane name="termos" tab="Termos de Uso">
                             <div v-if="!termos">
                                 <n-empty description="Nenhum Termos de Uso publicado" />
@@ -652,6 +807,9 @@
             </button>
         </div>
         </Teleport>
+
+        <!-- Pedido de autorização de vendedor (Tier 0) — mesmo fluxo do Mercado. -->
+        <VendedorOnboarding v-model:show="showVendedorAutorizacao" @liberado="carregarTierVendedor" />
     </n-dialog-provider>
 </template>
 
@@ -672,6 +830,8 @@ import { api, getDeviceInfo } from '../utils/api'
 import MeusGrupos from './MeusGrupos.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
 import TituloSticky from '../components/TituloSticky.vue'
+import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'
+import VendedorOnboarding from '../components/VendedorOnboarding.vue'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 
 const authStore = useAuthStore()
@@ -812,6 +972,142 @@ async function onSalvarHorario({ tipo, inicio, fim, dias }: { tipo: 'pedidos' | 
   }
 }
 
+// ── Entrega e recebimento ────────────────────────────────────────────────────
+// Os mesmos campos que o modal "Quero vender" edita, agora também como seções
+// do perfil. Carregam de /auth/profile/full (já buscado por loadProfile) e
+// gravam nos endpoints dedicados — recebimento e entrega são salvos separados
+// porque o backend os valida separados.
+const pixTypeOptions = [
+  { label: 'CPF',         value: 'cpf' },
+  { label: 'CNPJ',        value: 'cnpj' },
+  { label: 'Email',       value: 'email' },
+  { label: 'Telefone',    value: 'telefone' },
+  { label: 'Aleatória',   value: 'aleatoria' },
+]
+
+const recebForm = ref({ cpf: '', pix_key: '', pix_key_type: null as string | null })
+const recebSaving = ref(false)
+
+const entregaForm = ref({
+  local_ativa: false,
+  local_valor: 0 as number | null,
+  correios: false,
+  retirada: false,
+  cidades: [] as EntregaCidade[],
+})
+const entregaSaving = ref(false)
+
+// ── Vendedor (Tier 0) ────────────────────────────────────────────────────────
+// Não há coluna a alternar: ser vendedor É a aprovação da moderação. O switch
+// espelha a fila (`usuario_vendedor_autorizacao`) em vez de guardar estado:
+//
+//   sem pedido → desligado e clicável (ligar abre o formulário de solicitação)
+//   pendente   → desligado e travado (a decisão é da moderação)
+//   aprovada   → ligado e travado (revogar também é ato da moderação)
+//   rejeitada  → desligado e clicável de novo, com o motivo à vista
+//   revogada   → idem: a aprovação foi retirada, dá para pedir de novo
+//
+// Os nomes vêm do backend (ALL_STATUS em vendedorAutorizacaoService).
+const vendedorAprovado = ref(false)
+const vendedorSolicitacao = ref<{ status: string; rejection_reason: string | null } | null>(null)
+const showVendedorAutorizacao = ref(false)
+
+const vendedorPendente = computed(() => vendedorSolicitacao.value?.status === 'pendente')
+const vendedorRecusado = computed(
+  () => vendedorSolicitacao.value?.status === 'rejeitada' || vendedorSolicitacao.value?.status === 'revogada',
+)
+const vendedorMotivoRecusa = computed(() => vendedorSolicitacao.value?.rejection_reason ?? null)
+
+/** Frase de estado sob o switch — o que está acontecendo e o que fazer. */
+const vendedorStatusTexto = computed(() => {
+  if (vendedorAprovado.value) return 'Cadastro aprovado pela moderação.'
+  if (vendedorPendente.value) return 'Pedido em análise pela moderação. Você será avisado do resultado.'
+  if (vendedorRecusado.value) {
+    const revogada = vendedorSolicitacao.value?.status === 'revogada'
+    const cabeca = revogada ? 'Autorização revogada' : 'Pedido recusado'
+    return vendedorMotivoRecusa.value
+      ? `${cabeca}: ${vendedorMotivoRecusa.value} Ligue para enviar de novo.`
+      : `${cabeca}. Ligue para enviar de novo.`
+  }
+  return 'Vender exige aprovação da moderação. Ligue para enviar seu pedido.'
+})
+
+async function carregarTierVendedor() {
+  try {
+    const r = await api.get('/auth/vendedor/tier')
+    if (r.ok) {
+      const t = await r.json()
+      vendedorAprovado.value = t?.anunciar?.requisitos?.aprovado_como_vendedor === true
+      const sol = t?.anunciar?.solicitacao
+      vendedorSolicitacao.value = sol
+        ? { status: String(sol.status), rejection_reason: sol.rejection_reason ?? null }
+        : null
+    }
+  } catch { /* sem tier: o switch fica desligado e abre o pedido ao ligar */ }
+}
+
+/** Ligar abre o pedido. Aprovado ou pendente, o switch está travado. */
+function onToggleVendedor(v: boolean) {
+  if (v) showVendedorAutorizacao.value = true
+}
+
+async function salvarRecebimento() {
+  recebSaving.value = true
+  try {
+    const r = await api.put('/auth/profile/recebimento', {
+      cpf: recebForm.value.cpf.trim() || null,
+      pix_key: recebForm.value.pix_key.trim() || null,
+      pix_key_type: recebForm.value.pix_key_type || null,
+    })
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) { message.error(data?.error ?? 'Falha ao salvar dados financeiros'); return }
+    message.success('Dados financeiros salvos')
+  } catch { message.error('Erro de conexão') }
+  finally { recebSaving.value = false }
+}
+
+async function salvarEntrega() {
+  entregaSaving.value = true
+  try {
+    const r = await api.put('/auth/profile/entrega', {
+      // null = não faço entrega na cidade; 0 = faço de graça.
+      entrega_local_valor: entregaForm.value.local_ativa ? (entregaForm.value.local_valor ?? 0) : null,
+      envio_correios: entregaForm.value.correios,
+      retirada_local: entregaForm.value.retirada,
+      entrega_cidades: entregaForm.value.cidades,
+    })
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) { message.error(data?.error ?? 'Falha ao salvar entregas'); return }
+    message.success('Entregas e retiradas salvas')
+  } catch { message.error('Erro de conexão') }
+  finally { entregaSaving.value = false }
+}
+
+// ── Privacidade ──────────────────────────────────────────────────────────────
+// Master switch da vitrine: com ele desligado, /u/<slug> some para quem não
+// está logado e os contatos marcados como públicos ficam recolhidos (o backend
+// aplica o duplo portão). Salva na hora, sem botão — é um estado, não um
+// formulário.
+const perfilPublico   = ref(false)
+const togglingPublico = ref(false)
+
+async function togglePerfilPublico(v: boolean) {
+  togglingPublico.value = true
+  try {
+    const r = await api.patch('/usuarios/me/perfil-publico', { publico: v })
+    if (r.ok) {
+      perfilPublico.value = v
+      message.success(v ? 'Perfil público' : 'Perfil privado')
+    } else {
+      message.error('Não foi possível alterar a privacidade')
+    }
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    togglingPublico.value = false
+  }
+}
+
 // ── Avatar ───────────────────────────────────────────────────────────────────
 const avatarUrl       = ref<string | null>(null)
 const avatarFile      = ref<File | null>(null)
@@ -902,6 +1198,19 @@ async function loadProfile() {
     originalBio.value  = data.bio ?? ''
     horarioPedidos.value  = parseJanela(data.horario_pedidos_inicio, data.horario_pedidos_fim, data.horario_pedidos_dias)
     horarioEntregas.value = parseJanela(data.horario_entregas_inicio, data.horario_entregas_fim, data.horario_entregas_dias)
+    perfilPublico.value = data.perfil_publico === true
+    recebForm.value = {
+      cpf: data.cpf ?? '',
+      pix_key: data.pix_key ?? '',
+      pix_key_type: data.pix_key_type ?? null,
+    }
+    entregaForm.value = {
+      local_ativa: data.entrega_local_valor != null,
+      local_valor: data.entrega_local_valor != null ? Number(data.entrega_local_valor) : 0,
+      correios: Boolean(data.envio_correios),
+      retirada: Boolean(data.retirada_local),
+      cidades: Array.isArray(data.entrega_cidades) ? data.entrega_cidades : [],
+    }
   } catch {
     message.error('Erro de conexão ao carregar perfil')
   } finally {
@@ -1662,6 +1971,8 @@ function finishRevokeRedirect() {
 }
 
 onMounted(loadTerms)
+// Estado do vendedor (Tier 0) para o switch de "Dados financeiros".
+onMounted(carregarTierVendedor)
 
 // Phone/browser Back closes these modals instead of navigating away.
 useBackButtonClose(showSetupModal)
@@ -1690,7 +2001,7 @@ useBackButtonClose(showRevokeNotice)
     padding: 0 16px
     color: white
     font-weight: bold
-    font-size: 1.1rem
+    font-size: 1.45rem
     margin-top: 2rem
 
     &::before,
@@ -1719,6 +2030,10 @@ $desktop: 900px
 // Match MinhasPlantas's .plantas-card width (max-width: 600px) so every card
 // on this page lines up at the same width, even though the wrapping
 // .container goes wider on tablet/desktop (90vw / 50vw).
+.perfil-card
+    width: 100%
+    max-width: 600px
+
 .senha-card
     width: 100%
     max-width: 600px
@@ -1857,4 +2172,44 @@ $desktop: 900px
 
         &::before
             background-color: #7fe7c4
+
+// ── Seções "Entregas e/ou retiradas" e "Dados financeiros" ──────────────────
+// Mesmas classes (e mesmos valores) da tela do grupo, para as duas telas
+// lerem igual. Escopo é por arquivo, então precisam existir aqui também.
+.grupo-campo-titulo
+    margin-top: 50px
+    font-size: 1.2rem
+    font-weight: 700
+    opacity: 1
+
+    // Abre o cartão: não há bloco anterior do qual se separar.
+    &.sem-topo
+        margin-top: 0
+
+.vendedor-toggle
+    display: flex
+    justify-content: center
+    padding: 4px 0 2px
+
+.salvar-centro
+    display: flex
+    justify-content: center
+
+.campo-explicacao
+    margin: 0
+    font-size: 0.9rem
+    opacity: 0.85
+
+// Ar acima de cada rótulo, igual à tela do grupo.
+.perfil-card :deep(.n-form-item .n-form-item-label)
+    padding-top: 20px
+    font-weight: 700
+
+// Legenda do toggle de privacidade, no canto do cabeçalho.
+.privacidade-hint
+    font-size: 0.72rem
+    color: white
+    max-width: 150px
+    text-align: right
+    line-height: 1.25
 </style>

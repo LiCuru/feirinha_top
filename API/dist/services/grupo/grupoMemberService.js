@@ -8,7 +8,13 @@ const grupoAuthService_1 = require("./grupoAuthService");
  * Funcionalidades that may be granted at the grupo level. `seguranca` and
  * `compliance` are platform-scoped and never group-grantable.
  */
-exports.GROUP_FUNCIONALIDADES = ['plantas', 'pessoas', 'produtos', 'financeiro', 'perfil'];
+exports.GROUP_FUNCIONALIDADES = [
+    'plantas', 'pessoas', 'produtos', 'financeiro', 'perfil',
+    // Delivery hand-off surfaces — paired with the `entregar` acesso they let
+    // a member check out the grupo's orders of one frete_metodo; `gerenciar`
+    // additionally unlocks the delivery history + payout totals.
+    'entrega_local', 'entrega_correios', 'entrega_retirada',
+];
 /**
  * Member access management for a single grupo.
  *

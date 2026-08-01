@@ -89,8 +89,11 @@ class GrupoAuthService {
      * `gerenciar` and `aprovar` both satisfy a `visualizar` requirement (an
      * approver must see the shelf/queue to do their job), but `aprovar` stays
      * a distinct responsibility (separation of duties): only an explicit
-     * `aprovar` grant satisfies it — `gerenciar` does not. Creator, root
-     * admin and perfil/gerenciar holders pass regardless (canManage cases).
+     * `aprovar` grant satisfies it — `gerenciar` does not. `entregar` (the
+     * delivery hand-off on the `entrega_*` funcionalidades) is satisfied by
+     * `gerenciar` — whoever manages a delivery surface can also perform it.
+     * Creator, root admin and perfil/gerenciar holders pass regardless
+     * (canManage cases).
      */
     static async hasGrupoGrant(usuarioId, grupoId, funcionalidade, acesso) {
         if (await this.canManage(usuarioId, grupoId))
@@ -98,7 +101,11 @@ class GrupoAuthService {
         const f = await prismaClient_1.prisma.funcionalidade.findFirst({ where: { funcionalidade }, select: { id: true } });
         if (!f)
             return false;
-        const acessos = acesso === 'visualizar' ? ['visualizar', 'gerenciar', 'aprovar'] : [acesso];
+        const acessos = acesso === 'visualizar'
+            ? ['visualizar', 'gerenciar', 'aprovar', 'entregar']
+            : acesso === 'entregar'
+                ? ['entregar', 'gerenciar']
+                : [acesso];
         const grant = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findFirst({
             where: {
                 grupo_id: grupoId,

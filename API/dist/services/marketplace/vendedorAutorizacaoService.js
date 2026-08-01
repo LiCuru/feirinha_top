@@ -314,7 +314,7 @@ class VendedorAutorizacaoService {
      * vender" do frontend. Cada tier diz o que falta em vez de só bloquear.
      */
     static async tierStatus(userId) {
-        const [usuario, consent, aprovado, ultimaSolicitacao, sementes] = await Promise.all([
+        const [usuario, consent, aprovado, ultimaSolicitacao, sementes, origem] = await Promise.all([
             prismaClient_1.prisma.usuario.findUnique({
                 where: { id: userId },
                 select: {
@@ -332,6 +332,7 @@ class VendedorAutorizacaoService {
                 select: { id: true, status: true, submitted_at: true, rejection_reason: true },
             }),
             sementesAutorizacaoService_1.SementesAutorizacaoService.isAuthorized(userId),
+            (0, marketplaceUtils_1.origemDoDono)(userId, null),
         ]);
         if (!usuario)
             throw new errorHandler_1.NotFoundError('Usuário');
@@ -339,10 +340,14 @@ class VendedorAutorizacaoService {
         const termosAssinados = !consent.consentRequired;
         const pixConfigurado = Boolean(usuario.pix_key);
         const exigido = this.aprovacaoExigida();
+        // Endereço com município: é ele que define a região atendida (entrega
+        // local e retirada). Sem isso o anúncio nasceria invisível para todo
+        // comprador localizado, então bloqueia Tier 0 junto com a aprovação.
+        const enderecoDefinido = (0, marketplaceUtils_1.municipioResolvivel)(origem);
         return {
             // Tier 0 — pode anunciar?
             anunciar: {
-                liberado: exigido ? aprovado : true,
+                liberado: (exigido ? aprovado : true) && enderecoDefinido,
                 aprovacao_exigida: exigido,
                 requisitos: {
                     cpf_valido: cpfValido,
@@ -350,6 +355,7 @@ class VendedorAutorizacaoService {
                     // Recomendado (contato com o comprador), não bloqueante.
                     whatsapp_cadastrado: usuario.usuario_whatsapps.length > 0,
                     aprovado_como_vendedor: aprovado,
+                    endereco_definido: enderecoDefinido,
                 },
                 solicitacao: ultimaSolicitacao
                     ? {

@@ -5,7 +5,8 @@ import { prisma } from '../../src/prismaClient';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 import { GrupoMemberService } from '../../src/services/grupo/grupoMemberService';
 import { GrupoAuthService } from '../../src/services/grupo/grupoAuthService';
-import { resolveGrupoContexto } from '../../src/middleware/grupoContexto';
+import { resolveGrupoContexto, resolveGrupoContextoEntregas } from '../../src/middleware/grupoContexto';
+import { CompraService } from '../../src/services/marketplace/compraService';
 import { PlantaService } from '../../src/services/planta/plantaService';
 import { GastoService } from '../../src/services/gasto/gastoService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
@@ -55,6 +56,26 @@ beforeAll(async () => {
     estranhoId = await makeUser('estranho');
     const g = await GrupoService.create(criadorId, { nome: 'Associação Lente' });
     grupoId = g.id;
+    // Anunciar exige endereço do dono da venda — no anúncio grupo-branded, o
+    // do grupo: é ele que define a região atendida (entrega local/retirada).
+    const endGrupo = await prisma.endereco.create({
+        data: { cep: '01310-100', localidade: 'São Paulo', uf: 'SP', ibge_code: '3550308', created_by: criadorId },
+        select: { id: true },
+    });
+    await prisma.grupoEndereco.create({
+        data: { grupo_id: grupoId, endereco_id: endGrupo.id, principal: true, created_by: criadorId },
+    });
+    // Anúncio PESSOAL usa o endereço do próprio usuário — vários membros
+    // anunciam em nome próprio nesta suíte, então todos ganham um.
+    for (const uid of [criadorId, membroVisualizarId, membroGerenciarId, estranhoId]) {
+        const end = await prisma.endereco.create({
+            data: { cep: '01310-200', localidade: 'São Paulo', uf: 'SP', ibge_code: '3550308', created_by: uid },
+            select: { id: true },
+        });
+        await prisma.usuarioEndereco.create({
+            data: { usuario_id: uid, endereco_id: end.id, modified_by: uid, modification_type: 'CREATE' },
+        });
+    }
     await grant(membroVisualizarId, 'financeiro', 'visualizar');
     await grant(membroGerenciarId, 'financeiro', 'gerenciar');
     const e = await prisma.especie.create({
@@ -297,5 +318,137 @@ describe('hasGrupoGrant — direct checks', () => {
         expect(await GrupoAuthService.hasGrupoGrant(membroGerenciarId, grupoId, 'financeiro', 'gerenciar')).toBe(true);
         expect(await GrupoAuthService.hasGrupoGrant(estranhoId, grupoId, 'financeiro', 'visualizar')).toBe(false);
         expect(await GrupoAuthService.hasGrupoGrant(criadorId, grupoId, 'plantas', 'gerenciar')).toBe(true);
+    });
+});
+
+// ── Aba Entregas: grants por método + hand-off delegado ─────────────────────
+// A pessoa da entrega recebe `entrega_<metodo> / entregar` e com isso pode
+// dar baixa (marcar entregue) nos pedidos DO SEU método — sem enxergar nem
+// tocar o resto do workflow do vendedor. `gerenciar` num método implica
+// entregar e libera o histórico (quem entregou o quê + total a receber).
+describe('lens entregas — hand-off por grant de método', () => {
+    let entregadorLocalId: string;      // entrega_local / entregar
+    let entregadorCorreiosId: string;   // entrega_correios / entregar
+    let gerenteEntregasId: string;      // entrega_retirada / gerenciar
+    let compradorId: string;
+    let listingId: string;
+    let tipoId: string;
+
+    beforeAll(async () => {
+        entregadorLocalId = await makeUser('entregador-local');
+        entregadorCorreiosId = await makeUser('entregador-correios');
+        gerenteEntregasId = await makeUser('gerente-entregas');
+        compradorId = await makeUser('comprador-entrega');
+        await grant(entregadorLocalId, 'entrega_local', 'entregar');
+        await grant(entregadorCorreiosId, 'entrega_correios', 'entregar');
+        await grant(gerenteEntregasId, 'entrega_retirada', 'gerenciar');
+        // Um anúncio grupo-branded aprovado para as compras referenciarem.
+        const criado = await ProdutoVendaService.create(membroGerenciarId, {
+            titulo: 'Farinha da Associação',
+            unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 12, quantidade_inicial: 10 }],
+        } as any, grupoId) as any;
+        await ProdutoVendaService.aprovar(criadorId, grupoId, criado.id);
+        listingId = criado.id;
+        tipoId = criado.variantes[0].id;
+    });
+
+    afterAll(async () => {
+        const ids = [entregadorLocalId, entregadorCorreiosId, gerenteEntregasId, compradorId];
+        await prisma.compra.deleteMany({ where: { usuario_comprador_id: compradorId } }).catch(() => {});
+        await prisma.grupoUsuarioFuncionalidadeAcesso.deleteMany({ where: { usuario_id: { in: ids } } }).catch(() => {});
+        await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } }).catch(() => {});
+        await prisma.usuario.deleteMany({ where: { id: { in: ids } } }).catch(() => {});
+    });
+
+    /** Compra grupo-branded já paga, pronta para o hand-off. Inserida direto
+     *  (o caminho PIX completo já é coberto pela suíte do marketplace). */
+    async function compraGrupoPaga(freteMetodo: string, freteValor: number) {
+        return prisma.compra.create({
+            data: {
+                usuario_comprador_id: compradorId,
+                grupo_vendedor_id: grupoId,
+                status: 'pago',
+                paid_at: new Date(),
+                total_amount: 12 + freteValor,
+                frete_metodo: freteMetodo,
+                frete_valor: freteValor,
+                frete_servico: freteMetodo,
+                itens: {
+                    create: [{
+                        post_id: listingId,
+                        tipo: { connect: { id: tipoId } },
+                        quantidade: 1,
+                        preco_unitario_snapshot: 12,
+                        quantidade_por_unidade_snapshot: 1,
+                        titulo_snapshot: 'Farinha da Associação',
+                    }],
+                },
+            },
+            select: { id: true },
+        });
+    }
+
+    it('gerenciar num método implica entregar; entregar não implica gerenciar', async () => {
+        expect(await GrupoAuthService.hasGrupoGrant(gerenteEntregasId, grupoId, 'entrega_retirada', 'entregar')).toBe(true);
+        expect(await GrupoAuthService.hasGrupoGrant(entregadorLocalId, grupoId, 'entrega_local', 'entregar')).toBe(true);
+        expect(await GrupoAuthService.hasGrupoGrant(entregadorLocalId, grupoId, 'entrega_local', 'gerenciar')).toBe(false);
+        // O grant é por método: entregar local não compra correios.
+        expect(await GrupoAuthService.hasGrupoGrant(entregadorLocalId, grupoId, 'entrega_correios', 'entregar')).toBe(false);
+    });
+
+    it('resolveGrupoContextoEntregas: qualquer método libera a fila; o histórico exige gerenciar', async () => {
+        expect(await resolveGrupoContextoEntregas(reqWith(), entregadorLocalId, 'entregar')).toBeNull();
+        expect(await resolveGrupoContextoEntregas(reqWith(grupoId), entregadorLocalId, 'entregar')).toBe(grupoId);
+        await expect(resolveGrupoContextoEntregas(reqWith(grupoId), entregadorLocalId, 'gerenciar')).rejects.toThrow();
+        expect(await resolveGrupoContextoEntregas(reqWith(grupoId), gerenteEntregasId, 'gerenciar')).toBe(grupoId);
+        await expect(resolveGrupoContextoEntregas(reqWith(grupoId), estranhoId, 'entregar')).rejects.toThrow();
+        // produtos/gerenciar já pode marcar entregue hoje (isSellerParty) — a
+        // fila e o histórico acompanham.
+        expect(await resolveGrupoContextoEntregas(reqWith(grupoId), membroGerenciarId, 'gerenciar')).toBe(grupoId);
+    });
+
+    it('o titular do grant do método dá baixa; o de outro método é recusado', async () => {
+        const compra = await compraGrupoPaga('local', 8);
+        // Correios-only tenta a entrega local → recusado.
+        await expect(CompraService.marcarEntregue(compra.id, entregadorCorreiosId)).rejects.toThrow();
+        // O entregador local dá baixa, e o evento registra QUEM entregou.
+        const entregue = await CompraService.marcarEntregue(compra.id, entregadorLocalId);
+        expect(entregue.status).toBe('entregue');
+        const ev = await prisma.compraStatusEvento.findFirst({
+            where: { compra_id: compra.id, acao: 'entregar' },
+            select: { ator_id: true },
+        });
+        expect(ev?.ator_id).toBe(entregadorLocalId);
+        // Os demais passos do workflow continuam fechados para o entregador.
+        const outra = await compraGrupoPaga('local', 8);
+        await expect(CompraService.marcarSeparado(outra.id, entregadorLocalId)).rejects.toThrow();
+    });
+
+    it('a fila lista pendentes por método e o histórico credita o entregador', async () => {
+        const local = await compraGrupoPaga('local', 6);
+        const retirada = await compraGrupoPaga('retirada', 0);
+
+        const fila = await CompraService.listEntregas(criadorId, grupoId);
+        const ids = fila.map((e) => e.id);
+        expect(ids).toContain(local.id);
+        expect(ids).toContain(retirada.id);
+        // Filtro por método.
+        const soLocal = await CompraService.listEntregas(criadorId, grupoId, 'local');
+        expect(soLocal.some((e) => e.id === local.id)).toBe(true);
+        expect(soLocal.some((e) => e.id === retirada.id)).toBe(false);
+        // Enxuta: comprador + endereço, sem pagamento/auditoria.
+        expect(fila.find((e) => e.id === local.id)?.comprador?.id).toBe(compradorId);
+
+        await CompraService.marcarEntregue(local.id, entregadorLocalId);
+        const hist = await CompraService.historicoEntregas(criadorId, grupoId);
+        const entrega = hist.entregas.find((e) => e.id === local.id);
+        expect(entrega?.entregador?.id).toBe(entregadorLocalId);
+        // Sai da fila depois da baixa.
+        expect((await CompraService.listEntregas(criadorId, grupoId)).some((e) => e.id === local.id)).toBe(false);
+        // Só o frete da entrega na cidade conta como "a receber" do entregador.
+        const resumo = hist.entregadores.find((r) => (r.entregador as any)?.id === entregadorLocalId);
+        expect(resumo).toBeDefined();
+        expect(resumo!.a_receber).toBeGreaterThanOrEqual(6);
+        expect(resumo!.por_metodo.local).toBeGreaterThanOrEqual(1);
     });
 });

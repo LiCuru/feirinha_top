@@ -6,9 +6,11 @@ exports.fetchJanelasPedidos = fetchJanelasPedidos;
 exports.resolveUnidadeId = resolveUnidadeId;
 exports.decToNum = decToNum;
 exports.isValidCpf = isValidCpf;
+exports.municipioResolvivel = municipioResolvivel;
 exports.mesmoMunicipio = mesmoMunicipio;
 exports.destinoNasCidades = destinoNasCidades;
 exports.areaCobreDestino = areaCobreDestino;
+exports.origemDoDono = origemDoDono;
 exports.fetchEntregaConfigs = fetchEntregaConfigs;
 exports.parseEntregaCidades = parseEntregaCidades;
 exports.replaceEntregaCidades = replaceEntregaCidades;
@@ -128,6 +130,18 @@ function isValidCpf(cpf) {
     };
     return dv(9) === Number(digits[9]) && dv(10) === Number(digits[10]);
 }
+/**
+ * Dá para situar este município? Precisa de ibge_code OU do par (cidade, UF)
+ * — é o mínimo que `mesmoMunicipio` consegue casar. Vale para os dois lados:
+ * sem isso no DESTINO não se afirma nem se nega cobertura (a vitrine não
+ * esconde nada), e sem isso na ORIGEM o vendedor não tem área atendida
+ * nenhuma (por isso anunciar exige endereço — ver ProdutoVendaService.create).
+ */
+function municipioResolvivel(local) {
+    if (!local)
+        return false;
+    return !!local.ibge_code || (!!local.localidade && !!local.uf);
+}
 /** Mesmo município? Casa por ibge_code quando os dois lados têm; senão (cidade, UF). */
 function mesmoMunicipio(a, b) {
     if (!a || !b)
@@ -200,6 +214,18 @@ async function fetchOrigensGrupos(ids) {
         if (!out.has(r.grupo_id))
             out.set(r.grupo_id, r.endereco);
     return out;
+}
+/**
+ * Município de origem do DONO de uma venda — o grupo num anúncio
+ * grupo-branded, senão o usuário. É o centro da área atendida: entrega local
+ * e retirada no local são aferidas contra ele.
+ */
+async function origemDoDono(usuarioId, grupoId) {
+    if (grupoId)
+        return (await fetchOrigensGrupos([grupoId])).get(grupoId) ?? null;
+    if (usuarioId)
+        return (await fetchOrigensUsuarios([usuarioId])).get(usuarioId) ?? null;
+    return null;
 }
 /** Cidades declaradas, agrupadas por dono. */
 async function fetchCidadesCobertura(uIds, gIds) {

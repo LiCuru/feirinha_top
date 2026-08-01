@@ -156,6 +156,18 @@ export interface CidadeCobertura {
     ibge_code: string | null;
 }
 
+/**
+ * Dá para situar este município? Precisa de ibge_code OU do par (cidade, UF)
+ * — é o mínimo que `mesmoMunicipio` consegue casar. Vale para os dois lados:
+ * sem isso no DESTINO não se afirma nem se nega cobertura (a vitrine não
+ * esconde nada), e sem isso na ORIGEM o vendedor não tem área atendida
+ * nenhuma (por isso anunciar exige endereço — ver ProdutoVendaService.create).
+ */
+export function municipioResolvivel(local: LocalRef | null | undefined): boolean {
+    if (!local) return false;
+    return !!local.ibge_code || (!!local.localidade && !!local.uf);
+}
+
 /** Mesmo município? Casa por ibge_code quando os dois lados têm; senão (cidade, UF). */
 export function mesmoMunicipio(a: LocalRef | null, b: LocalRef | null): boolean {
     if (!a || !b) return false;
@@ -240,6 +252,17 @@ async function fetchOrigensGrupos(ids: string[]): Promise<Map<string, LocalRef>>
     const out = new Map<string, LocalRef>();
     for (const r of rows) if (!out.has(r.grupo_id)) out.set(r.grupo_id, r.endereco);
     return out;
+}
+
+/**
+ * Município de origem do DONO de uma venda — o grupo num anúncio
+ * grupo-branded, senão o usuário. É o centro da área atendida: entrega local
+ * e retirada no local são aferidas contra ele.
+ */
+export async function origemDoDono(usuarioId: string | null, grupoId: string | null): Promise<LocalRef | null> {
+    if (grupoId) return (await fetchOrigensGrupos([grupoId])).get(grupoId) ?? null;
+    if (usuarioId) return (await fetchOrigensUsuarios([usuarioId])).get(usuarioId) ?? null;
+    return null;
 }
 
 /** Cidades declaradas, agrupadas por dono. */

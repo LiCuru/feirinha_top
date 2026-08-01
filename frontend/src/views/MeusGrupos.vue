@@ -30,8 +30,8 @@
                                         {{ g.username_slug ? `feirinhadesementes.com/g/${g.username_slug}` : 'Sem slug' }}
                                     </n-text>
                                 </div>
-                                <n-button size="small" type="primary" @click="goToGrupo(g.id)">
-                                    Editar
+                                <n-button size="small" type="primary" @click="acessarGrupo(g)">
+                                    Acessar
                                 </n-button>
                             </n-space>
                         </n-card>
@@ -112,8 +112,8 @@
                         maxlength="18"
                     />
                     <n-switch v-model:value="form.is_vendedor" :disabled="creating">
-                        <template #checked>É vendedor</template>
-                        <template #unchecked>Não é vendedor</template>
+                        <template #checked>Vendedor</template>
+                        <template #unchecked>Não vendedor</template>
                     </n-switch>
 
                     <n-space justify="end">
@@ -140,6 +140,7 @@ import TituloSticky from '../components/TituloSticky.vue'
 import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
+import { setGrupoContexto } from '../stores/GrupoContexto'
 
 interface GrupoListItem {
   id: string
@@ -232,7 +233,12 @@ async function handleCreate() {
     }
     message.success('Grupo criado!')
     cancelCreate()
-    router.push({ name: 'atualizar-grupo', params: { grupoId: data.grupo.id } })
+    // Grupo recém-criado: entra nele direto, como o "Acessar" da lista faz.
+    setGrupoContexto({ id: data.grupo.id, nome: form.value.nome.trim() || 'Grupo' })
+    window.location.href = router.resolve({
+      name: 'atualizar-grupo',
+      params: { grupoId: data.grupo.id },
+    }).href
   } catch {
     message.error('Erro de conexão')
   } finally {
@@ -240,8 +246,18 @@ async function handleCreate() {
   }
 }
 
-function goToGrupo(grupoId: string) {
-  router.push({ name: 'atualizar-grupo', params: { grupoId } })
+/**
+ * Entra NO grupo: troca a lente para ele e abre as configurações dele já
+ * nesse contexto. Recarrega a página inteira em vez de fazer router.push —
+ * mesmo motivo do seletor de contexto no TopMenu: toda view remonta buscando
+ * pela nova lente e o tema troca de uma vez, sem estado meio-trocado.
+ */
+function acessarGrupo(g: Grupo) {
+  setGrupoContexto({ id: g.id, nome: g.nome ?? 'Grupo' })
+  window.location.href = router.resolve({
+    name: 'atualizar-grupo',
+    params: { grupoId: g.id },
+  }).href
 }
 
 onMounted(() => { loadGrupos(); loadConvites() })

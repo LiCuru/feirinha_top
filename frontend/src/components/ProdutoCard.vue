@@ -173,7 +173,15 @@ const entregaLabel = computed(() => {
   if (entregaCorreios.value) partes.push('Envio pelos Correios')
   if (entregaLocal.value) partes.push(partes.length ? 'entrega local' : 'Entrega local')
   if (entregaRetirada.value) partes.push(partes.length ? 'retirada no local' : 'Retirada no local')
-  if (partes.length === 0) return 'Retirada / entrega a combinar com o vendedor'
+  // Sem nenhum método: "a combinar" só é honesto enquanto NÃO se sabe a cidade
+  // do comprador. Sabendo, e nada cobrindo, é porque o vendedor não atende a
+  // região — retirada no local vale só onde a entrega local vale, e prometer
+  // "combinar" levaria a um carrinho que o checkout recusa.
+  if (partes.length === 0) {
+    return entregaLocalConfirmada.value
+      ? 'Vendedor não atende sua cidade'
+      : 'Retirada / entrega a combinar com o vendedor'
+  }
   if (partes.length === 1) return partes[0]
   return `${partes.slice(0, -1).join(', ')} ou ${partes[partes.length - 1]}`
 })

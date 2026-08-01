@@ -18,6 +18,16 @@
     mobile back button.
   -->
   <div class="ph-root">
+    <!--
+      Faixa própria no topo, alinhada à direita — hoje o toggle de privacidade
+      das telas de edição. Linha separada de propósito: dentro de `.ph-header`
+      ele era um item flex e comprimia o nome/avatar, e absoluto passaria por
+      cima deles em nome longo.
+    -->
+    <div v-if="$slots.acoes" class="ph-acoes">
+      <slot name="acoes" />
+    </div>
+
     <div class="ph-header">
       <div
         class="ph-avatar-wrap"
@@ -853,6 +863,13 @@ function submeterEndereco() {
 
   &:hover
     color: #e88080
+
+.ph-acoes
+  display: flex
+  flex-direction: column
+  align-items: flex-end
+  gap: 4px
+  padding: 0 4px 6px
 
 .ph-textos
   display: flex

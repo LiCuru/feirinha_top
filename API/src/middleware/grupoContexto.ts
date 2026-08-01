@@ -40,3 +40,40 @@ export async function resolveGrupoContexto(
     }
     return grupoId;
 }
+
+/** One funcionalidade per delivery method of a compra (frete_metodo). */
+export const ENTREGA_FUNCIONALIDADES = ['entrega_local', 'entrega_correios', 'entrega_retirada'] as const;
+
+/**
+ * Lens resolver for the Entregas surface. Unlike the single-funcionalidade
+ * resolver above, access here is ANY-of: a member may hold `entregar` on just
+ * one delivery method (say retirada) and still open the hand-off queue — the
+ * per-compra check (`assertPodeEntregar`) then gates which orders they can
+ * actually check out. `produtos / gerenciar` also passes, mirroring
+ * `isSellerParty` (those members can already mark orders delivered today).
+ *
+ * `acesso: 'gerenciar'` is the history variant — "gerenciar in any of the
+ * delivery methods" unlocks who-delivered-what + payout totals.
+ */
+export async function resolveGrupoContextoEntregas(
+    req: Request,
+    usuarioId: string,
+    acesso: 'entregar' | 'gerenciar',
+): Promise<string | null> {
+    const raw = req.headers['x-grupo-contexto'];
+    const grupoId = typeof raw === 'string' ? raw.trim() : '';
+    if (!grupoId) return null;
+    if (!UUID_RE.test(grupoId)) throw new ForbiddenError('Contexto de grupo inválido');
+
+    const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
+    if (!grupo) throw new NotFoundError('Grupo');
+    if (await GrupoAuthService.hasGrupoGrant(usuarioId, grupoId, 'produtos', 'gerenciar')) return grupoId;
+    for (const f of ENTREGA_FUNCIONALIDADES) {
+        if (await GrupoAuthService.hasGrupoGrant(usuarioId, grupoId, f, acesso)) return grupoId;
+    }
+    throw new ForbiddenError(
+        acesso === 'gerenciar'
+            ? 'Você não tem permissão para gerenciar as entregas deste grupo'
+            : 'Você não tem permissão para as entregas deste grupo',
+    );
+}

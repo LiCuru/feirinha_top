@@ -1,6 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
-import { fetchUserProfiles, isValidCpf } from './marketplaceUtils';
+import { fetchUserProfiles, isValidCpf, origemDoDono, municipioResolvivel } from './marketplaceUtils';
 import { NotificacaoService } from './notificacaoService';
 import { SementesAutorizacaoService } from './sementesAutorizacaoService';
 import { TermsService } from '../user/termsService';
@@ -329,7 +329,7 @@ export class VendedorAutorizacaoService {
      * vender" do frontend. Cada tier diz o que falta em vez de só bloquear.
      */
     static async tierStatus(userId: string) {
-        const [usuario, consent, aprovado, ultimaSolicitacao, sementes] = await Promise.all([
+        const [usuario, consent, aprovado, ultimaSolicitacao, sementes, origem] = await Promise.all([
             prisma.usuario.findUnique({
                 where: { id: userId },
                 select: {
@@ -347,6 +347,7 @@ export class VendedorAutorizacaoService {
                 select: { id: true, status: true, submitted_at: true, rejection_reason: true },
             }),
             SementesAutorizacaoService.isAuthorized(userId),
+            origemDoDono(userId, null),
         ]);
         if (!usuario) throw new NotFoundError('Usuário');
 
@@ -354,11 +355,15 @@ export class VendedorAutorizacaoService {
         const termosAssinados = !consent.consentRequired;
         const pixConfigurado = Boolean(usuario.pix_key);
         const exigido = this.aprovacaoExigida();
+        // Endereço com município: é ele que define a região atendida (entrega
+        // local e retirada). Sem isso o anúncio nasceria invisível para todo
+        // comprador localizado, então bloqueia Tier 0 junto com a aprovação.
+        const enderecoDefinido = municipioResolvivel(origem);
 
         return {
             // Tier 0 — pode anunciar?
             anunciar: {
-                liberado: exigido ? aprovado : true,
+                liberado: (exigido ? aprovado : true) && enderecoDefinido,
                 aprovacao_exigida: exigido,
                 requisitos: {
                     cpf_valido: cpfValido,
@@ -366,6 +371,7 @@ export class VendedorAutorizacaoService {
                     // Recomendado (contato com o comprador), não bloqueante.
                     whatsapp_cadastrado: usuario.usuario_whatsapps.length > 0,
                     aprovado_como_vendedor: aprovado,
+                    endereco_definido: enderecoDefinido,
                 },
                 solicitacao: ultimaSolicitacao
                     ? {

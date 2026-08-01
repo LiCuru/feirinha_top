@@ -17,6 +17,133 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-07-31 — a aba Entregas, e o perfil que escolhe ser visto
+`~35 arquivos de código · +2.716 / −558` · `ainda sem commit`
+
+**Aba Entregas no Mercado**
+- Nova aba na barra do Vender: a fila de hand-off — compras pagas esperando
+  sair, por retirada, Correios ou entrega na cidade. De propósito enxuta: nome
+  do comprador, endereço e o botão "Entregue ✓"; o resto (itens, pagamento,
+  workflow) continua morando em Vendas feitas. Contador no topo de quantas
+  faltam; chips de filtro por método, cada um com sua contagem.
+- Novo eixo de permissão: `entrega_local` / `entrega_correios` /
+  `entrega_retirada` com o acesso **entregar** — quem pode dar baixa é
+  decidido método a método. Quem entrega na cidade não dá baixa em Correios
+  sem o grant. `gerenciar` implica `entregar`; no contexto pessoal o vendedor
+  cuida das próprias entregas sem burocracia nenhuma.
+- **Histórico de entregas** (para quem tem `gerenciar` em algum método): quem
+  entregou o quê e o "a receber" por entregador — soma só o frete das
+  entregas na cidade, porque retirada não tem frete e o dos Correios paga a
+  postagem.
+- O histórico nasceu como segunda barra inferior e no mesmo dia virou **aba
+  própria** na barra de navegação: são dois destinos, então dois lugares na
+  navegação. Botão voltar e swipe lateral acompanham, com fallback para quem
+  perder o grant no meio.
+- Migração idempotente para o banco vivo
+  (`migracao_entrega_permissoes.sql`) — ainda pendente de aplicar em produção.
+
+**Perfil público é escolha**
+- Interruptor Público/Privado no topo do próprio cabeçalho do perfil — é um
+  estado da vitrine, então fica junto da identidade, não numa seção perdida.
+- Grupo ganhou `perfil_publico` também, mas com default **true**: a página do
+  grupo sempre foi pública, e nascer fechado tiraria do ar todo grupo
+  existente. A pessoa é quem começa fechada.
+- Página pública do grupo ganhou aba de Membros (mesmos cartões do "Nosso
+  perfil") e a barra inferior no padrão das outras telas, âmbar sob a lente.
+
+**Configurar entrega saiu do modal**
+- Os campos de entrega/retirada/Correios (e as cidades atendidas) só
+  existiam dentro do "Quero vender" — configurar depois exigia fingir que ia
+  se cadastrar de novo. Agora têm seção própria em AtualizarPerfil e
+  AtualizarGrupo, gravando no mesmo endpoint de sempre.
+
+**Honestidade nos cards**
+- "Retirada / entrega a combinar" só é honesto enquanto NÃO se sabe a cidade
+  do comprador. Sabendo, e nada cobrindo, o card passa a dizer "Vendedor não
+  atende sua cidade" — prometer "combinar" levava a um carrinho que o
+  checkout recusa.
+- O "trocar" do pin de localização não fazia nada: o ramo com pin sempre
+  vencia o `v-if` e o painel de troca nunca aparecia. Agora abre — e o botão
+  virou chip visível em vez de link de texto que passava despercebido.
+
+**Testes**
+- ~600 linhas novas de teste no backend cobrindo o eixo de entrega, o
+  checkout por grupo e as autorizações de vendedor. Bateria inteira verde:
+  63 suítes, 1.375 testes.
+
+## 2026-07-30 — o dinheiro passa a circular
+`commit a55f9ba` · `~67 arquivos de código · +9.148 (o −22 mil é dump de banco removido)`
+
+O dia em que a feirinha deixou de ser um catálogo: cobrança, divisão do
+dinheiro, frete e devolução — tudo atrás de env-gates, pronto para ligar
+quando houver contrato.
+
+**Pix de verdade (sandbox Efí)**
+- Checkout gera cobrança Pix no sandbox da Efí e o webhook confirma o
+  pagamento. `EFI_FAKE=true` no dev simula o pagamento **pelo mesmo caminho
+  do webhook real** — o botão "Simular pagamento" exercita o fluxo inteiro.
+
+**Escalada de vendedor (tiers)**
+- Tier 0 para anunciar: CPF + termos + fila de aprovação manual, espelhando a
+  fila de sementes, com upload de documentos e purga LGPD após a decisão (o
+  veredito fica, a imagem some). Tier 1 para receber: chave Pix no checkout.
+  Tier 2: filas por categoria (sementes continua igual).
+
+**A divisão do dinheiro**
+- Comissão da plataforma em tabela append-only com painel `/financeiro`
+  (novo grant `financeiro/gerenciar`); comissão do grupo definida no perfil
+  do grupo; o produtor fica com o resíduo. A divisão é **congelada na
+  compra** e mostrada ao comprador: subtotal, plataforma, grupo, frete e
+  impostos (linha informativa; nada é retido).
+- Split via PSP só funciona entre contas Efí — sem conta, cai em silêncio
+  para o ledger manual. Nunca bloqueia a venda.
+
+**Frete em três formas**
+- **Entrega na cidade**: valor do vendedor/grupo, válida no próprio município
+  e nas cidades declaradas (nova tabela `entrega_local_cidade`, com picker).
+  **Correios**: cotação real exige contrato; sem ele, estimativa
+  determinística marcada como "estimado". **Retirada no local**: frete zero e
+  sem restrição de cidade — é o que cobre perecível de quem mora longe.
+- Frete fora da base de comissão; em venda de grupo o frete vai ao **grupo**,
+  que é quem organiza a entrega.
+- Perecível sem entrega viável sai do carrinho com aviso **antes** do Pix,
+  não como erro depois.
+- O selo de entrega do card anunciava Correios olhando só o flag do produto;
+  agora é a disponibilidade real do anúncio (produto enviável ∧ opt-in de
+  quem vende).
+
+**Checkout por grupo**
+- Itens de produtores diferentes do mesmo grupo viraram UMA compra, um Pix,
+  um frete — o grupo entrega. O split reparte proporcionalmente entre os
+  produtores, resíduo no último.
+
+**Devolução e repasses (CDC art. 49)**
+- Liberação do dinheiro: pedido só de perecível libera na entrega; qualquer
+  item não-perecível segura por 7 dias (a janela de arrependimento conta do
+  recebimento).
+- `repasse` é um ledger append-only do que foi **pago**; a fila de pendências
+  é derivada, então reembolso sai da fila sozinho. Pagamento manual sempre;
+  Envio Pix da Efí quando ligado.
+- Comprador pede devolução dentro da janela e **não existe recusa** — o
+  art. 49 é potestativo. Silêncio do vendedor por 3 dias aceita sozinho, como
+  SISTEMA, com reembolso integral incluindo frete. Abuso vira denúncia, mas o
+  reembolso segue.
+
+**UX e correções que o fluxo revelou**
+- Comprar direto do anúncio ganhou endereço + escolha de frete — esse caminho
+  gerava Pix **sem frete nenhum**, em silêncio. Anúncio pausado, fora de
+  janela ou sem estoque agora trava o carrinho dizendo o motivo.
+- O seletor de endereço nascia em "sem endereço", e sem endereço o frete era
+  pulado calado. Agora default no primeiro endereço do comprador; "sem
+  endereço" continua como escolha explícita.
+- O bug do back-close que DESFAZIA navegação: o cleanup de um modal aberto
+  chamava `history.back()` e engolia o `router.push` — era por isso que o
+  link do produto em Compras feitas não abria. Regra que fica: modal
+  registrado no back-close fecha **antes** de navegar.
+- Lição do dia: gate por env com fallback silencioso (split sem conta Efí →
+  ledger; Correios sem contrato → estimativa) é o que deixa construir o
+  caminho inteiro antes de ter os contratos — o código não espera o cartório.
+
 ## 2026-07-29 (até a madrugada de 30) — a feirinha que abre e fecha
 `commits f2f0792 e a55f9ba, misturados com o trabalho de pagamento/localização` ·
 `o seed ainda sem commit`

@@ -410,20 +410,31 @@ export class CompraService {
         const titulo = tipo.produto.titulos?.[0]?.titulo ?? 'Produto';
         const subtotal = Math.round(preco * quantidade * 100) / 100;
 
-        // Frete (opcional — sem frete_metodo o comportamento antigo se mantém):
-        // valor recalculado no servidor e validado contra as opções reais.
-        let frete: { metodo: string; valor: number; servico: string; prazo_dias: number | null } | null = null;
-        if (input.frete_metodo) {
-            if (!input.endereco_id) throw new ValidationError('Escolha um endereço de entrega para calcular o frete');
-            const destino = await FreteService.destinoDoComprador(userId, input.endereco_id);
-            frete = await FreteService.resolverEscolha(
-                tipo.produto.usuario_vendedor_id,
-                tipo.produto.grupo_vendedor_id,
-                [FreteService.itemAvaliado({ id: tipo.id, quantidade, titulo, produto: tipo.produto })],
-                destino,
-                input.frete_metodo,
+        // Entrega — sempre resolvida no servidor, nunca pelo cliente. Sem
+        // `frete_metodo` o pedido é a RETIRADA combinada com o vendedor, e
+        // retirada é tão regional quanto a entrega local: as duas valem só na
+        // área que o vendedor atende (município de origem + cidades
+        // declaradas). Por isso ela também passa pelo FreteService — antes
+        // "sem método" pulava a checagem inteira, e era por essa porta que um
+        // comprador de outra cidade fechava uma compra que o vendedor não tem
+        // como cumprir. Endereço é obrigatório: sem destino não há como
+        // afirmar cobertura.
+        const metodo: FreteMetodo = input.frete_metodo ?? 'retirada';
+        if (!input.endereco_id) {
+            throw new ValidationError(
+                input.frete_metodo
+                    ? 'Escolha um endereço de entrega para calcular o frete'
+                    : 'Escolha um endereço para conferirmos se o vendedor atende sua região',
             );
         }
+        const destino = await FreteService.destinoDoComprador(userId, input.endereco_id);
+        const frete = await FreteService.resolverEscolha(
+            tipo.produto.usuario_vendedor_id,
+            tipo.produto.grupo_vendedor_id,
+            [FreteService.itemAvaliado({ id: tipo.id, quantidade, titulo, produto: tipo.produto })],
+            destino,
+            metodo,
+        );
 
         const split = await this.computeSplit(
             [{ sellerId: tipo.produto.usuario_vendedor_id, subtotal }],
@@ -709,10 +720,17 @@ export class CompraService {
         fretes: FreteEscolha[] = [],
     ) {
         if (!Array.isArray(cart) || cart.length === 0) throw new ValidationError('Carrinho vazio');
-        if (enderecoId) await assertEnderecoOwned(userId, enderecoId);
-        if (fretes.length > 0 && !enderecoId) {
-            throw new ValidationError('Escolha um endereço de entrega para calcular o frete');
+        // Endereço obrigatório: mesmo sem escolha de frete a compra é uma
+        // retirada combinada, e retirada só vale na área que o vendedor
+        // atende — sem destino não dá para conferir isso (ver `create`).
+        if (!enderecoId) {
+            throw new ValidationError(
+                fretes.length > 0
+                    ? 'Escolha um endereço de entrega para calcular o frete'
+                    : 'Escolha um endereço para conferirmos se os vendedores atendem sua região',
+            );
         }
+        await assertEnderecoOwned(userId, enderecoId);
 
         // Merge duplicate cart lines for the same variant by summing quantities.
         const merged = new Map<string, number>();
@@ -776,10 +794,10 @@ export class CompraService {
             groups.set(key, g);
         }
 
-        // Destino resolvido uma vez quando há escolhas de frete.
-        const destino = fretes.length > 0 && enderecoId
-            ? await FreteService.destinoDoComprador(userId, enderecoId)
-            : null;
+        // Destino resolvido uma vez — vale para TODOS os grupos de venda, com
+        // ou sem escolha de frete (o default é retirada, que também é aferida
+        // contra a área atendida).
+        const destino = await FreteService.destinoDoComprador(userId, enderecoId);
         // Venda grupo-branded casa só pelo grupo (o usuario do aval é NULL);
         // venda pessoal casa pelo vendedor.
         const escolhaDe = (sellerId: string | null, grupoId: string | null) =>
@@ -822,24 +840,23 @@ export class CompraService {
             const distintos = [...new Set(produtores.map((p) => p.sellerId).filter(Boolean))];
             const sellerId = distintos.length === 1 ? (distintos[0] as string) : null;
 
-            // Frete deste grupo de venda (opcional — sem escolha, sem frete).
-            // Grupos de venda grupo-branded casam a escolha pelo grupoId (o
-            // FreteService avalia com usuario_vendedor_id NULL nesses casos).
+            // Frete deste grupo de venda. Sem escolha explícita o pedido é a
+            // retirada combinada com o vendedor — resolvida do mesmo jeito,
+            // para que a área atendida seja conferida também aí. Grupos de
+            // venda grupo-branded casam a escolha pelo grupoId (o FreteService
+            // avalia com usuario_vendedor_id NULL nesses casos).
             const escolha = escolhaDe(grupoId ? null : sellerId, grupoId);
-            let frete: typeof plans[number]['frete'] = null;
-            if (escolha && destino) {
-                frete = await FreteService.resolverEscolha(
-                    grupoId ? null : sellerId, grupoId,
-                    itens.map((i) => FreteService.itemAvaliado({
-                        id: i.tipo.id,
-                        quantidade: i.quantidade,
-                        titulo: i.tipo.produto.titulos?.[0]?.titulo ?? null,
-                        produto: i.tipo.produto,
-                    })),
-                    destino,
-                    escolha.metodo,
-                );
-            }
+            const frete: typeof plans[number]['frete'] = await FreteService.resolverEscolha(
+                grupoId ? null : sellerId, grupoId,
+                itens.map((i) => FreteService.itemAvaliado({
+                    id: i.tipo.id,
+                    quantidade: i.quantidade,
+                    titulo: i.tipo.produto.titulos?.[0]?.titulo ?? null,
+                    produto: i.tipo.produto,
+                })),
+                destino,
+                escolha?.metodo ?? 'retirada',
+            );
 
             const split = await this.computeSplit(produtores, grupoId, frete?.valor ?? 0);
             const charge = await EfiPixService.createCharge({
@@ -919,9 +936,15 @@ export class CompraService {
     static async getById(id: string, userId: string) {
         const c = await prisma.compra.findUnique({ where: { id }, select: compraSelect });
         if (!c) throw new NotFoundError('Pedido');
+        // `podeEntregar` (not `isSellerParty`) so a member holding only the
+        // `entrega_<metodo> / entregar` grant can read the order they just
+        // checked out — marcarEntregue returns this very payload.
         if (
             c.usuario_comprador_id !== userId &&
-            !(await this.isSellerParty({ id: c.id, usuario_vendedor_id: c.usuario_vendedor_id, grupo_vendedor_id: c.grupo_vendedor_id }, userId))
+            !(await this.podeEntregar(
+                { id: c.id, usuario_vendedor_id: c.usuario_vendedor_id, grupo_vendedor_id: c.grupo_vendedor_id, frete_metodo: c.frete_metodo },
+                userId,
+            ))
         ) {
             throw new ForbiddenError('Você não tem acesso a este pedido');
         }
@@ -962,6 +985,164 @@ export class CompraService {
             select: compraSelect,
         });
         return Promise.all(rows.map(toCompra));
+    }
+
+    /** Paid orders still awaiting their hand-off to the buyer. */
+    private static readonly AGUARDANDO_ENTREGA = ['pago', 'separado', 'conferido'];
+
+    /** Funcionalidade que autoriza o hand-off de cada método de entrega. */
+    static readonly ENTREGA_FUNCIONALIDADE: Record<FreteMetodo, string> = {
+        local: 'entrega_local',
+        correios: 'entrega_correios',
+        retirada: 'entrega_retirada',
+    };
+
+    /** The compra→partition where-clause shared by the entrega queries (same
+     *  lens rule as listSales: grupo context = the grupo's listings only,
+     *  personal context = the user's sales excluding those). */
+    private static async entregasPartition(userId: string, grupoId: string | null) {
+        const grupoPosts = await prisma.produtoVenda.findMany({
+            where: grupoId
+                ? { grupo_vendedor_id: grupoId }
+                : { usuario_vendedor_id: userId, grupo_vendedor_id: { not: null } },
+            select: { id: true },
+        });
+        const grupoPostIds = grupoPosts.map((p) => p.id);
+        return grupoId
+            ? { itens: { some: { post_id: { in: grupoPostIds } } } }
+            : {
+                usuario_vendedor_id: userId,
+                ...(grupoPostIds.length ? { itens: { none: { post_id: { in: grupoPostIds } } } } : {}),
+            };
+    }
+
+    /**
+     * A fila de hand-off da aba Entregas: compras pagas ainda não entregues,
+     * mais antigas primeiro, enxutas de propósito — quem entrega precisa do
+     * comprador, do endereço e do método, não do pix/split/auditoria.
+     * O filtro por método é opcional (`?metodo=local|correios|retirada`).
+     */
+    static async listEntregas(userId: string, grupoId: string | null = null, metodo: FreteMetodo | null = null) {
+        const partition = await this.entregasPartition(userId, grupoId);
+        const rows = await prisma.compra.findMany({
+            where: {
+                status: { in: this.AGUARDANDO_ENTREGA },
+                frete_metodo: metodo ?? { not: null },
+                ...partition,
+            },
+            orderBy: { timestamp: 'asc' },
+            select: {
+                id: true,
+                usuario_comprador_id: true,
+                status: true,
+                timestamp: true,
+                frete_metodo: true,
+                frete_valor: true,
+                endereco: { select: { id: true, cep: true, logradouro: true, bairro: true, localidade: true, uf: true, nome: true } },
+                _count: { select: { itens: true } },
+            },
+        });
+        const perfis = await fetchUserProfiles(rows.map((r) => r.usuario_comprador_id));
+        return rows.map((r) => ({
+            id: r.id,
+            status: r.status,
+            criado_em: r.timestamp,
+            comprador: perfis.get(r.usuario_comprador_id) ?? null,
+            endereco: r.endereco
+                ? {
+                      id: r.endereco.id,
+                      resumo: [r.endereco.logradouro, r.endereco.bairro, r.endereco.localidade, r.endereco.uf]
+                          .filter(Boolean)
+                          .join(', '),
+                      cep: r.endereco.cep,
+                      nome: r.endereco.nome,
+                  }
+                : null,
+            frete_metodo: r.frete_metodo,
+            frete_valor: decToNum(r.frete_valor),
+            itens_count: r._count.itens,
+        }));
+    }
+
+    /**
+     * Histórico da aba Entregas: pedidos entregues, quem entregou cada um (o
+     * ator do último evento `entregar` — a única fonte de "quem entregou" que
+     * existe) e o resumo por entregador. O valor "a receber" de um entregador
+     * soma só o frete das entregas na cidade: retirada não tem frete e o
+     * frete de Correios paga a postagem, não a pessoa.
+     */
+    static async historicoEntregas(userId: string, grupoId: string | null = null, metodo: FreteMetodo | null = null) {
+        const partition = await this.entregasPartition(userId, grupoId);
+        const rows = await prisma.compra.findMany({
+            where: {
+                status: 'entregue',
+                frete_metodo: metodo ?? { not: null },
+                ...partition,
+            },
+            orderBy: { timestamp: 'desc' },
+            select: {
+                id: true,
+                usuario_comprador_id: true,
+                frete_metodo: true,
+                frete_valor: true,
+                endereco: { select: { id: true, cep: true, logradouro: true, bairro: true, localidade: true, uf: true, nome: true } },
+                eventos: {
+                    where: { acao: 'entregar' },
+                    orderBy: { criado_em: 'desc' },
+                    take: 1,
+                    select: { ator_id: true, criado_em: true },
+                },
+            },
+        });
+        const perfis = await fetchUserProfiles([
+            ...rows.map((r) => r.usuario_comprador_id),
+            ...rows.map((r) => r.eventos[0]?.ator_id),
+        ]);
+        const entregas = rows.map((r) => ({
+            id: r.id,
+            comprador: perfis.get(r.usuario_comprador_id) ?? null,
+            endereco: r.endereco
+                ? {
+                      id: r.endereco.id,
+                      resumo: [r.endereco.logradouro, r.endereco.bairro, r.endereco.localidade, r.endereco.uf]
+                          .filter(Boolean)
+                          .join(', '),
+                      cep: r.endereco.cep,
+                      nome: r.endereco.nome,
+                  }
+                : null,
+            frete_metodo: r.frete_metodo,
+            frete_valor: decToNum(r.frete_valor),
+            entregue_em: r.eventos[0]?.criado_em ?? null,
+            entregador: r.eventos[0]?.ator_id ? (perfis.get(r.eventos[0].ator_id) ?? null) : null,
+        }));
+        // Resumo por entregador. Chave 'sistema' agrupa entregas estampadas
+        // sem ator (eventos de sistema/webhook) para o total ainda fechar.
+        const porEntregador = new Map<string, {
+            entregador: unknown | null;
+            total: number;
+            por_metodo: Record<string, number>;
+            a_receber: number;
+        }>();
+        for (const e of entregas) {
+            const key = (e.entregador as { id?: string } | null)?.id ?? 'sistema';
+            const atual = porEntregador.get(key) ?? {
+                entregador: e.entregador,
+                total: 0,
+                por_metodo: { local: 0, correios: 0, retirada: 0 },
+                a_receber: 0,
+            };
+            atual.total += 1;
+            if (e.frete_metodo) atual.por_metodo[e.frete_metodo] = (atual.por_metodo[e.frete_metodo] ?? 0) + 1;
+            if (e.frete_metodo === 'local') {
+                atual.a_receber = Math.round((atual.a_receber + (e.frete_valor ?? 0)) * 100) / 100;
+            }
+            porEntregador.set(key, atual);
+        }
+        return {
+            entregas,
+            entregadores: [...porEntregador.values()].sort((a, b) => b.total - a.total),
+        };
     }
 
     /**
@@ -1016,7 +1197,7 @@ export class CompraService {
         return res;
     }
     static async marcarEntregue(id: string, userId: string) {
-        await this.assertSeller(id, userId);
+        await this.assertPodeEntregar(id, userId);
         await this.transicionar(id, 'entregue', 'entregar', userId);
         await this.estamparLiberacao(id);
         const res = await this.getById(id, userId);
@@ -1414,6 +1595,36 @@ export class CompraService {
         if (!c) throw new NotFoundError('Pedido');
         if (!(await this.isSellerParty(c, userId))) {
             throw new ForbiddenError('Apenas o vendedor pode atualizar o pedido');
+        }
+    }
+
+    /**
+     * Quem pode dar o hand-off (marcar entregue) de um pedido: qualquer
+     * seller party, ou — numa venda de grupo — o titular do grant
+     * `entrega_<metodo> / entregar` correspondente ao frete da compra
+     * (gerenciar implica entregar; ver GrupoAuthService.hasGrupoGrant).
+     * Os demais passos do workflow (separar/conferir/reverter) continuam
+     * exclusivos do vendedor — entregar é a única responsabilidade delegada.
+     */
+    private static async podeEntregar(
+        c: { id: string; usuario_vendedor_id: string | null; grupo_vendedor_id: string | null; frete_metodo: string | null },
+        userId: string,
+    ): Promise<boolean> {
+        if (await this.isSellerParty(c, userId)) return true;
+        if (!c.grupo_vendedor_id || !c.frete_metodo) return false;
+        const func = this.ENTREGA_FUNCIONALIDADE[c.frete_metodo as FreteMetodo];
+        if (!func) return false;
+        return GrupoAuthService.hasGrupoGrant(userId, c.grupo_vendedor_id, func, 'entregar');
+    }
+
+    private static async assertPodeEntregar(id: string, userId: string) {
+        const c = await prisma.compra.findUnique({
+            where: { id },
+            select: { id: true, usuario_vendedor_id: true, grupo_vendedor_id: true, frete_metodo: true },
+        });
+        if (!c) throw new NotFoundError('Pedido');
+        if (!(await this.podeEntregar(c, userId))) {
+            throw new ForbiddenError('Você não tem permissão para marcar este pedido como entregue');
         }
     }
 

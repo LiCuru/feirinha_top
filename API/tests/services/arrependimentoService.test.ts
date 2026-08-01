@@ -19,6 +19,21 @@ import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 
 let vendedor: any;
 let comprador: any;
+// Toda compra passa pelo FreteService: sem método escolhido o pedido é a
+// retirada combinada, que só vale na área atendida pelo vendedor. Por isso os
+// dois lados moram no mesmo município e o vendedor tem retirada ligada.
+let enderecoComprador: string;
+
+async function criarEndereco(userId: string, cep: string) {
+    const e = await prisma.endereco.create({
+        data: { cep, localidade: 'Belo Horizonte', uf: 'MG', ibge_code: '3106200', created_by: userId },
+        select: { id: true },
+    });
+    await prisma.usuarioEndereco.create({
+        data: { usuario_id: userId, endereco_id: e.id, modified_by: userId, modification_type: 'CREATE' },
+    });
+    return e.id;
+}
 
 async function limpar(ids: string[]) {
     if (!ids.length) return;
@@ -28,6 +43,8 @@ async function limpar(ids: string[]) {
     await prisma.produtoVenda.deleteMany({ where: { usuario_vendedor_id: { in: ids } } });
     await prisma.produtoUnidade.deleteMany({ where: { created_by: { in: ids } } });
     await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } });
+    await prisma.usuarioEndereco.deleteMany({ where: { usuario_id: { in: ids } } });
+    await prisma.endereco.deleteMany({ where: { created_by: { in: ids } } });
 }
 
 async function novoProduto(enviavel: boolean) {
@@ -40,7 +57,7 @@ async function novoProduto(enviavel: boolean) {
 }
 
 async function pedidoEntregue(tipoId: string): Promise<string> {
-    const compra: any = await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId });
+    const compra: any = await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId, endereco_id: enderecoComprador });
     await (CompraService as any).markPaidByTxid(compra.pix.txid, 'E2E-TEST', {});
     await CompraService.marcarSeparado(compra.id, vendedor.id);
     await CompraService.marcarConferido(compra.id, vendedor.id);
@@ -51,7 +68,7 @@ async function pedidoEntregue(tipoId: string): Promise<string> {
 beforeAll(async () => {
     vendedor = await createUserWithPassword({ email: `arr-vend-${randomUUID()}@example.com`, senha: 'Senha123!' });
     comprador = await createUserWithPassword({ email: `arr-comp-${randomUUID()}@example.com`, senha: 'Senha123!' });
-    await prisma.usuario.update({ where: { id: vendedor.id }, data: { pix_key: 'arr@pix.test', pix_key_type: 'email' } });
+    await prisma.usuario.update({ where: { id: vendedor.id }, data: { pix_key: 'arr@pix.test', pix_key_type: 'email', retirada_local: true } });
 });
 
 afterAll(async () => {
@@ -61,6 +78,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
     await limpar([vendedor.id, comprador.id]);
+    await criarEndereco(vendedor.id, '30110-002');
+    enderecoComprador = await criarEndereco(comprador.id, '30110-001');
     jest.spyOn(EfiPixService, 'createCharge').mockImplementation((async (a: any) => ({
         txid: 'tx' + randomUUID().replace(/-/g, ''),
         locId: null,

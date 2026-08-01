@@ -46,7 +46,7 @@
 
     <n-spin v-if="loading" style="display: flex; justify-content: center; padding: 40px;" />
 
-    <template v-else-if="grupo">
+    <template v-else-if="grupo && podeVer">
       <TituloSticky :texto="nome" />
       <!--
         Header laid out like UserProfile's seller header (avatar + nome +
@@ -64,7 +64,7 @@
         :enderecos="enderecosPublicos"
       />
 
-      <div class="grupo-secao">
+      <div v-if="aba === 'produtos'" class="grupo-secao">
         <h2 class="grupo-subtitulo">Anúncios do grupo</h2>
         <n-empty v-if="produtos.length === 0" description="Este grupo ainda não tem anúncios" />
         <div v-else class="grupo-produtos">
@@ -82,7 +82,65 @@
           />
         </div>
       </div>
+
+      <!--
+        Membros — mesmos cartões do "Nosso Perfil". A lista vem já filtrada do
+        backend: só entram membros que optaram por perfil público, então pode
+        ficar vazia mesmo num grupo cheio.
+      -->
+      <div v-else class="grupo-secao">
+        <h2 class="grupo-subtitulo">Membros</h2>
+        <n-empty
+          v-if="membros.length === 0"
+          description="Nenhum membro com perfil público"
+        />
+        <div v-else class="membro-lista">
+          <div v-for="m in membros" :key="m.id" class="membro-card" @click="verMembro(m)">
+            <n-avatar v-if="m.avatar_url" round :size="80" :src="m.avatar_url" object-fit="cover" />
+            <n-avatar v-else round :size="80">{{ initialsMembro(m) }}</n-avatar>
+            <div class="membro-info">
+              <div class="membro-nome">
+                {{ nomeMembro(m) }}
+                <n-tag v-if="m.is_creator" type="success" size="small" style="margin-left: 6px;">Criador</n-tag>
+              </div>
+              <div v-if="m.username_slug" class="membro-slug">@{{ m.username_slug }}</div>
+              <p v-if="m.bio" class="membro-bio">{{ m.bio }}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Barra inferior no mesmo padrão das outras telas: teleportada para
+           fora da área de rolagem (#app-bottom-slot), que existe também para
+           quem não está logado. -->
+      <Teleport to="#app-bottom-slot">
+        <div class="bottom-action-bar" :class="{ 'lens-grupo': !!grupoContexto }">
+          <button class="bottom-action-btn" :class="{ active: aba === 'produtos' }" @click="aba = 'produtos'">
+            <n-icon :size="20">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,6H23V18H5V6M14,9A3,3 0 0,1 17,12A3,3 0 0,1 14,15A3,3 0 0,1 11,12A3,3 0 0,1 14,9M9,8A2,2 0 0,1 7,10V14A2,2 0 0,1 9,16H19A2,2 0 0,1 21,14V10A2,2 0 0,1 19,8H9M1,10H3V20H19V22H1V10Z"/></svg>
+            </n-icon>
+            <span>Produtos</span>
+          </button>
+          <button class="bottom-action-btn" :class="{ active: aba === 'membros' }" @click="aba = 'membros'">
+            <n-icon :size="20">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z"/></svg>
+            </n-icon>
+            <span>Membros</span>
+          </button>
+        </div>
+      </Teleport>
     </template>
+
+    <!--
+      Grupo privado visto por quem não está logado: mesma resposta que o perfil
+      pessoal dá — a página existe, mas não é pública. Quem está logado
+      continua vendo (a privacidade fecha a vitrine para fora, não para dentro
+      da feirinha).
+    -->
+    <div v-else-if="grupo && !podeVer" class="grupo-vazio">
+      <h1 class="grupo-nome">Este grupo não é público</h1>
+      <p class="grupo-vazio-sub">Entre na feirinha para ver a página do grupo.</p>
+    </div>
 
     <div v-else class="grupo-vazio">
       <h1 class="grupo-nome">Grupo não encontrado</h1>
@@ -97,6 +155,7 @@ import { NEmpty, NSpin, NTabs, NTabPane, NIcon } from 'naive-ui'
 import { api } from '../utils/api'
 import API_BASE from '../environment/environment'
 import { useAuthStore } from '../stores/AuthStore'
+import { grupoContexto } from '../stores/GrupoContexto'
 import ProdutoCard from '../components/ProdutoCard.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
@@ -115,6 +174,8 @@ interface GrupoPublicoInfo {
   bio: string | null
   logo_url: string | null
   is_vendedor: boolean
+  perfil_publico?: boolean
+  membros?: MembroPublico[]
   whatsapps?: { id: string; whatsapp_number: string }[]
   redes_sociais?: { id: string; social_profile: string }[]
   endereco?: EnderecoPublico | null
@@ -124,12 +185,40 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 
+/** Membro na vitrine pública — sem e-mail (ver GrupoService.membrosPublicos). */
+interface MembroPublico {
+  id: string
+  nome: string | null
+  username_slug: string | null
+  avatar_url: string | null
+  bio: string | null
+  is_creator: boolean
+}
+
+const aba = ref<'produtos' | 'membros'>('produtos')
 const slug = computed(() => String(route.params.slug ?? ''))
 const grupo = ref<GrupoPublicoInfo | null>(null)
 const produtos = ref<any[]>([])
 const loading = ref(true)
 
 const nome = computed(() => grupo.value?.nome ?? grupo.value?.username_slug ?? 'Grupo')
+const membros = computed<MembroPublico[]>(() => grupo.value?.membros ?? [])
+
+function nomeMembro(m: MembroPublico): string { return m.nome ?? m.username_slug ?? 'Pessoa' }
+function initialsMembro(m: MembroPublico): string {
+  const nome = m.nome ?? m.username_slug ?? ''
+  if (!nome) return '?'
+  const partes = nome.trim().split(/\s+/).filter(Boolean)
+  return ((partes[0]?.[0] ?? '') + (partes.length > 1 ? partes[partes.length - 1][0] : '')).toUpperCase() || '?'
+}
+function verMembro(m: MembroPublico) {
+  if (m.username_slug) router.push({ name: 'user-profile', params: { slug: m.username_slug } })
+}
+
+// Mesma regra do UserProfile: quem está logado vê qualquer grupo; visitante
+// deslogado só vê os que optaram pela vitrine pública. `perfil_publico` vem
+// como true por padrão do banco, então grupo antigo continua aberto.
+const podeVer = computed(() => authStore.isAuthenticated || grupo.value?.perfil_publico === true)
 
 // ── Public contacts → the header's read-only rows ──
 const whatsappsPublicos = computed(() =>
@@ -235,12 +324,130 @@ $tablet: 640px
   font-size: 1.1rem
   margin-bottom: 12px
 
+// Produtos e membros compartilham a MESMA coluna: sem uma largura declarada
+// os cartões de produto ficavam com largura de conteúdo (align-items: center)
+// enquanto os de membro esticavam a seção inteira, e as duas abas não batiam.
+.grupo-produtos,
+.membro-lista
+  width: 100%
+  max-width: 600px
+  margin: 0 auto
+
 .grupo-produtos
   display: flex
   flex-direction: column
+  gap: 16px
+
+// ── Membros — mesmos cartões do "Nosso Perfil" ─────────────────────────────
+.membro-lista
+  display: flex
+  flex-direction: column
+  gap: 14px
+
+.membro-card
+  background-color: rgba(255, 255, 255, 0.04)
+  border-radius: 10px
+  padding: 16px
+  display: flex
   align-items: center
   gap: 16px
+  cursor: pointer
+  :deep(.n-avatar)
+    flex-shrink: 0
+  &:hover .membro-nome
+    text-decoration: underline
+
+.membro-info
+  display: flex
+  flex-direction: column
+  gap: 4px
+  min-width: 0
+
+.membro-nome
+  font-weight: 600
+  font-size: 1.05rem
+  color: rgba(255, 255, 255, 0.9)
+
+.membro-slug
+  font-size: 0.85rem
+  color: rgba(255, 255, 255, 0.5)
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+.membro-bio
+  margin: 4px 0 0
+  font-size: 0.9rem
+  color: rgba(255, 255, 255, 0.7)
+
+// ── Barra inferior — mesmo padrão de AtualizarPerfil/AtualizarGrupo/Mercado.
+// Estilos escopados acompanham o markup teleportado, então vivem aqui.
+.bottom-action-bar
+  width: 100%
+  background-color: rgb(24, 24, 28)
+  border-top: 1px solid rgba(255, 255, 255, 0.1)
+  display: flex
+  justify-content: space-evenly
+  align-items: stretch
+  height: 64px
+  @media (min-width: $tablet)
+    max-width: 45rem
+    margin: 0 auto
+
+.bottom-action-btn
+  position: relative
+  flex: 1
+  display: flex
+  flex-direction: column
+  align-items: center
+  justify-content: center
+  gap: 3px
+  background: none
+  border: none
+  cursor: pointer
+  color: rgba(255, 255, 255, 0.75)
+  font-size: 0.72rem
+  font-family: inherit
+  padding: 0
+  transition: background-color 0.15s, color 0.15s
+
+  &::before
+    content: ''
+    position: absolute
+    top: 0
+    left: 0
+    right: 0
+    height: 2px
+    background-color: transparent
+    transition: background-color 0.15s
+
+  &:hover
+    background-color: rgba(255, 255, 255, 0.06)
+    color: #fff
+
+  &:active
+    background-color: rgba(255, 255, 255, 0.1)
+
+  &.active
+    color: #7fe7c4
+
+    &::before
+      background-color: #7fe7c4
+
+// Lente (contexto de grupo): o destaque acompanha o âmbar do topo, em vez de
+// deixar a barra como o único elemento preso no verde da marca.
+.bottom-action-bar.lens-grupo
+  .bottom-action-btn.active
+    color: #e8a24a
+
+    &::before
+      background-color: #e8a24a
 
 .grupo-vazio
   padding: 40px 16px
+
+.grupo-vazio-sub
+  margin: 8px 0 0
+  font-size: 0.9rem
+  opacity: 0.7
 </style>

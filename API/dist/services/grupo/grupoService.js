@@ -161,6 +161,7 @@ class GrupoService {
                 envio_correios: true,
                 retirada_local: true,
                 is_vendedor: true,
+                perfil_publico: true,
                 horario_pedidos_inicio: true,
                 horario_pedidos_fim: true,
                 horario_pedidos_dias: true,
@@ -221,6 +222,7 @@ class GrupoService {
                 id: true,
                 username_slug: true,
                 is_vendedor: true,
+                perfil_publico: true,
                 created_at: true,
                 grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
                 grupo_bios: { orderBy: { created_at: 'desc' }, take: 1, select: { bio: true } },
@@ -238,7 +240,12 @@ class GrupoService {
         const logo = grupo_imagens[0]?.imagem;
         // Contacts the grupo explicitly marked público — the identity header
         // on /g/:slug renders them. Everything else stays members-only.
-        const [whatsapps, redesSociais, enderecoPrincipal] = await Promise.all([
+        //
+        // Duplo portão, igual ao do usuário: o contato precisa estar marcado
+        // `publico` E o grupo precisa estar com a vitrine pública. Desligar
+        // `perfil_publico` recolhe os contatos sem que o grupo tenha de
+        // desmarcar cada um.
+        const [whatsapps, redesSociais, enderecoPrincipal] = grupo.perfil_publico ? await Promise.all([
             prismaClient_1.prisma.grupoWhatsapp.findMany({
                 where: { grupo_id: grupo.id, deleted_at: null, publico: true },
                 orderBy: { added_at: 'desc' },
@@ -255,7 +262,7 @@ class GrupoService {
                 orderBy: { created_at: 'desc' },
                 include: { endereco: true },
             }),
-        ]);
+        ]) : [[], [], null];
         return {
             ...rest,
             nome: grupo_nomes[0]?.nome ?? null,
@@ -264,7 +271,72 @@ class GrupoService {
             whatsapps,
             redes_sociais: redesSociais,
             endereco: enderecoPrincipal?.endereco ?? null,
+            membros: grupo.perfil_publico ? await this.membrosPublicos(grupo.id) : [],
         };
+    }
+    /**
+     * Membros visíveis na vitrine pública do grupo — criador + quem tem grant
+     * aceito.
+     *
+     * Filtra por `perfil_publico` de CADA PESSOA: participar de um grupo não
+     * publica ninguém. A vitrine do grupo é pública, mas o membro só aparece
+     * nela se já tiver optado por ser visível a quem não está logado — é o
+     * mesmo portão que /u/<slug> usa. E-mail nunca cruza esta fronteira (o
+     * `listMembers` interno o expõe; este, não).
+     */
+    static async membrosPublicos(grupoId) {
+        const select = {
+            id: true,
+            username_slug: true,
+            usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
+            usuario_bios: { orderBy: { created_at: 'desc' }, take: 1, select: { bio: true } },
+            usuario_imagens: {
+                where: { on_display: true, imagem: { deleted: false } },
+                orderBy: { timestamp: 'desc' },
+                take: 1,
+                select: { imagem: { select: { imagem_url: true } } },
+            },
+        };
+        const grupo = await prismaClient_1.prisma.grupo.findUnique({
+            where: { id: grupoId },
+            select: {
+                created_by: true,
+                criador: { select: select },
+                grupo_funcionalidades: {
+                    where: { deleted_at: null, accepted_at: { not: null }, usuario: { perfil_publico: true } },
+                    select: { usuario: { select: select } },
+                },
+            },
+        });
+        if (!grupo)
+            return [];
+        // O criador entra na lista pelo mesmo portão dos demais.
+        const criadorPublico = grupo.created_by
+            ? await prismaClient_1.prisma.usuario.findFirst({
+                where: { id: grupo.created_by, perfil_publico: true },
+                select: { id: true },
+            })
+            : null;
+        const vistos = new Set();
+        const out = [];
+        const push = (u) => {
+            if (!u || vistos.has(u.id))
+                return;
+            vistos.add(u.id);
+            out.push({
+                id: u.id,
+                nome: u.usuario_nomes[0]?.nome ?? null,
+                username_slug: u.username_slug,
+                avatar_url: u.usuario_imagens[0]?.imagem.imagem_url ?? null,
+                bio: u.usuario_bios[0]?.bio ?? null,
+                is_creator: u.id === grupo.created_by,
+            });
+        };
+        if (criadorPublico)
+            push(grupo.criador);
+        for (const g of grupo.grupo_funcionalidades)
+            push(g.usuario);
+        return out;
     }
     /**
      * The caller's OWN grants on the grupo — what the UI needs to label each
@@ -347,6 +419,11 @@ class GrupoService {
         }
         if (input.is_vendedor !== undefined) {
             data.is_vendedor = input.is_vendedor;
+        }
+        // Vitrine pública do grupo — mesmo opt-in do usuario.perfil_publico,
+        // só que o grupo nasce visível (ver comentário no schema).
+        if (input.perfil_publico !== undefined) {
+            data.perfil_publico = input.perfil_publico;
         }
         if (input.entrega_local_valor !== undefined) {
             if (input.entrega_local_valor != null && (!Number.isFinite(input.entrega_local_valor) || input.entrega_local_valor < 0)) {

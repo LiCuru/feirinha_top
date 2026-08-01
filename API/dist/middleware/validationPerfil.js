@@ -173,6 +173,8 @@ exports.updateGrupoBody = joi_1.default.object({
     pix_key_type: joi_1.default.string().trim().lowercase().valid(...PIX_TYPES).allow('', null).optional(),
     efi_conta: joi_1.default.string().trim().max(25).allow('', null).optional(),
     is_vendedor: joi_1.default.boolean().optional(),
+    // Vitrine pública em /g/<slug> (opt-out: o grupo nasce visível).
+    perfil_publico: joi_1.default.boolean().optional(),
     // Entrega: taxa fixa da entrega local (null = não oferece; 0 = grátis) e
     // opt-in de despacho pelos Correios.
     entrega_local_valor: joi_1.default.number().min(0).max(999999).allow(null).optional(),

@@ -124,6 +124,7 @@ console.log('[seed-marketplace] (`unset DATABASE_URL` to fall back to a file; `-
 import { prisma } from '../src/prismaClient';
 import { ProdutoVendaService } from '../src/services/marketplace/produtoVendaService';
 import { CompraService } from '../src/services/marketplace/compraService';
+import type { FreteMetodo } from '../src/services/marketplace/freteService';
 import { AvaliacaoService } from '../src/services/marketplace/avaliacaoService';
 import { AvaliacaoVendedorService } from '../src/services/marketplace/avaliacaoVendedorService';
 import { ChatService } from '../src/services/marketplace/chatService';
@@ -573,7 +574,10 @@ const GRUPO_ENTREGA: Record<string, {
     },
 };
 
-async function ensureEntregaLocalizacao(byEmail: Record<string, string>): Promise<void> {
+// Dividida em duas: o endereço do VENDEDOR virou pré-requisito para anunciar
+// (ProdutoVendaService.create), então precisa existir antes de ensureListings;
+// o do GRUPO só pode ser criado depois da fase da lente, que cria os grupos.
+async function ensureEntregaVendedores(byEmail: Record<string, string>): Promise<void> {
     // Vendedores: endereço próprio (origem da entrega local) + cidades.
     for (const [email, cfg] of Object.entries(SELLER_ENTREGA)) {
         const userId = byEmail[email];
@@ -596,15 +600,23 @@ async function ensureEntregaLocalizacao(byEmail: Record<string, string>): Promis
         });
         substep(`cidades de entrega de ${email}: ${cfg.cidades.map((c) => c.cidade).join(', ')}`);
     }
+}
 
+/**
+ * `slugs` limita a quais grupos aplicar — as fases da lente chamam com o slug
+ * recém-criado, porque anunciar em nome do grupo já exige o endereço dele.
+ * Sem argumento, passa por todos (backfill idempotente no fim da run).
+ */
+async function ensureEntregaGrupos(slugs?: string[]): Promise<void> {
     // Grupos: endereço principal + cidades — a entrega grupo-branded é deles.
     for (const [slug, cfg] of Object.entries(GRUPO_ENTREGA)) {
+        if (slugs && !slugs.includes(slug)) continue;
         const grupo = await prisma.grupo.findUnique({
             where: { username_slug: slug },
             select: { id: true, created_by: true },
         });
-        if (!grupo) continue;
-        const criador = grupo.created_by ?? Object.values(byEmail)[0];
+        if (!grupo?.created_by) continue;
+        const criador = grupo.created_by;
         const temEndereco = await prisma.grupoEndereco.findFirst({
             where: { grupo_id: grupo.id, deleted: false },
             select: { id: true },
@@ -1117,6 +1129,10 @@ async function seedAnaEarnings(anaId: string, buyers: { pedro: string; lia: stri
             await seedOrder({
                 buyerId: buyers[s.buyer], produtoId: produto.id, quantidade: s.qty,
                 target: s.target, sellerId: anaId,
+                // Ana atende Cambé/Londrina/Arapongas: o Pedro (Londrina)
+                // retira, a Lia (Rolândia) só recebe pelos Correios — que é
+                // exatamente o que um envelope de sementes permite.
+                freteMetodo: s.buyer === 'lia' ? 'correios' : null,
             });
         }
     }
@@ -1238,6 +1254,21 @@ async function advanceOrder(compraId: string, pixTxid: string | null, opts: {
     return compraId;
 }
 
+/**
+ * Endereço atual do comprador — último evento não-DELETE. Todo checkout exige
+ * um (é por ele que se confere a área atendida), então os pedidos do seed que
+ * não passam um explicitamente caem aqui em vez de quebrar.
+ */
+async function enderecoAtualDe(userId: string): Promise<string> {
+    const ev = await prisma.usuarioEndereco.findFirst({
+        where: { usuario_id: userId, modification_type: { not: 'DELETE' } },
+        orderBy: { timestamp: 'desc' },
+        select: { endereco_id: true },
+    });
+    if (!ev) throw new Error(`seed: comprador ${userId} sem endereço — o checkout exige um`);
+    return ev.endereco_id;
+}
+
 /** Wraps create + webhook + workflow so each single-item order seeds in one call. */
 async function seedOrder(opts: {
     buyerId: string;
@@ -1246,11 +1277,19 @@ async function seedOrder(opts: {
     enderecoId?: string | null;
     target: SeedTarget;
     sellerId: string;  // needed for workflow calls
+    /**
+     * Método de entrega. Omitido = retirada combinada, que só vale se o
+     * vendedor atender o município do comprador — para quem está fora da área
+     * (Lia, em Rolândia) o pedido tem de ser 'correios'.
+     */
+    freteMetodo?: FreteMetodo | null;
 }): Promise<string> {
     substep(`pedido [${opts.target}] x${opts.quantidade}`);
     const tipoId = await defaultTipoId(opts.produtoId);
     const compra = await CompraService.create(opts.buyerId, {
-        produto_unidade_tipo_id: tipoId, quantidade: opts.quantidade, endereco_id: opts.enderecoId ?? null,
+        produto_unidade_tipo_id: tipoId, quantidade: opts.quantidade,
+        endereco_id: opts.enderecoId ?? await enderecoAtualDe(opts.buyerId),
+        frete_metodo: opts.freteMetodo ?? null,
     });
     return advanceOrder(compra.id, compra.pix?.txid ?? null, {
         buyerId: opts.buyerId, sellerId: opts.sellerId, target: opts.target,
@@ -1270,13 +1309,22 @@ async function seedBatchOrder(opts: {
     items: Array<{ produtoId: string; quantidade: number }>;
     enderecoId?: string | null;
     target: SeedTarget;
+    /** Método do único grupo de venda do lote (omitido = retirada combinada). */
+    freteMetodo?: FreteMetodo | null;
 }): Promise<string> {
     substep(`lote [${opts.target}] ${opts.items.length} itens`);
     const cart = await Promise.all(opts.items.map(async (it) => ({
         produto_unidade_tipo_id: await defaultTipoId(it.produtoId),
         quantidade: it.quantidade,
     })));
-    const compras = await CompraService.createFromCart(opts.buyerId, cart, opts.enderecoId ?? null);
+    const compras = await CompraService.createFromCart(
+        opts.buyerId,
+        cart,
+        opts.enderecoId ?? await enderecoAtualDe(opts.buyerId),
+        opts.freteMetodo
+            ? [{ usuario_vendedor_id: opts.sellerId, grupo_vendedor_id: null, metodo: opts.freteMetodo }]
+            : [],
+    );
     // Every item shares one seller, so the per-seller cart split returns exactly
     // one compra. Anything else means a produto here belongs to another seller.
     if (compras.length !== 1) {
@@ -1357,6 +1405,9 @@ async function seedGrupoLens(
     // one. Seeding without it left the grupo credit on every card inert.
     const grupo = await GrupoService.create(maria, { nome: GRUPO_NOME, slug: GRUPO_SLUG } as any);
     counters.grupos++;
+    // Endereço do grupo antes dos anúncios grupo-branded: é ele que define a
+    // região atendida, e anunciar passou a exigi-lo.
+    await ensureEntregaGrupos([GRUPO_SLUG]);
     // Split de pagamento da associação: 15% de cada venda grupo-branded fica
     // com o grupo, 85% vai ao produtor que anunciou. Precisa da chave Pix — o
     // grupo recebe repasse (comissão e, quando há, o frete). Sem isso o
@@ -1498,7 +1549,10 @@ async function seedGrupoLens(
     // context) + earnings in Nossas Finanças.
     substep('pedidos dos compradores nos anúncios do grupo…');
     await seedOrder({ buyerId: pedro, produtoId: cesta.id, quantidade: 3, enderecoId: enderecos.pedroEndereco, target: 'entregue', sellerId: jose });
-    await seedOrder({ buyerId: lia, produtoId: farinhaAnuncio.id, quantidade: 2, enderecoId: enderecos.liaEndereco, target: 'pago', sellerId: maria });
+    // Lia está em Rolândia, fora da área presencial da associação (Londrina,
+    // Cambé, Ibiporã) — o pedido dela só existe pelos Correios. É a regra
+    // valendo no seed: retirada/entrega local não alcançam outra cidade.
+    await seedOrder({ buyerId: lia, produtoId: farinhaAnuncio.id, quantidade: 2, enderecoId: enderecos.liaEndereco, target: 'pago', sellerId: maria, freteMetodo: 'correios' });
 }
 
 /**
@@ -1529,6 +1583,7 @@ async function seedSegundoGrupo(
     // Associação, which is the whole point of this phase.
     const grupo2 = await GrupoService.create(ana, { nome: GRUPO2_NOME, slug: GRUPO2_SLUG } as any);
     counters.grupos++;
+    await ensureEntregaGrupos([GRUPO2_SLUG]); // idem: endereço antes dos anúncios
     await grantGrupo(grupo2.id, ana, jose, 'plantas', 'gerenciar');
     await grantGrupo(grupo2.id, ana, jose, 'produtos', 'gerenciar');
     await grantGrupo(grupo2.id, ana, jose, 'financeiro', 'visualizar');
@@ -1933,6 +1988,12 @@ async function main(): Promise<void> {
         localidade: CIDADE_ROLANDIA.cidade, uf: CIDADE_ROLANDIA.uf, ibge: CIDADE_ROLANDIA.ibge!,
     });
 
+    // Entrega local dos VENDEDORES — endereço de origem + cidades atendidas.
+    // ANTES dos anúncios: anunciar exige endereço com município (é ele que
+    // define a região atendida), então ensureListings falharia sem isto.
+    step('Entrega local: endereços dos vendedores + cidades atendidas…');
+    await ensureEntregaVendedores(byEmail);
+
     // Phase 1 + 4 — listings (with one image each)
     step(`Fase 1+4: anúncios (${LISTINGS.length})…`);
     const produtos = await ensureListings(byEmail);
@@ -1984,11 +2045,11 @@ async function main(): Promise<void> {
     step('Entrega dos anúncios (Correios × local)…');
     await ensureFreteProdutos();
 
-    // Entrega local por localização: endereço pinado de cada vendedor/grupo +
-    // cidades atendidas (entrega_local_cidade). Depois dos grupos existirem;
-    // antes do bail (backfill idempotente em bancos já semeados).
-    step('Entrega local: endereços dos vendedores + cidades atendidas…');
-    await ensureEntregaLocalizacao(byEmail);
+    // Entrega local dos GRUPOS: endereço principal + cidades atendidas.
+    // Depois dos grupos existirem; antes do bail (backfill idempotente em
+    // bancos já semeados).
+    step('Entrega local: endereços dos grupos + cidades atendidas…');
+    await ensureEntregaGrupos();
 
     // Bail out of the order/review/chat block if any compra already existed for
     // these buyers ANTES desta execução — aí uma run anterior já cobriu tudo.
@@ -2068,7 +2129,7 @@ async function main(): Promise<void> {
     substep('repasse liberado (Mel, janela vencida)…');
     const melLiberadoId = await seedOrder({
         buyerId: lia, produtoId: produtos['Mel Silvestre'], quantidade: 1,
-        target: 'entregue', sellerId: jose, enderecoId: liaEndereco,
+        target: 'entregue', sellerId: jose, enderecoId: liaEndereco, freteMetodo: 'correios',
     });
     await prisma.compra.update({
         where: { id: melLiberadoId },
@@ -2096,7 +2157,7 @@ async function main(): Promise<void> {
     substep('devolução solicitada (Café da Lia, em análise)…');
     const cafeDevolucaoId = await seedOrder({
         buyerId: lia, produtoId: produtos['Café Especial'], quantidade: 2,
-        target: 'entregue', sellerId: jose, enderecoId: liaEndereco,
+        target: 'entregue', sellerId: jose, enderecoId: liaEndereco, freteMetodo: 'correios',
     });
     await CompraService.solicitarDevolucao(cafeDevolucaoId, lia, 'A torra veio mais escura do que eu esperava.');
     await seedChat(cafeDevolucaoId, lia, jose, [
@@ -2152,15 +2213,15 @@ async function main(): Promise<void> {
     });
     await seedOrder({
         buyerId: lia, produtoId: produtos['Mel Silvestre'], quantidade: 1,
-        target: 'conferido', sellerId: jose, enderecoId: liaEndereco,
+        target: 'conferido', sellerId: jose, enderecoId: liaEndereco, freteMetodo: 'correios',
     });
     const entregueId = await seedOrder({
         buyerId: pedro, produtoId: produtos['Café Especial'], quantidade: 2,
         target: 'entregue', sellerId: jose, enderecoId: pedroEndereco,
     });
     await seedOrder({
-        buyerId: lia, produtoId: produtos['Ovos Caipira'], quantidade: 1,
-        target: 'entregue_nao_recebi', sellerId: jose, enderecoId: liaEndereco,
+        buyerId: pedro, produtoId: produtos['Ovos Caipira'], quantidade: 1,
+        target: 'entregue_nao_recebi', sellerId: jose, enderecoId: pedroEndereco,
     });
     // Pedro also gets an `entregue + não-recebi` compra (Queijo Minas) so the
     // new Phase-8 UI in Mercado.vue is populated from first login as Pedro:
@@ -2175,8 +2236,8 @@ async function main(): Promise<void> {
         target: 'entregue_nao_recebi', sellerId: jose, enderecoId: pedroEndereco,
     });
     await seedOrder({
-        buyerId: lia, produtoId: produtos['Banana Prata'], quantidade: 2,
-        target: 'reembolsado', sellerId: ana, enderecoId: liaEndereco,
+        buyerId: pedro, produtoId: produtos['Banana Prata'], quantidade: 2,
+        target: 'reembolsado', sellerId: ana, enderecoId: pedroEndereco,
     });
     await seedOrder({
         buyerId: pedro, produtoId: produtos['Pimenta Biquinho'], quantidade: 1,
@@ -2211,7 +2272,7 @@ async function main(): Promise<void> {
     // is `entregue` (any non-cancelado compra grants rating rights).
     await seedOrder({
         buyerId: lia,   produtoId: produtos['Mel Silvestre'],     quantidade: 1,
-        target: 'pago',         sellerId: jose,
+        target: 'pago',         sellerId: jose, freteMetodo: 'correios',
     });
     await seedOrder({
         buyerId: pedro, produtoId: produtos['Ovos Caipira'],      quantidade: 1,
@@ -2222,7 +2283,7 @@ async function main(): Promise<void> {
         target: 'reembolsado',  sellerId: jose, enderecoId: pedroEndereco,
     });
     await seedOrder({
-        buyerId: lia,   produtoId: produtos['Queijo Minas'],      quantidade: 1,
+        buyerId: pedro, produtoId: produtos['Queijo Minas'],      quantidade: 1,
         target: 'cancelado',    sellerId: jose,
     });
 
@@ -2233,8 +2294,8 @@ async function main(): Promise<void> {
         target: 'pago',         sellerId: ana,
     });
     await seedOrder({
-        buyerId: lia,   produtoId: produtos['Goiaba Vermelha'],   quantidade: 1,
-        target: 'separado',     sellerId: ana, enderecoId: liaEndereco,
+        buyerId: pedro, produtoId: produtos['Goiaba Vermelha'],   quantidade: 1,
+        target: 'separado',     sellerId: ana, enderecoId: pedroEndereco,
     });
     await seedOrder({
         buyerId: pedro, produtoId: produtos['Banana Prata'],      quantidade: 1,
@@ -2242,7 +2303,7 @@ async function main(): Promise<void> {
     });
     await seedOrder({
         buyerId: lia,   produtoId: produtos['Pimenta Biquinho'],  quantidade: 1,
-        target: 'entregue',     sellerId: ana, enderecoId: liaEndereco,
+        target: 'entregue',     sellerId: ana, enderecoId: liaEndereco, freteMetodo: 'correios',
     });
 
     // ─── Multi-item batches — one Compra holding several units from the SAME
@@ -2263,15 +2324,16 @@ async function main(): Promise<void> {
         ],
         target: 'entregue', enderecoId: pedroEndereco,
     });
-    // Lia — paid (awaiting separation) pantry batch from José.
+    // Lia — paid (awaiting separation) pantry batch from José. Ela está em
+    // Rolândia, fora da área presencial dele: o lote só fecha pelos Correios,
+    // então nada de perecível aqui (os Ovos saíram por isso).
     await seedBatchOrder({
         buyerId: lia, sellerId: jose,
         items: [
             { produtoId: produtos['Café Especial'], quantidade: 1 },
-            { produtoId: produtos['Ovos Caipira'],  quantidade: 1 },
             { produtoId: produtos['Mel Silvestre'], quantidade: 1 },
         ],
-        target: 'pago', enderecoId: liaEndereco,
+        target: 'pago', enderecoId: liaEndereco, freteMetodo: 'correios',
     });
     // Pedro — separated batch from Ana (mixes produce + a root vegetable).
     await seedBatchOrder({
@@ -2286,18 +2348,25 @@ async function main(): Promise<void> {
     // Phase 6 — multi-seller cart (one compra per seller, both PIX). The cart
     // transacts on variants now; for the seed we resolve each listing to its
     // default variant.
+    //
+    // Os dois vendedores do carrinho chegam à Lia por caminhos DIFERENTES, o
+    // que é justamente o que este lote passou a demonstrar: Maria atende
+    // Rolândia presencialmente (retirada), e o José, que não atende, só
+    // alcança pelos Correios — por isso o item dele é o café, não a mandioca
+    // perecível da Ana (que não chegaria de jeito nenhum).
     step('Fase 6: carrinho multi-vendedor…');
     const cartTipoTomate     = await defaultTipoId(produtos['Tomate Orgânico']);
     const cartTipoManjericao = await defaultTipoId(produtos['Manjericão Fresco']);
-    const cartTipoMandioca   = await defaultTipoId(produtos['Mandioca Amarela']);
+    const cartTipoCafe       = await defaultTipoId(produtos['Café Especial']);
     const carrinho = await CompraService.createFromCart(
         lia,
         [
             { produto_unidade_tipo_id: cartTipoTomate,     quantidade: 1 },
             { produto_unidade_tipo_id: cartTipoManjericao, quantidade: 1 },
-            { produto_unidade_tipo_id: cartTipoMandioca,   quantidade: 2 },
+            { produto_unidade_tipo_id: cartTipoCafe,       quantidade: 2 },
         ],
         liaEndereco,
+        [{ usuario_vendedor_id: jose, grupo_vendedor_id: null, metodo: 'correios' }],
     );
     counters.compras_cart += carrinho.length;
 
@@ -2328,7 +2397,9 @@ async function main(): Promise<void> {
     await AvaliacaoService.rate(lia,   { produto_id: produtos['Tomate Orgânico'], nota: 4 }); counters.reviews_produto++;
     await AvaliacaoService.rate(pedro, { produto_id: produtos['Cenoura Brasília'], nota: 4 }); counters.reviews_produto++;
     await AvaliacaoService.rate(lia,   { produto_id: produtos['Mel Silvestre'],   nota: 5 }); counters.reviews_produto++;
-    await AvaliacaoService.rate(lia,   { produto_id: produtos['Banana Prata'],    nota: 2 }); counters.reviews_produto++;
+    // A Banana reembolsada é do Pedro (a Lia, em Rolândia, não é alcançada
+    // por perecível da Ana) — quem avalia é quem comprou.
+    await AvaliacaoService.rate(pedro, { produto_id: produtos['Banana Prata'],    nota: 2 }); counters.reviews_produto++;
     await AvaliacaoVendedorService.rate(pedro, { vendedorId: jose,  nota: 5 }); counters.reviews_vendedor++;
     await AvaliacaoVendedorService.rate(lia,   { vendedorId: jose,  nota: 4 }); counters.reviews_vendedor++;
     await AvaliacaoVendedorService.rate(pedro, { vendedorId: maria, nota: 4 }); counters.reviews_vendedor++;

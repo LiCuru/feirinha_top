@@ -114,24 +114,10 @@
           </div>
         </div>
         <!--
-          Owner-only public/private toggle. Visible only when the logged-in
-          viewer is the profile owner, so they can opt their storefront into
-          being visible to logged-out visitors.
+          O toggle público/privado saiu daqui: mora na EDIÇÃO do perfil
+          (AtualizarPerfil), junto do resto do que se configura sobre a conta.
+          Esta página é a vitrine que ele controla, não o painel de controle.
         -->
-        <div v-if="isOwner" class="perfil-publico-toggle">
-          <n-switch
-            :value="!!perfilPublico"
-            :loading="togglingPublico"
-            :disabled="togglingPublico"
-            @update:value="togglePerfilPublico"
-          >
-            <template #checked>Público</template>
-            <template #unchecked>Privado</template>
-          </n-switch>
-          <span class="toggle-hint">
-            {{ perfilPublico ? 'Qualquer pessoa pode ver seu perfil' : 'Só você vê este perfil' }}
-          </span>
-        </div>
       </div>
       <p v-if="bio" class="seller-bio">{{ bio }}</p>
 
@@ -281,7 +267,6 @@ async function conversar(produto: { vendedor?: { id: string } | null }) {
 // when it's public.
 const perfilPublico = ref<boolean | null>(null)
 const bio = ref<string | null>(null)
-const togglingPublico = ref(false)
 // Owner check is synchronous (compares the route slug to the viewer's own slug
 // from /auth/me), matching TopMenu's `ehDonoDoPerfil`.
 const isOwner = computed(() =>
@@ -436,16 +421,6 @@ async function init() {
   await carregarPerfil()
   if (podeVer.value) await loadProdutos()
   else loading.value = false
-}
-
-async function togglePerfilPublico(v: boolean) {
-  togglingPublico.value = true
-  try {
-    const r = await api.patch('/usuarios/me/perfil-publico', { publico: v })
-    if (r.ok) perfilPublico.value = v
-  } finally {
-    togglingPublico.value = false
-  }
 }
 
 function abrirNoMercado(produtoId: string) {
@@ -663,20 +638,6 @@ $tablet: 640px
 .seller-contato-texto
   min-width: 0
   overflow-wrap: anywhere
-
-// Owner public/private switch — pushed to the right of the seller header.
-.perfil-publico-toggle
-  margin-left: auto
-  display: flex
-  flex-direction: column
-  align-items: flex-end
-  gap: 4px
-
-.toggle-hint
-  font-size: 0.72rem
-  color: rgba(255, 255, 255, 0.5)
-  max-width: 160px
-  text-align: right
 
 // ── Mirrors Mercado.vue's grid + produto-card system ─────────────────────────
 // Kept self-contained in this file (rather than imported) because the styles

@@ -34,6 +34,35 @@ async function novaImagem(userId: string): Promise<string> {
     return img.id;
 }
 
+// Toda compra passa pelo FreteService: sem método escolhido o pedido é a
+// retirada combinada, que só vale na área atendida pelo dono da venda (o
+// grupo num anúncio grupo-branded, senão o vendedor).
+let enderecoComprador: string;
+const MUNICIPIO = { localidade: 'Belo Horizonte', uf: 'MG', ibge_code: '3106200' };
+
+async function criarEndereco(userId: string, cep: string) {
+    const e = await prisma.endereco.create({
+        data: { cep, ...MUNICIPIO, created_by: userId },
+        select: { id: true },
+    });
+    await prisma.usuarioEndereco.create({
+        data: { usuario_id: userId, endereco_id: e.id, modified_by: userId, modification_type: 'CREATE' },
+    });
+    return e.id;
+}
+
+/** Grupo com endereço no município do comprador e retirada ligada. */
+async function habilitarRetiradaDoGrupo(grupoId: string, userId: string) {
+    const e = await prisma.endereco.create({
+        data: { cep: '30110-003', ...MUNICIPIO, created_by: userId },
+        select: { id: true },
+    });
+    await prisma.grupoEndereco.create({
+        data: { grupo_id: grupoId, endereco_id: e.id, principal: true, created_by: userId },
+    });
+    await prisma.grupo.update({ where: { id: grupoId }, data: { retirada_local: true } });
+}
+
 async function limpar(ids: string[]): Promise<void> {
     if (!ids.length) return;
     await prisma.compra.deleteMany({
@@ -46,6 +75,8 @@ async function limpar(ids: string[]): Promise<void> {
     // usuario_vendedor_autorizacao + vendedor_documento_imagem cascade on user
     // delete, but between tests we clear them explicitly so isApproved resets.
     await prisma.usuarioVendedorAutorizacao.deleteMany({ where: { usuario_id: { in: ids } } });
+    await prisma.usuarioEndereco.deleteMany({ where: { usuario_id: { in: ids } } });
+    await prisma.endereco.deleteMany({ where: { created_by: { in: ids } } });
 }
 
 beforeAll(async () => {
@@ -62,6 +93,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
     await limpar([vendedor.id, comprador.id]);
+    await criarEndereco(vendedor.id, '30110-002');
+    enderecoComprador = await criarEndereco(comprador.id, '30110-001');
+    await prisma.usuario.update({ where: { id: vendedor.id }, data: { retirada_local: true } });
     // restoreMocks: true → re-spy every test.
     jest.spyOn(EfiPixService, 'createCharge').mockImplementation((async (a: any) => ({
         txid: 'tx' + randomUUID().replace(/-/g, ''),
@@ -195,7 +229,30 @@ describe('VendedorAutorizacaoService — fila de aprovação (Tier 0)', () => {
         expect(t.categorias.sementes_crioulas).toBe(false);
         // Gate is off in the test env → anunciar liberado even without approval.
         expect(t.anunciar.aprovacao_exigida).toBe(false);
+        // O beforeEach dá endereço ao vendedor — o outro requisito do Tier 0.
+        expect(t.anunciar.requisitos.endereco_definido).toBe(true);
         expect(t.anunciar.liberado).toBe(true);
+    });
+
+    // Endereço trava o Tier 0 junto com a aprovação: é ele que define a região
+    // atendida, e sem isso o anúncio não alcança comprador nenhum.
+    it('tierStatus trava anunciar enquanto não houver endereço com município', async () => {
+        const semEndereco = await createUserWithPassword({
+            email: `vaut-semend-${randomUUID()}@example.com`, senha: 'Senha123!',
+        });
+        try {
+            const antes = await VendedorAutorizacaoService.tierStatus(semEndereco.id);
+            expect(antes.anunciar.requisitos.endereco_definido).toBe(false);
+            expect(antes.anunciar.liberado).toBe(false);
+
+            await criarEndereco(semEndereco.id, '30110-009');
+            const depois = await VendedorAutorizacaoService.tierStatus(semEndereco.id);
+            expect(depois.anunciar.requisitos.endereco_definido).toBe(true);
+            expect(depois.anunciar.liberado).toBe(true);
+        } finally {
+            await limpar([semEndereco.id]);
+            await prisma.usuario.deleteMany({ where: { id: semEndereco.id } });
+        }
     });
 });
 
@@ -214,12 +271,13 @@ describe('Split de pagamento — grupo × produtor × plataforma', () => {
         try {
             const g = await GrupoService.create(vendedor.id, { nome: `Grupo Split ${randomUUID().slice(0, 8)}` });
             // Managers set the split on the grupo profile: 20% grupo / 80% produtor.
+            await habilitarRetiradaDoGrupo(g.id, vendedor.id);
             const comissao = await GrupoService.setComissao(g.id, vendedor.id, 20);
             expect(comissao.percentual_grupo).toBe(20);
             expect(comissao.percentual_produtor).toBe(80);
 
             const { tipoId } = await novoProdutoDoGrupo(g.id);
-            const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId });
+            const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId, endereco_id: enderecoComprador });
 
             const pag = await prisma.pagamentoPix.findFirst({
                 where: { compra: { usuario_comprador_id: comprador.id } },
@@ -253,7 +311,7 @@ describe('Split de pagamento — grupo × produtor × plataforma', () => {
         process.env.MARKETPLACE_COMMISSION_PCT = '5';
         try {
             const { tipoId } = await novoProdutoDoGrupo(null);
-            await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId });
+            await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId, endereco_id: enderecoComprador });
             const pag = await prisma.pagamentoPix.findFirst({
                 where: { compra: { usuario_comprador_id: comprador.id } },
                 orderBy: { created_at: 'desc' },
@@ -272,11 +330,11 @@ describe('Split de pagamento — grupo × produtor × plataforma', () => {
         process.env.MARKETPLACE_EXIGIR_PIX_VENDEDOR = 'true';
         try {
             const { tipoId } = await novoProdutoDoGrupo(null);
-            await expect(CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId }))
+            await expect(CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId, endereco_id: enderecoComprador }))
                 .rejects.toThrow(/chave Pix/i);
 
             await prisma.usuario.update({ where: { id: vendedor.id }, data: { pix_key: CPF_VALIDO, pix_key_type: 'cpf' } });
-            const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId });
+            const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId, endereco_id: enderecoComprador });
             expect((compra as any).pix).toBeTruthy();
         } finally {
             process.env.MARKETPLACE_EXIGIR_PIX_VENDEDOR = prev;

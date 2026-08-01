@@ -1,6 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.ENTREGA_FUNCIONALIDADES = void 0;
 exports.resolveGrupoContexto = resolveGrupoContexto;
+exports.resolveGrupoContextoEntregas = resolveGrupoContextoEntregas;
 const errorHandler_1 = require("./errorHandler");
 const prismaClient_1 = require("../prismaClient");
 const grupoAuthService_1 = require("../services/grupo/grupoAuthService");
@@ -34,5 +36,38 @@ async function resolveGrupoContexto(req, usuarioId, funcionalidade, acesso) {
                 : 'Você não tem acesso a esses dados do grupo');
     }
     return grupoId;
+}
+/** One funcionalidade per delivery method of a compra (frete_metodo). */
+exports.ENTREGA_FUNCIONALIDADES = ['entrega_local', 'entrega_correios', 'entrega_retirada'];
+/**
+ * Lens resolver for the Entregas surface. Unlike the single-funcionalidade
+ * resolver above, access here is ANY-of: a member may hold `entregar` on just
+ * one delivery method (say retirada) and still open the hand-off queue — the
+ * per-compra check (`assertPodeEntregar`) then gates which orders they can
+ * actually check out. `produtos / gerenciar` also passes, mirroring
+ * `isSellerParty` (those members can already mark orders delivered today).
+ *
+ * `acesso: 'gerenciar'` is the history variant — "gerenciar in any of the
+ * delivery methods" unlocks who-delivered-what + payout totals.
+ */
+async function resolveGrupoContextoEntregas(req, usuarioId, acesso) {
+    const raw = req.headers['x-grupo-contexto'];
+    const grupoId = typeof raw === 'string' ? raw.trim() : '';
+    if (!grupoId)
+        return null;
+    if (!UUID_RE.test(grupoId))
+        throw new errorHandler_1.ForbiddenError('Contexto de grupo inválido');
+    const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
+    if (!grupo)
+        throw new errorHandler_1.NotFoundError('Grupo');
+    if (await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(usuarioId, grupoId, 'produtos', 'gerenciar'))
+        return grupoId;
+    for (const f of exports.ENTREGA_FUNCIONALIDADES) {
+        if (await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(usuarioId, grupoId, f, acesso))
+            return grupoId;
+    }
+    throw new errorHandler_1.ForbiddenError(acesso === 'gerenciar'
+        ? 'Você não tem permissão para gerenciar as entregas deste grupo'
+        : 'Você não tem permissão para as entregas deste grupo');
 }
 //# sourceMappingURL=grupoContexto.js.map

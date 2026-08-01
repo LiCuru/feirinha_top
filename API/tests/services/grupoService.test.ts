@@ -161,6 +161,39 @@ describe('GrupoService', () => {
     });
   });
 
+  // Vitrine pública do grupo — espelha o usuario.perfil_publico, mas nasce
+  // TRUE: a página do grupo sempre foi aberta e um default FALSE tiraria do ar
+  // todo grupo já existente.
+  describe('perfil_publico', () => {
+    it('nasce público e alterna pela edição', async () => {
+      const created = await GrupoService.create(creatorId, { nome: 'TestG' });
+      expect(created.perfil_publico).toBe(true);
+
+      const fechado = await GrupoService.update(created.id, creatorId, { perfil_publico: false });
+      expect(fechado.perfil_publico).toBe(false);
+
+      const reaberto = await GrupoService.update(created.id, creatorId, { perfil_publico: true });
+      expect(reaberto.perfil_publico).toBe(true);
+    });
+
+    it('grupo privado recolhe os contatos públicos da vitrine', async () => {
+      const created = await GrupoService.create(creatorId, { nome: 'TestG', slug: `priv-${Date.now()}` });
+      await prisma.grupoWhatsapp.create({
+        data: { grupo_id: created.id, whatsapp_number: '11999999999', publico: true, added_by: creatorId },
+      });
+
+      const aberto = await GrupoService.getPublicBySlug(created.username_slug!);
+      expect(aberto.perfil_publico).toBe(true);
+      expect(aberto.whatsapps).toHaveLength(1);
+
+      await GrupoService.update(created.id, creatorId, { perfil_publico: false });
+      const fechado = await GrupoService.getPublicBySlug(created.username_slug!);
+      expect(fechado.perfil_publico).toBe(false);
+      // O contato segue marcado `publico`, mas o portão do grupo está fechado.
+      expect(fechado.whatsapps).toHaveLength(0);
+    });
+  });
+
   describe('update', () => {
     it('updates editable fields and returns refreshed data', async () => {
       const created = await GrupoService.create(creatorId, { nome: 'TestG' });

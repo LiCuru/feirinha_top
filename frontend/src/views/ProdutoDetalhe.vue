@@ -166,10 +166,13 @@ function enderecoLabel(e: Endereco): string {
   const cidade = e.localidade && e.uf ? `${e.localidade}/${e.uf}` : e.localidade ?? ''
   return [e.logradouro, e.bairro, cidade].filter(Boolean).join(', ') || e.cep
 }
-const enderecoOptions = computed(() => [
-  { label: '— retirada / combinar com o vendedor —', value: null },
-  ...enderecos.value.map((e) => ({ label: enderecoLabel(e), value: e.id })),
-])
+// Sem a opção "sem endereço": retirada no local também é regional (só vale
+// onde o vendedor faz entrega local), e conferir isso exige um destino. O
+// backend recusa a compra sem endereco_id justamente por isso.
+const enderecoOptions = computed(() =>
+  enderecos.value.map((e) => ({ label: enderecoLabel(e), value: e.id })),
+)
+const semEndereco = computed(() => enderecos.value.length === 0)
 async function loadEnderecos() {
   try {
     const r = await api.get('/auth/profile/enderecos')
@@ -235,18 +238,23 @@ async function comprar() {
   const v = variantSel.value
   if (!v) { message.error('Selecione uma variante'); return }
   if (!podeComprar.value) return
-  if (enderecoSel.value && semEntrega.value) {
+  if (!enderecoSel.value) {
+    message.error('Escolha um endereço — é por ele que conferimos se o vendedor atende sua região')
+    return
+  }
+  if (semEntrega.value) {
     message.error('Este produto não tem opção de entrega para o endereço escolhido')
     return
   }
   comprando.value = true
   try {
-    // Frete escolhido entra no Pix; sem endereço é retirada (sem frete).
+    // Frete escolhido entra no Pix. Endereço é sempre enviado: sem ele o
+    // backend não tem como conferir a área atendida (retirada inclusive).
     const r = await api.post('/auth/compras', {
       produto_unidade_tipo_id: v.id,
       quantidade: buyQty.value,
       endereco_id: enderecoSel.value,
-      frete_metodo: enderecoSel.value ? freteMetodoSel.value : null,
+      frete_metodo: freteMetodoSel.value,
     })
     if (r.status === 503) { message.error('Pagamento PIX não está configurado neste servidor'); return }
     if (!r.ok) {
@@ -363,8 +371,20 @@ useBackButtonClose(showChat)
         <template v-if="podeComprar">
           <div class="campo" style="margin-top: 10px;">
             <label class="campo-label">Endereço de entrega</label>
-            <n-select v-model:value="enderecoSel" :options="enderecoOptions" size="small" />
+            <n-select
+              v-model:value="enderecoSel"
+              :options="enderecoOptions"
+              :disabled="semEndereco"
+              placeholder="escolha um endereço"
+              size="small"
+            />
           </div>
+          <!-- Retirada no local também depende do endereço: é ele que diz se o
+               vendedor atende a região. Sem nenhum cadastrado, não há compra. -->
+          <n-alert v-if="semEndereco" type="warning" :show-icon="false" style="margin-top: 6px;">
+            Cadastre um endereço no seu perfil para comprar — é por ele que
+            conferimos se o vendedor entrega ou aceita retirada na sua região.
+          </n-alert>
           <n-spin v-if="avaliandoFrete" size="small" style="margin-top: 6px;" />
           <template v-else-if="enderecoSel && freteGrupo">
             <n-alert v-if="semEntrega" type="warning" :show-icon="false" style="margin-top: 6px;">
@@ -398,7 +418,7 @@ useBackButtonClose(showChat)
           type="primary"
           block
           :loading="comprando"
-          :disabled="estoque < 1 || !podeComprar || (!!enderecoSel && semEntrega)"
+          :disabled="estoque < 1 || !podeComprar || !enderecoSel || semEntrega"
           style="margin-top: 8px;"
           @click="comprar"
         >

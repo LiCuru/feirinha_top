@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
-import { fetchUserProfiles, fetchGrupoRefs, fetchJanelasPedidos, fetchEntregaConfigs, resolveUnidadeId, decToNum, areaCobreDestino, LocalRef } from './marketplaceUtils';
+import { fetchUserProfiles, fetchGrupoRefs, fetchJanelasPedidos, fetchEntregaConfigs, resolveUnidadeId, decToNum, areaCobreDestino, municipioResolvivel, origemDoDono, LocalRef } from './marketplaceUtils';
 import { horaAtualBrasil, diaAtualBrasil, dentroDaJanela } from '../../utils/horarioComercial';
 import { AvaliacaoVendedorService } from './avaliacaoVendedorService';
 import { SementesAutorizacaoService } from './sementesAutorizacaoService';
@@ -366,7 +366,7 @@ async function attachEntregaDisponivel(items: any[], comprador: LocalRef | null 
         items.filter((i) => !i.grupo_vendedor?.id).map((i) => i.usuario_vendedor_id),
         items.map((i) => i.grupo_vendedor?.id),
     );
-    const temPin = !!comprador && (!!comprador.ibge_code || (!!comprador.localidade && !!comprador.uf));
+    const temPin = municipioResolvivel(comprador);
     for (const it of items) {
         const cfg = it.grupo_vendedor?.id
             ? grupos.get(it.grupo_vendedor.id)
@@ -380,6 +380,20 @@ async function attachEntregaDisponivel(items: any[], comprador: LocalRef | null 
         it.entrega_local_confirmada = temPin;
     }
     return items;
+}
+
+/**
+ * Algum método de entrega chega neste comprador? Roda DEPOIS de
+ * attachEntregaDisponivel, sobre os flags que ela calculou. Só é decidível com
+ * o pin do comprador — sem pin `entrega_local_confirmada` vem false e a
+ * vitrine não esconde nada (ver `search`).
+ */
+function alcancaComprador(item: any): boolean {
+    return (
+        item.entrega_local_disponivel === true ||
+        item.entrega_retirada_disponivel === true ||
+        item.entrega_correios_disponivel === true
+    );
 }
 
 async function attachMinhaNota(items: any[], forUserId: string | null | undefined): Promise<any[]> {
@@ -415,6 +429,21 @@ export class ProdutoVendaService {
                 );
             }
         }
+        // Endereço do dono da venda: sem município de origem não existe área
+        // atendida. Entrega local e retirada no local são as duas aferidas
+        // contra ele, então um anúncio assim não alcançaria comprador nenhum —
+        // sairia da vitrine para todo mundo com localização definida e, se
+        // alguém chegasse por link, o checkout recusaria. Barrar na publicação
+        // é mais honesto do que publicar um anúncio invisível.
+        const origem = await origemDoDono(grupoId ? null : userId, grupoId);
+        if (!municipioResolvivel(origem)) {
+            throw new ValidationError(
+                grupoId
+                    ? 'Cadastre o endereço do grupo (com cidade e UF) antes de anunciar — é ele que define a região atendida.'
+                    : 'Cadastre seu endereço (com cidade e UF) no perfil antes de anunciar — é ele que define a região que você atende.',
+            );
+        }
+
         const titulo = (input.titulo ?? '').trim();
         if (titulo.length < 2) throw new ValidationError('Título do produto é obrigatório');
         // Whether this listing is a semente crioula is the seller's choice. Only
@@ -877,7 +906,7 @@ export class ProdutoVendaService {
                 select: { id: true },
             });
             if (!v) {
-                return { items: [], total: 0, page: args.page ?? 1, pageSize: args.pageSize ?? 24 };
+                return { items: [], total: 0, page: args.page ?? 1, pageSize: args.pageSize ?? 24, ocultos_fora_da_area: 0 };
             }
             vendedorId = v.id;
         }
@@ -888,7 +917,7 @@ export class ProdutoVendaService {
                 select: { id: true },
             });
             if (!g) {
-                return { items: [], total: 0, page: args.page ?? 1, pageSize: args.pageSize ?? 24 };
+                return { items: [], total: 0, page: args.page ?? 1, pageSize: args.pageSize ?? 24, ocultos_fora_da_area: 0 };
             }
             grupoId = g.id;
         }
@@ -956,14 +985,31 @@ export class ProdutoVendaService {
         if (args.ordenar === 'preco_asc') items.sort((a, b) => (a.preco_min ?? Infinity) - (b.preco_min ?? Infinity));
         else if (args.ordenar === 'preco_desc') items.sort((a, b) => (b.preco_min ?? -1) - (a.preco_min ?? -1));
 
+        // Área atendida: com o pin do comprador, um anúncio que NENHUM método
+        // alcança (nem entrega local, nem retirada, nem Correios) sai da
+        // vitrine — vê-lo só levaria a um carrinho que o checkout recusa em
+        // `itens_sem_entrega`. Entrega local e retirada valem na mesma área
+        // (município de origem + cidades declaradas), então quem está em outra
+        // cidade não vê os anúncios que só existem presencialmente.
+        //
+        // Roda ANTES da paginação: é o que mantém `total` e o número de páginas
+        // coerentes com o que a vitrine de fato exibe. Custa as mesmas queries
+        // — fetchEntregaConfigs é batch por dono, não por anúncio.
+        await attachEntregaDisponivel(items, args.comprador ?? null);
+        let ocultos_fora_da_area = 0;
+        if (municipioResolvivel(args.comprador)) {
+            const visiveis = items.filter(alcancaComprador);
+            ocultos_fora_da_area = items.length - visiveis.length;
+            items = visiveis;
+        }
+
         const total = items.length;
         const page = Math.max(1, args.page ?? 1);
         const pageSize = Math.min(Math.max(args.pageSize ?? 24, 1), 60);
         const start = (page - 1) * pageSize;
         const pageItems = await attachVendedorRatings(items.slice(start, start + pageSize));
-        await attachEntregaDisponivel(pageItems, args.comprador ?? null);
         await attachMinhaNota(pageItems, args.forUserId ?? null);
-        return { items: pageItems, total, page, pageSize };
+        return { items: pageItems, total, page, pageSize, ocultos_fora_da_area };
     }
 
     static async getById(id: string, forUserId: string | null = null, comprador: LocalRef | null = null) {

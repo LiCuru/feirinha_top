@@ -47,6 +47,8 @@ async function limpar(ids: string[]) {
     await prisma.produtoUnidade.deleteMany({ where: { created_by: { in: ids } } });
     await prisma.usuarioEndereco.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.endereco.deleteMany({ where: { created_by: { in: ids } } });
+    // Área declarada (sem relação Prisma → não cai por cascade do usuário).
+    await prisma.entregaLocalCidade.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.plataformaComissao.deleteMany({ where: { created_by: { in: ids } } });
     await prisma.grupo.deleteMany({ where: { created_by: { in: ids } } });
@@ -73,10 +75,12 @@ afterAll(async () => {
 
 beforeEach(async () => {
     await limpar([vendedor.id, comprador.id]);
-    // Config default do vendedor: entrega local grátis, sem Correios.
+    // Config default do vendedor: entrega local grátis, sem Correios, sem
+    // retirada (cada teste liga o que precisa — sem o reset, o opt-in de um
+    // teste vazaria para o seguinte).
     await prisma.usuario.update({
         where: { id: vendedor.id },
-        data: { entrega_local_valor: 0, envio_correios: false },
+        data: { entrega_local_valor: 0, envio_correios: false, retirada_local: false },
     });
     jest.spyOn(EfiPixService, 'createCharge').mockImplementation((async (a: any) => ({
         txid: 'tx' + randomUUID().replace(/-/g, ''),
@@ -248,11 +252,65 @@ describe('Checkout com frete', () => {
         })).rejects.toThrow(/sem opção de entrega/i);
     });
 
-    it('sem frete_metodo o fluxo antigo continua igual (retirada combinada)', async () => {
+    // Sem frete_metodo o pedido é a RETIRADA combinada com o vendedor — e
+    // retirada vale só na área da entrega local. Antes essa rota pulava a
+    // checagem inteira e deixava comprador de outra cidade fechar pedido.
+    it('sem frete_metodo vira retirada: exige endereço', async () => {
+        await criarEndereco(vendedor.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
         const { tipoId } = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId });
+        await expect(
+            CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId }),
+        ).rejects.toThrow(/endereço/i);
+    });
+
+    it('sem frete_metodo vira retirada: aceita no município atendido, sem frete', async () => {
+        await prisma.usuario.update({ where: { id: vendedor.id }, data: { retirada_local: true } });
+        await criarEndereco(vendedor.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
+        const destinoId = await criarEndereco(comprador.id, CEP_BH2, 'Belo Horizonte', 'MG', '3106200');
+        const { tipoId } = await novoProduto();
+
+        const compra = await CompraService.create(comprador.id, {
+            produto_unidade_tipo_id: tipoId,
+            endereco_id: destinoId,
+        });
         expect((compra as any).total).toBeCloseTo(50, 2);
-        expect((compra as any).frete).toBeNull();
+        expect((compra as any).frete).toMatchObject({ metodo: 'retirada', valor: 0 });
+    });
+
+    it('sem frete_metodo vira retirada: recusa comprador de outra cidade', async () => {
+        await prisma.usuario.update({ where: { id: vendedor.id }, data: { retirada_local: true } });
+        await criarEndereco(vendedor.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
+        const destinoId = await criarEndereco(comprador.id, CEP_SP, 'São Paulo', 'SP', '3550308');
+        const { tipoId } = await novoProduto(); // perecível, fora da área atendida
+
+        await expect(
+            CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId, endereco_id: destinoId }),
+        ).rejects.toThrow(/sem opção de entrega/i);
+    });
+
+    // Retirada é regional mesmo com o opt-in ligado: a cidade declarada para
+    // a entrega local é que define onde ela vale.
+    it('retirada só existe na área atendida — cidade declarada libera', async () => {
+        await prisma.usuario.update({
+            where: { id: vendedor.id },
+            data: { retirada_local: true, entrega_local_valor: null },
+        });
+        await criarEndereco(vendedor.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
+        const destinoId = await criarEndereco(comprador.id, CEP_SP, 'São Paulo', 'SP', '3550308');
+        const { tipoId } = await novoProduto();
+
+        // Fora da área: nem retirada.
+        const antes = await FreteService.avaliar(comprador.id, [{ produto_unidade_tipo_id: tipoId, quantidade: 1 }], destinoId);
+        expect(antes.grupos[0].opcoes).toHaveLength(0);
+
+        // Declarando São Paulo como cidade atendida, a retirada passa a valer lá.
+        await prisma.entregaLocalCidade.create({
+            data: { usuario_id: vendedor.id, cidade: 'São Paulo', uf: 'SP', ibge_code: '3550308' },
+        });
+        const depois = await FreteService.avaliar(comprador.id, [{ produto_unidade_tipo_id: tipoId, quantidade: 1 }], destinoId);
+        expect(depois.grupos[0].opcoes).toEqual([
+            { metodo: 'retirada', valor: 0, endereco: expect.anything() },
+        ]);
     });
 });
 

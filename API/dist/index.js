@@ -620,6 +620,11 @@ taskRouter.get('/auth/denuncias', ...A, (0, adminAuth_1.requireGrant)('moderacao
 taskRouter.post('/auth/denuncias/:denunciaId/review', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.reviewDenuncia);
 taskRouter.get('/auth/compras/minhas', ...A, marketplace_controllers_1.listMinhasCompras);
 taskRouter.get('/auth/compras/vendas', ...A, marketplace_controllers_1.listMinhasVendas);
+// Aba Entregas — fila de hand-off (pedidos pagos aguardando retirada/postagem/
+// entrega) e histórico com totais por entregador. Registradas antes de
+// /auth/compras/:compraId para "entregas" não ser capturado como compraId.
+taskRouter.get('/auth/compras/entregas', ...A, marketplace_controllers_1.listEntregas);
+taskRouter.get('/auth/compras/entregas/historico', ...A, marketplace_controllers_1.listEntregasHistorico);
 taskRouter.post('/auth/compras', ...A, (0, validation_1.validateBody)(validationPerfil_1.createCompraBody), marketplace_controllers_1.createCompra);
 taskRouter.post('/auth/compras/carrinho', ...A, (0, validation_1.validateBody)(validationPerfil_1.createCarrinhoBody), marketplace_controllers_1.createCarrinho);
 // Avaliação de entrega do carrinho — métodos por vendedor (local × correios

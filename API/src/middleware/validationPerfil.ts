@@ -886,6 +886,12 @@ export const naoEntregueBody = Joi.object({
     note: Joi.string().trim().max(2000).allow('', null),
 });
 
+// Comprovante do Pix (modo PAGAMENTO_MANUAL): vínculo de uma imagem já
+// enviada (POST /imagens) à compra do próprio comprador.
+export const comprovantePixBody = Joi.object({
+    imagem_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+});
+
 // One variant in the multi-variant create shape (mirrors VariantInput on the
 // service). preco allows 0 because doação listings coerce every price to 0.
 const produtoVarianteItem = Joi.object({

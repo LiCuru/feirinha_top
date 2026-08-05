@@ -36,6 +36,7 @@
         class="moderacao-subtabs"
       >
         <n-tab-pane name="vendedores"   :tab="vendedoresTabLabel" />
+        <n-tab-pane name="grupos"       :tab="gruposTabLabel" />
         <n-tab-pane name="autorizacoes" :tab="autorizacoesTabLabel" />
         <n-tab-pane name="denuncias"    :tab="denunciasTabLabel" />
       </n-tabs>
@@ -113,6 +114,70 @@
                 <!-- LGPD: após decidir, apagar os documentos; o veredito fica. -->
                 <n-button v-if="a.status !== 'pendente' && a.documentos.length > 0" tertiary :loading="busy === a.id" @click="purgarDocumentos(a.id)">
                   Apagar documentos (LGPD)
+                </n-button>
+              </div>
+            </template>
+          </n-card>
+        </div>
+      </div>
+    </template>
+
+    <!-- ══════════════ GRUPOS (autorização de venda do grupo) ══════════════
+         O DONO do grupo solicita; aprovar aqui libera anúncios grupo-branded
+         (quem anuncia continua precisando da própria aprovação pessoal). -->
+    <template v-if="aba === 'grupos'">
+      <div class="container">
+        <n-spin v-if="loadingGrupos" />
+        <n-empty
+          v-else-if="gruposFiltrados.length === 0"
+          :description="modo === 'pendente' ? 'Nenhuma solicitação pendente' : 'Nenhum histórico ainda'"
+        />
+        <div v-else class="lista">
+          <n-card
+            v-for="a in gruposFiltrados"
+            :key="a.id"
+            class="item-card"
+            size="small"
+            :bordered="true"
+          >
+            <div class="item-header">
+              <div>
+                <div class="item-titulo">
+                  {{ a.grupo?.nome ?? 'Grupo' }}
+                  <span class="item-handle" v-if="a.grupo?.username_slug">@{{ a.grupo.username_slug }}</span>
+                </div>
+                <div class="item-sub">
+                  Solicitado por {{ a.solicitante?.nome ?? a.solicitante?.username_slug ?? '—' }}
+                  · {{ formatDate(a.submitted_at) }}
+                </div>
+              </div>
+              <n-tag :type="statusTagType(a.status)">{{ a.status }}</n-tag>
+            </div>
+
+            <p v-if="a.observacao" class="item-observacao">
+              <strong>Observação:</strong> {{ a.observacao }}
+            </p>
+
+            <div v-if="modo === 'pendente' && a.status === 'pendente'" class="acoes">
+              <n-button type="primary" :loading="busy === a.id" @click="aprovarGrupo(a.id)">
+                Aprovar
+              </n-button>
+              <n-button :loading="busy === a.id" @click="abrirRejeicaoGrupo(a)">
+                Rejeitar
+              </n-button>
+            </div>
+            <template v-else>
+              <div v-if="a.reviewer" class="item-revisor">
+                Revisada por
+                <strong>{{ a.reviewer.nome ?? a.reviewer.username_slug ?? '—' }}</strong>
+                em {{ a.reviewed_at ? formatDate(a.reviewed_at) : '—' }}
+              </div>
+              <div v-if="a.rejection_reason" class="rejection">
+                <strong>Motivo:</strong> {{ a.rejection_reason }}
+              </div>
+              <div class="acoes">
+                <n-button v-if="a.status === 'aprovada'" type="error" tertiary :loading="busy === a.id" @click="abrirRevogacaoGrupo(a)">
+                  Revogar autorização
                 </n-button>
               </div>
             </template>
@@ -402,6 +467,17 @@ interface VendedorAutorizacao {
   rejection_reason: string | null
   documentos: DocumentoRef[]
 }
+interface GrupoAutorizacao {
+  id: string
+  grupo: { id: string; nome: string | null; username_slug?: string | null } | null
+  solicitante: UserRef | null
+  status: 'pendente' | 'aprovada' | 'rejeitada' | 'revogada'
+  observacao: string | null
+  submitted_at: string
+  reviewed_at: string | null
+  reviewer: UserRef | null
+  rejection_reason: string | null
+}
 interface Denuncia {
   id: string
   produto_id: string
@@ -419,15 +495,17 @@ const message = useMessage()
 const router = useRouter()
 
 // Top-level tab — which moderation queue.
-const aba = ref<'vendedores' | 'autorizacoes' | 'denuncias'>('vendedores')
+const aba = ref<'vendedores' | 'grupos' | 'autorizacoes' | 'denuncias'>('vendedores')
 // Bottom-bar mode — Aprovar (pending queue) vs. Ver histórico (decided rows).
 const modo = ref<'pendente' | 'historico'>('pendente')
 
 const autorizacoes = ref<Autorizacao[]>([])
 const vendedores = ref<VendedorAutorizacao[]>([])
+const gruposAut = ref<GrupoAutorizacao[]>([])
 const denuncias = ref<Denuncia[]>([])
 const loadingAut = ref(false)
 const loadingVend = ref(false)
+const loadingGrupos = ref(false)
 const loadingDen = ref(false)
 const busy = ref<string | null>(null)
 
@@ -448,6 +526,11 @@ const vendedoresFiltrados = computed(() =>
   modo.value === 'pendente'
     ? vendedores.value.filter((a) => a.status === 'pendente')
     : vendedores.value.filter((a) => a.status !== 'pendente'),
+)
+const gruposFiltrados = computed(() =>
+  modo.value === 'pendente'
+    ? gruposAut.value.filter((a) => a.status === 'pendente')
+    : gruposAut.value.filter((a) => a.status !== 'pendente'),
 )
 
 // Tab labels — pending counts in Aprovar mode; total history counts when
@@ -470,6 +553,12 @@ const vendedoresTabLabel = computed(() => {
     ? vendedores.value.filter((a) => a.status === 'pendente').length
     : vendedores.value.filter((a) => a.status !== 'pendente').length
   return `Vendedores (${n})`
+})
+const gruposTabLabel = computed(() => {
+  const n = modo.value === 'pendente'
+    ? gruposAut.value.filter((a) => a.status === 'pendente').length
+    : gruposAut.value.filter((a) => a.status !== 'pendente').length
+  return `Grupos (${n})`
 })
 
 async function loadAutorizacoes() {
@@ -494,6 +583,29 @@ async function loadVendedores() {
     else message.error('Falha ao carregar solicitações de vendedores')
   } catch { message.error('Erro de conexão') }
   finally { loadingVend.value = false }
+}
+
+async function loadGrupos() {
+  loadingGrupos.value = true
+  try {
+    const r = await api.get('/auth/grupo-vendedor/autorizacao')
+    if (r.ok) gruposAut.value = await r.json()
+    else message.error('Falha ao carregar solicitações de grupos')
+  } catch { message.error('Erro de conexão') }
+  finally { loadingGrupos.value = false }
+}
+
+async function aprovarGrupo(id: string) {
+  busy.value = id
+  try {
+    const r = await api.post(`/auth/grupo-vendedor/autorizacao/${id}/aprovar`)
+    if (r.ok) { message.success('Venda pelo grupo aprovada'); await loadGrupos() }
+    else {
+      const body = await r.json().catch(() => ({}))
+      message.error(body?.error ?? 'Falha ao aprovar')
+    }
+  } catch { message.error('Erro de conexão') }
+  finally { busy.value = null }
 }
 
 async function aprovarVendedor(id: string) {
@@ -550,9 +662,9 @@ async function aprovar(id: string) {
 // `reasonQueue` picks which endpoint family the confirm posts to.
 const showReasonModal = ref(false)
 const reasonText = ref('')
-const reasonTarget = ref<Autorizacao | VendedorAutorizacao | null>(null)
+const reasonTarget = ref<Autorizacao | VendedorAutorizacao | GrupoAutorizacao | null>(null)
 const reasonMode = ref<'rejeitar' | 'revogar'>('rejeitar')
-const reasonQueue = ref<'sementes' | 'vendedor'>('sementes')
+const reasonQueue = ref<'sementes' | 'vendedor' | 'grupo'>('sementes')
 const reasonTitle = computed(() =>
   reasonMode.value === 'rejeitar' ? 'Rejeitar solicitação' : 'Revogar autorização',
 )
@@ -584,11 +696,29 @@ function abrirRevogacaoVendedor(a: VendedorAutorizacao) {
   reasonText.value = ''
   showReasonModal.value = true
 }
+function abrirRejeicaoGrupo(a: GrupoAutorizacao) {
+  reasonTarget.value = a
+  reasonMode.value = 'rejeitar'
+  reasonQueue.value = 'grupo'
+  reasonText.value = ''
+  showReasonModal.value = true
+}
+function abrirRevogacaoGrupo(a: GrupoAutorizacao) {
+  reasonTarget.value = a
+  reasonMode.value = 'revogar'
+  reasonQueue.value = 'grupo'
+  reasonText.value = ''
+  showReasonModal.value = true
+}
 async function confirmReason() {
   if (!reasonTarget.value) return
   const id = reasonTarget.value.id
   const path = reasonMode.value === 'rejeitar' ? 'rejeitar' : 'revogar'
-  const base = reasonQueue.value === 'vendedor' ? '/auth/vendedor/autorizacao' : '/auth/sementes/autorizacao'
+  const base = reasonQueue.value === 'vendedor'
+    ? '/auth/vendedor/autorizacao'
+    : reasonQueue.value === 'grupo'
+      ? '/auth/grupo-vendedor/autorizacao'
+      : '/auth/sementes/autorizacao'
   busy.value = id
   try {
     const r = await api.post(`${base}/${id}/${path}`, { reason: reasonText.value.trim() })
@@ -596,6 +726,7 @@ async function confirmReason() {
       message.success(reasonMode.value === 'rejeitar' ? 'Solicitação rejeitada' : 'Autorização revogada')
       showReasonModal.value = false
       if (reasonQueue.value === 'vendedor') await loadVendedores()
+      else if (reasonQueue.value === 'grupo') await loadGrupos()
       else await loadAutorizacoes()
     } else {
       const body = await r.json().catch(() => ({}))
@@ -690,6 +821,7 @@ watch(aba, () => { /* tab swap is local-only — no refetch */ })
 
 onMounted(() => {
   loadVendedores()
+  loadGrupos()
   loadAutorizacoes()
   loadDenuncias()
 })

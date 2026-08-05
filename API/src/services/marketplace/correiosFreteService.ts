@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { TABELA_PAC, FaixaDistancia } from './correiosTabelaPac';
 
 /**
  * Cotação de frete dos Correios — **env-gated seam** (mesmo padrão dos geo
@@ -80,6 +81,20 @@ export class CorreiosFreteService {
     }
 
     /**
+     * Margem de segurança sobre a cotação (FRETE_CORREIOS_MARGEM_PCT, ex.:
+     * 10 = +10%). Default 0 — a estimativa já é conservadora por construção
+     * (tabela arredondada para cima); o botão existe para quando um
+     * comprovante real de balcão mostrar que ela ficou curta, ou para cobrir
+     * diferenças de pesagem na era do contrato — ajuste por config, sem
+     * deploy. Sempre arredonda para cima em reais inteiros.
+     */
+    private static aplicarMargem(c: CotacaoFrete): CotacaoFrete {
+        const pct = Number(process.env.FRETE_CORREIOS_MARGEM_PCT ?? 0);
+        if (!Number.isFinite(pct) || pct <= 0) return c;
+        return { ...c, valor: Math.ceil(c.valor * (1 + pct / 100)) };
+    }
+
+    /**
      * Cota o frete origem→destino. API real quando configurada; senão (ou em
      * erro) a estimativa local. Nunca lança — o checkout não pode cair por
      * causa de cotação.
@@ -95,12 +110,12 @@ export class CorreiosFreteService {
         };
         if (this.isConfigured()) {
             try {
-                return await this.cotarCws(clamped);
+                return this.aplicarMargem(await this.cotarCws(clamped));
             } catch (e) {
                 console.error('CorreiosFreteService: falha na API CWS; usando estimativa', e);
             }
         }
-        return this.estimar(clamped);
+        return this.aplicarMargem(this.estimar(clamped));
     }
 
     /** Cotação real: GET /preco/v1/nacional/:servico + GET /prazo/v1/nacional/:servico. */
@@ -141,34 +156,56 @@ export class CorreiosFreteService {
     }
 
     /**
-     * Estimativa sem contrato: faixa de distância pelo prefixo do CEP
-     * (5 dígitos iguais ≈ mesma cidade; 3 ≈ mesma região; 1 ≈ mesmo "anel"
-     * postal; senão nacional) × faixa de peso. Valores ancorados na tabela
-     * PAC balcão de 2026 — grosseiros de propósito: é um teto de expectativa
-     * pro comprador, o valor real só existe com contrato.
+     * Faixa de distância pelo prefixo do CEP: 5 dígitos iguais ≈ mesma
+     * cidade; 3 ≈ mesma região; 1 ≈ mesmo "anel" postal; senão nacional.
+     * É a aproximação local do zoneamento tarifário dos Correios (cujo
+     * mapeamento CEP→zona real só é distribuído a clientes de contrato).
+     * Compartilhada com scripts/calibrar-frete-correios.ts — a calibração
+     * precisa classificar os pares de CEP com a MESMA regra da cotação.
+     */
+    static faixaDistancia(cepOrigem: string, cepDestino: string): FaixaDistancia {
+        const o = soDigitos(cepOrigem).padEnd(5, '0').slice(0, 5);
+        const d = soDigitos(cepDestino).padEnd(5, '0').slice(0, 5);
+        if (o === d) return 'local';
+        if (o.slice(0, 3) === d.slice(0, 3)) return 'regional';
+        if (o[0] === d[0]) return 'estadual';
+        return 'nacional';
+    }
+
+    /**
+     * Estimativa sem contrato: lookup puro na TABELA_PAC (degraus de peso ×
+     * faixa de distância — mesma forma da tabela oficial de balcão). Nada
+     * sai do servidor: é aritmética local.
+     *
+     * IMPORTANTE — este valor aproxima o PAC BALCÃO (varejo), não o de
+     * contrato: no fluxo do MVP quem posta é o vendedor, pagando preço de
+     * balcão na agência com o frete que veio no Pix da compra. Errar para
+     * baixo tira dinheiro do bolso de quem posta, então:
+     *
+     *   • os valores da tabela vêm de calibração manual contra a calculadora
+     *     pública / tabela oficial — `npm run calibrar:frete` guia a coleta
+     *     e reescreve correiosTabelaPac.ts (revisar a cada reajuste de abril);
+     *   • o resultado arredonda PARA CIMA em reais inteiros (Math.ceil): a
+     *     folga fica com o vendedor, nunca a falta.
      */
     static estimar(i: CotacaoInput): CotacaoFrete {
-        const o = i.cepOrigem.padEnd(5, '0').slice(0, 5);
-        const d = i.cepDestino.padEnd(5, '0').slice(0, 5);
-        let faixa: 0 | 1 | 2 | 3; // 0 local, 1 regional, 2 estadual, 3 nacional
-        if (o === d) faixa = 0;
-        else if (o.slice(0, 3) === d.slice(0, 3)) faixa = 1;
-        else if (o[0] === d[0]) faixa = 2;
-        else faixa = 3;
-
-        const kg = Math.max(i.pesoGramas, 1) / 1000;
-        // [base R$, R$/kg adicional acima de 1 kg, prazo dias úteis]
-        const TABELA: Record<number, [number, number, number]> = {
-            0: [16, 2.0, 3],
-            1: [21, 3.0, 5],
-            2: [27, 4.5, 8],
-            3: [38, 6.5, 12],
-        };
-        const [base, porKg, prazo] = TABELA[faixa];
-        const valor = base + Math.max(0, kg - 1) * porKg;
+        const faixa = this.faixaDistancia(i.cepOrigem, i.cepDestino);
+        const t = TABELA_PAC;
+        const g = Math.max(i.pesoGramas, 1);
+        const idx = t.degrausGramas.findIndex((teto) => g <= teto);
+        let valor: number;
+        if (idx >= 0) {
+            valor = t.valores[faixa][idx];
+        } else {
+            // Acima do último degrau: último valor + adicional por kg (ou
+            // fração) excedente — mesmo desenho da tabela oficial.
+            const ultimo = t.degrausGramas.length - 1;
+            const kgExtra = Math.ceil((g - t.degrausGramas[ultimo]) / 1000);
+            valor = t.valores[faixa][ultimo] + kgExtra * t.adicionalPorKg[faixa];
+        }
         return {
-            valor: Math.round(valor * 100) / 100,
-            prazo_dias: prazo,
+            valor: Math.ceil(valor),
+            prazo_dias: t.prazoDias[faixa],
             servico: 'estimado',
             estimado: true,
         };

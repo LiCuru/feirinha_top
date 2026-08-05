@@ -8,6 +8,7 @@ const horarioComercial_1 = require("../../utils/horarioComercial");
 const avaliacaoVendedorService_1 = require("./avaliacaoVendedorService");
 const sementesAutorizacaoService_1 = require("./sementesAutorizacaoService");
 const vendedorAutorizacaoService_1 = require("./vendedorAutorizacaoService");
+const grupoVendedorAutorizacaoService_1 = require("./grupoVendedorAutorizacaoService");
 const plantioService_1 = require("../plantio/plantioService");
 const colheitaService_1 = require("../colheita/colheitaService");
 const processamentoService_1 = require("../processamento/processamentoService");
@@ -333,6 +334,12 @@ class ProdutoVendaService {
             if (!aprovado) {
                 throw new errorHandler_1.ForbiddenError('Seu cadastro de vendedor ainda não foi aprovado. Envie sua solicitação com documentos em "Quero vender".');
             }
+            // Anúncio grupo-branded exige TAMBÉM a autorização do GRUPO —
+            // solicitada pelo dono e aprovada por um admin da plataforma.
+            // As duas filas se compõem: pessoa aprovada + grupo aprovado.
+            if (grupoId && !(await grupoVendedorAutorizacaoService_1.GrupoVendedorAutorizacaoService.isApproved(grupoId))) {
+                throw new errorHandler_1.ForbiddenError('O grupo ainda não tem autorização de venda. Quem criou o grupo precisa solicitá-la na página do grupo e aguardar a aprovação da plataforma.');
+            }
         }
         // Endereço do dono da venda: sem município de origem não existe área
         // atendida. Entrega local e retirada no local são as duas aferidas
@@ -358,6 +365,12 @@ class ProdutoVendaService {
         const isDoacao = input.is_doacao === true;
         if (!Array.isArray(input.unidades_tipo) || input.unidades_tipo.length === 0) {
             throw new errorHandler_1.ValidationError('Defina ao menos uma variante (unidade + quantidade + preço).');
+        }
+        // Correios exige peso declarado: o frete é cotado pelo peso, e sem
+        // declaração o cálculo cai no default de 500 g — um pacote de 3 kg
+        // cotado como meio quilo sai do bolso de quem posta.
+        if (input.enviavel_correios === true && !input.peso_gramas) {
+            throw new errorHandler_1.ValidationError('Para envio pelos Correios, informe o peso do produto (em gramas) — o frete é calculado por ele');
         }
         const variants = input.unidades_tipo.map((v, i) => parseVariant(v, `variante #${i + 1}`));
         if (!isDoacao && variants.every((v) => v.preco <= 0)) {
@@ -1007,8 +1020,19 @@ class ProdutoVendaService {
             select: {
                 ativo: true, destaque: true, aprovado_em: true,
                 plantio_id: true, colheita_id: true, processamento_id: true,
+                enviavel_correios: true, peso_gramas: true,
             },
         });
+        // Correios exige peso declarado: o frete é cotado pelo peso, e sem
+        // declaração o cálculo cai no default de 500 g — um pacote de 3 kg
+        // cotado como meio quilo sai do bolso de quem posta. Vale o estado
+        // FINAL do anúncio (patch sobre o snapshot), pegando tanto ligar o
+        // envio sem peso quanto limpar o peso de um anúncio já enviável.
+        const enviavelFinal = input.enviavel_correios != null ? input.enviavel_correios : (antes?.enviavel_correios ?? false);
+        const pesoFinal = input.peso_gramas !== undefined ? input.peso_gramas : (antes?.peso_gramas ?? null);
+        if (enviavelFinal && !pesoFinal) {
+            throw new errorHandler_1.ValidationError('Para envio pelos Correios, informe o peso do produto (em gramas) — o frete é calculado por ele');
+        }
         await prismaClient_1.prisma.$transaction(async (tx) => {
             if (input.titulo != null && input.titulo.trim()) {
                 await tx.produtoTitulo.create({

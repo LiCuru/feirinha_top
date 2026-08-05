@@ -81,6 +81,33 @@
                     </span>
                 </div>
 
+                <!--
+                  Frete — card PRÓPRIO, fora dos totais acima: os totais são
+                  de produção e produto; o frete é repasse de custo de envio
+                  (o comprador paga, o vendedor gasta no balcão). Recebido =
+                  frete cobrado nas vendas (Correios ou entrega na cidade);
+                  pago = o que o vendedor informou na baixa da postagem.
+                -->
+                <div v-if="temFrete && freteResumo" class="frete-card">
+                    <div class="frete-titulo">📦 Frete</div>
+                    <div v-if="freteResumo.recebido_correios > 0" class="frete-linha">
+                        <span>Recebido — Correios</span>
+                        <strong class="val-earn">{{ brl(freteResumo.recebido_correios) }}</strong>
+                    </div>
+                    <div v-if="freteResumo.recebido_local > 0" class="frete-linha">
+                        <span>Recebido — entrega na cidade</span>
+                        <strong class="val-earn">{{ brl(freteResumo.recebido_local) }}</strong>
+                    </div>
+                    <div v-if="freteResumo.pago_correios > 0" class="frete-linha">
+                        <span>Pago nos Correios (postagem)</span>
+                        <strong class="val-gasto">{{ brl(freteResumo.pago_correios) }}</strong>
+                    </div>
+                    <div class="frete-nota">
+                        O frete não entra nos totais de gastos e ganhos acima —
+                        ele é o custo do envio indo e voltando, e vive só neste card.
+                    </div>
+                </div>
+
                 <!-- Ordenação: campo (saldo/gastos/ganhos) + direção — same
                      row shape as the 7 dias / 30 dias / Tudo presets above. -->
                 <div class="ordenar-linha">
@@ -902,7 +929,10 @@ interface AtividadeManual {
     valor: number
     data_atividade: string | null
 }
-interface Resumo { total_geral: number; total_earned: number; from: string | null; to: string | null; por_especie: PorEspecie[]; atividades: AtividadeManual[] }
+/** Frete das vendas — card próprio, FORA de total_geral/total_earned (os
+ *  totais são de produção e produto; frete é repasse de custo de envio). */
+interface ResumoFrete { recebido_correios: number; recebido_local: number; pago_correios: number }
+interface Resumo { total_geral: number; total_earned: number; frete?: ResumoFrete | null; from: string | null; to: string | null; por_especie: PorEspecie[]; atividades: AtividadeManual[] }
 
 const message = useMessage()
 const loading = ref(true)
@@ -913,6 +943,12 @@ const atividades = computed(() => data.value?.atividades ?? [])
 // formula each row uses (`e.earned - e.total`). Backend sends the two totals
 // separately, so it is derived here rather than fetched.
 const saldoTotal = computed(() => (data.value?.total_earned ?? 0) - (data.value?.total_geral ?? 0))
+// Card de Frete — só aparece quando houve movimento de frete no período.
+const freteResumo = computed(() => data.value?.frete ?? null)
+const temFrete = computed(() => {
+  const f = freteResumo.value
+  return !!f && (f.recebido_correios > 0 || f.recebido_local > 0 || f.pago_correios > 0)
+})
 
 // Manual atividades grouped by category (the atividade name, case-insensitive).
 // Each category carries its gasto/ganho totals — same shape the species rows
@@ -1792,6 +1828,31 @@ onMounted(load)
     border: 1px solid rgba(99, 226, 183, 0.25);
     border-radius: 10px;
     margin-bottom: 24px;
+}
+/* Frete — card próprio, deliberadamente NEUTRO (borda cinza, não verde):
+   ele não participa dos totais e não deve competir visualmente com eles. */
+.frete-card {
+    padding: 12px;
+    border: 1px solid rgba(128, 128, 128, 0.3);
+    border-radius: 10px;
+    margin: -12px 0 24px;
+    font-size: 0.9rem;
+}
+.frete-titulo {
+    font-weight: 700;
+    margin-bottom: 6px;
+}
+.frete-linha {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 0;
+}
+.frete-nota {
+    margin-top: 8px;
+    font-size: 0.78rem;
+    opacity: 0.7;
+    line-height: 1.4;
 }
 .resumo-total strong {
     /* Down from the 1.4rem this used to be, when the row held two figures

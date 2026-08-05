@@ -615,6 +615,16 @@ taskRouter.post('/auth/vendedor/autorizacao/:autorizacaoId/revogar', ...A, (0, a
 // LGPD (minimização): após a decisão, o moderador apaga os documentos; o
 // veredito (quem revisou, quando, resultado) permanece.
 taskRouter.post('/auth/vendedor/autorizacao/:autorizacaoId/purgar-documentos', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.purgeVendedorAutorizacaoDocs);
+// Grupo vendedor — autorização de venda do GRUPO: o dono solicita, um admin
+// da plataforma (grant moderacao/gerenciar) aprova/rejeita/revoga na aba
+// Grupos do /moderacao. Anúncio grupo-branded exige o grupo aprovado ALÉM da
+// aprovação pessoal de quem anuncia.
+taskRouter.post('/auth/grupos/:grupoId/vendedor-autorizacao', ...A, marketplace_controllers_1.requestGrupoVendedorAutorizacao);
+taskRouter.get('/auth/grupos/:grupoId/vendedor-autorizacao/status', ...A, marketplace_controllers_1.getGrupoVendedorAutorizacaoStatus);
+taskRouter.get('/auth/grupo-vendedor/autorizacao', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.listGrupoVendedorAutorizacoes);
+taskRouter.post('/auth/grupo-vendedor/autorizacao/:autorizacaoId/aprovar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.approveGrupoVendedorAutorizacao);
+taskRouter.post('/auth/grupo-vendedor/autorizacao/:autorizacaoId/rejeitar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.rejectGrupoVendedorAutorizacao);
+taskRouter.post('/auth/grupo-vendedor/autorizacao/:autorizacaoId/revogar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.revokeGrupoVendedorAutorizacao);
 // Denúncias — moderation queue + review action (same grant gate).
 taskRouter.get('/auth/denuncias', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.listDenuncias);
 taskRouter.post('/auth/denuncias/:denunciaId/review', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.reviewDenuncia);
@@ -646,6 +656,13 @@ taskRouter.delete('/auth/carrinho', ...A, marketplace_controllers_1.clearCarrinh
 taskRouter.put('/auth/carrinho/itens/:produtoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), (0, validation_1.validateBody)(validationPerfil_1.setCarrinhoItemBody), marketplace_controllers_1.setCarrinhoItem);
 taskRouter.delete('/auth/carrinho/itens/:produtoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.removeCarrinhoItem);
 taskRouter.get('/auth/compras/:compraId', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.getCompra);
+// Modo PAGAMENTO_MANUAL: o comprador anexa o comprovante do Pix ao pedido
+// (imagem já enviada via POST /imagens) e o vendedor dá a baixa depois de
+// conferir; 403 nos outros modos.
+taskRouter.post('/auth/compras/:compraId/comprovante', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), (0, validation_1.validateBody)(validationPerfil_1.comprovantePixBody), marketplace_controllers_1.anexarComprovanteCompra);
+// Upload + vínculo numa chamada só (multipart, aceita imagem ou PDF).
+taskRouter.post('/auth/compras/:compraId/comprovante/arquivo', ...A, uploadImageLimiter, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), imagens_controllers_1.uploadComprovante.single('file'), marketplace_controllers_1.enviarComprovanteCompra);
+taskRouter.post('/auth/compras/:compraId/confirmar-pagamento', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.confirmarPagamentoCompra);
 taskRouter.post('/auth/compras/:compraId/separar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.separarCompra);
 taskRouter.post('/auth/compras/:compraId/conferir', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.conferirCompra);
 taskRouter.post('/auth/compras/:compraId/entregar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.entregarCompra);

@@ -14,7 +14,7 @@ Table usuario [headercolor: #4B82B0] {
   pix_key varchar(255)
   pix_key_type varchar(20)
   efi_conta varchar(20) [note: 'Conta Efí do usuário — favorecido do split nativo Pix (split só entre contas Efí). NULL = repasse via ledger.']
-  entrega_local_valor decimal(14,2) [default: 0, note: 'Taxa fixa da entrega local feita pelo vendedor (0 = grátis; NULL = não oferece).']
+  entrega_local_valor decimal(14,2) [note: 'Taxa fixa da entrega local feita pelo vendedor (0 = grátis; NULL = não oferece). Sem default: nasce NULL.']
   envio_correios boolean [not null, default: false, note: 'Vendedor aceita despachar pelos Correios (só produtos enviavel_correios).']
   banned boolean [not null, default: false]
   banned_by uuid [ref: > usuario.id]
@@ -104,7 +104,7 @@ Table grupo [headercolor: #9B59B6] {
   pix_key varchar(255)
   pix_key_type varchar(20)
   efi_conta varchar(20) [note: 'Conta Efí do grupo — favorecido do split nativo Pix. NULL = repasse via ledger.']
-  entrega_local_valor decimal(14,2) [default: 0, note: 'Taxa fixa da entrega local do grupo (0 = grátis; NULL = não oferece).']
+  entrega_local_valor decimal(14,2) [note: 'Taxa fixa da entrega local do grupo (0 = grátis; NULL = não oferece). Sem default: nasce NULL.']
   envio_correios boolean [not null, default: false, note: 'Grupo aceita despachar pelos Correios.']
   is_vendedor boolean [default: false]
   horario_pedidos_inicio varchar(5) [note: 'HH:MM. With _fim/_dias, the window in which the grupo accepts orders — its listings only show in the feirinha inside it. All null = always visible.']
@@ -230,12 +230,12 @@ Table grupo_social_profile [headercolor: #9B59B6] {
 
 Table funcionalidade [headercolor: #6A1B9A] {
   id uuid [pk]
-  funcionalidade varchar(100) [not null, unique]
+  funcionalidade varchar(100) [not null, unique, note: 'Seeded: plantas | pessoas | produtos | financeiro | perfil | planta_admin | seguranca | compliance | moderacao | revisor_botanico | entrega_local | entrega_correios | entrega_retirada. As entrega_* (uma por frete_metodo da compra) autorizam o hand-off das entregas do grupo daquele método.']
 }
 
 Table acesso [headercolor: #7B1FA2] {
   id uuid [pk]
-  acesso varchar(50) [not null, unique]
+  acesso varchar(50) [not null, unique, note: 'Seeded: visualizar | gerenciar | aprovar | entregar. `entregar` em entrega_* = marcar pedidos do grupo como entregues (gerenciar implica); gerenciar em qualquer entrega_* libera o histórico de entregas.']
 }
 
 Table usuario_commission [headercolor: #4B82B0] {

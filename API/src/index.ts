@@ -74,7 +74,7 @@ import {
     createLocalizacaoBody, localizacaoIdParams, koppenCodeParams,
     produtoIdParams, reprovarProdutoBody, compraIdParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
     produtoImagemParams, addProdutoImagemBody, notificacaoIdParams,
-    createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, setCarrinhoItemBody,
+    createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, setCarrinhoItemBody, comprovantePixBody,
     conversaIdParams, enviarMensagemBody, mensagemParams,
     reportUserBody, denunciaUsuarioIdParams, reviewDenunciaUsuarioBody,
     addGastoBody, updateGastoBody, gastoRestoreParams, gastoAlvoProcessamentoBody, plantioGastoParams, colheitaGastoParams, processamentoGastoParams, plantaGastoParams,
@@ -113,7 +113,7 @@ import {
     listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico,
     createCompra, getCompra, listMinhasCompras, listMinhasVendas,
     listEntregas, listEntregasHistorico,
-    separarCompra, conferirCompra, entregarCompra, reverterCompra, cancelarCompra,
+    separarCompra, conferirCompra, entregarCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, enviarComprovanteCompra,
     listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus, efiPixWebhook,
     getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue,
     addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, reembolsarCompra,
@@ -123,6 +123,8 @@ import {
     requestSementesAutorizacao, listMinhasSementesAutorizacoes, getSementesAutorizacaoStatus,
     listSementesAutorizacoes, approveSementesAutorizacao, rejectSementesAutorizacao, revokeSementesAutorizacao,
     requestVendedorAutorizacao, listMinhasVendedorAutorizacoes, getVendedorTierStatus,
+    requestGrupoVendedorAutorizacao, getGrupoVendedorAutorizacaoStatus, listGrupoVendedorAutorizacoes,
+    approveGrupoVendedorAutorizacao, rejectGrupoVendedorAutorizacao, revokeGrupoVendedorAutorizacao,
     listVendedorAutorizacoes, approveVendedorAutorizacao, rejectVendedorAutorizacao, revokeVendedorAutorizacao,
     purgeVendedorAutorizacaoDocs,
     avaliarFrete, getPlataformaComissao, setPlataformaComissao,
@@ -183,7 +185,7 @@ import {
 import { request2FARecovery, verify2FARecovery, get2FARecoveryStatus } from './controllers/twoFactor.controllers';
 
 // Import image controllers
-import { createImagem, createVideoImagem, deleteImagem, upload, getImagensByUserId } from './controllers/imagens.controllers';
+import { createImagem, createVideoImagem, deleteImagem, upload, uploadComprovante, getImagensByUserId } from './controllers/imagens.controllers';
 
 // Import security dashboard controllers
 import {
@@ -898,6 +900,17 @@ taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/revogar',  ...A, re
 // veredito (quem revisou, quando, resultado) permanece.
 taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/purgar-documentos', ...A, requireGrant('moderacao', 'gerenciar'), purgeVendedorAutorizacaoDocs);
 
+// Grupo vendedor — autorização de venda do GRUPO: o dono solicita, um admin
+// da plataforma (grant moderacao/gerenciar) aprova/rejeita/revoga na aba
+// Grupos do /moderacao. Anúncio grupo-branded exige o grupo aprovado ALÉM da
+// aprovação pessoal de quem anuncia.
+taskRouter.post  ('/auth/grupos/:grupoId/vendedor-autorizacao',        ...A,                                        requestGrupoVendedorAutorizacao);
+taskRouter.get   ('/auth/grupos/:grupoId/vendedor-autorizacao/status', ...A,                                        getGrupoVendedorAutorizacaoStatus);
+taskRouter.get   ('/auth/grupo-vendedor/autorizacao',                  ...A, requireGrant('moderacao', 'gerenciar'), listGrupoVendedorAutorizacoes);
+taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/aprovar',  ...A, requireGrant('moderacao', 'gerenciar'), approveGrupoVendedorAutorizacao);
+taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/rejeitar', ...A, requireGrant('moderacao', 'gerenciar'), rejectGrupoVendedorAutorizacao);
+taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/revogar',  ...A, requireGrant('moderacao', 'gerenciar'), revokeGrupoVendedorAutorizacao);
+
 // Denúncias — moderation queue + review action (same grant gate).
 taskRouter.get   ('/auth/denuncias',                           ...A, requireGrant('moderacao', 'gerenciar'),       listDenuncias);
 taskRouter.post  ('/auth/denuncias/:denunciaId/review',        ...A, requireGrant('moderacao', 'gerenciar'),       reviewDenuncia);
@@ -932,6 +945,13 @@ taskRouter.delete('/auth/carrinho',                          ...A,              
 taskRouter.put   ('/auth/carrinho/itens/:produtoId',         ...A, validateParams(produtoIdParams), validateBody(setCarrinhoItemBody),  setCarrinhoItem);
 taskRouter.delete('/auth/carrinho/itens/:produtoId',         ...A, validateParams(produtoIdParams),                                     removeCarrinhoItem);
 taskRouter.get   ('/auth/compras/:compraId',         ...A, validateParams(compraIdParams),                        getCompra);
+// Modo PAGAMENTO_MANUAL: o comprador anexa o comprovante do Pix ao pedido
+// (imagem já enviada via POST /imagens) e o vendedor dá a baixa depois de
+// conferir; 403 nos outros modos.
+taskRouter.post  ('/auth/compras/:compraId/comprovante', ...A, validateParams(compraIdParams), validateBody(comprovantePixBody), anexarComprovanteCompra);
+// Upload + vínculo numa chamada só (multipart, aceita imagem ou PDF).
+taskRouter.post  ('/auth/compras/:compraId/comprovante/arquivo', ...A, uploadImageLimiter, validateParams(compraIdParams), uploadComprovante.single('file'), enviarComprovanteCompra);
+taskRouter.post  ('/auth/compras/:compraId/confirmar-pagamento', ...A, validateParams(compraIdParams),            confirmarPagamentoCompra);
 taskRouter.post  ('/auth/compras/:compraId/separar', ...A, validateParams(compraIdParams),                        separarCompra);
 taskRouter.post  ('/auth/compras/:compraId/conferir',...A, validateParams(compraIdParams),                        conferirCompra);
 taskRouter.post  ('/auth/compras/:compraId/entregar',...A, validateParams(compraIdParams),                        entregarCompra);

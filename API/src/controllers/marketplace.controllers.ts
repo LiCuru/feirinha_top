@@ -8,8 +8,11 @@ import { NotificacaoService } from '../services/marketplace/notificacaoService';
 import { ChatService } from '../services/marketplace/chatService';
 import { RealtimeBus, RealtimePayload } from '../services/marketplace/realtimeBus';
 import { EfiPixService } from '../services/marketplace/efiPixService';
+import { PixManualService } from '../services/marketplace/pixManualService';
+import { ImageService } from '../services/content/imageService';
 import { SementesAutorizacaoService } from '../services/marketplace/sementesAutorizacaoService';
 import { VendedorAutorizacaoService } from '../services/marketplace/vendedorAutorizacaoService';
+import { GrupoVendedorAutorizacaoService } from '../services/marketplace/grupoVendedorAutorizacaoService';
 import { PlataformaComissaoService } from '../services/marketplace/plataformaComissaoService';
 import { RepasseService } from '../services/marketplace/repasseService';
 import { FreteService } from '../services/marketplace/freteService';
@@ -267,7 +270,11 @@ export const getPagamentoModo = async (_req: Request, res: Response): Promise<vo
   const dias = Number(process.env.MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS ?? 3);
   res.json({
     simulado: EfiPixService.isFake(),
-    configurado: EfiPixService.isConfigured(),
+    // Modo manual (sem PSP): comprador paga direto na chave do vendedor e o
+    // vendedor dá a baixa — o front troca as instruções do modal do Pix e
+    // mostra o "Confirmar pagamento" em Vendas feitas.
+    manual: PixManualService.isEnabled(),
+    configurado: EfiPixService.isConfigured() || PixManualService.isEnabled(),
     devolucao_auto_aceite_dias: Number.isFinite(dias) && dias > 0 ? dias : null,
   });
 };
@@ -476,6 +483,45 @@ export const separarCompra = async (req: Request, res: Response): Promise<void> 
   } catch (e) { handleServiceError(e, res); }
 };
 
+/**
+ * Comprador anexa o comprovante do Pix ao pedido (modo PAGAMENTO_MANUAL).
+ * A imagem já subiu por POST /imagens; aqui só entra o vínculo. Autorização
+ * (comprador, upload próprio, pedido pending) fica no service.
+ */
+export const anexarComprovanteCompra = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.anexarComprovante(req.params.compraId, userId, req.body.imagem_id));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/**
+ * Upload + vínculo do comprovante numa chamada só (multipart). Aceita imagem
+ * OU PDF (uploadComprovante nas rotas); o arquivo vira uma linha de `imagem`
+ * na pasta 'comprovantes' e o vínculo passa pelo mesmo anexarComprovante.
+ */
+export const enviarComprovanteCompra = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
+    const imagem = await ImageService.createComprovante({ file: req.file, userId });
+    res.json(await CompraService.anexarComprovante(req.params.compraId, userId, imagem.id));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/**
+ * Baixa manual do Pix (modo PAGAMENTO_MANUAL): o vendedor conferiu o
+ * comprovante — anexado ao pedido ou recebido por fora (WhatsApp) — e
+ * confirma o recebimento. Autorização (seller party) e gate do modo ficam
+ * no service.
+ */
+export const confirmarPagamentoCompra = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.confirmarPagamento(req.params.compraId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 export const conferirCompra = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
@@ -486,7 +532,11 @@ export const conferirCompra = async (req: Request, res: Response): Promise<void>
 export const entregarCompra = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await CompraService.marcarEntregue(req.params.compraId, userId));
+    // Código de rastreio e custo pago nos Correios, opcionais (método
+    // correios) — validação no service.
+    const rastreio = typeof req.body?.rastreio === 'string' ? req.body.rastreio : null;
+    const custoFrete = typeof req.body?.frete_custo_real === 'number' ? req.body.frete_custo_real : null;
+    res.json(await CompraService.marcarEntregue(req.params.compraId, userId, rastreio, custoFrete));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -709,7 +759,14 @@ export const streamEvents = async (req: Request, res: Response): Promise<void> =
 // ── Pagamento (status + webhook) ────────────────────────────────────────────
 
 export const getPagamentoStatus = async (_req: Request, res: Response): Promise<void> => {
-  res.json({ pix_efi_configurado: EfiPixService.isConfigured() });
+  // `pix_configurado` é o que o checkout consulta: pagamento disponível via
+  // Efí OU via modo manual (piloto) — no manual a cobrança é um BR Code
+  // estático direto para a chave do vendedor/grupo, sem PSP, então a Efí não
+  // é requisito. `pix_efi_configurado` segue reportando só a Efí.
+  res.json({
+    pix_configurado: PixManualService.isEnabled() || EfiPixService.isConfigured(),
+    pix_efi_configurado: EfiPixService.isConfigured(),
+  });
 };
 
 // Efí PIX webhook — no session auth (Efí calls it). Inbound is authorized by an
@@ -852,6 +909,56 @@ export const revokeVendedorAutorizacao = async (req: Request, res: Response): Pr
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     res.json(await VendedorAutorizacaoService.revoke(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Grupo vendedor — autorização de venda do GRUPO (dono solicita, admin
+// aprova). Mesmo ciclo da fila pessoal acima; as duas se compõem. ───────────
+
+/** Dono do grupo solicita a autorização de venda do grupo. */
+export const requestGrupoVendedorAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const observacao = typeof req.body?.observacao === 'string' ? req.body.observacao : null;
+    res.status(201).json(await GrupoVendedorAutorizacaoService.request(req.params.grupoId, userId, observacao));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Status corrente da autorização do grupo (membros veem; dono pode solicitar). */
+export const getGrupoVendedorAutorizacaoStatus = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await GrupoVendedorAutorizacaoService.statusDoGrupo(req.params.grupoId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Fila de moderação (grant moderacao/gerenciar). `?status=pendente` = a revisar. */
+export const listGrupoVendedorAutorizacoes = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const status = typeof req.query.status === 'string' ? req.query.status : null;
+    res.json(await GrupoVendedorAutorizacaoService.list({ status }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const approveGrupoVendedorAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await GrupoVendedorAutorizacaoService.approve(req.params.autorizacaoId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const rejectGrupoVendedorAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await GrupoVendedorAutorizacaoService.reject(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const revokeGrupoVendedorAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await GrupoVendedorAutorizacaoService.revoke(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
   } catch (e) { handleServiceError(e, res); }
 };
 

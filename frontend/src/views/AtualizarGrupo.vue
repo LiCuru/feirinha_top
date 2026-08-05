@@ -367,6 +367,41 @@
                             </n-button>
                         </div>
 
+                        <!-- Autorização de venda do GRUPO: o dono solicita e
+                             um admin da plataforma aprova (aba Grupos do
+                             /moderacao). Sem ela, anúncios grupo-branded são
+                             recusados — e quem anuncia também precisa do
+                             próprio cadastro de vendedor aprovado. -->
+                        <div class="grupo-campo-titulo">Autorização de venda do grupo</div>
+                        <p class="split-explicacao">
+                            Para anunciar com a marca do grupo, o grupo precisa da
+                            autorização da plataforma: quem criou o grupo solicita, e um
+                            administrador revisa.
+                        </p>
+                        <template v-if="vendaGrupoStatus">
+                            <n-tag v-if="vendaGrupoStatus.autorizado" type="success">Grupo autorizado a vender</n-tag>
+                            <n-tag v-else-if="vendaGrupoStatus.ultima?.status === 'pendente'" type="warning">Solicitação em análise pela plataforma</n-tag>
+                            <template v-else>
+                                <n-tag>Ainda não autorizado</n-tag>
+                                <p
+                                    v-if="vendaGrupoStatus.ultima?.rejection_reason"
+                                    class="split-explicacao"
+                                    style="margin-top: 6px;"
+                                >
+                                    <strong>Motivo da última decisão:</strong>
+                                    {{ vendaGrupoStatus.ultima.rejection_reason }}
+                                </p>
+                                <div v-if="vendaGrupoStatus.pode_solicitar" class="salvar-centro" style="margin-top: 8px;">
+                                    <n-button type="primary" :loading="solicitandoVendaGrupo" @click="solicitarVendaGrupo">
+                                        Solicitar autorização de venda
+                                    </n-button>
+                                </div>
+                                <p v-else class="split-explicacao" style="margin-top: 6px;">
+                                    Peça a quem criou o grupo para solicitar a autorização.
+                                </p>
+                            </template>
+                        </template>
+
                         <div class="grupo-campo-titulo">Comissão do grupo</div>
                         <p class="split-explicacao">
                             Em cada venda com a marca do grupo, esta porcentagem fica com o
@@ -517,7 +552,9 @@ const basicForm = ref({
   // Vitrine pública — o grupo nasce visível, então o default espelha o banco.
   perfil_publico: true,
   // Entrega: ativa + valor (null no backend = não oferece; 0 = grátis).
-  entrega_local_ativa: true,
+  // Desmarcada por default, espelhando o banco — o grupo declara a entrega
+  // na cidade, ela não vem ligada de graça (mesma regra do perfil pessoal).
+  entrega_local_ativa: false,
   entrega_local_valor: 0 as number | null,
   envio_correios: false,
   // Retirada no local: o comprador busca no endereço do grupo.
@@ -538,6 +575,35 @@ const showVendedorAutorizacao = ref(false)
 function onToggleVendedor(v: boolean) {
   basicForm.value.is_vendedor = v
   if (v) showVendedorAutorizacao.value = true
+}
+
+// ── Autorização de venda do GRUPO (dono solicita → admin da plataforma) ─────
+interface VendaGrupoStatus {
+  autorizado: boolean
+  pode_solicitar: boolean
+  ultima: { status: string; rejection_reason: string | null; submitted_at: string } | null
+}
+const vendaGrupoStatus = ref<VendaGrupoStatus | null>(null)
+const solicitandoVendaGrupo = ref(false)
+async function carregarVendaGrupoStatus() {
+  try {
+    const r = await api.get(`/auth/grupos/${grupoId.value}/vendedor-autorizacao/status`)
+    if (r.ok) vendaGrupoStatus.value = await r.json()
+  } catch { /* silencioso — a seção simplesmente não aparece */ }
+}
+async function solicitarVendaGrupo() {
+  solicitandoVendaGrupo.value = true
+  try {
+    const r = await api.post(`/auth/grupos/${grupoId.value}/vendedor-autorizacao`, {})
+    const body = await r.json().catch(() => ({}))
+    if (r.ok) {
+      message.success('Solicitação enviada — a plataforma vai revisar')
+      await carregarVendaGrupoStatus()
+    } else {
+      message.error(body?.error ?? 'Falha ao enviar a solicitação')
+    }
+  } catch { message.error('Erro de conexão') }
+  finally { solicitandoVendaGrupo.value = false }
 }
 
 const pixTypeOptions = [
@@ -945,6 +1011,7 @@ onMounted(async () => {
       loadContatos(),
       loadMembers(),
       loadCatalogs(),
+      carregarVendaGrupoStatus(),
     ])
   } else {
     enderecosLoading.value = false

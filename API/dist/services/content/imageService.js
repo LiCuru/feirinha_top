@@ -118,6 +118,48 @@ class ImageService {
         return novaImagem;
     }
     /**
+     * Comprovante de pagamento (modo PAGAMENTO_MANUAL) — igual ao createImage,
+     * com duas diferenças:
+     *   • aceita também PDF (comprovante de banco costuma sair em PDF);
+     *   • PDF pula a moderação do SightEngine (que analisa pixels, não
+     *     documentos) — imagens continuam passando por ela.
+     * O arquivo vai para a pasta 'comprovantes' no Spaces e vira uma linha de
+     * `imagem` comum (mime_type discrimina o PDF no front).
+     */
+    static async createComprovante(data) {
+        const { file, userId } = data;
+        if (!file)
+            throw new errorHandler_1.ValidationError('Nenhum arquivo foi enviado');
+        if (!file.buffer || file.buffer.length === 0)
+            throw new errorHandler_1.ValidationError('Arquivo inválido ou vazio');
+        if (!spacesService_1.SpacesService.isConfigured()) {
+            throw new errorHandler_1.ValidationError('Serviço de armazenamento não está configurado. Contate o administrador.');
+        }
+        const isPdf = file.mimetype.toLowerCase() === 'application/pdf';
+        if (!isPdf) {
+            const moderationResult = await moderationService_1.ModerationService.moderateImage(file.buffer, file.mimetype);
+            if (!moderationResult.approved || moderationResult.flagged) {
+                throw new errorHandler_1.ValidationError(`Imagem rejeitada: ${moderationResult.reason || 'Conteúdo inapropriado detectado'}`);
+            }
+        }
+        const fileName = this.generateSecureFilename(file.originalname || (isPdf ? 'comprovante.pdf' : 'comprovante.jpg'));
+        const spacesResult = await spacesService_1.SpacesService.uploadFile({
+            buffer: file.buffer,
+            filename: fileName,
+            mimetype: file.mimetype,
+            isPublic: true,
+            folder: 'comprovantes',
+        });
+        return prismaClient_1.prisma.imagem.create({
+            data: {
+                imagem_url: spacesResult.cdnUrl || spacesResult.url,
+                uploaded_by: userId,
+                file_size: file.size,
+                mime_type: file.mimetype,
+            },
+        });
+    }
+    /**
      * Create an "image" row that represents a YouTube video. No file is uploaded
      * and no SightEngine moderation runs (it's an external link, not pixels we
      * host): we validate the URL is YouTube, store the canonical watch URL in

@@ -339,7 +339,8 @@ describe('ProdutoVendaService', () => {
         });
 
         it('Correios mantém o anúncio visível fora da área', async () => {
-            const p = await novoProduto({ enviavel_correios: true });
+            // Peso obrigatório em anúncio enviável — o frete é cotado por ele.
+            const p = await novoProduto({ enviavel_correios: true, peso_gramas: 350 });
             await prisma.usuario.update({ where: { id: vendedor.id }, data: { envio_correios: true } });
 
             const outraCidade = await ProdutoVendaService.search({
@@ -1374,13 +1375,17 @@ describe('Refund — state guards (Phase 9)', () => {
         await expect(CompraService.refund(compra.id, vendedor.id)).rejects.toThrow();
     });
 
-    it('requires the original endToEndId from the webhook to refund', async () => {
+    it('requires the original endToEndId from the webhook to refund (PSP configurado)', async () => {
         jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf', status: 'DEVOLVIDO' } as any);
+        // O guard do endToEndId só vale quando EXISTE PSP para devolver por
+        // ele — sem Efí configurada (o default do ambiente de teste) o refund
+        // cai no caminho sem-PSP e fecha como 'MANUAL' de propósito.
+        jest.spyOn(EfiPixService, 'isConfigured').mockReturnValue(true);
         const p = await novoProduto();
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         // Webhook arrives without an e2e id — that field is what /devolucao expects to anchor to.
         await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid }] });
-        await expect(CompraService.refund(compra.id, vendedor.id)).rejects.toThrow();
+        await expect(CompraService.refund(compra.id, vendedor.id)).rejects.toThrow(/endToEndId/i);
     });
 });
 

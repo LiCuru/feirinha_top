@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory, type RouteLocationRaw, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from './stores/AuthStore'
+import { api } from './utils/api'
+import { setGrupoContexto } from './stores/GrupoContexto'
 
 // All route components are lazy-loaded: each `() => import('./views/X.vue')`
 // becomes its own chunk that Vite fetches only when the route is first visited,
@@ -17,6 +19,9 @@ declare module 'vue-router' {
     requiresModeration?: boolean
     requiresFinanceiro?: boolean
     requiresGuest?: boolean
+    /** Página de um grupo específico (/grupos/:grupoId…): quem não participa
+     *  de NENHUM grupo é redirecionado ao espaço pessoal (perfil). */
+    grupoScoped?: boolean
   }
 }
 
@@ -38,11 +43,11 @@ const routes: RouteRecordRaw[] = [
   // sub-view. Preserving the URL (`/grupos`) keeps any external links and
   // the swipe-between-tabs behavior intact.
   { path: '/grupos',          name: 'grupos',          component: () => import('./views/AtualizarPerfil.vue'),   meta: { requiresAuth: true } },
-  { path: '/grupos/:grupoId', name: 'atualizar-grupo', component: () => import('./views/AtualizarGrupo.vue'),    meta: { requiresAuth: true } },
+  { path: '/grupos/:grupoId', name: 'atualizar-grupo', component: () => import('./views/AtualizarGrupo.vue'),    meta: { requiresAuth: true, grupoScoped: true } },
   // The grupo's profile ("Nosso perfil") — same host component as the settings
   // view; AtualizarGrupo switches on `route.name` (mirrors how MinhasPlantas
   // hosts perfil-especie/gastos).
-  { path: '/grupos/:grupoId/perfil', name: 'grupo-perfil', component: () => import('./views/AtualizarGrupo.vue'), meta: { requiresAuth: true } },
+  { path: '/grupos/:grupoId/perfil', name: 'grupo-perfil', component: () => import('./views/AtualizarGrupo.vue'), meta: { requiresAuth: true, grupoScoped: true } },
   { path: '/plantas',           name: 'plantas',           component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },
   { path: '/plantas/:plantaId', name: 'atualizar-planta',  component: () => import('./views/AtualizarPlanta.vue'),  meta: { requiresAuth: true } },
   // perfil-especie now lives as a sub-tab inside MinhasPlantas — same host
@@ -57,6 +62,9 @@ const routes: RouteRecordRaw[] = [
   // two ZARC tools (o-que-plantar / risco-zarc-especie) below.
   { path: '/zarc',              name: 'zarc',              component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },
   { path: '/mercado',           name: 'mercado',           component: () => import('./views/Mercado.vue'),          meta: { requiresAuth: true } },
+  // Share target (PWA): o app do banco compartilha o comprovante para cá —
+  // ver public/manifest.webmanifest (share_target) e public/sw.js.
+  { path: '/comprovante-compartilhado', name: 'comprovante-compartilhado', component: () => import('./views/ComprovanteCompartilhado.vue'), meta: { requiresAuth: true } },
   { path: '/produto/:id',       name: 'produto',           component: () => import('./views/ProdutoDetalhe.vue'),   meta: { requiresAuth: true } },
   { path: '/o-que-plantar',     name: 'o-que-plantar',     component: () => import('./views/OQuePlantar.vue'),      meta: { requiresAuth: true } },
   { path: '/risco-zarc-especie', name: 'risco-zarc-especie', component: () => import('./views/RiscoZarcEspecie.vue'), meta: { requiresAuth: true } },
@@ -117,6 +125,20 @@ router.beforeEach(async (to) => {
   }
   if (to.meta.requiresFinanceiro && !authStore.hasFinanceiroAccess) {
     return { name: 'perfil' }
+  }
+  // Link de grupo aberto por quem não participa de NENHUM grupo (ex.: link
+  // colado no WhatsApp): em vez de uma tela de grupo vazia/quebrada, cai no
+  // espaço pessoal equivalente. Também limpa um contexto de grupo órfão que
+  // tenha ficado no localStorage (ex.: saiu do grupo por outro aparelho).
+  if (to.meta.grupoScoped && authStore.isAuthenticated) {
+    try {
+      const r = await api.get('/auth/grupos')
+      const grupos = r.ok ? await r.json() : null
+      if (Array.isArray(grupos) && grupos.length === 0) {
+        setGrupoContexto(null)
+        return { name: 'perfil' }
+      }
+    } catch { /* rede indisponível — deixa a view lidar com o erro da API */ }
   }
   if (to.meta.requiresGuest && authStore.isAuthenticated) {
     // Already signed in and asking for /login — same landing page as a fresh

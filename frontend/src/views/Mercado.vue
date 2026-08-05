@@ -83,13 +83,14 @@
           <div class="container search-container">
             <n-input v-model:value="busca" placeholder="Buscar produtos…" clearable @update:value="onBuscaInput" />
           </div>
-          <!-- Pin de localização: define a região do comprador antes de
-               oferecer os produtos, para os selos de entrega local e retirada
-               no local só aparecerem em quem realmente atende essa cidade. -->
+          <!-- Pin de localização: OBRIGATÓRIO antes de oferecer os produtos —
+               entrega local e retirada no local só valem na região que o
+               vendedor atende, então sem a cidade do comprador a vitrine não
+               tem o que prometer. Filtros e grade só aparecem com pin. -->
           <div class="container">
             <LocalizacaoComprador @mudou="onLocalizacaoMudou" />
           </div>
-          <div class="container">
+          <div v-if="localizacao.temPin" class="container">
             <n-button text size="small" @click="showFiltros = !showFiltros">{{ showFiltros ? 'Ocultar filtros ▴' : 'Filtros ▾' }}</n-button>
             <div v-if="showFiltros" class="filtros">
               <n-input-number v-model:value="precoMin" placeholder="R$ mín" :min="0" size="small" style="width: 100px;" @update:value="aplicarFiltros" />
@@ -98,13 +99,13 @@
               <n-select v-model:value="ordenar" :options="ordenarOptions" size="small" style="width: 150px;" @update:value="aplicarFiltros" />
             </div>
           </div>
-          <div v-if="!pixConfigurado" class="container">
+          <div v-if="localizacao.temPin && !pixConfigurado" class="container">
             <n-alert type="warning" :show-icon="true" size="small">
               Pagamento PIX não está configurado neste servidor — você pode navegar, mas a compra ficará indisponível.
             </n-alert>
           </div>
 
-          <div class="container">
+          <div v-if="localizacao.temPin" class="container">
             <n-spin v-if="loadingProdutos" />
             <n-empty
               v-else-if="produtos.length === 0"
@@ -169,7 +170,7 @@
               >
                 <div class="pedido-topo">
                   <span class="pedido-titulo">{{ nomeVendedorCompra(c) }}</span>
-                  <n-tag size="small" :type="statusType(c.status)" round>{{ statusLabel(c.status) }}</n-tag>
+                  <n-tag size="small" :type="compraStatusType(c)" round>{{ compraStatusLabel(c) }}</n-tag>
                 </div>
                 <div class="pedido-sub">
                   {{ formatBRL(c.total) }} · {{ formatData(c.criado_em) }} ·
@@ -184,6 +185,11 @@
                 <!-- Como o pedido chega: retirada no local aparece aqui como o
                      combinado (frete 0), não como uma linha de frete. -->
                 <div v-if="c.frete" class="pedido-sub">{{ freteResumo(c) }}</div>
+                <!-- Código de rastreio informado por quem postou — a resposta
+                     de "cadê meu pedido?" sem precisar perguntar ao vendedor. -->
+                <div v-if="c.frete?.rastreio" class="pedido-sub">
+                  📮 Rastreio: <strong>{{ c.frete.rastreio }}</strong>
+                </div>
 
                 <!-- The whole listing: every unit bought in this batch. Each
                      title links to the product page (which shows the status if
@@ -218,9 +224,32 @@
                 <!-- Divisão do pagamento (plataforma × grupo × frete × produtor). -->
                 <DivisaoPagamento :divisao="(c as any).divisao ?? null" />
 
+                <!--
+                  Comprovantes do Pix (modo manual) — espelho do card de
+                  Vendas feitas: histórico append-only, o conferido na baixa
+                  marcado, anexos posteriores datados. Anexar fica no botão em
+                  .pedido-acoes abaixo, sem precisar reabrir o modal do PIX.
+                -->
+                <ComprovantesPix
+                  :comprovantes="c.pix?.comprovantes ?? []"
+                  :pago="c.pix?.status === 'paid'"
+                />
+                <!-- Anexar/trocar comprovante vive SÓ no modal "Pagar com
+                     PIX", junto do QR, e só enquanto o pedido aguarda
+                     pagamento — depois da baixa o histórico acima é leitura:
+                     o que o vendedor conferiu é imutável e nada mais entra
+                     (o servidor recusa igualmente). -->
+
+                <!-- Ações em duas linhas: primeiro o CAMINHO FELIZ do pedido
+                     (pagar + comprovante), depois o resto (cancelar, disputa,
+                     conversa) — o destrutivo não disputa espaço com o fluxo. -->
+                <!-- Ação principal sozinha na linha, CENTRADA — o caminho
+                     feliz do pedido não disputa canto com nada. -->
+                <div v-if="c.pix && c.status === 'pending'" class="pedido-acoes" style="justify-content: center;">
+                  <n-button size="tiny" type="primary" @click="reabrirPix(c)">Pagar com PIX</n-button>
+                </div>
                 <div class="pedido-acoes">
-                  <n-button v-if="c.pix && c.status === 'pending'" size="tiny" type="primary" @click="reabrirPix(c)">Ver PIX</n-button>
-                  <n-button v-if="['pending'].includes(c.status)" size="tiny" tertiary @click="cancelar(c)">Cancelar</n-button>
+                  <n-button v-if="['pending'].includes(c.status)" size="tiny" tertiary type="error" @click="cancelar(c)">Cancelar</n-button>
                   <!--
                     "Não recebi" only while the order is entregue *and* the
                     buyer hasn't already reported. Routes through a confirm
@@ -526,7 +555,7 @@
 
         <!-- ══════════════ ENTREGAS — fila de hand-off ══════════════ -->
         <div v-else-if="venderView === 'entregas'" class="container">
-          <TituloSticky :texto="grupoContexto ? 'Nossas entregas' : 'Entregas'" />
+          <TituloSticky :texto="grupoContexto ? 'Nossas entregas pendentes' : 'Entregas pendentes'" />
 
           <!-- Quantas ainda faltam sair — o número que a pessoa da entrega
                abre esta aba para ver. Sempre o total pendente, não o filtro
@@ -567,7 +596,9 @@
                   <span class="pedido-titulo">{{ nomeUser(e.comprador) }}</span>
                 </div>
                 <div class="pedido-sub">{{ metodoIcone(e.frete_metodo) }} {{ metodoLabel(e.frete_metodo) }}</div>
-                <div v-if="e.endereco" class="pedido-sub">
+                <!-- Retirada: o comprador vem buscar, então o endereço dele
+                     não diz nada a quem entrega — some do card. -->
+                <div v-if="e.endereco && e.frete_metodo !== 'retirada'" class="pedido-sub">
                   📍 {{ e.endereco.resumo }}<template v-if="e.endereco.cep"> · CEP {{ e.endereco.cep }}</template>
                 </div>
               </div>
@@ -588,18 +619,115 @@
         <!-- ══════ ENTREGAS — histórico (quem entregou o quê + a receber) ══════ -->
         <div v-else-if="venderView === 'entregas-historico'" class="container">
           <TituloSticky texto="Histórico de entregas" />
+
+          <!-- Filtro de período — mesmo idioma de Minhas finanças: presets
+               rápidos + intervalo personalizado com dois pickers simples.
+               Fica fora do v-if de loading para o date-picker não desmontar
+               no meio de uma seleção. O recorte é todo no cliente: o GET já
+               devolve o histórico inteiro. -->
+          <div class="hist-filtro">
+            <div class="filtro-presets">
+              <n-button size="small" :type="histPreset === '7' ? 'primary' : 'default'" @click="aplicarHistPreset(7)">7 dias</n-button>
+              <n-button size="small" :type="histPreset === '30' ? 'primary' : 'default'" @click="aplicarHistPreset(30)">30 dias</n-button>
+              <n-button size="small" :type="histPreset === 'all' ? 'primary' : 'default'" @click="aplicarHistPreset('all')">Tudo</n-button>
+            </div>
+            <div class="filtro-datas">
+              <n-date-picker
+                v-model:value="histFromDate"
+                type="date"
+                size="small"
+                clearable
+                input-readonly
+                format="dd/MM/yyyy"
+                placeholder="Início"
+                style="flex: 1;"
+                @update:value="onHistDateChange"
+              />
+              <span class="filtro-sep">→</span>
+              <n-date-picker
+                v-model:value="histToDate"
+                type="date"
+                size="small"
+                clearable
+                input-readonly
+                format="dd/MM/yyyy"
+                placeholder="Fim"
+                style="flex: 1;"
+                @update:value="onHistDateChange"
+              />
+            </div>
+          </div>
+
           <n-spin v-if="loadingHistoricoEntregas" />
           <n-empty v-else-if="entregasHistorico.length === 0" description="Nenhuma entrega concluída ainda" />
           <template v-else>
+            <!-- Mesmo idioma do contador da fila, mas aqui ele responde aos
+                 filtros: quantas entregas estão no recorte atual (período +
+                 método + entregador) e quanto de frete vira repasse a quem
+                 entregou nesse mesmo recorte. -->
+            <div class="entregas-contador">
+              <strong>{{ historicoFiltrado.length }}</strong>
+              {{ historicoFiltrado.length === 1 ? 'entrega concluída' : 'entregas concluídas' }}
+              <span class="contador-sep">·</span>
+              <strong class="entregador-valor-total">{{ formatBRL(histTotalAReceber) }}</strong> a repassar
+              <template v-if="histTotalCorreios > 0">
+                <span class="contador-sep">·</span>
+                <strong class="correios-valor-total">{{ formatBRL(histTotalCorreios) }}</strong> em Correios
+              </template>
+            </div>
+
+            <!-- Chips por método de entrega — mesma linguagem da fila de
+                 Nossas entregas; a contagem respeita o período escolhido. -->
+            <div class="status-filter-row">
+              <n-tag
+                v-for="opt in histFilterOptions"
+                :key="opt.value ?? 'all'"
+                :checked="histMetodoFiltro === opt.value"
+                checkable
+                round
+                size="small"
+                @update:checked="(v: boolean) => histMetodoFiltro = v ? opt.value : null"
+              >
+                {{ opt.label }} <span class="status-filter-count">({{ opt.count }})</span>
+              </n-tag>
+            </div>
+
+            <!-- Chips por entregador — a versão explícita do "separar por
+                 quem entregou" (tocar num card do resumo faz o mesmo);
+                 contagem sobre o recorte período + método. -->
+            <div class="status-filter-row">
+              <n-tag
+                v-for="opt in entregadorFilterOptions"
+                :key="opt.value ?? 'todos'"
+                :checked="histEntregadorFiltro === opt.value"
+                checkable
+                round
+                size="small"
+                @update:checked="(v: boolean) => histEntregadorFiltro = v ? opt.value : null"
+              >
+                {{ opt.label }} <span class="status-filter-count">({{ opt.count }})</span>
+              </n-tag>
+            </div>
+
             <!-- Resumo por entregador — quem entregou quantas de cada tipo e
                  quanto tem a receber. Só o frete das entregas na cidade vira
                  repasse ao entregador (retirada não tem frete; o frete de
-                 Correios paga a postagem). -->
+                 Correios paga a postagem). Cada card também é o filtro
+                 "separar por quem entregou": tocar separa a lista abaixo
+                 nas entregas daquela pessoa, tocar de novo desfaz. -->
             <div class="lista entregadores-resumo">
               <div
-                v-for="(r, i) in entregadoresResumo"
-                :key="r.entregador?.id ?? `sistema-${i}`"
+                v-for="r in entregadoresResumo"
+                :key="r.chave"
                 class="batch-card entregador-card"
+                :class="{ 'entregador-ativo': histEntregadorFiltro === r.chave }"
+                role="button"
+                tabindex="0"
+                :aria-pressed="histEntregadorFiltro === r.chave"
+                :title="histEntregadorFiltro === r.chave ? 'Mostrar todas as entregas' : 'Ver só as entregas dessa pessoa'"
+                @click="toggleEntregadorFiltro(r.chave)"
+                @keydown.enter.prevent="toggleEntregadorFiltro(r.chave)"
+                @keydown.space.prevent="toggleEntregadorFiltro(r.chave)"
               >
                 <div class="pedido-topo">
                   <span class="pedido-titulo">{{ r.entregador ? nomeUser(r.entregador) : 'Sistema' }}</span>
@@ -612,8 +740,13 @@
               </div>
             </div>
 
-            <div class="lista">
-              <div v-for="e in entregasHistorico" :key="e.id" class="batch-card entrega-card">
+            <n-empty v-if="historicoFiltrado.length === 0" description="Nenhuma entrega nesse recorte" />
+            <div v-else class="lista">
+              <!-- Mesmo card da fila de Nossas entregas (comprador, método,
+                   endereço com CEP), mais o que só o histórico tem: os itens
+                   da compra e a trilha completa do workflow — quem separou,
+                   quem conferiu e quem entregou, cada passo com sua data. -->
+              <div v-for="e in historicoFiltrado" :key="e.id" class="batch-card entrega-card">
                 <div class="entrega-info">
                   <div class="pedido-topo">
                     <span class="pedido-titulo">{{ nomeUser(e.comprador) }}</span>
@@ -621,10 +754,35 @@
                   <div class="pedido-sub">
                     {{ metodoIcone(e.frete_metodo) }} {{ metodoLabel(e.frete_metodo) }}
                     <template v-if="e.entregue_em"> · {{ formatData(e.entregue_em) }}</template>
+                    <!-- Quanto essa postagem custou; o frete de entrega na
+                         cidade aparece na linha do entregador (é repasse). -->
+                    <template v-if="e.frete_metodo === 'correios' && e.frete_valor != null">
+                      · {{ formatBRL(e.frete_valor) }} de postagem
+                    </template>
                   </div>
-                  <div v-if="e.endereco" class="pedido-sub">📍 {{ e.endereco.resumo }}</div>
+                  <!-- Mesma regra da fila: em retirada o endereço não é
+                       parte da entrega, então não aparece no histórico. -->
+                  <div v-if="e.endereco && e.frete_metodo !== 'retirada'" class="pedido-sub">
+                    📍 {{ e.endereco.resumo }}<template v-if="e.endereco.cep"> · CEP {{ e.endereco.cep }}</template>
+                  </div>
+                  <!-- Código de rastreio informado na postagem (correios). -->
+                  <div v-if="e.frete_rastreio" class="pedido-sub">
+                    📮 Rastreio: {{ e.frete_rastreio }}
+                  </div>
+                  <ul v-if="e.itens?.length" class="entrega-itens">
+                    <li v-for="it in e.itens" :key="it.id">
+                      <span class="entrega-item-nome">{{ it.titulo || 'Item' }}</span>
+                      <span class="entrega-item-qtd">{{ it.quantidade }}{{ it.unidade ? ' ' + it.unidade : '' }}</span>
+                    </li>
+                  </ul>
+                  <div v-if="e.workflow?.separado" class="pedido-sub">
+                    🧺 Separado por {{ e.workflow.separado.por ? nomeUser(e.workflow.separado.por) : 'sistema' }}<template v-if="e.workflow.separado.em"> · {{ formatData(e.workflow.separado.em) }}</template>
+                  </div>
+                  <div v-if="e.workflow?.conferido" class="pedido-sub">
+                    ☑ Conferido por {{ e.workflow.conferido.por ? nomeUser(e.workflow.conferido.por) : 'sistema' }}<template v-if="e.workflow.conferido.em"> · {{ formatData(e.workflow.conferido.em) }}</template>
+                  </div>
                   <div class="pedido-sub">
-                    ✔ por {{ e.entregador ? nomeUser(e.entregador) : 'sistema' }}
+                    ✔ Entregue por {{ e.entregador ? nomeUser(e.entregador) : 'sistema' }}
                     <template v-if="e.frete_metodo === 'local' && e.frete_valor != null"> · {{ formatBRL(e.frete_valor) }}</template>
                   </div>
                 </div>
@@ -688,7 +846,10 @@
                 <div class="pedido-topo">
                   <span class="pedido-titulo">{{ nomeUser(c.comprador) }}</span>
                   <span class="status-tags">
-                    <n-tag size="small" :type="statusType(c.status)" round>{{ statusLabel(c.status) }}</n-tag>
+                    <!-- Jornada do Pix manual (mesmo rótulo dos dois lados):
+                         aguardando comprovante → comprovante enviado →
+                         pagamento confirmado. -->
+                    <n-tag size="small" :type="compraStatusType(c)" round>{{ compraStatusLabel(c) }}</n-tag>
                     <n-tag v-if="temNaoEntregue(c)" size="small" type="error" round>Comprador não recebeu</n-tag>
                   </span>
                 </div>
@@ -766,6 +927,38 @@
                     {{ step.label }}
                   </n-checkbox>
                 </div>
+
+                <!--
+                  Comprovantes do Pix (modo manual) — histórico append-only,
+                  SEMPRE presente quando há algum, em qualquer status: mesmo
+                  depois da baixa a venda mantém os documentos à mão (disputa,
+                  conferência tardia, auditoria). O conferido na baixa fica
+                  marcado; anexos posteriores aparecem datados.
+                -->
+                <ComprovantesPix
+                  :comprovantes="c.pix?.comprovantes ?? []"
+                  :pago="c.pix?.status === 'paid'"
+                />
+                <!--
+                  Modo manual: a venda espera a AÇÃO do vendedor — conferir o
+                  comprovante acima (ou o extrato/WhatsApp) e dar a baixa.
+                -->
+                <template v-if="pagamentoManual && c.status === 'pending'">
+                  <div v-if="!c.pix?.comprovante" class="pedido-sub">
+                    Sem comprovante anexado ainda — confira o extrato ou o WhatsApp antes de confirmar.
+                  </div>
+                  <n-button
+                    size="small"
+                    type="primary"
+                    block
+                    style="margin-bottom: 8px;"
+                    :loading="acaoVendaPendente === c.id"
+                    :disabled="acaoVendaPendente !== null"
+                    @click="pedirConfirmarPagamento(c)"
+                  >
+                    ✅ Confirmar pagamento recebido
+                  </n-button>
+                </template>
 
                 <div class="pedido-acoes">
                   <n-button size="tiny" tertiary @click="abrirAuditoria(c)">🕘 Histórico</n-button>
@@ -854,10 +1047,67 @@
             <div class="campo">
               <label class="campo-label">PIX copia e cola</label>
               <n-input :value="pixCompra.pix.copia_cola ?? ''" type="textarea" readonly :autosize="{ minRows: 2, maxRows: 4 }" />
-              <n-button size="small" tertiary style="margin-top: 6px;" @click="copiar(pixCompra.pix.copia_cola)">Copiar código</n-button>
+              <n-space style="margin-top: 6px;">
+                <n-button size="small" tertiary @click="copiar(pixCompra.pix.copia_cola)">Copiar código</n-button>
+              </n-space>
             </div>
+            <!-- Modo manual: quem confirma é o vendedor, depois do comprovante.
+                 O QR/copia e cola já carrega a chave do vendedor — não a
+                 expomos solta para não induzir transferência manual digitada
+                 (valor/campo errados). -->
+            <n-alert v-if="pagamentoManual" type="info" :show-icon="false" style="margin-bottom: 8px;">
+              Pague pelo QR ou copia e cola.
+              Depois de pagar, anexe a foto do comprovante aqui — o pedido segue
+              assim que o vendedor confirmar o recebimento.
+            </n-alert>
+            <!-- O que o comprador já anexou, visível inline (histórico
+                 append-only) — mesma visão do card de Compras feitas. -->
+            <ComprovantesPix
+              v-if="pagamentoManual"
+              :comprovantes="pixCompra.pix.comprovantes ?? []"
+              :pago="pixCompra.pix.status === 'paid'"
+            />
+            <!-- Anexar/trocar só ENQUANTO o pagamento pende: depois da baixa o
+                 comprovante é o documento que respaldou a confirmação do
+                 vendedor — trocá-lo reescreveria o que foi conferido. O
+                 servidor também recusa (anexarComprovante). -->
+            <input
+              v-if="pagamentoManual && pixCompra.pix.status !== 'paid'"
+              :id="'comprovante-modal-' + pixCompra.id"
+              type="file"
+              accept="image/*,application/pdf"
+              style="display: none"
+              @change="anexarComprovante(pixCompra, $event)"
+            />
+            <n-button
+              v-if="pagamentoManual && pixCompra.pix.status !== 'paid'"
+              block
+              :type="pixCompra.pix.comprovante ? 'default' : 'primary'"
+              tag="label"
+              :for="'comprovante-modal-' + pixCompra.id"
+              :loading="enviandoComprovante === pixCompra.id"
+              :disabled="enviandoComprovante !== null"
+              style="margin-bottom: 8px;"
+            >
+              📎 {{ pixCompra.pix.comprovante ? 'Trocar comprovante' : 'Anexar comprovante' }}
+            </n-button>
+            <n-button
+              v-if="pagamentoManual && waComprovanteLink(pixCompra)"
+              block
+              tertiary
+              tag="a"
+              :href="waComprovanteLink(pixCompra)!"
+              target="_blank"
+              style="margin-bottom: 8px;"
+            >
+              📱 Ou enviar pelo WhatsApp
+            </n-button>
             <div class="pix-total">Total: {{ formatBRL(pixCompra.total) }}</div>
-            <n-button block :loading="atualizandoPix" @click="atualizarPix">Já paguei — atualizar status</n-button>
+            <!-- Só faz sentido com PSP/webhook (Efí): o refetch pesca a
+                 confirmação automática. No modo manual quem muda o status é a
+                 BAIXA do vendedor — clicar aqui só devolveria "ainda não
+                 identificado" e confundiria. -->
+            <n-button v-if="!pagamentoManual" block :loading="atualizandoPix" @click="atualizarPix">Já paguei — atualizar status</n-button>
           </template>
         </template>
       </n-modal>
@@ -1012,9 +1262,9 @@
         </div>
 
         <div v-if="novoForm.enviavel_correios" class="campo">
-          <label class="campo-label">Peso e embalagem (por unidade — usados na cotação do frete)</label>
+          <label class="campo-label">Peso (obrigatório) e embalagem — por unidade, usados na cotação do frete</label>
           <n-space>
-            <n-input-number v-model:value="novoForm.peso_gramas" :min="1" :max="30000" placeholder="500" style="width: 130px;">
+            <n-input-number v-model:value="novoForm.peso_gramas" :min="1" :max="30000" placeholder="peso em g" :status="novoForm.peso_gramas ? undefined : 'error'" style="width: 130px;">
               <template #suffix>g</template>
             </n-input-number>
             <n-input-number v-model:value="novoForm.altura_cm" :min="1" :max="150" placeholder="alt." style="width: 100px;">
@@ -1770,11 +2020,39 @@
             ({{ metodoLabel(entregaToCheckout?.frete_metodo ?? null) }})
             será marcado como <strong>entregue</strong> e o comprador será avisado.
           </span>
+          <!-- Correios: a baixa é a POSTAGEM — quem postou pode colar aqui o
+               código de rastreio do comprovante. Opcional: a baixa funciona
+               sem ele (nem sempre o código sai em mãos). -->
+          <template v-if="entregaToCheckout?.frete_metodo === 'correios'">
+            <n-input
+              v-model:value="rastreioCheckout"
+              size="small"
+              placeholder="Código de rastreio (ex.: AA123456789BR) — opcional"
+              :maxlength="30"
+              :disabled="checkoutPendente !== null"
+            />
+            <!-- O que foi pago no balcão ao postar — card de Frete do Gastos. -->
+            <n-input-number
+              v-model:value="custoCorreiosCheckout"
+              size="small"
+              :min="0"
+              :precision="2"
+              placeholder="Quanto você pagou nos Correios? (R$)"
+              style="width: 100%;"
+              :disabled="checkoutPendente !== null"
+            />
+          </template>
           <div class="confirm-acoes">
             <n-button size="small" secondary :disabled="checkoutPendente !== null" @click="entregaToCheckout = null">
               Voltar
             </n-button>
-            <n-button size="small" type="primary" :loading="checkoutPendente !== null" @click="confirmarCheckout">
+            <n-button
+              size="small"
+              type="primary"
+              :loading="checkoutPendente !== null"
+              :disabled="entregaToCheckout?.frete_metodo === 'correios' && custoCorreiosCheckout == null"
+              @click="confirmarCheckout"
+            >
               Confirmar entrega
             </n-button>
           </div>
@@ -1898,26 +2176,61 @@
         carries the kind + labels; either button or the mask clears it.
       -->
       <n-modal
-        :show="workflowPrompt !== null"
+        :show="workflowShow"
         preset="dialog"
         :type="workflowPrompt?.kind === 'undo' ? 'warning' : 'info'"
         :title="workflowPrompt?.kind === 'undo' ? 'Desfazer etapa?' : 'Confirmar etapa?'"
-        :content="workflowPrompt
-          ? (workflowPrompt.kind === 'undo'
-              ? `Voltar este pedido de “${workflowPrompt.fromLabel}” para “${workflowPrompt.toLabel}”?`
-              : `Marcar este pedido como “${workflowPrompt.label}”? O comprador será notificado.`)
-          : ''"
         :positive-text="workflowPrompt?.kind === 'undo' ? 'Sim, desfazer' : 'Sim, confirmar'"
         negative-text="Cancelar"
         :positive-button-props="{
           type: workflowPrompt?.kind === 'undo' ? 'warning' : 'primary',
-          loading: acaoVendaPendente !== null,
-          disabled: acaoVendaPendente !== null,
+          disabled: workflowPrecisaCustoCorreios && custoCorreiosWorkflow == null,
         }"
         @positive-click="confirmarWorkflow"
         @negative-click="cancelarWorkflow"
         @close="cancelarWorkflow"
         @mask-click="cancelarWorkflow"
+      >
+        <template v-if="workflowPrompt">
+          <p style="margin: 0 0 8px;">
+            {{ workflowPrompt.kind === 'undo'
+              ? `Voltar este pedido de “${workflowPrompt.fromLabel}” para “${workflowPrompt.toLabel}”?`
+              : `Marcar este pedido como “${workflowPrompt.label}”? O comprador será notificado.` }}
+          </p>
+          <!-- Correios: a baixa é a POSTAGEM — registra aqui o que foi pago
+               no balcão. O valor vai para o card de Frete do Gastos (fora
+               dos totais de produção/produto). -->
+          <n-input-number
+            v-if="workflowPrecisaCustoCorreios"
+            v-model:value="custoCorreiosWorkflow"
+            :min="0"
+            :precision="2"
+            placeholder="Quanto você pagou nos Correios? (R$)"
+            style="width: 100%;"
+          />
+        </template>
+      </n-modal>
+
+      <!--
+        Baixa manual do Pix (modo PAGAMENTO_MANUAL) — confirmação antes de
+        marcar como pago: a baixa vende o estoque reservado e notifica o
+        comprador, então só depois de conferir o comprovante × extrato.
+      -->
+      <n-modal
+        :show="confirmarPagShow"
+        preset="dialog"
+        type="info"
+        title="Confirmar pagamento recebido?"
+        :content="confirmarPagCompra
+          ? `Você conferiu que o Pix de ${formatBRL(confirmarPagCompra.pix?.valor ?? confirmarPagCompra.total)} de ${nomeUser(confirmarPagCompra.comprador)} caiu na conta? O pedido vira “pago” e o comprador é notificado.`
+          : ''"
+        positive-text="Sim, recebi o Pix"
+        negative-text="Cancelar"
+        :positive-button-props="{ type: 'primary' }"
+        @positive-click="confirmarPagamentoRecebido"
+        @negative-click="confirmarPagShow = false"
+        @close="confirmarPagShow = false"
+        @mask-click="confirmarPagShow = false"
       />
 
       <!-- ══════════════ CHECKOUT (multi-PIX) MODAL ══════════════ -->
@@ -1933,8 +2246,54 @@
           <DivisaoPagamento :divisao="(c as any).divisao ?? null" />
           <img v-if="c.pix?.qr_code_base64" :src="c.pix.qr_code_base64" class="pix-qr" alt="QR Code PIX" />
           <n-input :value="c.pix?.copia_cola ?? ''" type="textarea" readonly :autosize="{ minRows: 2, maxRows: 3 }" />
+          <!--
+            Modo manual: o Pix cai DIRETO na conta do vendedor/grupo — não há
+            confirmação automática. O comprador precisa saber (1) que pode
+            pagar pela chave se o QR falhar e (2) que o comprovante vai por
+            WhatsApp e o vendedor é quem dá a baixa.
+          -->
+          <n-alert v-if="pagamentoManual && c.pix?.status !== 'paid'" type="info" :show-icon="false" style="margin-top: 8px;">
+            Pague pelo QR ou copia e cola.
+            Depois de pagar, anexe a foto do comprovante aqui — o pedido segue
+            assim que o vendedor confirmar o recebimento.
+          </n-alert>
+          <!-- O que o comprador já anexou, visível inline (histórico
+               append-only) — mesma visão do card de Compras feitas. -->
+          <ComprovantesPix
+            v-if="pagamentoManual"
+            :comprovantes="c.pix?.comprovantes ?? []"
+            :pago="c.pix?.status === 'paid'"
+          />
+          <input
+            :id="'comprovante-' + c.id"
+            type="file"
+            accept="image/*,application/pdf"
+            style="display: none"
+            @change="anexarComprovante(c, $event)"
+          />
           <n-space style="margin-top: 6px;">
             <n-button size="small" tertiary @click="copiar(c.pix?.copia_cola ?? null)">Copiar código</n-button>
+            <n-button
+              v-if="pagamentoManual && c.pix?.status !== 'paid'"
+              size="small"
+              :type="c.pix?.comprovante ? 'default' : 'primary'"
+              tag="label"
+              :for="'comprovante-' + c.id"
+              :loading="enviandoComprovante === c.id"
+              :disabled="enviandoComprovante !== null"
+            >
+              📎 {{ c.pix?.comprovante ? 'Trocar comprovante' : 'Anexar comprovante' }}
+            </n-button>
+            <n-button
+              v-if="pagamentoManual && c.pix?.status !== 'paid' && waComprovanteLink(c)"
+              size="small"
+              tertiary
+              tag="a"
+              :href="waComprovanteLink(c)!"
+              target="_blank"
+            >
+              📱 WhatsApp
+            </n-button>
             <!--
               Sandbox local (EFI_FAKE=true): confirma o pagamento pelo mesmo
               caminho do webhook da Efí. Só aparece quando o servidor está em
@@ -1949,7 +2308,7 @@
             >
               ✅ Simular pagamento
             </n-button>
-            <n-tag v-else-if="c.pix?.status === 'paid'" type="success" size="small">Pago</n-tag>
+            <n-tag v-else-if="c.pix?.status === 'paid'" type="success" size="small">Pagamento confirmado</n-tag>
           </n-space>
         </div>
       </n-modal>
@@ -2045,6 +2404,8 @@ import { acessoDe, podeAprovar, podeEntregar, ENTREGA_FUNCIONALIDADES, type Nive
 import AcessoTag from '../components/AcessoTag.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
 import DivisaoPagamento from '../components/DivisaoPagamento.vue'
+import ComprovantesPix from '../components/ComprovantesPix.vue'
+import { enviarComprovanteArquivo, ehTimeout } from '../utils/comprovante'
 import TituloSticky from '../components/TituloSticky.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { selectOnFocus } from '../utils/selectOnFocus'
@@ -2103,7 +2464,17 @@ interface ProvenanciaRef {
 interface ProvSlide { kind: 'plantio' | 'colheita' | 'processamento'; id: string; imagem_url: string | null; label: string }
 // One selectable record in the link picker (from /auth/plantios|colheitas|processamentos).
 interface ProvenanciaOpcao { id: string; especie_nome: string | null; data: string | null; visibility: string }
-interface PixInfo { status: string; copia_cola: string | null; qr_code_base64: string | null; txid: string | null; valor: number | null }
+interface PixInfo {
+  status: string; copia_cola: string | null; qr_code_base64: string | null; txid: string | null; valor: number | null
+  // Modo manual (PAGAMENTO_MANUAL no servidor): o comprador paga direto na
+  // chave do vendedor/grupo e anexa o comprovante (ou manda no WhatsApp).
+  chave?: string | null
+  contato_whatsapp?: string | null
+  comprovante?: { imagem_url: string | null; enviado_em: string; is_pdf?: boolean } | null
+  // Histórico append-only (mais recente primeiro); `conferido` marca o que já
+  // existia na hora da baixa — ver ComprovantesPix.vue.
+  comprovantes?: { imagem_url: string | null; enviado_em: string; is_pdf?: boolean; conferido?: boolean }[]
+}
 interface CompraItem {
   id: string; titulo: string | null; unidade: string | null; quantidade: number; preco_unitario: number | null
   // Anúncio de origem — cada item da lista vira um link para a página do
@@ -2138,7 +2509,7 @@ interface Compra {
   endereco: EnderecoResumo | null;
   // Combinado de entrega da compra: local (taxa fixa), correios ou retirada
   // (o comprador busca — valor 0). Null em compras antigas / sem endereço.
-  frete: { metodo: string; valor: number | null; servico: string | null; prazo_dias: number | null } | null;
+  frete: { metodo: string; valor: number | null; servico: string | null; prazo_dias: number | null; rastreio: string | null } | null;
   // Per-step summary (latest event per status); the full ordered timeline,
   // including reverts, is `eventos`. Both feed the seller's audit modal.
   workflow: CompraWorkflow;
@@ -2402,6 +2773,57 @@ const checkoutCompras = ref<Compra[]>([])
 const pagamentoSimulado = ref(false)
 const simulandoTxid = ref<string | null>(null)
 
+// ── Modo manual (sem PSP) ───────────────────────────────────────────────────
+// PAGAMENTO_MANUAL=true no servidor: o Pix vai direto para a chave do
+// vendedor/grupo, o comprador manda o comprovante pelo WhatsApp e o VENDEDOR
+// dá a baixa em "Vendas feitas". Muda as instruções dos modais de Pix e
+// habilita o botão "Confirmar pagamento" nas vendas aguardando.
+const pagamentoManual = ref(false)
+
+// Upload do comprovante do Pix (foto OU PDF) numa chamada só: o multipart de
+// /auth/compras/:id/comprovante/arquivo sobe o arquivo e faz o vínculo.
+// Reenvio permitido enquanto o pedido aguarda (o servidor troca o vínculo).
+const enviandoComprovante = ref<string | null>(null)
+
+async function anexarComprovante(c: Compra, e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  enviandoComprovante.value = c.id
+  try {
+    // Upload compartilhado com o fluxo de share target — ver utils/comprovante.
+    const res = await enviarComprovanteArquivo(c.id, file)
+    const atualizado = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(atualizado?.error ?? 'Falha ao enviar o comprovante')
+      // Recusa típica: o pedido foi cancelado/reembolsado enquanto esta tela
+      // estava aberta. Recarrega a lista para o botão desatualizado sumir em
+      // vez de continuar convidando o clique.
+      if (res.status === 400) await loadMinhasCompras()
+      return
+    }
+    message.success('Comprovante enviado — aguardando a confirmação do vendedor')
+    // Reflete o comprovante onde o pedido estiver aberto (checkout ou "Ver PIX").
+    const i = checkoutCompras.value.findIndex((x) => x.id === c.id)
+    if (i >= 0) checkoutCompras.value[i] = atualizado
+    if (pixCompra.value?.id === c.id) pixCompra.value = atualizado
+    await loadMinhasCompras()
+  } catch (err) {
+    message.error(ehTimeout(err)
+      ? 'O envio demorou demais e foi cancelado — verifique a conexão e tente de novo.'
+      : 'Erro ao enviar o comprovante')
+  }
+  finally { enviandoComprovante.value = null; input.value = '' }
+}
+
+/** Link wa.me para o comprador mandar o comprovante, com texto pré-preenchido. */
+function waComprovanteLink(c: Compra): string | null {
+  const numero = (c.pix?.contato_whatsapp ?? '').replace(/\D/g, '')
+  if (!numero) return null
+  const texto = `Olá! Segue o comprovante do Pix do meu pedido na Feirinha (${formatBRL(c.pix?.valor ?? c.total)}).`
+  return `https://wa.me/${numero.length <= 11 ? '55' + numero : numero}?text=${encodeURIComponent(texto)}`
+}
+
 const devolucaoAutoAceiteDias = ref<number | null>(null)
 
 async function carregarModoPagamento() {
@@ -2410,6 +2832,7 @@ async function carregarModoPagamento() {
     if (r.ok) {
       const d = await r.json()
       pagamentoSimulado.value = d?.simulado === true
+      pagamentoManual.value = d?.manual === true
       devolucaoAutoAceiteDias.value = typeof d?.devolucao_auto_aceite_dias === 'number' ? d.devolucao_auto_aceite_dias : null
     }
   } catch { /* sem modo simulado, sem botão */ }
@@ -3076,6 +3499,16 @@ const ordenarOptions = [
 ]
 const unidadeFiltroOptions = [{ label: 'Todas', value: null }, ...unidadeOptions]
 async function loadProdutos() {
+  // Pin obrigatório: sem a cidade do comprador a vitrine não busca nada —
+  // entrega e retirada dependem da região atendida pelo vendedor, então não
+  // há como afirmar que um anúncio chega até ele. O template mostra só o
+  // convite de localização nesse estado.
+  if (!localizacao.temPin) {
+    produtos.value = []
+    produtosTotal.value = 0
+    produtosOcultos.value = 0
+    return
+  }
   loadingProdutos.value = true
   try {
     const params = new URLSearchParams()
@@ -3089,7 +3522,8 @@ async function loadProdutos() {
     params.set('page_size', String(pageSize))
     // Localização pinada do comprador: o backend a usa para decidir se cada
     // anúncio mostra entrega local / retirada no local (só dentro da área
-    // atendida pelo vendedor ou grupo). Sem pin os selos vêm "a confirmar".
+    // atendida pelo vendedor ou grupo). Sempre presente — o guard acima
+    // impede a busca sem pin.
     localizacao.aplicarParams(params)
     const res = await api.get(`/auth/produtos?${params.toString()}`)
     const data = res.ok ? await res.json() : { items: [], total: 0 }
@@ -3412,11 +3846,14 @@ type PendingWorkflow =
   | { kind: 'forward'; compra: Compra; action: WorkflowAction; label: string }
   | { kind: 'undo'; compra: Compra; fromLabel: string; toLabel: string }
 const workflowPrompt = ref<PendingWorkflow | null>(null)
+// Show flag separado do payload — mesmo padrão do confirmarPagShow: a saída
+// do diálogo anima com título/conteúdo intactos em vez de um casco vazio.
+const workflowShow = ref(false)
 // Mobile/system back closes the Vendas-feitas workflow confirmation dialog
 // (advance / undo a sale's status) instead of leaving Mercado.
 const workflowPromptOpen = computed<boolean>({
-  get: () => workflowPrompt.value !== null,
-  set: (v) => { if (!v) workflowPrompt.value = null },
+  get: () => workflowShow.value,
+  set: (v) => { if (!v) workflowShow.value = false },
 })
 useBackButtonClose(workflowPromptOpen)
 
@@ -3439,27 +3876,101 @@ function isStepUndoable(c: Compra, step: WorkflowKey): boolean {
 function pedirAvanco(c: Compra, step: typeof workflowSteps[number]) {
   if (acaoVendaPendente.value || !step.action || !isStepActionable(c, step.key)) return
   workflowPrompt.value = { kind: 'forward', compra: c, action: step.action, label: step.label }
+  custoCorreiosWorkflow.value = null
+  workflowShow.value = true
 }
+// Baixa de entrega correios = postagem: o modal pede o valor pago no balcão
+// antes de confirmar — vira o card de Frete do Gastos.
+const custoCorreiosWorkflow = ref<number | null>(null)
+const workflowPrecisaCustoCorreios = computed(() =>
+  workflowPrompt.value?.kind === 'forward' &&
+  workflowPrompt.value.action === 'entregar' &&
+  workflowPrompt.value.compra.frete?.metodo === 'correios',
+)
 /** Unchecking the current step → ask before stepping the status back one. */
 function pedirDesfazer(c: Compra) {
   if (acaoVendaPendente.value || !podeDesfazer(c)) return
   workflowPrompt.value = { kind: 'undo', compra: c, fromLabel: labelDoStatus(c.status), toLabel: labelDoStatus(statusAnterior(c.status)) }
+  workflowShow.value = true
 }
-function cancelarWorkflow() { workflowPrompt.value = null }
+function cancelarWorkflow() { workflowShow.value = false }
+
+// ── Status de pedidos do modo manual (Compras E Vendas feitas) ──────────────
+// A jornada real do Pix manual é a mesma para os dois lados: aguardando
+// comprovante → comprovante enviado → pagamento confirmado. Um rótulo só,
+// idêntico nas duas telas, para comprador e vendedor falarem do pedido com as
+// mesmas palavras. Pedidos de outros modos (Efí/fake antigos) mantêm os
+// rótulos originais — a chave é o split do próprio pedido.
+function compraManual(c: Compra): boolean {
+  return (c.pix as any)?.split?.modo === 'manual' || pagamentoManual.value
+}
+function compraStatusLabel(c: Compra): string {
+  if (compraManual(c)) {
+    if (c.status === 'pending') return c.pix?.comprovante ? 'comprovante enviado' : 'aguardando comprovante'
+    if (c.status === 'pago') return 'pagamento confirmado'
+  }
+  return statusLabel(c.status)
+}
+function compraStatusType(c: Compra): 'success' | 'warning' | 'error' | 'info' | 'default' {
+  if (compraManual(c) && c.status === 'pending' && c.pix?.comprovante) return 'info'
+  return statusType(c.status)
+}
+
+// ── Baixa manual do pagamento (modo PAGAMENTO_MANUAL) ───────────────────────
+// O comprador pagou direto na chave do vendedor e mandou o comprovante por
+// fora; aqui o vendedor confirma o que conferiu no extrato. Confirmação em
+// modal, como nos passos do workflow — uma baixa errada vende estoque.
+const confirmarPagCompra = ref<Compra | null>(null)
+// Show flag separado do payload: fechar derruba só o flag e o payload fica
+// até a próxima abertura, então a animação de saída ainda tem o conteúdo.
+// Derrubar o payload junto (:show="payload !== null") deixava um "casco"
+// vazio do diálogo (título + botões, sem texto) atravessando a saída —
+// parecia um segundo modal a ser dispensado.
+const confirmarPagShow = ref(false)
+const confirmarPagOpen = computed<boolean>({
+  get: () => confirmarPagShow.value,
+  set: (v) => { if (!v) confirmarPagShow.value = false },
+})
+useBackButtonClose(confirmarPagOpen)
+
+function pedirConfirmarPagamento(c: Compra) {
+  if (acaoVendaPendente.value) return
+  confirmarPagCompra.value = c
+  confirmarPagShow.value = true
+}
+
+async function confirmarPagamentoRecebido() {
+  const c = confirmarPagCompra.value
+  if (!c || acaoVendaPendente.value) return
+  // Fecha na hora: o botão do card assume o loading (acaoVendaPendente) e o
+  // modal não fica aberto sobre a lista durante o POST + refetch.
+  confirmarPagShow.value = false
+  acaoVendaPendente.value = c.id
+  try {
+    const r = await api.post(`/auth/compras/${c.id}/confirmar-pagamento`, {})
+    const data = await r.json().catch(() => ({}))
+    if (r.ok) { message.success('Pagamento confirmado — pedido pago'); await irMinhasVendas() }
+    else message.error(data?.error ?? 'Falha ao confirmar o pagamento')
+  } catch { message.error('Erro de conexão') }
+  finally { acaoVendaPendente.value = null }
+}
 
 /** Runs the confirmed change — forward (separar/conferir/entregar) or undo. */
 async function confirmarWorkflow() {
   const p = workflowPrompt.value
   if (!p || acaoVendaPendente.value) return
+  if (workflowPrecisaCustoCorreios.value && custoCorreiosWorkflow.value == null) return
+  const custo = workflowPrecisaCustoCorreios.value ? custoCorreiosWorkflow.value : null
+  workflowShow.value = false
   acaoVendaPendente.value = p.compra.id
   try {
     const url = p.kind === 'forward'
       ? `/auth/compras/${p.compra.id}/${p.action}`
       : `/auth/compras/${p.compra.id}/reverter`
-    const r = await api.post(url, {})
+    const r = await api.post(url, custo != null ? { frete_custo_real: custo } : {})
     if (r.ok) { message.success(p.kind === 'forward' ? 'Pedido atualizado' : 'Etapa desfeita'); await irMinhasVendas() }
     else message.error('Falha ao atualizar')
-  } finally { acaoVendaPendente.value = null; workflowPrompt.value = null }
+  } finally { acaoVendaPendente.value = null }
 }
 
 // ── Status filter chips above the vendas list ──────────────────────────────
@@ -3467,23 +3978,32 @@ async function confirmarWorkflow() {
 // vendas array so each chip can show e.g. "Pago (3)" — the seller sees
 // where the workload is without having to click through.
 const vendasStatusFiltro = ref<string | null>(null)
+// 'pending' e 'comprovante' são dois baldes DISJUNTOS do mesmo status
+// `pending`: sem × com comprovante anexado — o segundo é a fila de trabalho
+// do vendedor no modo manual ("tem Pix esperando minha conferência").
 const VENDAS_STATUS_OPTIONS: ReadonlyArray<{ label: string; value: string | null }> = [
-  { label: 'Todos',       value: null },
-  { label: 'Pago',        value: 'pago' },
-  { label: 'Separado',    value: 'separado' },
-  { label: 'Conferido',   value: 'conferido' },
-  { label: 'Entregue',    value: 'entregue' },
-  { label: 'Reembolsado', value: 'reembolsado' },
-  { label: 'Cancelado',   value: 'cancelado' },
-  { label: 'Aguardando',  value: 'pending' },
+  { label: 'Todos',                 value: null },
+  { label: 'Comprovante enviado',   value: 'comprovante' },
+  { label: 'Pagamento confirmado',  value: 'pago' },
+  { label: 'Separado',              value: 'separado' },
+  { label: 'Conferido',             value: 'conferido' },
+  { label: 'Entregue',              value: 'entregue' },
+  { label: 'Reembolsado',           value: 'reembolsado' },
+  { label: 'Cancelado',             value: 'cancelado' },
+  { label: 'Aguardando comprovante', value: 'pending' },
 ]
+function vendaNoFiltro(c: Compra, valor: string): boolean {
+  if (valor === 'comprovante') return c.status === 'pending' && !!c.pix?.comprovante
+  if (valor === 'pending') return c.status === 'pending' && !c.pix?.comprovante
+  return c.status === valor
+}
 const vendasFilterOptions = computed(() => VENDAS_STATUS_OPTIONS.map((o) => ({
   ...o,
-  count: o.value == null ? vendas.value.length : vendas.value.filter((c) => c.status === o.value).length,
+  count: o.value == null ? vendas.value.length : vendas.value.filter((c) => vendaNoFiltro(c, o.value!)).length,
 })))
 const vendasFiltradas = computed(() => {
   if (!vendasStatusFiltro.value) return vendas.value
-  return vendas.value.filter((c) => c.status === vendasStatusFiltro.value)
+  return vendas.value.filter((c) => vendaNoFiltro(c, vendasStatusFiltro.value!))
 })
 
 // ── Audit modal — opens on row click, shows every workflow step that fired ─
@@ -3501,7 +4021,7 @@ function abrirAuditoria(c: Compra) {
 /** ghost "—" row. Reembolsado isn't in workflow_at form on the backend, */
 /** so we synthesise it from `c.status` + the venda's vendedor. */
 const ACAO_LABEL: Record<string, string> = {
-  criar: 'Pedido criado', pagar: 'Pago', separar: 'Separado',
+  criar: 'Pedido criado', pagar: 'Pagamento confirmado', separar: 'Separado',
   conferir: 'Conferido', entregar: 'Entregue', cancelar: 'Cancelado', reembolsar: 'Reembolsado',
   solicitar_devolucao: 'Devolução solicitada (CDC art. 49)',
   aceitar_devolucao: 'Devolução aceita pelo vendedor',
@@ -3666,13 +4186,17 @@ interface EntregaPendente {
   endereco: EnderecoResumo | null
   frete_metodo: string | null; frete_valor: number | null; itens_count: number
 }
+interface EntregaPasso { em: string | null; por: UserRef | null }
 interface EntregaFeita {
   id: string; comprador: UserRef | null; endereco: EnderecoResumo | null
   frete_metodo: string | null; frete_valor: number | null
+  frete_rastreio: string | null
+  itens: { id: string; titulo: string | null; quantidade: number; unidade: string | null }[]
   entregue_em: string | null; entregador: UserRef | null
+  workflow: { separado: EntregaPasso | null; conferido: EntregaPasso | null; entregue: EntregaPasso | null } | null
 }
 interface EntregadorResumo {
-  entregador: UserRef | null; total: number
+  chave: string; entregador: UserRef | null; total: number
   por_metodo: Record<string, number>; a_receber: number
 }
 
@@ -3680,7 +4204,6 @@ const entregas = ref<EntregaPendente[]>([])
 const loadingEntregas = ref(false)
 const entregasFiltro = ref<'local' | 'correios' | 'retirada' | null>(null)
 const entregasHistorico = ref<EntregaFeita[]>([])
-const entregadoresResumo = ref<EntregadorResumo[]>([])
 const loadingHistoricoEntregas = ref(false)
 
 const ENTREGA_METODO_LABEL: Record<string, string> = {
@@ -3727,6 +4250,110 @@ const entregasFiltradas = computed(() =>
   entregasFiltro.value ? entregas.value.filter((e) => e.frete_metodo === entregasFiltro.value) : entregas.value,
 )
 
+// ── Histórico: recortes por período / método / entregador ───────────────────
+// Tudo no cliente: o GET devolve o histórico inteiro, então período (mesmo
+// idioma de Minhas finanças: presets + dois pickers simples — dois pickers
+// para fugir da máquina de estados frágil do daterange), método (chips) e
+// entregador (tocar no card do resumo) só fatiam a lista já carregada.
+type HistPreset = '7' | '30' | 'all' | 'custom'
+const histPreset = ref<HistPreset>('all')
+const histFromDate = ref<number | null>(null)
+const histToDate = ref<number | null>(null)
+const histMetodoFiltro = ref<'local' | 'correios' | 'retirada' | null>(null)
+const histEntregadorFiltro = ref<string | null>(null)
+
+function aplicarHistPreset(p: 7 | 30 | 'all') {
+  if (p === 'all') {
+    histPreset.value = 'all'
+    histFromDate.value = null
+    histToDate.value = null
+  } else {
+    histPreset.value = String(p) as HistPreset
+    const end = new Date(); end.setHours(0, 0, 0, 0)
+    const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (p - 1))
+    histFromDate.value = start.getTime()
+    histToDate.value = end.getTime()
+  }
+}
+function onHistDateChange() {
+  histPreset.value = (histFromDate.value || histToDate.value) ? 'custom' : 'all'
+}
+
+const DIA_MS = 24 * 60 * 60 * 1000
+// Período primeiro: contador e chips contam sobre este recorte. Entregas sem
+// carimbo de entrega (evento antigo sem `entregar`) só aparecem no "Tudo" —
+// não há como situá-las num intervalo.
+const historicoPeriodo = computed(() => {
+  const from = histFromDate.value
+  const to = histToDate.value
+  if (from == null && to == null) return entregasHistorico.value
+  return entregasHistorico.value.filter((e) => {
+    if (!e.entregue_em) return false
+    const t = new Date(e.entregue_em).getTime()
+    return (from == null || t >= from) && (to == null || t < to + DIA_MS)
+  })
+})
+const histFilterOptions = computed(() => ([
+  { label: 'Todas', value: null as 'local' | 'correios' | 'retirada' | null, count: historicoPeriodo.value.length },
+  { label: 'Retirada', value: 'retirada' as const, count: historicoPeriodo.value.filter((e) => e.frete_metodo === 'retirada').length },
+  { label: 'Correios', value: 'correios' as const, count: historicoPeriodo.value.filter((e) => e.frete_metodo === 'correios').length },
+  { label: 'Entrega na cidade', value: 'local' as const, count: historicoPeriodo.value.filter((e) => e.frete_metodo === 'local').length },
+]))
+const historicoPorMetodo = computed(() =>
+  histMetodoFiltro.value ? historicoPeriodo.value.filter((e) => e.frete_metodo === histMetodoFiltro.value) : historicoPeriodo.value,
+)
+// Recalculado do recorte período+método (mesma regra do servidor: só o frete
+// das entregas na cidade vira repasse), para os números do resumo baterem com
+// a lista que está na tela. Chave 'sistema' agrupa baixas sem ator.
+const entregadoresResumo = computed<EntregadorResumo[]>(() => {
+  const por = new Map<string, EntregadorResumo>()
+  for (const e of historicoPorMetodo.value) {
+    const chave = e.entregador?.id ?? 'sistema'
+    const r = por.get(chave) ?? {
+      chave, entregador: e.entregador, total: 0,
+      por_metodo: { local: 0, correios: 0, retirada: 0 }, a_receber: 0,
+    }
+    r.total += 1
+    if (e.frete_metodo) r.por_metodo[e.frete_metodo] = (r.por_metodo[e.frete_metodo] ?? 0) + 1
+    if (e.frete_metodo === 'local') r.a_receber = Math.round((r.a_receber + (e.frete_valor ?? 0)) * 100) / 100
+    por.set(chave, r)
+  }
+  return [...por.values()].sort((a, b) => b.total - a.total)
+})
+// Chips de entregador — as opções vêm do resumo (já no recorte
+// período + método), então cada chip carrega a contagem certa.
+const entregadorFilterOptions = computed(() => ([
+  { label: 'Todos', value: null as string | null, count: historicoPorMetodo.value.length },
+  ...entregadoresResumo.value.map((r) => ({
+    label: r.entregador ? nomeUser(r.entregador) : 'Sistema',
+    value: r.chave as string | null,
+    count: r.total,
+  })),
+]))
+const historicoFiltrado = computed(() =>
+  histEntregadorFiltro.value
+    ? historicoPorMetodo.value.filter((e) => (e.entregador?.id ?? 'sistema') === histEntregadorFiltro.value)
+    : historicoPorMetodo.value,
+)
+// O frete que vira repasse dentro do recorte completo (período + método +
+// entregador) — mesma regra de sempre: só entrega na cidade repassa.
+const histTotalAReceber = computed(() =>
+  Math.round(historicoFiltrado.value.reduce(
+    (s, e) => s + (e.frete_metodo === 'local' ? (e.frete_valor ?? 0) : 0), 0,
+  ) * 100) / 100,
+)
+// O outro lado do frete: o que foi gasto com postagem nos Correios dentro do
+// mesmo recorte. Não é repasse a ninguém — é dinheiro que saiu para os
+// Correios —, por isso soma separado do `histTotalAReceber`.
+const histTotalCorreios = computed(() =>
+  Math.round(historicoFiltrado.value.reduce(
+    (s, e) => s + (e.frete_metodo === 'correios' ? (e.frete_valor ?? 0) : 0), 0,
+  ) * 100) / 100,
+)
+function toggleEntregadorFiltro(chave: string) {
+  histEntregadorFiltro.value = histEntregadorFiltro.value === chave ? null : chave
+}
+
 async function loadEntregas() {
   loadingEntregas.value = true
   try {
@@ -3747,10 +4374,8 @@ async function loadHistoricoEntregas() {
     if (r.ok) {
       const data = await r.json()
       entregasHistorico.value = Array.isArray(data?.entregas) ? data.entregas : []
-      entregadoresResumo.value = Array.isArray(data?.entregadores) ? data.entregadores : []
     } else {
       entregasHistorico.value = []
-      entregadoresResumo.value = []
       const body = await r.json().catch(() => ({}))
       message.error(body?.error ?? 'Não foi possível carregar o histórico de entregas')
     }
@@ -3775,16 +4400,29 @@ const entregaCheckoutOpen = computed<boolean>({
   set: (v) => { if (!v) entregaToCheckout.value = null },
 })
 useBackButtonClose(entregaCheckoutOpen)
+// Código de rastreio digitado no confirm (só método correios; opcional) e o
+// valor pago no balcão ao postar (obrigatório no correios — card de Frete).
+const rastreioCheckout = ref('')
+const custoCorreiosCheckout = ref<number | null>(null)
 function pedirCheckout(e: EntregaPendente) {
   if (!podeEntregarMetodo(e.frete_metodo) || checkoutPendente.value) return
+  rastreioCheckout.value = ''
+  custoCorreiosCheckout.value = null
   entregaToCheckout.value = e
 }
 async function confirmarCheckout() {
   const e = entregaToCheckout.value
   if (!e || checkoutPendente.value) return
+  if (e.frete_metodo === 'correios' && custoCorreiosCheckout.value == null) return
   checkoutPendente.value = e.id
   try {
-    const r = await api.post(`/auth/compras/${e.id}/entregar`, {})
+    const rastreio = rastreioCheckout.value.trim()
+    const r = await api.post(`/auth/compras/${e.id}/entregar`, {
+      ...(rastreio ? { rastreio } : {}),
+      ...(e.frete_metodo === 'correios' && custoCorreiosCheckout.value != null
+        ? { frete_custo_real: custoCorreiosCheckout.value }
+        : {}),
+    })
     if (r.ok) {
       message.success('Entrega confirmada')
       // Remove localmente — o contador do topo acompanha sem refetch.
@@ -3936,6 +4574,24 @@ async function abrirNovoProduto() {
       }
     }
   } catch { /* rede fora: deixa o backend barrar na criação */ }
+  // Anúncio grupo-branded: além da aprovação pessoal, o GRUPO precisa da
+  // autorização de venda da plataforma — solicitada pelo dono na página do
+  // grupo, aprovada na aba Grupos do /moderacao. Explica em vez de deixar o
+  // formulário inteiro ser preenchido para falhar no envio.
+  if (grupoContexto.value?.id) {
+    try {
+      const rg = await api.get(`/auth/grupos/${grupoContexto.value.id}/vendedor-autorizacao/status`)
+      if (rg.ok) {
+        const st = await rg.json()
+        if (!st?.autorizado) {
+          message.warning(st?.ultima?.status === 'pendente'
+            ? 'A autorização de venda do grupo ainda está em análise pela plataforma.'
+            : 'O grupo ainda não tem autorização de venda — quem criou o grupo solicita na página do grupo.')
+          return
+        }
+      }
+    } catch { /* rede fora: o servidor barra na criação */ }
+  }
   novoForm.value = {
     titulo: '', descricao: '',
     unidades_tipo: [blankVariante()],
@@ -4091,6 +4747,14 @@ async function enviarSolicitacao() {
 }
 
 async function criarProduto() {
+  const f0 = novoForm.value
+  // Mesma regra do backend: Correios cota pelo peso — sem peso declarado o
+  // cálculo cairia no default de 500 g e a diferença sai do bolso de quem
+  // posta. Barra aqui para o vendedor corrigir sem perder o formulário.
+  if (f0.enviavel_correios && !f0.peso_gramas) {
+    message.error('Para envio pelos Correios, informe o peso do produto — o frete é calculado por ele')
+    return
+  }
   criando.value = true
   try {
     const f = novoForm.value
@@ -4335,7 +4999,49 @@ async function salvarEdicao() {
 }
 
 // ── Modo / init ──────────────────────────────────────────────────────────────
+// ── Gate do modo Venda ──────────────────────────────────────────────────────
+// O primeiro toque em "Venda" de quem ainda não vende abre a SOLICITAÇÃO de
+// autorização (VendedorOnboarding → fila de moderação, aba Vendedores do
+// /moderacao) em vez da área de venda. Libera:
+//   • vendedor com cadastro APROVADO (tier anunciar); ou
+//   • quem participa de algum GRUPO — há papéis de venda que não anunciam
+//     (entregador, conferente, aprovador de anúncios), e a autorização de
+//     vender pelo grupo é da PESSOA que anuncia (gate mantido no
+//     abrirNovoProduto), não um pré-requisito para operar as abas.
+// Cache positivo por sessão: aprovado uma vez, não re-checa a cada toque; o
+// negativo re-checa sempre (a aprovação pode ter saído entre um toque e outro).
+const vendaLiberada = ref(false)
+async function podeEntrarVenda(): Promise<boolean> {
+  if (vendaLiberada.value) return true
+  try {
+    const r = await api.get('/auth/vendedor/tier')
+    if (r.ok) {
+      const t = await r.json()
+      if (t?.anunciar?.liberado) { vendaLiberada.value = true; return true }
+    }
+    const g = await api.get('/auth/grupos')
+    if (g.ok) {
+      const grupos = await g.json()
+      if (Array.isArray(grupos) && grupos.length > 0) { vendaLiberada.value = true; return true }
+    }
+    return false
+  } catch {
+    // Rede fora: deixa entrar — anunciar continua gateado no servidor.
+    return true
+  }
+}
+
 function setModo(m: 'comprar' | 'vender') {
+  if (m === 'vender') {
+    void (async () => {
+      if (await podeEntrarVenda()) aplicarModo('vender')
+      else showVendedorOnboarding.value = true
+    })()
+    return
+  }
+  aplicarModo(m)
+}
+function aplicarModo(m: 'comprar' | 'vender') {
   guardarScrollFeirinha()
   modo.value = m
   if (m === 'comprar' && comprarView.value === 'produtos') { loadProdutos(); void restaurarScrollFeirinha() }
@@ -4407,8 +5113,16 @@ function applyTab(snap: MercadoTab) {
   }
 }
 function onTabPopState(e: PopStateEvent) {
+  // Back consumido por um modal/lote (useBackButtonClose tagueia o evento):
+  // as abas não se movem — um Back fecha UMA coisa só. Sem isto, fechar o
+  // "Pagar com PIX" com o Back também "voltava de tela".
+  if ((e as PopStateEvent & { __backCloseHandled?: boolean }).__backCloseHandled) return
   const snap = (e.state && (e.state as { mercadoTab?: MercadoTab }).mercadoTab) || null
-  applyTab(snap ?? DEFAULT_TAB)
+  // Entrada SEM snapshot = marker de popover consumido invisível ou a
+  // entrada-base da rota (chegada por deep-link não empurra snapshot).
+  // Aplicar DEFAULT_TAB aqui jogava o usuário de volta à prateleira; sem
+  // snapshot, as abas ficam onde estão e o próximo Back segue o rumo normal.
+  if (snap) applyTab(snap)
 }
 
 // ── Swipe between Mercado sub-views ────────────────────────────────────────
@@ -4499,7 +5213,13 @@ function onMercadoSwipeEnd(e: TouchEvent) {
 onMounted(async () => {
   try {
     const r = await api.get('/auth/pagamento/status')
-    if (r.ok) pixConfigurado.value = (await r.json()).pix_efi_configurado ?? false
+    // `pix_configurado` cobre Efí E o modo manual (piloto, BR Code direto);
+    // o fallback para o campo antigo mantém frontends novos utilizáveis
+    // contra uma API que ainda não expõe o campo novo.
+    if (r.ok) {
+      const d = await r.json()
+      pixConfigurado.value = d.pix_configurado ?? d.pix_efi_configurado ?? false
+    }
   } catch { /* ignore */ }
   // Modo do provedor (sandbox simulado × Efí real) — decide o botão de
   // "Simular pagamento" no modal do Pix.
@@ -5781,6 +6501,15 @@ $tablet: 640px
     font-size: 1.35rem
     margin-right: 5px
     color: rgba(255, 255, 255, 0.95)
+  // Os dois totais de saída — repasse aos entregadores e postagem dos
+  // Correios — usam o mesmo vermelho do valor por entregador
+  // (`.entregador-valor`), para que o dinheiro que sai leia junto.
+  strong.entregador-valor-total,
+  strong.correios-valor-total
+    color: #e88c8c
+  .contador-sep
+    margin: 0 6px
+    opacity: 0.5
 
 // One pending hand-off: buyer + address on the left, the check-out button
 // pinned right. Reuses .batch-card's surface; flex here replaces the
@@ -5796,14 +6525,75 @@ $tablet: 640px
   flex: 1
   min-width: 0
 
+// Itens da compra dentro do card do histórico — feira costuma ser mais de
+// um item; lista enxuta (nome + quantidade), sem preços: dinheiro mora em
+// Vendas feitas.
+.entrega-itens
+  list-style: none
+  margin: 4px 0
+  padding: 4px 8px
+  background-color: rgba(255, 255, 255, 0.04)
+  border-radius: 6px
+  display: flex
+  flex-direction: column
+  gap: 2px
+  font-size: 0.85rem
+  color: #fff
+  li
+    display: flex
+    justify-content: space-between
+    gap: 8px
+
+.entrega-item-qtd
+  opacity: 0.7
+  white-space: nowrap
+
 .entregadores-resumo
   margin-bottom: 14px
 
+// Também é o filtro "separar por quem entregou" — daí o cursor e os estados
+// de foco/ativo; a borda do ativo usa o mesmo laranja de acento do tema.
 .entregador-card
   padding: 10px 12px
+  cursor: pointer
+  border: 1px solid transparent
+  transition: background-color 0.15s, border-color 0.15s
+  &:hover
+    background-color: rgba(255, 255, 255, 0.06)
+  &:focus-visible
+    outline: 2px solid rgba(255, 255, 255, 0.35)
+    outline-offset: -2px
+  &.entregador-ativo
+    border-color: #e8a24a
+    background-color: rgba(232, 162, 74, 0.08)
 
 .entregador-valor
   white-space: nowrap
+  // Mesmo vermelho dessaturado do `.pedido-sub-warn` — legível no escuro
+  // sem gritar vermelho puro.
+  color: #e88c8c
+
+// Filtro de período do histórico — mesma receita do .gastos-filtro de
+// Minhas finanças (presets + dois pickers de data lado a lado).
+.hist-filtro
+  display: flex
+  flex-direction: column
+  gap: 8px
+  margin: 8px 0 18px
+
+.filtro-presets
+  display: flex
+  gap: 8px
+  justify-content: space-around
+
+.filtro-datas
+  display: flex
+  align-items: center
+  gap: 8px
+
+.filtro-sep
+  opacity: 0.5
+  flex-shrink: 0
 </style>
 
 <!--

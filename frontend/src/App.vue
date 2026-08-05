@@ -46,6 +46,8 @@
           <!-- App-wide photo lightbox (see FotoLightbox.vue): any carousel
                image click expands full-screen; mobile back closes it. -->
           <FotoLightbox />
+          <!-- Convite de instalação do PWA (beforeinstallprompt / iOS manual). -->
+          <ConviteInstalarApp />
         </div>
       </n-dialog-provider>
     </n-message-provider>
@@ -57,6 +59,7 @@ import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, RouterView } from 'vue-router'
 import TopMenu from './components/TopMenu.vue'
 import FotoLightbox from './components/FotoLightbox.vue'
+import ConviteInstalarApp from './components/ConviteInstalarApp.vue'
 import { darkTheme, type GlobalThemeOverrides } from 'naive-ui'
 import { useAuthStore } from './stores/AuthStore'
 import { grupoContexto } from './stores/GrupoContexto'

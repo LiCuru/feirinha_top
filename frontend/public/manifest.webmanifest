@@ -8,6 +8,23 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
+  "launch_handler": {
+    "client_mode": "navigate-existing"
+  },
+  "handle_links": "preferred",
+  "share_target": {
+    "action": "/comprovante-compartilhado",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        {
+          "name": "comprovante",
+          "accept": ["image/*", "application/pdf"]
+        }
+      ]
+    }
+  },
   "background_color": "#ffffff",
   "theme_color": "#63E2B7",
   "icons": [

@@ -85,7 +85,13 @@ export function useBackButtonClose(open: Ref<boolean>): void {
     // only fired on later changes).
     watch(open, (isOpen) => {
         if (isOpen) {
-            if (!pushed) {
+            // `pushed` sozinho mente depois de um ciclo abrir → fechar no X →
+            // Back em outra tela: o Back consumiu o marker invisível (open já
+            // era false, o guard não zerou `pushed`) e a REABERTURA pulava o
+            // pushState — o próximo Back navegava para fora com o modal
+            // aberto. O estado do histórico é a verdade: sem `popoverOpen` no
+            // topo, empurra um marker novo.
+            if (!pushed || !history.state?.popoverOpen) {
                 // Marker entry, no URL change so vue-router stays quiet. Spread the
                 // existing state so we don't clobber keys other popstate listeners
                 // rely on (e.g. Mercado's `mercadoTab` tab snapshot) — otherwise

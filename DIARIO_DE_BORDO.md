@@ -17,8 +17,214 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-08-04 — dá para vender sem CNPJ, e o grupo entra na fila
+`pagamento manual · comprovantes · autorização de grupo · instalar` ·
+`sem commit — as datas vêm dos arquivos, não do git`
+
+**Pix manual: o piloto que não espera o CNPJ**
+- Com `PAGAMENTO_MANUAL=true` o checkout gera um BR Code Pix estático apontando
+  para a chave **do vendedor ou do grupo**. O dinheiro cai direto na conta de
+  quem vendeu; a plataforma não toca nele. A cobrança tem a mesma forma da da
+  Efí (txid, copia-e-cola, QR), então o resto do fluxo não percebeu a troca.
+- Não tem trava de ambiente como o `EFI_FAKE`, e não precisa: não existe "pagar
+  de graça" aqui, porque quem confirma é o vendedor — a pessoa que vê (ou não
+  vê) o dinheiro cair na própria conta.
+- Limites assumidos, não escondidos: sem split (a divisão fica congelada e
+  informativa, o rateio do grupo se combina fora), cobrança válida por 24h,
+  reembolso é transferência na mão.
+- Destravou um reembolso que ficava presos para sempre: pedido em devolução sem
+  PSP quebrava a cada rodada do auto-aceite ("Sem identificador PIX") porque o
+  refund exigia o `endToEndId` do webhook e chamava a Efí de qualquer jeito.
+  Sem PSP, agora fecha como `MANUAL` — o dinheiro do comprador deixa de ficar
+  refém de uma integração que nem está ligada.
+
+**O comprovante saiu do WhatsApp**
+- O comprador anexa o comprovante ao próprio pedido (imagem ou PDF); o vendedor
+  vê no card de Vendas feitas e dá baixa em "Confirmar pagamento recebido".
+- Histórico append-only: trocar o comprovante não apaga o anterior. E a baixa
+  **sela** o conjunto — cada comprovante fica marcado como conferido ou não
+  conforme tenha chegado antes ou depois da confirmação. É o que vale numa
+  discussão: mostra o que o vendedor tinha diante dos olhos na hora de dizer
+  "recebi".
+- Compartilhar direto do app do banco: a Feirinha entrou na share sheet do
+  Android. O service worker intercepta o POST, guarda o arquivo e redireciona;
+  a tela pergunta de qual pedido é. O arquivo só é apagado **depois** do anexo
+  dar certo, então recarregar, logar ou travar no meio não perde o comprovante.
+- PDF pula a moderação de imagem (o SightEngine olha pixels, não documentos);
+  imagem continua passando. Preview de PDF em canvas, não em iframe, porque o
+  Chrome do Android — justamente o público do compartilhamento — não renderiza
+  PDF embutido.
+- A chave Pix viaja no payload mas **não** aparece solta na tela: chave à mão
+  convida a digitar transferência com valor ou campo errado.
+
+**O frete pago vira número**
+- Na baixa de postagem o vendedor informa quanto pagou nos Correios. Isso vira
+  o card "📦 Frete" em Gastos — recebido (Correios / cidade) e pago (Correios) —
+  deliberadamente **fora** dos totais: total é de produção e produto, frete é
+  repasse de custo, não receita nem gasto de plantar.
+- No histórico de entregas o "em Correios" ficou separado do "a repassar", que
+  só conta entrega na cidade.
+
+**Grupo também pede licença**
+- Grupo que quer vender solicita autorização na própria página; a plataforma
+  aprova, rejeita ou revoga numa aba nova da Moderação. Sem autorização, anúncio
+  publicado sob o grupo é recusado na criação, com a mensagem dizendo quem
+  precisa pedir.
+- As duas filas se **compõem**: grupo aprovado não dispensa a aprovação pessoal
+  de quem anuncia. Só quem criou o grupo solicita — é com essa pessoa que a
+  plataforma fala. Sem documentos nesta fila: o dono já passa pela fila pessoal
+  com documento; aqui o que se avalia é o grupo.
+- O front avisa antes de abrir o formulário em vez de deixar preencher tudo para
+  falhar no envio, mas quem decide é o backend.
+
+**Instalar, e voltar**
+- Convite de instalação próprio: no Android segura o evento do navegador e abre
+  o modal; no iPhone, instruções manuais; no desktop, silêncio — lá o ícone da
+  barra de endereço já faz o trabalho e roubá-lo seria pior. Dá para dispensar,
+  mas ele volta a cada dez toques enquanto o app não estiver instalado.
+- Bug do voltar, versão nova: abrir um modal, fechar no X e dar Back noutra tela
+  consumia o marcador invisível do histórico; na reabertura o marcador não era
+  reposto, e o Back seguinte saía da tela com o modal ainda aberto. Agora a
+  verdade é o estado do histórico, não uma variável nossa.
+- Link de grupo colado no WhatsApp, aberto por quem não é de grupo nenhum, volta
+  para o perfil em vez de quebrar.
+
+**O que ficou devendo** (para não descobrir por susto)
+- Seis migrações novas esperando o banco vivo, e nada commitado.
+- O comprovante sobe como objeto público no bucket — a proteção é o nome não
+  ser adivinhável — e não tem purga como a dos documentos de vendedor.
+- O status da autorização do grupo responde a qualquer pessoa logada, inclusive
+  a observação e o motivo da rejeição.
+- Revogar a autorização não derruba anúncio já publicado; só impede novos.
+- `docs/PAGAMENTO_MANUAL.md` ficou atrás do código (ainda descreve comprovante
+  só por WhatsApp e chave Pix em texto).
+- Autorização de grupo sem teste automatizado — a validação foi E2E na mão.
+- Lição do dia: o modo manual não é atalho de teste, é o único jeito honesto de
+  rodar antes do CNPJ — e só é seguro porque quem confirma o pagamento é quem
+  tem o dinheiro na conta. Segurança que vem de quem tem o interesse, não de
+  código.
+
+## 2026-08-02 — frete dos Correios sem contrato
+`tabela local · script de calibração · rastreio · 3 migrações` · `sem commit`
+
+**A cotação virou tabela, e a tabela tem dono**
+- O webservice público dos Correios foi desligado e a API nova exige contrato.
+  Em vez de depender de terceiro, a estimativa passou a sair de uma **tabela
+  local** do PAC: degraus de 300 g a 10 kg em quatro faixas de distância, com
+  adicional por quilo acima disso. É aritmética pura — nenhum dado do comprador
+  sai do servidor, o que é tanto economia quanto privacidade (não há operador
+  LGPD no caminho do frete).
+- A tabela aproxima o **PAC de balcão**, não o de contrato, porque no MVP quem
+  posta é o vendedor pagando na agência com o dinheiro do Pix. Regra que fica:
+  a cotação tem que vir do mesmo balcão que recebe o pagamento — misturar as
+  duas colunas vaza dinheiro de quem posta.
+- Erra sempre **para cima** (arredonda em reais inteiros, degraus grossos):
+  errar para baixo sai do bolso de quem posta, errar para cima custa centavos ao
+  comprador. Uma margem por variável de ambiente ajusta isso sem deploy, e entra
+  **antes** do valor exibido no checkout — cobrar depois mais do que se mostrou
+  seria dark pattern.
+- `npm run calibrar:frete` imprime quais pares CEP/peso cotar na calculadora
+  pública e reescreve a tabela com os valores lidos. Automatizar a consulta foi
+  recusado de propósito: consulta manual é uso normal do site, robô em massa é
+  exposição jurídica por nada — a tabela muda uma vez por ano.
+- Agregadores (Melhor Envio, SuperFrete) também recusados: cotam preço de
+  contrato que o vendedor não paga, o que dá prejuízo sistemático a quem posta,
+  e o fluxo de etiqueta exige impressora, carteira pré-paga e mais uma conta.
+
+**Rastreio**
+- Código de rastreio informado na postagem e visível para o comprador em Minhas
+  compras — antes não havia canal nenhum de "cadê meu pedido".
+- Validado **antes** de mudar o status: código torto não pode deixar o pedido
+  marcado como postado e o erro voltando para o cliente.
+
+**Dois buracos que só apareceram olhando o dinheiro**
+- Todo cadastro novo prometia **entrega local grátis** sem nunca ter dito que
+  entrega, nem em que cidades: o selo da vitrine lê "tem valor de entrega
+  definido", e a coluna nascia com `DEFAULT 0`. Agora nasce vazia — entrega
+  local virou opt-in, igual a Correios e retirada. As linhas que já herdaram o
+  zero ficaram **fora** da migração de propósito: desligar a entrega de um
+  vendedor de verdade é decisão de produto, não de script; as consultas de
+  auditoria ficaram escritas no comentário.
+- Anúncio enviável **sem peso** caía num padrão de 500 g — um pacote de 3 kg
+  cotado como meio quilo sai do bolso de quem posta. Peso virou obrigatório para
+  quem liga envio pelos Correios, no formulário e no servidor; na edição a
+  checagem olha o estado final, então pega tanto ligar o envio sem peso quanto
+  apagar o peso de um anúncio que já era enviável.
+
+**Vitrine exige saber para onde**
+- O convite de localização perdeu o "agora não": sem cidade definida a vitrine
+  não lista nada. Selo de entrega só é honesto quando se sabe o destino — antes
+  dava para navegar inteiro vendo "a combinar" que o checkout depois recusaria.
+
+**Pendências**
+- As três migrações ainda não foram aplicadas no banco vivo.
+- A tabela é semente conservadora, ainda não conferida contra um preço real de
+  balcão — é exatamente para isso que o script de calibração existe.
+- A margem por ambiente não está documentada em nenhum arquivo de exemplo nem
+  no configmap; hoje só existe no código.
+- Os testes de frete seguem relacionais (regional > local, 5 kg > 800 g) e não
+  fixam nenhum valor em reais — de propósito, mas isso quer dizer que trocar a
+  tabela inteira não acende luz nenhuma.
+
+## 2026-08-01 — o histórico de entregas vira relatório
+`4 arquivos de código · +573 / −37` · `ainda sem commit`
+
+Continuação da madrugada: a aba de ontem já listava as entregas feitas, mas
+listar não é prestar contas. O dia foi transformar essa lista em algo que
+responde perguntas — quem, quando, quanto, e quanto ainda devo a quem.
+
+**Três recortes na mesma tela**
+- Período (7 dias · 30 dias · Tudo, mais intervalo livre), no mesmo idioma de
+  Minhas finanças. Dois seletores de data simples em vez de um daterange: a
+  máquina de estados do intervalo único é frágil e quebra no meio da escolha.
+- Método (retirada · Correios · cidade) e **entregador**, em chips. Cada chip
+  carrega a contagem do recorte anterior, então nunca oferece um filtro que
+  daria lista vazia.
+- Os cards do resumo por entregador viraram o próprio filtro: tocar separa a
+  lista nas entregas daquela pessoa, tocar de novo desfaz. O gesto que já
+  parecia clicável passou a ser.
+- O contador do topo responde ao recorte inteiro: quantas entregas e quanto de
+  frete vira repasse ali. O resumo por entregador é recalculado no cliente
+  sobre o que está na tela, com a mesma regra do servidor (só entrega na cidade
+  repassa) — número de resumo que não bate com a lista embaixo é bug esperando
+  a hora.
+- Entrega sem carimbo de data só aparece em "Tudo": não dá para situar num
+  intervalo o que não tem quando. Some do recorte em vez de mentir a data.
+
+**O card conta a história inteira**
+- Os itens da compra (nome e quantidade, sem preço — dinheiro mora em Vendas
+  feitas). Feira raramente é um item só.
+- A trilha do workflow: quem separou, quem conferiu, quem entregou, cada passo
+  com sua data. Antes existia só o "entregue por" — o resto do caminho tinha
+  acontecido e não estava em lugar nenhum.
+- Vale o **último** evento de cada ação, igual a Vendas feitas: pedido que
+  voltou e avançou de novo mostra quem fez agora, não quem tentou primeiro.
+
+**Seed com entregadores de verdade**
+- Três entregadores novos com misturas diferentes: Carlos só cidade, Duda
+  retirada e Correios, Rafa cidade com `gerenciar` (para logar e já ver o
+  histórico). Mais baixas da própria Maria e uma sem ator, que aparece como
+  "Sistema".
+- Entregas espalhadas de hoje até ~40 dias atrás, com os eventos de separar,
+  conferir e entregar recuados em bloco — data de entrega coerente com o resto
+  do pedido, inclusive a janela de repasse.
+- Frete local do grupo passou de R$ 0 para R$ 8: com frete zero a coluna "a
+  repassar" era sempre R$ 0,00 e o resumo parecia funcionar sem provar nada.
+- Idempotente, e num banco sem a migração de permissões de entrega ele avisa e
+  pula em vez de derrubar o seed inteiro.
+
+**Diagrama menos mudo**
+- `funcionalidade` e `acesso` agora listam os valores semeados no arquivo de
+  diagrama, incluindo os `entrega_*` e o acesso `entregar`. Eram dois
+  `varchar` únicos: quem lesse o diagrama não tinha como saber que catálogo
+  existe do outro lado.
+- Lição do dia: filtro sem dado variado é filtro não testado. O histórico só
+  ficou confiável quando o seed passou a ter três entregadores, três métodos e
+  quarenta dias de datas — até então tudo passava, porque não havia o que
+  separar.
+
 ## 2026-07-31 — a aba Entregas, e o perfil que escolhe ser visto
-`~35 arquivos de código · +2.716 / −558` · `ainda sem commit`
+`38 arquivos de código · +2.884 / −558` · commit `cf60293`
 
 **Aba Entregas no Mercado**
 - Nova aba na barra do Vender: a fila de hand-off — compras pagas esperando

@@ -33,8 +33,8 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.entregarCompra = exports.conferirCompra = exports.separarCompra = exports.getProdutoHistorico = exports.reprovarProduto = exports.aprovarProduto = exports.listProdutosPendentesAprovacao = exports.listEntregasHistorico = exports.listEntregas = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.setPlataformaComissao = exports.getPlataformaComissao = exports.pagarRepasse = exports.listRepasses = exports.aceitarDevolucao = exports.solicitarDevolucao = exports.getPagamentoModo = exports.simularPagamento = exports.avaliarFrete = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
-exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.purgeVendedorAutorizacaoDocs = exports.revokeVendedorAutorizacao = exports.rejectVendedorAutorizacao = exports.approveVendedorAutorizacao = exports.listVendedorAutorizacoes = exports.getVendedorTierStatus = exports.listMinhasVendedorAutorizacoes = exports.requestVendedorAutorizacao = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.deletarMensagem = exports.getOrCreateConversaComVendedor = exports.listConversas = exports.getOrCreateConversa = void 0;
+exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.entregarCompra = exports.conferirCompra = exports.confirmarPagamentoCompra = exports.enviarComprovanteCompra = exports.anexarComprovanteCompra = exports.separarCompra = exports.getProdutoHistorico = exports.reprovarProduto = exports.aprovarProduto = exports.listProdutosPendentesAprovacao = exports.listEntregasHistorico = exports.listEntregas = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.setPlataformaComissao = exports.getPlataformaComissao = exports.pagarRepasse = exports.listRepasses = exports.aceitarDevolucao = exports.solicitarDevolucao = exports.getPagamentoModo = exports.simularPagamento = exports.avaliarFrete = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
+exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.purgeVendedorAutorizacaoDocs = exports.revokeGrupoVendedorAutorizacao = exports.rejectGrupoVendedorAutorizacao = exports.approveGrupoVendedorAutorizacao = exports.listGrupoVendedorAutorizacoes = exports.getGrupoVendedorAutorizacaoStatus = exports.requestGrupoVendedorAutorizacao = exports.revokeVendedorAutorizacao = exports.rejectVendedorAutorizacao = exports.approveVendedorAutorizacao = exports.listVendedorAutorizacoes = exports.getVendedorTierStatus = exports.listMinhasVendedorAutorizacoes = exports.requestVendedorAutorizacao = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.deletarMensagem = exports.getOrCreateConversaComVendedor = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = void 0;
 const produtoVendaService_1 = require("../services/marketplace/produtoVendaService");
 const compraService_1 = require("../services/marketplace/compraService");
 const carrinhoService_1 = require("../services/marketplace/carrinhoService");
@@ -44,8 +44,11 @@ const notificacaoService_1 = require("../services/marketplace/notificacaoService
 const chatService_1 = require("../services/marketplace/chatService");
 const realtimeBus_1 = require("../services/marketplace/realtimeBus");
 const efiPixService_1 = require("../services/marketplace/efiPixService");
+const pixManualService_1 = require("../services/marketplace/pixManualService");
+const imageService_1 = require("../services/content/imageService");
 const sementesAutorizacaoService_1 = require("../services/marketplace/sementesAutorizacaoService");
 const vendedorAutorizacaoService_1 = require("../services/marketplace/vendedorAutorizacaoService");
+const grupoVendedorAutorizacaoService_1 = require("../services/marketplace/grupoVendedorAutorizacaoService");
 const plataformaComissaoService_1 = require("../services/marketplace/plataformaComissaoService");
 const repasseService_1 = require("../services/marketplace/repasseService");
 const freteService_1 = require("../services/marketplace/freteService");
@@ -361,7 +364,11 @@ const getPagamentoModo = async (_req, res) => {
     const dias = Number(process.env.MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS ?? 3);
     res.json({
         simulado: efiPixService_1.EfiPixService.isFake(),
-        configurado: efiPixService_1.EfiPixService.isConfigured(),
+        // Modo manual (sem PSP): comprador paga direto na chave do vendedor e o
+        // vendedor dá a baixa — o front troca as instruções do modal do Pix e
+        // mostra o "Confirmar pagamento" em Vendas feitas.
+        manual: pixManualService_1.PixManualService.isEnabled(),
+        configurado: efiPixService_1.EfiPixService.isConfigured() || pixManualService_1.PixManualService.isEnabled(),
         devolucao_auto_aceite_dias: Number.isFinite(dias) && dias > 0 ? dias : null,
     });
 };
@@ -671,6 +678,63 @@ const separarCompra = async (req, res) => {
     }
 };
 exports.separarCompra = separarCompra;
+/**
+ * Comprador anexa o comprovante do Pix ao pedido (modo PAGAMENTO_MANUAL).
+ * A imagem já subiu por POST /imagens; aqui só entra o vínculo. Autorização
+ * (comprador, upload próprio, pedido pending) fica no service.
+ */
+const anexarComprovanteCompra = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await compraService_1.CompraService.anexarComprovante(req.params.compraId, userId, req.body.imagem_id));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.anexarComprovanteCompra = anexarComprovanteCompra;
+/**
+ * Upload + vínculo do comprovante numa chamada só (multipart). Aceita imagem
+ * OU PDF (uploadComprovante nas rotas); o arquivo vira uma linha de `imagem`
+ * na pasta 'comprovantes' e o vínculo passa pelo mesmo anexarComprovante.
+ */
+const enviarComprovanteCompra = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        if (!req.file) {
+            res.status(400).json({ error: 'Nenhum arquivo foi enviado' });
+            return;
+        }
+        const imagem = await imageService_1.ImageService.createComprovante({ file: req.file, userId });
+        res.json(await compraService_1.CompraService.anexarComprovante(req.params.compraId, userId, imagem.id));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.enviarComprovanteCompra = enviarComprovanteCompra;
+/**
+ * Baixa manual do Pix (modo PAGAMENTO_MANUAL): o vendedor conferiu o
+ * comprovante — anexado ao pedido ou recebido por fora (WhatsApp) — e
+ * confirma o recebimento. Autorização (seller party) e gate do modo ficam
+ * no service.
+ */
+const confirmarPagamentoCompra = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await compraService_1.CompraService.confirmarPagamento(req.params.compraId, userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.confirmarPagamentoCompra = confirmarPagamentoCompra;
 const conferirCompra = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
@@ -688,7 +752,11 @@ const entregarCompra = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await compraService_1.CompraService.marcarEntregue(req.params.compraId, userId));
+        // Código de rastreio e custo pago nos Correios, opcionais (método
+        // correios) — validação no service.
+        const rastreio = typeof req.body?.rastreio === 'string' ? req.body.rastreio : null;
+        const custoFrete = typeof req.body?.frete_custo_real === 'number' ? req.body.frete_custo_real : null;
+        res.json(await compraService_1.CompraService.marcarEntregue(req.params.compraId, userId, rastreio, custoFrete));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -1017,7 +1085,14 @@ const streamEvents = async (req, res) => {
 exports.streamEvents = streamEvents;
 // ── Pagamento (status + webhook) ────────────────────────────────────────────
 const getPagamentoStatus = async (_req, res) => {
-    res.json({ pix_efi_configurado: efiPixService_1.EfiPixService.isConfigured() });
+    // `pix_configurado` é o que o checkout consulta: pagamento disponível via
+    // Efí OU via modo manual (piloto) — no manual a cobrança é um BR Code
+    // estático direto para a chave do vendedor/grupo, sem PSP, então a Efí não
+    // é requisito. `pix_efi_configurado` segue reportando só a Efí.
+    res.json({
+        pix_configurado: pixManualService_1.PixManualService.isEnabled() || efiPixService_1.EfiPixService.isConfigured(),
+        pix_efi_configurado: efiPixService_1.EfiPixService.isConfigured(),
+    });
 };
 exports.getPagamentoStatus = getPagamentoStatus;
 // Efí PIX webhook — no session auth (Efí calls it). Inbound is authorized by an
@@ -1231,6 +1306,85 @@ const revokeVendedorAutorizacao = async (req, res) => {
     }
 };
 exports.revokeVendedorAutorizacao = revokeVendedorAutorizacao;
+// ── Grupo vendedor — autorização de venda do GRUPO (dono solicita, admin
+// aprova). Mesmo ciclo da fila pessoal acima; as duas se compõem. ───────────
+/** Dono do grupo solicita a autorização de venda do grupo. */
+const requestGrupoVendedorAutorizacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const observacao = typeof req.body?.observacao === 'string' ? req.body.observacao : null;
+        res.status(201).json(await grupoVendedorAutorizacaoService_1.GrupoVendedorAutorizacaoService.request(req.params.grupoId, userId, observacao));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.requestGrupoVendedorAutorizacao = requestGrupoVendedorAutorizacao;
+/** Status corrente da autorização do grupo (membros veem; dono pode solicitar). */
+const getGrupoVendedorAutorizacaoStatus = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await grupoVendedorAutorizacaoService_1.GrupoVendedorAutorizacaoService.statusDoGrupo(req.params.grupoId, userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getGrupoVendedorAutorizacaoStatus = getGrupoVendedorAutorizacaoStatus;
+/** Fila de moderação (grant moderacao/gerenciar). `?status=pendente` = a revisar. */
+const listGrupoVendedorAutorizacoes = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const status = typeof req.query.status === 'string' ? req.query.status : null;
+        res.json(await grupoVendedorAutorizacaoService_1.GrupoVendedorAutorizacaoService.list({ status }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listGrupoVendedorAutorizacoes = listGrupoVendedorAutorizacoes;
+const approveGrupoVendedorAutorizacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await grupoVendedorAutorizacaoService_1.GrupoVendedorAutorizacaoService.approve(req.params.autorizacaoId, userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.approveGrupoVendedorAutorizacao = approveGrupoVendedorAutorizacao;
+const rejectGrupoVendedorAutorizacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await grupoVendedorAutorizacaoService_1.GrupoVendedorAutorizacaoService.reject(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.rejectGrupoVendedorAutorizacao = rejectGrupoVendedorAutorizacao;
+const revokeGrupoVendedorAutorizacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await grupoVendedorAutorizacaoService_1.GrupoVendedorAutorizacaoService.revoke(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.revokeGrupoVendedorAutorizacao = revokeGrupoVendedorAutorizacao;
 /** LGPD: apaga os documentos de uma solicitação já decidida (mantém o veredito). */
 const purgeVendedorAutorizacaoDocs = async (req, res) => {
     try {

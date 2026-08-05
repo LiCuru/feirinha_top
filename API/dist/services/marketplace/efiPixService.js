@@ -147,7 +147,7 @@ class EfiPixService {
         if (this.isFake()) {
             const pixCopiaCola = `00020126FAKE-SANDBOX-FEIRINHA` +
                 `52040000530398654${valor.length.toString().padStart(2, '0')}${valor}` +
-                `5802BR5913Feirinha Dev6009SAO PAULO62${txid.length.toString().padStart(2, '0')}${txid}6304FAKE`;
+                `5802BR5913Feirinha Dev6008LONDRINA62${txid.length.toString().padStart(2, '0')}${txid}6304FAKE`;
             return { txid, locId: null, pixCopiaCola, qrcodeImagem: null, expiracaoSegundos };
         }
         const token = await this.getToken();

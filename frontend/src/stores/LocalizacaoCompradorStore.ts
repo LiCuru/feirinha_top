@@ -21,12 +21,13 @@ import { api } from '../utils/api'
  *      usado quando o device nega permissão ou a coordenada não resolve.
  *
  * O endereço salvo do comprador NÃO pina sozinho: o convite aparece na
- * primeira visita e é ele quem decide, inclusive dispensando.
+ * primeira visita e é ele quem escolhe (device ou seletor).
  *
+ * O pin é OBRIGATÓRIO: sem cidade definida a vitrine não mostra produtos.
+ * Entrega local e retirada dependem da região atendida — oferecer anúncios
+ * sem saber onde o comprador está seria prometer o que talvez não chegue.
  * O pin fica em localStorage: pedir a localização a cada visita é ruído, e a
- * cidade de quem compra muda pouco. `dispensado` lembra que o comprador
- * fechou o convite — a vitrine continua navegável sem pin, só com os selos de
- * entrega marcados como "a confirmar".
+ * cidade de quem compra muda pouco.
  */
 
 export interface LocalPin {
@@ -38,7 +39,6 @@ export interface LocalPin {
 }
 
 const CHAVE_PIN = 'feirinha.localizacao_comprador'
-const CHAVE_DISPENSADO = 'feirinha.localizacao_dispensada'
 
 function ler(): LocalPin | null {
     try {
@@ -54,7 +54,6 @@ function ler(): LocalPin | null {
 
 export const useLocalizacaoComprador = defineStore('localizacaoComprador', () => {
     const pin = ref<LocalPin | null>(ler())
-    const dispensado = ref(localStorage.getItem(CHAVE_DISPENSADO) === '1')
     const detectando = ref(false)
 
     const temPin = computed(() => pin.value != null)
@@ -64,12 +63,6 @@ export const useLocalizacaoComprador = defineStore('localizacaoComprador', () =>
         if (!p) return null
         return p.cidade && p.uf ? `${p.cidade}/${p.uf}` : p.cidade ?? p.ibge_code
     })
-    /**
-     * Mostrar o convite de localização? Só quando ainda não há pin e o
-     * comprador não dispensou — o convite é único, não um bloqueio.
-     */
-    const deveConvidar = computed(() => !temPin.value && !dispensado.value)
-
     function gravar(novo: LocalPin | null) {
         pin.value = novo
         if (novo) localStorage.setItem(CHAVE_PIN, JSON.stringify(novo))
@@ -108,7 +101,6 @@ export const useLocalizacaoComprador = defineStore('localizacaoComprador', () =>
             if (!res.ok) return 'Não identificamos seu município — escolha sua cidade.'
             const m = await res.json() as { geocodigo: string; nome: string; uf: string }
             gravar({ ibge_code: m.geocodigo, cidade: m.nome, uf: m.uf, origem: 'device' })
-            marcarVisto()
             return null
         } catch {
             return 'Não identificamos seu município — escolha sua cidade.'
@@ -120,30 +112,16 @@ export const useLocalizacaoComprador = defineStore('localizacaoComprador', () =>
     /** Pin pelo seletor de município (fallback do device). */
     function definirManual(m: { geocodigo?: string | null; nome: string; uf: string }) {
         gravar({ ibge_code: m.geocodigo ?? null, cidade: m.nome, uf: m.uf, origem: 'manual' })
-        marcarVisto()
-    }
-
-    /** O comprador fechou o convite — não perguntamos de novo sozinhos. */
-    function dispensar() {
-        dispensado.value = true
-        localStorage.setItem(CHAVE_DISPENSADO, '1')
-    }
-
-    function marcarVisto() {
-        dispensado.value = true
-        localStorage.setItem(CHAVE_DISPENSADO, '1')
     }
 
     /** "Trocar cidade": limpa o pin e reabre o convite. */
     function limpar() {
         gravar(null)
-        dispensado.value = false
-        localStorage.removeItem(CHAVE_DISPENSADO)
     }
 
     return {
-        pin, dispensado, detectando,
-        temPin, rotulo, deveConvidar,
-        aplicarParams, detectarPorDevice, definirManual, dispensar, limpar,
+        pin, detectando,
+        temPin, rotulo,
+        aplicarParams, detectarPorDevice, definirManual, limpar,
     }
 })

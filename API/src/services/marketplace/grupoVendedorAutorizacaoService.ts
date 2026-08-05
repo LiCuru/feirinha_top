@@ -1,0 +1,235 @@
+import { prisma } from '../../prismaClient';
+import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
+import { fetchUserProfiles, fetchGrupoRefs } from './marketplaceUtils';
+import { NotificacaoService } from './notificacaoService';
+import { VendedorAutorizacaoService } from './vendedorAutorizacaoService';
+
+/**
+ * Autorização de venda do GRUPO — o análogo grupo-level da fila de vendedores
+ * (usuario_vendedor_autorizacao), com o mesmo ciclo request → listPending →
+ * approve/reject → (revoke):
+ *
+ *   • Só o DONO do grupo (created_by) solicita — é com essa pessoa que a
+ *     plataforma fala, e é ela quem responde pelo grupo.
+ *   • Um admin da plataforma (grant moderacao/gerenciar) aprova/rejeita/
+ *     revoga na aba Grupos do /moderacao.
+ *   • Só com o grupo APROVADO anúncios grupo-branded podem ser criados — e
+ *     quem anuncia continua precisando da própria aprovação pessoal: as duas
+ *     filas se compõem, não se substituem.
+ *
+ * "Está aprovado?" = última linha por submitted_at com status='aprovada' —
+ * mesmo critério da fila pessoal. Kill-switch de dev compartilhado
+ * (MARKETPLACE_EXIGIR_VENDEDOR_APROVADO=false desliga os dois gates).
+ */
+
+const OBSERVACAO_MAX = 2000;
+const REJECTION_MAX = 2000;
+
+const ALL_STATUS = ['pendente', 'aprovada', 'rejeitada', 'revogada'] as const;
+type Status = (typeof ALL_STATUS)[number];
+function isStatus(s: string): s is Status {
+    return (ALL_STATUS as readonly string[]).includes(s);
+}
+
+const fullSelect = {
+    id: true,
+    grupo_id: true,
+    requested_by: true,
+    status: true,
+    observacao: true,
+    submitted_at: true,
+    reviewed_by: true,
+    reviewed_at: true,
+    rejection_reason: true,
+} as const;
+
+async function hydrate(rows: any[]) {
+    const userIds = new Set<string>();
+    const grupoIds = new Set<string>();
+    for (const r of rows) {
+        userIds.add(r.requested_by);
+        if (r.reviewed_by) userIds.add(r.reviewed_by);
+        grupoIds.add(r.grupo_id);
+    }
+    const [profiles, grupos] = await Promise.all([
+        fetchUserProfiles([...userIds]),
+        fetchGrupoRefs([...grupoIds]),
+    ]);
+    return rows.map((r) => ({
+        id: r.id,
+        grupo: grupos.get(r.grupo_id) ?? { id: r.grupo_id, nome: null },
+        solicitante: profiles.get(r.requested_by) ?? null,
+        status: r.status,
+        observacao: r.observacao,
+        submitted_at: r.submitted_at,
+        reviewed_at: r.reviewed_at,
+        reviewer: r.reviewed_by ? (profiles.get(r.reviewed_by) ?? null) : null,
+        rejection_reason: r.rejection_reason,
+    }));
+}
+
+export class GrupoVendedorAutorizacaoService {
+    /** Mesmo kill-switch da fila pessoal — os dois gates ligam/desligam juntos. */
+    static aprovacaoExigida(): boolean {
+        return VendedorAutorizacaoService.aprovacaoExigida();
+    }
+
+    /** Última linha decide: grupo autorizado a vender? */
+    static async isApproved(grupoId: string): Promise<boolean> {
+        const ultima = await prisma.grupoVendedorAutorizacao.findFirst({
+            where: { grupo_id: grupoId },
+            orderBy: { submitted_at: 'desc' },
+            select: { status: true },
+        });
+        return ultima?.status === 'aprovada';
+    }
+
+    /** Status corrente (última solicitação) — alimenta a tela do grupo. */
+    static async statusDoGrupo(grupoId: string, viewerId: string) {
+        const grupo = await prisma.grupo.findUnique({
+            where: { id: grupoId },
+            select: { id: true, created_by: true },
+        });
+        if (!grupo) throw new NotFoundError('Grupo');
+        const ultima = await prisma.grupoVendedorAutorizacao.findFirst({
+            where: { grupo_id: grupoId },
+            orderBy: { submitted_at: 'desc' },
+            select: fullSelect,
+        });
+        return {
+            grupo_id: grupoId,
+            pode_solicitar: grupo.created_by === viewerId,
+            autorizado: ultima?.status === 'aprovada',
+            ultima: ultima ? (await hydrate([ultima]))[0] : null,
+        };
+    }
+
+    /**
+     * O DONO do grupo solicita a autorização de venda. Sem documentos: o dono
+     * já passa (ou passará) pela fila pessoal com documentos — aqui o que se
+     * avalia é o grupo (nome, propósito, quem responde por ele).
+     */
+    static async request(grupoId: string, userId: string, observacao?: string | null) {
+        const grupo = await prisma.grupo.findUnique({
+            where: { id: grupoId },
+            select: { id: true, created_by: true },
+        });
+        if (!grupo) throw new NotFoundError('Grupo');
+        if (grupo.created_by !== userId) {
+            throw new ForbiddenError('Só quem criou o grupo pode solicitar a autorização de venda');
+        }
+        if (observacao && observacao.length > OBSERVACAO_MAX) {
+            throw new ValidationError(`Observação muito longa (máximo ${OBSERVACAO_MAX} caracteres)`);
+        }
+        const atual = await prisma.grupoVendedorAutorizacao.findFirst({
+            where: { grupo_id: grupoId, status: { in: ['pendente', 'aprovada'] } },
+            orderBy: { submitted_at: 'desc' },
+            select: { status: true },
+        });
+        if (atual?.status === 'pendente') {
+            throw new ValidationError('O grupo já tem uma solicitação aguardando revisão');
+        }
+        if (atual?.status === 'aprovada') {
+            throw new ValidationError('O grupo já está autorizado a vender');
+        }
+        const row = await prisma.grupoVendedorAutorizacao.create({
+            data: { grupo_id: grupoId, requested_by: userId, observacao: observacao ?? null },
+            select: fullSelect,
+        });
+        return (await hydrate([row]))[0];
+    }
+
+    static async list(opts: { status?: string | null; limit?: number }) {
+        const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+        const where: any = {};
+        if (opts.status && isStatus(opts.status)) where.status = opts.status;
+        const rows = await prisma.grupoVendedorAutorizacao.findMany({
+            where,
+            orderBy: { submitted_at: 'desc' },
+            take: limit,
+            select: fullSelect,
+        });
+        return hydrate(rows);
+    }
+
+    private static async getRaw(id: string) {
+        const row = await prisma.grupoVendedorAutorizacao.findUnique({
+            where: { id },
+            select: { id: true, grupo_id: true, requested_by: true, status: true },
+        });
+        if (!row) throw new NotFoundError('Solicitação');
+        return row;
+    }
+
+    /** Admin aprova; o dono do grupo é notificado. */
+    static async approve(id: string, moderatorId: string) {
+        const existing = await this.getRaw(id);
+        if (existing.status !== 'pendente') {
+            throw new ValidationError(`Solicitação já está ${existing.status}`);
+        }
+        await prisma.grupoVendedorAutorizacao.update({
+            where: { id },
+            data: { status: 'aprovada', reviewed_by: moderatorId, reviewed_at: new Date() },
+        });
+        await NotificacaoService.emit({
+            usuarioId: existing.requested_by,
+            tipo: 'grupo_vendedor_autorizado',
+            titulo: 'Venda pelo grupo aprovada',
+            corpo: 'O grupo já pode publicar anúncios na feirinha. Configure a chave Pix do grupo para receber pagamentos.',
+            refTipo: 'grupo_vendedor_autorizacao',
+            refId: id,
+            createdBy: moderatorId,
+        });
+        return (await hydrate([await prisma.grupoVendedorAutorizacao.findUnique({ where: { id }, select: fullSelect })]))[0];
+    }
+
+    static async reject(id: string, moderatorId: string, reason: string) {
+        const trimmed = (reason ?? '').trim();
+        if (!trimmed) throw new ValidationError('Motivo da rejeição é obrigatório');
+        if (trimmed.length > REJECTION_MAX) {
+            throw new ValidationError(`Motivo muito longo (máximo ${REJECTION_MAX} caracteres)`);
+        }
+        const existing = await this.getRaw(id);
+        if (existing.status !== 'pendente') {
+            throw new ValidationError(`Solicitação já está ${existing.status}`);
+        }
+        await prisma.grupoVendedorAutorizacao.update({
+            where: { id },
+            data: { status: 'rejeitada', reviewed_by: moderatorId, reviewed_at: new Date(), rejection_reason: trimmed },
+        });
+        await NotificacaoService.emit({
+            usuarioId: existing.requested_by,
+            tipo: 'grupo_vendedor_autorizado',
+            titulo: 'A solicitação de venda do grupo foi rejeitada',
+            corpo: trimmed,
+            refTipo: 'grupo_vendedor_autorizacao',
+            refId: id,
+            createdBy: moderatorId,
+        });
+        return (await hydrate([await prisma.grupoVendedorAutorizacao.findUnique({ where: { id }, select: fullSelect })]))[0];
+    }
+
+    /** Revoga uma aprovação anterior (violação encontrada depois). */
+    static async revoke(id: string, moderatorId: string, reason: string) {
+        const trimmed = (reason ?? '').trim();
+        if (!trimmed) throw new ValidationError('Motivo da revogação é obrigatório');
+        const existing = await this.getRaw(id);
+        if (existing.status !== 'aprovada') {
+            throw new ValidationError('Apenas autorizações aprovadas podem ser revogadas');
+        }
+        await prisma.grupoVendedorAutorizacao.update({
+            where: { id },
+            data: { status: 'revogada', reviewed_by: moderatorId, reviewed_at: new Date(), rejection_reason: trimmed },
+        });
+        await NotificacaoService.emit({
+            usuarioId: existing.requested_by,
+            tipo: 'grupo_vendedor_autorizado',
+            titulo: 'A autorização de venda do grupo foi revogada',
+            corpo: trimmed,
+            refTipo: 'grupo_vendedor_autorizacao',
+            refId: id,
+            createdBy: moderatorId,
+        });
+        return (await hydrate([await prisma.grupoVendedorAutorizacao.findUnique({ where: { id }, select: fullSelect })]))[0];
+    }
+}

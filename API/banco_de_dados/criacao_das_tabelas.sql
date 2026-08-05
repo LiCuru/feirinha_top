@@ -28,7 +28,9 @@ CREATE TABLE usuario (
     -- Configuração de entrega do vendedor: taxa fixa da entrega local feita
     -- por ele mesmo (0 = grátis; NULL = não oferece entrega local) e opt-in
     -- de despacho pelos Correios (só vale para produtos enviavel_correios).
-    entrega_local_valor DECIMAL(14,2) DEFAULT 0,
+    -- Sem DEFAULT: nasce NULL, isto é, não oferece — os três métodos de
+    -- entrega são igualmente opt-in.
+    entrega_local_valor DECIMAL(14,2),
     envio_correios BOOLEAN NOT NULL DEFAULT FALSE,
     -- Retirada no local: o comprador busca no endereço do vendedor (frete 0).
     -- Vale na MESMA área da entrega local — o município de origem mais as
@@ -168,8 +170,9 @@ CREATE TABLE grupo (
     pix_key_type VARCHAR(20),
     -- Conta Efí do grupo — favorecido do split nativo Pix. NULL = ledger.
     efi_conta VARCHAR(20),
-    -- Configuração de entrega — mesma semântica das colunas do usuario.
-    entrega_local_valor DECIMAL(14,2) DEFAULT 0,
+    -- Configuração de entrega — mesma semântica das colunas do usuario
+    -- (sem DEFAULT: nasce NULL = não oferece).
+    entrega_local_valor DECIMAL(14,2),
     envio_correios BOOLEAN NOT NULL DEFAULT FALSE,
     -- Retirada no local — mesma semântica da coluna do usuario.
     retirada_local BOOLEAN NOT NULL DEFAULT FALSE,
@@ -450,7 +453,9 @@ CREATE TABLE usuario_commission (
 -- imagem
 CREATE TABLE imagem (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    imagem_url VARCHAR(255) NOT NULL,
+    -- 500: os placeholders do seed são SVGs data-URI percent-encodados por
+    -- inteiro (exigência do Firefox) e passam de 255.
+    imagem_url VARCHAR(500) NOT NULL,
     -- Optional YouTube link. When set, this row is a video: imagem_url holds the
     -- YouTube thumbnail (so existing carousels render it) and the UI overlays a
     -- play button linking to video_url. NULL for ordinary uploaded photos.
@@ -1394,6 +1399,33 @@ CREATE INDEX idx_usuario_vendedor_autorizacao_pending
 COMMENT ON TABLE usuario_vendedor_autorizacao IS 'Fila de aprovação manual de vendedores (Tier 0). Última linha aprovada = vendedor autorizado a anunciar.';
 COMMENT ON COLUMN usuario_vendedor_autorizacao.status IS 'pendente → aprovada/rejeitada/revogada. Última linha aprovada = autorização ativa.';
 
+-- grupo_vendedor_autorizacao
+-- Autorização de venda do GRUPO — o análogo grupo-level da fila acima: o DONO
+-- do grupo solicita, um admin da plataforma (grant moderacao/gerenciar)
+-- aprova/rejeita/revoga, e só então anúncios grupo-branded podem ser criados.
+-- Quem anuncia continua precisando da própria aprovação pessoal: as duas
+-- filas se compõem, não se substituem.
+CREATE TABLE grupo_vendedor_autorizacao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    grupo_id UUID NOT NULL,
+    requested_by UUID NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'pendente'
+        CHECK (status IN ('pendente', 'aprovada', 'rejeitada', 'revogada')),
+    observacao TEXT,
+    submitted_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reviewed_by UUID,
+    reviewed_at TIMESTAMP(3),
+    rejection_reason TEXT
+);
+
+CREATE INDEX idx_grupo_vendedor_autorizacao_grupo_status
+    ON grupo_vendedor_autorizacao (grupo_id, status);
+CREATE INDEX idx_grupo_vendedor_autorizacao_pending
+    ON grupo_vendedor_autorizacao (status, submitted_at)
+    WHERE status = 'pendente';
+
+COMMENT ON TABLE grupo_vendedor_autorizacao IS 'Fila de aprovação de venda dos GRUPOS: o dono solicita, admin da plataforma aprova. Última linha aprovada = grupo autorizado a anunciar.';
+
 -- vendedor_documento_imagem
 -- Documentos (imagens) anexados a uma solicitação de aprovação de vendedor —
 -- mesmo pipeline de upload (`imagem`) e mesmo shape da documento_imagem da
@@ -2018,6 +2050,13 @@ CREATE TABLE compra (
     frete_valor DECIMAL(14,2),
     frete_servico VARCHAR(30),
     frete_prazo_dias INTEGER,
+    -- Código de rastreio dos Correios, informado por quem posta ao dar baixa
+    -- (método correios, onde 'entregar' = postado). NULL nos outros métodos.
+    frete_rastreio VARCHAR(30),
+    -- Quanto o vendedor pagou nos Correios ao postar (método correios),
+    -- informado na baixa da entrega. Card de Frete do Gastos — fora dos
+    -- totais de produção/produto.
+    frete_custo_real DECIMAL(14,2),
     -- Quando o repasse ao vendedor/grupo é liberado. Estampada na CONFIRMAÇÃO
     -- DE ENTREGA: pedido só de perecíveis → imediato (CDC art. 49 não alcança
     -- perecíveis); qualquer item não perecível → entrega + 7 dias corridos
@@ -2124,14 +2163,41 @@ CREATE TABLE pagamento_pix (
     last_webhook_payload JSONB,
     last_webhook_at TIMESTAMP(3),
     webhook_count INTEGER DEFAULT 0,
+    -- Comprovante do Pix anexado pelo comprador (modo PAGAMENTO_MANUAL).
+    -- FK para imagem sem relação Prisma (padrão repasse.*), SET NULL abaixo.
+    comprovante_imagem_id UUID,
+    comprovante_enviado_em TIMESTAMP(3),
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
 );
 
 COMMENT ON TABLE pagamento_pix IS 'PIX payment details with webhook integration and payment splits';
+COMMENT ON COLUMN pagamento_pix.comprovante_imagem_id IS 'Comprovante do Pix anexado pelo comprador (modo manual). FK para imagem, sem relação Prisma — resolvida no service.';
+COMMENT ON COLUMN pagamento_pix.comprovante_enviado_em IS 'Quando o comprador anexou (ou substituiu) o comprovante.';
 COMMENT ON COLUMN pagamento_pix.txid IS 'PIX transaction ID from payment provider';
 COMMENT ON COLUMN pagamento_pix.end_to_end_id IS 'PIX end-to-end transaction identifier';
 COMMENT ON COLUMN pagamento_pix.splits IS 'JSON object containing payment split details for marketplace commission';
 COMMENT ON COLUMN pagamento_pix.split_mode IS 'ledger = divisão registrada em `splits` (repasse manual); psp = split nativo Efí vinculado à cobrança.';
+
+-- pagamento_pix_comprovante
+-- Histórico APPEND-ONLY dos comprovantes do Pix manual: cada anexo do
+-- comprador vira uma linha nova, nunca sobrescreve. O que existia na hora da
+-- baixa (enviado_em <= paid_at) é o que o vendedor conferiu — imutável por
+-- construção; anexos posteriores (ex.: o comprovante "oficial" depois de uma
+-- confirmação via WhatsApp) entram como linhas novas, claramente datadas.
+-- pagamento_pix.comprovante_imagem_id segue como ponteiro para o MAIS RECENTE.
+CREATE TABLE pagamento_pix_comprovante (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    pagamento_pix_id UUID NOT NULL,
+    -- FK para imagem sem relação Prisma (padrão comprovante_imagem_id):
+    -- apagar a imagem anula a referência, a linha do histórico permanece.
+    imagem_id UUID,
+    enviado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_pagamento_pix_comprovante_pagamento
+    ON pagamento_pix_comprovante (pagamento_pix_id, enviado_em DESC);
+
+COMMENT ON TABLE pagamento_pix_comprovante IS 'Histórico append-only dos comprovantes Pix anexados pelo comprador (modo manual). A linha vigente na baixa é a conferida pelo vendedor.';
 
 -- repasse
 -- Ledger append-only dos repasses EXECUTADOS ao produtor/grupo — um por
@@ -3602,6 +3668,25 @@ ADD CONSTRAINT fk_vendedor_documento_imagem
     REFERENCES imagem(id)
     ON DELETE CASCADE;
 
+-- grupo_vendedor_autorizacao FKs (autorização de venda do grupo)
+ALTER TABLE grupo_vendedor_autorizacao
+ADD CONSTRAINT fk_grupo_vendedor_autorizacao_grupo
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_vendedor_autorizacao
+ADD CONSTRAINT fk_grupo_vendedor_autorizacao_requester
+    FOREIGN KEY (requested_by)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_vendedor_autorizacao
+ADD CONSTRAINT fk_grupo_vendedor_autorizacao_reviewer
+    FOREIGN KEY (reviewed_by)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
 -- plataforma_comissao FK — RESTRICT porque a linha é registro histórico de
 -- quem definiu a comissão; apagar o admin não pode apagar o histórico.
 ALTER TABLE plataforma_comissao
@@ -4219,6 +4304,27 @@ ADD CONSTRAINT fk_pagamento_pix_compra_id
     FOREIGN KEY (compra_id)
     REFERENCES compra(id)
     ON DELETE CASCADE;
+
+-- Apagar a imagem do comprovante não pode derrubar o registro do pagamento.
+ALTER TABLE pagamento_pix
+ADD CONSTRAINT fk_pagamento_pix_comprovante_imagem_id
+    FOREIGN KEY (comprovante_imagem_id)
+    REFERENCES imagem(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE pagamento_pix_comprovante
+ADD CONSTRAINT fk_ppc_pagamento_pix_id
+    FOREIGN KEY (pagamento_pix_id)
+    REFERENCES pagamento_pix(id)
+    ON DELETE CASCADE;
+
+-- Mesma regra do ponteiro em pagamento_pix: apagar a imagem não apaga a
+-- linha do histórico, só anula a referência.
+ALTER TABLE pagamento_pix_comprovante
+ADD CONSTRAINT fk_ppc_imagem_id
+    FOREIGN KEY (imagem_id)
+    REFERENCES imagem(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE avaliacao_produto
 ADD CONSTRAINT fk_avaliacao_produto_produto_id

@@ -5,8 +5,8 @@
     Dois estados:
       • sem pin  → convite ("De onde você compra?") com o botão de usar a
         localização do aparelho e, ao lado, o seletor manual de município.
-        Dispensável: quem fecha continua navegando, só com os selos de
-        entrega marcados como "a confirmar".
+        OBRIGATÓRIO: a vitrine não mostra produtos enquanto a cidade não
+        for definida — por isso o convite não tem "agora não".
       • com pin  → chip discreto com a cidade e um "trocar".
 
     O pin existe porque entrega local e RETIRADA NO LOCAL só valem dentro da
@@ -22,17 +22,17 @@
       <n-button size="tiny" secondary round class="pin-trocar" @click="abrirTroca">trocar</n-button>
     </div>
 
-    <n-alert v-else-if="loc.deveConvidar || trocando" type="default" :show-icon="false" class="pin-convite">
+    <n-alert v-else type="default" :show-icon="false" class="pin-convite">
       <div class="convite-topo">
         <strong>De onde você compra?</strong>
-        <!-- Com pin já definido a saída é voltar ao chip; sem pin, dispensar. -->
+        <!-- Só há saída quando um pin já existe (voltar ao chip). Sem pin não
+             há como dispensar: a vitrine depende da cidade para funcionar. -->
         <n-button v-if="trocando && loc.temPin" text size="tiny" @click="trocando = false">cancelar</n-button>
-        <n-button v-else-if="!trocando" text size="tiny" @click="loc.dispensar()">agora não</n-button>
       </div>
       <p class="convite-texto">
         Entrega local e retirada no local dependem da região: cada vendedor
-        atende as cidades que declarou. Com sua cidade definida a feirinha só
-        promete o que realmente chega até você.
+        atende as cidades que declarou. Defina sua cidade para ver os produtos
+        que realmente chegam até você.
       </p>
       <div class="convite-acoes">
         <n-button size="small" type="primary" :loading="loc.detectando" @click="usarDevice">
@@ -54,11 +54,6 @@
       </div>
       <p v-if="erro" class="convite-erro">{{ erro }}</p>
     </n-alert>
-
-    <div v-else class="pin-ausente">
-      <span class="pin-nota">Sem localização definida — entrega e retirada aparecem como “a confirmar”.</span>
-      <n-button text size="tiny" @click="abrirTroca">definir cidade</n-button>
-    </div>
   </div>
 </template>
 
@@ -128,8 +123,7 @@ function escolherManual(v: string | null) {
 .local-pin {
   margin-bottom: 8px;
 }
-.pin-ativo,
-.pin-ausente {
+.pin-ativo {
   display: flex;
   align-items: center;
   gap: 6px;

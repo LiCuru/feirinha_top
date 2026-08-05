@@ -33,7 +33,9 @@ model Usuario {
   // Entrega: taxa fixa da entrega local feita pelo vendedor (0 = grátis,
   // NULL = não oferece) + opt-in de despacho pelos Correios + opt-in de
   // retirada no local (o comprador busca no endereço do vendedor, frete 0).
-  entrega_local_valor          Decimal?  @default(0) @db.Decimal(14, 2)
+  // Sem default: entrega na cidade é opt-in, como os outros dois métodos —
+  // nascer em 0 fazia todo vendedor novo prometer entrega que nunca declarou.
+  entrega_local_valor          Decimal?  @db.Decimal(14, 2)
   envio_correios               Boolean   @default(false)
   retirada_local               Boolean   @default(false)
   banned                       Boolean   @default(false)
@@ -196,6 +198,8 @@ model Usuario {
   sementes_autorizacoes_reviewed       UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoReviewer")
   vendedor_autorizacoes_requested      UsuarioVendedorAutorizacao[]       @relation("VendedorAutorizacaoRequester")
   vendedor_autorizacoes_reviewed       UsuarioVendedorAutorizacao[]       @relation("VendedorAutorizacaoReviewer")
+  grupo_vendedor_autorizacoes_requested GrupoVendedorAutorizacao[]        @relation("GrupoVendedorAutorizacaoRequester")
+  grupo_vendedor_autorizacoes_reviewed  GrupoVendedorAutorizacao[]        @relation("GrupoVendedorAutorizacaoReviewer")
   // Moderation denúncias (generic — any target type)
   denuncias_feitas                     Denuncia[]                         @relation("DenunciaReporter")
   denuncias_revisadas                  Denuncia[]                         @relation("DenunciaReviewer")
@@ -812,8 +816,8 @@ model Grupo {
   pix_key_type  String?  @db.VarChar(20)
   // Conta Efí do grupo — favorecido do split nativo Pix. NULL = ledger.
   efi_conta     String?  @db.VarChar(20)
-  // Entrega — mesma semântica das colunas do Usuario.
-  entrega_local_valor Decimal? @default(0) @db.Decimal(14, 2)
+  // Entrega — mesma semântica das colunas do Usuario (opt-in, sem default).
+  entrega_local_valor Decimal? @db.Decimal(14, 2)
   envio_correios      Boolean  @default(false)
   retirada_local      Boolean  @default(false)
   is_vendedor   Boolean  @default(false)
@@ -834,6 +838,7 @@ model Grupo {
   // Relations
   criador               Usuario?                           @relation(fields: [created_by], references: [id], onDelete: SetNull)
   grupo_nomes           GrupoNome[]
+  vendedor_autorizacoes GrupoVendedorAutorizacao[]
   grupo_bios            GrupoBio[]
   grupo_enderecos       GrupoEndereco[]
   grupo_imagens         GrupoImagem[]
@@ -1239,7 +1244,9 @@ model FlagReason {
 
 model Imagem {
   id               String   @id @default(uuid()) @db.Uuid
-  imagem_url       String   @db.VarChar(255)
+  // 500 (era 255): os placeholders do seed são SVGs data-URI percent-encodados
+  // por inteiro — exigência do Firefox — e não cabem em 255.
+  imagem_url       String   @db.VarChar(500)
   // Optional YouTube link. When set, this "imagem" row represents a video: the
   // imagem_url holds the YouTube thumbnail so existing carousels render it, and
   // the UI overlays a play button linking to video_url. NULL for plain photos.
@@ -1496,6 +1503,32 @@ model UsuarioVendedorAutorizacao {
   @@map("usuario_vendedor_autorizacao")
 }
 
+// Autorização de venda do GRUPO — o análogo grupo-level da fila acima: o DONO
+// do grupo solicita, um admin da plataforma (grant moderacao/gerenciar)
+// aprova/rejeita/revoga, e só então anúncios grupo-branded podem ser criados
+// (quem anuncia continua precisando da própria aprovação pessoal — as duas
+// filas se compõem, não se substituem). Mesmo shape/ciclo da fila pessoal.
+model GrupoVendedorAutorizacao {
+  id               String    @id @default(uuid()) @db.Uuid
+  grupo_id         String    @db.Uuid
+  requested_by     String    @db.Uuid
+  // pendente | aprovada | rejeitada | revogada
+  status           String    @default("pendente") @db.VarChar(20)
+  observacao       String?   @db.Text
+  submitted_at     DateTime  @default(now()) @db.Timestamp(3)
+  reviewed_by      String?   @db.Uuid
+  reviewed_at      DateTime? @db.Timestamp(3)
+  rejection_reason String?   @db.Text
+
+  grupo     Grupo    @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+  requester Usuario  @relation("GrupoVendedorAutorizacaoRequester", fields: [requested_by], references: [id], onDelete: Cascade)
+  reviewer  Usuario? @relation("GrupoVendedorAutorizacaoReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
+
+  @@index([grupo_id, status])
+  @@index([status, submitted_at])
+  @@map("grupo_vendedor_autorizacao")
+}
+
 // Documentos anexados à solicitação de aprovação de vendedor. Mesmo pipeline
 // de upload (`imagem`); tabela própria (não reutiliza documento_imagem) para
 // não mexer no FK NOT NULL da fila de sementes. LGPD (minimização): revisar e
@@ -1666,6 +1699,14 @@ model Compra {
   frete_valor          Decimal?  @db.Decimal(14, 2)
   frete_servico        String?   @db.VarChar(30)
   frete_prazo_dias     Int?
+  // Código de rastreio dos Correios (ex.: AA123456789BR), informado por quem
+  // posta o pacote ao dar baixa na entrega (método correios, onde 'entregar'
+  // significa POSTADO). NULL nos outros métodos e antes da postagem.
+  frete_rastreio       String?   @db.VarChar(30)
+  // O que o vendedor PAGOU no balcão dos Correios ao postar (método correios),
+  // informado na baixa da entrega. Alimenta o card de Frete do Gastos —
+  // fora dos totais de gastos/ganhos, que são só de produção e produto.
+  frete_custo_real     Decimal?  @db.Decimal(14, 2)
   // Quando o repasse ao vendedor/grupo é liberado. Estampada na confirmação
   // de entrega: pedido só de perecíveis → imediato (CDC art. 49 não alcança
   // perecíveis); qualquer item não perecível → entrega + 7 dias corridos.
@@ -1767,11 +1808,35 @@ model PagamentoPix {
   last_webhook_payload Json?
   last_webhook_at      DateTime? @db.Timestamp(3)
   webhook_count        Int?      @default(0)
+  // Comprovante do Pix anexado pelo comprador (modo PAGAMENTO_MANUAL). FK no
+  // banco (SET NULL) sem relação Prisma — mesmo padrão de repasse.*; a URL é
+  // resolvida no service (toCompra).
+  comprovante_imagem_id  String?   @db.Uuid
+  comprovante_enviado_em DateTime? @db.Timestamp(3)
   created_at           DateTime? @default(now()) @db.Timestamp(3)
 
-  compra Compra @relation(fields: [compra_id], references: [id], onDelete: Cascade)
+  compra       Compra                    @relation(fields: [compra_id], references: [id], onDelete: Cascade)
+  comprovantes PagamentoPixComprovante[]
 
   @@map("pagamento_pix")
+}
+
+// Histórico APPEND-ONLY dos comprovantes do Pix manual: cada anexo do
+// comprador é uma linha nova, nunca sobrescreve. O que existia na hora da
+// baixa (enviado_em <= paid_at) é o que o vendedor conferiu — imutável por
+// construção; anexos posteriores entram datados. `comprovante_imagem_id` em
+// PagamentoPix segue apontando para o MAIS RECENTE (flag barata das listas).
+// `imagem_id` é FK no banco (SET NULL) sem relação Prisma — padrão repasse.*.
+model PagamentoPixComprovante {
+  id               String   @id @default(uuid()) @db.Uuid
+  pagamento_pix_id String   @db.Uuid
+  imagem_id        String?  @db.Uuid
+  enviado_em       DateTime @default(now()) @db.Timestamp(3)
+
+  pagamento PagamentoPix @relation(fields: [pagamento_pix_id], references: [id], onDelete: Cascade)
+
+  @@index([pagamento_pix_id, enviado_em(sort: Desc)])
+  @@map("pagamento_pix_comprovante")
 }
 
 // Ledger append-only dos repasses EXECUTADOS ao produtor/grupo — um por

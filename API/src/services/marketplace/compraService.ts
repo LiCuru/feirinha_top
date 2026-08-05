@@ -4,6 +4,7 @@ import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError, ConflictError } from '../../middleware/errorHandler';
 import { fetchUserProfiles, fetchGrupoRefs, decToNum, isValidCpf } from './marketplaceUtils';
 import { EfiPixService, EfiSplitRepasse } from './efiPixService';
+import { PixManualService } from './pixManualService';
 import { NotificacaoService } from './notificacaoService';
 import { PlataformaComissaoService } from './plataformaComissaoService';
 import { FreteService, FreteEscolha, FreteMetodo } from './freteService';
@@ -35,6 +36,7 @@ const compraSelect = {
     frete_valor: true,
     frete_servico: true,
     frete_prazo_dias: true,
+    frete_rastreio: true,
     liberacao_prevista: true,
     eventos: {
         select: { de_status: true, para_status: true, acao: true, ator_id: true, nota: true, criado_em: true },
@@ -58,7 +60,15 @@ const compraSelect = {
     },
     pagamento: {
         select: {
+            id: true,
             pix_status: true,
+            pix_key: true,
+            comprovante_imagem_id: true,
+            comprovante_enviado_em: true,
+            comprovantes: {
+                select: { imagem_id: true, enviado_em: true },
+                orderBy: { enviado_em: 'desc' as const },
+            },
             qr_code_text: true,
             txid: true,
             pix_amount: true,
@@ -74,6 +84,72 @@ const compraSelect = {
         select: { id: true, cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true, nome: true },
     },
 };
+
+/**
+ * WhatsApp PÚBLICO de quem vende — só no modo manual e só enquanto o pedido
+ * aguarda pagamento: é o canal do "manda o comprovante aqui". Respeita a
+ * escolha de visibilidade (publico=true) do vendedor/grupo; sem número
+ * público o front cai no texto genérico ("combine com o vendedor").
+ */
+async function whatsappVendedor(c: any): Promise<string | null> {
+    if (c.pagamento?.split_mode !== 'manual' || c.pagamento?.pix_status === 'paid') return null;
+    if (c.grupo_vendedor_id) {
+        const w = await prisma.grupoWhatsapp.findFirst({
+            where: { grupo_id: c.grupo_vendedor_id, publico: true, deleted_at: null },
+            orderBy: { added_at: 'asc' },
+            select: { whatsapp_number: true },
+        });
+        return w?.whatsapp_number ?? null;
+    }
+    if (c.usuario_vendedor_id) {
+        const w = await prisma.usuarioWhatsapp.findFirst({
+            where: { usuario_id: c.usuario_vendedor_id, publico: true, deleted_at: null },
+            orderBy: { added_at: 'asc' },
+            select: { whatsapp_number: true },
+        });
+        return w?.whatsapp_number ?? null;
+    }
+    return null;
+}
+
+/** Comprovantes do Pix (modo manual) — histórico APPEND-ONLY, mais recente
+ *  primeiro. As FKs de imagem não têm relação Prisma (padrão repasse.*), então
+ *  o join é feito aqui em lote. `comprovante` (o mais recente) mantém a forma
+ *  antiga para os consumidores existentes; em cada item do histórico,
+ *  `conferido` marca o que já existia na hora da baixa — o material que o
+ *  vendedor tinha diante de si ao confirmar. `is_pdf` decide no front entre
+ *  <img> inline e botão de download. */
+async function comprovantesPix(c: any): Promise<{
+    comprovante: { imagem_url: string | null; enviado_em: Date; is_pdf: boolean } | null;
+    comprovantes: Array<{ imagem_url: string | null; enviado_em: Date; is_pdf: boolean; conferido: boolean }>;
+}> {
+    let rows: Array<{ imagem_id: string | null; enviado_em: Date }> = c.pagamento?.comprovantes ?? [];
+    // Fallback pré-migração: histórico ainda vazio mas com o ponteiro antigo
+    // preenchido — trata o slot único como um histórico de uma linha.
+    if (rows.length === 0 && c.pagamento?.comprovante_imagem_id) {
+        rows = [{ imagem_id: c.pagamento.comprovante_imagem_id, enviado_em: c.pagamento.comprovante_enviado_em }];
+    }
+    if (rows.length === 0) return { comprovante: null, comprovantes: [] };
+    const ids = rows.map((r) => r.imagem_id).filter((x): x is string => !!x);
+    const imgs = ids.length
+        ? await prisma.imagem.findMany({
+              where: { id: { in: ids } },
+              select: { id: true, imagem_url: true, mime_type: true },
+          })
+        : [];
+    const byId = new Map(imgs.map((i) => [i.id, i]));
+    const paidAt: Date | null = c.pagamento?.paid_at ?? null;
+    const comprovantes = rows.map((r) => {
+        const img = r.imagem_id ? byId.get(r.imagem_id) : undefined;
+        return {
+            imagem_url: img?.imagem_url ?? null,
+            enviado_em: r.enviado_em,
+            is_pdf: (img?.mime_type ?? '').toLowerCase() === 'application/pdf',
+            conferido: !!paidAt && r.enviado_em <= paidAt,
+        };
+    });
+    return { comprovante: comprovantes[0] ?? null, comprovantes };
+}
 
 async function toCompra(c: any) {
     const eventos: Array<{
@@ -174,6 +250,7 @@ async function toCompra(c: any) {
                   valor: decToNum(c.frete_valor),
                   servico: c.frete_servico,
                   prazo_dias: c.frete_prazo_dias,
+                  rastreio: c.frete_rastreio ?? null,
               }
             : null,
         divisao,
@@ -245,6 +322,16 @@ async function toCompra(c: any) {
                   valor: decToNum(c.pagamento.pix_amount),
                   expira_em: c.pagamento.expires_at,
                   pago_em: c.pagamento.paid_at,
+                  // Modo manual: o comprador paga DIRETO nesta chave (a do
+                  // vendedor/grupo) e manda o comprovante no WhatsApp abaixo
+                  // — o vendedor confirma a baixa em "Vendas feitas".
+                  chave: c.pagamento.split_mode === 'manual' ? c.pagamento.pix_key ?? null : null,
+                  contato_whatsapp: await whatsappVendedor(c),
+                  // Comprovantes anexados pelo comprador (modo manual):
+                  // `comprovante` = o mais recente (forma antiga); e o
+                  // histórico completo em `comprovantes`, com `conferido`
+                  // marcando o que o vendedor tinha diante de si na baixa.
+                  ...(await comprovantesPix(c)),
                   // Divisão congelada no momento da compra (grupo × produtor ×
                   // plataforma). split_mode: 'psp' = dividido na Efí; 'ledger'
                   // = registrado aqui, repasse manual.
@@ -442,11 +529,7 @@ export class CompraService {
             frete?.valor ?? 0,
         );
 
-        const charge = await EfiPixService.createCharge({
-            valorCentavos: Math.round(split.total * 100),
-            descricao: `Feirinha: ${titulo}`,
-        });
-        const psp = await this.tryAttachPspSplit(charge.txid, `Feirinha: ${titulo}`, split.repasses);
+        const { charge, psp, pix_key } = await this.criarCobrancaPix(split, tipo.produto.grupo_vendedor_id, `Feirinha: ${titulo}`);
 
         const compra = await prisma.$transaction(async (tx) => {
             // 1. SKIP LOCKED claim. If we can't get all N, abort → the rest
@@ -491,7 +574,7 @@ export class CompraService {
             await tx.pagamentoPix.create({
                 data: {
                     compra_id: c.id,
-                    pix_key: process.env.EFI_PIX_KEY ?? null,
+                    pix_key,
                     pix_amount: split.total,
                     pix_status: 'pending',
                     txid: charge.txid,
@@ -688,6 +771,62 @@ export class CompraService {
     }
 
     /**
+     * A cobrança Pix de uma compra, pelos dois provedores possíveis:
+     *
+     *   • modo MANUAL (PAGAMENTO_MANUAL=true): BR Code estático direto para a
+     *     chave de quem organiza a venda — o GRUPO numa venda grupo-branded
+     *     (é dele o frete e o rateio interno), senão o produtor único. Sem
+     *     PSP não há split executável: split_mode 'manual' registra a divisão
+     *     congelada em `splits` como informativa.
+     *   • senão, cobrança Efí normal (+ tentativa de split PSP).
+     *
+     * Devolve também a pix_key a gravar no pagamento — no modo manual ela é a
+     * chave do favorecido (o comprador paga NELA), não a EFI_PIX_KEY.
+     */
+    private static async criarCobrancaPix(
+        split: Awaited<ReturnType<typeof CompraService.computeSplit>>,
+        grupoId: string | null,
+        descricao: string,
+    ): Promise<{
+        charge: { txid: string; pixCopiaCola: string; expiracaoSegundos: number };
+        psp: { split_mode: string; split_config_id: string | null };
+        pix_key: string | null;
+    }> {
+        if (PixManualService.isEnabled()) {
+            const chave = grupoId ? split.splits.grupo?.pix_key : split.splits.produtor?.pix_key;
+            if (!chave) {
+                // O gate do computeSplit não exige a chave do grupo quando a
+                // comissão e o frete são zero — aqui ela é sempre necessária:
+                // é para ela que o comprador vai transferir.
+                throw new ValidationError(
+                    grupoId
+                        ? 'O grupo deste anúncio ainda não configurou a chave Pix para receber pagamentos.'
+                        : 'O vendedor ainda não configurou a chave Pix para receber pagamentos.',
+                );
+            }
+            let nome: string | null = null;
+            if (grupoId) {
+                nome = (await fetchGrupoRefs([grupoId])).get(grupoId)?.nome ?? null;
+            } else if (split.splits.produtor?.id) {
+                const perfil = (await fetchUserProfiles([split.splits.produtor.id])).get(split.splits.produtor.id);
+                nome = perfil?.nome ?? perfil?.username_slug ?? null;
+            }
+            const charge = PixManualService.criarCobranca({
+                valorCentavos: Math.round(split.total * 100),
+                chave,
+                nome,
+            });
+            return { charge, psp: { split_mode: 'manual', split_config_id: null }, pix_key: chave };
+        }
+        const charge = await EfiPixService.createCharge({
+            valorCentavos: Math.round(split.total * 100),
+            descricao,
+        });
+        const psp = await this.tryAttachPspSplit(charge.txid, descricao, split.repasses);
+        return { charge, psp, pix_key: process.env.EFI_PIX_KEY ?? null };
+    }
+
+    /**
      * Try to attach a PSP-level split to a fresh charge. Never blocks the sale:
      * any Efí error (conta inexistente no sandbox, escopo ausente, etc.) logs
      * and falls back to the ledger split already recorded in `splits`.
@@ -821,6 +960,7 @@ export class CompraService {
             split: Awaited<ReturnType<typeof CompraService.computeSplit>>;
             charge: { txid: string; pixCopiaCola: string; expiracaoSegundos: number };
             psp: { split_mode: string; split_config_id: string | null };
+            pix_key: string | null;
         }> = [];
         for (const { grupoId, ids: groupIds } of groups.values()) {
             const itens = groupIds.map((id) => {
@@ -859,12 +999,8 @@ export class CompraService {
             );
 
             const split = await this.computeSplit(produtores, grupoId, frete?.valor ?? 0);
-            const charge = await EfiPixService.createCharge({
-                valorCentavos: Math.round(split.total * 100),
-                descricao: `Feirinha: ${itens.length} item(ns)`,
-            });
-            const psp = await this.tryAttachPspSplit(charge.txid, `Feirinha: ${itens.length} item(ns)`, split.repasses);
-            plans.push({ sellerId, grupoId, total: split.total, frete, itens, split, charge, psp });
+            const { charge, psp, pix_key } = await this.criarCobrancaPix(split, grupoId, `Feirinha: ${itens.length} item(ns)`);
+            plans.push({ sellerId, grupoId, total: split.total, frete, itens, split, charge, psp, pix_key });
         }
 
         const createdIds = await prisma.$transaction(async (tx) => {
@@ -912,7 +1048,7 @@ export class CompraService {
                 await tx.pagamentoPix.create({
                     data: {
                         compra_id: c.id,
-                        pix_key: process.env.EFI_PIX_KEY ?? null,
+                        pix_key: plan.pix_key,
                         pix_amount: plan.total,
                         pix_status: 'pending',
                         txid: plan.charge.txid,
@@ -1085,37 +1221,63 @@ export class CompraService {
                 usuario_comprador_id: true,
                 frete_metodo: true,
                 frete_valor: true,
+                frete_rastreio: true,
                 endereco: { select: { id: true, cep: true, logradouro: true, bairro: true, localidade: true, uf: true, nome: true } },
+                itens: { select: { id: true, titulo_snapshot: true, quantidade: true, unidade_snapshot: true } },
+                // Todos os passos do workflow, não só a baixa: o histórico
+                // mostra quem separou / conferiu / entregou cada pedido.
                 eventos: {
-                    where: { acao: 'entregar' },
-                    orderBy: { criado_em: 'desc' },
-                    take: 1,
-                    select: { ator_id: true, criado_em: true },
+                    where: { acao: { in: ['separar', 'conferir', 'entregar'] } },
+                    orderBy: { criado_em: 'asc' },
+                    select: { acao: true, ator_id: true, criado_em: true },
                 },
             },
         });
         const perfis = await fetchUserProfiles([
             ...rows.map((r) => r.usuario_comprador_id),
-            ...rows.map((r) => r.eventos[0]?.ator_id),
+            ...rows.flatMap((r) => r.eventos.map((e) => e.ator_id)),
         ]);
-        const entregas = rows.map((r) => ({
-            id: r.id,
-            comprador: perfis.get(r.usuario_comprador_id) ?? null,
-            endereco: r.endereco
-                ? {
-                      id: r.endereco.id,
-                      resumo: [r.endereco.logradouro, r.endereco.bairro, r.endereco.localidade, r.endereco.uf]
-                          .filter(Boolean)
-                          .join(', '),
-                      cep: r.endereco.cep,
-                      nome: r.endereco.nome,
-                  }
-                : null,
-            frete_metodo: r.frete_metodo,
-            frete_valor: decToNum(r.frete_valor),
-            entregue_em: r.eventos[0]?.criado_em ?? null,
-            entregador: r.eventos[0]?.ator_id ? (perfis.get(r.eventos[0].ator_id) ?? null) : null,
-        }));
+        const entregas = rows.map((r) => {
+            // Último evento de cada ação — mesmo critério do workflow de
+            // Vendas feitas: um re-avanço depois de um reverter mostra o
+            // ator atual, não o da primeira tentativa.
+            const ultimo = (acao: string) => {
+                for (let i = r.eventos.length - 1; i >= 0; i--) if (r.eventos[i].acao === acao) return r.eventos[i];
+                return null;
+            };
+            const passo = (acao: string) => {
+                const e = ultimo(acao);
+                return e ? { em: e.criado_em, por: e.ator_id ? (perfis.get(e.ator_id) ?? null) : null } : null;
+            };
+            const entregue = ultimo('entregar');
+            return {
+                id: r.id,
+                comprador: perfis.get(r.usuario_comprador_id) ?? null,
+                endereco: r.endereco
+                    ? {
+                          id: r.endereco.id,
+                          resumo: [r.endereco.logradouro, r.endereco.bairro, r.endereco.localidade, r.endereco.uf]
+                              .filter(Boolean)
+                              .join(', '),
+                          cep: r.endereco.cep,
+                          nome: r.endereco.nome,
+                      }
+                    : null,
+                frete_metodo: r.frete_metodo,
+                frete_valor: decToNum(r.frete_valor),
+                frete_rastreio: r.frete_rastreio,
+                itens: r.itens.map((i) => ({
+                    id: i.id, titulo: i.titulo_snapshot, quantidade: i.quantidade, unidade: i.unidade_snapshot,
+                })),
+                entregue_em: entregue?.criado_em ?? null,
+                entregador: entregue?.ator_id ? (perfis.get(entregue.ator_id) ?? null) : null,
+                workflow: {
+                    separado: passo('separar'),
+                    conferido: passo('conferir'),
+                    entregue: passo('entregar'),
+                },
+            };
+        });
         // Resumo por entregador. Chave 'sistema' agrupa entregas estampadas
         // sem ator (eventos de sistema/webhook) para o total ainda fechar.
         const porEntregador = new Map<string, {
@@ -1196,9 +1358,37 @@ export class CompraService {
         await this.notify(res.comprador?.id, userId, 'pedido_conferido', 'Pedido conferido', 'Seu pedido foi conferido e está pronto.', id);
         return res;
     }
-    static async marcarEntregue(id: string, userId: string) {
+    static async marcarEntregue(id: string, userId: string, rastreio: string | null = null, custoFrete: number | null = null) {
+        // Código de rastreio (método correios, onde a baixa = postado).
+        // Opcional — nem toda postagem sai com o código em mãos. Validado
+        // ANTES da transição: código inválido não pode deixar o pedido
+        // marcado entregue com o erro voltando pro cliente.
+        const codigo = (rastreio ?? '').trim().toUpperCase();
+        if (codigo && (codigo.length > 30 || !/^[A-Z0-9]+$/.test(codigo))) {
+            throw new ValidationError('Código de rastreio inválido — use só letras e números (ex.: AA123456789BR)');
+        }
+        // Quanto o vendedor pagou no balcão dos Correios — alimenta o card de
+        // Frete do Gastos. Mesma regra do rastreio: validado antes da
+        // transição, gravado depois dela.
+        let custo: number | null = null;
+        if (custoFrete != null) {
+            custo = Number(custoFrete);
+            if (!Number.isFinite(custo) || custo < 0 || custo > 100_000) {
+                throw new ValidationError('Valor pago nos Correios inválido');
+            }
+            custo = Math.round(custo * 100) / 100;
+        }
         await this.assertPodeEntregar(id, userId);
         await this.transicionar(id, 'entregue', 'entregar', userId);
+        if (codigo || custo != null) {
+            await prisma.compra.update({
+                where: { id },
+                data: {
+                    ...(codigo ? { frete_rastreio: codigo } : {}),
+                    ...(custo != null ? { frete_custo_real: custo } : {}),
+                },
+            });
+        }
         await this.estamparLiberacao(id);
         const res = await this.getById(id, userId);
         await this.notify(res.comprador?.id, userId, 'pedido_entregue', 'Pedido entregue', 'Seu pedido foi marcado como entregue.', id);
@@ -1356,7 +1546,7 @@ export class CompraService {
                 usuario_vendedor_id: true,
                 usuario_comprador_id: true,
                 status: true,
-                pagamento: { select: { id: true, end_to_end_id: true, pix_amount: true, pix_status: true, splits: true } },
+                pagamento: { select: { id: true, end_to_end_id: true, pix_amount: true, pix_status: true, splits: true, split_mode: true } },
             },
         });
         if (!compra) throw new NotFoundError('Pedido');
@@ -1369,11 +1559,28 @@ export class CompraService {
         const pag = compra.pagamento;
         if (!pag) throw new ValidationError('Pagamento não encontrado');
         if (pag.pix_status === 'refunded') throw new ValidationError('Pedido já reembolsado');
-        if (!pag.end_to_end_id) throw new ValidationError('Sem identificador PIX (endToEndId) para reembolso');
 
         const valor = decToNum(pag.pix_amount) ?? 0;
-        const refundId = EfiPixService.newRefundId();
-        const result = await EfiPixService.refund(pag.end_to_end_id, refundId, valor);
+        // Reembolso SEM PSP — o pedido fecha em 'reembolsado' normalmente e a
+        // devolução do dinheiro é uma transferência feita por fora:
+        //   • cobrança do modo manual (o dinheiro nunca passou pela Efí);
+        //   • resíduo do sandbox EFI_FAKE (e2e sintético que a Efí real não
+        //     conhece);
+        //   • Efí não configurada no servidor — não EXISTE PSP para devolver;
+        //     sem isto, um pedido antigo em devolucao_solicitada travaria a
+        //     varredura do auto-aceite para sempre (EFI_NOT_CONFIGURED a cada
+        //     rodada, dinheiro do comprador preso).
+        const semPsp =
+            pag.split_mode === 'manual' ||
+            (pag.end_to_end_id ?? '').startsWith('E2E-FAKE-') ||
+            !EfiPixService.isConfigured();
+        let result: { id: string; status: string };
+        if (semPsp) {
+            result = { id: EfiPixService.newRefundId(), status: 'MANUAL' };
+        } else {
+            if (!pag.end_to_end_id) throw new ValidationError('Sem identificador PIX (endToEndId) para reembolso');
+            result = await EfiPixService.refund(pag.end_to_end_id, EfiPixService.newRefundId(), valor);
+        }
 
         await prisma.$transaction(async (tx) => {
             await tx.pagamentoPix.update({
@@ -1679,6 +1886,99 @@ export class CompraService {
         return { pago: ok, compra_id: pag.compra_id };
     }
 
+    /**
+     * Comprador anexa um comprovante do Pix à própria compra (modo manual) —
+     * APPEND-ONLY e SÓ ENQUANTO o pedido aguarda pagamento: cada anexo vira
+     * uma linha nova no histórico ("trocar" = anexar por cima, os anteriores
+     * ficam), e a baixa do vendedor SELA o conjunto — depois dela nada mais
+     * entra nem sai: o histórico é exatamente o material que respaldou a
+     * confirmação (disputa, auditoria).
+     *
+     * A imagem precisa ser um upload do PRÓPRIO comprador (uploaded_by):
+     * comprovante é documento de quem paga, e o vínculo não pode apontar para
+     * a imagem de outra pessoa.
+     */
+    static async anexarComprovante(compraId: string, userId: string, imagemId: string) {
+        const c = await prisma.compra.findUnique({
+            where: { id: compraId },
+            select: {
+                usuario_comprador_id: true,
+                usuario_vendedor_id: true,
+                status: true,
+                pagamento: { select: { id: true, split_mode: true, pix_status: true } },
+            },
+        });
+        if (!c) throw new NotFoundError('Pedido');
+        if (c.usuario_comprador_id !== userId) {
+            throw new ForbiddenError('Só o comprador anexa o comprovante do próprio pedido');
+        }
+        // Gate pelo pagamento da compra (split_mode), não pelo env: pedidos
+        // manuais continuam aceitando comprovante mesmo se o modo global for
+        // desligado no meio do caminho.
+        if (c.pagamento?.split_mode !== 'manual') {
+            throw new ValidationError('Este pedido não usa pagamento manual — o comprovante não se aplica');
+        }
+        if (c.status !== 'pending' || c.pagamento.pix_status === 'paid') {
+            throw new ValidationError('O comprovante só pode ser anexado enquanto o pedido aguarda pagamento');
+        }
+        const img = await prisma.imagem.findUnique({
+            where: { id: imagemId },
+            select: { uploaded_by: true },
+        });
+        if (!img) throw new NotFoundError('Imagem');
+        if (img.uploaded_by !== userId) throw new ForbiddenError('A imagem não é um upload seu');
+
+        const agora = new Date();
+        await prisma.$transaction([
+            prisma.pagamentoPixComprovante.create({
+                data: { pagamento_pix_id: c.pagamento.id, imagem_id: imagemId, enviado_em: agora },
+            }),
+            // Ponteiro do MAIS RECENTE — é o "tem comprovante?" barato das
+            // listas e a forma antiga (`pix.comprovante`) do payload.
+            prisma.pagamentoPix.update({
+                where: { id: c.pagamento.id },
+                data: { comprovante_imagem_id: imagemId, comprovante_enviado_em: agora },
+            }),
+        ]);
+        await this.notifySellers(
+            compraId, c.usuario_vendedor_id, userId,
+            'comprovante_recebido', 'Comprovante recebido',
+            'O comprador anexou o comprovante do Pix — confira e confirme o pagamento em Vendas feitas.',
+        );
+        return this.getById(compraId, userId);
+    }
+
+    /**
+     * Baixa MANUAL de um pagamento (PAGAMENTO_MANUAL=true): o comprador pagou
+     * direto na chave do vendedor/grupo e mandou o comprovante por fora; quem
+     * vende confere o extrato e confirma aqui. Mesmo caminho do webhook Efí
+     * (markPaidByTxid) — mesma transição, mesmas unidades vendidas — mas com
+     * ator no evento, então a auditoria mostra QUEM deu a baixa.
+     *
+     * Só um seller party confirma (assertSeller): é quem vê o dinheiro na
+     * própria conta — não existe confirmação de graça por terceiros.
+     */
+    static async confirmarPagamento(id: string, userId: string) {
+        if (!PixManualService.isEnabled()) {
+            throw new ForbiddenError('A confirmação manual de pagamento só existe no modo PAGAMENTO_MANUAL');
+        }
+        await this.assertSeller(id, userId);
+        const pag = await prisma.pagamentoPix.findUnique({
+            where: { compra_id: id },
+            select: { txid: true, pix_status: true },
+        });
+        if (!pag?.txid) throw new NotFoundError('Cobrança');
+        if (pag.pix_status === 'paid') throw new ValidationError('Este pagamento já foi confirmado');
+        const ok = await this.markPaidByTxid(pag.txid, null, { manual: true, confirmado_por: userId }, userId);
+        if (!ok) throw new ValidationError('Pagamento não pôde ser confirmado');
+        const res = await this.getById(id, userId);
+        await this.notify(
+            res.comprador?.id, userId, 'pedido_pago', 'Pagamento confirmado',
+            'O vendedor confirmou o recebimento do seu Pix — pedido em andamento.', id,
+        );
+        return res;
+    }
+
     static async handleWebhook(body: any): Promise<{ confirmados: number }> {
         const items: any[] = Array.isArray(body?.pix) ? body.pix : [];
         let confirmados = 0;
@@ -1692,7 +1992,7 @@ export class CompraService {
         return { confirmados };
     }
 
-    private static async markPaidByTxid(txid: string, e2e: string | null, payload: any): Promise<boolean> {
+    private static async markPaidByTxid(txid: string, e2e: string | null, payload: any, atorId: string | null = null): Promise<boolean> {
         const compraId = await prisma.$transaction(async (tx) => {
             const pag = await tx.pagamentoPix.findUnique({
                 where: { txid },
@@ -1706,16 +2006,17 @@ export class CompraService {
                     pix_status: 'paid',
                     paid_at: new Date(),
                     end_to_end_id: e2e,
-                    last_webhook_type: 'pix',
+                    last_webhook_type: atorId ? 'manual' : 'pix',
                     last_webhook_payload: payload ?? undefined,
                     last_webhook_at: new Date(),
                     webhook_count: (pag.webhook_count ?? 0) + 1,
                 },
             });
             await tx.compra.update({ where: { id: pag.compra_id }, data: { status: 'pago', paid_at: new Date() } });
-            // System/webhook event (ator_id NULL). The only path into 'pago' is
-            // a pending order being confirmed, so de_status is 'pending'.
-            await this.logEvento(tx, pag.compra_id, 'pending', 'pago', 'pagar', null);
+            // ator_id NULL = system/webhook event; no modo manual é o vendedor
+            // que deu a baixa. The only path into 'pago' is a pending order
+            // being confirmed, so de_status is 'pending'.
+            await this.logEvento(tx, pag.compra_id, 'pending', 'pago', 'pagar', atorId);
 
             // Flip every reserved unit on this order to 'vendido'.
             const itens = await tx.compraProduto.findMany({

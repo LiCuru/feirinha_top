@@ -23,6 +23,7 @@
     "breakpoint-sass": "^3.0.0",
     "dotenv": "^17.4.2",
     "echarts": "^6.1.0",
+    "pdfjs-dist": "6.2.108",
     "pinia": "^3.0.4",
     "posthog-js": "^1.381.0",
     "primevue": "^4.5.5",

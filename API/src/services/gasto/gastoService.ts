@@ -776,6 +776,36 @@ export class GastoService {
             if (!Number.isNaN(toTs) && eff > toTs) return false;
             return true;
         };
+        // ── Frete — card PRÓPRIO, fora dos totais ─────────────────────────
+        // O que entrou de frete nas vendas (correios ou entrega na cidade,
+        // pago pelo comprador) e o que saiu no balcão dos Correios
+        // (frete_custo_real, informado na baixa da entrega). Não soma em
+        // total_geral/total_earned: os totais são de produção e produto —
+        // frete é repasse de custo, não receita nem gasto de produção.
+        const freteRows = await prisma.compra.findMany({
+            where: grupoId
+                ? { grupo_vendedor_id: grupoId, status: { in: EARNING_STATUS } }
+                : { usuario_vendedor_id: userId, grupo_vendedor_id: null, status: { in: EARNING_STATUS } },
+            select: {
+                frete_metodo: true,
+                frete_valor: true,
+                frete_custo_real: true,
+                paid_at: true,
+                timestamp: true,
+            },
+        });
+        const frete = { recebido_correios: 0, recebido_local: 0, pago_correios: 0 };
+        for (const f of freteRows) {
+            if (!inRangeSale(f)) continue;
+            const valor = Number(f.frete_valor ?? 0);
+            if (valor > 0 && f.frete_metodo === 'correios') frete.recebido_correios += valor;
+            else if (valor > 0 && f.frete_metodo === 'local') frete.recebido_local += valor;
+            if (f.frete_custo_real != null) frete.pago_correios += Number(f.frete_custo_real);
+        }
+        frete.recebido_correios = round(frete.recebido_correios);
+        frete.recebido_local = round(frete.recebido_local);
+        frete.pago_correios = round(frete.pago_correios);
+
         const salesByProduct = new Map<string, VendaGroup>();
         for (const v of vendaRows) {
             if (!inRangeSale(v.compra)) continue;
@@ -997,6 +1027,6 @@ export class GastoService {
         const total_geral = round(por_especie.reduce((s, e) => s + e.total, 0) + atividadesGasto);
         const total_earned = round(por_especie.reduce((s, e) => s + e.earned, 0) + atividadesGanho);
 
-        return { total_geral, total_earned, from: opts.from ?? null, to: opts.to ?? null, por_especie: por_especie_com_foto, atividades };
+        return { total_geral, total_earned, frete, from: opts.from ?? null, to: opts.to ?? null, por_especie: por_especie_com_foto, atividades };
     }
 }

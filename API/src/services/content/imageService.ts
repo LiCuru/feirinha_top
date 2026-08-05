@@ -163,6 +163,52 @@ export class ImageService {
   }
 
   /**
+   * Comprovante de pagamento (modo PAGAMENTO_MANUAL) — igual ao createImage,
+   * com duas diferenças:
+   *   • aceita também PDF (comprovante de banco costuma sair em PDF);
+   *   • PDF pula a moderação do SightEngine (que analisa pixels, não
+   *     documentos) — imagens continuam passando por ela.
+   * O arquivo vai para a pasta 'comprovantes' no Spaces e vira uma linha de
+   * `imagem` comum (mime_type discrimina o PDF no front).
+   */
+  static async createComprovante(data: CreateImageData): Promise<ImageData> {
+    const { file, userId } = data;
+    if (!file) throw new ValidationError('Nenhum arquivo foi enviado');
+    if (!file.buffer || file.buffer.length === 0) throw new ValidationError('Arquivo inválido ou vazio');
+    if (!SpacesService.isConfigured()) {
+      throw new ValidationError('Serviço de armazenamento não está configurado. Contate o administrador.');
+    }
+
+    const isPdf = file.mimetype.toLowerCase() === 'application/pdf';
+    if (!isPdf) {
+      const moderationResult = await ModerationService.moderateImage(file.buffer, file.mimetype);
+      if (!moderationResult.approved || moderationResult.flagged) {
+        throw new ValidationError(
+          `Imagem rejeitada: ${moderationResult.reason || 'Conteúdo inapropriado detectado'}`
+        );
+      }
+    }
+
+    const fileName = this.generateSecureFilename(file.originalname || (isPdf ? 'comprovante.pdf' : 'comprovante.jpg'));
+    const spacesResult = await SpacesService.uploadFile({
+      buffer: file.buffer,
+      filename: fileName,
+      mimetype: file.mimetype,
+      isPublic: true,
+      folder: 'comprovantes',
+    });
+
+    return prisma.imagem.create({
+      data: {
+        imagem_url: spacesResult.cdnUrl || spacesResult.url,
+        uploaded_by: userId,
+        file_size: file.size,
+        mime_type: file.mimetype,
+      },
+    });
+  }
+
+  /**
    * Create an "image" row that represents a YouTube video. No file is uploaded
    * and no SightEngine moderation runs (it's an external link, not pixels we
    * host): we validate the URL is YouTube, store the canonical watch URL in

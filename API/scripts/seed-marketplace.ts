@@ -37,12 +37,30 @@
  *   • Phase 9 + 8 + workflow — orders are placed across every reachable status:
  *     pending, pago, separado, conferido, entregue, entregue+não-recebi,
  *     reembolsado, cancelado.
+ *   • Matriz de pagamento — o seed roda no modo manual do piloto
+ *     (PAGAMENTO_MANUAL=true, a menos de --with-efi): toda confirmação de
+ *     pagamento é a BAIXA DO VENDEDOR (com ator na auditoria), e pedidos
+ *     extras cobrem cada estado do Pix com comprovante anexado pelo
+ *     comprador — aguardando baixa, pago, entregue, reembolsado — mais uma
+ *     cobrança pendente já EXPIRADA (expires_at no passado).
  *   • Phase 2 / 3 — product reviews + a comment from the seller; seller
  *     ratings from buyers.
  *   • Phase 11a — notifications are emitted as a *side-effect* of all of the
  *     above (paid → seller, delivery → buyer, refund → buyer, etc.).
  *   • Phase 11b — chat threads with a few back-and-forth messages on three
  *     orders (one pending, one paid, one delivered).
+ *   • Histórico de entregas — 3 entregadores da Associação (Carlos 🛵, Duda
+ *     🏠📦, Rafa 🛵🏠) com grants `entrega_* / entregar|gerenciar`, dando
+ *     baixa em 12 compras do grupo espalhadas de hoje até ~40 dias atrás,
+ *     nos três métodos (local / retirada / correios) + uma baixa da própria
+ *     Maria e uma "do sistema" — material dos filtros de período, método e
+ *     entregador da aba Histórico de entregas. Compras de feira: quase
+ *     todas multi-item (cesta + farinha, produtores diferentes numa compra
+ *     só) e com a trilha completa separar → conferir → entregar feita por
+ *     pessoas diferentes, backdatada em bloco. Requer a migração
+ *     banco_de_dados/migracao_entrega_permissoes.sql (a fase avisa e pula
+ *     se faltar). O frete local do grupo sobe para R$ 8 para o "a repassar"
+ *     do resumo ter valor.
  *   • Horários — working hours on sellers/grupos: Maria seg–sáb 06:00–12:00
  *     and Ana every day 07:00–19:00 (pedidos), the Associação seg–sex
  *     08:00–18:00; José and the Rede have none, so their listings show around
@@ -129,6 +147,8 @@ import { AvaliacaoService } from '../src/services/marketplace/avaliacaoService';
 import { AvaliacaoVendedorService } from '../src/services/marketplace/avaliacaoVendedorService';
 import { ChatService } from '../src/services/marketplace/chatService';
 import { EfiPixService } from '../src/services/marketplace/efiPixService';
+import { PixManualService } from '../src/services/marketplace/pixManualService';
+import { normalizeName } from '../src/services/geo/zarcUtils';
 import { PlantaService } from '../src/services/planta/plantaService';
 import { PlantioService } from '../src/services/plantio/plantioService';
 import { ColheitaService } from '../src/services/colheita/colheitaService';
@@ -156,7 +176,7 @@ interface SeedUser {
     email: string;
     nome: string;
     slug: string;
-    role: 'seller' | 'buyer';
+    role: 'seller' | 'buyer' | 'entregador';
     /**
      * Initial `usuario_bio` row. Append-only history table — the seed inserts
      * one row at user creation and never again on re-runs (the bio counter is
@@ -175,6 +195,16 @@ const USERS: SeedUser[] = [
       bio: 'Comprador da feirinha desde o começo. Gosto de produtos orgânicos e locais — sempre na quarta de manhã.' },
     { email: 'lia.buyer@example.com',    nome: 'Lia Compradora',  slug: 'lia-compradora',  role: 'buyer',
       bio: 'Cozinheira amadora — adoro descobrir produtores locais e ingredientes frescos pra testar receitas novas.' },
+    // Entregadores da Associação — membros do grupo com grants `entrega_* /
+    // entregar` (não vendem nada). Existem para popular o Histórico de
+    // entregas com "quem entregou o quê": cada um dá baixa num mix diferente
+    // de métodos, em datas espalhadas (ver seedEntregasHistorico).
+    { email: 'carlos.entregador@example.com', nome: 'Carlos Entregador', slug: 'carlos-entregador', role: 'entregador',
+      bio: 'Faço as entregas de moto da Associação em Londrina e região. Se o pedido saiu, fui eu que levei.' },
+    { email: 'duda.entregadora@example.com',  nome: 'Duda Entregadora',  slug: 'duda-entregadora',  role: 'entregador',
+      bio: 'Cuido das retiradas na sede da Associação e das postagens nos Correios.' },
+    { email: 'rafa.entregador@example.com',   nome: 'Rafa Entregador',   slug: 'rafa-entregador',   role: 'entregador',
+      bio: 'Entregador da Associação — moto e balcão de retirada, e de olho no histórico de entregas do grupo.' },
 ];
 
 interface SeedListing {
@@ -265,6 +295,8 @@ const counters = {
     compras_pending: 0, compras_paid: 0, compras_separado: 0, compras_conferido: 0,
     compras_entregue: 0, compras_nao_entregue: 0, compras_reembolsado: 0,
     compras_cancelado: 0, compras_cart: 0, compras_multi_item: 0,
+    comprovantes: 0, baixas_manuais: 0, pix_expirados: 0, custos_postagem: 0,
+    entregas_historico: 0,
     reviews_produto: 0, reviews_vendedor: 0, comentarios: 0,
     chats: 0, mensagens: 0,
     grupos: 0, grupo_grants: 0, grupo_lancamentos: 0,
@@ -296,6 +328,11 @@ function stubEfi(): void {
         console.log('[seed-marketplace] --with-efi: leaving EfiPixService alone');
         return;
     }
+    // Piloto: as compras nascem no modo manual (split_mode 'manual'), como em
+    // staging — BR Code direto para a chave do vendedor/grupo, comprovante do
+    // comprador e baixa do vendedor. Os stubs abaixo cobrem os caminhos que
+    // ainda tocam a Efí (isCharguePaid no webhook das entregas históricas).
+    process.env.PAGAMENTO_MANUAL = 'true';
     (EfiPixService as any).createCharge = async (args: { valorCentavos: number }) => ({
         txid: 'seedtx' + randomUUID().replace(/-/g, ''),
         locId: null,
@@ -529,11 +566,18 @@ const CIDADE_ARAPONGAS: SeedCidade = { cidade: 'Arapongas', uf: 'PR', ibge: '410
 const SELLER_ENTREGA: Record<string, {
     endereco: { cep: string; logradouro: string; bairro: string; localidade?: string; uf?: string; ibge?: string };
     cidades: SeedCidade[];
+    /** Taxa da entrega local (R$). Omitida = grátis — o card de Frete do
+     *  Gastos precisa de pelo menos um vendedor COBRANDO para ter material
+     *  em "Recebido — entrega na cidade". */
+    taxa_local?: number;
 }> = {
-    // Maria mora em Londrina e atende o eixo oeste (Cambé, Rolândia).
+    // Maria mora em Londrina e atende o eixo oeste (Cambé, Rolândia) — e
+    // cobra R$ 5 pela entrega local (a única: José e Ana entregam grátis),
+    // então o card de Frete dela mostra o recebido da entrega na cidade.
     'maria.seller@example.com': {
         endereco: { cep: '86050-000', logradouro: 'Rua Horta Comunitária 12', bairro: 'Gleba Palhano' },
         cidades: [CIDADE_LONDRINA, CIDADE_CAMBE, CIDADE_ROLANDIA],
+        taxa_local: 5,
     },
     // José é sitiante em Ibiporã e desce até Londrina e Jataizinho — NÃO
     // atende Cambé, então um comprador de Cambé não vê retirada com ele.
@@ -574,6 +618,28 @@ const GRUPO_ENTREGA: Record<string, {
     },
 };
 
+/**
+ * Garante as cidades do seed na tabela `municipio` — a base do dropdown do
+ * pin de localização do comprador (/auth/zarc/municipios). Num banco recém-
+ * criado sem o import oficial (scripts/import-zarc.ts) a tabela está vazia,
+ * o comprador não consegue definir a cidade e a Feirinha fica bloqueada.
+ * Upsert idempotente pelos mesmos geocódigos das constantes acima, então
+ * convive com a base oficial se (quando) ela for importada.
+ */
+async function ensureMunicipios(): Promise<void> {
+    const cidades = [
+        CIDADE_LONDRINA, CIDADE_CAMBE, CIDADE_IBIPORA, CIDADE_ROLANDIA,
+        CIDADE_TAMARANA, CIDADE_JATAIZINHO, CIDADE_ARAPONGAS,
+    ];
+    for (const c of cidades) {
+        await prisma.municipio.upsert({
+            where: { geocodigo: c.ibge! },
+            update: {},
+            create: { geocodigo: c.ibge!, nome: c.cidade, nome_normalizado: normalizeName(c.cidade), uf: c.uf },
+        });
+    }
+}
+
 // Dividida em duas: o endereço do VENDEDOR virou pré-requisito para anunciar
 // (ProdutoVendaService.create), então precisa existir antes de ensureListings;
 // o do GRUPO só pode ser criado depois da fase da lente, que cria os grupos.
@@ -591,6 +657,14 @@ async function ensureEntregaVendedores(byEmail: Record<string, string>): Promise
         });
         // Retirada no local: todo vendedor semeado aceita (todos têm endereço).
         await prisma.usuario.updateMany({ where: { id: userId, retirada_local: false }, data: { retirada_local: true } });
+        // Taxa da entrega local — só sobe do default 0 do seed, preservando
+        // valores mexidos à mão (mesmo padrão do frete local do grupo).
+        if (cfg.taxa_local != null) {
+            await prisma.usuario.updateMany({
+                where: { id: userId, entrega_local_valor: 0 },
+                data: { entrega_local_valor: cfg.taxa_local },
+            });
+        }
         const jaTem = await prisma.entregaLocalCidade.count({ where: { usuario_id: userId } });
         if (jaTem > 0) { substep(`cidades de entrega de ${email} (já definidas)`); continue; }
         await prisma.entregaLocalCidade.createMany({
@@ -748,7 +822,7 @@ async function ensureListings(byEmail: Record<string, string>): Promise<Record<s
         const imagemIds: string[] = [];
         for (let i = 0; i < l.fotoKeywords.length; i++) {
             const kw = l.fotoKeywords[i];
-            const url = `https://loremflickr.com/600/400/${kw}?lock=${i + 1}`;
+            const url = placeholderDataUri(kw, i + 1);
             const img = await prisma.imagem.create({
                 data: { imagem_url: url, uploaded_by: sellerId },
             });
@@ -800,7 +874,7 @@ async function ensureListings(byEmail: Record<string, string>): Promise<Record<s
 async function seedImagens(uploaderId: string, keywords: string[], lockBase = 1): Promise<string[]> {
     const ids: string[] = [];
     for (let i = 0; i < keywords.length; i++) {
-        const url = `https://loremflickr.com/600/400/${keywords[i]}?lock=${lockBase + i}`;
+        const url = placeholderDataUri(keywords[i], lockBase + i);
         const img = await prisma.imagem.create({ data: { imagem_url: url, uploaded_by: uploaderId } });
         ids.push(img.id);
         counters.imagens++;
@@ -1221,16 +1295,38 @@ type SeedTarget = 'pending' | 'pago' | 'separado' | 'conferido' | 'entregue' | '
  * batch (`seedBatchOrder`) seeding so the workflow logic lives in one place.
  */
 async function advanceOrder(compraId: string, pixTxid: string | null, opts: {
-    buyerId: string; sellerId: string; target: SeedTarget;
+    buyerId: string; sellerId: string; target: SeedTarget; comprovante?: boolean;
+    /** O que o vendedor pagou no balcão ao postar (método correios) — vai em
+     *  marcarEntregue e alimenta o card de Frete do Gastos. */
+    custoCorreios?: number | null;
 }): Promise<string> {
+    // Comprovante do Pix (modo manual): anexado ANTES da baixa — o service só
+    // aceita com o pedido 'pending'. Num alvo 'pending' ele fica aguardando a
+    // conferência do vendedor; nos alvos pagos ele persiste no card depois da
+    // confirmação, como um pedido real do piloto.
+    if (opts.comprovante) {
+        if (!PixManualService.isEnabled()) {
+            throw new Error('seed: comprovante exige o modo manual — rode sem --with-efi');
+        }
+        const [imagemId] = await seedImagens(opts.buyerId, ['receipt'], 9100 + counters.comprovantes);
+        await CompraService.anexarComprovante(compraId, opts.buyerId, imagemId);
+        counters.comprovantes++;
+    }
     if (opts.target === 'pending') { counters.compras_pending++; return compraId; }
     if (opts.target === 'cancelado') {
         await CompraService.cancelar(compraId, opts.buyerId);
         counters.compras_cancelado++; return compraId;
     }
 
-    // Everything else needs to walk forward from 'pago'.
-    await CompraService.handleWebhook({ pix: [{ txid: pixTxid!, endToEndId: 'E' + randomUUID().replace(/-/g, '').slice(0, 16) }] });
+    // Everything else needs to walk forward from 'pago'. No modo manual a
+    // confirmação é a BAIXA DO VENDEDOR (confirmarPagamento — mesma transição
+    // do webhook, mas com ator na auditoria); com --with-efi, webhook Efí.
+    if (PixManualService.isEnabled()) {
+        await CompraService.confirmarPagamento(compraId, opts.sellerId);
+        counters.baixas_manuais++;
+    } else {
+        await CompraService.handleWebhook({ pix: [{ txid: pixTxid!, endToEndId: 'E' + randomUUID().replace(/-/g, '').slice(0, 16) }] });
+    }
     if (opts.target === 'pago') { counters.compras_paid++; return compraId; }
     if (opts.target === 'reembolsado') {
         await CompraService.refund(compraId, opts.sellerId);
@@ -1243,7 +1339,8 @@ async function advanceOrder(compraId: string, pixTxid: string | null, opts: {
     await CompraService.marcarConferido(compraId, opts.sellerId);
     if (opts.target === 'conferido') { counters.compras_conferido++; return compraId; }
 
-    await CompraService.marcarEntregue(compraId, opts.sellerId);
+    if (opts.custoCorreios != null) counters.custos_postagem++;
+    await CompraService.marcarEntregue(compraId, opts.sellerId, null, opts.custoCorreios ?? null);
     if (opts.target === 'entregue') { counters.compras_entregue++; return compraId; }
 
     if (opts.target === 'entregue_nao_recebi') {
@@ -1283,8 +1380,10 @@ async function seedOrder(opts: {
      * (Lia, em Rolândia) o pedido tem de ser 'correios'.
      */
     freteMetodo?: FreteMetodo | null;
+    /** Anexa um comprovante Pix do comprador antes da baixa (modo manual). */
+    comprovante?: boolean;
 }): Promise<string> {
-    substep(`pedido [${opts.target}] x${opts.quantidade}`);
+    substep(`pedido [${opts.target}${opts.comprovante ? ' +comprovante' : ''}] x${opts.quantidade}`);
     const tipoId = await defaultTipoId(opts.produtoId);
     const compra = await CompraService.create(opts.buyerId, {
         produto_unidade_tipo_id: tipoId, quantidade: opts.quantidade,
@@ -1293,7 +1392,21 @@ async function seedOrder(opts: {
     });
     return advanceOrder(compra.id, compra.pix?.txid ?? null, {
         buyerId: opts.buyerId, sellerId: opts.sellerId, target: opts.target,
+        comprovante: opts.comprovante,
+        custoCorreios: custoPostagemDe(compra),
     });
+}
+
+/**
+ * O que o vendedor "pagou no balcão" ao postar um pedido correios — um pouco
+ * abaixo da estimativa cobrada do comprador (92%), como acontece quando a
+ * cotação por faixa arredonda para cima. Determinístico: mesmo pedido, mesmo
+ * custo em toda re-execução. Alimenta o card de Frete do Gastos.
+ */
+function custoPostagemDe(compra: any): number | null {
+    const frete = compra?.frete;
+    if (frete?.metodo !== 'correios' || !frete?.valor) return null;
+    return Math.round(Number(frete.valor) * 0.92 * 100) / 100;
 }
 
 /**
@@ -1311,8 +1424,10 @@ async function seedBatchOrder(opts: {
     target: SeedTarget;
     /** Método do único grupo de venda do lote (omitido = retirada combinada). */
     freteMetodo?: FreteMetodo | null;
+    /** Anexa um comprovante Pix do comprador antes da baixa (modo manual). */
+    comprovante?: boolean;
 }): Promise<string> {
-    substep(`lote [${opts.target}] ${opts.items.length} itens`);
+    substep(`lote [${opts.target}${opts.comprovante ? ' +comprovante' : ''}] ${opts.items.length} itens`);
     const cart = await Promise.all(opts.items.map(async (it) => ({
         produto_unidade_tipo_id: await defaultTipoId(it.produtoId),
         quantidade: it.quantidade,
@@ -1334,6 +1449,8 @@ async function seedBatchOrder(opts: {
     const compra = compras[0];
     return advanceOrder(compra.id, compra.pix?.txid ?? null, {
         buyerId: opts.buyerId, sellerId: opts.sellerId, target: opts.target,
+        comprovante: opts.comprovante,
+        custoCorreios: custoPostagemDe(compra),
     });
 }
 
@@ -1405,6 +1522,12 @@ async function seedGrupoLens(
     // one. Seeding without it left the grupo credit on every card inert.
     const grupo = await GrupoService.create(maria, { nome: GRUPO_NOME, slug: GRUPO_SLUG } as any);
     counters.grupos++;
+    // Autorização de venda do GRUPO já aprovada (o dono solicitaria e um
+    // admin aprovaria — mesmo atalho do ensureVendedorHabilitado pessoal):
+    // sem ela os anúncios grupo-branded abaixo seriam recusados.
+    await prisma.grupoVendedorAutorizacao.create({
+        data: { grupo_id: grupo.id, requested_by: maria, status: 'aprovada', reviewed_at: new Date() },
+    });
     // Endereço do grupo antes dos anúncios grupo-branded: é ele que define a
     // região atendida, e anunciar passou a exigi-lo.
     await ensureEntregaGrupos([GRUPO_SLUG]);
@@ -1583,7 +1706,17 @@ async function seedSegundoGrupo(
     // Associação, which is the whole point of this phase.
     const grupo2 = await GrupoService.create(ana, { nome: GRUPO2_NOME, slug: GRUPO2_SLUG } as any);
     counters.grupos++;
+    // Autorização de venda do grupo (mesmo atalho da associação acima).
+    await prisma.grupoVendedorAutorizacao.create({
+        data: { grupo_id: grupo2.id, requested_by: ana, status: 'aprovada', reviewed_at: new Date() },
+    });
     await ensureEntregaGrupos([GRUPO2_SLUG]); // idem: endereço antes dos anúncios
+    // Chave Pix da Rede: no modo manual o checkout de anúncio grupo-branded
+    // cobra NA chave do grupo — sem ela o pedido do seed seria recusado.
+    await prisma.grupo.update({
+        where: { id: grupo2.id },
+        data: { pix_key: GRUPO2_SLUG + '@feirinha.local', pix_key_type: 'email' },
+    });
     await grantGrupo(grupo2.id, ana, jose, 'plantas', 'gerenciar');
     await grantGrupo(grupo2.id, ana, jose, 'produtos', 'gerenciar');
     await grantGrupo(grupo2.id, ana, jose, 'financeiro', 'visualizar');
@@ -1649,6 +1782,214 @@ async function seedSegundoGrupo(
     substep('perfil do José marcado como público (para os dois grupos aparecerem)');
 }
 
+// ─── Histórico de entregas — entregadores + baixas em datas espalhadas ───────
+const DIA_MS = 24 * 60 * 60 * 1000;
+
+const HORA_MS = 60 * 60 * 1000;
+
+/**
+ * Uma entrega CONCLUÍDA para o Histórico de entregas: um LOTE de itens do
+ * grupo (feira costuma ser mais de um produto) fechado via carrinho — itens
+ * de produtores diferentes do mesmo grupo viram UMA compra —, pago via
+ * webhook, com a trilha completa do workflow feita por gente de verdade:
+ * `separadorId` separa, `conferenteId` confere (ambos precisam ser seller
+ * party: produtor de um item ou produtos/gerenciar; omitidos = baixa direta
+ * pago → entregue) e o ENTREGADOR dá a baixa — o ator do evento `entregar` é
+ * o "quem entregou" do histórico. No fim, TODOS os eventos são backdatados
+ * em bloco para `diasAtras`: criação/pagamento na madrugada, separação e
+ * conferência horas antes da entrega, para a trilha contar uma história
+ * coerente no filtro de período.
+ */
+async function seedEntregaHistorica(opts: {
+    buyerId: string;
+    itens: Array<{ produtoId: string; quantidade: number }>;
+    enderecoId: string;
+    freteMetodo: FreteMetodo;
+    grupoId: string;
+    separadorId?: string;
+    conferenteId?: string;
+    /** Quem dá a baixa — precisa do grant `entrega_<metodo> / entregar`. */
+    entregadorId: string;
+    diasAtras: number;
+}): Promise<string> {
+    const cart = await Promise.all(opts.itens.map(async (it) => ({
+        produto_unidade_tipo_id: await defaultTipoId(it.produtoId),
+        quantidade: it.quantidade,
+    })));
+    const compras = await CompraService.createFromCart(opts.buyerId, cart, opts.enderecoId, [
+        { usuario_vendedor_id: null, grupo_vendedor_id: opts.grupoId, metodo: opts.freteMetodo },
+    ]);
+    if (compras.length !== 1) {
+        throw new Error(`seedEntregaHistorica esperava 1 compra do grupo, recebeu ${compras.length}`);
+    }
+    const compra = compras[0];
+    await CompraService.handleWebhook({
+        pix: [{ txid: compra.pix!.txid, endToEndId: 'E' + randomUUID().replace(/-/g, '').slice(0, 16) }],
+    });
+    if (opts.separadorId) await CompraService.marcarSeparado(compra.id, opts.separadorId);
+    if (opts.conferenteId) await CompraService.marcarConferido(compra.id, opts.conferenteId);
+    // Postagem correios com o custo de balcão informado — dados do card de
+    // Frete também na lente do grupo.
+    const custoHistorico = custoPostagemDe(compra);
+    if (custoHistorico != null) counters.custos_postagem++;
+    await CompraService.marcarEntregue(compra.id, opts.entregadorId, null, custoHistorico);
+    counters.compras_entregue++;
+    counters.entregas_historico++;
+
+    // Backdate — o seed é o único lugar onde escrever nessas colunas é
+    // legítimo. Cada passo recua junto: sem isto a entrega apareceria "há 20
+    // dias" com separação/conferência de hoje.
+    const entregueEm = new Date(Date.now() - opts.diasAtras * DIA_MS);
+    await prisma.compraStatusEvento.updateMany({
+        where: { compra_id: compra.id, acao: 'entregar' },
+        data: { criado_em: entregueEm },
+    });
+    await prisma.compraStatusEvento.updateMany({
+        where: { compra_id: compra.id, acao: 'separar' },
+        data: { criado_em: new Date(entregueEm.getTime() - 5 * HORA_MS) },
+    });
+    await prisma.compraStatusEvento.updateMany({
+        where: { compra_id: compra.id, acao: 'conferir' },
+        data: { criado_em: new Date(entregueEm.getTime() - 3 * HORA_MS) },
+    });
+    await prisma.compraStatusEvento.updateMany({
+        where: { compra_id: compra.id, acao: { notIn: ['separar', 'conferir', 'entregar'] } },
+        data: { criado_em: new Date(entregueEm.getTime() - 8 * HORA_MS) },
+    });
+    // liberacao_prevista foi estampada a partir de "agora" pelo marcarEntregue;
+    // desloca pelo mesmo recuo para a janela de repasse contar da entrega real.
+    const atual = await prisma.compra.findUnique({
+        where: { id: compra.id }, select: { liberacao_prevista: true },
+    });
+    await prisma.compra.update({
+        where: { id: compra.id },
+        data: {
+            timestamp: new Date(entregueEm.getTime() - 8 * HORA_MS),
+            ...(atual?.liberacao_prevista
+                ? { liberacao_prevista: new Date(atual.liberacao_prevista.getTime() - opts.diasAtras * DIA_MS) }
+                : {}),
+        },
+    });
+    return compra.id;
+}
+
+/**
+ * Popula o Histórico de entregas da Associação com material de teste para os
+ * três recortes da tela: período (datas de hoje até ~40 dias atrás), método
+ * (🛵 local / 🏠 retirada / 📦 correios) e entregador (três pessoas com mixes
+ * diferentes, mais uma baixa da própria Maria e uma do "sistema").
+ *
+ *   • Carlos — só entrega na cidade (grant entrega_local / entregar);
+ *   • Duda   — retirada + Correios (entregar nos dois);
+ *   • Rafa   — cidade com `gerenciar` (vê o histórico ao logar) + retirada;
+ *   • Maria  — baixas da própria vendedora (seller party, sem grant);
+ *   • uma baixa com ator apagado → aparece como "Sistema".
+ *
+ * O frete local do grupo sobe de 0 para R$ 8 — é ele que vira o "a repassar"
+ * do entregador no resumo; com frete zero a coluna ficaria sempre R$ 0,00.
+ * Idempotente: pula se algum entregador já tem evento `entregar`.
+ */
+async function seedEntregasHistorico(
+    ids: { maria: string; jose: string; carlos: string; duda: string; rafa: string; pedro: string; lia: string },
+    enderecos: { pedroEndereco: string; liaEndereco: string },
+): Promise<void> {
+    const { maria, jose, carlos, duda, rafa, pedro, lia } = ids;
+    const { pedroEndereco, liaEndereco } = enderecos;
+
+    const grupoNome = await prisma.grupoNome.findFirst({ where: { nome: GRUPO_NOME }, select: { grupo_id: true } });
+    if (!grupoNome) { substep('Associação não existe — pulando o histórico de entregas'); return; }
+    const grupoId = grupoNome.grupo_id;
+
+    const jaTem = await prisma.compraStatusEvento.count({
+        where: { acao: 'entregar', ator_id: { in: [carlos, duda, rafa] } },
+    });
+    if (jaTem > 0) { substep('histórico de entregas já semeado — pulando'); return; }
+
+    // Grants de entrega — exigem as funcionalidades entrega_* e o acesso
+    // `entregar` no banco (banco_de_dados/migracao_entrega_permissoes.sql).
+    // Num banco sem a migração, avisa e pula em vez de derrubar o seed todo.
+    const [temFuncs, temEntregar] = await Promise.all([
+        prisma.funcionalidade.count({ where: { funcionalidade: { in: ['entrega_local', 'entrega_correios', 'entrega_retirada'] } } }),
+        prisma.acesso.count({ where: { acesso: 'entregar' } }),
+    ]);
+    if (temFuncs < 3 || temEntregar < 1) {
+        substep('⚠ funcionalidades/acesso de entrega ausentes — rode migracao_entrega_permissoes.sql e re-execute; pulando');
+        return;
+    }
+    // Grants atrás de guarda própria: uma run interrompida entre os grants e
+    // as entregas não pode duplicá-los na re-execução (o jaTem acima só vê
+    // eventos de entrega, que ainda não existiriam).
+    const jaGrants = await prisma.grupoUsuarioFuncionalidadeAcesso.count({
+        where: { grupo_id: grupoId, usuario_id: carlos, funcionalidade: { funcionalidade: 'entrega_local' } },
+    });
+    if (jaGrants > 0) {
+        substep('grants de entrega (já existiam)');
+    } else {
+        substep('grants de entrega (Carlos 🛵, Duda 🏠📦, Rafa 🛵🏠)…');
+        await grantGrupo(grupoId, maria, carlos, 'entrega_local',    'entregar');
+        await grantGrupo(grupoId, maria, duda,   'entrega_retirada', 'entregar');
+        await grantGrupo(grupoId, maria, duda,   'entrega_correios', 'entregar');
+        await grantGrupo(grupoId, maria, rafa,   'entrega_local',    'gerenciar');
+        await grantGrupo(grupoId, maria, rafa,   'entrega_retirada', 'entregar');
+    }
+
+    // Frete local do grupo: R$ 8 por entrega na cidade (era 0). É o valor que
+    // o resumo soma como "a repassar" ao entregador — só o método local paga.
+    await prisma.grupo.updateMany({
+        where: { id: grupoId, entrega_local_valor: 0 },
+        data: { entrega_local_valor: 8 },
+    });
+
+    // Anúncios do grupo: a cesta (perecível → presencial) e a farinha
+    // (enviável → também Correios). Lia, em Rolândia, está fora da área
+    // presencial da Associação, então as compras dela são só Correios.
+    const buscarAnuncio = async (titulo: string): Promise<string | null> => {
+        const t = await prisma.produtoTitulo.findFirst({
+            where: { titulo, produto: { grupo_vendedor_id: grupoId } },
+            orderBy: { created_at: 'desc' },
+            select: { produto_id: true },
+        });
+        return t?.produto_id ?? null;
+    };
+    const cesta = await buscarAnuncio('Cesta de Couve da Associação');
+    const farinha = await buscarAnuncio('Farinha de Mandioca Artesanal (1kg)');
+    if (!cesta || !farinha) { substep('anúncios do grupo não encontrados — pulando'); return; }
+
+    // A matriz: 12 entregas espalhadas de hoje até ~40 dias atrás, cobrindo
+    // os três métodos e todos os entregadores. Compras de feira de verdade:
+    // quase todas com MAIS DE UM item (cesta do José + farinha da Maria — o
+    // carrinho fecha itens de produtores diferentes do mesmo grupo numa
+    // compra só); as da Lia são só farinha porque Correios exige item
+    // enviável e a cesta é perecível. A trilha completa em quase todas, com
+    // separador ≠ conferente ≠ entregador para o histórico mostrar cada
+    // passo com sua pessoa; a do "sistema" fica sem separar/conferir (baixa
+    // direta pago → entregue, o fluxo da aba Entregas).
+    substep('12 entregas concluídas (hoje → 40 dias atrás)…');
+    const base = { enderecoId: pedroEndereco, buyerId: pedro, grupoId };
+    const cestaFarinha = [{ produtoId: cesta, quantidade: 1 }, { produtoId: farinha, quantidade: 1 }];
+    // Carlos — 🛵 entrega na cidade, semana corrente.
+    await seedEntregaHistorica({ ...base, itens: cestaFarinha, freteMetodo: 'local', separadorId: jose, conferenteId: maria, entregadorId: carlos, diasAtras: 0 });
+    await seedEntregaHistorica({ ...base, itens: [{ produtoId: cesta, quantidade: 2 }], freteMetodo: 'local', separadorId: jose, conferenteId: jose, entregadorId: carlos, diasAtras: 2 });
+    await seedEntregaHistorica({ ...base, itens: [{ produtoId: cesta, quantidade: 1 }, { produtoId: farinha, quantidade: 2 }], freteMetodo: 'local', separadorId: maria, conferenteId: jose, entregadorId: carlos, diasAtras: 6 });
+    // Rafa — 🛵 cidade + 🏠 retirada, misturando dentro e fora dos presets.
+    await seedEntregaHistorica({ ...base, itens: cestaFarinha, freteMetodo: 'local',    separadorId: jose,  conferenteId: maria, entregadorId: rafa, diasAtras: 1 });
+    await seedEntregaHistorica({ ...base, itens: [{ produtoId: cesta, quantidade: 1 }], freteMetodo: 'local',    separadorId: jose,  conferenteId: jose,  entregadorId: rafa, diasAtras: 12 });
+    await seedEntregaHistorica({ ...base, itens: cestaFarinha, freteMetodo: 'retirada', separadorId: maria, conferenteId: maria, entregadorId: rafa, diasAtras: 20 });
+    // Duda — 🏠 retiradas na sede + 📦 postagens para a Lia.
+    await seedEntregaHistorica({ ...base, itens: cestaFarinha, freteMetodo: 'retirada', separadorId: jose,  conferenteId: maria, entregadorId: duda, diasAtras: 3 });
+    await seedEntregaHistorica({ ...base, itens: cestaFarinha, freteMetodo: 'retirada', separadorId: maria, conferenteId: jose,  entregadorId: duda, diasAtras: 8 });
+    await seedEntregaHistorica({ buyerId: lia, enderecoId: liaEndereco, grupoId, itens: [{ produtoId: farinha, quantidade: 1 }], freteMetodo: 'correios', separadorId: maria, conferenteId: maria, entregadorId: duda, diasAtras: 5 });
+    await seedEntregaHistorica({ buyerId: lia, enderecoId: liaEndereco, grupoId, itens: [{ produtoId: farinha, quantidade: 2 }], freteMetodo: 'correios', separadorId: maria, conferenteId: maria, entregadorId: duda, diasAtras: 15 });
+    // Maria — a própria vendedora dando baixa (seller party, sem grant)…
+    await seedEntregaHistorica({ buyerId: lia, enderecoId: liaEndereco, grupoId, itens: [{ produtoId: farinha, quantidade: 1 }], freteMetodo: 'correios', separadorId: maria, conferenteId: maria, entregadorId: maria, diasAtras: 40 });
+    // …e uma baixa "do sistema": ator apagado depois, como num webhook.
+    const sistemaId = await seedEntregaHistorica({ ...base, itens: [{ produtoId: farinha, quantidade: 1 }, { produtoId: cesta, quantidade: 1 }], freteMetodo: 'local', entregadorId: maria, diasAtras: 35 });
+    await prisma.compraStatusEvento.updateMany({
+        where: { compra_id: sistemaId, acao: 'entregar' },
+        data: { ator_id: null },
+    });
+}
+
 // ─── Preservação de fotos reais no --reset ───────────────────────────────────
 // O seed cria fotos apontando para LoremFlickr (URLs descartáveis). Qualquer
 // OUTRA imagem dos usuários semeados foi enviada de verdade pelo app (upload
@@ -1675,13 +2016,45 @@ interface FotoPreservada {
 
 const PLACEHOLDER_HOST = 'loremflickr';
 
+/**
+ * Placeholder de foto LOCAL — um SVG inline (data-URI) com a cor tirada do
+ * keyword e o keyword como rótulo. Zero rede: as fotos de dev eram
+ * LoremFlickr, mas dezenas de requests externos lentos/pendurados congelavam
+ * o renderer em dev (transições de máscara presas engolindo cliques, telas
+ * que não respondem). Percent-encodado POR INTEIRO: o Chrome tolera '<' e
+ * espaços crus num data-URI, mas o Firefox não renderiza — e o encodado cabe
+ * no VARCHAR(500) de imagem_url.
+ *
+ * A "foto" é um EMOJI grande do keyword (🍅, 🥕, 🧀…) num fundo colorido —
+ * lê como imagem no card, não como uma etiqueta de texto. Fonte de emoji é
+ * do sistema (Android/desktop têm), nada é baixado.
+ */
+const PLACEHOLDER_CORES = ['2d6a4f', '40916c', '588157', '6b705c', '7f5539', '9c6644', 'bc6c25', '606c38'];
+const PLACEHOLDER_EMOJI: Record<string, string> = {
+    tomato: '🍅', tomatoes: '🍅', organic: '🥗', lettuce: '🥬', salad: '🥗',
+    carrot: '🥕', carrots: '🥕', basil: '🌿', herbs: '🌿', honey: '🍯',
+    honeycomb: '🐝', coffee: '☕', beans: '🫘', roasted: '☕', eggs: '🥚',
+    farm: '🚜', cheese: '🧀', dairy: '🥛', banana: '🍌', bananas: '🍌',
+    cassava: '🍠', manioc: '🍠', guava: '🍈', fruit: '🍇', pepper: '🌶️',
+    chili: '🌶️', corn: '🌽', pumpkin: '🎃', seeds: '🌰', gardening: '🧑‍🌾',
+    seedling: '🌱', plant: '🪴', sprout: '🌱', drying: '🌾', harvest: '🌾',
+    garden: '🏡', field: '🌾', storage: '🧺', vegetable: '🥦', receipt: '🧾',
+};
+function placeholderDataUri(kw: string, lock: number): string {
+    const cor = PLACEHOLDER_CORES[(kw.length * 31 + lock) % PLACEHOLDER_CORES.length];
+    const emoji = PLACEHOLDER_EMOJI[kw] ?? '🧺';
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 40'><rect width='60' height='40' fill='#${cor}'/><text x='30' y='27' font-size='18' text-anchor='middle'>${emoji}</text></svg>`;
+    return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 /** Fotos reais (não-placeholder) dos usuários semeados + onde estavam presas. */
 async function snapshotFotosReais(userIds: string[]): Promise<FotoPreservada[]> {
     const reais = await prisma.imagem.findMany({
         where: {
             uploaded_by: { in: userIds },
             deleted: false,
-            NOT: { imagem_url: { contains: PLACEHOLDER_HOST } },
+            // Placeholder = LoremFlickr (seeds antigos) ou SVG data-URI (atual).
+            NOT: { OR: [{ imagem_url: { contains: PLACEHOLDER_HOST } }, { imagem_url: { startsWith: 'data:' } }] },
         },
         select: { id: true, imagem_url: true, video_url: true, uploader: { select: { email: true } } },
     });
@@ -1898,6 +2271,18 @@ async function resetSeed(): Promise<FotoPreservada[]> {
     // são ON DELETE RESTRICT, então precisam sair ANTES do usuario.deleteMany
     // ou ele aborta no meio — deixando o banco sem anúncios e sem as fotos
     // que o snapshot ia restaurar.
+    // sessao_detail aponta para login_attempt/two_factor_attempt com RESTRICT,
+    // então sai antes deles. O vínculo com o usuário pode existir só do lado
+    // do attempt (usuario_id do detail é SetNull) — o filtro cobre os dois.
+    await prisma.sessaoDetail.deleteMany({
+        where: {
+            OR: [
+                { usuario_id: { in: ids } },
+                { login_attempt: { usuario_id: { in: ids } } },
+                { two_factor_attempt: { usuario_id: { in: ids } } },
+            ],
+        },
+    });
     await prisma.loginAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.twoFactorAttempt.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.sessao.deleteMany({
@@ -1991,6 +2376,8 @@ async function main(): Promise<void> {
     // Entrega local dos VENDEDORES — endereço de origem + cidades atendidas.
     // ANTES dos anúncios: anunciar exige endereço com município (é ele que
     // define a região atendida), então ensureListings falharia sem isto.
+    step('Municípios do seed (base do pin de localização)…');
+    await ensureMunicipios();
     step('Entrega local: endereços dos vendedores + cidades atendidas…');
     await ensureEntregaVendedores(byEmail);
 
@@ -2182,6 +2569,22 @@ async function main(): Promise<void> {
 
     }
 
+    // ── Fase entregas — histórico com entregadores do grupo ─────────────────
+    // Também ANTES do bail, com guarda própria (pula se os entregadores já
+    // têm evento `entregar`), para backfillar um banco já semeado. Material
+    // do Histórico de entregas: filtro por período, por método e por
+    // entregador, e o resumo "quem entregou quantas + a repassar".
+    step('Fase entregas: histórico com entregadores da Associação…');
+    await seedEntregasHistorico(
+        {
+            maria, jose, pedro, lia,
+            carlos: byEmail['carlos.entregador@example.com'],
+            duda:   byEmail['duda.entregadora@example.com'],
+            rafa:   byEmail['rafa.entregador@example.com'],
+        },
+        { pedroEndereco, liaEndereco },
+    );
+
     if (comprasAntes > 0 && FORCE_ORDERS) {
         console.log(`[seed-marketplace] ${comprasAntes} compra(s) já existentes — --force-orders: semeando a matriz por cima.`);
     }
@@ -2207,9 +2610,11 @@ async function main(): Promise<void> {
         buyerId: pedro, produtoId: produtos['Alface Crespa'], quantidade: 3,
         target: 'pago', sellerId: maria,
     });
+    // Entrega local COBRADA (Maria, R$ 5): dá material ao "Recebido —
+    // entrega na cidade" do card de Frete do Gastos dela.
     await seedOrder({
         buyerId: pedro, produtoId: produtos['Cenoura Brasília'], quantidade: 2,
-        target: 'separado', sellerId: maria, enderecoId: pedroEndereco,
+        target: 'separado', sellerId: maria, enderecoId: pedroEndereco, freteMetodo: 'local',
     });
     await seedOrder({
         buyerId: lia, produtoId: produtos['Mel Silvestre'], quantidade: 1,
@@ -2244,6 +2649,64 @@ async function main(): Promise<void> {
         target: 'cancelado', sellerId: ana,
     });
 
+    // ─── Matriz de PAGAMENTO (modo manual do piloto) — um pedido para cada
+    // estado que o pagamento Pix em si pode assumir, com comprovante anexado:
+    //
+    //   pix_status 'pending' sem comprovante → pendingId acima (só o BR Code)
+    //   pix_status 'pending' + comprovante   → aguardando a BAIXA do vendedor:
+    //       é o card de Vendas feitas com comprovante e botão de confirmação
+    //   pix_status 'paid'    + comprovante   → baixa dada, recibo persiste
+    //   pix_status 'paid' → 'entregue'       → comprovante visível no histórico
+    //   pix_status 'refunded' + comprovante  → reembolso após pagamento manual
+    //   cobrança EXPIRADA                    → 'pending' com expires_at vencido
+    //
+    // (Todos os alvos pagos do seed inteiro já passam pela baixa manual do
+    // vendedor via advanceOrder; aqui o que se adiciona é o comprovante e a
+    // cobrança vencida.)
+    step('Matriz de pagamento: comprovantes Pix + cobrança expirada…');
+    await seedOrder({
+        buyerId: lia, produtoId: produtos['Alface Crespa'], quantidade: 2,
+        target: 'pending', sellerId: maria, enderecoId: liaEndereco, comprovante: true,
+    });
+    await seedOrder({
+        buyerId: lia, produtoId: produtos['Cenoura Brasília'], quantidade: 2,
+        target: 'pago', sellerId: maria, enderecoId: liaEndereco, comprovante: true,
+    });
+    // Um "aguardando baixa" para CADA vendedor com comprovante pendente —
+    // Maria (Alface acima) e José (Ovos) — para o card de Vendas feitas com
+    // comprovante + botão de confirmação aparecer nos dois logins.
+    await seedOrder({
+        buyerId: pedro, produtoId: produtos['Ovos Caipira'], quantidade: 2,
+        target: 'pending', sellerId: jose, enderecoId: pedroEndereco, comprovante: true,
+    });
+    // Lia está em Rolândia — fora da área local de José e Ana, então os dois
+    // pedidos abaixo vão por Correios (produtos enviáveis).
+    await seedOrder({
+        buyerId: lia, produtoId: produtos['Mel Silvestre'], quantidade: 1,
+        target: 'entregue', sellerId: jose, enderecoId: liaEndereco,
+        freteMetodo: 'correios', comprovante: true,
+    });
+    await seedOrder({
+        buyerId: lia, produtoId: produtos['Pimenta Biquinho'], quantidade: 1,
+        target: 'reembolsado', sellerId: ana, enderecoId: liaEndereco,
+        freteMetodo: 'correios', comprovante: true,
+    });
+    // Cobrança vencida: pedido 'pending' cuja cobrança manual (24h) já passou
+    // do prazo — backdate direto no pagamento, como os eventos das entregas
+    // históricas. O pedido continua aberto; só a cobrança está vencida.
+    const expiradaId = await seedOrder({
+        buyerId: pedro, produtoId: produtos['Manjericão Fresco'], quantidade: 1,
+        target: 'pending', sellerId: maria, enderecoId: pedroEndereco,
+    });
+    await prisma.pagamentoPix.update({
+        where: { compra_id: expiradaId },
+        data: {
+            created_at: new Date(Date.now() - 3 * DIA_MS),
+            expires_at: new Date(Date.now() - 2 * DIA_MS),
+        },
+    });
+    counters.pix_expirados++;
+
     // ─── Vendas coverage — fan out so each seller's "Minhas vendas" filter
     // chips have at least one row per status. The block above hits every
     // reachable status *once* across the whole marketplace; this block adds
@@ -2259,7 +2722,7 @@ async function main(): Promise<void> {
     });
     await seedOrder({
         buyerId: pedro, produtoId: produtos['Cenoura Brasília'],  quantidade: 1,
-        target: 'entregue',  sellerId: maria, enderecoId: pedroEndereco,
+        target: 'entregue',  sellerId: maria, enderecoId: pedroEndereco, freteMetodo: 'local',
     });
     await seedOrder({
         buyerId: lia,   produtoId: produtos['Tomate Orgânico'],   quantidade: 1,
@@ -2459,6 +2922,13 @@ function printSummary(): void {
     console.log(`       cancelado            : ${counters.compras_cancelado}`);
     console.log(`       carrinho (multi-vend): ${counters.compras_cart}`);
     console.log(`       batch (vários itens) : ${counters.compras_multi_item}`);
+    console.log( '    pagamento (modo manual do piloto):');
+    console.log(`       baixas do vendedor   : ${counters.baixas_manuais}`);
+    console.log(`       comprovantes Pix     : ${counters.comprovantes}  (pending/pago/entregue/reembolsado)`);
+    console.log(`       cobrança expirada    : ${counters.pix_expirados}  (pending com expires_at vencido)`);
+    console.log( '    frete (card do Gastos):');
+    console.log(`       custos de postagem   : ${counters.custos_postagem}  (informados na baixa correios; recebido = fretes cobrados + entrega local da Maria a R$ 5)`);
+    console.log(`    histórico de entregas   : ${counters.entregas_historico}  (Carlos/Duda/Rafa + Maria + sistema, hoje → ~40d atrás)`);
     console.log(`    avaliações de produto   : ${counters.reviews_produto}`);
     console.log(`    avaliações de vendedor  : ${counters.reviews_vendedor}`);
     console.log(`    comentários em review   : ${counters.comentarios}`);

@@ -27,9 +27,17 @@
       <span>Feirinha (plataforma){{ pct(divisao.plataforma.pct) }}</span>
       <span>{{ brl(divisao.plataforma.valor) }}</span>
     </div>
+    <!-- Frete destacado do valor de quem recebe: a linha principal mostra o
+         que é PELOS PRODUTOS; o frete (que também vai para o mesmo bolso)
+         aparece como sublinha própria — nada fica embutido num "(inclui o
+         frete)". As sublinhas somam com as principais no Total abaixo. -->
     <div v-if="divisao.grupo" class="divisao-linha">
-      <span>Grupo<template v-if="divisao.grupo.nome"> — {{ divisao.grupo.nome }}</template>{{ pct(divisao.grupo.pct) }}<span v-if="divisao.frete?.para === 'grupo'" class="divisao-nota"> (inclui o frete)</span></span>
-      <span>{{ brl(divisao.grupo.valor) }}</span>
+      <span>Grupo<template v-if="divisao.grupo.nome"> — {{ divisao.grupo.nome }}</template>{{ pct(divisao.grupo.pct) }}</span>
+      <span>{{ brl(divisao.grupo.valor - freteGrupo) }}</span>
+    </div>
+    <div v-if="divisao.grupo && freteGrupo > 0" class="divisao-linha divisao-sub">
+      <span>+ frete (para o grupo)</span>
+      <span>{{ brl(freteGrupo) }}</span>
     </div>
     <!-- Vários produtores (compra de grupo): uma linha por produtor. -->
     <template v-if="produtores.length > 1">
@@ -38,10 +46,16 @@
         <span>{{ brl(p.valor) }}</span>
       </div>
     </template>
-    <div v-else class="divisao-linha divisao-produtor">
-      <span>Produtor<template v-if="produtores[0]?.nome"> — {{ produtores[0].nome }}</template><span v-if="divisao.frete && divisao.frete.para === 'produtor'" class="divisao-nota"> (inclui o frete)</span></span>
-      <span>{{ brl(divisao.produtor.valor) }}</span>
-    </div>
+    <template v-else>
+      <div class="divisao-linha divisao-produtor">
+        <span>Produtor<template v-if="produtores[0]?.nome"> — {{ produtores[0].nome }}</template></span>
+        <span>{{ brl(divisao.produtor.valor - freteProdutor) }}</span>
+      </div>
+      <div v-if="freteProdutor > 0" class="divisao-linha divisao-sub">
+        <span>+ frete (para o produtor)</span>
+        <span>{{ brl(freteProdutor) }}</span>
+      </div>
+    </template>
     <div class="divisao-linha divisao-impostos">
       <span>Impostos<span class="divisao-nota"> (estimativa — nada é retido pela feirinha)</span></span>
       <span>{{ divisao.impostos && divisao.impostos.valor > 0 ? brl(divisao.impostos.valor) : 'isento' }}</span>
@@ -79,6 +93,15 @@ export interface Divisao {
 const props = defineProps<{ divisao: Divisao | null }>()
 
 const produtores = computed<DivisaoProdutor[]>(() => props.divisao?.produtores ?? [])
+
+// Frete separado do valor "pelos produtos" de quem o recebe — as linhas de
+// produtor/grupo mostram só a mercadoria; o frete vira sublinha própria.
+const freteProdutor = computed(() =>
+  props.divisao?.frete?.para === 'produtor' ? props.divisao.frete.valor : 0,
+)
+const freteGrupo = computed(() =>
+  props.divisao?.frete?.para === 'grupo' ? props.divisao.frete.valor : 0,
+)
 
 const freteLabel = computed(() => {
   const f = props.divisao?.frete
@@ -134,6 +157,10 @@ function pct(p: number | null | undefined): string {
 
 .divisao-produtor
   font-weight: 600
+
+.divisao-sub
+  padding-left: 14px
+  opacity: 0.8
 
 .divisao-impostos
   opacity: 0.75

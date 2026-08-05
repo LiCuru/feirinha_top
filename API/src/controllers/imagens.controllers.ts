@@ -66,6 +66,45 @@ export const upload = multer({
 });
 
 /**
+ * Upload de comprovante de pagamento (modo PAGAMENTO_MANUAL): mesmo perfil do
+ * `upload` acima, mais PDF — comprovante de banco costuma sair em PDF. O SVG
+ * continua bloqueado (scripts embutidos); as demais checagens são idênticas.
+ */
+export const uploadComprovante = multer({
+  storage: storage,
+  limits: {
+    fileSize: 5 * 1024 * 1024, // 5MB — PDFs de banco são maiores que fotos
+    files: 1,
+    fieldNameSize: 50,
+    fieldSize: 1024 * 1024,
+    fields: 10,
+  },
+  fileFilter: (req, file, cb) => {
+    const allowedMimeTypes = [
+      'image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp',
+      'application/pdf',
+    ];
+    if (!allowedMimeTypes.includes(file.mimetype.toLowerCase())) {
+      return cb(new Error('Tipo de arquivo inválido. Envie uma imagem (JPEG, PNG, GIF, WebP) ou PDF'));
+    }
+    const sanitizedName = (file.originalname || '').replace(/[^a-zA-Z0-9.\-_]/g, '');
+    if (!sanitizedName) return cb(new Error('Nome de arquivo inválido'));
+    const fileExtension = sanitizedName.split('.').pop()?.toLowerCase();
+    if (!fileExtension || !['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf'].includes(fileExtension)) {
+      return cb(new Error('Extensão de arquivo inválida. Use: jpg, jpeg, png, gif, webp, pdf'));
+    }
+    const suspiciousPatterns = [
+      /\.php$/i, /\.asp$/i, /\.jsp$/i, /\.js$/i, /\.html$/i, /\.htm$/i,
+      /\.exe$/i, /\.bat$/i, /\.cmd$/i, /\.scr$/i, /\.com$/i, /\.pif$/i, /\.svg$/i,
+    ];
+    if (suspiciousPatterns.some((pattern) => pattern.test(file.originalname || ''))) {
+      return cb(new Error('Tipo de arquivo não permitido por motivos de segurança'));
+    }
+    cb(null, true);
+  },
+});
+
+/**
  * Upload/create a new image
  * POST /imagens
  */

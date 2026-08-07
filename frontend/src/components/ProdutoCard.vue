@@ -6,8 +6,9 @@
 // the "avaliar" modal — so a parent only needs to drop it in and wire the few
 // navigation emits (+ "Falar com vendedor", which opens the global ChatModal the
 // parent already owns).
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { useMessage } from 'naive-ui'
+import type { CarouselInst } from 'naive-ui'
 import { api } from '../utils/api'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { selectOnFocus } from '../utils/selectOnFocus'
@@ -68,6 +69,10 @@ const props = withDefaults(defineProps<{
   // When false the title + carousel stop emitting `ver-produto` (e.g. on the
   // detail page itself, where there's nowhere further to navigate).
   clickable?: boolean
+  // Slide the carousel opens on (0-based, photos first, then provenance
+  // slides). Used by the storefront's return-to-card restore so coming back
+  // from a plantio/colheita/processamento shows the slide that was tapped.
+  initialSlide?: number
 }>(), {
   comprou: false,
   isOwn: false,
@@ -79,6 +84,7 @@ const props = withDefaults(defineProps<{
   showReviews: true,
   showStepper: true,
   clickable: true,
+  initialSlide: 0,
 })
 
 const emit = defineEmits<{
@@ -114,6 +120,17 @@ function initialsFromUser(u: UserRef | null | undefined): string {
   const second = parts[1]?.[0] ?? ''
   return ((first + second) || first || '?').toUpperCase()
 }
+
+// Posiciona o carrossel no slide pedido (restauração "voltar para o card").
+// Imperativo via to(), não default-index: o n-carousel calcula o índice
+// inicial no PRÓPRIO setup, antes de qualquer slide se registrar (totalView
+// ainda é 0), então um default-index > 0 não sobrevive à inicialização.
+const carouselRef = ref<CarouselInst | null>(null)
+onMounted(() => {
+  if (props.initialSlide > 0) {
+    void nextTick(() => carouselRef.value?.to(props.initialSlide))
+  }
+})
 
 // Provenance entries rendered as extra carousel slides (each previews the linked
 // record's first photo under a shaded overlay).
@@ -433,6 +450,7 @@ async function confirmarAvaliacao() {
     <!-- Photo carousel + provenance slides. -->
     <n-carousel
       v-if="produto.imagens.length > 0 || provSlides.length > 0"
+      ref="carouselRef"
       :show-dots="(produto.imagens.length + provSlides.length) > 1"
       :show-arrow="(produto.imagens.length + provSlides.length) > 1"
       :autoplay="false"

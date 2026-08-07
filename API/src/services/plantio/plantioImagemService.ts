@@ -68,7 +68,7 @@ export class PlantioImagemService {
         });
     }
 
-    static async list(userId: string, plantioId: string) {
+    static async list(userId: string | null, plantioId: string) {
         await ResourceAuthService.assertCanView(userId, 'plantio', plantioId);
 
         const rows = await prisma.plantioImagem.findMany({

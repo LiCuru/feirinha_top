@@ -123,8 +123,12 @@ class ImageService {
      *   • aceita também PDF (comprovante de banco costuma sair em PDF);
      *   • PDF pula a moderação do SightEngine (que analisa pixels, não
      *     documentos) — imagens continuam passando por ela.
-     * O arquivo vai para a pasta 'comprovantes' no Spaces e vira uma linha de
-     * `imagem` comum (mime_type discrimina o PDF no front).
+     * O arquivo vai para a pasta 'comprovantes' do bucket PRIVADO e vira uma
+     * linha de `imagem` cujo `imagem_url` guarda a KEY do objeto, não uma URL:
+     * comprovante bancário carrega nome, CPF parcial e conta do pagador — não
+     * pode ter URL pública. A leitura é só pelo proxy autenticado
+     * (GET /auth/compras/:id/comprovantes/:imagemId/arquivo), que autoriza
+     * comprador/vendedor antes de servir os bytes.
      */
     static async createComprovante(data) {
         const { file, userId } = data;
@@ -143,21 +147,54 @@ class ImageService {
             }
         }
         const fileName = this.generateSecureFilename(file.originalname || (isPdf ? 'comprovante.pdf' : 'comprovante.jpg'));
-        const spacesResult = await spacesService_1.SpacesService.uploadFile({
+        const spacesResult = await spacesService_1.SpacesService.uploadPrivateFile({
             buffer: file.buffer,
             filename: fileName,
             mimetype: file.mimetype,
-            isPublic: true,
             folder: 'comprovantes',
         });
         return prismaClient_1.prisma.imagem.create({
             data: {
-                imagem_url: spacesResult.cdnUrl || spacesResult.url,
+                imagem_url: spacesResult.key,
                 uploaded_by: userId,
                 file_size: file.size,
                 mime_type: file.mimetype,
             },
         });
+    }
+    /**
+     * Resolve uma linha de `imagem` PRIVADA (comprovantes) para os bytes que o
+     * proxy autenticado vai servir. Entende as três gerações de dado:
+     * key nua (bucket privado), URL completa (legado no bucket principal) e
+     * data-URI (seed). A AUTORIZAÇÃO é de quem chama — este helper só resolve.
+     */
+    static async resolveArquivoPrivado(imagemId) {
+        const img = await prismaClient_1.prisma.imagem.findUnique({
+            where: { id: imagemId },
+            select: { imagem_url: true, mime_type: true, file_size: true },
+        });
+        if (!img?.imagem_url)
+            throw new errorHandler_1.NotFoundError('Arquivo');
+        const stored = img.imagem_url;
+        const isPdf = (img.mime_type ?? '').toLowerCase() === 'application/pdf';
+        if (stored.startsWith('data:')) {
+            const virgula = stored.indexOf(',');
+            const meta = stored.slice(5, virgula);
+            const dados = stored.slice(virgula + 1);
+            const base64 = /;base64$/i.test(meta);
+            const buffer = Buffer.from(base64 ? dados : decodeURIComponent(dados), base64 ? 'base64' : 'utf8');
+            return { buffer, contentType: meta.replace(/;base64$/i, '') || 'application/octet-stream', contentLength: buffer.length, isPdf };
+        }
+        const legacyKey = stored.startsWith('http') ? spacesService_1.SpacesService.extractKeyFromUrl(stored) : null;
+        if (stored.startsWith('http') && !legacyKey)
+            throw new errorHandler_1.NotFoundError('Arquivo');
+        const obj = await spacesService_1.SpacesService.getPrivateObject(legacyKey ?? stored, !!legacyKey);
+        return {
+            body: obj.body,
+            contentType: obj.contentType ?? img.mime_type ?? 'application/octet-stream',
+            contentLength: obj.contentLength ?? (img.file_size != null ? Number(img.file_size) : undefined),
+            isPdf,
+        };
     }
     /**
      * Create an "image" row that represents a YouTube video. No file is uploaded

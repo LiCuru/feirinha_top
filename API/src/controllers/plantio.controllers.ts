@@ -190,3 +190,23 @@ export const removePlantioComentario = async (req: Request, res: Response): Prom
         res.status(204).end();
     } catch (e) { handleServiceError(e, res); }
 };
+
+// ── Vitrine deslogada ────────────────────────────────────────────────────────
+// Leitura SEM autenticação dos registros de proveniência linkados em anúncios
+// (promovidos a super_public ao vincular). viewer null → o ResourceAuthService
+// só abre o degrau super_public; privado/public/denunciado seguem 403.
+
+export const getPlantioPublic = async (req: Request, res: Response): Promise<void> => {
+    try { res.json(await PlantioService.getById(req.params.plantioId, null)); }
+    catch (e) { handleServiceError(e, res); }
+};
+
+export const listPlantioImagensPublic = async (req: Request, res: Response): Promise<void> => {
+    try { res.json(await PlantioImagemService.list(null, req.params.plantioId)); }
+    catch (e) { handleServiceError(e, res); }
+};
+
+export const listPlantioComentariosPublic = async (req: Request, res: Response): Promise<void> => {
+    try { res.json(await PlantioComentarioService.list(null, req.params.plantioId)); }
+    catch (e) { handleServiceError(e, res); }
+};

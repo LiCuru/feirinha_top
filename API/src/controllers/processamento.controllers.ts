@@ -272,3 +272,26 @@ export const removeProcessamentoComentario = async (req: Request, res: Response)
         res.status(204).end();
     } catch (e) { handleServiceError(e, res); }
 };
+
+// ── Vitrine deslogada ────────────────────────────────────────────────────────
+// Mesma regra do plantio: leitura sem login, só do que é super_public.
+
+export const getProcessamentoPublic = async (req: Request, res: Response): Promise<void> => {
+    try { res.json(await ProcessamentoService.getById(req.params.processamentoId, null)); }
+    catch (e) { handleServiceError(e, res); }
+};
+
+export const listProcessamentoImagensPublic = async (req: Request, res: Response): Promise<void> => {
+    try { res.json(await ProcessamentoImagemService.list(null, req.params.processamentoId)); }
+    catch (e) { handleServiceError(e, res); }
+};
+
+export const listProcessamentoComentariosPublic = async (req: Request, res: Response): Promise<void> => {
+    try { res.json(await ProcessamentoComentarioService.list(null, req.params.processamentoId)); }
+    catch (e) { handleServiceError(e, res); }
+};
+
+export const listProcessamentosByColheitaPublic = async (req: Request, res: Response): Promise<void> => {
+    try { res.json(await ProcessamentoService.listByColheita(null, req.params.colheitaId)); }
+    catch (e) { handleServiceError(e, res); }
+};

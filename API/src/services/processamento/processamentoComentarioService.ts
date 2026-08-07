@@ -47,7 +47,7 @@ export class ProcessamentoComentarioService {
         return { ...row, creator: toUserProfile(row.creator) };
     }
 
-    static async list(userId: string, processamentoId: string) {
+    static async list(userId: string | null, processamentoId: string) {
         await ResourceAuthService.assertCanView(userId, 'processamento', processamentoId);
 
         const rows = await prisma.processamentoComentario.findMany({

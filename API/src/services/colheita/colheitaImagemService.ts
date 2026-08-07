@@ -63,7 +63,7 @@ export class ColheitaImagemService {
         });
     }
 
-    static async list(userId: string, colheitaId: string) {
+    static async list(userId: string | null, colheitaId: string) {
         await ResourceAuthService.assertCanView(userId, 'colheita', colheitaId);
 
         const rows = await prisma.colheitaImagem.findMany({

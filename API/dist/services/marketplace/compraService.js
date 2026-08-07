@@ -14,6 +14,7 @@ const notificacaoService_1 = require("./notificacaoService");
 const plataformaComissaoService_1 = require("./plataformaComissaoService");
 const freteService_1 = require("./freteService");
 const grupoAuthService_1 = require("../grupo/grupoAuthService");
+const spacesService_1 = require("../infra/spacesService");
 // ── About this service ──────────────────────────────────────────────────────
 // Phase A multi-variant marketplace. The buyer transacts on a variant
 // (produto_unidade_tipo), not on the listing. Stock is claimed per variant
@@ -141,8 +142,17 @@ async function comprovantesPix(c) {
     const paidAt = c.pagamento?.paid_at ?? null;
     const comprovantes = rows.map((r) => {
         const img = r.imagem_id ? byId.get(r.imagem_id) : undefined;
+        const stored = img?.imagem_url ?? null;
+        // Comprovante é documento bancário: o objeto é privado e NUNCA tem URL
+        // pública — o que sai daqui é o caminho do proxy autenticado da API.
+        // Exceção: data-URI (seed) já é o próprio arquivo, vai como está.
+        const url = !stored
+            ? null
+            : stored.startsWith('data:')
+                ? stored
+                : `/auth/compras/${c.id}/comprovantes/${r.imagem_id}/arquivo`;
         return {
-            imagem_url: img?.imagem_url ?? null,
+            imagem_url: url,
             enviado_em: r.enviado_em,
             is_pdf: (img?.mime_type ?? '').toLowerCase() === 'application/pdf',
             conferido: !!paidAt && r.enviado_em <= paidAt,
@@ -440,6 +450,7 @@ class CompraService {
                     select: {
                         id: true,
                         ativo: true,
+                        aprovado_em: true,
                         usuario_vendedor_id: true,
                         grupo_vendedor_id: true,
                         enviavel_correios: true,
@@ -459,6 +470,13 @@ class CompraService {
             throw new errorHandler_1.NotFoundError('Variante');
         if (!tipo.produto.ativo)
             throw new errorHandler_1.ValidationError('Produto indisponível');
+        // Anúncio de grupo editado volta à fila de aprovação e some das
+        // vitrines — mas quem já o tinha no carrinho (ou monta o POST à mão)
+        // chegava aqui e fechava a compra mesmo assim. A venda só vale com o
+        // endosso do grupo em pé.
+        if (tipo.produto.grupo_vendedor_id && !tipo.produto.aprovado_em) {
+            throw new errorHandler_1.ValidationError('Este anúncio aguarda a aprovação do grupo e não está à venda no momento');
+        }
         if (tipo.produto.usuario_vendedor_id === userId) {
             throw new errorHandler_1.ValidationError('Você não pode comprar seu próprio produto');
         }
@@ -811,6 +829,7 @@ class CompraService {
                     select: {
                         id: true,
                         ativo: true,
+                        aprovado_em: true,
                         usuario_vendedor_id: true,
                         grupo_vendedor_id: true,
                         enviavel_correios: true,
@@ -833,6 +852,12 @@ class CompraService {
                 throw new errorHandler_1.NotFoundError('Variante');
             if (!t.produto.ativo)
                 throw new errorHandler_1.ValidationError('Produto indisponível');
+            // Mesma regra da compra avulsa: anúncio de grupo de volta à fila
+            // de aprovação não fecha compra, mesmo já estando no carrinho.
+            if (t.produto.grupo_vendedor_id && !t.produto.aprovado_em) {
+                const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';
+                throw new errorHandler_1.ValidationError(`“${titulo}” aguarda a aprovação do grupo e não está à venda no momento`);
+            }
             if (t.produto.usuario_vendedor_id === userId) {
                 throw new errorHandler_1.ValidationError('Você não pode comprar seu próprio produto');
             }
@@ -1768,8 +1793,141 @@ class CompraService {
                 data: { comprovante_imagem_id: imagemId, comprovante_enviado_em: agora },
             }),
         ]);
-        await this.notifySellers(compraId, c.usuario_vendedor_id, userId, 'comprovante_recebido', 'Comprovante recebido', 'O comprador anexou o comprovante do Pix — confira e confirme o pagamento em Vendas feitas.');
+        // Valor e nome no corpo: o gesto de verificação do vendedor é olhar o
+        // PRÓPRIO extrato — com "R$ 27,50 de Pedro" no aviso, achar a linha é
+        // um bater de olhos. E o texto manda conferir, nunca presume pago: o
+        // comprovante pode ser forjado ou de transferência agendada — a
+        // segurança do modo manual É o humano olhando a conta.
+        const [comprador, compraTotais] = await Promise.all([
+            (0, marketplaceUtils_1.fetchUserProfiles)([userId]),
+            prismaClient_1.prisma.compra.findUnique({ where: { id: compraId }, select: { total_amount: true } }),
+        ]);
+        const quem = comprador.get(userId)?.nome ?? 'o comprador';
+        const valor = compraTotais?.total_amount != null
+            ? `R$ ${Number(compraTotais.total_amount).toFixed(2).replace('.', ',')}`
+            : 'Pagamento';
+        await this.notifySellers(compraId, c.usuario_vendedor_id, userId, 'comprovante_recebido', 'Comprovante recebido', `${valor} de ${quem} — comprovante anexado. Confira o extrato e confirme em Vendas feitas.`);
         return this.getById(compraId, userId);
+    }
+    /**
+     * Lembrete matinal de baixas pendentes (modo manual): pedidos com
+     * comprovante anexado há 2h+ que seguem aguardando a confirmação do
+     * vendedor. Um lembrete por pedido por dia (dedupe pela própria tabela de
+     * notificação — tipo + ref_id nas últimas 20h), tom neutro de propósito:
+     * o comprovante pode não corresponder a dinheiro no extrato, então o
+     * texto cobra a CONFERÊNCIA, nunca anuncia pagamento.
+     */
+    static async lembrarBaixasPendentes() {
+        const pendentes = await prismaClient_1.prisma.compra.findMany({
+            where: {
+                status: 'pending',
+                pagamento: {
+                    is: {
+                        split_mode: 'manual',
+                        pix_status: 'pending',
+                        comprovante_imagem_id: { not: null },
+                        comprovante_enviado_em: { lt: new Date(Date.now() - 2 * 3600000) },
+                    },
+                },
+            },
+            select: { id: true, usuario_vendedor_id: true },
+        });
+        let enviados = 0;
+        for (const c of pendentes) {
+            const ja = await prismaClient_1.prisma.notificacao.findFirst({
+                where: {
+                    tipo: 'baixa_lembrete',
+                    ref_id: c.id,
+                    created_at: { gte: new Date(Date.now() - 20 * 3600000) },
+                },
+                select: { id: true },
+            });
+            if (ja)
+                continue;
+            const alvos = c.usuario_vendedor_id ? [c.usuario_vendedor_id] : await this.produtoresDaCompra(c.id);
+            for (const alvo of alvos) {
+                await notificacaoService_1.NotificacaoService.emit({
+                    usuarioId: alvo,
+                    tipo: 'baixa_lembrete',
+                    titulo: 'Pedido aguardando sua confirmação',
+                    corpo: 'Há um comprovante esperando conferência — confira o extrato e dê a baixa em Vendas feitas.',
+                    refTipo: 'compra',
+                    refId: c.id,
+                });
+            }
+            enviados++;
+        }
+        return enviados;
+    }
+    /**
+     * Serve os BYTES de um comprovante pelo proxy autenticado — a única forma
+     * de ler um comprovante, porque o objeto no bucket é privado e a linha de
+     * `imagem` guarda a key, não uma URL.
+     *
+     * Quem pode: o comprador e o seller party — e só. Entregador com grant
+     * `entrega_* / entregar` vê o pedido (getById), mas documento bancário do
+     * pagador não é insumo de entrega. Cada leitura fica logada: para um
+     * documento com nome/CPF/conta, "quem olhou" é resposta que uma disputa
+     * ou uma revisão LGPD vai pedir.
+     */
+    static async getComprovanteArquivo(compraId, imagemId, userId) {
+        const c = await prismaClient_1.prisma.compra.findUnique({
+            where: { id: compraId },
+            select: {
+                id: true,
+                usuario_comprador_id: true,
+                usuario_vendedor_id: true,
+                grupo_vendedor_id: true,
+                pagamento: {
+                    select: {
+                        comprovante_imagem_id: true,
+                        comprovantes: { select: { imagem_id: true } },
+                    },
+                },
+            },
+        });
+        if (!c)
+            throw new errorHandler_1.NotFoundError('Pedido');
+        if (c.usuario_comprador_id !== userId && !(await this.isSellerParty(c, userId))) {
+            throw new errorHandler_1.ForbiddenError('Você não tem acesso a este comprovante');
+        }
+        // O imagemId tem que pertencer ao histórico DESTA compra — sem isso a
+        // rota viraria um leitor genérico de imagens alheias por id.
+        const ids = new Set((c.pagamento?.comprovantes ?? []).map((r) => r.imagem_id));
+        if (c.pagamento?.comprovante_imagem_id)
+            ids.add(c.pagamento.comprovante_imagem_id);
+        if (!ids.has(imagemId))
+            throw new errorHandler_1.NotFoundError('Comprovante');
+        const img = await prismaClient_1.prisma.imagem.findUnique({
+            where: { id: imagemId },
+            select: { imagem_url: true, mime_type: true, file_size: true },
+        });
+        if (!img?.imagem_url)
+            throw new errorHandler_1.NotFoundError('Comprovante');
+        console.log(`[CompraService] Comprovante servido: compra=${compraId} imagem=${imagemId} leitor=${userId}`);
+        const stored = img.imagem_url;
+        const isPdf = (img.mime_type ?? '').toLowerCase() === 'application/pdf';
+        if (stored.startsWith('data:')) {
+            // Seed/legado: o valor guardado É o arquivo (data-URI).
+            const virgula = stored.indexOf(',');
+            const meta = stored.slice(5, virgula);
+            const dados = stored.slice(virgula + 1);
+            const base64 = /;base64$/i.test(meta);
+            const buffer = Buffer.from(base64 ? dados : decodeURIComponent(dados), base64 ? 'base64' : 'utf8');
+            return { buffer, contentType: meta.replace(/;base64$/i, '') || 'application/octet-stream', contentLength: buffer.length, isPdf };
+        }
+        // Legado: URL pública completa (objetos anteriores à privatização
+        // moram no bucket principal). Novo: key nua no bucket privado.
+        const legacyKey = stored.startsWith('http') ? spacesService_1.SpacesService.extractKeyFromUrl(stored) : null;
+        if (stored.startsWith('http') && !legacyKey)
+            throw new errorHandler_1.NotFoundError('Comprovante');
+        const obj = await spacesService_1.SpacesService.getPrivateObject(legacyKey ?? stored, !!legacyKey);
+        return {
+            body: obj.body,
+            contentType: obj.contentType ?? img.mime_type ?? 'application/octet-stream',
+            contentLength: obj.contentLength ?? (img.file_size != null ? Number(img.file_size) : undefined),
+            isPdf,
+        };
     }
     /**
      * Baixa MANUAL de um pagamento (PAGAMENTO_MANUAL=true): o comprador pagou

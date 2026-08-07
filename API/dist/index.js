@@ -106,6 +106,8 @@ const ipSpoofingDetection_1 = require("./middleware/ipSpoofingDetection");
 const sessionCleanupService_1 = require("./services/infra/sessionCleanupService");
 const passwordResetTokenCleanupService_1 = require("./services/infra/passwordResetTokenCleanupService");
 const devolucaoAutoAceiteService_1 = require("./services/marketplace/devolucaoAutoAceiteService");
+const baixaLembreteService_1 = require("./services/marketplace/baixaLembreteService");
+const push_controllers_1 = require("./controllers/push.controllers");
 require('dotenv').config({ path: __dirname + '/./../../.env' });
 // Create an Express application
 exports.app = (0, express_1.default)();
@@ -564,6 +566,20 @@ taskRouter.get('/auth/zarc/risco-anual', ...A, geo_controllers_1.getZarcRiscoAnu
 // Public storefront — no auth, so logged-out visitors can browse on the login
 // screen. Buying still requires login (the client routes the buy through auth).
 taskRouter.get('/produtos', marketplace_controllers_1.searchProdutosPublic);
+// Proveniência dos anúncios na vitrine deslogada — leitura sem auth dos
+// registros super_public (promovidos ao serem vinculados a um anúncio). O
+// ResourceAuthService trata viewer null: privado/public/denunciado seguem 403.
+taskRouter.get('/plantios/:plantioId', (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.getPlantioPublic);
+taskRouter.get('/plantios/:plantioId/imagens', (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.listPlantioImagensPublic);
+taskRouter.get('/plantios/:plantioId/comentarios', (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.listPlantioComentariosPublic);
+taskRouter.get('/plantios/:plantioId/colheitas', (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), colheita_controllers_1.listColheitasByPlantioPublic);
+taskRouter.get('/colheitas/:colheitaId', (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.getColheitaPublic);
+taskRouter.get('/colheitas/:colheitaId/imagens', (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.listColheitaImagensPublic);
+taskRouter.get('/colheitas/:colheitaId/comentarios', (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.listColheitaComentariosPublic);
+taskRouter.get('/colheitas/:colheitaId/processamentos', (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), processamento_controllers_1.listProcessamentosByColheitaPublic);
+taskRouter.get('/processamentos/:processamentoId', (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.getProcessamentoPublic);
+taskRouter.get('/processamentos/:processamentoId/imagens', (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.listProcessamentoImagensPublic);
+taskRouter.get('/processamentos/:processamentoId/comentarios', (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.listProcessamentoComentariosPublic);
 taskRouter.get('/auth/produtos', ...A, marketplace_controllers_1.searchProdutos);
 taskRouter.get('/auth/produtos/meus', ...A, marketplace_controllers_1.listMeusProdutos);
 // Lens approval flow — fila de aprovação + stamp (grupo `produtos/aprovar`).
@@ -621,6 +637,16 @@ taskRouter.post('/auth/vendedor/autorizacao/:autorizacaoId/purgar-documentos', .
 // aprovação pessoal de quem anuncia.
 taskRouter.post('/auth/grupos/:grupoId/vendedor-autorizacao', ...A, marketplace_controllers_1.requestGrupoVendedorAutorizacao);
 taskRouter.get('/auth/grupos/:grupoId/vendedor-autorizacao/status', ...A, marketplace_controllers_1.getGrupoVendedorAutorizacaoStatus);
+// Rateio grupo→produtor (Pix manual): pendências derivadas dos splits
+// congelados; lote pago pelo admin financeiro; comprovante privado (proxy);
+// confirmação exclusiva do produtor. Grants checados no service.
+taskRouter.get('/auth/grupos/:grupoId/repasses/pendencias', ...A, marketplace_controllers_1.getGrupoRepassePendencias);
+taskRouter.get('/auth/grupos/:grupoId/repasses', ...A, marketplace_controllers_1.listGrupoRepasses);
+taskRouter.post('/auth/grupos/:grupoId/repasses', ...A, marketplace_controllers_1.pagarGrupoRepasse);
+taskRouter.post('/auth/repasses-lote/:loteId/comprovante/arquivo', ...A, uploadImageLimiter, imagens_controllers_1.uploadComprovante.single('file'), marketplace_controllers_1.enviarComprovanteRepasse);
+taskRouter.post('/auth/repasses-lote/:loteId/confirmar', ...A, marketplace_controllers_1.confirmarGrupoRepasse);
+taskRouter.get('/auth/repasses-lote/meus', ...A, marketplace_controllers_1.meusRepasses);
+taskRouter.get('/auth/repasses-lote/:loteId/comprovantes/:imagemId/arquivo', ...A, marketplace_controllers_1.baixarComprovanteRepasse);
 taskRouter.get('/auth/grupo-vendedor/autorizacao', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.listGrupoVendedorAutorizacoes);
 taskRouter.post('/auth/grupo-vendedor/autorizacao/:autorizacaoId/aprovar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.approveGrupoVendedorAutorizacao);
 taskRouter.post('/auth/grupo-vendedor/autorizacao/:autorizacaoId/rejeitar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.rejectGrupoVendedorAutorizacao);
@@ -662,6 +688,14 @@ taskRouter.get('/auth/compras/:compraId', ...A, (0, validation_1.validateParams)
 taskRouter.post('/auth/compras/:compraId/comprovante', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), (0, validation_1.validateBody)(validationPerfil_1.comprovantePixBody), marketplace_controllers_1.anexarComprovanteCompra);
 // Upload + vínculo numa chamada só (multipart, aceita imagem ou PDF).
 taskRouter.post('/auth/compras/:compraId/comprovante/arquivo', ...A, uploadImageLimiter, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), imagens_controllers_1.uploadComprovante.single('file'), marketplace_controllers_1.enviarComprovanteCompra);
+// Leitura do comprovante: proxy autenticado (o objeto no bucket é privado e
+// não tem URL pública). Comprador ou seller party; streaming de imagem/PDF.
+taskRouter.get('/auth/compras/:compraId/comprovantes/:imagemId/arquivo', ...A, (0, validation_1.validateParams)(validationPerfil_1.comprovanteArquivoParams), marketplace_controllers_1.baixarComprovanteCompra);
+// Web push (avisos no celular): assinatura por navegador. A chave pública
+// VAPID é dado público; assinar/remover exige sessão.
+taskRouter.get('/auth/push/vapid-key', ...A, push_controllers_1.getVapidKey);
+taskRouter.post('/auth/push/subscribe', ...A, push_controllers_1.subscribePush);
+taskRouter.delete('/auth/push/subscribe', ...A, push_controllers_1.unsubscribePush);
 taskRouter.post('/auth/compras/:compraId/confirmar-pagamento', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.confirmarPagamentoCompra);
 taskRouter.post('/auth/compras/:compraId/separar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.separarCompra);
 taskRouter.post('/auth/compras/:compraId/conferir', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.conferirCompra);
@@ -1270,6 +1304,8 @@ if (process.env.NODE_ENV !== 'test') {
         passwordResetTokenCleanupService_1.passwordResetTokenCleanupService.start(); // Default: 1 hour
         // Aceite automático de devoluções silenciosas (CDC art. 49) — a cada hora.
         devolucaoAutoAceiteService_1.devolucaoAutoAceiteService.start();
+        // Lembrete matinal de baixas pendentes do Pix manual (08:00 Brasília).
+        baixaLembreteService_1.baixaLembreteService.start();
     });
 }
 // Graceful shutdown
@@ -1278,6 +1314,7 @@ process.on('SIGTERM', () => {
     sessionCleanupService_1.sessionCleanupService.stopCleanup();
     passwordResetTokenCleanupService_1.passwordResetTokenCleanupService.stop();
     devolucaoAutoAceiteService_1.devolucaoAutoAceiteService.stop();
+    baixaLembreteService_1.baixaLembreteService.stop();
     process.exit(0);
 });
 process.on('SIGINT', () => {
@@ -1285,6 +1322,7 @@ process.on('SIGINT', () => {
     sessionCleanupService_1.sessionCleanupService.stopCleanup();
     passwordResetTokenCleanupService_1.passwordResetTokenCleanupService.stop();
     devolucaoAutoAceiteService_1.devolucaoAutoAceiteService.stop();
+    baixaLembreteService_1.baixaLembreteService.stop();
     process.exit(0);
 });
 //# sourceMappingURL=index.js.map

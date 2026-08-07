@@ -72,7 +72,7 @@ import {
     createEspecieBody, especieIdParams, createVariedadeBody,
     mergeEspeciesBody, unificacaoIdParams,
     createLocalizacaoBody, localizacaoIdParams, koppenCodeParams,
-    produtoIdParams, reprovarProdutoBody, compraIdParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
+    produtoIdParams, reprovarProdutoBody, compraIdParams, comprovanteArquivoParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
     produtoImagemParams, addProdutoImagemBody, notificacaoIdParams,
     createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, setCarrinhoItemBody, comprovantePixBody,
     conversaIdParams, enviarMensagemBody, mensagemParams,
@@ -113,7 +113,7 @@ import {
     listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico,
     createCompra, getCompra, listMinhasCompras, listMinhasVendas,
     listEntregas, listEntregasHistorico,
-    separarCompra, conferirCompra, entregarCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, enviarComprovanteCompra,
+    separarCompra, conferirCompra, entregarCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra,
     listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus, efiPixWebhook,
     getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue,
     addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, reembolsarCompra,
@@ -125,6 +125,8 @@ import {
     requestVendedorAutorizacao, listMinhasVendedorAutorizacoes, getVendedorTierStatus,
     requestGrupoVendedorAutorizacao, getGrupoVendedorAutorizacaoStatus, listGrupoVendedorAutorizacoes,
     approveGrupoVendedorAutorizacao, rejectGrupoVendedorAutorizacao, revokeGrupoVendedorAutorizacao,
+    getGrupoRepassePendencias, listGrupoRepasses, pagarGrupoRepasse, enviarComprovanteRepasse,
+    confirmarGrupoRepasse, meusRepasses, baixarComprovanteRepasse,
     listVendedorAutorizacoes, approveVendedorAutorizacao, rejectVendedorAutorizacao, revokeVendedorAutorizacao,
     purgeVendedorAutorizacaoDocs,
     avaliarFrete, getPlataformaComissao, setPlataformaComissao,
@@ -142,6 +144,7 @@ import {
     setPlantioPublic, setPlantioVisibility, removePlantio, restorePlantio, listDeletedPlantiosByPlanta,
     listPlantioImagens, addPlantioImagem, setPlantioImagemPrincipal, removePlantioImagem,
     listPlantioComentarios, addPlantioComentario, removePlantioComentario,
+    getPlantioPublic, listPlantioImagensPublic, listPlantioComentariosPublic,
 } from './controllers/plantio.controllers';
 import {
     followUser, unfollowUser, listFollowing, listFollowers,
@@ -154,6 +157,7 @@ import {
     removeColheita, restoreColheita, linkColheitaPlantio, unlinkColheitaPlantio,
     listColheitaImagens, addColheitaImagem, setColheitaImagemPrincipal, removeColheitaImagem,
     listColheitaComentarios, addColheitaComentario, removeColheitaComentario,
+    getColheitaPublic, listColheitaImagensPublic, listColheitaComentariosPublic, listColheitasByPlantioPublic,
 } from './controllers/colheita.controllers';
 import {
     createProcessamento, listMyProcessamentos, listPublicProcessamentos, listProcessamentosByColheita, listDeletedProcessamentosByColheita,
@@ -164,6 +168,7 @@ import {
     listProcessamentosByProdutoArtesanal, listDeletedProcessamentosByProdutoArtesanal,
     listProcessamentoImagens, addProcessamentoImagem, setProcessamentoImagemPrincipal, removeProcessamentoImagem,
     listProcessamentoComentarios, addProcessamentoComentario, removeProcessamentoComentario,
+    getProcessamentoPublic, listProcessamentoImagensPublic, listProcessamentoComentariosPublic, listProcessamentosByColheitaPublic,
 } from './controllers/processamento.controllers';
 import {
     listPlantioGastos, addPlantioGasto, updatePlantioGasto, removePlantioGasto,
@@ -277,6 +282,8 @@ import { detectAndLogIPSpoofing } from './middleware/ipSpoofingDetection';
 import { sessionCleanupService } from './services/infra/sessionCleanupService';
 import { passwordResetTokenCleanupService } from './services/infra/passwordResetTokenCleanupService';
 import { devolucaoAutoAceiteService } from './services/marketplace/devolucaoAutoAceiteService';
+import { baixaLembreteService } from './services/marketplace/baixaLembreteService';
+import { getVapidKey, subscribePush, unsubscribePush } from './controllers/push.controllers';
 require('dotenv').config({path:__dirname+'/./../../.env'})
 
 // Create an Express application
@@ -845,6 +852,20 @@ taskRouter.get   ('/auth/zarc/risco-anual',                 ...A,               
 // Public storefront — no auth, so logged-out visitors can browse on the login
 // screen. Buying still requires login (the client routes the buy through auth).
 taskRouter.get   ('/produtos',                       searchProdutosPublic);
+// Proveniência dos anúncios na vitrine deslogada — leitura sem auth dos
+// registros super_public (promovidos ao serem vinculados a um anúncio). O
+// ResourceAuthService trata viewer null: privado/public/denunciado seguem 403.
+taskRouter.get   ('/plantios/:plantioId',                    validateParams(plantioIdParams),        getPlantioPublic);
+taskRouter.get   ('/plantios/:plantioId/imagens',            validateParams(plantioIdParams),        listPlantioImagensPublic);
+taskRouter.get   ('/plantios/:plantioId/comentarios',        validateParams(plantioIdParams),        listPlantioComentariosPublic);
+taskRouter.get   ('/plantios/:plantioId/colheitas',          validateParams(plantioIdParams),        listColheitasByPlantioPublic);
+taskRouter.get   ('/colheitas/:colheitaId',                  validateParams(colheitaIdParams),       getColheitaPublic);
+taskRouter.get   ('/colheitas/:colheitaId/imagens',          validateParams(colheitaIdParams),       listColheitaImagensPublic);
+taskRouter.get   ('/colheitas/:colheitaId/comentarios',      validateParams(colheitaIdParams),       listColheitaComentariosPublic);
+taskRouter.get   ('/colheitas/:colheitaId/processamentos',   validateParams(colheitaIdParams),       listProcessamentosByColheitaPublic);
+taskRouter.get   ('/processamentos/:processamentoId',              validateParams(processamentoIdParams), getProcessamentoPublic);
+taskRouter.get   ('/processamentos/:processamentoId/imagens',      validateParams(processamentoIdParams), listProcessamentoImagensPublic);
+taskRouter.get   ('/processamentos/:processamentoId/comentarios',  validateParams(processamentoIdParams), listProcessamentoComentariosPublic);
 taskRouter.get   ('/auth/produtos',                  ...A,                                                        searchProdutos);
 taskRouter.get   ('/auth/produtos/meus',             ...A,                                                        listMeusProdutos);
 // Lens approval flow — fila de aprovação + stamp (grupo `produtos/aprovar`).
@@ -906,6 +927,16 @@ taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/purgar-documentos',
 // aprovação pessoal de quem anuncia.
 taskRouter.post  ('/auth/grupos/:grupoId/vendedor-autorizacao',        ...A,                                        requestGrupoVendedorAutorizacao);
 taskRouter.get   ('/auth/grupos/:grupoId/vendedor-autorizacao/status', ...A,                                        getGrupoVendedorAutorizacaoStatus);
+// Rateio grupo→produtor (Pix manual): pendências derivadas dos splits
+// congelados; lote pago pelo admin financeiro; comprovante privado (proxy);
+// confirmação exclusiva do produtor. Grants checados no service.
+taskRouter.get   ('/auth/grupos/:grupoId/repasses/pendencias', ...A,                                     getGrupoRepassePendencias);
+taskRouter.get   ('/auth/grupos/:grupoId/repasses',            ...A,                                     listGrupoRepasses);
+taskRouter.post  ('/auth/grupos/:grupoId/repasses',            ...A,                                     pagarGrupoRepasse);
+taskRouter.post  ('/auth/repasses-lote/:loteId/comprovante/arquivo', ...A, uploadImageLimiter, uploadComprovante.single('file'), enviarComprovanteRepasse);
+taskRouter.post  ('/auth/repasses-lote/:loteId/confirmar',     ...A,                                     confirmarGrupoRepasse);
+taskRouter.get   ('/auth/repasses-lote/meus',                  ...A,                                     meusRepasses);
+taskRouter.get   ('/auth/repasses-lote/:loteId/comprovantes/:imagemId/arquivo', ...A,                    baixarComprovanteRepasse);
 taskRouter.get   ('/auth/grupo-vendedor/autorizacao',                  ...A, requireGrant('moderacao', 'gerenciar'), listGrupoVendedorAutorizacoes);
 taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/aprovar',  ...A, requireGrant('moderacao', 'gerenciar'), approveGrupoVendedorAutorizacao);
 taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/rejeitar', ...A, requireGrant('moderacao', 'gerenciar'), rejectGrupoVendedorAutorizacao);
@@ -951,6 +982,14 @@ taskRouter.get   ('/auth/compras/:compraId',         ...A, validateParams(compra
 taskRouter.post  ('/auth/compras/:compraId/comprovante', ...A, validateParams(compraIdParams), validateBody(comprovantePixBody), anexarComprovanteCompra);
 // Upload + vínculo numa chamada só (multipart, aceita imagem ou PDF).
 taskRouter.post  ('/auth/compras/:compraId/comprovante/arquivo', ...A, uploadImageLimiter, validateParams(compraIdParams), uploadComprovante.single('file'), enviarComprovanteCompra);
+// Leitura do comprovante: proxy autenticado (o objeto no bucket é privado e
+// não tem URL pública). Comprador ou seller party; streaming de imagem/PDF.
+taskRouter.get   ('/auth/compras/:compraId/comprovantes/:imagemId/arquivo', ...A, validateParams(comprovanteArquivoParams), baixarComprovanteCompra);
+// Web push (avisos no celular): assinatura por navegador. A chave pública
+// VAPID é dado público; assinar/remover exige sessão.
+taskRouter.get   ('/auth/push/vapid-key',   ...A, getVapidKey);
+taskRouter.post  ('/auth/push/subscribe',   ...A, subscribePush);
+taskRouter.delete('/auth/push/subscribe',   ...A, unsubscribePush);
 taskRouter.post  ('/auth/compras/:compraId/confirmar-pagamento', ...A, validateParams(compraIdParams),            confirmarPagamentoCompra);
 taskRouter.post  ('/auth/compras/:compraId/separar', ...A, validateParams(compraIdParams),                        separarCompra);
 taskRouter.post  ('/auth/compras/:compraId/conferir',...A, validateParams(compraIdParams),                        conferirCompra);
@@ -1801,6 +1840,9 @@ if (process.env.NODE_ENV !== 'test') {
 
     // Aceite automático de devoluções silenciosas (CDC art. 49) — a cada hora.
     devolucaoAutoAceiteService.start();
+
+    // Lembrete matinal de baixas pendentes do Pix manual (08:00 Brasília).
+    baixaLembreteService.start();
   });
 }
 
@@ -1810,6 +1852,7 @@ process.on('SIGTERM', () => {
   sessionCleanupService.stopCleanup();
   passwordResetTokenCleanupService.stop();
   devolucaoAutoAceiteService.stop();
+  baixaLembreteService.stop();
   process.exit(0);
 });
 
@@ -1818,5 +1861,6 @@ process.on('SIGINT', () => {
   sessionCleanupService.stopCleanup();
   passwordResetTokenCleanupService.stop();
   devolucaoAutoAceiteService.stop();
+  baixaLembreteService.stop();
   process.exit(0);
 });

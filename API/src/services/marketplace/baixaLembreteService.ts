@@ -1,0 +1,39 @@
+import { CompraService } from './compraService';
+
+/**
+ * Agendador do lembrete matinal de baixas pendentes (Pix manual). Tick por
+ * hora, mas só age às 8h de Brasília — junto com o fim das horas de silêncio
+ * do push: o vendedor acorda, o telefone lembra o que ficou de ontem.
+ * A lógica (busca + dedupe + emissão) mora em
+ * CompraService.lembrarBaixasPendentes; aqui é só o relógio.
+ */
+export class BaixaLembreteService {
+    private timer: NodeJS.Timeout | null = null;
+
+    start() {
+        if (this.timer) return;
+        this.timer = setInterval(() => { void this.tick(); }, 3600_000);
+        console.log('✅ Baixa-pendente reminder service running (daily at 08:00 America/Sao_Paulo)');
+    }
+
+    stop() {
+        if (this.timer) clearInterval(this.timer);
+        this.timer = null;
+    }
+
+    private async tick() {
+        const hora = Number(
+            new Intl.DateTimeFormat('pt-BR', { hour: 'numeric', hour12: false, timeZone: 'America/Sao_Paulo' })
+                .format(new Date()),
+        );
+        if (hora !== 8) return;
+        try {
+            const n = await CompraService.lembrarBaixasPendentes();
+            if (n > 0) console.log(`[BaixaLembrete] ${n} pedido(s) lembrado(s)`);
+        } catch (e) {
+            console.error('[BaixaLembrete] falhou:', e);
+        }
+    }
+}
+
+export const baixaLembreteService = new BaixaLembreteService();

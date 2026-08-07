@@ -801,6 +801,34 @@
             separated, etc. Chips are `checkable` so the active one inverts
             in the theme accent — same visual idiom as the n-tabs underline.
           -->
+          <!--
+            Convite de push, no lugar onde o valor dele é óbvio: quem está
+            olhando as próprias vendas. Só aparece com permissão ainda não
+            decidida e ao menos uma venda (pedir permissão a quem nunca vendeu
+            é ruído). "Agora não" dispensa por sessão de navegador.
+          -->
+          <n-alert
+            v-if="mostrarConvitePush"
+            type="info"
+            style="margin-bottom: 12px;"
+            :show-icon="false"
+          >
+            <strong>🔔 Saiba na hora que um comprovante chegar</strong>
+            <div style="font-size: 13px; margin: 4px 0 8px;">
+              Avisos no celular quando um comprador anexar o comprovante do Pix —
+              você confere o extrato e dá a baixa em minutos, mesmo longe do app.
+              Sem som entre 21h e 7h.
+            </div>
+            <n-space size="small">
+              <n-button size="small" type="primary" :loading="ativandoPush" @click="onAtivarPush">
+                Ativar avisos
+              </n-button>
+              <n-button size="small" quaternary @click="dispensarConvitePush">
+                Agora não
+              </n-button>
+            </n-space>
+          </n-alert>
+
           <div class="status-filter-row">
             <n-tag
               v-for="opt in vendasFilterOptions"
@@ -1118,8 +1146,11 @@
         <div class="campo">
           <label class="campo-label">Fotos</label>
           <!-- Preview the added photos in a carousel, same shape as the produto card. -->
+          <!-- `:key` no COUNT — mesmo bug do carrossel do editar: os clones do
+               modo loop não acompanham slides adicionados/removidos. -->
           <n-carousel
             v-if="novoImagemPreviews.length > 0"
+            :key="novoImagemPreviews.length"
             :show-dots="novoImagemPreviews.length > 1"
             :show-arrow="novoImagemPreviews.length > 1"
             :autoplay="false"
@@ -1352,8 +1383,13 @@
       <n-modal v-model:show="showEditarModal" preset="card" title="Editar produto" style="width: 92vw; max-width: 460px;">
         <div class="campo">
           <label class="campo-label">Fotos</label>
+          <!-- `:key` no COUNT: o n-carousel em modo loop clona slides (último
+               antes, primeiro depois) e não reconstrói os clones quando um
+               slide entra/sai dinamicamente — adicionar a 3ª foto mostrava
+               repetidas e escondia a nova. O remount refaz o trilho. -->
           <n-carousel
             v-if="editImagens.length > 0"
+            :key="editImagens.length"
             :show-dots="editImagens.length > 1"
             :show-arrow="editImagens.length > 1"
             :autoplay="false"
@@ -2392,6 +2428,7 @@ import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, h } from 'v
 import { useMessage } from 'naive-ui'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { api, getDeviceInfo } from '../utils/api'
+import { ativarPush, pushPermissao } from '../utils/push'
 import { useAuthStore } from '../stores/AuthStore'
 import { useChatStore } from '../stores/ChatStore'
 import ChatModal from '../components/ChatModal.vue'
@@ -3719,6 +3756,36 @@ async function irMinhasVendas() {
   loadingPedidos.value = true
   try { const r = await api.get('/auth/compras/vendas'); vendas.value = r.ok ? await r.json() : [] }
   finally { loadingPedidos.value = false }
+}
+
+// ── Convite de web push (avisos de comprovante) ─────────────────────────────
+// A permissão é pedida AQUI, num gesto, e não no boot do app: pedido fora de
+// gesto vira bloqueio permanente do navegador. O convite mora em Vendas
+// feitas porque é onde o valor é autoevidente — quem olha vendas quer saber
+// de comprovantes.
+const CONVITE_PUSH_DISPENSADO = 'mercado:convitePushDispensado'
+const pushPermissaoAtual = ref(pushPermissao())
+const convitePushDispensado = ref((() => {
+  try { return sessionStorage.getItem(CONVITE_PUSH_DISPENSADO) === '1' } catch { return false }
+})())
+const ativandoPush = ref(false)
+const mostrarConvitePush = computed(() =>
+  pushPermissaoAtual.value === 'default' && !convitePushDispensado.value && vendas.value.length > 0)
+
+async function onAtivarPush() {
+  ativandoPush.value = true
+  try {
+    const r = await ativarPush()
+    pushPermissaoAtual.value = pushPermissao()
+    if (r === 'ok') message.success('Avisos ativados — você fica sabendo na hora que um comprovante chegar.')
+    else if (r === 'negado') message.warning('Permissão negada pelo navegador — para reativar, use as configurações do site.')
+    else message.error('Não foi possível ativar os avisos agora.')
+  } finally { ativandoPush.value = false }
+}
+
+function dispensarConvitePush() {
+  convitePushDispensado.value = true
+  try { sessionStorage.setItem(CONVITE_PUSH_DISPENSADO, '1') } catch { /* sem storage, volta a oferecer */ }
 }
 // ── Cancelar pedido (Compras feitas) ────────────────────────────────────────
 // Cancelar libera o estoque reservado e encerra o pedido, então passa por uma
@@ -5299,6 +5366,10 @@ async function handleDeepLink() {
   // order-keyed link used by bell/notification deep-links — both kept.
   const conversaId = typeof route.query.conversaId === 'string' ? route.query.conversaId : null
   const compraId = typeof route.query.compra === 'string' ? route.query.compra : null
+  // `?venda=<compraId>`: deep-link do push "comprovante recebido" — abre
+  // Vendas feitas com o lote do pedido já expandido, o comprovante e o botão
+  // de baixa na cara. Cada toque a menos aqui é latência de baixa a menos.
+  const vendaId = typeof route.query.venda === 'string' ? route.query.venda : null
   const produtoId = typeof route.query.produto === 'string' ? route.query.produto : null
   // `?aba=produtos|compras` opens a specific comprar sub-tab (used by the
   // sub-tab strip the user-profile page teleports into the TopMenu).
@@ -5314,7 +5385,13 @@ async function handleDeepLink() {
   } else if (compraId) {
     modo.value = 'comprar'
     comprarView.value = 'compras'
+    comprasExpandidas.value[compraId] = true
     router.replace({ query: { ...route.query, compra: undefined } })
+  } else if (vendaId) {
+    modo.value = 'vender'
+    vendasExpandidas.value[vendaId] = true
+    await irMinhasVendas()
+    router.replace({ query: { ...route.query, venda: undefined } })
   } else if (produtoId) {
     // Deep-link to a single product → its dedicated, shareable page.
     router.replace({ name: 'produto', params: { id: produtoId } })
@@ -5322,6 +5399,11 @@ async function handleDeepLink() {
     modo.value = 'comprar'
     if (aba === 'compras') await irMinhasCompras()
     else comprarView.value = 'produtos'
+    router.replace({ query: { ...route.query, aba: undefined } })
+  } else if (aba === 'vendas') {
+    // Deep-link do lembrete matinal de baixas pendentes.
+    modo.value = 'vender'
+    await irMinhasVendas()
     router.replace({ query: { ...route.query, aba: undefined } })
   }
 }

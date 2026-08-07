@@ -5030,3 +5030,59 @@ CREATE INDEX IF NOT EXISTS idx_plantio_localizacao_id ON plantio(localizacao_id)
 CREATE INDEX idx_clima_previsao_log_requested_at ON clima_previsao_log(requested_at);
 CREATE INDEX idx_clima_previsao_log_lat_lon      ON clima_previsao_log(lat_rounded, lon_rounded);
 
+
+-- Web Push: uma assinatura por navegador/dispositivo em que o usuário ativou
+-- os avisos (comprovante recebido, pagamento confirmado, lembrete de baixa).
+CREATE TABLE push_subscription (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    endpoint VARCHAR(500) NOT NULL UNIQUE,
+    p256dh VARCHAR(255) NOT NULL,
+    auth VARCHAR(255) NOT NULL,
+    user_agent VARCHAR(255),
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_push_subscription_usuario ON push_subscription (usuario_id);
+
+ALTER TABLE push_subscription
+    ADD CONSTRAINT fk_push_subscription_usuario
+    FOREIGN KEY (usuario_id) REFERENCES usuario (id) ON DELETE CASCADE;
+
+-- Repasse grupo→produtor em lote (rateio das vendas grupo-branded no Pix
+-- manual): o admin financeiro paga o acumulado num Pix só, anexa o
+-- comprovante (append-only) e o produtor confirma o recebimento.
+CREATE TABLE grupo_repasse_lote (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    grupo_id UUID NOT NULL,
+    produtor_id UUID NOT NULL,
+    valor DECIMAL(14,2) NOT NULL,
+    observacao TEXT,
+    pago_por UUID NOT NULL,
+    pago_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    confirmado_em TIMESTAMP(3)
+);
+
+CREATE INDEX idx_grupo_repasse_lote_grupo ON grupo_repasse_lote (grupo_id, pago_em DESC);
+CREATE INDEX idx_grupo_repasse_lote_produtor ON grupo_repasse_lote (produtor_id, confirmado_em);
+
+CREATE TABLE grupo_repasse_comprovante (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    lote_id UUID NOT NULL,
+    imagem_id UUID NOT NULL,
+    enviado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_grupo_repasse_comprovante_lote ON grupo_repasse_comprovante (lote_id, enviado_em DESC);
+
+ALTER TABLE repasse ADD COLUMN lote_id UUID;
+CREATE INDEX idx_repasse_lote ON repasse (lote_id);
+
+ALTER TABLE grupo_repasse_lote
+    ADD CONSTRAINT fk_grupo_repasse_lote_grupo FOREIGN KEY (grupo_id) REFERENCES grupo (id) ON DELETE CASCADE;
+ALTER TABLE grupo_repasse_lote
+    ADD CONSTRAINT fk_grupo_repasse_lote_produtor FOREIGN KEY (produtor_id) REFERENCES usuario (id) ON DELETE CASCADE;
+ALTER TABLE grupo_repasse_comprovante
+    ADD CONSTRAINT fk_grupo_repasse_comprovante_lote FOREIGN KEY (lote_id) REFERENCES grupo_repasse_lote (id) ON DELETE CASCADE;
+ALTER TABLE repasse
+    ADD CONSTRAINT fk_repasse_lote FOREIGN KEY (lote_id) REFERENCES grupo_repasse_lote (id) ON DELETE SET NULL;

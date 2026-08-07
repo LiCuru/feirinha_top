@@ -855,6 +855,11 @@ export const compraIdParams = Joi.object({
     compraId: Joi.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
 
+export const comprovanteArquivoParams = Joi.object({
+    compraId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    imagemId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
 export const avaliacaoIdParams = Joi.object({
     avaliacaoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);

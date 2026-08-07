@@ -51,3 +51,41 @@ self.addEventListener('fetch', (event) => {
   // for install criteria — a listener that does nothing is ignored.
   event.respondWith(fetch(event.request))
 })
+
+// ── Web Push ────────────────────────────────────────────────────────────────
+// O payload vem pronto do PushService da API: { titulo, corpo, url, tipo,
+// silencioso }. `silencioso` implementa as horas de silêncio (21h–7h): a
+// notificação aparece, mas sem som/vibração — quem acorda às 5 encontra o
+// aviso, não é acordado por ele.
+self.addEventListener('push', (event) => {
+  let dados = {}
+  try { dados = event.data ? event.data.json() : {} } catch { /* payload não-JSON */ }
+  const titulo = dados.titulo || 'Feirinha'
+  event.waitUntil(self.registration.showNotification(titulo, {
+    body: dados.corpo || '',
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+    tag: dados.tipo ? `feirinha-${dados.tipo}` : undefined,
+    renotify: true,
+    silent: !!dados.silencioso,
+    data: { url: dados.url || '/' },
+  }))
+})
+
+// Toque na notificação: foca uma aba do app já aberta (navegando para o
+// deep-link) ou abre uma nova — direto no pedido, zero toques intermediários.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const url = event.notification.data?.url || '/'
+  event.waitUntil((async () => {
+    const janelas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    for (const c of janelas) {
+      if ('focus' in c) {
+        await c.focus()
+        if ('navigate' in c) await c.navigate(url).catch(() => undefined)
+        return
+      }
+    }
+    await self.clients.openWindow(url)
+  })())
+})

@@ -58,7 +58,7 @@ export class PlantioComentarioService {
         return { ...row, creator: toUserProfile(row.creator) };
     }
 
-    static async list(userId: string, plantioId: string) {
+    static async list(userId: string | null, plantioId: string) {
         await ResourceAuthService.assertCanView(userId, 'plantio', plantioId);
 
         const rows = await prisma.plantioComentario.findMany({

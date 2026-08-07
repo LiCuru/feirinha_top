@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.removeColheitaComentario = exports.addColheitaComentario = exports.listColheitaComentarios = exports.removeColheitaImagem = exports.setColheitaImagemPrincipal = exports.addColheitaImagem = exports.listColheitaImagens = exports.restoreColheita = exports.unlinkColheitaPlantio = exports.linkColheitaPlantio = exports.removeColheita = exports.setColheitaVisibility = exports.setColheitaQuantidade = exports.setColheitaPublic = exports.getColheita = exports.listDeletedColheitasByPlantio = exports.listDeletedColheitasByPlanta = exports.listColheitasByPlanta = exports.listColheitasByPlantio = exports.listPublicColheitas = exports.listMyColheitas = exports.setColheitaUnidade = exports.listUnidades = exports.createColheita = void 0;
+exports.listColheitasByPlantioPublic = exports.listColheitaComentariosPublic = exports.listColheitaImagensPublic = exports.getColheitaPublic = exports.removeColheitaComentario = exports.addColheitaComentario = exports.listColheitaComentarios = exports.removeColheitaImagem = exports.setColheitaImagemPrincipal = exports.addColheitaImagem = exports.listColheitaImagens = exports.restoreColheita = exports.unlinkColheitaPlantio = exports.linkColheitaPlantio = exports.removeColheita = exports.setColheitaVisibility = exports.setColheitaQuantidade = exports.setColheitaPublic = exports.getColheita = exports.listDeletedColheitasByPlantio = exports.listDeletedColheitasByPlanta = exports.listColheitasByPlanta = exports.listColheitasByPlantio = exports.listPublicColheitas = exports.listMyColheitas = exports.setColheitaUnidade = exports.listUnidades = exports.createColheita = void 0;
 const colheitaService_1 = require("../services/colheita/colheitaService");
 const colheitaImagemService_1 = require("../services/colheita/colheitaImagemService");
 const colheitaComentarioService_1 = require("../services/colheita/colheitaComentarioService");
@@ -328,4 +328,42 @@ const removeColheitaComentario = async (req, res) => {
     }
 };
 exports.removeColheitaComentario = removeColheitaComentario;
+// ── Vitrine deslogada ────────────────────────────────────────────────────────
+// Mesma regra do plantio: leitura sem login, só do que é super_public.
+const getColheitaPublic = async (req, res) => {
+    try {
+        res.json(await colheitaService_1.ColheitaService.getById(req.params.colheitaId, null));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getColheitaPublic = getColheitaPublic;
+const listColheitaImagensPublic = async (req, res) => {
+    try {
+        res.json(await colheitaImagemService_1.ColheitaImagemService.list(null, req.params.colheitaId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listColheitaImagensPublic = listColheitaImagensPublic;
+const listColheitaComentariosPublic = async (req, res) => {
+    try {
+        res.json(await colheitaComentarioService_1.ColheitaComentarioService.list(null, req.params.colheitaId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listColheitaComentariosPublic = listColheitaComentariosPublic;
+const listColheitasByPlantioPublic = async (req, res) => {
+    try {
+        res.json(await colheitaService_1.ColheitaService.listByPlantio(null, req.params.plantioId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listColheitasByPlantioPublic = listColheitasByPlantioPublic;
 //# sourceMappingURL=colheita.controllers.js.map

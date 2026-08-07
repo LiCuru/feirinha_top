@@ -13,6 +13,7 @@ import { ImageService } from '../services/content/imageService';
 import { SementesAutorizacaoService } from '../services/marketplace/sementesAutorizacaoService';
 import { VendedorAutorizacaoService } from '../services/marketplace/vendedorAutorizacaoService';
 import { GrupoVendedorAutorizacaoService } from '../services/marketplace/grupoVendedorAutorizacaoService';
+import { GrupoRepasseService } from '../services/marketplace/grupoRepasseService';
 import { PlataformaComissaoService } from '../services/marketplace/plataformaComissaoService';
 import { RepasseService } from '../services/marketplace/repasseService';
 import { FreteService } from '../services/marketplace/freteService';
@@ -506,6 +507,98 @@ export const enviarComprovanteCompra = async (req: Request, res: Response): Prom
     if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
     const imagem = await ImageService.createComprovante({ file: req.file, userId });
     res.json(await CompraService.anexarComprovante(req.params.compraId, userId, imagem.id));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/**
+ * Serve o ARQUIVO de um comprovante (imagem ou PDF) pelo proxy autenticado —
+ * o objeto no bucket é privado e não tem URL pública. Autorização (comprador
+ * ou seller party) e o vínculo comprovante↔compra ficam no service; aqui é
+ * só streaming com os headers certos. Cache privado: o navegador pode reusar,
+ * nenhum intermediário pode guardar.
+ */
+export const baixarComprovanteCompra = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const arquivo = await CompraService.getComprovanteArquivo(req.params.compraId, req.params.imagemId, userId);
+    res.setHeader('Content-Type', arquivo.contentType);
+    if (arquivo.contentLength) res.setHeader('Content-Length', String(arquivo.contentLength));
+    res.setHeader('Content-Disposition', `${arquivo.isPdf ? 'attachment' : 'inline'}; filename="comprovante${arquivo.isPdf ? '.pdf' : ''}"`);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    if (arquivo.buffer) { res.end(arquivo.buffer); return; }
+    arquivo.body!.on('error', (err: Error) => {
+      console.error('[baixarComprovanteCompra] stream error:', err.message);
+      if (!res.headersSent) res.status(502).json({ error: 'Falha ao ler o comprovante do armazenamento' });
+      else res.destroy(err);
+    });
+    arquivo.body!.pipe(res);
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Repasse grupo→produtor (rateio do Pix manual) ───────────────────────────
+// Autorização inteira no service: financeiro/visualizar|gerenciar no grupo
+// para o lado do admin; só o produtor favorecido confirma.
+
+export const getGrupoRepassePendencias = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await GrupoRepasseService.pendencias(req.params.grupoId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const listGrupoRepasses = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await GrupoRepasseService.listar(req.params.grupoId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const pagarGrupoRepasse = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await GrupoRepasseService.pagar(req.params.grupoId, userId, req.body));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Upload + anexo do comprovante do lote numa chamada só (multipart). */
+export const enviarComprovanteRepasse = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
+    const imagem = await ImageService.createComprovante({ file: req.file, userId });
+    res.json(await GrupoRepasseService.anexarComprovante(req.params.loteId, userId, imagem.id));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const confirmarGrupoRepasse = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await GrupoRepasseService.confirmar(req.params.loteId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const meusRepasses = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await GrupoRepasseService.meus(userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const baixarComprovanteRepasse = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const arquivo = await GrupoRepasseService.comprovanteArquivo(req.params.loteId, req.params.imagemId, userId);
+    res.setHeader('Content-Type', arquivo.contentType);
+    if (arquivo.contentLength) res.setHeader('Content-Length', String(arquivo.contentLength));
+    res.setHeader('Content-Disposition', `${arquivo.isPdf ? 'attachment' : 'inline'}; filename="comprovante${arquivo.isPdf ? '.pdf' : ''}"`);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    if (arquivo.buffer) { res.end(arquivo.buffer); return; }
+    arquivo.body!.on('error', (err: Error) => {
+      console.error('[baixarComprovanteRepasse] stream error:', err.message);
+      if (!res.headersSent) res.status(502).json({ error: 'Falha ao ler o comprovante do armazenamento' });
+      else res.destroy(err);
+    });
+    arquivo.body!.pipe(res);
   } catch (e) { handleServiceError(e, res); }
 };
 

@@ -236,7 +236,7 @@ export class PlantioService {
         return plantios.map(this.toSummary);
     }
 
-    static async getById(plantioId: string, viewerId: string) {
+    static async getById(plantioId: string, viewerId: string | null) {
         await ResourceAuthService.assertCanView(viewerId, 'plantio', plantioId);
 
         const plantio = await prisma.plantio.findUnique({

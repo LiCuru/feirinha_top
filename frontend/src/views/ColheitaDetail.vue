@@ -6,7 +6,7 @@
 
     <n-empty v-else-if="!colheita" description="Colheita não encontrada" style="margin-top: 24px;">
       <template #extra>
-        <n-button @click="goToPlantas">Ir para minhas plantas</n-button>
+        <n-button @click="goToPlantas">{{ authStore.isAuthenticated ? 'Ir para minhas plantas' : 'Ir para a feirinha' }}</n-button>
       </template>
     </n-empty>
 
@@ -34,6 +34,8 @@ import { ref, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
+import { useAuthStore } from '../stores/AuthStore'
+import API_BASE from '../environment/environment'
 import { copyText, canWebShare } from '../utils/clipboard'
 import ColheitaDetailView from '../components/ColheitaDetailView.vue'
 
@@ -96,6 +98,15 @@ interface ProcessamentoSummary {
 const route = useRoute()
 const router = useRouter()
 const message = useMessage()
+const authStore = useAuthStore()
+
+// Deslogado (vitrine pública), busca os endpoints públicos — o backend abre só
+// registros super_public (os linkados em anúncios). Logado, os /auth/ normais.
+function getJson(path: string): Promise<Response> {
+  return authStore.isAuthenticated
+    ? api.get(`/auth${path}`)
+    : fetch(`${API_BASE}${path}`)
+}
 
 const loading = ref(true)
 const colheita = ref<ColheitaFull | null>(null)
@@ -112,7 +123,7 @@ async function loadAll(colheitaId: string) {
   imagens.value = []
   comentarios.value = []
   try {
-    const res = await api.get(`/auth/colheitas/${colheitaId}`)
+    const res = await getJson(`/colheitas/${colheitaId}`)
     if (!res.ok) {
       if (res.status === 404) message.error('Colheita não encontrada')
       else if (res.status === 403) message.error('Você não tem permissão para ver esta colheita')
@@ -133,7 +144,7 @@ async function loadAll(colheitaId: string) {
 async function loadProcessamentos(colheitaId: string) {
   processamentosLoading.value = true
   try {
-    const res = await api.get(`/auth/colheitas/${colheitaId}/processamentos`)
+    const res = await getJson(`/colheitas/${colheitaId}/processamentos`)
     if (res.ok) processamentos.value = await res.json()
   } catch { /* silent */ }
   finally { processamentosLoading.value = false }
@@ -142,7 +153,7 @@ async function loadProcessamentos(colheitaId: string) {
 async function loadImagens(colheitaId: string) {
   imagensLoading.value = true
   try {
-    const res = await api.get(`/auth/colheitas/${colheitaId}/imagens`)
+    const res = await getJson(`/colheitas/${colheitaId}/imagens`)
     if (res.ok) imagens.value = await res.json()
   } catch { /* silent */ }
   finally { imagensLoading.value = false }
@@ -151,7 +162,7 @@ async function loadImagens(colheitaId: string) {
 async function loadComentarios(colheitaId: string) {
   comentariosLoading.value = true
   try {
-    const res = await api.get(`/auth/colheitas/${colheitaId}/comentarios`)
+    const res = await getJson(`/colheitas/${colheitaId}/comentarios`)
     if (res.ok) comentarios.value = await res.json()
   } catch { /* silent */ }
   finally { comentariosLoading.value = false }
@@ -159,9 +170,13 @@ async function loadComentarios(colheitaId: string) {
 
 function goBack() {
   if (window.history.length > 1) router.back()
-  else router.push('/plantas')
+  else goToPlantas()
 }
-function goToPlantas() { router.push('/plantas') }
+// Deslogado não tem "minhas plantas" — o lar é a aba Feirinha da vitrine.
+function goToPlantas() {
+  if (authStore.isAuthenticated) router.push('/plantas')
+  else router.push({ name: 'login', query: { tab: 'produtos' } })
+}
 function goToPlantio(id: string) {
   router.push({ name: 'plantio-detail', params: { plantioId: id } })
 }

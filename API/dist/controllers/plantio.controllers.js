@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.removePlantioComentario = exports.addPlantioComentario = exports.listPlantioComentarios = exports.removePlantioImagem = exports.setPlantioImagemPrincipal = exports.addPlantioImagem = exports.listPlantioImagens = exports.listDeletedPlantiosByPlanta = exports.restorePlantio = exports.removePlantio = exports.setPlantioVisibility = exports.setPlantioPublic = exports.getPlantio = exports.listPlantiosByPlanta = exports.listPublicPlantios = exports.listMyPlantios = exports.createPlantio = void 0;
+exports.listPlantioComentariosPublic = exports.listPlantioImagensPublic = exports.getPlantioPublic = exports.removePlantioComentario = exports.addPlantioComentario = exports.listPlantioComentarios = exports.removePlantioImagem = exports.setPlantioImagemPrincipal = exports.addPlantioImagem = exports.listPlantioImagens = exports.listDeletedPlantiosByPlanta = exports.restorePlantio = exports.removePlantio = exports.setPlantioVisibility = exports.setPlantioPublic = exports.getPlantio = exports.listPlantiosByPlanta = exports.listPublicPlantios = exports.listMyPlantios = exports.createPlantio = void 0;
 const plantioService_1 = require("../services/plantio/plantioService");
 const plantioImagemService_1 = require("../services/plantio/plantioImagemService");
 const plantioComentarioService_1 = require("../services/plantio/plantioComentarioService");
@@ -243,4 +243,35 @@ const removePlantioComentario = async (req, res) => {
     }
 };
 exports.removePlantioComentario = removePlantioComentario;
+// ── Vitrine deslogada ────────────────────────────────────────────────────────
+// Leitura SEM autenticação dos registros de proveniência linkados em anúncios
+// (promovidos a super_public ao vincular). viewer null → o ResourceAuthService
+// só abre o degrau super_public; privado/public/denunciado seguem 403.
+const getPlantioPublic = async (req, res) => {
+    try {
+        res.json(await plantioService_1.PlantioService.getById(req.params.plantioId, null));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getPlantioPublic = getPlantioPublic;
+const listPlantioImagensPublic = async (req, res) => {
+    try {
+        res.json(await plantioImagemService_1.PlantioImagemService.list(null, req.params.plantioId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listPlantioImagensPublic = listPlantioImagensPublic;
+const listPlantioComentariosPublic = async (req, res) => {
+    try {
+        res.json(await plantioComentarioService_1.PlantioComentarioService.list(null, req.params.plantioId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listPlantioComentariosPublic = listPlantioComentariosPublic;
 //# sourceMappingURL=plantio.controllers.js.map

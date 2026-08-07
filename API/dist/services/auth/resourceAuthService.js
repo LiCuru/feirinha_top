@@ -77,22 +77,31 @@ class ResourceAuthService {
             return grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'plantas', 'gerenciar');
         return false;
     }
+    /**
+     * `userId: null` = visitante deslogado (vitrine pública). Para ele só o
+     * degrau super_public abre — sem dono, sem admin, sem grupo, sem amizade —
+     * e conteúdo denunciado continua escondido. É o que permite os links de
+     * proveniência (plantio/colheita/processamento) dos anúncios, promovidos a
+     * super_public ao vincular, abrirem na área deslogada.
+     */
     static async canViewRow(userId, row) {
-        if (row.created_by === userId)
-            return true;
-        if (await this.isRootAdmin(userId))
-            return true;
-        // Lens: grupo members with the `plantas` grant see the grupo's records.
-        if (row.grupo_id && await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'plantas', 'visualizar'))
-            return true;
+        if (userId) {
+            if (row.created_by === userId)
+                return true;
+            if (await this.isRootAdmin(userId))
+                return true;
+            // Lens: grupo members with the `plantas` grant see the grupo's records.
+            if (row.grupo_id && await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'plantas', 'visualizar'))
+                return true;
+        }
         if (row.denouncedCount > 0)
             return false; // denounced — hidden from non-owners
-        if (await socialGraphService_1.SocialGraphService.isBlocked(userId, row.created_by))
+        if (userId && await socialGraphService_1.SocialGraphService.isBlocked(userId, row.created_by))
             return false;
         if (row.visibility === 'super_public')
             return true;
         if (row.visibility === 'public')
-            return socialGraphService_1.SocialGraphService.isFriend(userId, row.created_by);
+            return userId ? socialGraphService_1.SocialGraphService.isFriend(userId, row.created_by) : false;
         return false; // private
     }
     static async canManage(userId, tipo, id) {

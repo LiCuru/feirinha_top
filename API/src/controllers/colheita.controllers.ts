@@ -242,3 +242,26 @@ export const removeColheitaComentario = async (req: Request, res: Response): Pro
         res.status(204).end();
     } catch (e) { handleServiceError(e, res); }
 };
+
+// ── Vitrine deslogada ────────────────────────────────────────────────────────
+// Mesma regra do plantio: leitura sem login, só do que é super_public.
+
+export const getColheitaPublic = async (req: Request, res: Response): Promise<void> => {
+    try { res.json(await ColheitaService.getById(req.params.colheitaId, null)); }
+    catch (e) { handleServiceError(e, res); }
+};
+
+export const listColheitaImagensPublic = async (req: Request, res: Response): Promise<void> => {
+    try { res.json(await ColheitaImagemService.list(null, req.params.colheitaId)); }
+    catch (e) { handleServiceError(e, res); }
+};
+
+export const listColheitaComentariosPublic = async (req: Request, res: Response): Promise<void> => {
+    try { res.json(await ColheitaComentarioService.list(null, req.params.colheitaId)); }
+    catch (e) { handleServiceError(e, res); }
+};
+
+export const listColheitasByPlantioPublic = async (req: Request, res: Response): Promise<void> => {
+    try { res.json(await ColheitaService.listByPlantio(null, req.params.plantioId)); }
+    catch (e) { handleServiceError(e, res); }
+};

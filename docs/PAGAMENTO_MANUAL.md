@@ -12,15 +12,19 @@ piloto com vendedores reais antes da formalização.
    **produtor**. A chave também aparece em texto no modal, com botão de copiar.
 2. **Pagamento** — o comprador paga pelo app do banco dele. O valor cai
    direto na conta do vendedor; a plataforma nunca toca no dinheiro.
-3. **Comprovante** — o modal instrui o comprador a mandar o comprovante ao
-   vendedor pelo WhatsApp. Se o vendedor/grupo tem um WhatsApp **público**
-   cadastrado, o botão "Enviar comprovante" abre a conversa já com o texto
-   pronto (valor incluído).
+3. **Comprovante** — o comprador anexa o comprovante (imagem ou PDF) ao
+   próprio pedido, direto no app — inclusive pela share sheet do Android, a
+   partir do app do banco. O arquivo é PRIVADO: sem URL pública, servido só
+   por proxy autenticado a comprador/vendedor (ver
+   `COMPROVANTES_PRIVADOS.md`). O WhatsApp segue como canal paralelo: com um
+   número **público** cadastrado, o botão abre a conversa com o texto pronto.
 4. **Baixa** — em **Vendas feitas**, pedidos "aguardando pagamento" mostram o
    botão **Confirmar pagamento recebido**. O vendedor confere comprovante ×
    extrato e confirma (com modal de confirmação). A baixa percorre o MESMO
    caminho do webhook Efí — status `pago`, estoque `vendido`, comprador
    notificado — mas registra o **ator** na auditoria (`pagar` por fulano).
+   O vendedor é avisado no celular quando o comprovante chega (e lembrado de
+   manhã se a baixa ficar pendente) — ver `AVISOS_PUSH.md`.
 
 ## Segurança do fluxo
 

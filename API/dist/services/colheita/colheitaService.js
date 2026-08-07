@@ -205,8 +205,9 @@ class ColheitaService {
             where: {
                 plantio_id: plantioId,
                 deleted: false,
+                // Visitante deslogado (viewerId null) só vê o degrau super_public.
                 OR: [
-                    { created_by: viewerId },
+                    ...(viewerId ? [{ created_by: viewerId }] : []),
                     { visibility: 'super_public', denuncias: { none: denunciaService_1.DENUNCIA_ATIVA } },
                 ],
             },

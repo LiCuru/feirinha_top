@@ -121,15 +121,24 @@ export class ResourceAuthService {
         return false;
     }
 
-    private static async canViewRow(userId: string, row: AuthRow): Promise<boolean> {
-        if (row.created_by === userId) return true;
-        if (await this.isRootAdmin(userId)) return true;
-        // Lens: grupo members with the `plantas` grant see the grupo's records.
-        if (row.grupo_id && await GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'plantas', 'visualizar')) return true;
+    /**
+     * `userId: null` = visitante deslogado (vitrine pública). Para ele só o
+     * degrau super_public abre — sem dono, sem admin, sem grupo, sem amizade —
+     * e conteúdo denunciado continua escondido. É o que permite os links de
+     * proveniência (plantio/colheita/processamento) dos anúncios, promovidos a
+     * super_public ao vincular, abrirem na área deslogada.
+     */
+    private static async canViewRow(userId: string | null, row: AuthRow): Promise<boolean> {
+        if (userId) {
+            if (row.created_by === userId) return true;
+            if (await this.isRootAdmin(userId)) return true;
+            // Lens: grupo members with the `plantas` grant see the grupo's records.
+            if (row.grupo_id && await GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'plantas', 'visualizar')) return true;
+        }
         if (row.denouncedCount > 0) return false; // denounced — hidden from non-owners
-        if (await SocialGraphService.isBlocked(userId, row.created_by)) return false;
+        if (userId && await SocialGraphService.isBlocked(userId, row.created_by)) return false;
         if (row.visibility === 'super_public') return true;
-        if (row.visibility === 'public') return SocialGraphService.isFriend(userId, row.created_by);
+        if (row.visibility === 'public') return userId ? SocialGraphService.isFriend(userId, row.created_by) : false;
         return false; // private
     }
 
@@ -139,7 +148,7 @@ export class ResourceAuthService {
         return this.canManageRow(userId, row);
     }
 
-    static async canView(userId: string, tipo: ResourceTipo, id: string): Promise<boolean> {
+    static async canView(userId: string | null, tipo: ResourceTipo, id: string): Promise<boolean> {
         const row = await RESOURCES[tipo].fetch(id);
         if (!row) return false;
         return this.canViewRow(userId, row);
@@ -152,7 +161,7 @@ export class ResourceAuthService {
         if (!(await this.canManageRow(userId, row))) throw new ForbiddenError(res.manageError);
     }
 
-    static async assertCanView(userId: string, tipo: ResourceTipo, id: string): Promise<void> {
+    static async assertCanView(userId: string | null, tipo: ResourceTipo, id: string): Promise<void> {
         const res = RESOURCES[tipo];
         const row = await res.fetch(id);
         if (!row) throw new NotFoundError(res.label);

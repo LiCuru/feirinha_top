@@ -2,6 +2,26 @@ import { prisma } from '../../prismaClient';
 import { NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { fetchUserProfiles } from './marketplaceUtils';
 import { RealtimeBus } from './realtimeBus';
+import { PushService } from '../infra/pushService';
+
+/**
+ * Tipos que além do sino ganham WEB PUSH, e a rota que o toque abre.
+ * O critério: notificação que pede AÇÃO com o app fechado.
+ *  - comprovante_recebido → o vendedor confere o extrato e dá a baixa
+ *    (deep-link direto no pedido em Vendas feitas);
+ *  - pedido_pago → o comprador sai da ansiedade do "meu dinheiro sumiu?"
+ *    (deep-link no pedido em Compras feitas);
+ *  - baixa_lembrete → resumo matinal do que segue aguardando confirmação.
+ */
+const PUSH_URLS: Record<string, (refId: string | null) => string> = {
+    comprovante_recebido: (id) => (id ? `/mercado?venda=${id}` : '/mercado?aba=vendas'),
+    pedido_pago: (id) => (id ? `/mercado?compra=${id}` : '/mercado?aba=compras'),
+    baixa_lembrete: () => '/mercado?aba=vendas',
+    // Rateio grupo→produtor: o produtor confirma o recebimento em Finanças
+    // (lente pessoal); o admin é avisado da confirmação.
+    repasse_pago: () => '/gastos',
+    repasse_confirmado: () => '/gastos',
+};
 
 export interface CreateNotificacaoInput {
     usuarioId: string;
@@ -83,6 +103,18 @@ export class NotificacaoService {
             });
         } catch (e) {
             console.error('RealtimeBus emit (notificacao) falhou:', e);
+        }
+        // Web push nos tipos que pedem ação fora do app (o vendedor está na
+        // roça, não com o site aberto). Whitelist de propósito: o sino recebe
+        // tudo, o bolso só o que muda o dia. Best-effort, como o bus acima.
+        const pushUrl = PUSH_URLS[input.tipo]?.(input.refId ?? null);
+        if (pushUrl !== undefined) {
+            PushService.sendToUser(input.usuarioId, {
+                titulo: input.titulo,
+                corpo: input.corpo ?? null,
+                url: pushUrl,
+                tipo: input.tipo,
+            }).catch((e) => console.error('PushService (notificacao) falhou:', e));
         }
         return { id: row.id };
     }

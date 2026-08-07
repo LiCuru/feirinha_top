@@ -1,6 +1,7 @@
 // src/services/infra/spacesService.ts
-import { S3Client, PutObjectCommand, DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { Readable } from 'stream';
 import { ValidationError } from '../../middleware/errorHandler';
 
 // Object storage config — S3-compatible: DigitalOcean Spaces or Cloudflare R2.
@@ -21,6 +22,13 @@ const spacesEndpoint = (process.env.SPACES_ENDPOINT || 'nyc3.digitaloceanspaces.
 const isR2 = /r2\.cloudflarestorage\.com/i.test(spacesEndpoint);
 const spacesRegion = process.env.SPACES_REGION || (isR2 ? 'auto' : 'nyc3');
 const spacesBucket = process.env.SPACES_BUCKET || 'ecde-images';
+// Bucket for documents that must NEVER be publicly reachable (comprovantes
+// Pix, futuramente documentos de vendedor). On Spaces a private ACL in the
+// main bucket would suffice, but on R2 public access is bucket-level — the
+// only real privacy there is a bucket with no r2.dev/custom domain attached.
+// Unset ⇒ falls back to the main bucket (ACL private on Spaces; on R2 that
+// fallback is NOT private if the main bucket has public delivery enabled).
+const spacesPrivateBucket = process.env.SPACES_PRIVATE_BUCKET || spacesBucket;
 const spacesAccessKey = process.env.SPACES_ACCESS_KEY;
 const spacesSecretKey = process.env.SPACES_SECRET_KEY;
 const spacesCdnUrl = process.env.SPACES_CDN_URL; // CDN / public base URL (required for R2)
@@ -31,6 +39,9 @@ if (!spacesAccessKey || !spacesSecretKey) {
 }
 if (isR2 && !spacesCdnUrl) {
     console.warn("[SpacesService] WARNING: R2 endpoint detected but SPACES_CDN_URL is unset — uploaded images will have no publicly reachable URL. Set it to the bucket's r2.dev URL or a custom domain.");
+}
+if (isR2 && !process.env.SPACES_PRIVATE_BUCKET) {
+    console.warn('[SpacesService] WARNING: R2 sem SPACES_PRIVATE_BUCKET — uploads privados (comprovantes) cairão no bucket principal, que é público via r2.dev. Crie um bucket sem domínio público e aponte SPACES_PRIVATE_BUCKET para ele.');
 }
 
 // Initialize the S3 client for the object store (Spaces or R2).
@@ -129,6 +140,62 @@ export class SpacesService {
     }
 
     /**
+     * Upload de documento PRIVADO (comprovante Pix etc.) — vai para o bucket
+     * privado (SPACES_PRIVATE_BUCKET; sem ele, o principal com ACL private).
+     * Não devolve URL nenhuma de propósito: objeto privado não tem URL — o
+     * acesso é sempre via proxy autenticado da API (getPrivateObject). Quem
+     * chama guarda a KEY.
+     */
+    static async uploadPrivateFile(options: Omit<UploadToSpacesOptions, 'isPublic'>): Promise<{ key: string; bucket: string; size: number }> {
+        if (!this.isConfigured()) {
+            throw new ValidationError('DigitalOcean Spaces is not configured. Please set SPACES_ACCESS_KEY, SPACES_SECRET_KEY, and SPACES_BUCKET.');
+        }
+        const { buffer, filename, mimetype, folder = 'comprovantes' } = options;
+        const key = folder ? `${folder}/${filename}` : filename;
+        try {
+            await s3Client.send(new PutObjectCommand({
+                Bucket: spacesPrivateBucket,
+                Key: key,
+                Body: buffer,
+                ContentType: mimetype,
+                ...(isR2 ? {} : { ACL: 'private' }),
+                Metadata: { 'uploaded-at': new Date().toISOString() },
+            }));
+            return { key, bucket: spacesPrivateBucket, size: buffer.length };
+        } catch (error: any) {
+            console.error('[SpacesService] Private upload error:', JSON.stringify({
+                message: error?.message,
+                code: error?.Code || error?.code,
+                statusCode: error?.$metadata?.httpStatusCode,
+                name: error?.name,
+                bucket: spacesPrivateBucket,
+                key,
+            }, null, 2));
+            throw new ValidationError(`Falha ao fazer upload do arquivo: ${error?.message ?? 'unknown'}`);
+        }
+    }
+
+    /**
+     * Lê um objeto do bucket privado para o proxy autenticado da API — a única
+     * porta de saída de um upload privado. `fromMainBucket` cobre objetos
+     * antigos que nasceram públicos no bucket principal.
+     */
+    static async getPrivateObject(key: string, fromMainBucket = false): Promise<{ body: Readable; contentType?: string; contentLength?: number }> {
+        if (!this.isConfigured()) {
+            throw new ValidationError('DigitalOcean Spaces is not configured.');
+        }
+        const result = await s3Client.send(new GetObjectCommand({
+            Bucket: fromMainBucket ? spacesBucket : spacesPrivateBucket,
+            Key: key,
+        }));
+        return {
+            body: result.Body as Readable,
+            contentType: result.ContentType,
+            contentLength: result.ContentLength,
+        };
+    }
+
+    /**
      * Delete a file from DigitalOcean Spaces
      */
     static async deleteFile(key: string): Promise<void> {
@@ -183,8 +250,10 @@ export class SpacesService {
         }
 
         try {
-            const command = new PutObjectCommand({
-                Bucket: spacesBucket,
+            // GET, não PUT: assinar um PutObjectCommand aqui geraria uma URL de
+            // ESCRITA (sobrescrever o objeto), não de leitura temporária.
+            const command = new GetObjectCommand({
+                Bucket: spacesPrivateBucket,
                 Key: key,
             });
 

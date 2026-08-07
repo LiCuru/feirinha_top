@@ -196,16 +196,17 @@ export class ProcessamentoService {
     }
 
     /** Active processamentos linked to a specific colheita. */
-    static async listByColheita(viewerId: string, colheitaId: string) {
+    static async listByColheita(viewerId: string | null, colheitaId: string) {
         await ResourceAuthService.assertCanView(viewerId, 'colheita', colheitaId);
 
         const rows = await prisma.processamento.findMany({
             where: {
                 colheita_id: colheitaId,
                 deleted: false,
+                // Visitante deslogado (viewerId null) só vê o degrau super_public.
                 OR: [
-                    { created_by: viewerId },
-                    { visibility: 'super_public', denuncias: { none: DENUNCIA_ATIVA } },
+                    ...(viewerId ? [{ created_by: viewerId }] : []),
+                    { visibility: 'super_public' as const, denuncias: { none: DENUNCIA_ATIVA } },
                 ],
             },
             orderBy: { created_at: 'desc' },
@@ -332,7 +333,7 @@ export class ProcessamentoService {
         return rows.map(this.toSummary);
     }
 
-    static async getById(processamentoId: string, viewerId: string) {
+    static async getById(processamentoId: string, viewerId: string | null) {
         await ResourceAuthService.assertCanView(viewerId, 'processamento', processamentoId);
 
         const proc = await prisma.processamento.findUnique({

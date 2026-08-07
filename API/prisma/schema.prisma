@@ -193,6 +193,8 @@ model Usuario {
   atividade_imagens_deletadas          AtividadeFinanceiraImagem[]        @relation("AtividadeFinanceiraImagemDeleter")
   // Notifications (Phase 11a)
   notificacoes                         Notificacao[]                      @relation("NotificacaoUsuario")
+  push_subscriptions                   PushSubscription[]                 @relation("PushSubscriptionUsuario")
+  grupo_repasse_lotes                  GrupoRepasseLote[]                 @relation("GrupoRepasseLoteProdutor")
   // Seed-seller authorization queue (Lei 10.711/2003)
   sementes_autorizacoes_requested      UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoRequester")
   sementes_autorizacoes_reviewed       UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoReviewer")
@@ -839,6 +841,7 @@ model Grupo {
   criador               Usuario?                           @relation(fields: [created_by], references: [id], onDelete: SetNull)
   grupo_nomes           GrupoNome[]
   vendedor_autorizacoes GrupoVendedorAutorizacao[]
+  repasse_lotes         GrupoRepasseLote[]         @relation("GrupoRepasseLoteGrupo")
   grupo_bios            GrupoBio[]
   grupo_enderecos       GrupoEndereco[]
   grupo_imagens         GrupoImagem[]
@@ -1860,13 +1863,57 @@ model Repasse {
   observacao String?  @db.Text
   pago_por   String   @db.Uuid
   pago_em    DateTime @default(now()) @db.Timestamp(3)
+  // Preenchido quando o repasse foi pago em LOTE pelo admin financeiro do
+  // grupo (fluxo grupo→produtor); nulo nos repasses do painel da plataforma.
+  lote_id    String?  @db.Uuid
 
-  compra Compra @relation(fields: [compra_id], references: [id], onDelete: Cascade)
+  compra Compra            @relation(fields: [compra_id], references: [id], onDelete: Cascade)
+  lote   GrupoRepasseLote? @relation(fields: [lote_id], references: [id], onDelete: SetNull)
 
   @@unique([compra_id, usuario_id, grupo_id])
   @@index([compra_id])
   @@index([pago_em(sort: Desc)])
+  @@index([lote_id])
   @@map("repasse")
+}
+
+// Pagamento em LOTE do grupo a um produtor (rateio das vendas grupo-branded
+// no modo Pix manual): o admin financeiro paga o acumulado num Pix só,
+// anexa o comprovante e o PRODUTOR confirma — quem confirma é sempre quem vê
+// o dinheiro na própria conta, mesmo invariante da baixa do comprador.
+model GrupoRepasseLote {
+  id            String    @id @default(uuid()) @db.Uuid
+  grupo_id      String    @db.Uuid
+  produtor_id   String    @db.Uuid
+  valor         Decimal   @db.Decimal(14, 2)
+  observacao    String?   @db.Text
+  pago_por      String    @db.Uuid
+  pago_em       DateTime  @default(now()) @db.Timestamp(3)
+  confirmado_em DateTime? @db.Timestamp(3)
+
+  grupo    Grupo   @relation("GrupoRepasseLoteGrupo", fields: [grupo_id], references: [id], onDelete: Cascade)
+  produtor Usuario @relation("GrupoRepasseLoteProdutor", fields: [produtor_id], references: [id], onDelete: Cascade)
+
+  repasses     Repasse[]
+  comprovantes GrupoRepasseComprovante[]
+
+  @@index([grupo_id, pago_em(sort: Desc)])
+  @@index([produtor_id, confirmado_em])
+  @@map("grupo_repasse_lote")
+}
+
+// Histórico APPEND-ONLY dos comprovantes de um lote — mesma semântica do
+// pagamento_pix_comprovante: a confirmação do produtor SELA o conjunto.
+model GrupoRepasseComprovante {
+  id         String   @id @default(uuid()) @db.Uuid
+  lote_id    String   @db.Uuid
+  imagem_id  String   @db.Uuid
+  enviado_em DateTime @default(now()) @db.Timestamp(3)
+
+  lote GrupoRepasseLote @relation(fields: [lote_id], references: [id], onDelete: Cascade)
+
+  @@index([lote_id, enviado_em(sort: Desc)])
+  @@map("grupo_repasse_comprovante")
 }
 
 model AvaliacaoProduto {
@@ -1953,6 +2000,24 @@ model Notificacao {
 
   @@index([usuario_id, lida, created_at])
   @@map("notificacao")
+}
+
+// Web Push: uma assinatura por navegador/dispositivo em que o usuário ativou
+// os avisos. Endpoint é a identidade da assinatura (o browser gera); 404/410
+// no envio significa assinatura morta e a linha é removida pelo PushService.
+model PushSubscription {
+  id         String   @id @default(uuid()) @db.Uuid
+  usuario_id String   @db.Uuid
+  endpoint   String   @unique @db.VarChar(500)
+  p256dh     String   @db.VarChar(255)
+  auth       String   @db.VarChar(255)
+  user_agent String?  @db.VarChar(255)
+  created_at DateTime @default(now()) @db.Timestamp(3)
+
+  usuario Usuario @relation("PushSubscriptionUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+
+  @@index([usuario_id])
+  @@map("push_subscription")
 }
 
 // Chat (Phase 11b). One thread per compra (compra_id UNIQUE, nullable for a

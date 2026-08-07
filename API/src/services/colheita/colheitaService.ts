@@ -221,16 +221,17 @@ export class ColheitaService {
     }
 
     /** Active colheitas linked to a specific plantio. */
-    static async listByPlantio(viewerId: string, plantioId: string) {
+    static async listByPlantio(viewerId: string | null, plantioId: string) {
         await ResourceAuthService.assertCanView(viewerId, 'plantio', plantioId);
 
         const colheitas = await prisma.colheita.findMany({
             where: {
                 plantio_id: plantioId,
                 deleted: false,
+                // Visitante deslogado (viewerId null) só vê o degrau super_public.
                 OR: [
-                    { created_by: viewerId },
-                    { visibility: 'super_public', denuncias: { none: DENUNCIA_ATIVA } },
+                    ...(viewerId ? [{ created_by: viewerId }] : []),
+                    { visibility: 'super_public' as const, denuncias: { none: DENUNCIA_ATIVA } },
                 ],
             },
             orderBy: { created_at: 'desc' },
@@ -293,7 +294,7 @@ export class ColheitaService {
         return colheitas.map(this.toSummary);
     }
 
-    static async getById(colheitaId: string, viewerId: string) {
+    static async getById(colheitaId: string, viewerId: string | null) {
         await ResourceAuthService.assertCanView(viewerId, 'colheita', colheitaId);
 
         const colheita = await prisma.colheita.findUnique({

@@ -133,7 +133,7 @@
           </n-form>
         </template>
         <template v-else>
-          <n-result status="success" title="Email enviado" description="Se o email existir, você receberá um link para redefinir a senha." />
+          <n-result status="success" title="Email enviado" description="Se o email existir, você receberá um link para redefinir a senha. Verifique sua caixa de entrada e também a caixa de spam." />
           <n-space justify="end">
             <n-button type="primary" @click="showForgot = false">Fechar</n-button>
           </n-space>
@@ -558,7 +558,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage, darkTheme } from 'naive-ui'
@@ -757,6 +757,16 @@ const router = useRouter();
 // Allow deep-linking straight to the Feirinha/Usuários tabs (e.g. from the
 // nav on a logged-out profile page).
 if (route.query.tab === 'produtos' || route.query.tab === 'usuarios') tab.value = route.query.tab;
+
+// Espelha a aba ativa na URL (replace — não empilha histórico): é o que faz o
+// botão Voltar do celular FECHAR um plantio/colheita/processamento aberto da
+// vitrine e devolver à MESMA aba (Feirinha/Usuários), em vez de aterrissar no
+// formulário de login. Sem isso a aba vivia só num ref local e o histórico só
+// conhecia /login.
+watch(tab, (t) => {
+  const query = { ...route.query, tab: t === 'entrar' ? undefined : t };
+  router.replace({ query });
+});
 
 // After login, send user to the consent gate (/termos) when they haven't
 // signed the current Termos / Política, otherwise to the Feirinha shelf (the
@@ -970,8 +980,8 @@ const handleForgot = async () => {
     const ok = await authStore.requestPasswordReset(forgotData.value.email);
     if (ok) {
       forgotSuccess.value = true;
-      // optional: auto-close after a short delay
-      setTimeout(() => { showForgot.value = false }, 2500);
+      // No auto-close: the success text now asks the person to check the spam
+      // folder, and 2.5s wasn't enough to read it. The "Fechar" button closes.
     }
   } catch {
     // ignore validation error

@@ -56,6 +56,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { renovarPushSeAtivo } from './utils/push'
 import { useRoute, RouterView } from 'vue-router'
 import TopMenu from './components/TopMenu.vue'
 import FotoLightbox from './components/FotoLightbox.vue'
@@ -120,6 +121,10 @@ onMounted(() => {
   vv?.addEventListener('resize', syncViewportHeight)
   window.addEventListener('resize', syncViewportHeight)
   window.addEventListener('orientationchange', syncViewportHeight)
+  // Push já autorizado neste navegador: re-registra a assinatura para o
+  // usuário logado (endpoints rotacionam; a conta pode ter trocado). Nunca
+  // pede permissão — isso só acontece por gesto, no convite de Vendas feitas.
+  if (localStorage.getItem('sessionToken')) void renovarPushSeAtivo()
 })
 
 onBeforeUnmount(() => {

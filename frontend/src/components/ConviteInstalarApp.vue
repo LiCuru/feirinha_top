@@ -21,18 +21,37 @@
 // iOS não tem instalação programática nem beforeinstallprompt — lá o convite
 // só ensina o caminho manual (Compartilhar → Adicionar à Tela de Início),
 // na mesma cadência.
+//
+// FIREFOX ANDROID (e qualquer navegador mobile sem beforeinstallprompt —
+// o evento é família-Chromium apenas): também não há prompt programático,
+// então o convite ensina o caminho pelo menu do navegador, na mesma cadência.
+// Detecção por capacidade ('onbeforeinstallprompt' in window), não por UA:
+// cobre qualquer navegador nessa situação sem lista de nomes.
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { useMessage } from 'naive-ui'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
 }
 
+// Evento segurado pelo stub inline do index.html quando `beforeinstallprompt`
+// dispara ANTES deste componente montar (revisita com SW já ativo: o Chrome
+// dispara enquanto o bundle ainda carrega). Sem o stub, o evento se perdia e
+// o convite nunca aparecia no celular.
+declare global {
+  interface Window { __bipEvent?: BeforeInstallPromptEvent | null }
+}
+
 /** O convite volta depois deste número de cliques na página. */
 const CLIQUES_ENTRE_CONVITES = 10
 
+const message = useMessage()
 const mostrar = ref(false)
 const ehIos = ref(false)
+// Navegador mobile SEM beforeinstallprompt (Firefox Android & cia): convite
+// instrucional — o caminho é o menu do próprio navegador.
+const semPromptNativo = ref(false)
 const promptEvent = ref<BeforeInstallPromptEvent | null>(null)
 const instalando = ref(false)
 let cliques = 0
@@ -53,9 +72,21 @@ function dispensar() {
   mostrar.value = false
 }
 
-/** Tem algo a oferecer? (evento segurado no Chromium, instruções no iOS) */
+/** Tem algo a oferecer? (evento segurado no Chromium, instruções no resto) */
 function temConvite(): boolean {
-  return promptEvent.value !== null || ehIos.value
+  return promptEvent.value !== null || ehIos.value || semPromptNativo.value
+}
+
+// Instalação CONCLUÍDA — o Chrome dispara `appinstalled` na própria aba onde
+// ela aconteceu (via nosso prompt() ou pelo menu do navegador). O userChoice
+// "accepted" só diz que a pessoa topou; o WebAPK termina de instalar segundos
+// depois, e este evento é a confirmação real. Mesma regra do convite: só no
+// celular — no desktop o componente fica em silêncio.
+function onAppInstalled() {
+  mostrar.value = false
+  promptEvent.value = null
+  if (!ehMobile()) return
+  message.success('Feirinha Top instalado! O ícone já está na sua tela inicial.', { duration: 6000 })
 }
 
 function onBeforeInstallPrompt(e: Event) {
@@ -93,21 +124,32 @@ async function instalar() {
     // O evento só serve para UM prompt() — o navegador dispara outro
     // beforeinstallprompt quando puder oferecer de novo.
     promptEvent.value = null
+    window.__bipEvent = null
   }
 }
 
 onMounted(() => {
   window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt)
+  window.addEventListener('appinstalled', onAppInstalled)
+  // O evento pode já ter disparado antes deste mount — o stub do index.html
+  // o segurou em window.__bipEvent. Reaproveita o mesmo handler.
+  if (window.__bipEvent) onBeforeInstallPrompt(window.__bipEvent)
   document.addEventListener('click', onDocumentClick, { capture: true, passive: true })
   // iOS Safari fora do app instalado: convite instrucional.
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent)
   if (ios && !emStandalone()) {
     ehIos.value = true
     mostrar.value = true
+  } else if (ehMobile() && !emStandalone() && !('onbeforeinstallprompt' in window)) {
+    // Firefox Android & cia: o beforeinstallprompt nunca vai disparar (é
+    // Chromium-only), então sem este ramo o convite ficava mudo para sempre.
+    semPromptNativo.value = true
+    mostrar.value = true
   }
 })
 onBeforeUnmount(() => {
   window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt)
+  window.removeEventListener('appinstalled', onAppInstalled)
   document.removeEventListener('click', onDocumentClick, { capture: true })
 })
 </script>
@@ -121,7 +163,9 @@ onBeforeUnmount(() => {
     @close="dispensar"
     @mask-click="dispensar"
   >
-    <p class="convite-texto">
+    <!-- Introdução só nos ramos instrucionais (iOS / Firefox & cia) — no
+         Chromium o texto do convite é o do ramo v-else abaixo. -->
+    <p v-if="ehIos || semPromptNativo" class="convite-texto">
       Instalada, a Feirinha abre direto da tela inicial — e no Android o
       comprovante do Pix pode ser <strong>compartilhado do app do banco
       direto para ela</strong>, como no WhatsApp.
@@ -134,7 +178,22 @@ onBeforeUnmount(() => {
       </p>
       <n-button block style="margin-top: 8px;" @click="dispensar">Entendi</n-button>
     </template>
+    <template v-else-if="semPromptNativo">
+      <p class="convite-texto">
+        Toque no menu <strong>⋮</strong> do navegador e escolha
+        <strong>Instalar</strong> (ou <strong>Adicionar à tela de início</strong>).
+      </p>
+      <p class="convite-texto">
+        Dica: instalando pelo <strong>Chrome</strong>, o comprovante do Pix pode
+        ser compartilhado do app do banco direto para a Feirinha.
+      </p>
+      <n-button block style="margin-top: 8px;" @click="dispensar">Entendi</n-button>
+    </template>
     <template v-else>
+      <p class="convite-texto">
+        Instale o aplicativo Feirinha Top para receber notificações e enviar
+        comprovante Pix.
+      </p>
       <n-button block type="primary" style="margin-top: 8px;" :loading="instalando" @click="instalar">
         Instalar
       </n-button>

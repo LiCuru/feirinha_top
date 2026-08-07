@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.removeProcessamentoComentario = exports.addProcessamentoComentario = exports.listProcessamentoComentarios = exports.removeProcessamentoImagem = exports.setProcessamentoImagemPrincipal = exports.addProcessamentoImagem = exports.listProcessamentoImagens = exports.listDeletedProcessamentosByProdutoArtesanal = exports.listProcessamentosByProdutoArtesanal = exports.unlinkProcessamentoProdutoArtesanal = exports.linkProcessamentoProdutoArtesanal = exports.unlinkProcessamentoColheita = exports.linkProcessamentoColheita = exports.restoreProcessamento = exports.removeProcessamento = exports.setProcessamentoLote = exports.setProcessamentoTaxa = exports.setProcessamentoVisibility = exports.setProcessamentoPublic = exports.getProcessamento = exports.listDeletedProcessamentosByPlanta = exports.listProcessamentosByPlanta = exports.listDeletedProcessamentosByColheita = exports.listProcessamentosByColheita = exports.listPublicProcessamentos = exports.listMyProcessamentos = exports.createProcessamento = void 0;
+exports.listProcessamentosByColheitaPublic = exports.listProcessamentoComentariosPublic = exports.listProcessamentoImagensPublic = exports.getProcessamentoPublic = exports.removeProcessamentoComentario = exports.addProcessamentoComentario = exports.listProcessamentoComentarios = exports.removeProcessamentoImagem = exports.setProcessamentoImagemPrincipal = exports.addProcessamentoImagem = exports.listProcessamentoImagens = exports.listDeletedProcessamentosByProdutoArtesanal = exports.listProcessamentosByProdutoArtesanal = exports.unlinkProcessamentoProdutoArtesanal = exports.linkProcessamentoProdutoArtesanal = exports.unlinkProcessamentoColheita = exports.linkProcessamentoColheita = exports.restoreProcessamento = exports.removeProcessamento = exports.setProcessamentoLote = exports.setProcessamentoTaxa = exports.setProcessamentoVisibility = exports.setProcessamentoPublic = exports.getProcessamento = exports.listDeletedProcessamentosByPlanta = exports.listProcessamentosByPlanta = exports.listDeletedProcessamentosByColheita = exports.listProcessamentosByColheita = exports.listPublicProcessamentos = exports.listMyProcessamentos = exports.createProcessamento = void 0;
 const processamentoService_1 = require("../services/processamento/processamentoService");
 const processamentoImagemService_1 = require("../services/processamento/processamentoImagemService");
 const processamentoComentarioService_1 = require("../services/processamento/processamentoComentarioService");
@@ -371,4 +371,42 @@ const removeProcessamentoComentario = async (req, res) => {
     }
 };
 exports.removeProcessamentoComentario = removeProcessamentoComentario;
+// ── Vitrine deslogada ────────────────────────────────────────────────────────
+// Mesma regra do plantio: leitura sem login, só do que é super_public.
+const getProcessamentoPublic = async (req, res) => {
+    try {
+        res.json(await processamentoService_1.ProcessamentoService.getById(req.params.processamentoId, null));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getProcessamentoPublic = getProcessamentoPublic;
+const listProcessamentoImagensPublic = async (req, res) => {
+    try {
+        res.json(await processamentoImagemService_1.ProcessamentoImagemService.list(null, req.params.processamentoId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listProcessamentoImagensPublic = listProcessamentoImagensPublic;
+const listProcessamentoComentariosPublic = async (req, res) => {
+    try {
+        res.json(await processamentoComentarioService_1.ProcessamentoComentarioService.list(null, req.params.processamentoId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listProcessamentoComentariosPublic = listProcessamentoComentariosPublic;
+const listProcessamentosByColheitaPublic = async (req, res) => {
+    try {
+        res.json(await processamentoService_1.ProcessamentoService.listByColheita(null, req.params.colheitaId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listProcessamentosByColheitaPublic = listProcessamentosByColheitaPublic;
 //# sourceMappingURL=processamento.controllers.js.map

@@ -18,16 +18,24 @@
     <!-- Logged-out visitors arrive here from the login screen's Feirinha or
          Usuários tabs; keep that nav so the profile reads as part of them.
          `?from=usuarios` (set by the Usuários directory) highlights that tab;
-         everything else (seller links on product cards) reads as Feirinha. -->
-    <n-config-provider v-if="!authStore.isAuthenticated" :theme="darkTheme">
-      <div class="profile-navtabs">
-        <n-tabs :value="navTab" type="line" justify-content="space-evenly" @update:value="onNavTab">
-          <n-tab-pane name="entrar" tab="Entrar" />
-          <n-tab-pane name="produtos" tab="Feirinha" />
-          <n-tab-pane name="usuarios" tab="Usuários" />
-        </n-tabs>
-      </div>
-    </n-config-provider>
+         everything else (seller links on product cards) reads as Feirinha.
+
+         The sticky wrapper must sit OUTSIDE the n-config-provider — the
+         provider renders a real wrapping <div>, and a sticky element can only
+         travel within its parent's box (same trap Login.vue documents on its
+         .login-topbar). This keeps the nav pinned to the top of #app-scroll
+         while the profile scrolls under it. -->
+    <div v-if="!authStore.isAuthenticated" ref="topbarRef" class="profile-topbar">
+      <n-config-provider :theme="darkTheme">
+        <div class="profile-navtabs">
+          <n-tabs :value="navTab" type="line" justify-content="space-evenly" @update:value="onNavTab">
+            <n-tab-pane name="entrar" tab="Entrar" />
+            <n-tab-pane name="produtos" tab="Feirinha" />
+            <n-tab-pane name="usuarios" tab="Usuários" />
+          </n-tabs>
+        </div>
+      </n-config-provider>
+    </div>
 
     <!--
       Authenticated viewer on someone else's profile → surface Mercado's
@@ -333,15 +341,20 @@ const headerRef = ref<HTMLElement | null>(null)
 const showStickyStrip = ref(false)
 // Measured height of the app's whole top block, so the strip pins exactly to
 // its bottom edge (a hardcoded offset got hidden under the menu when the
-// teleported sub-tabs made it taller). 0 when logged out (no TopMenu).
+// teleported sub-tabs made it taller). Logged out there is no TopMenu, but the
+// sticky Entrar/Feirinha/Usuários topbar takes its place — measure that
+// instead so the strip pins below it rather than underneath it.
 //
 // `.app-top`, NOT `.containerDoContainer`: in grupo context the top block also
 // holds the "Atuando como <grupo>" lens banner below the menu, and measuring
 // only the menu parks this opaque strip on top of it.
 const menuHeight = ref(0)
+const topbarRef = ref<HTMLElement | null>(null)
 let headerObserver: IntersectionObserver | null = null
 function measureMenu() {
-  menuHeight.value = authStore.isAuthenticated ? appTopHeight() : 0
+  menuHeight.value = authStore.isAuthenticated
+    ? appTopHeight()
+    : (topbarRef.value?.offsetHeight ?? 0)
 }
 function scrollTop() {
   // The app scrolls inside #app-scroll (App.vue), not the window.
@@ -554,12 +567,26 @@ $tablet: 640px
   padding: 20px 0
   padding-bottom: 20px
 
-// Logged-out nav strip (Entrar / Produtos) — same shape as the login screen so
-// a public profile feels like part of the Produtos tab.
+// Logged-out nav strip (Entrar / Feirinha / Usuários) — same shape as the
+// login screen so a public profile feels like part of the Produtos tab.
+// Sticky full-bleed bar (mirrors Login.vue's .login-topbar): pins to the top
+// of #app-scroll while the profile scrolls under it. The negative top margin
+// cancels .user-profile-page's 20px padding so the bar reaches the actual top;
+// opaque background (the app's rgb(24,24,28) body colour) so content doesn't
+// show through. z-index above the fixed .sticky-seller strip (999), which
+// pins just below this bar via the measured menuHeight.
+.profile-topbar
+  position: sticky
+  top: 0
+  z-index: 1000
+  margin: -20px 0 12px
+  padding: 0.75rem 1rem
+  background: rgb(24, 24, 28)
+
 .profile-navtabs
   width: 100%
   max-width: 400px
-  margin: 0 auto 12px
+  margin: 0 auto
 
   :deep(.n-tabs-tab)
     padding-left: 28px

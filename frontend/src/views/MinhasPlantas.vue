@@ -69,7 +69,13 @@
           stale DOM left over from a previous tab).
         -->
         <EspecieProfile v-if="activeSubTab === 'perfil-especie'" />
-        <GastosResumo v-else-if="activeSubTab === 'gastos'" />
+        <template v-else-if="activeSubTab === 'gastos'">
+          <GastosResumo />
+          <!-- Rateio grupo→produtor (Pix manual): admin registra e anexa
+               comprovante sob a lente do grupo; o produtor confirma na lente
+               pessoal. Some sozinho para quem não tem nada a ver com isso. -->
+          <RepassesGrupo />
+        </template>
         <!-- ZARC hub — the planning face of the strip: links out to the two
              ZARC tools. Lived as two loose buttons on the produção screen
              until 2026-07-18; they polluted the record view with advisory
@@ -2871,6 +2877,7 @@ import ProcessamentoDetailView from '../components/ProcessamentoDetailView.vue'
 import EspecieProfile from './EspecieProfile.vue'
 import GastosSection from '../components/GastosSection.vue'
 import GastosResumo from '../components/GastosResumo.vue'
+import RepassesGrupo from '../components/RepassesGrupo.vue'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 
 // n-date-picker yields an epoch (local midnight). toISOString() converts to UTC,

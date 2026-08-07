@@ -1,17 +1,26 @@
 <script setup lang="ts">
-// Logged-out storefront shown on the login screen's "Produtos" tab. Mirrors the
-// Mercado.vue produto card (image carousel, seller header, price, rating) but
-// read-only: there's no cart/rate widget. The seller name links to their public
-// profile (/u/:slug — visible only if they made it public). Buying emits
-// `comprar`; the login screen turns that into a post-login redirect to the
+// Logged-out storefront shown on the login screen's "Feirinha" tab. Renders the
+// SAME ProdutoCard the logged-in Mercado shelf and public profiles use (single
+// source of truth), so the card here matches the logged Feirinha: seller header
+// with grupo credit, photo/provenance carousel, pack-labelled price, entrega
+// selo, reviews. The card's own cart/denúncia affordances already guard for
+// logged-out visitors with a "Faça login" message; the footer CTA keeps the
+// explicit path in — Login turns `comprar` into a post-login redirect to the
 // product's dedicated page.
-import { ref, onMounted } from 'vue'
-import { darkTheme } from 'naive-ui'
+import { ref, onMounted, nextTick } from 'vue'
+import { darkTheme, useMessage } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import API_BASE from '../environment/environment'
+import ProdutoCard from './ProdutoCard.vue'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
 interface Img { id: string; imagem_url: string | null; principal: boolean }
+interface Variante {
+  id: string; unidade: string | null; quantidade_por_unidade: number | null;
+  rotulo: string | null; preco: number | null; disponivel: number; ativo: boolean;
+}
+interface GrupoRef { id: string; nome: string | null; username_slug: string | null }
+interface ProvenanciaRef { id: string; especie_nome?: string | null; imagem_url?: string | null }
 interface PublicProduto {
   id: string
   titulo: string | null
@@ -21,30 +30,106 @@ interface PublicProduto {
   unidade: string | null
   quantidade_disponivel: number
   imagens: Img[]
+  variantes: Variante[]
   vendedor: UserRef | null
+  grupo_vendedor?: GrupoRef | null
   avaliacao_media: number | null
   avaliacao_count: number
-  variantes: { id: string }[]
+  enviavel_correios?: boolean | null
+  entrega_correios_disponivel?: boolean | null
+  entrega_local_disponivel?: boolean | null
+  entrega_retirada_disponivel?: boolean | null
+  entrega_local_confirmada?: boolean | null
+  plantio?: ProvenanciaRef | null
+  colheita?: ProvenanciaRef | null
+  processamento?: ProvenanciaRef | null
 }
 
 const emit = defineEmits<{ comprar: [id: string] }>()
 const router = useRouter()
+const message = useMessage()
 const produtos = ref<PublicProduto[]>([])
 const loading = ref(true)
 const erro = ref(false)
 
-function fmt(v: number | null): string {
-  return v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+// ── Voltar para o card de origem ─────────────────────────────────────────────
+// Mesmo padrão do Mercado logado: abrir proveniência/perfil é troca de rota e
+// este componente remonta na volta — a lista voltava ao topo. Guarda o produto
+// de origem (sessionStorage: sobrevive ao teardown) e rola de volta até ele.
+const VOLTAR_KEY = 'feirinha-publica:voltarParaProduto'
+type ProvKind = 'plantio' | 'colheita' | 'processamento'
+interface VoltarAlvo { id: string; kind?: ProvKind }
+function lembrar(produtoId: string, kind?: ProvKind) {
+  try { sessionStorage.setItem(VOLTAR_KEY, JSON.stringify({ id: produtoId, kind })) } catch { /* sem storage — só não restaura */ }
 }
-function nomeUser(u: UserRef | null): string { return u?.nome ?? u?.username_slug ?? 'usuário' }
-function initials(u: UserRef | null): string {
-  const name = u?.nome ?? u?.username_slug ?? ''
-  if (!name) return '?'
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?'
+// Lido (e consumido) no SETUP, antes dos cards montarem: o slide inicial do
+// carrossel é um default-index, então o alvo precisa existir quando o card
+// renderiza — não dá para escolhê-lo depois.
+const voltarAlvo: VoltarAlvo | null = (() => {
+  try {
+    const raw = sessionStorage.getItem(VOLTAR_KEY)
+    if (!raw) return null
+    sessionStorage.removeItem(VOLTAR_KEY)
+    return JSON.parse(raw) as VoltarAlvo
+  } catch { return null }
+})()
+
+/**
+ * Slide inicial do card na volta: no card de origem, o slide de proveniência
+ * que foi tocado (fotos primeiro, depois plantio/colheita/processamento — a
+ * mesma ordem do ProdutoCard). Nos demais cards, a primeira foto.
+ */
+function slideInicialDe(p: PublicProduto): number {
+  if (!voltarAlvo || voltarAlvo.id !== p.id || !voltarAlvo.kind) return 0
+  const provKinds: ProvKind[] = []
+  if (p.plantio) provKinds.push('plantio')
+  if (p.colheita) provKinds.push('colheita')
+  if (p.processamento) provKinds.push('processamento')
+  const idx = provKinds.indexOf(voltarAlvo.kind)
+  return idx === -1 ? 0 : (p.imagens?.length ?? 0) + idx
 }
-function verVendedor(u: UserRef | null) {
-  if (u?.username_slug) router.push({ name: 'user-profile', params: { slug: u.username_slug } })
+
+// A lista carrega async e as fotos reflowam o layout ao decodificar, então
+// espera o card existir em vez de assumir o primeiro paint; desiste em silêncio
+// se ele não voltar (anúncio removido, por exemplo).
+async function restaurar(): Promise<void> {
+  if (!voltarAlvo) return
+  for (let tentativa = 0; tentativa < 20; tentativa++) {
+    await nextTick()
+    const el = document.querySelector(`[data-produto-id="${CSS.escape(voltarAlvo.id)}"]`)
+    if (el) {
+      // `auto`, não `smooth`: é restauração, não gesto.
+      el.scrollIntoView({ block: 'center', behavior: 'auto' })
+      return
+    }
+    await new Promise((r) => setTimeout(r, 100))
+  }
+}
+
+function comprar(produtoId: string) {
+  lembrar(produtoId)
+  emit('comprar', produtoId)
+}
+function verVendedor(u: UserRef | null, produtoId: string) {
+  if (!u?.username_slug) return
+  lembrar(produtoId)
+  router.push({ name: 'user-profile', params: { slug: u.username_slug } })
+}
+function verGrupo(g: GrupoRef | null, produtoId: string) {
+  if (!g?.username_slug) return
+  lembrar(produtoId)
+  router.push({ name: 'grupo-publico', params: { slug: g.username_slug } })
+}
+// Chat requires an account — same message the logged-out public profile shows.
+function conversar() { message.info('Faça login para mandar mensagem') }
+// Provenance detail pages are public for super_public records (everything
+// linked to a listing is promoted on link), so the tap opens the record
+// directly — same visual as the logged-in area, read-only.
+function verProvenancia(payload: { kind: ProvKind; id: string }, produtoId: string) {
+  lembrar(produtoId, payload.kind)
+  if (payload.kind === 'plantio') router.push({ name: 'plantio-detail', params: { plantioId: payload.id } })
+  else if (payload.kind === 'colheita') router.push({ name: 'colheita-detail', params: { colheitaId: payload.id } })
+  else router.push({ name: 'processamento-detail', params: { processamentoId: payload.id } })
 }
 
 onMounted(async () => {
@@ -53,6 +138,7 @@ onMounted(async () => {
     if (!r.ok) { erro.value = true; return }
     const d = await r.json()
     produtos.value = (d.items ?? d ?? []) as PublicProduto[]
+    void restaurar()
   } catch { erro.value = true } finally { loading.value = false }
 })
 </script>
@@ -64,65 +150,37 @@ onMounted(async () => {
       <n-spin v-if="loading" />
       <n-empty v-else-if="erro || produtos.length === 0" description="Nenhum produto disponível no momento" />
       <div v-else class="grid">
-        <div v-for="p in produtos" :key="p.id" class="produto-card">
-          <!-- Seller header → public profile (visible if the seller made it public). -->
-          <div
-            class="produto-seller"
-            :class="{ 'is-link': !!p.vendedor?.username_slug }"
-            @click="verVendedor(p.vendedor)"
-          >
-            <n-avatar v-if="p.vendedor?.avatar_url" round :size="28" :src="p.vendedor.avatar_url" object-fit="cover" />
-            <n-avatar v-else round :size="28">{{ initials(p.vendedor) }}</n-avatar>
-            <span class="produto-seller-nome">{{ nomeUser(p.vendedor) }}</span>
-          </div>
-
-          <n-carousel
-            v-if="p.imagens.length > 0"
-            :show-dots="p.imagens.length > 1"
-            :show-arrow="p.imagens.length > 1"
-            :autoplay="false"
-            class="produto-carousel carousel-fit"
-          >
-            <div
-              v-for="img in p.imagens"
-              :key="img.id"
-              class="produto-carousel-slide carousel-fit-slide"
-              @click="emit('comprar', p.id)"
-            >
-              <img :src="img.imagem_url ?? ''" :alt="p.titulo ?? 'Produto'" />
-            </div>
-          </n-carousel>
-          <div v-else class="produto-carousel produto-carousel-empty" @click="emit('comprar', p.id)">
-            <span class="produto-emoji">🧺</span>
-          </div>
-
-          <div class="produto-info">
-            <div class="produto-titulo" @click="emit('comprar', p.id)">{{ p.titulo ?? 'Produto' }}</div>
-            <div class="produto-preco">
-              <template v-if="(p.variantes?.length ?? 0) > 1">
-                <span class="produto-preco-desde">desde</span>
-                {{ fmt(p.preco_min) }}<span class="produto-unidade"> · {{ p.variantes.length }} opções</span>
-              </template>
-              <template v-else>
-                {{ fmt(p.preco) }}<span class="produto-unidade"> / {{ p.unidade ?? 'un' }}</span>
-              </template>
-            </div>
-            <p v-if="p.descricao" class="produto-descricao">{{ p.descricao }}</p>
-            <div class="produto-rating-row">
-              <span v-if="p.avaliacao_count" class="produto-nota">★ {{ p.avaliacao_media?.toFixed(1) }} ({{ p.avaliacao_count }})</span>
-              <span v-else class="produto-nota muted">Sem avaliações</span>
-            </div>
-            <n-button size="small" type="primary" block @click="emit('comprar', p.id)">Entrar para comprar</n-button>
-          </div>
-        </div>
+        <ProdutoCard
+          v-for="p in produtos"
+          :key="p.id"
+          :data-produto-id="p.id"
+          :produto="p"
+          :initial-slide="slideInicialDe(p)"
+          @ver-produto="comprar"
+          @ver-provenancia="(payload) => verProvenancia(payload, p.id)"
+          @go-vendedor="(u) => verVendedor(u, p.id)"
+          @go-grupo="(g) => verGrupo(g, p.id)"
+          @conversar="conversar"
+        >
+          <template #footer>
+            <n-button size="small" type="primary" block class="cta-entrar" @click="comprar(p.id)">
+              Entrar para comprar
+            </n-button>
+          </template>
+        </ProdutoCard>
       </div>
     </div>
   </n-config-provider>
 </template>
 
 <style scoped lang="sass">
+$tablet: 640px
+
+// Same width as Mercado's shelf container so the cards read at the size the
+// logged Feirinha shows them.
 .storefront
-  max-width: 920px
+  width: 100%
+  max-width: 45rem
   margin: 0 auto
 
 .storefront-hint
@@ -130,105 +188,14 @@ onMounted(async () => {
   color: rgba(255, 255, 255, 0.75)
   margin: 8px 0 16px
 
+// Match Mercado's grid exactly: two products per line, one per line on mobile.
 .grid
   display: grid
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr))
-  gap: 14px
+  grid-template-columns: repeat(2, 1fr)
+  gap: 12px
+  @media (max-width: $tablet)
+    grid-template-columns: 1fr
 
-.produto-card
-  background-color: rgba(255, 255, 255, 0.04)
-  border-radius: 10px
-  padding: 10px
-  display: flex
-  flex-direction: column
-  gap: 8px
-
-.produto-seller
-  display: flex
-  align-items: center
-  gap: 8px
-  &.is-link
-    cursor: pointer
-  &.is-link:hover .produto-seller-nome
-    text-decoration: underline
-
-.produto-seller-nome
-  font-size: 0.85rem
-  color: rgba(255, 255, 255, 0.75)
-  overflow: hidden
-  text-overflow: ellipsis
-  white-space: nowrap
-
-.produto-carousel
-  border-radius: 8px
-  overflow: hidden
-  // Shelf cards live in a scrollable list, so the photo has to leave room for
-  // the title, price and buy controls beneath it — an uncapped portrait shot
-  // pushed them off the bottom of the card. Bounded by both the viewport and an
-  // absolute ceiling so it behaves on a tall desktop window too.
-  --carousel-fit-max-h: min(48vh, 360px)
-  // Fill the frame rather than letterboxing: a portrait photo tall enough to
-  // hit the ceiling above gets its top and bottom cropped instead of showing
-  // bars, so the shelf reads as a solid grid. Photos shorter than the ceiling
-  // are untouched either way.
-  --carousel-fit-fit: cover
-
-// The slide used to force `aspect-ratio: 3 / 2` + `object-fit: cover`, which
-// cropped portrait photos to a landscape strip. The frame now takes the
-// photo's own shape from the global `.carousel-fit*` rules in style.css.
-.produto-carousel-slide
-  cursor: pointer
-
-.produto-carousel-empty
-  aspect-ratio: 3 / 2
-  display: flex
-  align-items: center
-  justify-content: center
-  background: rgba(255, 255, 255, 0.05)
-  border-radius: 8px
-  cursor: pointer
-
-.produto-emoji
-  font-size: 2.5rem
-
-.produto-info
-  display: flex
-  flex-direction: column
-  gap: 6px
-
-.produto-titulo
-  font-weight: 600
-  color: rgba(255, 255, 255, 0.9)
-  cursor: pointer
-
-.produto-preco
-  font-weight: 600
-  color: rgba(255, 255, 255, 0.92)
-
-.produto-preco-desde
-  font-size: 0.75rem
-  font-weight: 400
-  color: rgba(255, 255, 255, 0.5)
-
-.produto-unidade
-  font-weight: 400
-  font-size: 0.8rem
-  color: rgba(255, 255, 255, 0.5)
-
-.produto-descricao
-  font-size: 0.85rem
-  color: rgba(255, 255, 255, 0.6)
-  margin: 0
-  display: -webkit-box
-  -webkit-line-clamp: 2
-  -webkit-box-orient: vertical
-  overflow: hidden
-
-.produto-rating-row
-  font-size: 0.8rem
-
-.produto-nota
-  color: rgba(255, 255, 255, 0.75)
-  &.muted
-    color: rgba(255, 255, 255, 0.4)
+.cta-entrar
+  margin-top: 10px
 </style>

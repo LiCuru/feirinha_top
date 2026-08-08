@@ -119,7 +119,7 @@
           PUT /auth/profile/entrega.
         -->
         <div class='container'>
-            <h2 class="subtitulo">Entregas e/ou retiradas</h2>
+            <h2 class="subtitulo">Forma de entrega</h2>
         </div>
         <div class='container'>
             <n-card class="perfil-card" size="small">
@@ -816,6 +816,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { persistRef } from '../utils/persistState'
 import { useMessage } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import type { FormInst, FormRules } from 'naive-ui'
@@ -1011,6 +1012,8 @@ const entregaSaving = ref(false)
 const vendedorAprovado = ref(false)
 const vendedorSolicitacao = ref<{ status: string; rejection_reason: string | null } | null>(null)
 const showVendedorAutorizacao = ref(false)
+// Reload (F5 / pull-to-refresh) não fecha o onboarding de vendedor.
+persistRef('perfil:vendedorOnboarding:show', showVendedorAutorizacao)
 
 const vendedorPendente = computed(() => vendedorSolicitacao.value?.status === 'pendente')
 const vendedorRecusado = computed(

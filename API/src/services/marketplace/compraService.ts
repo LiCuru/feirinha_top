@@ -40,7 +40,7 @@ const compraSelect = {
     frete_rastreio: true,
     liberacao_prevista: true,
     eventos: {
-        select: { de_status: true, para_status: true, acao: true, ator_id: true, nota: true, criado_em: true },
+        select: { de_status: true, para_status: true, acao: true, ator_id: true, nota: true, criado_em: true, imagem: { select: { imagem_url: true } } },
         orderBy: { criado_em: 'asc' as const },
     },
     itens: {
@@ -165,6 +165,7 @@ async function toCompra(c: any) {
     const eventos: Array<{
         de_status: string | null; para_status: string; acao: string;
         ator_id: string | null; nota: string | null; criado_em: Date;
+        imagem?: { imagem_url: string | null } | null;
     }> = c.eventos ?? [];
     // Produtor de cada item (via o anúncio de origem) — numa compra de grupo
     // com vários produtores é o que diz "quem vende o quê" pro comprador.
@@ -200,7 +201,7 @@ async function toCompra(c: any) {
     };
     const wfStep = (status: string) => {
         const e = latestPara(status);
-        return { at: e?.criado_em ?? null, por: e?.ator_id ? (map.get(e.ator_id) ?? null) : null };
+        return { at: e?.criado_em ?? null, por: e?.ator_id ? (map.get(e.ator_id) ?? null) : null, imagem_url: e?.imagem?.imagem_url ?? null };
     };
     let qr_code_base64: string | null = null;
     const copia = c.pagamento?.qr_code_text;
@@ -303,6 +304,7 @@ async function toCompra(c: any) {
             por: e.ator_id ? (map.get(e.ator_id) ?? null) : null,
             at: e.criado_em,
             nota: e.nota ?? null,
+            imagem_url: e.imagem?.imagem_url ?? null,
         })),
         itens: (c.itens ?? []).map((i: any) => ({
             id: i.id,
@@ -1341,9 +1343,10 @@ export class CompraService {
         db: { compraStatusEvento: { create: (args: any) => Promise<unknown> } },
         compraId: string, deStatus: string | null, paraStatus: string,
         acao: string, atorId: string | null, nota: string | null = null,
+        imagemId: string | null = null,
     ): Promise<void> {
         await db.compraStatusEvento.create({
-            data: { compra_id: compraId, de_status: deStatus, para_status: paraStatus, acao, ator_id: atorId, nota },
+            data: { compra_id: compraId, de_status: deStatus, para_status: paraStatus, acao, ator_id: atorId, nota, imagem_id: imagemId },
         });
     }
 
@@ -1352,7 +1355,7 @@ export class CompraService {
      * transaction. Reads the current status inside the tx so the event's
      * de_status is accurate. Used by the simple status transitions.
      */
-    private static async transicionar(id: string, paraStatus: string, acao: string, atorId: string | null, nota: string | null = null): Promise<void> {
+    private static async transicionar(id: string, paraStatus: string, acao: string, atorId: string | null, nota: string | null = null, imagemId: string | null = null): Promise<void> {
         await prisma.$transaction(async (tx) => {
             const cur = await tx.compra.findUnique({ where: { id }, select: { status: true } });
             if (!cur) throw new NotFoundError('Pedido');
@@ -1365,7 +1368,7 @@ export class CompraService {
                 throw new ValidationError(`Pedido está "${cur.status}" — etapa não pode ser alterada`);
             }
             await tx.compra.update({ where: { id }, data: { status: paraStatus } });
-            await this.logEvento(tx, id, cur.status, paraStatus, acao, atorId, nota);
+            await this.logEvento(tx, id, cur.status, paraStatus, acao, atorId, nota, imagemId);
         });
     }
 
@@ -1376,9 +1379,22 @@ export class CompraService {
         await this.notify(res.comprador?.id, userId, 'pedido_separado', 'Pedido separado', 'Seu pedido foi separado pelo vendedor.', id);
         return res;
     }
-    static async marcarConferido(id: string, userId: string) {
+    static async marcarConferido(id: string, userId: string, imagemId: string | null = null) {
         await this.assertSeller(id, userId);
-        await this.transicionar(id, 'conferido', 'conferir', userId);
+        // Foto opcional da conferência: registro do estado da mercadoria antes
+        // de sair para entrega (evidência contra fotos adulteradas por IA em
+        // disputas). Precisa ser uma imagem do PRÓPRIO vendedor — anexar a
+        // imagem de outra pessoa forjaria a autoria da evidência.
+        if (imagemId != null) {
+            if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(imagemId)) {
+                throw new ValidationError('imagem_id inválido');
+            }
+            const img = await prisma.imagem.findUnique({ where: { id: imagemId }, select: { uploaded_by: true, deleted: true } });
+            if (!img || img.deleted || img.uploaded_by !== userId) {
+                throw new ValidationError('Imagem da conferência inválida — envie a foto pela sua conta e tente de novo');
+            }
+        }
+        await this.transicionar(id, 'conferido', 'conferir', userId, null, imagemId);
         const res = await this.getById(id, userId);
         await this.notify(res.comprador?.id, userId, 'pedido_conferido', 'Pedido conferido', 'Seu pedido foi conferido e está pronto.', id);
         return res;

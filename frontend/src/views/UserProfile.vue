@@ -447,7 +447,7 @@ const navTab = computed(() => route.query.from === 'usuarios' ? 'usuarios' : 'pr
 // Logged-out nav: returns to the login screen with the right tab selected, so
 // a public profile reads as part of the Feirinha/Usuários browsing experience.
 function onNavTab(v: string | number) {
-  router.push({ name: 'login', query: v === 'produtos' || v === 'usuarios' ? { tab: v } : {} })
+  router.push({ name: 'login', query: { tab: v } })
 }
 
 // ── Swipe between the logged-out nav tabs ──────────────────────────────────

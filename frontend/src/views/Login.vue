@@ -606,9 +606,12 @@ const authStore = useAuthStore();
 const message = useMessage();
 
 // Login screen tab: 'entrar' (the form), 'produtos' (public storefront —
-// labeled "Feirinha") or 'usuarios' (public user directory).
+// labeled "Feirinha") or 'usuarios' (public user directory). The storefront is
+// the landing tab — a logged-out visitor sees the Feirinha first; the form is
+// one tap away (and visits with sign-in intent land on it directly, see the
+// deep-link block below).
 type LoginTab = 'entrar' | 'produtos' | 'usuarios';
-const tab = ref<LoginTab>('entrar');
+const tab = ref<LoginTab>('produtos');
 
 // ── Swipe between the Entrar/Feirinha/Usuários tabs ────────────────────────
 // Mirrors TopMenu's horizontal-swipe navigation so the logged-out screen feels
@@ -754,9 +757,12 @@ const openedViaExpiredLink = ref(false);
 const route = useRoute();
 const router = useRouter();
 
-// Allow deep-linking straight to the Feirinha/Usuários tabs (e.g. from the
-// nav on a logged-out profile page).
-if (route.query.tab === 'produtos' || route.query.tab === 'usuarios') tab.value = route.query.tab;
+// Allow deep-linking straight to any tab (e.g. from the nav on a logged-out
+// profile page). Visits with sign-in intent — a `redirect` bounce off a
+// protected route, or the forgot-password re-entry link — land on the form
+// even without an explicit ?tab.
+if (route.query.tab === 'entrar' || route.query.tab === 'produtos' || route.query.tab === 'usuarios') tab.value = route.query.tab;
+else if (route.query.redirect || route.query.forgot) tab.value = 'entrar';
 
 // Espelha a aba ativa na URL (replace — não empilha histórico): é o que faz o
 // botão Voltar do celular FECHAR um plantio/colheita/processamento aberto da
@@ -764,7 +770,7 @@ if (route.query.tab === 'produtos' || route.query.tab === 'usuarios') tab.value 
 // formulário de login. Sem isso a aba vivia só num ref local e o histórico só
 // conhecia /login.
 watch(tab, (t) => {
-  const query = { ...route.query, tab: t === 'entrar' ? undefined : t };
+  const query = { ...route.query, tab: t === 'produtos' ? undefined : t };
   router.replace({ query });
 });
 

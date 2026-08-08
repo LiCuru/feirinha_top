@@ -618,7 +618,10 @@ export const confirmarPagamentoCompra = async (req: Request, res: Response): Pro
 export const conferirCompra = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await CompraService.marcarConferido(req.params.compraId, userId));
+    // Foto opcional da conferência (estado da mercadoria antes da entrega) —
+    // formato e posse da imagem validados no service.
+    const imagemId = typeof req.body?.imagem_id === 'string' ? req.body.imagem_id : null;
+    res.json(await CompraService.marcarConferido(req.params.compraId, userId, imagemId));
   } catch (e) { handleServiceError(e, res); }
 };
 

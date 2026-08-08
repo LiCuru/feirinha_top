@@ -43,7 +43,7 @@ const compraSelect = {
     frete_rastreio: true,
     liberacao_prevista: true,
     eventos: {
-        select: { de_status: true, para_status: true, acao: true, ator_id: true, nota: true, criado_em: true },
+        select: { de_status: true, para_status: true, acao: true, ator_id: true, nota: true, criado_em: true, imagem: { select: { imagem_url: true } } },
         orderBy: { criado_em: 'asc' },
     },
     itens: {
@@ -198,7 +198,7 @@ async function toCompra(c) {
     };
     const wfStep = (status) => {
         const e = latestPara(status);
-        return { at: e?.criado_em ?? null, por: e?.ator_id ? (map.get(e.ator_id) ?? null) : null };
+        return { at: e?.criado_em ?? null, por: e?.ator_id ? (map.get(e.ator_id) ?? null) : null, imagem_url: e?.imagem?.imagem_url ?? null };
     };
     let qr_code_base64 = null;
     const copia = c.pagamento?.qr_code_text;
@@ -301,6 +301,7 @@ async function toCompra(c) {
             por: e.ator_id ? (map.get(e.ator_id) ?? null) : null,
             at: e.criado_em,
             nota: e.nota ?? null,
+            imagem_url: e.imagem?.imagem_url ?? null,
         })),
         itens: (c.itens ?? []).map((i) => ({
             id: i.id,
@@ -1206,9 +1207,9 @@ class CompraService {
      * transaction client (structural type) so callers can log inside the same
      * tx that mutates the order. `atorId` NULL = a system/webhook event.
      */
-    static async logEvento(db, compraId, deStatus, paraStatus, acao, atorId, nota = null) {
+    static async logEvento(db, compraId, deStatus, paraStatus, acao, atorId, nota = null, imagemId = null) {
         await db.compraStatusEvento.create({
-            data: { compra_id: compraId, de_status: deStatus, para_status: paraStatus, acao, ator_id: atorId, nota },
+            data: { compra_id: compraId, de_status: deStatus, para_status: paraStatus, acao, ator_id: atorId, nota, imagem_id: imagemId },
         });
     }
     /**
@@ -1216,7 +1217,7 @@ class CompraService {
      * transaction. Reads the current status inside the tx so the event's
      * de_status is accurate. Used by the simple status transitions.
      */
-    static async transicionar(id, paraStatus, acao, atorId, nota = null) {
+    static async transicionar(id, paraStatus, acao, atorId, nota = null, imagemId = null) {
         await prismaClient_1.prisma.$transaction(async (tx) => {
             const cur = await tx.compra.findUnique({ where: { id }, select: { status: true } });
             if (!cur)
@@ -1230,7 +1231,7 @@ class CompraService {
                 throw new errorHandler_1.ValidationError(`Pedido está "${cur.status}" — etapa não pode ser alterada`);
             }
             await tx.compra.update({ where: { id }, data: { status: paraStatus } });
-            await this.logEvento(tx, id, cur.status, paraStatus, acao, atorId, nota);
+            await this.logEvento(tx, id, cur.status, paraStatus, acao, atorId, nota, imagemId);
         });
     }
     static async marcarSeparado(id, userId) {
@@ -1240,9 +1241,22 @@ class CompraService {
         await this.notify(res.comprador?.id, userId, 'pedido_separado', 'Pedido separado', 'Seu pedido foi separado pelo vendedor.', id);
         return res;
     }
-    static async marcarConferido(id, userId) {
+    static async marcarConferido(id, userId, imagemId = null) {
         await this.assertSeller(id, userId);
-        await this.transicionar(id, 'conferido', 'conferir', userId);
+        // Foto opcional da conferência: registro do estado da mercadoria antes
+        // de sair para entrega (evidência contra fotos adulteradas por IA em
+        // disputas). Precisa ser uma imagem do PRÓPRIO vendedor — anexar a
+        // imagem de outra pessoa forjaria a autoria da evidência.
+        if (imagemId != null) {
+            if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(imagemId)) {
+                throw new errorHandler_1.ValidationError('imagem_id inválido');
+            }
+            const img = await prismaClient_1.prisma.imagem.findUnique({ where: { id: imagemId }, select: { uploaded_by: true, deleted: true } });
+            if (!img || img.deleted || img.uploaded_by !== userId) {
+                throw new errorHandler_1.ValidationError('Imagem da conferência inválida — envie a foto pela sua conta e tente de novo');
+            }
+        }
+        await this.transicionar(id, 'conferido', 'conferir', userId, null, imagemId);
         const res = await this.getById(id, userId);
         await this.notify(res.comprador?.id, userId, 'pedido_conferido', 'Pedido conferido', 'Seu pedido foi conferido e está pronto.', id);
         return res;

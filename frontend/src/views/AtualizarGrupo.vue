@@ -221,7 +221,7 @@
               salvar por este botão grava tudo, de propósito.
             -->
             <div class="container">
-                <h2 class="subtitulo">Entregas e/ou retiradas</h2>
+                <h2 class="subtitulo">Forma de entrega</h2>
             </div>
             <div class="container">
                 <n-card class="grupo-card" size="small">
@@ -456,6 +456,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
+import { persistRef } from '../utils/persistState'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
 import { useGrupoContatos } from '../utils/useGrupoContatos'
@@ -572,6 +573,8 @@ const basicChanged = computed(() => JSON.stringify(basicForm.value) !== JSON.str
 // marca a intenção no formulário e abre o pedido de autorização na mesma hora
 // — desligar não abre nada.
 const showVendedorAutorizacao = ref(false)
+// Reload (F5 / pull-to-refresh) não fecha o onboarding de vendedor.
+persistRef('grupo:vendedorOnboarding:show', showVendedorAutorizacao)
 function onToggleVendedor(v: boolean) {
   basicForm.value.is_vendedor = v
   if (v) showVendedorAutorizacao.value = true

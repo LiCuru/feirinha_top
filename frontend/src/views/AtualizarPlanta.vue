@@ -217,7 +217,7 @@
                                     <div style="flex: 1; min-width: 160px;">
                                         <n-text strong>
                                             {{ pl.data_plantio
-                                                ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { dateStyle: 'medium' })
+                                                ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { dateStyle: 'medium', timeZone: 'UTC' })
                                                 : 'Data não informada' }}
                                         </n-text>
                                         <n-tag
@@ -816,7 +816,10 @@ async function handleCreatePlantio() {
 
     const body: Record<string, unknown> = { planta_ou_semente_id: plantaId.value }
     if (plantioForm.value.data) {
-      body.data_plantio = new Date(plantioForm.value.data).toISOString().slice(0, 10)
+      // n-date-picker yields an epoch at local midnight — build YYYY-MM-DD from
+      // LOCAL components; toISOString() (UTC) can shift the calendar day.
+      const d = new Date(plantioForm.value.data)
+      body.data_plantio = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
     }
     if (plantioForm.value.descricao.trim()) body.descricao = plantioForm.value.descricao.trim()
     if (imagemIds.length > 0) body.imagem_ids = imagemIds

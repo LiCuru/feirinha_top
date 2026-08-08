@@ -440,7 +440,7 @@
                                             </div>
                                             <div class="plantio-row-desc">
                                                 {{ proc.data_processamento
-                                                    ? new Date(proc.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                    ? new Date(proc.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' })
                                                     : 'Data não informada' }}<template v-if="proc.lote"> · lote {{ proc.lote }}</template>
                                             </div>
                                         </div>
@@ -486,7 +486,7 @@
                                             </div>
                                             <div class="plantio-row-desc">
                                                 {{ proc.data_processamento
-                                                    ? new Date(proc.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                    ? new Date(proc.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' })
                                                     : 'Data não informada' }}<template v-if="proc.lote"> · lote {{ proc.lote }}</template>
                                             </div>
                                         </div>
@@ -529,7 +529,7 @@
                         style="margin-bottom: 16px;"
                     />
                     <n-space v-else-if="filteredPlantas.length > 0" vertical :size="88" style="margin-bottom: 16px;">
-                        <n-card v-for="p in filteredPlantas" :key="p.id" class="planta-card" size="small" :bordered="true">
+                        <n-card v-for="p in filteredPlantas" :key="p.id" :id="`planta-card-${p.id}`" class="planta-card" size="small" :bordered="true">
                             <!--
                               Top row: main title at the left corner (espécie avatar + name, linking
                               to the espécie profile), on the same line as the visibility / delete
@@ -853,7 +853,7 @@
                                             <div class="plantio-row-meta">
                                                 <span class="plantio-row-date">
                                                     {{ pl.data_plantio
-                                                        ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                        ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' })
                                                         : 'Data não informada' }}
                                                 </span>
                                                 <UserChip v-if="pl.creator" :user="pl.creator" />
@@ -902,7 +902,7 @@
                                             <div class="plantio-row-meta">
                                                 <span class="plantio-row-date">
                                                     {{ pl.data_plantio
-                                                        ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                        ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' })
                                                         : 'Data não informada' }}
                                                 </span>
                                             </div>
@@ -979,7 +979,7 @@
                                             <div class="plantio-row-meta">
                                                 <span class="plantio-row-date">
                                                     {{ c.data_colheita
-                                                        ? new Date(c.data_colheita).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                        ? new Date(c.data_colheita).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' })
                                                         : 'Data não informada' }}
                                                 </span>
                                                 <UserChip v-if="c.creator" :user="c.creator" />
@@ -1028,7 +1028,7 @@
                                             <div class="plantio-row-meta">
                                                 <span class="plantio-row-date">
                                                     {{ c.data_colheita
-                                                        ? new Date(c.data_colheita).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                        ? new Date(c.data_colheita).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' })
                                                         : 'Data não informada' }}
                                                 </span>
                                             </div>
@@ -1113,7 +1113,7 @@
                                             </div>
                                             <div class="plantio-row-desc">
                                                 {{ pr.data_processamento
-                                                    ? new Date(pr.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                    ? new Date(pr.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' })
                                                     : 'Data não informada' }}<template v-if="pr.lote"> · lote {{ pr.lote }}</template>
                                             </div>
                                         </div>
@@ -1159,7 +1159,7 @@
                                             </div>
                                             <div class="plantio-row-desc">
                                                 {{ pr.data_processamento
-                                                    ? new Date(pr.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                                    ? new Date(pr.data_processamento).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' })
                                                     : 'Data não informada' }}<template v-if="pr.lote"> · lote {{ pr.lote }}</template>
                                             </div>
                                         </div>
@@ -1460,7 +1460,7 @@
                                 <div class="plantio-row-meta">
                                     <span class="plantio-row-date">
                                         {{ c.data_colheita
-                                            ? new Date(c.data_colheita).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+                                            ? new Date(c.data_colheita).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' })
                                             : 'Data não informada' }}
                                     </span>
                                 </div>
@@ -4106,6 +4106,36 @@ function clearDetailFile() {
  * partial success is possible if a request fails midway. The user will see
  * the failure and the photos already saved will remain.
  */
+// ── Card-thumbnail refresh after event photo changes ────────────────────────
+// A photo add/remove inside an event detail modal changes the event's principal
+// image, but the row thumbnail on the planta/produto card behind the modal
+// comes from a separate summary collection — refresh just the collection that
+// owns the event, silently (no global `loading` flip, no scroll jump). The
+// summaries don't carry their parent card's id, so find the owner by scanning
+// the per-card maps; fall back to a full sweep if the event isn't in any yet.
+async function refreshPlantioThumbs() {
+  try {
+    const res = await api.get('/auth/plantas')
+    if (res.ok) plantas.value = await res.json()
+  } catch { /* keep the current list */ }
+}
+
+function refreshColheitaThumbs(colheitaId: string) {
+  const plantaId = Object.keys(colheitasByPlanta.value)
+    .find((pid) => (colheitasByPlanta.value[pid] ?? []).some((c) => c.id === colheitaId))
+  return plantaId ? loadColheitasForPlanta(plantaId) : loadColheitasForAllPlantas()
+}
+
+function refreshProcessamentoThumbs(processamentoId: string) {
+  const plantaId = Object.keys(processamentosByPlanta.value)
+    .find((pid) => (processamentosByPlanta.value[pid] ?? []).some((pr) => pr.id === processamentoId))
+  if (plantaId) return loadProcessamentosForPlanta(plantaId)
+  const produtoId = Object.keys(processamentosByProduto.value)
+    .find((pid) => (processamentosByProduto.value[pid] ?? []).some((pr) => pr.id === processamentoId))
+  if (produtoId) return loadProcessamentosForProduto(produtoId)
+  return Promise.all([loadProcessamentosForAllPlantas(), loadProcessamentosForAllProdutos()])
+}
+
 async function handleAddDetailPhotos() {
   if (detailFiles.value.length === 0 || !plantioDetail.value) return
   detailUploading.value = true
@@ -4134,7 +4164,10 @@ async function handleAddDetailPhotos() {
     }
     clearDetailFile()
     await loadDetailImagens(plantioDetail.value.id)
-    if (added > 0) message.success(`${added} ${added === 1 ? 'foto adicionada' : 'fotos adicionadas'}`)
+    if (added > 0) {
+      message.success(`${added} ${added === 1 ? 'foto adicionada' : 'fotos adicionadas'}`)
+      await refreshPlantioThumbs()
+    }
   } catch {
     message.error('Erro de conexão')
   } finally {
@@ -4212,9 +4245,8 @@ async function removePlantioImage(plantioImagemId: string) {
     }
     plantioImagens.value = plantioImagens.value.filter((i) => i.id !== plantioImagemId)
     message.success('Foto excluída')
-    // Refresh the plant list since the inline plantio card may show this photo
-    // as its principal thumbnail.
-    await loadPlantas()
+    // The inline plantio row may show this photo as its principal thumbnail.
+    await refreshPlantioThumbs()
   } catch {
     message.error('Erro de conexão')
   } finally {
@@ -4983,7 +5015,12 @@ async function onPlantaPhotoSelected(p: PlantaListItem, e: Event) {
     }
     if (added > 0) {
       message.success(`${added} ${added === 1 ? 'foto adicionada' : 'fotos adicionadas'}`)
+      // loadPlantas swaps the list for a spinner while it refetches, which
+      // collapses the page and drops the scroll to the top — bring the card
+      // that was just edited back into view once the list is re-rendered.
       await loadPlantas()
+      await nextTick()
+      document.getElementById(`planta-card-${p.id}`)?.scrollIntoView({ block: 'start' })
     }
   } catch {
     message.error('Erro de conexão')
@@ -5917,7 +5954,7 @@ const linkablePlantios              = ref<{ id: string; especie_id: string | nul
 const linkablePlantiosOptions = computed(() =>
   linkablePlantios.value.map((pl) => ({
     label: pl.data_plantio
-      ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+      ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' })
       : 'Sem data',
     value: pl.id,
     imagem_url: pl.imagem_url,
@@ -6120,7 +6157,7 @@ const colheitaCreatePlantioOptions = computed(() => {
   if (!planta) return []
   return planta.plantios.map((pl) => ({
     label: pl.data_plantio
-      ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+      ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' })
       : 'sem data',
     value: pl.id,
     imagem_url: pl.imagem_url,
@@ -6139,7 +6176,7 @@ const linkableColheitasOptions = computed(() => {
     .filter((c) => c.plantio_id === null)
     .map((c) => ({
       label: c.data_colheita
-        ? new Date(c.data_colheita).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+        ? new Date(c.data_colheita).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' })
         : 'Sem data',
       value: c.id,
       imagem_url: c.imagem_url,
@@ -6173,7 +6210,7 @@ const colheitaCreateModalTitle = computed(() => {
   if (!ctx) return 'Cadastrar colheita'
   if (ctx.kind === 'plantio') {
     const date = ctx.plantioDate
-      ? new Date(ctx.plantioDate).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+      ? new Date(ctx.plantioDate).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' })
       : 'sem data'
     return `Cadastrar colheita do plantio · ${date}`
   }
@@ -6436,7 +6473,7 @@ const linkablePlantiosForColheitaOptions = computed(() => {
   if (!colheitaToLinkPlantioId.value || !plantioPlanta.value) return []
   return plantioPlanta.value.plantios.map((pl) => ({
     label: pl.data_plantio
-      ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+      ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' })
       : 'Sem data',
     value: pl.id,
     imagem_url: pl.imagem_url,
@@ -6586,7 +6623,10 @@ async function handleAddColheitaDetailPhotos() {
     }
     clearColheitaDetailFile()
     await loadColheitaImagens(colheitaDetail.value.id)
-    if (added > 0) message.success(`${added} ${added === 1 ? 'foto adicionada' : 'fotos adicionadas'}`)
+    if (added > 0) {
+      message.success(`${added} ${added === 1 ? 'foto adicionada' : 'fotos adicionadas'}`)
+      await refreshColheitaThumbs(colheitaDetail.value.id)
+    }
   } catch { message.error('Erro de conexão') }
   finally { colheitaDetailUploading.value = false }
 }
@@ -6611,7 +6651,7 @@ async function removeColheitaImage(colheitaImagemId: string) {
     if (!res.ok) { message.error('Erro ao excluir foto'); return }
     colheitaImagens.value = colheitaImagens.value.filter((i) => i.id !== colheitaImagemId)
     message.success('Foto excluída')
-    await loadColheitas()
+    await Promise.all([loadColheitas(), refreshColheitaThumbs(colheitaDetail.value.id)])
   } catch { message.error('Erro de conexão') }
   finally { colheitaImagemDeletingId.value = null }
 }
@@ -6691,7 +6731,7 @@ function openProcessamentoCreateForPlanta(plantaId: string) {
   closingDetailModalViaBack = false
   processamentoCreateProdutoId.value = null
   processamentoCreateColheitaOptions.value = colheitas.map((c) => ({
-    label: c.data_colheita ? new Date(c.data_colheita).toLocaleDateString('pt-BR') : 'Colheita sem data',
+    label: c.data_colheita ? new Date(c.data_colheita).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : 'Colheita sem data',
     value: c.id,
   }))
   processamentoCreatePickColheita.value = true
@@ -6915,7 +6955,10 @@ async function handleAddProcDetailPhotos() {
     }
     clearProcDetailFile()
     await loadProcessamentoImagens(processamentoDetail.value.id)
-    if (added > 0) message.success(`${added} ${added === 1 ? 'foto adicionada' : 'fotos adicionadas'}`)
+    if (added > 0) {
+      message.success(`${added} ${added === 1 ? 'foto adicionada' : 'fotos adicionadas'}`)
+      await refreshProcessamentoThumbs(processamentoDetail.value.id)
+    }
   } catch { message.error('Erro de conexão') }
   finally { procDetailUploading.value = false }
 }
@@ -6935,6 +6978,7 @@ async function removeProcImage(imagemId: string) {
     if (!res.ok) { message.error('Erro ao excluir foto'); return }
     processamentoImagens.value = processamentoImagens.value.filter((i) => i.id !== imagemId)
     message.success('Foto excluída')
+    await refreshProcessamentoThumbs(processamentoDetail.value.id)
   } catch { message.error('Erro de conexão') }
   finally { procImagemDeletingId.value = null }
 }

@@ -1275,6 +1275,7 @@ model Imagem {
   processamento_imagens ProcessamentoImagem[]
   documentos       DocumentoImagem[]
   vendedor_documentos VendedorDocumentoImagem[]
+  compra_status_eventos CompraStatusEvento[]
 
   @@map("imagem")
   atividade_imagens AtividadeFinanceiraImagem[]
@@ -1741,9 +1742,14 @@ model CompraStatusEvento {
   acao        String   @db.VarChar(20)
   ator_id     String?  @db.Uuid
   nota        String?  @db.Text
+  // Foto tirada na etapa (hoje só 'conferir'): registro do estado da mercadoria
+  // antes de sair para entrega — prova contra fotos adulteradas por IA em
+  // disputas de "chegou impróprio para consumo".
+  imagem_id   String?  @db.Uuid
   criado_em   DateTime @default(now()) @db.Timestamp(3)
 
-  compra Compra @relation(fields: [compra_id], references: [id], onDelete: Cascade)
+  compra Compra  @relation(fields: [compra_id], references: [id], onDelete: Cascade)
+  imagem Imagem? @relation(fields: [imagem_id], references: [id], onDelete: SetNull)
 
   @@index([compra_id, criado_em])
   @@map("compra_status_evento")

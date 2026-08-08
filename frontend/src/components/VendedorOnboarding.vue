@@ -18,38 +18,42 @@
   >
     <n-spin v-if="loading" style="width: 100%;" />
     <template v-else-if="tier">
-      <!-- ── Checklist ── -->
+      <!-- ── Intro enxuta ── -->
+      <div class="modal-intro">
+        <p>Para vender na Feirinha Top, você vai precisar:</p>
+      </div>
+
+      <!-- ── Checklist único ──
+           Sem títulos de etapa: uma lista só, na ordem em que o vendedor
+           resolve. Cada item continua amarrado ao requisito real do
+           /auth/vendedor/tier (✓ quando cumprido); o último é a solicitação
+           de aprovação, cujo formulário é a seção de baixo do modal. -->
       <div class="tier-bloco">
-        <div class="tier-titulo">
-          <n-tag :type="tier.anunciar.liberado ? 'success' : 'warning'" size="small">1</n-tag>
-          Anunciar produtos
-          <span class="tier-ok" v-if="tier.anunciar.liberado">✓ liberado</span>
-        </div>
         <ul class="tier-lista">
           <li :class="{ ok: tier.anunciar.requisitos.cpf_valido }">
-            CPF válido no perfil
+            Cadastrar o CPF
           </li>
-          <li :class="{ ok: tier.anunciar.requisitos.termos_assinados }">
-            Termos de uso e política de privacidade assinados
-          </li>
-          <!-- O endereço define a REGIÃO ATENDIDA: entrega local e retirada no
-               local só valem no município do vendedor (mais as cidades que ele
-               declarar). Sem ele o anúncio não alcançaria comprador nenhum. -->
           <li :class="{ ok: tier.anunciar.requisitos.endereco_definido }">
-            Endereço com cidade e UF no perfil — define a região que você atende
+            Cadastrar endereço
+          </li>
+          <li :class="{ ok: tier.anunciar.requisitos.whatsapp_cadastrado }">
+            Cadastrar WhatsApp
+          </li>
+          <li :class="{ ok: tier.receber.pix_configurado }">
+            Cadastrar chave PIX
+          </li>
+          <li :class="{ ok: tier.anunciar.requisitos.entrega_configurada }">
+            Escolher ao menos uma forma de entrega
           </li>
           <li :class="{ ok: tier.anunciar.requisitos.aprovado_como_vendedor }">
-            Cadastro de vendedor aprovado pela moderação
+            Solicitar autorização para vender
             <n-tag v-if="solicitacaoStatus" size="tiny" :type="solicitacaoTagType">
               {{ solicitacaoStatus }}
             </n-tag>
           </li>
-          <li :class="{ ok: tier.anunciar.requisitos.whatsapp_cadastrado }" class="opcional">
-            WhatsApp cadastrado (recomendado — contato com compradores)
-          </li>
         </ul>
-        <!-- Único requisito do Tier 0 que o vendedor resolve sozinho e na hora:
-             leva direto ao perfil em vez de só apontar o que falta. -->
+        <!-- O endereço é o requisito que mais trava e o vendedor resolve na
+             hora: leva direto ao perfil em vez de só apontar o que falta. -->
         <n-alert
           v-if="!tier.anunciar.requisitos.endereco_definido"
           type="warning"
@@ -58,39 +62,43 @@
         >
           Falta seu endereço. É ele que diz em qual município você entrega e
           aceita retirada — sem isso o anúncio não chega a nenhum comprador.
-          <n-button size="tiny" secondary style="margin-top: 6px;" @click="irParaPerfil">
-            Cadastrar endereço no perfil
-          </n-button>
         </n-alert>
-      </div>
-
-      <div class="tier-bloco">
-        <div class="tier-titulo">
-          <n-tag :type="tier.receber.liberado ? 'success' : 'warning'" size="small">2</n-tag>
-          Receber pagamentos
-          <span class="tier-ok" v-if="tier.receber.liberado">✓ liberado</span>
-        </div>
-        <ul class="tier-lista">
-          <li :class="{ ok: tier.receber.pix_configurado }">Chave Pix configurada</li>
-        </ul>
-        <!-- Os campos de recebimento e de entrega saíram deste modal: agora
-             moram em "Dados financeiros" e "Entregas e/ou retiradas", no
-             perfil. Aqui fica só o estado + o atalho. -->
-        <n-button size="tiny" secondary style="margin-top: 6px;" @click="irParaPerfil">
-          {{ tier.receber.pix_configurado ? 'Revisar dados financeiros' : 'Cadastrar chave Pix no perfil' }}
+        <!-- CPF, endereço, WhatsApp e chave Pix moram todos no perfil — um
+             atalho só cobre a lista inteira. -->
+        <n-button size="tiny" secondary style="margin-top: 8px;" @click="irParaPerfil">
+          Cadastrar dados no perfil
         </n-button>
       </div>
 
+      <!-- Categorias restritas (sementes crioulas) saíram do modal: a
+           autorização específica é solicitada na tela de anúncio, onde o
+           vendedor escolhe a categoria — aqui só confundia. -->
+
+      <!-- ── Mensalidade por faixa de vendas ──
+           A feirinha não cobra comissão por venda: o vendedor paga uma
+           mensalidade pela FAIXA de quanto vende por mês. Cada faixa custa,
+           no máximo, 10% do que se vende na entrada dela — a promessa que dá
+           para dizer em voz alta: "você nunca paga mais de 10% do que vende".
+           Valores em PRECO_FAIXAS no script; durante o piloto é grátis. -->
       <div class="tier-bloco">
         <div class="tier-titulo">
-          <n-tag type="info" size="small">3</n-tag>
-          Categorias restritas
+          <n-tag type="default" size="small">R$</n-tag>
+          Quanto custa vender
         </div>
-        <ul class="tier-lista">
-          <li :class="{ ok: tier.categorias.sementes_crioulas }" class="opcional">
-            Sementes crioulas — autorização específica (solicitada na tela de anúncio)
+        <p class="modal-sub" style="margin-left: 30px;">
+          Aqui não tem comissão por venda: é uma mensalidade pela sua faixa de
+          vendas — e ela nunca passa de <strong>10% do que você vende</strong>
+          (nos marketplaces grandes a comissão fica entre 12% e 17%).
+        </p>
+        <ul class="tier-lista preco-faixas">
+          <li v-for="f in PRECO_FAIXAS" :key="f.faixa" class="ok">
+            {{ f.faixa }} → <strong>{{ f.preco }}</strong>
           </li>
         </ul>
+        <n-alert type="success" :show-icon="false" style="margin: 8px 0 0 30px;">
+          Durante o piloto, vender é <strong>gratuito</strong>. Os valores acima
+          passam a valer depois, avisados com antecedência.
+        </n-alert>
       </div>
 
       <!-- ── Solicitação de aprovação (Tier 0) ── -->
@@ -161,6 +169,7 @@
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { persistRef, clearPersisted } from '../utils/persistState'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
@@ -176,6 +185,7 @@ interface TierStatus {
       whatsapp_cadastrado: boolean
       aprovado_como_vendedor: boolean
       endereco_definido: boolean
+      entrega_configurada: boolean
     }
     solicitacao: { id: string; status: string; submitted_at: string; rejection_reason: string | null } | null
   }
@@ -207,6 +217,17 @@ function irParaPerfil() {
 const loading = ref(false)
 const tier = ref<TierStatus | null>(null)
 
+// Faixas de mensalidade anunciadas no modal. Regra de cálculo: cada preço é
+// 10% do PISO da faixa, então o custo efetivo é no máximo 10% das vendas e cai
+// conforme o vendedor cresce dentro da faixa. Os limites das faixas são
+// provisórios até o piloto medir o volume real dos vendedores.
+const PRECO_FAIXAS = [
+  { faixa: 'Vendendo até R$ 150 por mês',    preco: 'grátis' },
+  { faixa: 'De R$ 150 a R$ 350 por mês',     preco: 'R$ 15/mês' },
+  { faixa: 'De R$ 350 a R$ 700 por mês',     preco: 'R$ 35/mês' },
+  { faixa: 'Acima de R$ 700 por mês',        preco: 'R$ 70/mês' },
+] as const
+
 const solicitacaoStatus = computed(() => tier.value?.anunciar.solicitacao?.status ?? null)
 const rejectionReason = computed(() => tier.value?.anunciar.solicitacao?.rejection_reason ?? null)
 const solicitacaoTagType = computed(() => {
@@ -220,6 +241,12 @@ const docs = ref<{ imagem_id: string; descricao: string; preview: string }[]>([]
 const observacao = ref('')
 const uploadingDoc = ref(false)
 const enviando = ref(false)
+
+// Documentos já enviados e observação digitada sobrevivem ao reload (os
+// uploads acontecem na hora da escolha, então os imagem_ids continuam
+// válidos). Limpos no envio bem-sucedido da solicitação.
+persistRef('vendedorOnboarding:docs', docs)
+persistRef('vendedorOnboarding:obs', observacao)
 
 async function carregar() {
   loading.value = true
@@ -284,6 +311,8 @@ async function enviarSolicitacao() {
       message.success('Solicitação enviada — aguarde a revisão da moderação.')
       docs.value = []
       observacao.value = ''
+      clearPersisted('vendedorOnboarding:docs')
+      clearPersisted('vendedorOnboarding:obs')
       await carregar()
     } else {
       const body = await r.json().catch(() => ({}))
@@ -297,6 +326,19 @@ watch(() => props.show, (v) => { if (v) void carregar() }, { immediate: false })
 </script>
 
 <style scoped lang="sass">
+.modal-intro
+  margin-bottom: 14px
+  padding-bottom: 10px
+  border-bottom: 1px solid rgba(128, 128, 128, 0.25)
+
+  p
+    font-size: 0.85rem
+    opacity: 0.85
+    margin: 0 0 8px
+
+    &:last-child
+      margin-bottom: 0
+
 .tier-bloco
   margin-bottom: 10px
 
@@ -306,10 +348,6 @@ watch(() => props.show, (v) => { if (v) void carregar() }, { immediate: false })
   gap: 8px
   font-weight: 700
   margin-bottom: 4px
-
-.tier-ok
-  font-size: 0.78rem
-  color: #63e2b7
 
 .tier-lista
   list-style: none
@@ -326,8 +364,14 @@ watch(() => props.show, (v) => { if (v) void carregar() }, { immediate: false })
       &::before
         content: '✓ '
         color: #63e2b7
-    &.opcional
-      font-style: italic
+// Faixas de preço: linhas informativas, não itens de checklist — bolinha
+// neutra no lugar do ✓/○ de requisito.
+.preco-faixas li,
+.preco-faixas li.ok
+  opacity: 0.85
+  &::before
+    content: '• '
+    color: inherit
 
 .campo-label
   font-weight: 700

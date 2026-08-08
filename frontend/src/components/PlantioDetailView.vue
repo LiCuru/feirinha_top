@@ -92,9 +92,15 @@ const VIS_LABELS_M: Record<Visibility, string> = {
 }
 
 function fmtDate(s: string | null | undefined, fallback = 'sem data'): string {
-  return s
-    ? new Date(s).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
-    : fallback
+  if (!s) return fallback
+  // Date-only fields (@db.Date) arrive as UTC midnight — format those in UTC or
+  // the calendar day shifts back one in negative-offset timezones. Real
+  // timestamps (created_at) keep formatting in local time.
+  const dateOnly = /^\d{4}-\d{2}-\d{2}(T00:00:00(\.000)?Z)?$/.test(s)
+  return new Date(s).toLocaleDateString('pt-BR', {
+    day: '2-digit', month: '2-digit', year: '2-digit',
+    ...(dateOnly ? { timeZone: 'UTC' } : {}),
+  })
 }
 
 // Drives the card's mobile padding tweaks, matching the modal 1:1.

@@ -146,7 +146,6 @@ onMounted(async () => {
 <template>
   <n-config-provider :theme="darkTheme">
     <div class="storefront">
-      <p class="storefront-hint">Veja o que a feirinha tem. Entre ou cadastre-se para comprar.</p>
       <n-spin v-if="loading" />
       <n-empty v-else-if="erro || produtos.length === 0" description="Nenhum produto disponível no momento" />
       <div v-else class="grid">
@@ -181,12 +180,9 @@ $tablet: 640px
 .storefront
   width: 100%
   max-width: 45rem
-  margin: 0 auto
-
-.storefront-hint
-  text-align: center
-  color: rgba(255, 255, 255, 0.75)
-  margin: 8px 0 16px
+  // The grid used to sit below an intro hint line — keep its breathing room
+  // from the sticky tab strip now that the hint is gone.
+  margin: 12px auto 0
 
 // Match Mercado's grid exactly: two products per line, one per line on mobile.
 .grid

@@ -34,7 +34,9 @@ const status = ref<'idle' | 'loading' | 'success' | 'error'>('idle')
 const errorMsg = ref<string>('')
 
 function goToLogin() {
-  router.push({ name: 'login' })
+  // Straight to the sign-in form — the visitor just verified their e-mail to
+  // log in, so skip the default Feirinha landing tab.
+  router.push({ name: 'login', query: { tab: 'entrar' } })
 }
 
 onMounted(async () => {

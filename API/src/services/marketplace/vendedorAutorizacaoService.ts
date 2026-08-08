@@ -336,6 +336,12 @@ export class VendedorAutorizacaoService {
                     cpf: true,
                     pix_key: true,
                     efi_conta: true,
+                    // Formas de entrega (perfil → "Forma de entrega"): pelo
+                    // menos uma precisa estar ativa para o checklist do
+                    // onboarding marcar o item.
+                    entrega_local_valor: true,
+                    envio_correios: true,
+                    retirada_local: true,
                     usuario_whatsapps: { where: { deleted_at: null }, take: 1, select: { id: true } },
                 },
             }),
@@ -359,6 +365,11 @@ export class VendedorAutorizacaoService {
         // local e retirada). Sem isso o anúncio nasceria invisível para todo
         // comprador localizado, então bloqueia Tier 0 junto com a aprovação.
         const enderecoDefinido = municipioResolvivel(origem);
+        // Ao menos uma forma de entrega escolhida: entrega na cidade (valor
+        // definido, mesmo que 0 = grátis), Correios ou retirada no local.
+        // Informativo no checklist — não bloqueia o tier hoje.
+        const entregaConfigurada =
+            usuario.entrega_local_valor != null || usuario.envio_correios || usuario.retirada_local;
 
         return {
             // Tier 0 — pode anunciar?
@@ -372,6 +383,7 @@ export class VendedorAutorizacaoService {
                     whatsapp_cadastrado: usuario.usuario_whatsapps.length > 0,
                     aprovado_como_vendedor: aprovado,
                     endereco_definido: enderecoDefinido,
+                    entrega_configurada: entregaConfigurada,
                 },
                 solicitacao: ultimaSolicitacao
                     ? {

@@ -240,6 +240,17 @@
                      o que o vendedor conferiu é imutável e nada mais entra
                      (o servidor recusa igualmente). -->
 
+                <!-- Foto da conferência: como o pedido saiu para entrega,
+                     registrada pelo vendedor na etapa "Conferido". Visível
+                     para o comprador — é o retrato do estado real da
+                     mercadoria caso haja disputa sobre como ela chegou. -->
+                <div v-if="c.workflow?.conferido?.imagem_url" class="conferir-foto-registro">
+                  <span class="pedido-sub">📷 Foto do pedido na conferência:</span>
+                  <a :href="c.workflow.conferido.imagem_url" target="_blank" rel="noopener" class="audit-row-foto">
+                    <img :src="c.workflow.conferido.imagem_url" alt="Foto do pedido na conferência" />
+                  </a>
+                </div>
+
                 <!-- Ações em duas linhas: primeiro o CAMINHO FELIZ do pedido
                      (pagar + comprovante), depois o resto (cancelar, disputa,
                      conversa) — o destrutivo não disputa espaço com o fluxo. -->
@@ -1397,7 +1408,7 @@
           >
             <div v-for="img in editImagens" :key="img.id" class="novo-foto-slide carousel-fit-slide">
               <img :src="img.imagem_url ?? ''" alt="Foto do anúncio" />
-              <button class="novo-foto-remove" type="button" title="Remover foto" @click="removerEditImagem(img)">×</button>
+              <button class="novo-foto-remove" type="button" title="Remover foto" @click="editImagemToRemove = img">×</button>
             </div>
           </n-carousel>
           <div class="novo-foto-add-row">
@@ -2178,6 +2189,26 @@
       />
 
       <!--
+        Confirm removing a photo inside the Editar-produto modal. Photos detach
+        from the listing immediately (outside the modal's save), so this is the
+        only chance to back out.
+      -->
+      <n-modal
+        :show="editImagemToRemove !== null"
+        preset="dialog"
+        type="warning"
+        title="Remover foto?"
+        content="Remover esta foto do anúncio? Esta ação não pode ser desfeita."
+        positive-text="Remover"
+        negative-text="Cancelar"
+        :positive-button-props="{ type: 'error' }"
+        @positive-click="doRemoverEditImagemConfirmed"
+        @negative-click="editImagemToRemove = null"
+        @close="editImagemToRemove = null"
+        @mask-click="editImagemToRemove = null"
+      />
+
+      <!--
         Phase 8 — "Não recebi" confirmation. Same dialog preset as the cart-
         remove confirm above (visual consistency), but the body spells out
         the consequence: the seller gets notified and a dispute tag appears
@@ -2220,7 +2251,7 @@
         negative-text="Cancelar"
         :positive-button-props="{
           type: workflowPrompt?.kind === 'undo' ? 'warning' : 'primary',
-          disabled: workflowPrecisaCustoCorreios && custoCorreiosWorkflow == null,
+          disabled: (workflowPrecisaCustoCorreios && custoCorreiosWorkflow == null) || conferirFotoUploading,
         }"
         @positive-click="confirmarWorkflow"
         @negative-click="cancelarWorkflow"
@@ -2244,6 +2275,44 @@
             placeholder="Quanto você pagou nos Correios? (R$)"
             style="width: 100%;"
           />
+          <!--
+            Conferido: foto opcional do pedido como ele sai para entrega.
+            `capture="environment"` abre a câmera traseira direto no celular.
+            A foto fica no histórico do pedido, visível para os dois lados —
+            registro do estado real da mercadoria contra disputas com fotos
+            adulteradas por IA.
+          -->
+          <template v-if="workflowPrompt.kind === 'forward' && workflowPrompt.action === 'conferir'">
+            <input
+              id="conferir-foto-input"
+              type="file"
+              accept="image/*"
+              capture="environment"
+              style="display: none"
+              @change="onPickConferirFoto"
+            />
+            <div class="conferir-foto-bloco">
+              <p class="conferir-foto-dica">
+                📷 Tire uma foto do pedido como ele vai sair para entrega (opcional).
+                Ela fica no histórico e protege você em caso de disputa.
+              </p>
+              <div v-if="conferirFotoPreview" class="conferir-foto-preview">
+                <img :src="conferirFotoPreview" alt="Foto da conferência" />
+                <n-button size="tiny" tertiary type="error" @click="removerConferirFoto">Remover</n-button>
+              </div>
+              <n-button
+                v-else
+                size="small"
+                tertiary
+                tag="label"
+                for="conferir-foto-input"
+                :loading="conferirFotoUploading"
+                :disabled="conferirFotoUploading"
+              >
+                📷 Tirar foto do pedido
+              </n-button>
+            </div>
+          </template>
         </template>
       </n-modal>
 
@@ -2376,6 +2445,10 @@
               por <strong>{{ nomeUser(row.por) }}</strong>
               · {{ formatDataHora(row.at) }}
             </div>
+            <!-- Foto tirada na etapa (conferência) — abre em tamanho cheio. -->
+            <a v-if="row.imagem_url" :href="row.imagem_url" target="_blank" rel="noopener" class="audit-row-foto">
+              <img :src="row.imagem_url" alt="Foto da etapa" />
+            </a>
           </div>
           <div v-if="temNaoEntregue(auditoriaCompra)" class="audit-row">
             <div class="audit-row-head">
@@ -2526,7 +2599,9 @@ interface CompraItem {
   nao_entregue: boolean; nao_entregue_at: string | null; nao_entregue_note: string | null
 }
 interface EnderecoResumo { id: string; resumo: string; cep: string; nome: string | null }
-interface WorkflowStep { at: string | null; por: UserRef | null }
+// `imagem_url`: foto tirada na etapa (hoje só a conferência) — ver
+// migracao_conferido_foto.sql.
+interface WorkflowStep { at: string | null; por: UserRef | null; imagem_url?: string | null }
 interface CompraWorkflow {
   criado: WorkflowStep; pago: WorkflowStep; separado: WorkflowStep;
   conferido: WorkflowStep; entregue: WorkflowStep; cancelado: WorkflowStep;
@@ -2536,6 +2611,7 @@ interface CompraWorkflow {
 interface CompraEvento {
   acao: string; de_status: string | null; para_status: string;
   por: UserRef | null; at: string; nota: string | null;
+  imagem_url?: string | null;
 }
 interface Compra {
   id: string; status: string; total: number | null; criado_em: string;
@@ -3944,7 +4020,49 @@ function pedirAvanco(c: Compra, step: typeof workflowSteps[number]) {
   if (acaoVendaPendente.value || !step.action || !isStepActionable(c, step.key)) return
   workflowPrompt.value = { kind: 'forward', compra: c, action: step.action, label: step.label }
   custoCorreiosWorkflow.value = null
+  conferirFotoId.value = null
+  conferirFotoPreview.value = null
   workflowShow.value = true
+}
+
+// ── Foto da conferência ─────────────────────────────────────────────────────
+// Na etapa "Conferido" o vendedor pode fotografar o pedido como ele sai para
+// entrega. A foto fica presa ao evento append-only do workflow e aparece para
+// os dois lados — registro do estado real da mercadoria contra disputas com
+// fotos adulteradas por IA ("chegou impróprio para consumo"). Upload no ato da
+// escolha (mesmo padrão das fotos de anúncio); confirmar só envia o id.
+const conferirFotoId = ref<string | null>(null)
+const conferirFotoPreview = ref<string | null>(null)
+const conferirFotoUploading = ref(false)
+async function onPickConferirFoto(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  conferirFotoUploading.value = true
+  try {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    const di = getDeviceInfo()
+    const res = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${authStore.sessionToken}`,
+        'x-device-info': JSON.stringify({
+          user_agent: di.user_agent, device_type: di.device_type, screen_resolution: di.screen_resolution,
+          screen_color_depth: di.screen_color_depth, pixel_ratio: di.pixel_ratio,
+        }),
+      },
+      body: form,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data?.imagem?.id) { message.error(data?.error ?? 'Falha ao enviar a foto'); return }
+    conferirFotoId.value = data.imagem.id
+    conferirFotoPreview.value = data.imagem.imagem_url ?? ''
+  } catch { message.error('Erro ao enviar a foto') } finally { conferirFotoUploading.value = false; input.value = '' }
+}
+function removerConferirFoto() {
+  conferirFotoId.value = null
+  conferirFotoPreview.value = null
 }
 // Baixa de entrega correios = postagem: o modal pede o valor pago no balcão
 // antes de confirmar — vira o card de Frete do Gastos.
@@ -4025,16 +4143,20 @@ async function confirmarPagamentoRecebido() {
 /** Runs the confirmed change — forward (separar/conferir/entregar) or undo. */
 async function confirmarWorkflow() {
   const p = workflowPrompt.value
-  if (!p || acaoVendaPendente.value) return
+  if (!p || acaoVendaPendente.value || conferirFotoUploading.value) return
   if (workflowPrecisaCustoCorreios.value && custoCorreiosWorkflow.value == null) return
   const custo = workflowPrecisaCustoCorreios.value ? custoCorreiosWorkflow.value : null
+  const fotoConferencia = p.kind === 'forward' && p.action === 'conferir' ? conferirFotoId.value : null
   workflowShow.value = false
   acaoVendaPendente.value = p.compra.id
   try {
     const url = p.kind === 'forward'
       ? `/auth/compras/${p.compra.id}/${p.action}`
       : `/auth/compras/${p.compra.id}/reverter`
-    const r = await api.post(url, custo != null ? { frete_custo_real: custo } : {})
+    const body: Record<string, unknown> = {}
+    if (custo != null) body.frete_custo_real = custo
+    if (fotoConferencia) body.imagem_id = fotoConferencia
+    const r = await api.post(url, body)
     if (r.ok) { message.success(p.kind === 'forward' ? 'Pedido atualizado' : 'Etapa desfeita'); await irMinhasVendas() }
     else message.error('Falha ao atualizar')
   } finally { acaoVendaPendente.value = null }
@@ -4106,10 +4228,10 @@ const STATUS_LABEL_PT: Record<string, string> = {
 // The audit timeline now renders the full append-only event history (oldest →
 // newest), so undos appear as their own "Desfeito" rows rather than silently
 // rewinding the earlier steps.
-function auditoriaRows(c: Compra): Array<{ key: string; label: string; at: string | null; por: UserRef | null; tone: 'ok' | 'error' | 'muted' }> {
+function auditoriaRows(c: Compra): Array<{ key: string; label: string; at: string | null; por: UserRef | null; tone: 'ok' | 'error' | 'muted'; imagem_url: string | null }> {
   const evs = c.eventos ?? []
   if (evs.length === 0) {
-    return [{ key: 'criado', label: 'Pedido criado', at: c.criado_em, por: c.comprador, tone: 'ok' }]
+    return [{ key: 'criado', label: 'Pedido criado', at: c.criado_em, por: c.comprador, tone: 'ok', imagem_url: null }]
   }
   return evs.map((e, i) => ({
     key: `${e.acao}-${i}`,
@@ -4119,6 +4241,7 @@ function auditoriaRows(c: Compra): Array<{ key: string; label: string; at: strin
     at: e.at,
     por: e.por,
     tone: ACAO_TONE[e.acao] ?? 'ok',
+    imagem_url: e.imagem_url ?? null,
   }))
 }
 // ── Arrependimento (CDC art. 49) ────────────────────────────────────────────
@@ -4726,6 +4849,9 @@ function removerNovaImagem(i: number) {
 // sem cadastro aprovado; ver components/VendedorOnboarding.vue.
 const showVendedorOnboarding = ref(false)
 useBackButtonClose(showVendedorOnboarding)
+// F5 / pull-to-refresh não fecha o onboarding: quem está no meio do cadastro
+// (anexando documentos, conferindo requisitos) volta para onde estava.
+persistRef('mercado:vendedorOnboarding:show', showVendedorOnboarding)
 
 const showAutorizacaoModal = ref(false)
 const enviandoAutorizacao = ref(false)
@@ -5019,6 +5145,21 @@ async function recarregarAnuncios() {
     const r = await api.get('/auth/produtos/meus')
     if (r.ok) meusAnuncios.value = await r.json()
   } catch { /* the list just stays as it was */ }
+}
+
+// Photo removal detaches from the listing immediately (not on the modal's
+// save), so the × routes through the same warning-dialog pattern as the other
+// destructive acts instead of deleting on first tap.
+const editImagemToRemove = ref<ProdutoImg | null>(null)
+const editImagemRemoveOpen = computed<boolean>({
+  get: () => editImagemToRemove.value !== null,
+  set: (v) => { if (!v) editImagemToRemove.value = null },
+})
+useBackButtonClose(editImagemRemoveOpen)
+async function doRemoverEditImagemConfirmed() {
+  const img = editImagemToRemove.value
+  editImagemToRemove.value = null
+  if (img) await removerEditImagem(img)
 }
 
 async function removerEditImagem(img: ProdutoImg) {
@@ -6225,6 +6366,44 @@ $tablet: 640px
   margin-left: 28px
   font-size: 0.78rem
   color: rgba(255, 255, 255, 0.6)
+
+// Foto presa a uma etapa do workflow (conferência) — miniatura clicável que
+// abre o arquivo original em outra aba.
+.audit-row-foto
+  display: block
+  margin: 6px 0 0 28px
+  width: 96px
+
+  img
+    width: 100%
+    border-radius: 6px
+    display: block
+
+// Bloco "tirar foto do pedido" no modal de confirmação da etapa Conferido.
+.conferir-foto-bloco
+  margin-top: 10px
+
+.conferir-foto-dica
+  margin: 0 0 8px
+  font-size: 0.82rem
+  color: rgba(255, 255, 255, 0.65)
+
+.conferir-foto-preview
+  display: flex
+  align-items: flex-end
+  gap: 8px
+
+  img
+    width: 110px
+    border-radius: 6px
+    display: block
+
+// Foto da conferência no card do pedido (lado do comprador).
+.conferir-foto-registro
+  margin: 6px 0
+
+  .audit-row-foto
+    margin-left: 0
 
 .campo
   display: flex

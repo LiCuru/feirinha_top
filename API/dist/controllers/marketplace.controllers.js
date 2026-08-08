@@ -887,7 +887,10 @@ const conferirCompra = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await compraService_1.CompraService.marcarConferido(req.params.compraId, userId));
+        // Foto opcional da conferência (estado da mercadoria antes da entrega) —
+        // formato e posse da imagem validados no service.
+        const imagemId = typeof req.body?.imagem_id === 'string' ? req.body.imagem_id : null;
+        res.json(await compraService_1.CompraService.marcarConferido(req.params.compraId, userId, imagemId));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

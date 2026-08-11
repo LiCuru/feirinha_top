@@ -373,7 +373,6 @@ export const getDeviceDetailView = async (
     console.error('[DeviceDetailView] Error:', error);
     res.status(500).json({ 
       error: 'Erro ao buscar dados do dispositivo',
-      details: error.message,
     });
   }
 };

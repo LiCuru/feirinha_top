@@ -18,6 +18,53 @@ function resolveRange(range: DashboardTimeRange = {}): { start: Date; end: Date 
   return { start, end };
 }
 
+// ─── Sensitive-column redaction (BE-01/BE-02) ─────────────────────────────────
+// Deny-by-default: any column whose name matches a sensitive pattern is hidden
+// on EVERY table, so a newly added secret column is safe before anyone lists it.
+// The per-table map below is an explicit belt-and-suspenders list for columns
+// whose names don't obviously read as secret.
+const SENSITIVE_COLUMN_PATTERN =
+  /(^|_)(senha|password|secret|token|hash|backup_?codes?|recovery|otp|cpf|pix_key)(_|$)/i;
+
+const EXPLICIT_HIDDEN_COLUMNS: Record<string, string[]> = {
+  usuario: [
+    'two_factor_secret',
+    'two_factor_backup_codes',
+    'two_factor_used_backup_codes',
+    'two_factor_recovery_token',
+    'two_factor_recovery_expires',
+    'cpf',
+    'pix_key',
+    'pix_key_type',
+  ],
+  // Column names corrected against prisma/schema.prisma.
+  usuario_password:       ['senha_hash'],
+  password_reset_token:   ['token'],
+  sessao:                 ['token'],
+  two_factor_email_otp:   ['code_hash'],
+  two_factor_recovery:    ['token_hash'],
+};
+
+/** Columns of `tableName` that must never leave the server, given its real column set. */
+function hiddenColumnsFor(tableName: string, allColumns: string[]): Set<string> {
+  const hidden = new Set<string>(EXPLICIT_HIDDEN_COLUMNS[tableName] ?? []);
+  for (const col of allColumns) {
+    if (SENSITIVE_COLUMN_PATTERN.test(col)) hidden.add(col);
+  }
+  return hidden;
+}
+
+// Postgres identifiers we interpolate into raw SQL are validated against this
+// before use. Names originate from information_schema / static maps, but this
+// is cheap defence-in-depth against identifier injection (BE-14).
+const SAFE_IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
+function assertSafeIdentifier(name: string): string {
+  if (!SAFE_IDENTIFIER.test(name)) {
+    throw new Error(`Unsafe SQL identifier rejected: ${name}`);
+  }
+  return name;
+}
+
 // ─── System-wide overview ─────────────────────────────────────────────────────
 
 export interface SystemSecurityOverview {
@@ -210,25 +257,30 @@ export class SecurityDashboardService {
       `.then(r => Number(r[0]?.count ?? 0)),
 
       prisma.sessao.count({ where: { expires_at: { gt: new Date() }, revoked: false } }),
-      prisma.sessao.findMany({
+      // BE-11: aggregate in the DB instead of loading every row to count it.
+      prisma.sessao.groupBy({
+        by: ['revoked_reason'],
         where: { revoked: true, revoked_at: { gte: start, lte: end } },
-        select: { revoked_reason: true },
+        _count: { _all: true },
       }),
       prisma.sessao.count({
         where: { trusted_device: true, expires_at: { gt: new Date() }, revoked: false },
       }),
 
-      prisma.loginAttempt.findMany({
+      prisma.loginAttempt.groupBy({
+        by: ['success', 'failure_reason'],
         where: { attempt_time: { gte: start, lte: end } },
-        select: { success: true, failure_reason: true },
+        _count: { _all: true },
       }),
-      prisma.twoFactorAttempt.findMany({
+      prisma.twoFactorAttempt.groupBy({
+        by: ['success', 'failure_reason'],
         where: { created_at: { gte: start, lte: end } },
-        select: { success: true, failure_reason: true },
+        _count: { _all: true },
       }),
-      prisma.passwordResetAttempt.findMany({
+      prisma.passwordResetAttempt.groupBy({
+        by: ['success'],
         where: { attempted_at: { gte: start, lte: end } },
-        select: { success: true },
+        _count: { _all: true },
       }),
 
       prisma.usuarioLockout.count({ where: { locked_at: { gte: start, lte: end } } }),
@@ -239,10 +291,13 @@ export class SecurityDashboardService {
         distinct: ['usuario_id'],
       }),
 
-      prisma.suspiciousActivityLog.findMany({
-        where: { created_at: { gte: start, lte: end } },
-        select: { device_detail_id: true, sessao_id: true },
-      }),
+      prisma.$queryRaw<[{ total: bigint; devices: bigint; sessions: bigint }]>`
+        SELECT COUNT(*)::bigint                          AS total,
+               COUNT(DISTINCT device_detail_id)::bigint  AS devices,
+               COUNT(DISTINCT sessao_id)::bigint         AS sessions
+        FROM suspicious_activity_log
+        WHERE created_at >= ${start} AND created_at <= ${end}
+      `,
 
       prisma.usuarioForbiddenDevice.count({ where: { unforbidden: false } }),
       prisma.usuarioForbiddenDevice.count({
@@ -256,37 +311,45 @@ export class SecurityDashboardService {
     const revocationBreakdown: Record<string, number> = {};
     for (const s of revokedSessions) {
       const key = s.revoked_reason ?? 'unknown';
-      revocationBreakdown[key] = (revocationBreakdown[key] ?? 0) + 1;
+      revocationBreakdown[key] = (revocationBreakdown[key] ?? 0) + s._count._all;
     }
 
     const loginFailureBreakdown: Record<string, number> = {};
     let loginSuccessful = 0;
-    for (const a of loginAttempts) {
-      if (a.success) {
-        loginSuccessful++;
+    for (const g of loginAttempts) {
+      if (g.success) {
+        loginSuccessful += g._count._all;
       } else {
-        const key = a.failure_reason ?? 'unknown';
-        loginFailureBreakdown[key] = (loginFailureBreakdown[key] ?? 0) + 1;
+        const key = g.failure_reason ?? 'unknown';
+        loginFailureBreakdown[key] = (loginFailureBreakdown[key] ?? 0) + g._count._all;
       }
     }
 
     const tfaFailureBreakdown: Record<string, number> = {};
     let tfaSuccessful = 0;
-    for (const a of twoFactorAttempts) {
-      if (a.success) {
-        tfaSuccessful++;
+    for (const g of twoFactorAttempts) {
+      if (g.success) {
+        tfaSuccessful += g._count._all;
       } else {
-        const key = a.failure_reason ?? 'unknown';
-        tfaFailureBreakdown[key] = (tfaFailureBreakdown[key] ?? 0) + 1;
+        const key = g.failure_reason ?? 'unknown';
+        tfaFailureBreakdown[key] = (tfaFailureBreakdown[key] ?? 0) + g._count._all;
       }
     }
 
-    const prSuccessful = passwordResets.filter(p => p.success).length;
+    const prSuccessful = passwordResets
+      .filter(g => g.success)
+      .reduce((sum, g) => sum + g._count._all, 0);
 
-    const uniqueSuspiciousDevices = new Set(suspiciousEvents.map(e => e.device_detail_id)).size;
-    const uniqueSuspiciousSessions = new Set(
-      suspiciousEvents.filter(e => e.sessao_id != null).map(e => e.sessao_id!)
-    ).size;
+    const uniqueSuspiciousDevices  = Number(suspiciousEvents[0]?.devices  ?? 0);
+    const uniqueSuspiciousSessions = Number(suspiciousEvents[0]?.sessions ?? 0);
+
+    // Totals derived from the grouped aggregates (BE-11).
+    const sum = <T,>(arr: T[], f: (t: T) => number) => arr.reduce((s, x) => s + f(x), 0);
+    const revokedTotal = sum(revokedSessions, s => s._count._all);
+    const loginTotal   = sum(loginAttempts,   g => g._count._all);
+    const tfaTotal     = sum(twoFactorAttempts, g => g._count._all);
+    const prTotal      = sum(passwordResets,  g => g._count._all);
+    const suspiciousTotal = Number(suspiciousEvents[0]?.total ?? 0);
 
     return {
       range: { start, end },
@@ -305,46 +368,40 @@ export class SecurityDashboardService {
 
       sessions: {
         activeSessions,
-        revokedInPeriod: revokedSessions.length,
+        revokedInPeriod: revokedTotal,
         revocationBreakdown,
         trustedDeviceSessions,
       },
 
       loginAttempts: {
-        total: loginAttempts.length,
+        total: loginTotal,
         successful: loginSuccessful,
-        failed: loginAttempts.length - loginSuccessful,
+        failed: loginTotal - loginSuccessful,
         failureRate:
-          loginAttempts.length > 0
-            ? Math.round(
-                ((loginAttempts.length - loginSuccessful) / loginAttempts.length) * 100 * 10
-              ) / 10
+          loginTotal > 0
+            ? Math.round(((loginTotal - loginSuccessful) / loginTotal) * 100 * 10) / 10
             : 0,
         failureBreakdown: loginFailureBreakdown,
       },
 
       twoFactorAttempts: {
-        total: twoFactorAttempts.length,
+        total: tfaTotal,
         successful: tfaSuccessful,
-        failed: twoFactorAttempts.length - tfaSuccessful,
+        failed: tfaTotal - tfaSuccessful,
         failureRate:
-          twoFactorAttempts.length > 0
-            ? Math.round(
-                ((twoFactorAttempts.length - tfaSuccessful) / twoFactorAttempts.length) * 100 * 10
-              ) / 10
+          tfaTotal > 0
+            ? Math.round(((tfaTotal - tfaSuccessful) / tfaTotal) * 100 * 10) / 10
             : 0,
         failureBreakdown: tfaFailureBreakdown,
       },
 
       passwordResets: {
-        total: passwordResets.length,
+        total: prTotal,
         successful: prSuccessful,
-        failed: passwordResets.length - prSuccessful,
+        failed: prTotal - prSuccessful,
         failureRate:
-          passwordResets.length > 0
-            ? Math.round(
-                ((passwordResets.length - prSuccessful) / passwordResets.length) * 100 * 10
-              ) / 10
+          prTotal > 0
+            ? Math.round(((prTotal - prSuccessful) / prTotal) * 100 * 10) / 10
             : 0,
       },
 
@@ -355,7 +412,7 @@ export class SecurityDashboardService {
       },
 
       suspiciousActivity: {
-        total: suspiciousEvents.length,
+        total: suspiciousTotal,
         uniqueDevices: uniqueSuspiciousDevices,
         uniqueSessionsAffected: uniqueSuspiciousSessions,
       },
@@ -473,21 +530,20 @@ export class SecurityDashboardService {
   static async getLoginTimeline(range: DashboardTimeRange = {}): Promise<DailyLoginStats[]> {
     const { start, end } = resolveRange(range);
 
-    const attempts = await prisma.loginAttempt.findMany({
-      where: { attempt_time: { gte: start, lte: end } },
-      select: { success: true, attempt_time: true },
-      orderBy: { attempt_time: 'asc' },
-    });
-
-    const map: Record<string, DailyLoginStats> = {};
-    for (const a of attempts) {
-      const day = a.attempt_time.toISOString().split('T')[0];
-      if (!map[day]) map[day] = { date: day, successful: 0, failed: 0, total: 0 };
-      map[day].total++;
-      if (a.success) map[day].successful++; else map[day].failed++;
-    }
-
-    return Object.values(map);
+    // BE-11: bucket in the DB rather than loading every attempt row into memory.
+    const rows = await prisma.$queryRaw<
+      { date: string; total: number; successful: number; failed: number }[]
+    >`
+      SELECT to_char(date_trunc('day', attempt_time), 'YYYY-MM-DD') AS date,
+             COUNT(*)::int                          AS total,
+             COUNT(*) FILTER (WHERE success)::int   AS successful,
+             COUNT(*) FILTER (WHERE NOT success)::int AS failed
+      FROM login_attempt
+      WHERE attempt_time >= ${start} AND attempt_time <= ${end}
+      GROUP BY 1
+      ORDER BY 1 ASC
+    `;
+    return rows;
   }
 
   /**
@@ -498,27 +554,20 @@ export class SecurityDashboardService {
   ): Promise<DailySuspiciousStats[]> {
     const { start, end } = resolveRange(range);
 
-    const events = await prisma.suspiciousActivityLog.findMany({
-      where: { created_at: { gte: start, lte: end } },
-      select: { created_at: true, device_detail_id: true },
-      orderBy: { created_at: 'asc' },
-    });
-
-    const map: Record<string, { count: number; devices: Set<string> }> = {};
-    for (const e of events) {
-      const day = e.created_at.toISOString().split('T')[0];
-      if (!map[day]) map[day] = { count: 0, devices: new Set() };
-      map[day].count++;
-      if (e.device_detail_id) {
-        map[day].devices.add(e.device_detail_id);
-      }
-    }
-
-    return Object.entries(map).map(([date, v]) => ({
-      date,
-      count: v.count,
-      uniqueDevices: v.devices.size,
-    }));
+    // BE-11: aggregate per-day in the DB (COUNT + COUNT DISTINCT) instead of
+    // loading every event and de-duplicating device ids in JS.
+    const rows = await prisma.$queryRaw<
+      { date: string; count: number; uniqueDevices: number }[]
+    >`
+      SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS date,
+             COUNT(*)::int                             AS count,
+             COUNT(DISTINCT device_detail_id)::int     AS "uniqueDevices"
+      FROM suspicious_activity_log
+      WHERE created_at >= ${start} AND created_at <= ${end}
+      GROUP BY 1
+      ORDER BY 1 ASC
+    `;
+    return rows;
   }
 
   /**
@@ -563,6 +612,7 @@ export class SecurityDashboardService {
     const rows = await prisma.usuarioLockout.findMany({
       where: { locked_until: { gt: new Date() } },
       orderBy: { locked_at: 'desc' },
+      take: 500, // BE-11: bound the result set
       include: { usuario: { select: { email: true } } },
     });
 
@@ -785,23 +835,7 @@ export class SecurityDashboardService {
       ORDER BY kcu.ordinal_position
       LIMIT 1
     `;
-    const pkCol = pkCols[0]?.column_name ?? 'id';
-
-    // Columns that must never be sent to the client, keyed by table name.
-    const HIDDEN_COLUMNS: Record<string, string[]> = {
-      usuario: [
-        'two_factor_secret',
-        'two_factor_backup_codes',
-        'two_factor_used_backup_codes',
-        'two_factor_recovery_token',
-        'two_factor_recovery_expires',
-        'cpf',
-        'pix_key',
-        'pix_key_type',
-      ],
-      usuario_password:      ['hash'],
-      password_reset_token:  ['token_hash'],
-    };
+    const pkCol = assertSafeIdentifier(pkCols[0]?.column_name ?? 'id');
 
     // Ordered list of all columns for this table.
     const colRows = await prisma.$queryRaw<{ column_name: string }[]>`
@@ -811,8 +845,9 @@ export class SecurityDashboardService {
         AND table_name   = ${tableName}
       ORDER BY ordinal_position
     `;
-    const hidden  = new Set(HIDDEN_COLUMNS[tableName] ?? []);
-    const columns = colRows.map(c => c.column_name).filter(c => !hidden.has(c));
+    const allColumns = colRows.map(c => c.column_name);
+    const hidden  = hiddenColumnsFor(tableName, allColumns);
+    const columns = allColumns.filter(c => !hidden.has(c));
     if (!columns.length) return null;
 
     // Determine whether the PK is a UUID type so we can cast safely.
@@ -826,21 +861,29 @@ export class SecurityDashboardService {
     `;
     const pkIsUuid = (pkTypeRows[0]?.data_type ?? '').toLowerCase().includes('uuid');
 
+    // tableName is already catalogue-validated; re-assert as a SQL identifier
+    // before interpolation as defence-in-depth (BE-14).
+    const safeTable = assertSafeIdentifier(tableName);
+
     // Fetch the row. Use a safe identifier-quoting approach via format().
     const rows = pkIsUuid
       ? await prisma.$queryRaw<Record<string, unknown>[]>`
-          SELECT * FROM public.${Prisma.raw(`"${tableName}"`)}
+          SELECT * FROM public.${Prisma.raw(`"${safeTable}"`)}
           WHERE ${Prisma.raw(`"${pkCol}"`)} = ${tableId}::uuid
           LIMIT 1
         `
       : await prisma.$queryRaw<Record<string, unknown>[]>`
-          SELECT * FROM public.${Prisma.raw(`"${tableName}"`)}
+          SELECT * FROM public.${Prisma.raw(`"${safeTable}"`)}
           WHERE ${Prisma.raw(`"${pkCol}"`)} = ${tableId}
           LIMIT 1
         `;
 
     if (!rows.length) return null;
     const row = rows[0];
+
+    // BE-01: strip hidden keys from the row itself — the redaction above only
+    // filtered the column *list*, so without this the values still leave the DB.
+    for (const key of hidden) delete row[key];
 
     // ── Virtual FK columns for the usuario table ──────────────────────────────
     // The history tables (usuario_nomes, usuario_two_factor_enabled,
@@ -969,10 +1012,13 @@ export class SecurityDashboardService {
         // Try each candidate label column in priority order.
         for (const labelCol of labelCols) {
           try {
+            const safeLabelCol   = assertSafeIdentifier(labelCol);
+            const safeForeignTbl  = assertSafeIdentifier(fk.foreign_table);
+            const safeForeignCol  = assertSafeIdentifier(fk.foreign_column);
             const labelRows = await prisma.$queryRaw<Record<string, unknown>[]>`
-              SELECT ${Prisma.raw(`"${labelCol}"`)}
-              FROM public.${Prisma.raw(`"${fk.foreign_table}"`)}
-              WHERE ${Prisma.raw(`"${fk.foreign_column}"`)} = ${String(rawVal)}::uuid
+              SELECT ${Prisma.raw(`"${safeLabelCol}"`)}
+              FROM public.${Prisma.raw(`"${safeForeignTbl}"`)}
+              WHERE ${Prisma.raw(`"${safeForeignCol}"`)} = ${String(rawVal)}::uuid
               LIMIT 1
             `;
             const label = labelRows[0]?.[labelCol];
@@ -1070,8 +1116,13 @@ export class SecurityDashboardService {
     if (filters.httpMethod)     where.http_method      = filters.httpMethod;
     if (filters.statusCode != null) where.status_code  = filters.statusCode;
     if (filters.endpoint)       where.endpoint         = { contains: filters.endpoint, mode: 'insensitive' };
+    // BE-09: filter tableName in the query (via the nested relation) so `take`
+    // applies to already-filtered rows, not to a page that's then trimmed.
+    if (filters.tableName) {
+      where.tabela_modificada = { is: { tabela: { is: { nome: filters.tableName } } } };
+    }
 
-    let rows = await prisma.userActivityLog.findMany({
+    const rows = await prisma.userActivityLog.findMany({
       where,
       orderBy: { timestamp: 'desc' },
       take: limit,
@@ -1081,27 +1132,10 @@ export class SecurityDashboardService {
       },
     });
 
-    // Filter by tableName after fetching (since it's a nested field)
-    if (filters.tableName) {
-      rows = rows.filter(r => r.tabela_modificada?.tabela?.nome === filters.tableName);
-    }
-
     return rows.map(r => {
       const tableId = r.tabela_modificada?.id_na_tabela_modificada ?? null;
       const tableName = r.tabela_modificada?.tabela?.nome ?? null;
-      
-      // Debug logging for specific table
-      if (tableName === 'usuario_lockout' && !tableId) {
-        console.warn('[getActivityLogs] Missing tableId for usuario_lockout:', {
-          activityLogId: r.id,
-          tabelaModificada: r.tabela_modificada ? {
-            id: r.tabela_modificada.id,
-            id_na_tabela_modificada: r.tabela_modificada.id_na_tabela_modificada,
-            tabela_id: (r.tabela_modificada as any).tabela_id,
-          } : null,
-        });
-      }
-      
+
       return {
         id:             r.id,
         timestamp:      r.timestamp,
@@ -1233,6 +1267,17 @@ export class SecurityDashboardService {
     if (filters.reviewed === 'true') where.reviewed_by = { not: null };
     if (filters.reviewed === 'false') where.reviewed_by = null;
 
+    // BE-09: the IP lives on the related sessao, so resolve the matching session
+    // ids up front and constrain the query — applying `take` AFTER the join,
+    // not after slicing a page. An empty match correctly yields no rows.
+    if (filters.ipAddress) {
+      const sessionsWithIp = await prisma.sessao.findMany({
+        where: { ip_address: filters.ipAddress },
+        select: { id: true },
+      });
+      where.sessao_id = { in: sessionsWithIp.map(s => s.id) };
+    }
+
     const rows = await prisma.suspiciousActivityLog.findMany({
       where,
       orderBy: { created_at: 'desc' },
@@ -1242,19 +1287,7 @@ export class SecurityDashboardService {
       },
     });
 
-    // Filter by ipAddress if needed (it's in related tables, so we need a different approach)
-    let filteredRows = rows;
-    if (filters.ipAddress) {
-      const sessionsWithIp = await prisma.sessao.findMany({
-        where: { ip_address: filters.ipAddress },
-        select: { id: true },
-      });
-      const sessionIds = new Set(sessionsWithIp.map(s => s.id));
-      
-      filteredRows = rows.filter(r => r.sessao_id && sessionIds.has(r.sessao_id));
-    }
-
-    return filteredRows.map(r => ({
+    return rows.map(r => ({
       id: r.id,
       createdAt: r.created_at,
       deviceDetailId: r.device_detail_id,

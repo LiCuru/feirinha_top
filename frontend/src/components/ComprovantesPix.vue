@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { NCollapse, NCollapseItem } from 'naive-ui'
 import { api } from '../utils/api'
 
 // Histórico APPEND-ONLY dos comprovantes do Pix manual — comprador e vendedor
@@ -18,8 +19,22 @@ interface ComprovanteItem {
   enviado_em: string
   is_pdf?: boolean
   conferido?: boolean
+  /** Repasses: o produtor recusou este comprovante (errado/ilegível). */
+  rejeitado_em?: string | null
 }
-const props = defineProps<{ comprovantes: ComprovanteItem[]; pago: boolean }>()
+const props = defineProps<{
+  comprovantes: ComprovanteItem[]
+  pago: boolean
+  /**
+   * Mostra os comprovantes já abertos, sem o dropdown. Em Meus repasses o
+   * comprovante é a prova que a pessoa precisa olhar ANTES de confirmar que o
+   * dinheiro caiu — esconder atrás de um toque a mais convida a confirmar sem
+   * ver. Nas telas de pedido ele segue recolhido (é anexo, não decisão).
+   */
+  semDropdown?: boolean
+  /** Centraliza o comprovante (imagem, título e metadados). */
+  centralizado?: boolean
+}>()
 
 function formatData(s: string): string {
   return s ? new Date(s).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
@@ -31,6 +46,24 @@ const titulo = computed(() =>
 )
 /** O comprovante que respaldou a baixa: o mais recente entre os conferidos. */
 const idxConferido = computed(() => props.comprovantes.findIndex((c) => c.conferido))
+/**
+ * O que está em avaliação: o mais recente ainda não recusado (a lista vem do
+ * servidor do mais novo para o mais velho). Recusar um faz o próximo enviado
+ * assumir esse lugar — os recusados ficam abaixo, como histórico.
+ */
+const idxEmAvaliacao = computed(() => props.comprovantes.findIndex((c) => !c.rejeitado_em))
+
+/**
+ * Ordem de exibição. No modo aberto a lista é invertida (o servidor manda do
+ * mais novo para o mais velho): o histórico recusado fica em cima e o que está
+ * em avaliação por último — encostado nos botões de confirmar/recusar, que são
+ * exatamente a decisão sobre ele. Cada item leva o índice ORIGINAL junto,
+ * porque é por ele que as urls resolvidas e as tags são endereçadas.
+ */
+const lista = computed(() => {
+  const itens = props.comprovantes.map((cp, i) => ({ cp, i }))
+  return props.semDropdown ? itens.reverse() : itens
+})
 
 // url resolvida por índice: data-URI passa direto; caminho /auth vira blob.
 const resolvidas = ref<Record<number, string | null>>({})
@@ -66,39 +99,113 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
 </script>
 
 <template>
-  <n-collapse v-if="comprovantes.length > 0" style="margin: 6px 0;" @click.stop>
-    <n-collapse-item :title="titulo" name="comprovantes">
-      <div v-for="(cp, i) in comprovantes" :key="`${cp.enviado_em}-${i}`" class="cp-item">
+  <div
+    v-if="comprovantes.length > 0"
+    class="cp-raiz"
+    :class="{ 'cp-centro': centralizado, 'cp-aberto': semDropdown }"
+    @click.stop
+  >
+    <!-- Sem dropdown não há cabeçalho: o comprovante fala por si, e cada item
+         já diz a data do envio. Os dois caminhos compartilham o mesmo `v-for`
+         — o container é que muda (div solto ou collapse). -->
+    <component :is="semDropdown ? 'div' : NCollapse">
+      <component
+        :is="semDropdown ? 'div' : NCollapseItem"
+        v-bind="semDropdown ? {} : { title: titulo, name: 'comprovantes' }"
+      >
+      <div
+        v-for="{ cp, i } in lista"
+        :key="`${cp.enviado_em}-${i}`"
+        class="cp-item"
+        :class="{ 'cp-rejeitado': !!cp.rejeitado_em }"
+      >
         <div class="cp-meta">
-          {{ formatData(cp.enviado_em) }}
+          {{ semDropdown ? `Data do envio ${formatData(cp.enviado_em)}` : formatData(cp.enviado_em) }}
           <n-tag v-if="i === idxConferido" size="tiny" type="success" round>conferido na baixa</n-tag>
-          <n-tag v-else-if="pago && !cp.conferido" size="tiny" round>após a confirmação</n-tag>
+          <n-tag v-else-if="pago && !cp.conferido && !cp.rejeitado_em" size="tiny" round>após a confirmação</n-tag>
         </div>
-        <n-button
-          v-if="cp.is_pdf && resolvidas[i]"
-          size="small"
-          tag="a"
-          :href="resolvidas[i] ?? undefined"
-          download="comprovante.pdf"
-        >
-          ⬇️ Baixar comprovante (PDF)
-        </n-button>
-        <img
-          v-else-if="!cp.is_pdf && resolvidas[i]"
-          :src="resolvidas[i] ?? undefined"
-          alt="Comprovante do Pix"
-          class="cp-img"
-        />
-        <span v-else-if="cp.imagem_url && resolvidas[i] === undefined" class="cp-meta">Carregando…</span>
-        <span v-else class="cp-meta">Comprovante indisponível</span>
+        <!-- O wrapper encolhe até o tamanho do comprovante (inline-block), para
+             a etiqueta de estado pousar no canto da IMAGEM e não da coluna. -->
+        <div class="cp-midia">
+          <n-tag v-if="semDropdown && cp.rejeitado_em" size="small" type="error" round class="cp-tag-estado">
+            inválido em {{ formatData(cp.rejeitado_em) }}
+          </n-tag>
+          <n-tag
+            v-else-if="semDropdown && i === idxEmAvaliacao && !pago"
+            size="small"
+            type="warning"
+            round
+            class="cp-tag-estado"
+          >
+            aguardando confirmação
+          </n-tag>
+          <n-button
+            v-if="cp.is_pdf && resolvidas[i]"
+            size="small"
+            tag="a"
+            :href="resolvidas[i] ?? undefined"
+            download="comprovante.pdf"
+          >
+            ⬇️ Baixar comprovante (PDF)
+          </n-button>
+          <img
+            v-else-if="!cp.is_pdf && resolvidas[i]"
+            :src="resolvidas[i] ?? undefined"
+            alt="Comprovante do Pix"
+            class="cp-img"
+          />
+          <span v-else-if="cp.imagem_url && resolvidas[i] === undefined" class="cp-meta">Carregando…</span>
+          <span v-else class="cp-meta">Comprovante indisponível</span>
+        </div>
       </div>
-    </n-collapse-item>
-  </n-collapse>
+      </component>
+    </component>
+  </div>
 </template>
 
 <style scoped>
 .cp-item { margin-bottom: 12px; }
 .cp-item:last-child { margin-bottom: 0; }
 .cp-meta { font-size: 12px; opacity: 0.75; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
-.cp-img { max-width: 100%; border-radius: 6px; }
+.cp-img { max-width: 100%; border-radius: 6px; display: block; margin: 0 auto; }
+
+/* Moldura do comprovante — é ela que a etiqueta de estado ancora pelo canto
+   superior direito. Largura DEFINIDA de propósito: com `inline-block` a caixa
+   encolhe para caber no conteúdo, e aí o `max-width: 100%` da imagem resolve
+   contra uma largura que ainda não existe — as duas colapsam para zero e o
+   comprovante some. Com 100% (limitado no modo aberto) a conta fecha. */
+.cp-midia { position: relative; display: block; width: 100%; }
+.cp-tag-estado {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+/* Recusado continua visível (é histórico: prova do que o grupo mandou e do que
+   foi recusado), mas apagado e menor, para o que está em avaliação ficar na
+   frente. O que encolhe é a MOLDURA, senão a etiqueta descolaria da imagem. */
+.cp-rejeitado { opacity: 0.5; }
+.cp-rejeitado .cp-img { filter: grayscale(1); }
+.cp-aberto .cp-rejeitado .cp-midia { max-width: 180px; }
+
+.cp-raiz { margin: 6px 0; }
+
+/* Modo aberto (sem dropdown): o comprovante ganha ar em volta — 40px acima
+   para separá-lo do bloco de vendas, 20px abaixo para descolar dos botões de
+   confirmar/recusar, que decidem sobre ele. */
+.cp-aberto { margin: 40px 0 20px; }
+
+/* Centralizado: imagem, título e metadados no eixo da coluna. */
+.cp-centro { text-align: center; }
+.cp-centro .cp-meta { justify-content: center; }
+
+/* No modo aberto a data fica numa linha e a tag de estado logo abaixo dela,
+   coladas em cima do comprovante — a etiqueta pertence à imagem, não à data. */
+.cp-aberto .cp-meta { flex-direction: column; gap: 4px; }
+/* Um teto para o comprovante não ocupar a tela inteira; a moldura fica com a
+   largura da imagem, que é onde a etiqueta se ancora. */
+.cp-aberto .cp-midia { max-width: 320px; margin: 0 auto; }
+.cp-centro .cp-img { display: block; margin-left: auto; margin-right: auto; }
 </style>

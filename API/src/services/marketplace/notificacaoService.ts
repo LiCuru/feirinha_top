@@ -17,10 +17,12 @@ const PUSH_URLS: Record<string, (refId: string | null) => string> = {
     comprovante_recebido: (id) => (id ? `/mercado?venda=${id}` : '/mercado?aba=vendas'),
     pedido_pago: (id) => (id ? `/mercado?compra=${id}` : '/mercado?aba=compras'),
     baixa_lembrete: () => '/mercado?aba=vendas',
-    // Rateio grupo→produtor: o produtor confirma o recebimento em Finanças
-    // (lente pessoal); o admin é avisado da confirmação.
-    repasse_pago: () => '/gastos',
-    repasse_confirmado: () => '/gastos',
+    // Rateio grupo→produtor: repasses agora têm aba própria (/repasses). O
+    // produtor confirma/recusa em "Meus repasses"; o admin gerencia em
+    // "Repasses do grupo" e é avisado da confirmação ou da recusa.
+    repasse_pago: () => '/repasses',
+    repasse_confirmado: () => '/repasses',
+    repasse_comprovante_rejeitado: () => '/repasses',
 };
 
 export interface CreateNotificacaoInput {

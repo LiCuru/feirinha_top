@@ -91,7 +91,7 @@ const detectAndLogIPSpoofing = async (req, res, next) => {
                 data: {
                     sessao_id: req.sessionId,
                     device_detail_id: deviceDetailId,
-                    risk_score: 80, // High risk score for IP spoofing
+                    risk_score: 8, // FE-02: 0-10 scale (was 80 on legacy 0-100 scale)
                     reason: `IP spoofing attempt: ${detection.reason}`,
                     auto_action_taken: null, // No automatic action (yet)
                 },
@@ -136,7 +136,7 @@ async function checkAndLogIPSpoofing(req, sessionId) {
                 data: {
                     sessao_id: sessionId,
                     device_detail_id: deviceDetailId,
-                    risk_score: 80,
+                    risk_score: 8, // FE-02: 0-10 scale
                     reason: `IP spoofing: ${detection.reason}`,
                     auto_action_taken: null,
                 },

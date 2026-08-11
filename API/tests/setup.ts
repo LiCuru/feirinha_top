@@ -68,6 +68,8 @@ export class TestSetup {
       await prisma.twoFactorEmailOtp.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.usuarioForbiddenDevice.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.usuarioLockout.deleteMany({ where: { usuario_id: { in: ids } } });
+      // admin_action_log.admin_id is ON DELETE RESTRICT — clear audit rows for these users first
+      await prisma.adminActionLog.deleteMany({ where: { admin_id: { in: ids } } });
       await prisma.sessaoDetail.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.sessao.deleteMany({ where: { usuario_id: { in: ids } } });
       await prisma.loginAttempt.deleteMany({ where: { usuario_id: { in: ids } } });

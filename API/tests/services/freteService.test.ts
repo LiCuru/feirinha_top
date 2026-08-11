@@ -216,6 +216,11 @@ describe('Checkout com frete', () => {
             unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 100, quantidade_inicial: 3 }],
         } as any, g.id);
         const tipoId = (created as any).variantes[0].id;
+        // Anúncio de grupo só fica à venda com o endosso do grupo (aprovado_em).
+        await prisma.produtoVenda.updateMany({
+            where: { grupo_vendedor_id: g.id, aprovado_em: null },
+            data: { aprovado_em: new Date(), aprovado_por: vendedor.id },
+        });
 
         const compra = await CompraService.create(comprador.id, {
             produto_unidade_tipo_id: tipoId,

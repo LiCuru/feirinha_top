@@ -2,28 +2,62 @@
 import { computed, onMounted, ref } from 'vue'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import { enviarComprovanteRepasseArquivo } from '../utils/comprovante'
 import { grupoContexto } from '../stores/GrupoContexto'
 import { acessoDe } from '../stores/GrupoPermissoes'
 import ComprovantesPix from './ComprovantesPix.vue'
+import TituloSticky from './TituloSticky.vue'
 
-// Rateio grupo→produtor do Pix manual — as duas pontas num componente só:
-//  • LENTE DE GRUPO (admin com financeiro/visualizar|gerenciar): pendências
-//    por produtor (derivadas dos splits congelados, só compras com a janela
-//    do CDC vencida) + lotes pagos com seus comprovantes;
-//  • LENTE PESSOAL (produtor): lotes recebidos e o botão Confirmar — quem
-//    confirma é quem vê o dinheiro na própria conta, o mesmo invariante da
-//    baixa do comprador.
-// Comprovantes reusam o ComprovantesPix (proxy autenticado; o selo
-// "conferido" aqui é selado pela confirmação do produtor).
+// Rateio grupo→produtor do Pix manual — duas faces num componente só, agora
+// alternadas por um menu inferior (estilo Mercado):
+//  • REPASSES DO GRUPO (lente de grupo, admin com financeiro): pendências por
+//    produtor (splits congelados, só compras com a janela do CDC vencida) e
+//    lotes já pagos. O admin paga escaneando o QR / copiando o Pix e ENVIA o
+//    comprovante — isso registra o pagamento e muda o status num passo só.
+//  • MEUS REPASSES (lente pessoal do produtor): lotes recebidos, onde ele
+//    confirma o recebimento OU marca um comprovante como inválido.
 
+interface PendenciaCompra {
+  compra_id: string
+  valor: number
+  entregue_em?: string | null
+  liberado_em?: string | null
+}
 interface Pendencia {
   produtor: { id: string; nome: string | null } | null
   produtor_id: string
   pix_key: string | null
   total: number
-  compras: { compra_id: string; valor: number }[]
+  compras: PendenciaCompra[]
   copia_cola: string | null
+  qr_code_base64: string | null
+}
+interface Comprovante {
+  id: string
+  imagem_url: string | null
+  enviado_em: string
+  is_pdf?: boolean
+  conferido?: boolean
+  rejeitado_em?: string | null
+  motivo?: string | null
+}
+interface VendaItem {
+  titulo: string | null
+  rotulo: string | null
+  unidade: string | null
+  quantidade: number
+  preco_unitario: number
+  meu: boolean            // pertence a este produtor (destaque)
+}
+interface Venda {
+  compra_id: string
+  valor: number           // quinhão deste produtor nesta venda (destaque)
+  comprador: { id: string; nome: string | null } | null
+  data: string | null
+  total: number | null
+  status: string | null
+  itens: VendaItem[]
 }
 interface Lote {
   id: string
@@ -33,35 +67,42 @@ interface Lote {
   pago_por: { id: string; nome: string | null } | null
   pago_em: string
   confirmado_em: string | null
-  compras: { compra_id: string; valor: number }[]
-  comprovantes: { imagem_url: string | null; enviado_em: string; is_pdf?: boolean; conferido?: boolean }[]
+  compras: Venda[]
+  comprovantes: Comprovante[]
 }
 
+type Modo = 'grupo' | 'meus'
+
 const message = useMessage()
-const ehLenteGrupo = computed(() => !!grupoContexto.value?.id)
+const podeVerLenteGrupo = computed(() => !!grupoContexto.value?.id)
+const modo = ref<Modo>(podeVerLenteGrupo.value ? 'grupo' : 'meus')
+const ehLenteGrupo = computed(() => modo.value === 'grupo')
 const podeGerenciar = computed(() => acessoDe('financeiro') === 'gerenciar')
 
 const pendencias = ref<Pendencia[]>([])
 const lotes = ref<Lote[]>([])
 const carregando = ref(false)
 const semAcesso = ref(false)
-const pagando = ref<string | null>(null)
-const confirmando = ref<string | null>(null)
-const enviandoComprovante = ref<string | null>(null)
+const enviando = ref<string | null>(null)     // produtor_id (pendência) ou lote_id
+const confirmando = ref<string | null>(null)   // lote_id
+const rejeitando = ref<string | null>(null)     // comprovante_id
 
 function formatBRL(v: number): string {
   return `R$ ${v.toFixed(2).replace('.', ',')}`
 }
-function formatData(s: string | null): string {
+function formatData(s: string | null | undefined): string {
   return s ? new Date(s).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
+}
+function nomeComprador(c: { nome: string | null } | null): string {
+  return c?.nome ?? 'Comprador'
 }
 
 async function carregar() {
   carregando.value = true
   semAcesso.value = false
   try {
-    if (ehLenteGrupo.value) {
-      const gid = grupoContexto.value!.id
+    if (modo.value === 'grupo' && grupoContexto.value?.id) {
+      const gid = grupoContexto.value.id
       const [rp, rl] = await Promise.all([
         api.get(`/auth/grupos/${gid}/repasses/pendencias`),
         api.get(`/auth/grupos/${gid}/repasses`),
@@ -70,6 +111,7 @@ async function carregar() {
       pendencias.value = rp.ok ? await rp.json() : []
       lotes.value = rl.ok ? await rl.json() : []
     } else {
+      pendencias.value = []
       const r = await api.get('/auth/repasses-lote/meus')
       lotes.value = r.ok ? await r.json() : []
     }
@@ -77,34 +119,60 @@ async function carregar() {
 }
 onMounted(carregar)
 
+function setModo(m: Modo) {
+  if (modo.value === m) return
+  modo.value = m
+  carregar()
+}
+
 async function copiar(texto: string) {
   try { await navigator.clipboard.writeText(texto); message.success('Copiado') }
   catch { message.error('Não foi possível copiar') }
 }
 
-async function registrarPagamento(p: Pendencia) {
-  pagando.value = p.produtor_id
+function abrirSeletor(id: string) {
+  document.getElementById(id)?.click()
+}
+
+// Enviar comprovante numa pendência = registrar o pagamento (cria o lote) E
+// anexar o comprovante num passo só. Substitui o antigo "Registrar pagamento".
+async function enviarComprovantePendencia(p: Pendencia, ev: Event) {
+  const input = ev.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || !grupoContexto.value?.id) return
+  enviando.value = p.produtor_id
   try {
-    const resp = await api.post(`/auth/grupos/${grupoContexto.value!.id}/repasses`, {
+    const resp = await api.post(`/auth/grupos/${grupoContexto.value.id}/repasses`, {
       produtor_id: p.produtor_id,
       compra_ids: p.compras.map((c) => c.compra_id),
     })
     if (!resp.ok) {
       const body = await resp.json().catch(() => ({}))
-      message.error(body.error ?? 'Não foi possível registrar o repasse')
+      message.error(body.error ?? 'Não foi possível registrar o pagamento')
       return
     }
-    message.success('Repasse registrado — anexe o comprovante do Pix.')
+    const lote = await resp.json()
+    const up = await enviarComprovanteRepasseArquivo(lote.id, file)
+    if (!up.ok) {
+      const body = await up.json().catch(() => ({}))
+      message.error(body.error ?? 'Pagamento registrado, mas falhou anexar o comprovante — anexe pela lista de lotes abaixo.')
+    } else {
+      message.success('Pagamento registrado e comprovante enviado — o produtor foi avisado.')
+    }
     await carregar()
-  } finally { pagando.value = null }
+  } catch {
+    message.error('Falha ao registrar o pagamento')
+  } finally { enviando.value = null }
 }
 
-async function enviarComprovante(loteId: string, ev: Event) {
+// Anexar mais um comprovante a um lote já existente (admin).
+async function enviarComprovanteLote(loteId: string, ev: Event) {
   const input = ev.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
-  enviandoComprovante.value = loteId
+  enviando.value = loteId
   try {
     const resp = await enviarComprovanteRepasseArquivo(loteId, file)
     if (!resp.ok) {
@@ -116,7 +184,52 @@ async function enviarComprovante(loteId: string, ev: Event) {
     await carregar()
   } catch {
     message.error('Falha ao enviar o comprovante')
-  } finally { enviandoComprovante.value = null }
+  } finally { enviando.value = null }
+}
+
+// Confirmar recebimento é irreversível e diz ao grupo "o dinheiro caiu" — vale
+// um passo a mais antes. A flag do modal é separada do payload: derivar o
+// `show` do payload esvazia o conteúdo no meio da animação de saída e parece um
+// segundo diálogo (mesmo problema já corrigido no diálogo de pagamento).
+const confirmarShow = ref(false)
+const loteParaConfirmar = ref<Lote | null>(null)
+useBackButtonClose(confirmarShow)
+
+const textoConfirmacao = computed(() => {
+  const l = loteParaConfirmar.value
+  if (!l) return ''
+  return `Confirme só depois de ver ${formatBRL(l.valor)} de ${l.grupo?.nome ?? 'o grupo'} na sua conta.`
+    + ' O grupo será avisado de que o repasse chegou, e isso não pode ser desfeito.'
+})
+
+function abrirConfirmacao(lote: Lote) {
+  loteParaConfirmar.value = lote
+  confirmarShow.value = true
+}
+
+function confirmarPeloModal() {
+  const lote = loteParaConfirmar.value
+  confirmarShow.value = false
+  if (lote) void confirmarRecebimento(lote)
+}
+
+/**
+ * O comprovante que o botão "Comprovante inválido" recusa: o mais recente
+ * ainda não recusado (o servidor manda do mais novo para o mais velho). É o
+ * que está à vista logo acima do botão.
+ */
+function comprovanteAtivo(l: Lote): Comprovante | null {
+  return l.comprovantes.find((c) => !c.rejeitado_em) ?? null
+}
+
+/**
+ * Recusou o comprovante e ainda não chegou outro → não dá para confirmar: quem
+ * disse que a prova não serve não pode, no toque seguinte, dá-la por boa. Lote
+ * sem comprovante nenhum segue confirmável (Pix combinado por fora). O servidor
+ * aplica a mesma regra — aqui é só para explicar antes de o toque falhar.
+ */
+function aguardandoNovoComprovante(l: Lote): boolean {
+  return l.comprovantes.length > 0 && !comprovanteAtivo(l)
 }
 
 async function confirmarRecebimento(lote: Lote) {
@@ -133,104 +246,387 @@ async function confirmarRecebimento(lote: Lote) {
   } finally { confirmando.value = null }
 }
 
-const visivel = computed(() =>
-  !semAcesso.value && (ehLenteGrupo.value || lotes.value.length > 0))
+// Produtor marca um comprovante como inválido (errado/ilegível) antes de confirmar.
+async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
+  rejeitando.value = comp.id
+  try {
+    const resp = await api.post(`/auth/repasses-lote/${lote.id}/comprovante/${comp.id}/rejeitar`, {})
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({}))
+      message.error(body.error ?? 'Não foi possível marcar como inválido')
+      return
+    }
+    message.success('Comprovante marcado como inválido — o grupo foi avisado.')
+    await carregar()
+  } finally { rejeitando.value = null }
+}
 </script>
 
 <template>
-  <div v-if="visivel" class="repasses">
-    <div class="repasses-titulo">── Repasses do grupo ──</div>
-
-    <!-- LENTE DE GRUPO: pendências por produtor -->
-    <template v-if="ehLenteGrupo">
-      <n-spin v-if="carregando" size="small" />
-      <template v-else>
-        <n-empty
-          v-if="pendencias.length === 0 && lotes.length === 0"
-          description="Nenhum repasse pendente — as vendas do grupo liberadas já foram todas repassadas."
-          size="small"
-        />
-        <div v-for="p in pendencias" :key="p.produtor_id" class="repasse-card">
-          <div class="repasse-linha">
-            <strong>{{ p.produtor?.nome ?? 'Produtor' }}</strong>
-            <span class="repasse-valor">{{ formatBRL(p.total) }}</span>
-          </div>
-          <div class="repasse-sub">{{ p.compras.length }} venda{{ p.compras.length > 1 ? 's' : '' }} liberada{{ p.compras.length > 1 ? 's' : '' }}</div>
-          <div v-if="p.copia_cola" class="repasse-acoes">
-            <n-button size="small" @click="copiar(p.copia_cola!)">📋 Copiar Pix ({{ formatBRL(p.total) }})</n-button>
-          </div>
-          <div v-else class="repasse-sub">Produtor sem chave Pix registrada na venda — combine o pagamento e registre aqui.</div>
-          <n-button
-            v-if="podeGerenciar"
-            size="small"
-            type="primary"
-            :loading="pagando === p.produtor_id"
-            style="margin-top: 6px;"
-            @click="registrarPagamento(p)"
-          >
-            Registrar pagamento
-          </n-button>
-        </div>
-      </template>
-    </template>
-
-    <!-- Lotes (admin vê os do grupo; produtor vê os seus) -->
-    <div v-for="l in lotes" :key="l.id" class="repasse-card">
-      <div class="repasse-linha">
-        <strong>{{ ehLenteGrupo ? (l.produtor?.nome ?? 'Produtor') : (l.grupo?.nome ?? 'Grupo') }}</strong>
-        <span class="repasse-valor">{{ formatBRL(l.valor) }}</span>
-      </div>
-      <div class="repasse-sub">
-        Pago {{ formatData(l.pago_em) }} por {{ l.pago_por?.nome ?? '—' }} ·
-        {{ l.compras.length }} venda{{ l.compras.length > 1 ? 's' : '' }}
-        <n-tag v-if="l.confirmado_em" size="tiny" type="success" round>recebimento confirmado {{ formatData(l.confirmado_em) }}</n-tag>
-        <n-tag v-else size="tiny" type="warning" round>aguardando confirmação do produtor</n-tag>
-      </div>
-
-      <ComprovantesPix :comprovantes="l.comprovantes" :pago="!!l.confirmado_em" />
-
-      <!-- Admin: anexar comprovante enquanto não confirmado -->
-      <template v-if="ehLenteGrupo && podeGerenciar && !l.confirmado_em">
-        <input
-          type="file"
-          accept="image/*,application/pdf"
-          style="display: none;"
-          :id="`repasse-file-${l.id}`"
-          @change="enviarComprovante(l.id, $event)"
-        />
-        <n-button
-          size="small"
-          :loading="enviandoComprovante === l.id"
-          @click="($event.currentTarget as HTMLElement)?.parentElement?.querySelector<HTMLInputElement>(`#repasse-file-${l.id}`)?.click()"
-        >
-          📎 {{ l.comprovantes.length ? 'Anexar outro comprovante' : 'Anexar comprovante do Pix' }}
-        </n-button>
-      </template>
-
-      <!-- Produtor: confirmar recebimento -->
-      <n-button
-        v-if="!ehLenteGrupo && !l.confirmado_em"
-        size="small"
-        type="primary"
-        :loading="confirmando === l.id"
-        style="margin-top: 6px;"
-        @click="confirmarRecebimento(l)"
-      >
-        ✓ Confirmar recebimento
-      </n-button>
-      <div v-if="!ehLenteGrupo && !l.confirmado_em" class="repasse-sub" style="margin-top: 4px;">
-        Confirme só depois de ver o valor na sua conta.
-      </div>
+  <div class="repasses">
+    <div class="container">
+      <TituloSticky :texto="ehLenteGrupo ? 'Repasses do grupo' : 'Meus repasses'" />
     </div>
+
+    <div class="container">
+      <!-- ─── REPASSES DO GRUPO (lente de grupo) ─────────────────────────── -->
+      <template v-if="ehLenteGrupo">
+        <n-spin v-if="carregando" size="small" />
+        <template v-else-if="semAcesso">
+          <n-empty description="Você não tem acesso financeiro a este grupo." size="small" />
+        </template>
+        <template v-else>
+          <n-empty
+            v-if="pendencias.length === 0 && lotes.length === 0"
+            description="Nenhum repasse pendente — as vendas do grupo liberadas já foram todas repassadas."
+            size="small"
+          />
+
+          <!-- Pendências por produtor -->
+          <div v-for="p in pendencias" :key="p.produtor_id" class="repasse-card">
+            <div class="repasse-linha">
+              <strong>{{ p.produtor?.nome ?? 'Produtor' }}</strong>
+              <span class="repasse-valor">{{ formatBRL(p.total) }}</span>
+            </div>
+
+            <!-- Vendas liberadas num dropdown -->
+            <n-collapse class="repasse-vendas">
+              <n-collapse-item :title="`${p.compras.length} venda${p.compras.length > 1 ? 's' : ''} liberada${p.compras.length > 1 ? 's' : ''}`">
+                <div v-for="(c, i) in p.compras" :key="c.compra_id" class="repasse-venda-linha">
+                  <span>Venda {{ i + 1 }}<template v-if="c.liberado_em"> · liberada {{ formatData(c.liberado_em) }}</template></span>
+                  <span class="repasse-valor">{{ formatBRL(c.valor) }}</span>
+                </div>
+              </n-collapse-item>
+            </n-collapse>
+
+            <!-- Pagar: QR + copia-e-cola -->
+            <template v-if="p.copia_cola">
+              <div class="repasse-pix">
+                <img v-if="p.qr_code_base64" :src="p.qr_code_base64" class="pix-qr" alt="QR Code Pix do repasse" />
+                <n-button size="small" @click="copiar(p.copia_cola!)">📋 Copiar Pix ({{ formatBRL(p.total) }})</n-button>
+              </div>
+            </template>
+            <div v-else class="repasse-sub">Produtor sem chave Pix na venda — combine o pagamento e anexe o comprovante.</div>
+
+            <!-- Enviar comprovante = registrar pagamento (num passo) -->
+            <template v-if="podeGerenciar">
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                style="display: none;"
+                :id="`pend-file-${p.produtor_id}`"
+                @change="enviarComprovantePendencia(p, $event)"
+              />
+              <n-button
+                class="btn-pagar"
+                size="small"
+                type="primary"
+                :loading="enviando === p.produtor_id"
+                style="margin-top: 8px;"
+                @click="abrirSeletor(`pend-file-${p.produtor_id}`)"
+              >
+                📎 Enviar comprovante e registrar pagamento
+              </n-button>
+            </template>
+          </div>
+
+          <!-- Lotes já pagos do grupo -->
+          <div v-for="l in lotes" :key="l.id" class="repasse-card">
+            <div class="repasse-linha">
+              <strong>{{ l.produtor?.nome ?? 'Produtor' }}</strong>
+              <span class="repasse-valor">{{ formatBRL(l.valor) }}</span>
+            </div>
+            <div class="repasse-sub">
+              Pago {{ formatData(l.pago_em) }} por {{ l.pago_por?.nome ?? '—' }} ·
+              {{ l.compras.length }} venda{{ l.compras.length > 1 ? 's' : '' }}
+              <n-tag v-if="l.confirmado_em" size="tiny" type="success" round>recebimento confirmado {{ formatData(l.confirmado_em) }}</n-tag>
+              <n-tag v-else size="tiny" type="warning" round>aguardando confirmação do produtor</n-tag>
+            </div>
+
+            <ComprovantesPix :comprovantes="l.comprovantes" :pago="!!l.confirmado_em" />
+
+            <template v-if="podeGerenciar && !l.confirmado_em">
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                style="display: none;"
+                :id="`lote-file-${l.id}`"
+                @change="enviarComprovanteLote(l.id, $event)"
+              />
+              <n-button
+                size="small"
+                :loading="enviando === l.id"
+                style="margin-top: 6px;"
+                @click="abrirSeletor(`lote-file-${l.id}`)"
+              >
+                📎 {{ l.comprovantes.length ? 'Anexar outro comprovante' : 'Anexar comprovante do Pix' }}
+              </n-button>
+            </template>
+          </div>
+        </template>
+      </template>
+
+      <!-- ─── MEUS REPASSES (lente pessoal do produtor) ──────────────────── -->
+      <template v-else>
+        <n-spin v-if="carregando" size="small" />
+        <template v-else>
+          <n-empty
+            v-if="lotes.length === 0"
+            description="Você ainda não tem repasses de nenhum grupo."
+            size="small"
+          />
+          <div v-for="l in lotes" :key="l.id" class="repasse-card">
+            <!-- Cabeçalho centralizado: de quem veio e quando caiu, com o total
+                 logo abaixo. A data mora aqui, não na linha de baixo. -->
+            <div class="repasse-cabecalho">
+              <div class="repasse-titulo">{{ l.grupo?.nome ?? 'Grupo' }} · {{ formatData(l.pago_em) }}</div>
+              <div class="repasse-total">
+                <span class="repasse-contagem">{{ l.compras.length }} venda{{ l.compras.length > 1 ? 's' : '' }}</span>
+                <span class="total-rotulo">TOTAL</span> {{ formatBRL(l.valor) }}
+              </div>
+            </div>
+            <!-- Quem pagou e em que pé está, na mesma linha, centralizados. -->
+            <div class="repasse-sub repasse-sub-centro">
+              <span class="pago-info">Pago por {{ l.pago_por?.nome ?? '—' }}</span>
+              <n-tag v-if="l.confirmado_em" size="tiny" type="success" round>você confirmou {{ formatData(l.confirmado_em) }}</n-tag>
+              <n-tag v-else size="tiny" type="warning" round>aguardando confirmação</n-tag>
+            </div>
+
+            <!-- Detalhe de cada venda: o que foi comprado e por quem, com a sua
+                 parte destacada (o quinhão e as linhas que são deste produtor). -->
+            <n-collapse class="repasse-vendas">
+              <n-collapse-item v-for="v in l.compras" :key="v.compra_id">
+                <template #header>
+                  <div class="venda-header">
+                    <span class="venda-comprador">{{ nomeComprador(v.comprador) }}</span>
+                    <span class="repasse-valor destaque">{{ formatBRL(v.valor) }}</span>
+                  </div>
+                </template>
+                <div class="repasse-sub">
+                  {{ formatData(v.data) }}
+                  <template v-if="v.total != null"> · pedido {{ formatBRL(v.total) }}</template>
+                  · {{ v.itens.length }} {{ v.itens.length === 1 ? 'item' : 'itens' }}
+                </div>
+                <ul class="venda-itens">
+                  <li
+                    v-for="(it, i) in v.itens"
+                    :key="i"
+                    class="venda-item"
+                    :class="{ meu: it.meu }"
+                  >
+                    <span class="venda-item-nome">
+                      {{ it.titulo || 'Item' }}<template v-if="it.rotulo"> · {{ it.rotulo }}</template>
+                    </span>
+                    <span class="venda-item-qtd">
+                      {{ it.quantidade }}{{ it.unidade ? ' ' + it.unidade : '' }} × {{ formatBRL(it.preco_unitario) }}
+                    </span>
+                    <n-tag v-if="it.meu" size="tiny" type="success" round>seu</n-tag>
+                  </li>
+                </ul>
+              </n-collapse-item>
+            </n-collapse>
+
+            <!-- Aqui o comprovante é a prova que se olha ANTES de confirmar, então
+                 fica aberto e centralizado — não atrás de um dropdown. -->
+            <ComprovantesPix
+              :comprovantes="l.comprovantes"
+              :pago="!!l.confirmado_em"
+              sem-dropdown
+              centralizado
+            />
+
+            <template v-if="!l.confirmado_em">
+              <!-- As duas saídas possíveis lado a lado: recebi, ou o comprovante
+                   não presta. -->
+              <div class="repasse-acoes">
+                <n-button
+                  size="small"
+                  type="primary"
+                  class="btn-acao"
+                  :loading="confirmando === l.id"
+                  :disabled="aguardandoNovoComprovante(l)"
+                  @click="abrirConfirmacao(l)"
+                >
+                  ✓ Confirmar recebimento
+                </n-button>
+
+                <n-popconfirm
+                  v-if="comprovanteAtivo(l)"
+                  @positive-click="rejeitarComprovante(l, comprovanteAtivo(l)!)"
+                >
+                  <template #trigger>
+                    <n-button size="small" type="error" class="btn-acao" :loading="rejeitando === comprovanteAtivo(l)?.id">
+                      ✕ Comprovante inválido
+                    </n-button>
+                  </template>
+                  Marcar este comprovante como inválido? O grupo será avisado para anexar um correto.
+                </n-popconfirm>
+              </div>
+              <!-- Os recusados ficam no histórico logo acima (apagados, com a
+                   data da recusa); aqui só o porquê de o botão estar travado. -->
+              <div v-if="aguardandoNovoComprovante(l)" class="repasse-sub repasse-sub-centro">
+                Comprovante marcado como inválido — o grupo foi avisado. Assim que anexarem outro,
+                ele aparece aqui para você avaliar.
+              </div>
+            </template>
+          </div>
+        </template>
+      </template>
+    </div>
+
+    <!-- Confirmação do recebimento. Fecha no botão voltar do celular, como os
+         outros modais do app. -->
+    <n-modal
+      v-model:show="confirmarShow"
+      preset="dialog"
+      type="success"
+      title="Confirmar recebimento?"
+      :content="textoConfirmacao"
+      positive-text="Já recebi, confirmar"
+      negative-text="Cancelar"
+      @positive-click="confirmarPeloModal"
+    />
+
+    <!-- Menu inferior — alterna entre as duas faces (só quando a lente de grupo
+         está disponível; um produtor solo vê apenas "Meus repasses"). -->
+    <Teleport v-if="podeVerLenteGrupo" to="#app-bottom-slot">
+      <div class="bottom-action-bar" :class="{ 'lens-grupo': !!grupoContexto }">
+        <button class="bottom-action-btn" :class="{ active: modo === 'grupo' }" @click="setModo('grupo')">
+          <n-icon :size="20">
+            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3Zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3Zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5Zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5Z"/></svg>
+          </n-icon>
+          <span>Repasses do grupo</span>
+        </button>
+        <button class="bottom-action-btn" :class="{ active: modo === 'meus' }" @click="setModo('meus')">
+          <n-icon :size="20">
+            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4Zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4Z"/></svg>
+          </n-icon>
+          <span>Meus repasses</span>
+        </button>
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <style scoped>
-.repasses { margin: 18px 0; }
-.repasses-titulo { text-align: center; opacity: 0.6; font-size: 13px; margin-bottom: 10px; }
+/* All text in this tab is white; muted lines use reduced opacity, i.e. a white
+   variant, rather than a different hue. */
+.repasses { margin: 18px 0; color: #fff; }
+.repasses, .repasses :deep(*) { color: #fff; }
+
+/* Same width-cap as the other tabs so the content stays under the top menu. */
+.container { width: 100vw; margin: auto; }
+@media (min-width: 640px) { .container { width: 45rem; margin: auto; } }
+@media (min-width: 900px) { .container { width: 45rem; margin: auto; } }
+
 .repasse-card { border-radius: 10px; padding: 12px; margin-bottom: 10px; background: rgba(127, 127, 127, 0.08); }
 .repasse-linha { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .repasse-valor { font-weight: 700; }
 .repasse-sub { font-size: 12px; opacity: 0.75; margin: 4px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.repasse-acoes { margin-top: 6px; }
+.repasse-vendas { margin: 4px 0; }
+.repasse-venda-linha { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 2px 0; }
+.repasse-rejeitar { margin-top: 6px; }
+
+/* Confirmar recebimento × comprovante inválido, lado a lado. */
+.repasse-acoes {
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+
+/* "Pago …" em verde: é a informação de que o dinheiro saiu do grupo. Precisa de
+   dois níveis de seletor para vencer o `.repasses :deep(*) { color: #fff }`. */
+.repasse-sub .pago-info { color: #7fe7c4; }
+
+/* Subtítulo do lote: linha única centralizada (o `.repasse-sub` base alinha à
+   esquerda e continua assim nas outras telas). */
+.repasse-sub-centro { justify-content: center; text-align: center; }
+
+/* Cabeçalho do lote (Meus repasses): quem pagou e quando, com o TOTAL embaixo. */
+.repasse-cabecalho { text-align: center; margin-bottom: 8px; }
+.repasse-cabecalho .repasse-titulo { font-size: 1.15rem; font-weight: 700; line-height: 1.3; }
+/* A contagem abre a linha do TOTAL, em branco e peso normal — grande o
+   bastante para se ler junto, sem disputar com o valor. O afastamento é
+   margem, não espaços: HTML colapsa espaços repetidos num só. */
+.repasse-cabecalho .repasse-contagem { color: #fff; font-size: 15.6px; font-weight: 400; opacity: 0.75; margin-right: 3rem; }
+.repasse-cabecalho .repasse-total { color: #7fe7c4; font-size: 1.05rem; font-weight: 700; margin-top: 2px; }
+.repasse-cabecalho .total-rotulo { font-size: 0.72rem; letter-spacing: 0.08em; opacity: 0.8; margin-right: 4px; }
+
+/* Texto preto e em negrito nos dois botões de decisão — o fundo deles é
+   colorido (verde e vermelho), então a regra branca geral não serve. */
+.repasses :deep(.btn-acao),
+.repasses :deep(.btn-acao *) { color: #000 !important; font-weight: 700; }
+
+/* Sale-detail card (Meus Repasses): buyer + items, this producer's share and
+   own lines highlighted. */
+.venda-header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; width: 100%; padding-right: 8px; }
+.venda-comprador { font-weight: 600; }
+/* O quinhão de cada venda não compete com o TOTAL do cabeçalho: mesma cor,
+   peso normal. */
+.repasse-valor.destaque { color: #7fe7c4; font-weight: 400; }
+.venda-itens { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.venda-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 13px; padding: 4px 6px; border-radius: 6px; }
+.venda-item.meu { background: rgba(127, 231, 196, 0.12); border-left: 3px solid #7fe7c4; }
+.venda-item-nome { flex: 1 1 60%; font-weight: 500; }
+.venda-item-qtd { color: #fff; opacity: 0.7; font-size: 12px; }
+
+/* Pix QR + copia-e-cola block. */
+.repasse-pix { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 8px 0; }
+.pix-qr { width: 200px; max-width: 60vw; margin: 0 auto; border-radius: 8px; background: #fff; padding: 6px; }
+
+/* The payment button keeps a black font on its coloured background. */
+.repasses :deep(.btn-pagar),
+.repasses :deep(.btn-pagar *) { color: #000 !important; }
+
+/* Bottom menu — same shape as MinhasPlantas' bottom bar, as a two-option
+   toggle (Mercado style: active gets a green accent + top edge line). */
+.bottom-action-bar {
+  width: 100%;
+  background-color: rgb(24, 24, 28);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  justify-content: space-evenly;
+  align-items: stretch;
+  height: 64px;
+}
+@media (min-width: 640px) { .bottom-action-bar { max-width: 45rem; margin: 0 auto; } }
+.bottom-action-btn {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 0.72rem;
+  font-family: inherit;
+  padding: 0;
+  transition: background-color 0.15s, color 0.15s;
+}
+.bottom-action-btn::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background-color: transparent;
+  transition: background-color 0.15s;
+}
+.bottom-action-btn:hover { background-color: rgba(255, 255, 255, 0.06); color: #fff; }
+.bottom-action-btn:active { background-color: rgba(255, 255, 255, 0.1); }
+.bottom-action-btn.active { color: #7fe7c4; }
+.bottom-action-btn.active::before { background-color: #7fe7c4; }
+
+/* Sob a lente de grupo o acento vira o âmbar do topo, como no Mercado — esta
+   tela é justamente uma das que se usa atuando como grupo. */
+.bottom-action-bar.lens-grupo .bottom-action-btn.active { color: #e8a24a; }
+.bottom-action-bar.lens-grupo .bottom-action-btn.active::before { background-color: #e8a24a; }
 </style>

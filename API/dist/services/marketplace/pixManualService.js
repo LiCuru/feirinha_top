@@ -17,9 +17,13 @@
  * Iniciação do Pix): payload estático, GUI br.gov.bcb.pix, CRC16-CCITT.
  * Qualquer app de banco lê tanto o QR quanto o copia-e-cola.
  */
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.PixManualService = void 0;
 const efiPixService_1 = require("./efiPixService");
+const qrcode_1 = __importDefault(require("qrcode"));
 /** Um campo TLV do EMV: id (2 dígitos) + tamanho (2 dígitos) + valor. */
 function emv(id, value) {
     return `${id}${String(value.length).padStart(2, '0')}${value}`;
@@ -78,6 +82,21 @@ class PixManualService {
             emv('62', emv('05', ref)) +
             '6304';
         return semCrc + crc16(semCrc);
+    }
+    /**
+     * Renderiza um copia-e-cola (BR Code) como PNG data-URL para exibir o QR
+     * escaneável direto no app — mesma forma do `qr_code_base64` das cobranças
+     * Efí, para o front reusar o `<img class="pix-qr">`. Retorna null em falha
+     * (o copia-e-cola de texto continua servindo).
+     */
+    static async montarQrCodeBase64(copiaCola) {
+        try {
+            return await qrcode_1.default.toDataURL(copiaCola, { errorCorrectionLevel: 'M', margin: 1, width: 240 });
+        }
+        catch (err) {
+            console.error('[PixManual] montarQrCodeBase64 falhou:', err?.message);
+            return null;
+        }
     }
     /**
      * "Cobrança" manual com a mesma forma da cobrança Efí, para o CompraService

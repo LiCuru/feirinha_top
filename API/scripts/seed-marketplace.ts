@@ -87,6 +87,12 @@
  * the seed previously created (cascade-wise) and starts fresh.
  */
 
+/// <reference types="multer" />
+// ↑ O grafo de imports daqui chega em ImageService, que anota
+// `Express.Multer.File`. Nada neste script usa multer em runtime, mas o
+// tsconfig fixa `types: ["node"]`, então sem esta linha a augmentação não é
+// carregada e o ts-node se recusa a compilar o seed inteiro.
+
 import * as dotenv from 'dotenv';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -156,6 +162,7 @@ import { ProcessamentoService } from '../src/services/processamento/processament
 import { GastoService } from '../src/services/gasto/gastoService';
 import { GrupoService } from '../src/services/grupo/grupoService';
 import { RepasseService } from '../src/services/marketplace/repasseService';
+import { GrupoRepasseService } from '../src/services/marketplace/grupoRepasseService';
 import { DenunciaService } from '../src/services/social/denunciaService';
 
 const RESET = process.argv.includes('--reset');
@@ -296,7 +303,7 @@ const counters = {
     compras_entregue: 0, compras_nao_entregue: 0, compras_reembolsado: 0,
     compras_cancelado: 0, compras_cart: 0, compras_multi_item: 0,
     comprovantes: 0, baixas_manuais: 0, pix_expirados: 0, custos_postagem: 0,
-    entregas_historico: 0,
+    entregas_historico: 0, repasses_pendencias: 0, repasses_lotes: 0,
     reviews_produto: 0, reviews_vendedor: 0, comentarios: 0,
     chats: 0, mensagens: 0,
     grupos: 0, grupo_grants: 0, grupo_lancamentos: 0,
@@ -1990,6 +1997,99 @@ async function seedEntregasHistorico(
     });
 }
 
+/** O anúncio do grupo com este título (o mais recente, se houver homônimos). */
+async function anuncioDoGrupo(grupoId: string, titulo: string): Promise<string | null> {
+    const t = await prisma.produtoTitulo.findFirst({
+        where: { titulo, produto: { grupo_vendedor_id: grupoId } },
+        orderBy: { created_at: 'desc' },
+        select: { produto_id: true },
+    });
+    return t?.produto_id ?? null;
+}
+
+// Observação que marca os lotes deste seed — é ela que dá a idempotência da
+// fase, então re-execuções não mexem em lotes criados à mão pelo app.
+const REPASSE_SEED_OBS = 'Pix do repasse feito pelo app do banco (seed).';
+
+/**
+ * Repasses grupo → produtor (Pix manual). Enche as DUAS pontas da tela:
+ *
+ *   • PENDÊNCIAS ("repasses a fazer", lente de grupo): vendas do grupo
+ *     entregues, pagas e com a janela do CDC já vencida que ainda não têm
+ *     linha de `repasse`. É o que o admin financeiro vê para pagar.
+ *   • LOTES AGUARDANDO CONFIRMAÇÃO ("Meus repasses", lente pessoal): já pagos,
+ *     com comprovante anexado e sem confirmação — é onde o produtor confere o
+ *     comprovante e confirma o recebimento (ou marca como inválido).
+ *
+ * As vendas nascem entregues no PASSADO porque `seedEntregaHistorica` recua os
+ * eventos e a `liberacao_prevista` junto: entregue hoje ficaria dentro da
+ * janela de arrependimento e não viraria pendência nenhuma.
+ *
+ * Na Associação quem produz é o José (cesta, feijão) e a Maria (farinha), então
+ * é com esses dois logins que "Meus repasses" tem conteúdo.
+ */
+async function seedRepassesGrupo(
+    ids: { maria: string; carlos: string; duda: string; pedro: string; lia: string },
+    enderecos: { pedroEndereco: string; liaEndereco: string },
+): Promise<void> {
+    const { maria, carlos, duda, pedro, lia } = ids;
+    const { pedroEndereco, liaEndereco } = enderecos;
+
+    const grupoNome = await prisma.grupoNome.findFirst({ where: { nome: GRUPO_NOME }, select: { grupo_id: true } });
+    if (!grupoNome) { substep('Associação não existe — pulando os repasses'); return; }
+    const grupoId = grupoNome.grupo_id;
+
+    const jaTem = await prisma.grupoRepasseLote.count({ where: { observacao: REPASSE_SEED_OBS } });
+    if (jaTem > 0) { substep('repasses do grupo já semeados — pulando'); return; }
+
+    const [cesta, farinha, feijao] = await Promise.all([
+        anuncioDoGrupo(grupoId, 'Cesta de Couve da Associação'),
+        anuncioDoGrupo(grupoId, 'Farinha de Mandioca Artesanal (1kg)'),
+        anuncioDoGrupo(grupoId, 'Feijão do Mutirão'),
+    ]);
+    if (!cesta || !farinha) { substep('anúncios do grupo não encontrados — pulando os repasses'); return; }
+
+    // Seis vendas do grupo já liberadas. Quase todas misturam produtores (a
+    // cesta/feijão do José com a farinha da Maria), que é como a feira fecha
+    // de verdade: um carrinho, uma compra, dois quinhões a repassar.
+    const base = { grupoId, buyerId: pedro, enderecoId: pedroEndereco };
+    substep('vendas do grupo já liberadas (viram pendências de repasse)…');
+    await seedEntregaHistorica({ ...base, itens: [{ produtoId: cesta, quantidade: 2 }, { produtoId: farinha, quantidade: 1 }], freteMetodo: 'local', separadorId: maria, conferenteId: maria, entregadorId: carlos, diasAtras: 26 });
+    await seedEntregaHistorica({ ...base, itens: [{ produtoId: cesta, quantidade: 1 }, ...(feijao ? [{ produtoId: feijao, quantidade: 2 }] : [])], freteMetodo: 'local', separadorId: maria, conferenteId: maria, entregadorId: carlos, diasAtras: 21 });
+    await seedEntregaHistorica({ ...base, itens: [{ produtoId: farinha, quantidade: 2 }], freteMetodo: 'local', separadorId: maria, conferenteId: maria, entregadorId: carlos, diasAtras: 16 });
+    await seedEntregaHistorica({ ...base, itens: [{ produtoId: cesta, quantidade: 1 }, { produtoId: farinha, quantidade: 1 }], freteMetodo: 'local', separadorId: maria, conferenteId: maria, entregadorId: carlos, diasAtras: 11 });
+    // Lia mora fora da área presencial — as dela vão de Correios.
+    await seedEntregaHistorica({ grupoId, buyerId: lia, enderecoId: liaEndereco, itens: [{ produtoId: farinha, quantidade: 1 }], freteMetodo: 'correios', separadorId: maria, conferenteId: maria, entregadorId: duda, diasAtras: 31 });
+    await seedEntregaHistorica({ grupoId, buyerId: lia, enderecoId: liaEndereco, itens: [{ produtoId: farinha, quantidade: 3 }], freteMetodo: 'correios', separadorId: maria, conferenteId: maria, entregadorId: duda, diasAtras: 19 });
+
+    // Agora paga PARTE delas, pela mesma porta do app (o serviço valida janela,
+    // status e quinhão), deixando o resto na fila. Um lote por produtor, com
+    // comprovante anexado e SEM confirmação: é esse o estado que "Meus
+    // repasses" mostra com o botão de confirmar e o de recusar.
+    const pendentes = await GrupoRepasseService.pendencias(grupoId, maria);
+    counters.repasses_pendencias = pendentes.length;
+    for (const p of pendentes as Array<{ produtor_id: string; compras: Array<{ compra_id: string }> }>) {
+        // Só as duas mais antigas de cada produtor viram lote — o restante
+        // continua como "a repassar" na tela do grupo.
+        const paraPagar = p.compras.slice(-2).map((c) => c.compra_id);
+        if (paraPagar.length === 0) continue;
+        const lote: { id: string } = await GrupoRepasseService.pagar(grupoId, maria, {
+            produtor_id: p.produtor_id,
+            compra_ids: paraPagar,
+            observacao: REPASSE_SEED_OBS,
+        });
+        // Comprovante como data-URI (mesma tática das fotos): o front abre
+        // data: direto, sem passar pelo proxy autenticado de imagem.
+        const img = await prisma.imagem.create({
+            data: { imagem_url: placeholderDataUri('receipt', 7000 + counters.repasses_lotes), uploaded_by: maria },
+        });
+        counters.imagens++;
+        await GrupoRepasseService.anexarComprovante(lote.id, maria, img.id);
+        counters.repasses_lotes++;
+        substep(`lote pago + comprovante (${paraPagar.length} venda[s]) aguardando confirmação do produtor`);
+    }
+}
+
 // ─── Preservação de fotos reais no --reset ───────────────────────────────────
 // O seed cria fotos apontando para LoremFlickr (URLs descartáveis). Qualquer
 // OUTRA imagem dos usuários semeados foi enviada de verdade pelo app (upload
@@ -2585,6 +2685,20 @@ async function main(): Promise<void> {
         { pedroEndereco, liaEndereco },
     );
 
+    // ── Fase repasses do grupo ──────────────────────────────────────────────
+    // Depois das entregas (reusa os mesmos anúncios e entregadores) e antes do
+    // bail, com guarda própria: pendências para o admin pagar + lotes pagos
+    // aguardando a confirmação do produtor em "Meus repasses".
+    step('Fase repasses: pendências do grupo + lotes a confirmar…');
+    await seedRepassesGrupo(
+        {
+            maria, pedro, lia,
+            carlos: byEmail['carlos.entregador@example.com'],
+            duda:   byEmail['duda.entregadora@example.com'],
+        },
+        { pedroEndereco, liaEndereco },
+    );
+
     if (comprasAntes > 0 && FORCE_ORDERS) {
         console.log(`[seed-marketplace] ${comprasAntes} compra(s) já existentes — --force-orders: semeando a matriz por cima.`);
     }
@@ -2910,6 +3024,8 @@ function printSummary(): void {
     console.log(`    gastos registrados      : ${counters.gastos}`);
     console.log(`    nomes populares         : ${counters.nomes_populares}`);
     console.log(`    horários definidos      : ${counters.horarios}`);
+    console.log(`    repasses a fazer        : ${counters.repasses_pendencias} produtor(es) com pendência`);
+    console.log(`    lotes a confirmar       : ${counters.repasses_lotes}  (Meus repasses: entre como José ou Maria)`);
     console.log(`    endereços de entrega    : ${counters.enderecos}`);
     console.log( '    compras por status:');
     console.log(`       pending              : ${counters.compras_pending}`);

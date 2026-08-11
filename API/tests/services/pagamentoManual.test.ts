@@ -148,6 +148,9 @@ describe('comprovante anexado à compra', () => {
             select: { id: true, imagem_url: true },
         });
     }
+    // Comprovantes são servidos por proxy autenticado (não pela URL crua do storage).
+    const proxyUrl = (compraId: string, imagemId: string) =>
+        `/auth/compras/${compraId}/comprovantes/${imagemId}/arquivo`;
 
     it('comprador anexa (e "troca") o comprovante — histórico append-only; os dois lados veem', async () => {
         const p = await novoProdutoComum();
@@ -158,22 +161,22 @@ describe('comprovante anexado à compra', () => {
         });
         const img1 = await imagemDe(comprador.id);
         const r1: any = await CompraService.anexarComprovante(c.id, comprador.id, img1.id);
-        expect(r1.pix.comprovante?.imagem_url).toBe(img1.imagem_url);
+        expect(r1.pix.comprovante?.imagem_url).toBe(proxyUrl(c.id, img1.id));
         expect(r1.pix.comprovantes).toHaveLength(1);
 
         // "Trocar" enquanto pending (foto ruim → manda outra) = APPEND: o
         // mais recente vira o vigente, mas o anterior fica no histórico.
         const img2 = await imagemDe(comprador.id);
         const r2: any = await CompraService.anexarComprovante(c.id, comprador.id, img2.id);
-        expect(r2.pix.comprovante?.imagem_url).toBe(img2.imagem_url);
+        expect(r2.pix.comprovante?.imagem_url).toBe(proxyUrl(c.id, img2.id));
         expect(r2.pix.comprovantes).toHaveLength(2);
-        expect(r2.pix.comprovantes.map((x: any) => x.imagem_url)).toEqual([img2.imagem_url, img1.imagem_url]);
+        expect(r2.pix.comprovantes.map((x: any) => x.imagem_url)).toEqual([proxyUrl(c.id, img2.id), proxyUrl(c.id, img1.id)]);
         // Pendente: nada foi conferido ainda.
         expect(r2.pix.comprovantes.every((x: any) => x.conferido === false)).toBe(true);
 
         // O vendedor vê o comprovante (e o histórico) no payload da venda.
         const doVendedor: any = await CompraService.getById(c.id, vendedor.id);
-        expect(doVendedor.pix.comprovante?.imagem_url).toBe(img2.imagem_url);
+        expect(doVendedor.pix.comprovante?.imagem_url).toBe(proxyUrl(c.id, img2.id));
         expect(doVendedor.pix.comprovantes).toHaveLength(2);
     });
 
@@ -233,7 +236,7 @@ describe('comprovante anexado à compra', () => {
 
         const r: any = await CompraService.getById(c.id, comprador.id);
         expect(r.pix.comprovantes).toHaveLength(1);
-        expect(r.pix.comprovantes[0].imagem_url).toBe(antes.imagem_url);
+        expect(r.pix.comprovantes[0].imagem_url).toBe(proxyUrl(c.id, antes.id));
         expect(r.pix.comprovantes[0].conferido).toBe(true);
     });
 

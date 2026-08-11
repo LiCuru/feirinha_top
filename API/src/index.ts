@@ -126,7 +126,7 @@ import {
     requestGrupoVendedorAutorizacao, getGrupoVendedorAutorizacaoStatus, listGrupoVendedorAutorizacoes,
     approveGrupoVendedorAutorizacao, rejectGrupoVendedorAutorizacao, revokeGrupoVendedorAutorizacao,
     getGrupoRepassePendencias, listGrupoRepasses, pagarGrupoRepasse, enviarComprovanteRepasse,
-    confirmarGrupoRepasse, meusRepasses, baixarComprovanteRepasse,
+    confirmarGrupoRepasse, meusRepasses, baixarComprovanteRepasse, rejeitarComprovanteRepasse,
     listVendedorAutorizacoes, approveVendedorAutorizacao, rejectVendedorAutorizacao, revokeVendedorAutorizacao,
     purgeVendedorAutorizacaoDocs,
     avaliarFrete, getPlataformaComissao, setPlataformaComissao,
@@ -264,7 +264,7 @@ import { authenticateSession, optionalAuth, authenticateStream } from './middlew
 import { verifyDevice } from './middleware/deviceVerification';
 
 // Import admin authorization middleware
-import { requireAdmin, requireGrant } from './middleware/adminAuth';
+import { requireAdmin, requireGrant, requireSecurityRead } from './middleware/adminAuth';
 
 // Import activity logging middleware
 import { initRequestContext, activityLogger } from './middleware/activityLogger';
@@ -283,6 +283,7 @@ import { sessionCleanupService } from './services/infra/sessionCleanupService';
 import { passwordResetTokenCleanupService } from './services/infra/passwordResetTokenCleanupService';
 import { devolucaoAutoAceiteService } from './services/marketplace/devolucaoAutoAceiteService';
 import { baixaLembreteService } from './services/marketplace/baixaLembreteService';
+import { securityLogCleanupService } from './services/infra/securityLogCleanupService';
 import { getVapidKey, subscribePush, unsubscribePush } from './controllers/push.controllers';
 require('dotenv').config({path:__dirname+'/./../../.env'})
 
@@ -935,6 +936,7 @@ taskRouter.get   ('/auth/grupos/:grupoId/repasses',            ...A,            
 taskRouter.post  ('/auth/grupos/:grupoId/repasses',            ...A,                                     pagarGrupoRepasse);
 taskRouter.post  ('/auth/repasses-lote/:loteId/comprovante/arquivo', ...A, uploadImageLimiter, uploadComprovante.single('file'), enviarComprovanteRepasse);
 taskRouter.post  ('/auth/repasses-lote/:loteId/confirmar',     ...A,                                     confirmarGrupoRepasse);
+taskRouter.post  ('/auth/repasses-lote/:loteId/comprovante/:comprovanteId/rejeitar', ...A,             rejeitarComprovanteRepasse);
 taskRouter.get   ('/auth/repasses-lote/meus',                  ...A,                                     meusRepasses);
 taskRouter.get   ('/auth/repasses-lote/:loteId/comprovantes/:imagemId/arquivo', ...A,                    baixarComprovanteRepasse);
 taskRouter.get   ('/auth/grupo-vendedor/autorizacao',                  ...A, requireGrant('moderacao', 'gerenciar'), listGrupoVendedorAutorizacoes);
@@ -1368,65 +1370,65 @@ taskRouter.get('/grupos/username/:username_slug',
 taskRouter.patch('/usuarios/me/perfil-publico', ...A, setMeuPerfilPublico);
 
 // ─── Security dashboard routes (admin only) ───────────────────────────────────
-taskRouter.get('/admin/security/overview',            authenticateSession, requireAdmin, monitorThreats, getSystemOverview);
-taskRouter.get('/admin/security/risk-users',          authenticateSession, requireAdmin, monitorThreats, getTopRiskUsers);
-taskRouter.get('/admin/security/login-timeline',      authenticateSession, requireAdmin, monitorThreats, getLoginTimeline);
-taskRouter.get('/admin/security/suspicious-timeline', authenticateSession, requireAdmin, monitorThreats, getSuspiciousTimeline);
-taskRouter.get('/admin/security/revoked-sessions',    authenticateSession, requireAdmin, monitorThreats, getRecentlyRevokedSessions);
-taskRouter.get('/admin/security/lockouts',            authenticateSession, requireAdmin, monitorThreats, getActiveLockouts);
-taskRouter.get('/admin/security/blacklisted-devices', authenticateSession, requireAdmin, monitorThreats, getActiveForbiddenDevices);
-taskRouter.get('/admin/security/device/:deviceId',      authenticateSession, requireAdmin, monitorThreats, getDeviceDetail);
-taskRouter.get('/admin/security/device-detail-view/:id', authenticateSession, requireAdmin, monitorThreats, getDeviceDetailView);
-taskRouter.get('/admin/security/two-factor-attempts', authenticateSession, requireAdmin, monitorThreats, getTwoFactorAttempts);
-taskRouter.get('/admin/security/suspicious-activities', authenticateSession, requireAdmin, monitorThreats, getSuspiciousActivities);
-taskRouter.get('/admin/security/activity-logs',              authenticateSession, requireAdmin, monitorThreats, getActivityLogs);
-taskRouter.get('/admin/security/activity-logs/user-suggestions',  authenticateSession, requireAdmin, monitorThreats, getActivityLogUserSuggestions);
-taskRouter.get('/admin/security/activity-logs/table-suggestions', authenticateSession, requireAdmin, monitorThreats, getActivityLogTableSuggestions);
-taskRouter.get('/admin/security/suspicious-activity-logs',        authenticateSession, requireAdmin, monitorThreats, getSuspiciousActivityLogs);
-taskRouter.get('/admin/security/suspicious-activity-logs/reason-suggestions', authenticateSession, requireAdmin, monitorThreats, getSuspiciousActivityReasonSuggestions);
-taskRouter.put('/admin/security/suspicious-activity/:id/review', authenticateSession, requireAdmin, monitorThreats, reviewSuspiciousActivity);
-taskRouter.get('/admin/security/auto-action-logs',                authenticateSession, requireAdmin, monitorThreats, getAutoActionLogs);
-taskRouter.get('/admin/security/auto-action-logs/type-suggestions', authenticateSession, requireAdmin, monitorThreats, getAutoActionTypeSuggestions);
-taskRouter.put('/admin/security/auto-action/:id/review',          authenticateSession, requireAdmin, monitorThreats, reviewAutoAction);
-taskRouter.get('/admin/security/usuario/:usuarioId',         authenticateSession, requireAdmin, monitorThreats, getUserDetail);
-taskRouter.get('/admin/security/record/:tableName/:tableId', authenticateSession, requireAdmin, monitorThreats, getTableRecord);
-taskRouter.get('/admin/security/users/:usuarioId',           authenticateSession, requireAdmin, monitorThreats, getUserSecurityProfile);
+taskRouter.get('/admin/security/overview',            authenticateSession, requireSecurityRead, monitorThreats, getSystemOverview);
+taskRouter.get('/admin/security/risk-users',          authenticateSession, requireSecurityRead, monitorThreats, getTopRiskUsers);
+taskRouter.get('/admin/security/login-timeline',      authenticateSession, requireSecurityRead, monitorThreats, getLoginTimeline);
+taskRouter.get('/admin/security/suspicious-timeline', authenticateSession, requireSecurityRead, monitorThreats, getSuspiciousTimeline);
+taskRouter.get('/admin/security/revoked-sessions',    authenticateSession, requireSecurityRead, monitorThreats, getRecentlyRevokedSessions);
+taskRouter.get('/admin/security/lockouts',            authenticateSession, requireSecurityRead, monitorThreats, getActiveLockouts);
+taskRouter.get('/admin/security/blacklisted-devices', authenticateSession, requireSecurityRead, monitorThreats, getActiveForbiddenDevices);
+taskRouter.get('/admin/security/device/:deviceId',      authenticateSession, requireSecurityRead, monitorThreats, getDeviceDetail);
+taskRouter.get('/admin/security/device-detail-view/:id', authenticateSession, requireSecurityRead, monitorThreats, getDeviceDetailView);
+taskRouter.get('/admin/security/two-factor-attempts', authenticateSession, requireSecurityRead, monitorThreats, getTwoFactorAttempts);
+taskRouter.get('/admin/security/suspicious-activities', authenticateSession, requireSecurityRead, monitorThreats, getSuspiciousActivities);
+taskRouter.get('/admin/security/activity-logs',              authenticateSession, requireSecurityRead, monitorThreats, getActivityLogs);
+taskRouter.get('/admin/security/activity-logs/user-suggestions',  authenticateSession, requireSecurityRead, monitorThreats, getActivityLogUserSuggestions);
+taskRouter.get('/admin/security/activity-logs/table-suggestions', authenticateSession, requireSecurityRead, monitorThreats, getActivityLogTableSuggestions);
+taskRouter.get('/admin/security/suspicious-activity-logs',        authenticateSession, requireSecurityRead, monitorThreats, getSuspiciousActivityLogs);
+taskRouter.get('/admin/security/suspicious-activity-logs/reason-suggestions', authenticateSession, requireSecurityRead, monitorThreats, getSuspiciousActivityReasonSuggestions);
+taskRouter.put('/admin/security/suspicious-activity/:id/review', authenticateSession, requireAdmin, detectThreats, reviewSuspiciousActivity);
+taskRouter.get('/admin/security/auto-action-logs',                authenticateSession, requireSecurityRead, monitorThreats, getAutoActionLogs);
+taskRouter.get('/admin/security/auto-action-logs/type-suggestions', authenticateSession, requireSecurityRead, monitorThreats, getAutoActionTypeSuggestions);
+taskRouter.put('/admin/security/auto-action/:id/review',          authenticateSession, requireAdmin, detectThreats, reviewAutoAction);
+taskRouter.get('/admin/security/usuario/:usuarioId',         authenticateSession, requireSecurityRead, monitorThreats, getUserDetail);
+taskRouter.get('/admin/security/record/:tableName/:tableId', authenticateSession, requireSecurityRead, monitorThreats, getTableRecord);
+taskRouter.get('/admin/security/users/:usuarioId',           authenticateSession, requireSecurityRead, monitorThreats, getUserSecurityProfile);
 
 // ─── Security alerts routes (admin only) ──────────────────────────────────────
-taskRouter.get('/admin/security/alerts',                    authenticateSession, requireAdmin, monitorThreats, getSecurityAlerts);
-taskRouter.get('/admin/security/alerts/statistics',         authenticateSession, requireAdmin, monitorThreats, getAlertStatistics);
-taskRouter.post('/admin/security/alerts/:activityId/review', authenticateSession, requireAdmin, monitorThreats, markAsReviewed);
-taskRouter.post('/admin/security/alerts/ip-blocks/:blockId/extend', authenticateSession, requireAdmin, monitorThreats, extendIPBlockAlert);
+taskRouter.get('/admin/security/alerts',                    authenticateSession, requireSecurityRead, monitorThreats, getSecurityAlerts);
+taskRouter.get('/admin/security/alerts/statistics',         authenticateSession, requireSecurityRead, monitorThreats, getAlertStatistics);
+taskRouter.post('/admin/security/alerts/:activityId/review', authenticateSession, requireAdmin, detectThreats, markAsReviewed);
+taskRouter.post('/admin/security/alerts/ip-blocks/:blockId/extend', authenticateSession, requireAdmin, detectThreats, extendIPBlockAlert);
 
 // ─── Access grant routes (admin only) ─────────────────────────────────────────
-taskRouter.get('/admin/access/funcionalidades',       authenticateSession, requireAdmin, monitorThreats, listFuncionalidades);
-taskRouter.get('/admin/access/acessos',               authenticateSession, requireAdmin, monitorThreats, listAcessos);
-taskRouter.get('/admin/access/usuarios',              authenticateSession, requireAdmin, monitorThreats, listUsuarios);
-taskRouter.get('/admin/access/grants',                authenticateSession, requireAdmin, monitorThreats, getAllActiveGrants);
-taskRouter.get('/admin/access/grants/:usuarioId',     authenticateSession, requireAdmin, monitorThreats, getUserGrants);
-taskRouter.get('/admin/access/history/:usuarioId',    authenticateSession, requireAdmin, monitorThreats, getUserGrantHistory);
+taskRouter.get('/admin/access/funcionalidades',       authenticateSession, requireSecurityRead, monitorThreats, listFuncionalidades);
+taskRouter.get('/admin/access/acessos',               authenticateSession, requireSecurityRead, monitorThreats, listAcessos);
+taskRouter.get('/admin/access/usuarios',              authenticateSession, requireSecurityRead, monitorThreats, listUsuarios);
+taskRouter.get('/admin/access/grants',                authenticateSession, requireSecurityRead, monitorThreats, getAllActiveGrants);
+taskRouter.get('/admin/access/grants/:usuarioId',     authenticateSession, requireSecurityRead, monitorThreats, getUserGrants);
+taskRouter.get('/admin/access/history/:usuarioId',    authenticateSession, requireSecurityRead, monitorThreats, getUserGrantHistory);
 taskRouter.post('/admin/access/grant',                authenticateSession, requireAdmin, detectThreats, grantUserAccess);
 taskRouter.post('/admin/access/revoke',               authenticateSession, requireAdmin, detectThreats, revokeUserAccess);
 taskRouter.post('/admin/access/set-one-time-password', authenticateSession, requireAdmin, detectThreats, setOneTimePassword);
-taskRouter.get('/admin/access/sessions',               authenticateSession, requireAdmin, monitorThreats, listActiveSessions);
+taskRouter.get('/admin/access/sessions',               authenticateSession, requireSecurityRead, monitorThreats, listActiveSessions);
 taskRouter.delete('/admin/access/sessions/:sessionId', authenticateSession, requireAdmin, detectThreats, adminRevokeSession);
-taskRouter.get('/admin/access/devices',                    authenticateSession, requireAdmin, monitorThreats, listDevicesForBlacklist);
+taskRouter.get('/admin/access/devices',                    authenticateSession, requireSecurityRead, monitorThreats, listDevicesForBlacklist);
 taskRouter.post('/admin/access/blacklist-device',          authenticateSession, requireAdmin, detectThreats, blacklistDevice);
 taskRouter.delete('/admin/access/blacklist-device/:entryId', authenticateSession, requireAdmin, detectThreats, unblacklistDevice);
-taskRouter.get('/admin/access/all-devices',                authenticateSession, requireAdmin, monitorThreats, listAllDevices);
+taskRouter.get('/admin/access/all-devices',                authenticateSession, requireSecurityRead, monitorThreats, listAllDevices);
 taskRouter.post('/admin/access/global-blacklist-device',   authenticateSession, requireAdmin, detectThreats, globalBlacklistDevice);
 taskRouter.delete('/admin/access/global-blacklist-device/:deviceDetailId', authenticateSession, requireAdmin, detectThreats, globalUnblacklistDevice);
-taskRouter.get('/admin/access/lockouts',                      authenticateSession, requireAdmin, monitorThreats, listActiveLockoutsAdmin);
+taskRouter.get('/admin/access/lockouts',                      authenticateSession, requireSecurityRead, monitorThreats, listActiveLockoutsAdmin);
 taskRouter.post('/admin/access/lockouts',                     authenticateSession, requireAdmin, detectThreats, lockUser);
 taskRouter.delete('/admin/access/lockouts/:usuarioId',        authenticateSession, requireAdmin, detectThreats, unlockUser);
-taskRouter.get('/admin/access/lockout-history',               authenticateSession, requireAdmin, monitorThreats, listLockoutHistory);
-taskRouter.get('/admin/access/revoked-sessions',              authenticateSession, requireAdmin, monitorThreats, listRevokedSessions);
-taskRouter.get('/admin/access/blacklisted-devices-history',   authenticateSession, requireAdmin, monitorThreats, listForbiddenDevicesHistory);
-taskRouter.get('/admin/access/globally-blacklisted-devices',  authenticateSession, requireAdmin, monitorThreats, listGloballyForbiddenDevices);
-taskRouter.get('/admin/access/forbidden-device-history',       authenticateSession, requireAdmin, monitorThreats, listForbiddenDeviceHistory);
-taskRouter.get('/admin/access/revoked-grants',                authenticateSession, requireAdmin, monitorThreats, listRevokedGrants);
-taskRouter.get('/admin/access/two-factor-status',             authenticateSession, requireAdmin, monitorThreats, listUsuariosTwoFactorStatus);
-taskRouter.get('/admin/access/two-factor-history',            authenticateSession, requireAdmin, monitorThreats, getTwoFactorHistory);
+taskRouter.get('/admin/access/lockout-history',               authenticateSession, requireSecurityRead, monitorThreats, listLockoutHistory);
+taskRouter.get('/admin/access/revoked-sessions',              authenticateSession, requireSecurityRead, monitorThreats, listRevokedSessions);
+taskRouter.get('/admin/access/blacklisted-devices-history',   authenticateSession, requireSecurityRead, monitorThreats, listForbiddenDevicesHistory);
+taskRouter.get('/admin/access/globally-blacklisted-devices',  authenticateSession, requireSecurityRead, monitorThreats, listGloballyForbiddenDevices);
+taskRouter.get('/admin/access/forbidden-device-history',       authenticateSession, requireSecurityRead, monitorThreats, listForbiddenDeviceHistory);
+taskRouter.get('/admin/access/revoked-grants',                authenticateSession, requireSecurityRead, monitorThreats, listRevokedGrants);
+taskRouter.get('/admin/access/two-factor-status',             authenticateSession, requireSecurityRead, monitorThreats, listUsuariosTwoFactorStatus);
+taskRouter.get('/admin/access/two-factor-history',            authenticateSession, requireSecurityRead, monitorThreats, getTwoFactorHistory);
 taskRouter.post('/admin/access/two-factor-required',          authenticateSession, requireAdmin, detectThreats, setTwoFactorRequired);
 taskRouter.delete('/admin/access/two-factor/:usuarioId',      authenticateSession, requireAdmin, detectThreats, adminDisable2FA);
 taskRouter.patch('/admin/access/two-factor/email/:usuarioId', authenticateSession, requireAdmin, detectThreats, adminSetEmailTwoFactorEnabled);
@@ -1656,11 +1658,15 @@ app.options('*', (req, res) => {
 
 // Health & CORS debug endpoints
 app.get('/health', (req, res) => {
+    // BE-05: don't leak environment/CORS posture to unauthenticated callers in prod.
+    const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
     res.status(200).json({
         status: 'ok',
         time: new Date().toISOString(),
-        nodeEnv: process.env.NODE_ENV,
-        permissive: (process.env.PERMISSIVE_DEV_CORS || '').toLowerCase() === 'true'
+        ...(isProd ? {} : {
+            nodeEnv: process.env.NODE_ENV,
+            permissive: (process.env.PERMISSIVE_DEV_CORS || '').toLowerCase() === 'true',
+        }),
     });
 });
 
@@ -1673,7 +1679,14 @@ app.get('/ping', (req, res) => {
 // Proxy/CORS diagnostic page — enabled via CORS_DEBUG=true env var.
 // Navigate to /proxy-debug in the browser address bar (no dev tools needed).
 // Shows exactly what the proxy is sending so the CORS issue can be diagnosed.
-if ((process.env.CORS_DEBUG || '').toLowerCase() === 'true') {
+// BE-05: this reflects the full request header set (incl. Cookie/Authorization)
+// into an HTML page, so it must never be reachable in production — the env flag
+// alone is not a sufficient gate.
+const proxyDebugEnabled =
+    (process.env.CORS_DEBUG || '').toLowerCase() === 'true' &&
+    process.env.NODE_ENV !== 'production' &&
+    process.env.NODE_ENV !== 'staging';
+if (proxyDebugEnabled) {
     app.get('/proxy-debug', (req, res) => {
         const h = req.headers;
         const origin = h['origin'] || '(not sent)';
@@ -1843,6 +1856,9 @@ if (process.env.NODE_ENV !== 'test') {
 
     // Lembrete matinal de baixas pendentes do Pix manual (08:00 Brasília).
     baixaLembreteService.start();
+
+    // Retention/pruning for security log tables (daily).
+    securityLogCleanupService.start();
   });
 }
 
@@ -1853,6 +1869,7 @@ process.on('SIGTERM', () => {
   passwordResetTokenCleanupService.stop();
   devolucaoAutoAceiteService.stop();
   baixaLembreteService.stop();
+  securityLogCleanupService.stop();
   process.exit(0);
 });
 
@@ -1862,5 +1879,6 @@ process.on('SIGINT', () => {
   passwordResetTokenCleanupService.stop();
   devolucaoAutoAceiteService.stop();
   baixaLembreteService.stop();
+  securityLogCleanupService.stop();
   process.exit(0);
 });

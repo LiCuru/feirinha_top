@@ -39,7 +39,7 @@ class SecurityAlertService {
      */
     static async getCriticalUnreviewedActivities() {
         const rows = await prismaClient_1.prisma.suspiciousActivityLog.findMany({
-            where: { reviewed_by: null, risk_score: { gte: 70 } },
+            where: { reviewed_by: null, risk_score: { gte: 7 } },
             orderBy: [{ risk_score: 'desc' }, { created_at: 'desc' }],
             take: 50,
             select: {
@@ -69,7 +69,7 @@ class SecurityAlertService {
             return {
                 id: activity.id,
                 type: 'critical_unreviewed',
-                severity: riskScore >= 85 ? 'critical' : 'warning',
+                severity: riskScore >= 9 ? 'critical' : 'warning',
                 title: `Atividade suspeita não revisada (Risco: ${riskScore})`,
                 description: `${activity.reason || 'Atividade suspeita'} de ${usuario_nome || 'Usuário desconhecido'} (IP: ${ip_address || 'N/A'})`,
                 timestamp: new Date(activity.created_at),
@@ -213,7 +213,7 @@ class SecurityAlertService {
       JOIN device_detail dd ON sal.device_detail_id = dd.id
       LEFT JOIN sessao s ON sal.sessao_id = s.id
       WHERE sal.created_at > NOW() - INTERVAL '24 hours'
-        AND sal.risk_score >= 60
+        AND sal.risk_score >= 6
       GROUP BY s.ip_address, dd.fingerprint_hash
       HAVING COUNT(*) >= 3
       ORDER BY COUNT(*) DESC, MAX(sal.risk_score) DESC
@@ -224,7 +224,7 @@ class SecurityAlertService {
             return {
                 id: `repeated_${threat.ip_address}_${threat.fingerprint}`,
                 type: 'repeated_threat',
-                severity: threatCount >= 5 || threat.max_risk_score >= 85 ? 'critical' : 'warning',
+                severity: threatCount >= 5 || threat.max_risk_score >= 9 ? 'critical' : 'warning',
                 title: `${threatCount} ameaças repetidas detectadas`,
                 description: `IP ${threat.ip_address} gerou ${threatCount} eventos suspeitos nas últimas 24h - Razões: ${threat.reasons}`,
                 timestamp: new Date(threat.latest_threat),
@@ -256,7 +256,7 @@ class SecurityAlertService {
         MAX(created_at) as latest_event
       FROM suspicious_activity_log
       WHERE created_at > NOW() - INTERVAL '1 hour'
-        AND risk_score >= 80
+        AND risk_score >= 8
       HAVING COUNT(*) >= 5
     `;
         return clusters.map(cluster => {
@@ -329,7 +329,7 @@ class SecurityAlertService {
         const in48h = new Date(now.getTime() + 48 * 3600000);
         const [unreviewed, failedActions, expiringBlocks, repeatedThreats] = await Promise.all([
             prismaClient_1.prisma.suspiciousActivityLog.count({
-                where: { reviewed_by: null, risk_score: { gte: 70 } },
+                where: { reviewed_by: null, risk_score: { gte: 7 } },
             }),
             prismaClient_1.prisma.autoActionLog.count({
                 where: {
@@ -353,7 +353,7 @@ class SecurityAlertService {
           JOIN device_detail dd ON sal.device_detail_id = dd.id
           LEFT JOIN sessao s ON sal.sessao_id = s.id
           WHERE sal.created_at > NOW() - INTERVAL '24 hours'
-            AND sal.risk_score >= 60
+            AND sal.risk_score >= 6
           GROUP BY s.ip_address, dd.fingerprint_hash
           HAVING COUNT(*) >= 3
         ) subq

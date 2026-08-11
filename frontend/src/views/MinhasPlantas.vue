@@ -42,6 +42,19 @@
                         </n-icon>
                     </template>
                 </n-tab-pane>
+                <!-- Repasses do grupo — its own tab immediately right of Finanças.
+                     Shown in group lens (admins manage the rateio Pix) or when a
+                     produtor in personal lens has repasses to confirm; hidden for
+                     solo users with nothing to do with it. -->
+                <n-tab-pane v-if="mostrarRepasses" name="repasses">
+                    <template #tab>
+                        <n-icon :size="20" title="Repasses do grupo" style="vertical-align: middle;">
+                            <svg viewBox="0 0 24 24">
+                                <path fill="currentColor" d="M2 7h13v3l5-4-5-4v3H2v2Zm20 8H9v-3l-5 4 5 4v-3h13v-2Z"/>
+                            </svg>
+                        </n-icon>
+                    </template>
+                </n-tab-pane>
                 <n-tab-pane name="perfil-especie">
                     <template #tab>
                         <n-icon :size="20" title="Dicas de cultivo" style="vertical-align: middle;">
@@ -71,9 +84,12 @@
         <EspecieProfile v-if="activeSubTab === 'perfil-especie'" />
         <template v-else-if="activeSubTab === 'gastos'">
           <GastosResumo />
-          <!-- Rateio grupo→produtor (Pix manual): admin registra e anexa
-               comprovante sob a lente do grupo; o produtor confirma na lente
-               pessoal. Some sozinho para quem não tem nada a ver com isso. -->
+        </template>
+        <!-- Repasses do grupo — own sub-tab (moved out of Finanças 2026-08-10).
+             Rateio grupo→produtor (Pix manual): admin registra e anexa
+             comprovante sob a lente do grupo; o produtor confirma na lente
+             pessoal. Some sozinho para quem não tem nada a ver com isso. -->
+        <template v-else-if="activeSubTab === 'repasses'">
           <RepassesGrupo />
         </template>
         <!-- ZARC hub — the planning face of the strip: links out to the two
@@ -3022,24 +3038,45 @@ const dialog    = useDialog()
 // tab @update:value handler below. Direct deep-links to either route open
 // with the correct sub-tab pre-selected because the computed reads from
 // `route` reactively, same way Mercado's `comprarView` works.
-const activeSubTab = computed<'plantas' | 'gastos' | 'perfil-especie' | 'zarc'>(() =>
+const activeSubTab = computed<'plantas' | 'gastos' | 'repasses' | 'perfil-especie' | 'zarc'>(() =>
     route.name === 'perfil-especie' ? 'perfil-especie'
         : route.name === 'zarc' ? 'zarc'
         : route.name === 'gastos' ? 'gastos'
+        : route.name === 'repasses' ? 'repasses'
         : 'plantas',
 )
 function onSubTabChange(name: string | number) {
-    const target = String(name) as 'plantas' | 'gastos' | 'perfil-especie' | 'zarc'
+    const target = String(name) as 'plantas' | 'gastos' | 'repasses' | 'perfil-especie' | 'zarc'
     if (target === activeSubTab.value) return  // already there
     router.push({ name: target })
 }
+
+// Whether to show the Repasses tab. Group lens (admins manage the rateio) shows
+// it synchronously; in personal lens it appears only when the produtor actually
+// has repasses to confirm — so it "some sozinho" for solo users, matching how
+// RepassesGrupo self-hid when it lived inside the Finanças tab.
+const temRepassesPessoais = ref(false)
+const mostrarRepasses = computed(() => !!grupoContexto.value?.id || temRepassesPessoais.value)
+onMounted(async () => {
+    if (grupoContexto.value?.id) return  // group lens already shows the tab
+    try {
+        const r = await api.get('/auth/repasses-lote/meus')
+        if (r.ok) {
+            const lotes = await r.json()
+            temRepassesPessoais.value = Array.isArray(lotes) && lotes.length > 0
+        }
+    } catch { /* non-fatal: tab simply stays hidden */ }
+})
 // Sideways swipe between the sub-tabs — same gesture Mercado uses for
 // Comprar/Vender, just route-driven here. Capture-phase listener so it
 // pre-empts TopMenu's bubble-phase route swipe. Order MUST mirror the strip
-// above, so `gastos` sits second. Swiping past either end is declined and
-// propagates to TopMenu, which steps to the neighbouring top-level tab.
+// above, so `gastos` sits second and `repasses` (when shown) sits third.
+// Swiping past either end is declined and propagates to TopMenu, which steps
+// to the neighbouring top-level tab.
 useSubTabSwipe({
-    subViews: () => ['plantas', 'gastos', 'perfil-especie', 'zarc'] as const,
+    subViews: () => (mostrarRepasses.value
+        ? ['plantas', 'gastos', 'repasses', 'perfil-especie', 'zarc']
+        : ['plantas', 'gastos', 'perfil-especie', 'zarc']),
     current: () => activeSubTab.value,
     onChange: (next) => router.push({ name: next }),
 })

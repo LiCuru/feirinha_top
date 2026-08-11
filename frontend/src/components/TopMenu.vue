@@ -352,12 +352,12 @@ const activeTab = computed(() => {
   if (route.name === 'financeiro') return 'financeiro'
   if (route.name === 'admin-termos') return 'admin-termos'
   if (route.name === 'planta-admin') return 'planta-admin'
-  // `gastos` (Finanças), `perfil-especie` and `zarc` are sub-tabs inside
-  // MinhasPlantas, so the top-level tab that highlights for `/plantas`,
-  // `/gastos`, `/perfil-especie/*` and `/zarc` is the same: "plantas".
+  // `gastos` (Finanças), `repasses`, `perfil-especie` and `zarc` are sub-tabs
+  // inside MinhasPlantas, so the top-level tab that highlights for `/plantas`,
+  // `/gastos`, `/repasses`, `/perfil-especie/*` and `/zarc` is the same: "plantas".
   if (route.name === 'plantas' || route.name === 'atualizar-planta'
       || route.name === 'perfil-especie' || route.name === 'gastos'
-      || route.name === 'zarc') return 'plantas'
+      || route.name === 'repasses' || route.name === 'zarc') return 'plantas'
   // Your own profile lives under the Perfil cluster (reached via the "Meu
   // perfil" bottom-menu option), so the Perfil tab highlights there. Other
   // sellers' profiles and single-product pages are part of the marketplace.
@@ -463,7 +463,8 @@ function onSwipeStart(e: TouchEvent) {
 // *backward* swipes (right swipe, new view enters from the left edge). The
 // app's hosts + sub-tabs lay out as one flat strip:
 //
-//   [Perfil | Grupos] [Plantas | Finanças | Dicas | ZARC] [Mercado]
+//   [Perfil | Grupos] [Plantas | Finanças | Repasses? | Dicas | ZARC] [Mercado]
+//   (Repasses appears only in group lens or when a produtor has repasses.)
 //
 // and the user expects each swipe to step ±1 position along that strip,
 // crossing host boundaries seamlessly. The composable in each host already

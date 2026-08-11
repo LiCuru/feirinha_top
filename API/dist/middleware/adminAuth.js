@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.requireGrant = exports.requireAdmin = void 0;
+exports.requireGrant = exports.requireSecurityRead = exports.requireAnyGrant = exports.requireAdmin = void 0;
 const prismaClient_1 = require("../prismaClient");
 /**
  * Require the authenticated user to hold an active grant for
@@ -72,6 +72,71 @@ const requireAdmin = async (req, res, next) => {
     }
 };
 exports.requireAdmin = requireAdmin;
+/**
+ * Build a middleware that passes when the user holds ANY of the given
+ * funcionalidade+acesso grants. Used for the read-only operator role (BE-06):
+ * dashboard GET routes accept `seguranca/visualizar` OR `seguranca/gerenciar`,
+ * while write routes keep requiring `gerenciar` via requireAdmin.
+ *
+ * Mirrors requireAdmin's banned/deleted and missing-seed (fail-closed) checks.
+ */
+const requireAnyGrant = (pairs) => async (req, res, next) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        const user = await prismaClient_1.prisma.usuario.findUnique({
+            where: { id: req.user.id },
+            select: { id: true, banned: true, deleted_at: true },
+        });
+        if (!user) {
+            res.status(401).json({ error: 'Usuário não encontrado' });
+            return;
+        }
+        if (user.banned || user.deleted_at) {
+            res.status(403).json({ error: 'Acesso negado', details: ['Usuário banido ou deletado'] });
+            return;
+        }
+        for (const [funcName, acessoName] of pairs) {
+            const [funcRow, acessoRow] = await Promise.all([
+                prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: funcName } }),
+                prismaClient_1.prisma.acesso.findUnique({ where: { acesso: acessoName } }),
+            ]);
+            if (!funcRow || !acessoRow)
+                continue; // pair not seeded — try the next
+            const grant = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findFirst({
+                where: {
+                    usuario_id: user.id,
+                    funcionalidade_id: funcRow.id,
+                    acesso_id: acessoRow.id,
+                    deleted_at: null,
+                },
+            });
+            if (grant) {
+                next();
+                return;
+            }
+        }
+        res.status(403).json({
+            error: 'Acesso negado',
+            details: [`Permissão necessária: ${pairs.map(([f, a]) => `${f}:${a}`).join(' ou ')}`],
+        });
+    }
+    catch (error) {
+        console.error('[adminAuth] Erro na verificação de permissão (any):', error);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.requireAnyGrant = requireAnyGrant;
+/**
+ * Read-only access to the security console: satisfied by either the reserved
+ * `seguranca/gerenciar` (full operator) or `seguranca/visualizar` (analyst).
+ */
+exports.requireSecurityRead = (0, exports.requireAnyGrant)([
+    ['seguranca', 'gerenciar'],
+    ['seguranca', 'visualizar'],
+]);
 /**
  * Build a middleware that checks for any specific funcionalidade+acesso grant.
  * Use this for fine-grained route protection beyond the admin check.

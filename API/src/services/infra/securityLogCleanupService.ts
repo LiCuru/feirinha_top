@@ -1,0 +1,81 @@
+// Periodic retention/pruning for security log tables (BE-07).
+//
+// Without this, user_activity_log (one row PER touched table PER request),
+// suspicious_activity_log, auto_action_log, login_attempt, two_factor_attempt,
+// password_reset_attempt and expired ip_block rows grow forever. This service
+// prunes them on a daily interval. Retention windows are env-configurable so
+// they can be tuned alongside the LGPD data-mapping work.
+import { prisma } from '../../prismaClient';
+import { ActivityLogService } from '../security/activityLogService';
+import { DeviceSecurityService } from '../security/deviceSecurityService';
+import { SuspiciousActivityAutoActionService } from '../security/suspiciousActivityAutoActionService';
+
+function envDays(name: string, def: number): number {
+  const raw = parseInt(process.env[name] ?? '', 10);
+  return Number.isFinite(raw) && raw > 0 ? raw : def;
+}
+
+export class SecurityLogCleanupService {
+  private intervalId: NodeJS.Timeout | null = null;
+  private readonly intervalMs: number;
+
+  // Behavioural logs: default 90 days. Admin-action audit is kept longer.
+  private readonly logRetentionDays   = envDays('SECURITY_LOG_RETENTION_DAYS', 90);
+  private readonly auditRetentionDays = envDays('ADMIN_AUDIT_RETENTION_DAYS', 365);
+
+  constructor(intervalMs = 24 * 60 * 60 * 1000) { // Default: daily
+    this.intervalMs = intervalMs;
+  }
+
+  start() {
+    if (this.intervalId) {
+      console.warn('[SecurityLogCleanup] Service already running');
+      return;
+    }
+    console.log('🧹 Starting security log cleanup service...');
+    this.cleanup().catch(err => console.error('[SecurityLogCleanup] Initial cleanup failed:', err?.message));
+    this.intervalId = setInterval(() => {
+      this.cleanup().catch(err => console.error('[SecurityLogCleanup] Periodic cleanup failed:', err?.message));
+    }, this.intervalMs);
+    console.log(`✅ Security log cleanup running (every ${this.intervalMs / 3600000}h, retention ${this.logRetentionDays}d)`);
+  }
+
+  stop() {
+    if (this.intervalId) {
+      clearInterval(this.intervalId);
+      this.intervalId = null;
+      console.log('🛑 Security log cleanup service stopped');
+    }
+  }
+
+  async cleanup(): Promise<void> {
+    const days = this.logRetentionDays;
+    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const auditCutoff = new Date(Date.now() - this.auditRetentionDays * 24 * 60 * 60 * 1000);
+
+    // Each prune is independent — one failing must not skip the others.
+    const results = await Promise.allSettled([
+      ActivityLogService.cleanupOldLogs(days),
+      DeviceSecurityService.cleanupOldSuspiciousActivity(days),
+      SuspiciousActivityAutoActionService.cleanupExpiredIPBlocks(),
+      prisma.autoActionLog.deleteMany({ where: { executed_at: { lt: cutoff } } }).then(r => r.count),
+      prisma.loginAttempt.deleteMany({ where: { attempt_time: { lt: cutoff } } }).then(r => r.count),
+      prisma.twoFactorAttempt.deleteMany({ where: { created_at: { lt: cutoff } } }).then(r => r.count),
+      prisma.passwordResetAttempt.deleteMany({ where: { attempted_at: { lt: cutoff } } }).then(r => r.count),
+      prisma.adminActionLog.deleteMany({ where: { created_at: { lt: auditCutoff } } }).then(r => r.count),
+    ]);
+
+    const failed = results.filter(r => r.status === 'rejected');
+    if (failed.length) {
+      for (const f of failed as PromiseRejectedResult[]) {
+        console.error('[SecurityLogCleanup] prune failed:', f.reason?.message);
+      }
+    }
+    const pruned = results
+      .filter((r): r is PromiseFulfilledResult<number> => r.status === 'fulfilled')
+      .reduce((sum, r) => sum + (r.value ?? 0), 0);
+    console.log(`🧹 Security log cleanup pruned ${pruned} row(s) older than ${days}d`);
+  }
+}
+
+export const securityLogCleanupService = new SecurityLogCleanupService();

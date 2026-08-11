@@ -577,6 +577,16 @@ export const confirmarGrupoRepasse = async (req: Request, res: Response): Promis
   } catch (e) { handleServiceError(e, res); }
 };
 
+/** Produtor marca um comprovante do lote como inválido (antes de confirmar). */
+export const rejeitarComprovanteRepasse = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await GrupoRepasseService.rejeitarComprovante(
+      req.params.loteId, req.params.comprovanteId, userId, req.body?.motivo,
+    ));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 export const meusRepasses = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;

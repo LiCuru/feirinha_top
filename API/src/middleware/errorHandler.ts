@@ -58,6 +58,19 @@ export class EmailNotVerifiedError extends AppError {
 }
 
 /**
+ * Too many requests error (429) - for account/device/IP throttling
+ */
+export class TooManyRequestsError extends AppError {
+    constructor(
+        message: string = 'Muitas tentativas. Tente novamente mais tarde.',
+        public retryAfterSeconds?: number
+    ) {
+        super(429, message, 'TOO_MANY_ATTEMPTS');
+        this.name = 'TooManyRequestsError';
+    }
+}
+
+/**
  * Not found error (404)
  */
 export class NotFoundError extends AppError {
@@ -89,7 +102,10 @@ export const handleServiceError = (error: any, res: Response): void => {
         res.status(error.statusCode).json({
             error: error.message,
             code: error.code,
-            details: error.details
+            details: error.details,
+            ...(error instanceof TooManyRequestsError && error.retryAfterSeconds != null
+                ? { retryAfter: error.retryAfterSeconds }
+                : {})
         });
         return;
     }

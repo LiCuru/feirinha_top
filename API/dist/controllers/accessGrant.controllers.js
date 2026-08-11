@@ -42,6 +42,9 @@ const requestContext_1 = require("../requestContext");
 const accessGrantService_1 = __importStar(require("../services/security/accessGrantService"));
 const passwordService_1 = require("../services/auth/passwordService");
 const sessionServiceSecure_1 = __importDefault(require("../services/auth/sessionServiceSecure"));
+const adminActionLogService_1 = require("../services/security/adminActionLogService");
+const emailService_1 = require("../services/infra/emailService");
+const getClientIP_1 = require("../utils/getClientIP");
 const twoFactorHistoryService_1 = require("../services/auth/twoFactorHistoryService");
 // ─── Lookup helpers ───────────────────────────────────────────────────────────
 /** List all funcionalidades */
@@ -185,13 +188,41 @@ exports.getUserGrantHistory = getUserGrantHistory;
 /** Set a one-time (temporary) password for a user */
 const setOneTimePassword = async (req, res) => {
     try {
-        const { targetUserId } = req.body;
+        const { targetUserId, reason } = req.body;
         if (!targetUserId) {
             res.status(400).json({ error: 'targetUserId é obrigatório' });
             return;
         }
+        // BE-04: a mandatory justification is required for this takeover-capable action.
+        if (!reason || typeof reason !== 'string' || reason.trim().length < 3) {
+            res.status(400).json({ error: 'Um motivo (reason) é obrigatório para redefinir a senha.' });
+            return;
+        }
         const adminId = req.user.id;
+        // BE-04: never let one operator reset another operator's credentials.
+        if (targetUserId !== adminId && await accessGrantService_1.default.userHasRootPermission(targetUserId)) {
+            res.status(403).json({
+                error: 'Não é permitido redefinir a senha de outro operador de segurança.',
+            });
+            return;
+        }
         const result = await passwordService_1.PasswordService.setOneTimePassword(targetUserId, adminId);
+        // Audit the action with the actor, target and reason.
+        await adminActionLogService_1.AdminActionLogService.record({
+            adminId,
+            action: 'set_one_time_password',
+            targetType: 'usuario',
+            targetId: targetUserId,
+            reason: reason.trim(),
+            ipAddress: (0, getClientIP_1.getClientIP)(req) ?? null,
+        });
+        // Never let an admin-initiated credential reset be silent.
+        const target = await prismaClient_1.prisma.usuario.findUnique({
+            where: { id: targetUserId }, select: { email: true },
+        });
+        if (target?.email) {
+            (0, emailService_1.sendAdminPasswordResetAlertEmail)(target.email).catch(() => { });
+        }
         res.status(200).json({ temporaryPassword: result.temporaryPassword });
     }
     catch (e) {
@@ -199,8 +230,8 @@ const setOneTimePassword = async (req, res) => {
             res.status(404).json({ error: e.message });
             return;
         }
-        console.error('[accessGrant] setOneTimePassword:', e);
-        res.status(500).json({ error: 'Erro ao gerar senha temporária', details: e?.message });
+        console.error('[accessGrant] setOneTimePassword failed');
+        res.status(500).json({ error: 'Erro ao gerar senha temporária' });
     }
 };
 exports.setOneTimePassword = setOneTimePassword;
@@ -248,6 +279,14 @@ const adminRevokeSession = async (req, res) => {
             res.status(404).json({ error: 'Sessão não encontrada ou já revogada' });
             return;
         }
+        await adminActionLogService_1.AdminActionLogService.record({
+            adminId: req.user.id,
+            action: 'revoke_session',
+            targetType: 'sessao',
+            targetId: sessionId,
+            reason: typeof req.body?.reason === 'string' ? req.body.reason : null,
+            ipAddress: (0, getClientIP_1.getClientIP)(req) ?? null,
+        });
         res.json({ message: 'Sessão revogada com sucesso', sessionId });
     }
     catch (e) {
@@ -268,23 +307,32 @@ const listDevicesForBlacklist = async (_req, res) => {
             },
             orderBy: { created_at: 'desc' },
         });
-        // Deduplicate by device_detail_id — keep most recent session per device
+        // Deduplicate by device_detail_id — keep most recent session per device.
         const seen = new Set();
-        const result = [];
-        for (const s of rows) {
+        const deduped = rows.filter(s => {
             if (!s.device_detail_id || seen.has(s.device_detail_id))
-                continue;
+                return false;
             seen.add(s.device_detail_id);
-            // Check if already forbidden (active entry in usuario_forbidden_device)
-            const existing = await prismaClient_1.prisma.usuarioForbiddenDevice.findFirst({
-                where: { device_detail_id: s.device_detail_id, unforbidden: false },
-            });
-            // Check if this device is trusted by this user
-            const trusted = await prismaClient_1.prisma.usuarioTrustedDevice.findFirst({
-                where: { usuario_id: s.usuario_id, device_detail_id: s.device_detail_id, trusted: true },
-                select: { id: true },
-            });
-            result.push({
+            return true;
+        });
+        // BE-12: resolve forbidden/trusted state for ALL devices in two set-based
+        // queries instead of two queries per device inside the loop.
+        const deviceIds = [...seen];
+        const [forbidden, trusted] = await Promise.all([
+            prismaClient_1.prisma.usuarioForbiddenDevice.findMany({
+                where: { device_detail_id: { in: deviceIds }, unforbidden: false },
+                select: { id: true, device_detail_id: true },
+            }),
+            prismaClient_1.prisma.usuarioTrustedDevice.findMany({
+                where: { device_detail_id: { in: deviceIds }, trusted: true },
+                select: { usuario_id: true, device_detail_id: true },
+            }),
+        ]);
+        const forbiddenByDevice = new Map(forbidden.map(f => [f.device_detail_id, f.id]));
+        const trustedKeys = new Set(trusted.map(t => `${t.usuario_id}:${t.device_detail_id}`));
+        const result = deduped.map(s => {
+            const entryId = forbiddenByDevice.get(s.device_detail_id);
+            return {
                 device_detail_id: s.device_detail_id,
                 usuario_id: s.usuario_id,
                 email: s.usuario.email,
@@ -293,11 +341,11 @@ const listDevicesForBlacklist = async (_req, res) => {
                 fingerprint_hash: s.device_detail?.fingerprint_hash ?? null,
                 device_type: s.device_detail?.device_type ?? null,
                 session_created_at: s.created_at,
-                blacklisted: !!existing,
-                blacklist_entry_id: existing?.id ?? null,
-                is_trusted: !!trusted,
-            });
-        }
+                blacklisted: entryId != null,
+                blacklist_entry_id: entryId ?? null,
+                is_trusted: trustedKeys.has(`${s.usuario_id}:${s.device_detail_id}`),
+            };
+        });
         res.json(result);
     }
     catch (e) {
@@ -499,6 +547,15 @@ const globalBlacklistDevice = async (req, res) => {
                 data: { revoked: true, revoked_by: req.user.id, revoked_at: now, revoked_reason: 'global_device_forbidden' },
             });
         }
+        await adminActionLogService_1.AdminActionLogService.record({
+            adminId: req.user.id,
+            action: 'global_blacklist_device',
+            targetType: 'device_detail',
+            targetId: deviceDetailId,
+            reason: typeof req.body?.reason === 'string' ? req.body.reason : null,
+            metadata: { sessionsRevoked: sessions.length, trustsRevoked: trustedEntries.length },
+            ipAddress: (0, getClientIP_1.getClientIP)(req) ?? null,
+        });
         res.status(200).json({
             id: deviceDetailId,
             blacklisted: true,
@@ -532,6 +589,14 @@ const globalUnblacklistDevice = async (req, res) => {
         await prismaClient_1.prisma.forbiddenDevice.updateMany({
             where: { device_detail_id: deviceDetailId, unforbidden: false },
             data: { unforbidden: true, unforbidden_at: now, unforbidden_by: req.user.id },
+        });
+        await adminActionLogService_1.AdminActionLogService.record({
+            adminId: req.user.id,
+            action: 'global_unblacklist_device',
+            targetType: 'device_detail',
+            targetId: deviceDetailId,
+            reason: typeof req.body?.reason === 'string' ? req.body.reason : null,
+            ipAddress: (0, getClientIP_1.getClientIP)(req) ?? null,
         });
         res.json({ id: deviceDetailId, blacklisted: false });
     }
@@ -578,7 +643,7 @@ exports.listActiveLockoutsAdmin = listActiveLockoutsAdmin;
 /** Manually lock a user account for a given number of minutes (default 60) */
 const lockUser = async (req, res) => {
     try {
-        const { usuarioId, durationMinutes = 60 } = req.body;
+        const { usuarioId, durationMinutes = 60, reason } = req.body;
         if (!usuarioId) {
             res.status(400).json({ error: 'usuarioId é obrigatório' });
             return;
@@ -610,7 +675,12 @@ const lockUser = async (req, res) => {
         }
         const adminId = req.user?.id;
         const lockout = await prismaClient_1.prisma.usuarioLockout.create({
-            data: { usuario_id: usuarioId, locked_until: lockedUntil, locked_by: adminId ?? null },
+            data: {
+                usuario_id: usuarioId,
+                locked_until: lockedUntil,
+                locked_by: adminId ?? null,
+                reason: typeof reason === 'string' ? reason.slice(0, 255) : null,
+            },
         });
         // Ensure the lockout is tracked in the request context for activity logging
         const ctx = requestContext_1.requestContext.getStore();
@@ -621,6 +691,15 @@ const lockUser = async (req, res) => {
                 operation: 'create',
             });
         }
+        await adminActionLogService_1.AdminActionLogService.record({
+            adminId: adminId ?? 'unknown',
+            action: 'lock_account',
+            targetType: 'usuario',
+            targetId: usuarioId,
+            reason: typeof reason === 'string' ? reason : null,
+            metadata: { durationMinutes, indefinite: isIndefinite },
+            ipAddress: (0, getClientIP_1.getClientIP)(req) ?? null,
+        });
         res.status(201).json({
             id: lockout.id,
             usuario_id: usuarioId,
@@ -1064,6 +1143,14 @@ const adminDisable2FA = async (req, res) => {
                     success: true,
                 },
             });
+        });
+        await adminActionLogService_1.AdminActionLogService.record({
+            adminId,
+            action: 'disable_2fa',
+            targetType: 'usuario',
+            targetId: usuarioId,
+            reason: typeof req.body?.reason === 'string' ? req.body.reason : null,
+            ipAddress: (0, getClientIP_1.getClientIP)(req) ?? null,
         });
         res.json({ message: '2FA desativado pelo administrador. Todas as sessões foram revogadas.', usuarioId });
     }

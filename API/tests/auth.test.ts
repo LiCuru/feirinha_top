@@ -217,6 +217,58 @@ describe('Authentication Endpoints', () => {
     });
   });
 
+  describe('POST /auth/login — per-account attempt throttling', () => {
+    // Each attempt uses a different User-Agent (→ different device fingerprint)
+    // to prove the throttle binds to the account, not the device.
+    const wrongLogin = (email: string, i: number) =>
+      request(app)
+        .post('/auth/login')
+        .set('User-Agent', `Rotating-Browser/${i}.0`)
+        .send({ email, senha: 'WrongPassword123@' });
+
+    it('locks the account after 5 failed attempts even when the device changes', async () => {
+      const testUser = testData.users[0];
+
+      for (let i = 1; i <= 4; i++) {
+        await wrongLogin(testUser.email, i).expect(401);
+      }
+
+      // 5th failure crosses the threshold and locks the account
+      const fifth = await wrongLogin(testUser.email, 5).expect(429);
+      expect(fifth.body.code).toBe('TOO_MANY_ATTEMPTS');
+      expect(fifth.body.retryAfter).toBeGreaterThan(0);
+
+      // Even the correct password from yet another device is refused while locked
+      const locked = await request(app)
+        .post('/auth/login')
+        .set('User-Agent', 'Rotating-Browser/6.0')
+        .send({ email: testUser.email, senha: 'TestPass123@' })
+        .expect(429);
+      expect(locked.body.code).toBe('TOO_MANY_ATTEMPTS');
+    });
+
+    it('allows login again after the lockout expires', async () => {
+      const testUser = testData.users[0];
+
+      for (let i = 1; i <= 5; i++) {
+        await wrongLogin(testUser.email, i);
+      }
+
+      // Simulate the lockout expiring
+      await prisma.usuarioLockout.updateMany({
+        where: { usuario_id: testUser.id },
+        data: { locked_until: new Date(Date.now() - 1000) },
+      });
+
+      const response = await request(app)
+        .post('/auth/login')
+        .set('User-Agent', 'Test-Browser/1.0')
+        .send({ email: testUser.email, senha: 'TestPass123@' })
+        .expect(200);
+      expect(response.body).toHaveProperty('sessionToken');
+    });
+  });
+
   describe('GET /auth/verify-email', () => {
     it('should verify email with a valid token', async () => {
       // Create an unverified user directly
@@ -1393,7 +1445,7 @@ describe('One-time password feature', () => {
         .post('/admin/access/set-one-time-password')
         .set('Authorization', `Bearer ${nonAdminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ targetUserId: targetId })
+        .send({ targetUserId: targetId, reason: 'reset de teste' })
         .expect(403);
 
       expect(res.body).toHaveProperty('error');
@@ -1402,7 +1454,7 @@ describe('One-time password feature', () => {
     it('returns 401 when unauthenticated', async () => {
       await request(app)
         .post('/admin/access/set-one-time-password')
-        .send({ targetUserId: targetId })
+        .send({ targetUserId: targetId, reason: 'reset de teste' })
         .expect(401);
     });
 
@@ -1417,12 +1469,23 @@ describe('One-time password feature', () => {
       expect(res.body).toHaveProperty('error');
     });
 
+    it('returns 400 when reason is missing (BE-04)', async () => {
+      const res = await request(app)
+        .post('/admin/access/set-one-time-password')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ targetUserId: targetId })
+        .expect(400);
+
+      expect(res.body).toHaveProperty('error');
+    });
+
     it('returns 404 for a non-existent targetUserId', async () => {
       const res = await request(app)
         .post('/admin/access/set-one-time-password')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ targetUserId: '00000000-0000-0000-0000-000000000000' })
+        .send({ targetUserId: '00000000-0000-0000-0000-000000000000', reason: 'reset de teste' })
         .expect(404);
 
       expect(res.body).toHaveProperty('error');
@@ -1433,7 +1496,7 @@ describe('One-time password feature', () => {
         .post('/admin/access/set-one-time-password')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ targetUserId: targetId })
+        .send({ targetUserId: targetId, reason: 'reset de teste' })
         .expect(200);
 
       expect(res.body).toHaveProperty('temporaryPassword');
@@ -1446,7 +1509,7 @@ describe('One-time password feature', () => {
         .post('/admin/access/set-one-time-password')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ targetUserId: targetId })
+        .send({ targetUserId: targetId, reason: 'reset de teste' })
         .expect(200);
 
       const { temporaryPassword } = res.body;
@@ -1484,7 +1547,7 @@ describe('One-time password feature', () => {
         .post('/admin/access/set-one-time-password')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ targetUserId: targetId })
+        .send({ targetUserId: targetId, reason: 'reset de teste' })
         .expect(200);
 
       const { temporaryPassword } = otpRes.body;
@@ -1512,7 +1575,7 @@ describe('One-time password feature', () => {
         .post('/admin/access/set-one-time-password')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ targetUserId: targetId })
+        .send({ targetUserId: targetId, reason: 'reset de teste' })
         .expect(200);
 
       temporaryPassword = otpRes.body.temporaryPassword;
@@ -1622,7 +1685,7 @@ describe('One-time password feature', () => {
         .post('/admin/access/set-one-time-password')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ targetUserId: targetId })
+        .send({ targetUserId: targetId, reason: 'reset de teste' })
         .expect(200);
 
       // Try to reuse the recently-used password

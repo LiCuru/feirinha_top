@@ -125,6 +125,7 @@ model Usuario {
   usuario_lockouts                     UsuarioLockout[]
   lockouts_issued                      UsuarioLockout[]                   @relation("locker")
   lockouts_unlocked                    UsuarioLockout[]                   @relation("unlocker")
+  admin_actions                        AdminActionLog[]                   @relation("AdminActionActor")
   blocked_users                        UsuarioBlocked[]                   @relation("BlockerRelation")
   blocked_by_users                     UsuarioBlocked[]                   @relation("BlockedRelation")
   reviewed_suspicious_activities       SuspiciousActivityLog[]            @relation("SuspiciousActivityReviewer")
@@ -241,6 +242,7 @@ model UsuarioNome {
 
   // Relations
   usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  @@index([usuario_id, timestamp(sort: Desc)])
 
   @@map("usuario_nome")
 }
@@ -329,6 +331,8 @@ model Sessao {
   @@index([usuario_id, revoked])
   @@index([expires_at(sort: Desc)])
   @@index([revoked, created_at(sort: Desc)])
+  @@index([revoked_at(sort: Desc)])
+  @@index([device_detail_id])
   @@map("sessao")
 }
 
@@ -366,6 +370,7 @@ model SessaoDetail {
   two_factor_attempt TwoFactorAttempt? @relation(fields: [two_factor_attempt_id], references: [id], onDelete: Restrict)
   login_attempt      LoginAttempt?     @relation(fields: [login_attempt_id], references: [id], onDelete: Restrict)
   user_activity_logs UserActivityLog[]
+  @@index([device_detail_id])
 
   @@map("sessao_detail")
 }
@@ -397,6 +402,7 @@ model DeviceDetail {
   password_reset_attempts_asking       PasswordResetAttempt[]   @relation("PasswordResetAttemptAsking")
   password_reset_attempts_confirmation PasswordResetAttempt[]   @relation("PasswordResetAttemptConfirmation")
   auto_action_logs                     AutoActionLog[]
+  @@index([fingerprint_hash])
 
   @@map("device_detail")
 }
@@ -466,6 +472,7 @@ model UsuarioForbiddenDevice {
   unforbidden_por Usuario?     @relation("UnforbiddenByUsuario", fields: [unforbidden_by], references: [id], onDelete: SetNull)
 
   @@index([usuario_id, unforbidden])
+  @@index([device_detail_id])
   @@map("usuario_forbidden_device")
 }
 
@@ -503,6 +510,8 @@ model UsuarioTrustedDevice {
   device_detail        DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
   trusted_by_usuario   Usuario?     @relation("TrustedByUsuario", fields: [trusted_by], references: [id], onDelete: SetNull)
   untrusted_by_usuario Usuario?     @relation("UntrustedByUsuario", fields: [untrusted_by], references: [id], onDelete: SetNull)
+  @@index([device_detail_id])
+  @@index([usuario_id, device_detail_id])
 
   @@map("usuario_trusted_device")
 }
@@ -645,6 +654,8 @@ model PasswordResetAttempt {
   device_detail_confirmation DeviceDetail?           @relation("PasswordResetAttemptConfirmation", fields: [device_detail_confirmation_id], references: [id], onDelete: Restrict)
   suspicious_activity_logs   SuspiciousActivityLog[]
   auto_action_logs           AutoActionLog[]
+  @@index([attempted_at(sort: Desc)])
+  @@index([device_detail_asking_id])
 
   @@map("password_reset_attempt")
 }
@@ -667,6 +678,7 @@ model TabelaModificada {
   // Relations
   tabela             Tabela            @relation(fields: [tabela_id], references: [id], onDelete: Restrict)
   user_activity_logs UserActivityLog[]
+  @@index([tabela_id])
 
   @@map("tabela_modificada")
 }
@@ -1911,10 +1923,15 @@ model GrupoRepasseLote {
 // Histórico APPEND-ONLY dos comprovantes de um lote — mesma semântica do
 // pagamento_pix_comprovante: a confirmação do produtor SELA o conjunto.
 model GrupoRepasseComprovante {
-  id         String   @id @default(uuid()) @db.Uuid
-  lote_id    String   @db.Uuid
-  imagem_id  String   @db.Uuid
-  enviado_em DateTime @default(now()) @db.Timestamp(3)
+  id            String    @id @default(uuid()) @db.Uuid
+  lote_id       String    @db.Uuid
+  imagem_id     String    @db.Uuid
+  enviado_em    DateTime  @default(now()) @db.Timestamp(3)
+  // Producer can flag a wrong/illegible receipt as invalid before confirming;
+  // the admin then attaches a correct one (comprovantes stay append-only).
+  rejeitado_em  DateTime? @db.Timestamp(3)
+  rejeitado_por String?   @db.Uuid
+  motivo        String?   @db.VarChar(500)
 
   lote GrupoRepasseLote @relation(fields: [lote_id], references: [id], onDelete: Cascade)
 
@@ -3139,6 +3156,26 @@ model EspecieDicasCultivo {
   revisor_nota           String?   @db.Text
 
   @@map("especie_dicas_cultivo")
+}
+
+// ── Privileged operator action audit (BE-04 / BE-14) ────────────────────────────────────
+model AdminActionLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  admin_id    String   @db.Uuid
+  action      String   @db.VarChar(64)
+  target_type String?  @db.VarChar(64)
+  target_id   String?  @db.VarChar(255)
+  reason      String?  @db.VarChar(500)
+  metadata    Json?
+  ip_address  String?  @db.VarChar(64)
+  created_at  DateTime @default(now()) @db.Timestamp(3)
+
+  admin Usuario @relation("AdminActionActor", fields: [admin_id], references: [id], onDelete: Restrict)
+
+  @@index([admin_id, created_at(sort: Desc)])
+  @@index([target_type, target_id])
+  @@index([created_at(sort: Desc)])
+  @@map("admin_action_log")
 }
 
 // ── Discussion threads (kept with dicas) ────────────────────────────────────────────────

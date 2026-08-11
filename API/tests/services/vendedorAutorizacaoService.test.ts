@@ -262,6 +262,13 @@ describe('Split de pagamento — grupo × produtor × plataforma', () => {
             titulo: 'Cesta da Feira',
             unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 100, quantidade_inicial: 5 }],
         } as any, grupoId);
+        // Anúncio de grupo só fica à venda com o endosso do grupo (aprovado_em).
+        if (grupoId) {
+            await prisma.produtoVenda.update({
+                where: { id: (created as any).id },
+                data: { aprovado_em: new Date(), aprovado_por: vendedor.id },
+            });
+        }
         return { produtoId: (created as any).id, tipoId: (created as any).variantes[0].id };
     }
 

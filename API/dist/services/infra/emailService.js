@@ -7,6 +7,7 @@ exports.sendVerificationEmail = sendVerificationEmail;
 exports.sendPasswordResetEmail = sendPasswordResetEmail;
 exports.sendTwoFactorOtpEmail = sendTwoFactorOtpEmail;
 exports.sendLoginAlertEmail = sendLoginAlertEmail;
+exports.sendAdminPasswordResetAlertEmail = sendAdminPasswordResetAlertEmail;
 exports.sendTwoFactorRecoveryEmail = sendTwoFactorRecoveryEmail;
 const resend_1 = require("resend");
 const nodemailer_1 = __importDefault(require("nodemailer"));
@@ -105,6 +106,22 @@ async function sendLoginAlertEmail(to, info) {
       </table>
       <p>Se foi você, pode ignorar este email.</p>
       <p>Se <strong>não foi você</strong>, troque sua senha imediatamente e entre em contato com o suporte.</p>
+      <p>Obrigado,<br/>Equipe Feirinha Top</p>
+    `);
+}
+/**
+ * Notify a user that an operator reset their password / 2FA. Ensures an
+ * admin-initiated credential reset is never silent (BE-04).
+ */
+async function sendAdminPasswordResetAlertEmail(to) {
+    await sendEmail(to, 'Sua senha foi redefinida pelo suporte - Feirinha Top', `
+      <p>Olá!</p>
+      <p>Um administrador do Feirinha Top redefiniu a senha da sua conta e
+         gerou uma <strong>senha temporária</strong>. A verificação em duas
+         etapas foi desativada e precisará ser reconfigurada por você.</p>
+      <p>No próximo acesso, você será solicitado a criar uma nova senha.</p>
+      <p>Se <strong>você não solicitou</strong> esta redefinição, entre em
+         contato com o suporte imediatamente.</p>
       <p>Obrigado,<br/>Equipe Feirinha Top</p>
     `);
 }

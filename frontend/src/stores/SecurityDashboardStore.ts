@@ -784,12 +784,10 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   async function fetchAllSecurityData() {
     loading.value = true
     error.value = null
+    // FE-09: the overview/metrics tab was removed; its data (overview, riskUsers,
+    // login/suspicious timelines, revoked sessions) is no longer rendered, so we
+    // no longer fetch it here — five wasted round-trips per mount removed.
     await Promise.all([
-      fetchOverview(),
-      fetchRiskUsers(),
-      fetchLoginTimeline(),
-      fetchSuspiciousTimeline(),
-      fetchRevokedSessions(),
       fetchActiveLockouts(),
       fetchBlacklistedDevices(),
       fetchTwoFactorAttempts(),
@@ -1036,15 +1034,35 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     }
   }
 
-  async function setOneTimePassword(targetUserId: string): Promise<{ ok: boolean; temporaryPassword?: string; error?: string }> {
+  async function setOneTimePassword(targetUserId: string, reason: string): Promise<{ ok: boolean; temporaryPassword?: string; error?: string }> {
     try {
-      const res = await api.post('/admin/access/set-one-time-password', { targetUserId })
+      const res = await api.post('/admin/access/set-one-time-password', { targetUserId, reason })
       const body = await res.json().catch(() => ({}))
       if (!res.ok) return { ok: false, error: body.error ?? 'Erro ao definir senha temporária' }
       return { ok: true, temporaryPassword: body.temporaryPassword }
     } catch (e: any) {
       return { ok: false, error: e.message }
     }
+  }
+
+  // Granular refresh helpers for the per-card "Atualizar" buttons (FE-01).
+  async function refreshActiveSessions() {
+    try {
+      const res = await api.get('/admin/access/sessions')
+      if (res.ok) activeSessions.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+  }
+  async function refreshDevicesForBlacklist() {
+    try {
+      const res = await api.get('/admin/access/devices')
+      if (res.ok) devicesForBlacklist.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+  }
+  async function refreshAllDevices() {
+    try {
+      const res = await api.get('/admin/access/all-devices')
+      if (res.ok) allDevices.value = await res.json()
+    } catch (e: any) { error.value = e.message }
   }
 
   async function fetchTwoFactorStatus() {
@@ -1218,6 +1236,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     fetchRevokedSessionsHistory, fetchBlacklistedDevicesHistory,
     fetchGloballyBlacklistedDevices, fetchRevokedGrants,
     grantAccess, revokeAccess, setOneTimePassword, adminRevokeSession,
+    refreshActiveSessions, refreshDevicesForBlacklist, refreshAllDevices,
     adminBlacklistDevice, adminUnblacklistDevice,
     globalBlacklistDevice, globalUnblacklistDevice,
     twoFactorStatusList, twoFactorStatusLoading,

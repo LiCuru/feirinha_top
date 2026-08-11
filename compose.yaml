@@ -50,7 +50,6 @@ services:
     # live-reload bind mounts target there. Selective mounts (not the whole dir)
     # keep the image's node_modules intact.
     volumes:
-      - imagens:/repo/API/public/uploads/imagens
       - type: bind
         source: ./API/src
         target: /repo/API/src
@@ -98,7 +97,6 @@ services:
       - network_postgres
 volumes:
   db-data:
-  imagens:
 
 secrets:
   db-password:

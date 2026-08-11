@@ -12,6 +12,8 @@ exports.getAllIPBlockHistory = getAllIPBlockHistory;
 exports.getIPBlockHistory = getIPBlockHistory;
 const prismaClient_1 = require("../prismaClient");
 const suspiciousActivityAutoActionService_1 = require("../services/security/suspiciousActivityAutoActionService");
+const adminActionLogService_1 = require("../services/security/adminActionLogService");
+const getClientIP_1 = require("../utils/getClientIP");
 /**
  * GET /admin/security/ip-blocks
  * Get IP blocks with optional filters
@@ -124,6 +126,15 @@ async function blockIP(req, res) {
             return res.status(401).json({ error: 'Usuário não autenticado' });
         }
         const blockId = await suspiciousActivityAutoActionService_1.SuspiciousActivityAutoActionService.manuallyBlockIP(ipAddress, reason, adminUserId, parseInt(String(durationHours)));
+        await adminActionLogService_1.AdminActionLogService.record({
+            adminId: adminUserId,
+            action: 'block_ip',
+            targetType: 'ip',
+            targetId: ipAddress,
+            reason,
+            metadata: { durationHours: parseInt(String(durationHours)) },
+            ipAddress: (0, getClientIP_1.getClientIP)(req) ?? null,
+        });
         res.json({ blockId, message: 'IP bloqueado com sucesso' });
     }
     catch (error) {
@@ -137,24 +148,28 @@ async function blockIP(req, res) {
  */
 async function unblockIP(req, res) {
     try {
-        console.log('[unblockIP] Request received:', { ipAddress: req.params.ipAddress, body: req.body });
         const { ipAddress } = req.params;
         const { reason } = req.body;
         if (!reason) {
-            console.log('[unblockIP] Missing reason');
             return res.status(400).json({ error: 'Razão do desbloqueio é obrigatória' });
         }
         const adminUserId = req.user?.id;
         if (!adminUserId) {
-            console.log('[unblockIP] User not authenticated');
             return res.status(401).json({ error: 'Usuário não autenticado' });
         }
-        console.log('[unblockIP] Calling manuallyUnblockIP:', { ipAddress: decodeURIComponent(ipAddress), adminUserId, reason });
         const count = await suspiciousActivityAutoActionService_1.SuspiciousActivityAutoActionService.manuallyUnblockIP(decodeURIComponent(ipAddress), adminUserId, reason);
-        console.log('[unblockIP] Unblocked count:', count);
         if (count === 0) {
             return res.status(404).json({ error: 'Nenhum bloqueio ativo encontrado para este IP' });
         }
+        await adminActionLogService_1.AdminActionLogService.record({
+            adminId: adminUserId,
+            action: 'unblock_ip',
+            targetType: 'ip',
+            targetId: decodeURIComponent(ipAddress),
+            reason,
+            metadata: { unblockedCount: count },
+            ipAddress: (0, getClientIP_1.getClientIP)(req) ?? null,
+        });
         res.json({ unblockedCount: count, message: 'IP desbloqueado com sucesso' });
     }
     catch (error) {

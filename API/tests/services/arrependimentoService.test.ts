@@ -52,6 +52,8 @@ async function novoProduto(enviavel: boolean) {
         titulo: enviavel ? 'Café de Teste' : 'Alface de Teste',
         unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 30, quantidade_inicial: 5 }],
         enviavel_correios: enviavel,
+        // Correios exige peso declarado (o frete é cotado por ele).
+        ...(enviavel ? { peso_gramas: 500 } : {}),
     } as any);
     return (created as any).variantes[0].id as string;
 }
@@ -229,9 +231,13 @@ describe('fluxo solicitar → aceitar / recusar', () => {
                 where: { acao: 'solicitar_devolucao', compra_id: { in: [quebradoId, okId] } },
                 data: { criado_em: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000) },
             });
-            // "Quebrado": sem endToEndId → executarReembolso lança e é pulado.
-            await prisma.pagamentoPix.update({ where: { compra_id: quebradoId }, data: { end_to_end_id: null } });
-            await prisma.pagamentoPix.update({ where: { compra_id: okId }, data: { end_to_end_id: 'E2E-TEST' } });
+            // Com PSP configurado, um pedido sem endToEndId não tem como ser
+            // devolvido pela Efí → executarReembolso lança e é pulado; o outro
+            // segue normalmente. (Sem PSP a devolução é manual e nunca falha,
+            // então forçamos o caminho Efí para exercitar a resiliência.)
+            jest.spyOn(EfiPixService, 'isConfigured').mockReturnValue(true);
+            await prisma.pagamentoPix.update({ where: { compra_id: quebradoId }, data: { end_to_end_id: null, split_mode: 'efi' } });
+            await prisma.pagamentoPix.update({ where: { compra_id: okId }, data: { end_to_end_id: 'E2E-TEST', split_mode: 'efi' } });
 
             process.env.MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS = '3';
             const { aceitas } = await CompraService.autoAceitarDevolucoesSilenciosas();

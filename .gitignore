@@ -22,3 +22,8 @@ contratos_exemplo.txt
 # misdirected `npm install <pkg>` from polluting the repo.
 **/package-lock.json
 client-wg0.conf
+
+# Database dumps — pg_dump output of the live DB. Never belongs in git:
+# GitHub rejects files >100 MB, and a full dump carries real user data.
+# The .sql schema/diagram files in API/banco_de_dados/backup/ stay tracked.
+*.dump

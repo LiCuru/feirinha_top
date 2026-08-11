@@ -255,7 +255,7 @@ describe('IP Spoofing Detection', () => {
 
       expect(prisma.suspiciousActivityLog.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
-          risk_score: 80,
+          risk_score: 8,
           reason: expect.stringContaining('IP spoofing'),
           auto_action_taken: null,
         }),
@@ -280,7 +280,7 @@ describe('IP Spoofing Detection', () => {
       expect(prisma.suspiciousActivityLog.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           device_detail_id: 'device-123',
-          risk_score: 80,
+          risk_score: 8,
         }),
       });
     });
@@ -295,7 +295,7 @@ describe('IP Spoofing Detection', () => {
       expect(prisma.suspiciousActivityLog.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           sessao_id: 'session-789',
-          risk_score: 80,
+          risk_score: 8,
         }),
       });
     });
@@ -369,7 +369,7 @@ describe('IP Spoofing Detection', () => {
       expect(prisma.suspiciousActivityLog.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           sessao_id: 'session-123',
-          risk_score: 80,
+          risk_score: 8,
         }),
       });
     });

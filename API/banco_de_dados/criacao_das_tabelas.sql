@@ -2080,6 +2080,7 @@ CREATE TABLE compra_status_evento (
     acao VARCHAR(20) NOT NULL,             -- criar|pagar|separar|conferir|entregar|reverter|cancelar|reembolsar|solicitar_devolucao|aceitar_devolucao|recusar_devolucao
     ator_id UUID,                          -- usuario who triggered it; NULL = PIX webhook/system
     nota TEXT,
+    imagem_id UUID,                        -- optional photo evidence (e.g. acao='conferir'); FK added below
     criado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX idx_compra_status_evento_compra ON compra_status_evento (compra_id, criado_em);
@@ -4257,6 +4258,12 @@ ADD CONSTRAINT fk_compra_status_evento_ator_id
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+ALTER TABLE compra_status_evento
+ADD CONSTRAINT fk_compra_status_evento_imagem_id
+    FOREIGN KEY (imagem_id)
+    REFERENCES imagem(id)
+    ON DELETE SET NULL;
+
 ALTER TABLE compra
 ADD CONSTRAINT fk_compra_usuario_vendedor_id
     FOREIGN KEY (usuario_vendedor_id)
@@ -5070,7 +5077,10 @@ CREATE TABLE grupo_repasse_comprovante (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     lote_id UUID NOT NULL,
     imagem_id UUID NOT NULL,
-    enviado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    enviado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    rejeitado_em TIMESTAMP(3),
+    rejeitado_por UUID,
+    motivo VARCHAR(500)
 );
 
 CREATE INDEX idx_grupo_repasse_comprovante_lote ON grupo_repasse_comprovante (lote_id, enviado_em DESC);
@@ -5086,3 +5096,34 @@ ALTER TABLE grupo_repasse_comprovante
     ADD CONSTRAINT fk_grupo_repasse_comprovante_lote FOREIGN KEY (lote_id) REFERENCES grupo_repasse_lote (id) ON DELETE CASCADE;
 ALTER TABLE repasse
     ADD CONSTRAINT fk_repasse_lote FOREIGN KEY (lote_id) REFERENCES grupo_repasse_lote (id) ON DELETE SET NULL;
+
+-- ── Privileged operator action audit (BE-04 / BE-14) ──────────────────────────
+-- Also shipped as banco_de_dados/migracao_admin_action_log.sql for existing DBs.
+CREATE TABLE IF NOT EXISTS admin_action_log (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    admin_id     UUID NOT NULL REFERENCES usuario (id) ON DELETE RESTRICT,
+    action       VARCHAR(64) NOT NULL,
+    target_type  VARCHAR(64),
+    target_id    VARCHAR(255),
+    reason       VARCHAR(500),
+    metadata     JSONB,
+    ip_address   VARCHAR(64),
+    created_at   TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS admin_action_log_admin_created_idx ON admin_action_log (admin_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS admin_action_log_target_idx ON admin_action_log (target_type, target_id);
+CREATE INDEX IF NOT EXISTS admin_action_log_created_idx ON admin_action_log (created_at DESC);
+
+-- ── Security-console index tuning (BE-08) ─────────────────────────────────────
+-- Also shipped as banco_de_dados/migracao_security_indexes.sql for existing DBs.
+CREATE INDEX IF NOT EXISTS device_detail_fingerprint_hash_idx ON device_detail (fingerprint_hash);
+CREATE INDEX IF NOT EXISTS password_reset_attempt_attempted_at_idx ON password_reset_attempt (attempted_at DESC);
+CREATE INDEX IF NOT EXISTS password_reset_attempt_asking_device_idx ON password_reset_attempt (device_detail_asking_id);
+CREATE INDEX IF NOT EXISTS sessao_detail_device_idx ON sessao_detail (device_detail_id);
+CREATE INDEX IF NOT EXISTS usuario_trusted_device_device_idx ON usuario_trusted_device (device_detail_id);
+CREATE INDEX IF NOT EXISTS usuario_trusted_device_user_device_idx ON usuario_trusted_device (usuario_id, device_detail_id);
+CREATE INDEX IF NOT EXISTS usuario_nome_user_ts_idx ON usuario_nome (usuario_id, timestamp DESC);
+CREATE INDEX IF NOT EXISTS tabela_modificada_tabela_idx ON tabela_modificada (tabela_id);
+CREATE INDEX IF NOT EXISTS sessao_revoked_at_idx ON sessao (revoked_at DESC);
+CREATE INDEX IF NOT EXISTS sessao_device_idx ON sessao (device_detail_id);
+CREATE INDEX IF NOT EXISTS usuario_forbidden_device_device_idx ON usuario_forbidden_device (device_detail_id);

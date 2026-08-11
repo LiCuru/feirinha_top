@@ -65,7 +65,7 @@ describe('IP Spoofing Detection - Integration', () => {
       });
 
       expect(logs.length).toBe(1);
-      expect(logs[0].risk_score).toBe(80);
+      expect(logs[0].risk_score).toBe(8);
       expect(logs[0].reason).toContain('X-Forwarded-For');
       expect(logs[0].reason).toContain('8.8.8.8');
     });
@@ -122,7 +122,7 @@ describe('IP Spoofing Detection - Integration', () => {
       });
 
       expect(logs.length).toBe(1);
-      expect(logs[0].risk_score).toBe(80);
+      expect(logs[0].risk_score).toBe(8);
     });
 
     it('should detect spoofing with CF-Connecting-IP header (without CF-Ray)', async () => {
@@ -150,7 +150,7 @@ describe('IP Spoofing Detection - Integration', () => {
       });
 
       expect(logs.length).toBe(1);
-      expect(logs[0].risk_score).toBe(80);
+      expect(logs[0].risk_score).toBe(8);
     });
 
     it('should detect multiple spoofed headers', async () => {
@@ -211,7 +211,7 @@ describe('IP Spoofing Detection - Integration', () => {
       });
 
       expect(logs.length).toBeGreaterThan(0);
-      expect(logs[0].risk_score).toBe(80);
+      expect(logs[0].risk_score).toBe(8);
       expect(logs[0].reason).toContain('203.0.113.5');
     });
   });

@@ -51,6 +51,8 @@ async function novoProduto(enviavel: boolean) {
         titulo: enviavel ? 'Mel de Teste' : 'Queijo de Teste',
         unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 40, quantidade_inicial: 5 }],
         enviavel_correios: enviavel,
+        // Correios exige peso declarado (o frete é cotado por ele).
+        ...(enviavel ? { peso_gramas: 500 } : {}),
     } as any);
     return (created as any).variantes[0].id as string;
 }

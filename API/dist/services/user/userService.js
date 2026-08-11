@@ -359,6 +359,20 @@ class UserService {
             }
             throw new errorHandler_1.UnauthorizedError('Credenciais inválidas.');
         }
+        // Per-account throttling: refuse a locked account before verifying the
+        // password, so the lockout cannot be used as a password oracle.
+        const lockoutStatus = await loginAttemptService_1.LoginAttemptService.checkLockoutStatus(user.id);
+        if (lockoutStatus.isLocked) {
+            await loginAttemptService_1.LoginAttemptService.recordLoginAttempt({
+                usuario_id: user.id,
+                email,
+                success: false,
+                failure_reason: 'account_locked',
+                device_detail_id: deviceDetailId || undefined,
+                logContext: { ipAddress: deviceInfo?.ip, deviceDetailId },
+            });
+            throw new errorHandler_1.TooManyRequestsError('Conta temporariamente bloqueada por excesso de tentativas. Tente novamente mais tarde.', loginAttemptService_1.LoginAttemptService.secondsUntil(lockoutStatus.lockoutUntil));
+        }
         // Get the latest password by timestamp
         const password = await passwordService_1.PasswordService.getLatestPassword(user.id);
         if (!password) {
@@ -412,6 +426,14 @@ class UserService {
                     ipAddress: deviceInfo?.ip,
                     loginAttemptId: loginAttempt.id,
                 });
+            }
+            // Per-account throttling: the counter binds to the user, so rotating
+            // devices or IPs between attempts does not reset it.
+            const lock = await loginAttemptService_1.LoginAttemptService.lockIfThresholdReached(user.id, deviceDetailId, {
+                ipAddress: deviceInfo?.ip,
+            });
+            if (lock.locked) {
+                throw new errorHandler_1.TooManyRequestsError(`Muitas tentativas de login. Conta temporariamente bloqueada por ${loginAttemptService_1.LoginAttemptService.LOCKOUT_DURATION_MINUTES} minutos.`, loginAttemptService_1.LoginAttemptService.secondsUntil(lock.lockedUntil));
             }
             throw new errorHandler_1.UnauthorizedError('Credenciais inválidas.');
         }

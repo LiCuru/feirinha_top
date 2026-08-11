@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.asyncHandler = exports.handleServiceError = exports.ConflictError = exports.NotFoundError = exports.EmailNotVerifiedError = exports.ForbiddenError = exports.UnauthorizedError = exports.ValidationError = exports.AppError = void 0;
+exports.asyncHandler = exports.handleServiceError = exports.ConflictError = exports.NotFoundError = exports.TooManyRequestsError = exports.EmailNotVerifiedError = exports.ForbiddenError = exports.UnauthorizedError = exports.ValidationError = exports.AppError = void 0;
 /**
  * Custom application error class
  * Extends Error to include HTTP status code and optional error code
@@ -58,6 +58,17 @@ class EmailNotVerifiedError extends AppError {
 }
 exports.EmailNotVerifiedError = EmailNotVerifiedError;
 /**
+ * Too many requests error (429) - for account/device/IP throttling
+ */
+class TooManyRequestsError extends AppError {
+    constructor(message = 'Muitas tentativas. Tente novamente mais tarde.', retryAfterSeconds) {
+        super(429, message, 'TOO_MANY_ATTEMPTS');
+        this.retryAfterSeconds = retryAfterSeconds;
+        this.name = 'TooManyRequestsError';
+    }
+}
+exports.TooManyRequestsError = TooManyRequestsError;
+/**
  * Not found error (404)
  */
 class NotFoundError extends AppError {
@@ -88,7 +99,10 @@ const handleServiceError = (error, res) => {
         res.status(error.statusCode).json({
             error: error.message,
             code: error.code,
-            details: error.details
+            details: error.details,
+            ...(error instanceof TooManyRequestsError && error.retryAfterSeconds != null
+                ? { retryAfter: error.retryAfterSeconds }
+                : {})
         });
         return;
     }

@@ -20,7 +20,6 @@ export async function getSecurityAlerts(req: Request, res: Response) {
     res.status(500).json({
       success: false,
       message: 'Erro ao buscar alertas de segurança',
-      error: error.message,
     });
   }
 }
@@ -41,7 +40,6 @@ export async function getAlertStatistics(req: Request, res: Response) {
     res.status(500).json({
       success: false,
       message: 'Erro ao buscar estatísticas de alertas',
-      error: error.message,
     });
   }
 }
@@ -72,7 +70,6 @@ export async function markAsReviewed(req: Request, res: Response) {
     res.status(500).json({
       success: false,
       message: 'Erro ao marcar atividade como revisada',
-      error: error.message,
     });
   }
 }
@@ -103,7 +100,6 @@ export async function extendIPBlock(req: Request, res: Response) {
     res.status(500).json({
       success: false,
       message: 'Erro ao estender bloqueio de IP',
-      error: error.message,
     });
   }
 }

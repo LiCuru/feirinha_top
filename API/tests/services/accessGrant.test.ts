@@ -73,7 +73,8 @@ afterAll(async () => {
   await prisma.grupo.deleteMany({ where: { id: grupoId } });
   await prisma.funcionalidade.deleteMany({ where: { id: funcId } });
   await prisma.acesso.deleteMany({ where: { id: acessoId } });
-  await prisma.usuario.deleteMany({ where: { id: { in: [adminId, userId, targetId] } } });
+  await prisma.adminActionLog.deleteMany({ where: { admin_id: { in: [adminId, userId, targetId] } } });
+    await prisma.usuario.deleteMany({ where: { id: { in: [adminId, userId, targetId] } } });
 });
 
 // ─── User-level grants ────────────────────────────────────────────────────────
@@ -418,6 +419,7 @@ describe('AccessGrantService — protected permission', () => {
     await prisma.usuarioFuncionalidadeAcesso.deleteMany({
       where: { usuario_id: { in: [rootUserId, plainUserId] } },
     });
+    await prisma.adminActionLog.deleteMany({ where: { admin_id: { in: [rootUserId, plainUserId] } } });
     await prisma.usuario.deleteMany({ where: { id: { in: [rootUserId, plainUserId] } } });
   });
 
@@ -540,6 +542,7 @@ describe('Admin session management endpoints', () => {
     await prisma.usuarioFuncionalidadeAcesso.deleteMany({
       where: { usuario_id: adminUserId },
     });
+    await prisma.adminActionLog.deleteMany({ where: { admin_id: { in: [adminUserId, targetUserId] } } });
     await prisma.usuario.deleteMany({ where: { id: { in: [adminUserId, targetUserId] } } });
   });
 
@@ -684,6 +687,7 @@ describe('Admin device blacklist endpoints', () => {
     await prisma.sessaoDetail.deleteMany({ where: { usuario_id: { in: [adminUserId, targetUserId] } } });
     await prisma.sessao.deleteMany({ where: { usuario_id: { in: [adminUserId, targetUserId] } } });
     await prisma.usuarioFuncionalidadeAcesso.deleteMany({ where: { usuario_id: adminUserId } });
+    await prisma.adminActionLog.deleteMany({ where: { admin_id: { in: [adminUserId, targetUserId] } } });
     await prisma.usuario.deleteMany({ where: { id: { in: [adminUserId, targetUserId] } } });
   });
 
@@ -988,6 +992,7 @@ describe('Global device blacklist endpoints', () => {
     await prisma.sessaoDetail.deleteMany({ where: { usuario_id: { in: [adminUserId, targetUserId] } } });
     await prisma.sessao.deleteMany({ where: { usuario_id: { in: [adminUserId, targetUserId] } } });
     await prisma.usuarioFuncionalidadeAcesso.deleteMany({ where: { usuario_id: adminUserId } });
+    await prisma.adminActionLog.deleteMany({ where: { admin_id: { in: [adminUserId, targetUserId] } } });
     await prisma.usuario.deleteMany({ where: { id: { in: [adminUserId, targetUserId] } } });
   });
 
@@ -1265,6 +1270,7 @@ describe('Admin lockout endpoints', () => {
     await prisma.sessaoDetail.deleteMany({ where: { usuario_id: { in: [adminUserId, targetUserId] } } });
     await prisma.sessao.deleteMany({ where: { usuario_id: { in: [adminUserId, targetUserId] } } });
     await prisma.usuarioFuncionalidadeAcesso.deleteMany({ where: { usuario_id: adminUserId } });
+    await prisma.adminActionLog.deleteMany({ where: { admin_id: { in: [adminUserId, targetUserId] } } });
     await prisma.usuario.deleteMany({ where: { id: { in: [adminUserId, targetUserId] } } });
   });
 

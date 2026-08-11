@@ -167,6 +167,13 @@ class AccessGrantService {
         return (await findActiveUserGrant(usuarioId, funcionalidadeId, acessoId)) !== null;
     }
     /**
+     * True when the user holds the reserved seguranca/gerenciar (root) grant.
+     * Used to refuse destructive operator actions that target another operator.
+     */
+    static async userHasRootPermission(usuarioId) {
+        return isRootAdmin(usuarioId);
+    }
+    /**
      * Return all active grants for a user, including funcionalidade and acesso names.
      */
     static async getUserGrants(usuarioId) {

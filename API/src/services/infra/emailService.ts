@@ -129,6 +129,27 @@ export async function sendLoginAlertEmail(
   );
 }
 
+/**
+ * Notify a user that an operator reset their password / 2FA. Ensures an
+ * admin-initiated credential reset is never silent (BE-04).
+ */
+export async function sendAdminPasswordResetAlertEmail(to: string) {
+  await sendEmail(
+    to,
+    'Sua senha foi redefinida pelo suporte - Feirinha Top',
+    `
+      <p>Olá!</p>
+      <p>Um administrador do Feirinha Top redefiniu a senha da sua conta e
+         gerou uma <strong>senha temporária</strong>. A verificação em duas
+         etapas foi desativada e precisará ser reconfigurada por você.</p>
+      <p>No próximo acesso, você será solicitado a criar uma nova senha.</p>
+      <p>Se <strong>você não solicitou</strong> esta redefinição, entre em
+         contato com o suporte imediatamente.</p>
+      <p>Obrigado,<br/>Equipe Feirinha Top</p>
+    `,
+  );
+}
+
 export async function sendTwoFactorRecoveryEmail(to: string, recoveryUrl: string) {
   await sendEmail(
     to,

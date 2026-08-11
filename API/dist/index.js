@@ -107,6 +107,7 @@ const sessionCleanupService_1 = require("./services/infra/sessionCleanupService"
 const passwordResetTokenCleanupService_1 = require("./services/infra/passwordResetTokenCleanupService");
 const devolucaoAutoAceiteService_1 = require("./services/marketplace/devolucaoAutoAceiteService");
 const baixaLembreteService_1 = require("./services/marketplace/baixaLembreteService");
+const securityLogCleanupService_1 = require("./services/infra/securityLogCleanupService");
 const push_controllers_1 = require("./controllers/push.controllers");
 require('dotenv').config({ path: __dirname + '/./../../.env' });
 // Create an Express application
@@ -645,6 +646,7 @@ taskRouter.get('/auth/grupos/:grupoId/repasses', ...A, marketplace_controllers_1
 taskRouter.post('/auth/grupos/:grupoId/repasses', ...A, marketplace_controllers_1.pagarGrupoRepasse);
 taskRouter.post('/auth/repasses-lote/:loteId/comprovante/arquivo', ...A, uploadImageLimiter, imagens_controllers_1.uploadComprovante.single('file'), marketplace_controllers_1.enviarComprovanteRepasse);
 taskRouter.post('/auth/repasses-lote/:loteId/confirmar', ...A, marketplace_controllers_1.confirmarGrupoRepasse);
+taskRouter.post('/auth/repasses-lote/:loteId/comprovante/:comprovanteId/rejeitar', ...A, marketplace_controllers_1.rejeitarComprovanteRepasse);
 taskRouter.get('/auth/repasses-lote/meus', ...A, marketplace_controllers_1.meusRepasses);
 taskRouter.get('/auth/repasses-lote/:loteId/comprovantes/:imagemId/arquivo', ...A, marketplace_controllers_1.baixarComprovanteRepasse);
 taskRouter.get('/auth/grupo-vendedor/autorizacao', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.listGrupoVendedorAutorizacoes);
@@ -918,63 +920,63 @@ taskRouter.get('/grupos/username/:username_slug', (0, validation_1.validateParam
 // Owner-only: toggle whether your own profile/storefront is public.
 taskRouter.patch('/usuarios/me/perfil-publico', ...A, usuarios_controllers_1.setMeuPerfilPublico);
 // ─── Security dashboard routes (admin only) ───────────────────────────────────
-taskRouter.get('/admin/security/overview', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSystemOverview);
-taskRouter.get('/admin/security/risk-users', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTopRiskUsers);
-taskRouter.get('/admin/security/login-timeline', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getLoginTimeline);
-taskRouter.get('/admin/security/suspicious-timeline', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSuspiciousTimeline);
-taskRouter.get('/admin/security/revoked-sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getRecentlyRevokedSessions);
-taskRouter.get('/admin/security/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActiveLockouts);
-taskRouter.get('/admin/security/blacklisted-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActiveBlacklistedDevices);
-taskRouter.get('/admin/security/device/:deviceId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getDeviceDetail);
-taskRouter.get('/admin/security/device-detail-view/:id', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, deviceDetailView_controllers_1.getDeviceDetailView);
-taskRouter.get('/admin/security/two-factor-attempts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTwoFactorAttempts);
-taskRouter.get('/admin/security/suspicious-activities', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSuspiciousActivities);
-taskRouter.get('/admin/security/activity-logs', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActivityLogs);
-taskRouter.get('/admin/security/activity-logs/user-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActivityLogUserSuggestions);
-taskRouter.get('/admin/security/activity-logs/table-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActivityLogTableSuggestions);
-taskRouter.get('/admin/security/suspicious-activity-logs', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSuspiciousActivityLogs);
-taskRouter.get('/admin/security/suspicious-activity-logs/reason-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSuspiciousActivityReasonSuggestions);
-taskRouter.put('/admin/security/suspicious-activity/:id/review', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.reviewSuspiciousActivity);
-taskRouter.get('/admin/security/auto-action-logs', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getAutoActionLogs);
-taskRouter.get('/admin/security/auto-action-logs/type-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getAutoActionTypeSuggestions);
-taskRouter.put('/admin/security/auto-action/:id/review', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.reviewAutoAction);
-taskRouter.get('/admin/security/usuario/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getUserDetail);
-taskRouter.get('/admin/security/record/:tableName/:tableId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTableRecord);
-taskRouter.get('/admin/security/users/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getUserSecurityProfile);
+taskRouter.get('/admin/security/overview', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSystemOverview);
+taskRouter.get('/admin/security/risk-users', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTopRiskUsers);
+taskRouter.get('/admin/security/login-timeline', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getLoginTimeline);
+taskRouter.get('/admin/security/suspicious-timeline', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSuspiciousTimeline);
+taskRouter.get('/admin/security/revoked-sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getRecentlyRevokedSessions);
+taskRouter.get('/admin/security/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActiveLockouts);
+taskRouter.get('/admin/security/blacklisted-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActiveBlacklistedDevices);
+taskRouter.get('/admin/security/device/:deviceId', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getDeviceDetail);
+taskRouter.get('/admin/security/device-detail-view/:id', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, deviceDetailView_controllers_1.getDeviceDetailView);
+taskRouter.get('/admin/security/two-factor-attempts', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTwoFactorAttempts);
+taskRouter.get('/admin/security/suspicious-activities', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSuspiciousActivities);
+taskRouter.get('/admin/security/activity-logs', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActivityLogs);
+taskRouter.get('/admin/security/activity-logs/user-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActivityLogUserSuggestions);
+taskRouter.get('/admin/security/activity-logs/table-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActivityLogTableSuggestions);
+taskRouter.get('/admin/security/suspicious-activity-logs', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSuspiciousActivityLogs);
+taskRouter.get('/admin/security/suspicious-activity-logs/reason-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSuspiciousActivityReasonSuggestions);
+taskRouter.put('/admin/security/suspicious-activity/:id/review', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, securityDashboard_controllers_1.reviewSuspiciousActivity);
+taskRouter.get('/admin/security/auto-action-logs', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getAutoActionLogs);
+taskRouter.get('/admin/security/auto-action-logs/type-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getAutoActionTypeSuggestions);
+taskRouter.put('/admin/security/auto-action/:id/review', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, securityDashboard_controllers_1.reviewAutoAction);
+taskRouter.get('/admin/security/usuario/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getUserDetail);
+taskRouter.get('/admin/security/record/:tableName/:tableId', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTableRecord);
+taskRouter.get('/admin/security/users/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getUserSecurityProfile);
 // ─── Security alerts routes (admin only) ──────────────────────────────────────
-taskRouter.get('/admin/security/alerts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityAlert_controller_1.getSecurityAlerts);
-taskRouter.get('/admin/security/alerts/statistics', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityAlert_controller_1.getAlertStatistics);
-taskRouter.post('/admin/security/alerts/:activityId/review', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityAlert_controller_1.markAsReviewed);
-taskRouter.post('/admin/security/alerts/ip-blocks/:blockId/extend', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, securityAlert_controller_1.extendIPBlock);
+taskRouter.get('/admin/security/alerts', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityAlert_controller_1.getSecurityAlerts);
+taskRouter.get('/admin/security/alerts/statistics', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityAlert_controller_1.getAlertStatistics);
+taskRouter.post('/admin/security/alerts/:activityId/review', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, securityAlert_controller_1.markAsReviewed);
+taskRouter.post('/admin/security/alerts/ip-blocks/:blockId/extend', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, securityAlert_controller_1.extendIPBlock);
 // ─── Access grant routes (admin only) ─────────────────────────────────────────
-taskRouter.get('/admin/access/funcionalidades', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listFuncionalidades);
-taskRouter.get('/admin/access/acessos', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listAcessos);
-taskRouter.get('/admin/access/usuarios', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listUsuarios);
-taskRouter.get('/admin/access/grants', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.getAllActiveGrants);
-taskRouter.get('/admin/access/grants/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.getUserGrants);
-taskRouter.get('/admin/access/history/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.getUserGrantHistory);
+taskRouter.get('/admin/access/funcionalidades', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.listFuncionalidades);
+taskRouter.get('/admin/access/acessos', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.listAcessos);
+taskRouter.get('/admin/access/usuarios', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.listUsuarios);
+taskRouter.get('/admin/access/grants', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.getAllActiveGrants);
+taskRouter.get('/admin/access/grants/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.getUserGrants);
+taskRouter.get('/admin/access/history/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.getUserGrantHistory);
 taskRouter.post('/admin/access/grant', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.grantUserAccess);
 taskRouter.post('/admin/access/revoke', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.revokeUserAccess);
 taskRouter.post('/admin/access/set-one-time-password', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.setOneTimePassword);
-taskRouter.get('/admin/access/sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listActiveSessions);
+taskRouter.get('/admin/access/sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.listActiveSessions);
 taskRouter.delete('/admin/access/sessions/:sessionId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.adminRevokeSession);
-taskRouter.get('/admin/access/devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listDevicesForBlacklist);
+taskRouter.get('/admin/access/devices', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.listDevicesForBlacklist);
 taskRouter.post('/admin/access/blacklist-device', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.blacklistDevice);
 taskRouter.delete('/admin/access/blacklist-device/:entryId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.unblacklistDevice);
-taskRouter.get('/admin/access/all-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listAllDevices);
+taskRouter.get('/admin/access/all-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.listAllDevices);
 taskRouter.post('/admin/access/global-blacklist-device', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.globalBlacklistDevice);
 taskRouter.delete('/admin/access/global-blacklist-device/:deviceDetailId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.globalUnblacklistDevice);
-taskRouter.get('/admin/access/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listActiveLockoutsAdmin);
+taskRouter.get('/admin/access/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.listActiveLockoutsAdmin);
 taskRouter.post('/admin/access/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.lockUser);
 taskRouter.delete('/admin/access/lockouts/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.unlockUser);
-taskRouter.get('/admin/access/lockout-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listLockoutHistory);
-taskRouter.get('/admin/access/revoked-sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listRevokedSessions);
-taskRouter.get('/admin/access/blacklisted-devices-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listBlacklistedDevicesHistory);
-taskRouter.get('/admin/access/globally-blacklisted-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listGloballyBlacklistedDevices);
-taskRouter.get('/admin/access/forbidden-device-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listForbiddenDeviceHistory);
-taskRouter.get('/admin/access/revoked-grants', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listRevokedGrants);
-taskRouter.get('/admin/access/two-factor-status', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.listUsuariosTwoFactorStatus);
-taskRouter.get('/admin/access/two-factor-history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, accessGrant_controllers_1.getTwoFactorHistory);
+taskRouter.get('/admin/access/lockout-history', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.listLockoutHistory);
+taskRouter.get('/admin/access/revoked-sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.listRevokedSessions);
+taskRouter.get('/admin/access/blacklisted-devices-history', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.listBlacklistedDevicesHistory);
+taskRouter.get('/admin/access/globally-blacklisted-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.listGloballyBlacklistedDevices);
+taskRouter.get('/admin/access/forbidden-device-history', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.listForbiddenDeviceHistory);
+taskRouter.get('/admin/access/revoked-grants', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.listRevokedGrants);
+taskRouter.get('/admin/access/two-factor-status', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.listUsuariosTwoFactorStatus);
+taskRouter.get('/admin/access/two-factor-history', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.getTwoFactorHistory);
 taskRouter.post('/admin/access/two-factor-required', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.setTwoFactorRequired);
 taskRouter.delete('/admin/access/two-factor/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.adminDisable2FA);
 taskRouter.patch('/admin/access/two-factor/email/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.adminSetEmailTwoFactorEnabled);
@@ -1132,11 +1134,15 @@ exports.app.options('*', (req, res) => {
 });
 // Health & CORS debug endpoints
 exports.app.get('/health', (req, res) => {
+    // BE-05: don't leak environment/CORS posture to unauthenticated callers in prod.
+    const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
     res.status(200).json({
         status: 'ok',
         time: new Date().toISOString(),
-        nodeEnv: process.env.NODE_ENV,
-        permissive: (process.env.PERMISSIVE_DEV_CORS || '').toLowerCase() === 'true'
+        ...(isProd ? {} : {
+            nodeEnv: process.env.NODE_ENV,
+            permissive: (process.env.PERMISSIVE_DEV_CORS || '').toLowerCase() === 'true',
+        }),
     });
 });
 // Simple connectivity ping (text/plain) to distinguish network vs JSON routing issues
@@ -1147,7 +1153,13 @@ exports.app.get('/ping', (req, res) => {
 // Proxy/CORS diagnostic page — enabled via CORS_DEBUG=true env var.
 // Navigate to /proxy-debug in the browser address bar (no dev tools needed).
 // Shows exactly what the proxy is sending so the CORS issue can be diagnosed.
-if ((process.env.CORS_DEBUG || '').toLowerCase() === 'true') {
+// BE-05: this reflects the full request header set (incl. Cookie/Authorization)
+// into an HTML page, so it must never be reachable in production — the env flag
+// alone is not a sufficient gate.
+const proxyDebugEnabled = (process.env.CORS_DEBUG || '').toLowerCase() === 'true' &&
+    process.env.NODE_ENV !== 'production' &&
+    process.env.NODE_ENV !== 'staging';
+if (proxyDebugEnabled) {
     exports.app.get('/proxy-debug', (req, res) => {
         const h = req.headers;
         const origin = h['origin'] || '(not sent)';
@@ -1306,6 +1318,8 @@ if (process.env.NODE_ENV !== 'test') {
         devolucaoAutoAceiteService_1.devolucaoAutoAceiteService.start();
         // Lembrete matinal de baixas pendentes do Pix manual (08:00 Brasília).
         baixaLembreteService_1.baixaLembreteService.start();
+        // Retention/pruning for security log tables (daily).
+        securityLogCleanupService_1.securityLogCleanupService.start();
     });
 }
 // Graceful shutdown
@@ -1315,6 +1329,7 @@ process.on('SIGTERM', () => {
     passwordResetTokenCleanupService_1.passwordResetTokenCleanupService.stop();
     devolucaoAutoAceiteService_1.devolucaoAutoAceiteService.stop();
     baixaLembreteService_1.baixaLembreteService.stop();
+    securityLogCleanupService_1.securityLogCleanupService.stop();
     process.exit(0);
 });
 process.on('SIGINT', () => {
@@ -1323,6 +1338,7 @@ process.on('SIGINT', () => {
     passwordResetTokenCleanupService_1.passwordResetTokenCleanupService.stop();
     devolucaoAutoAceiteService_1.devolucaoAutoAceiteService.stop();
     baixaLembreteService_1.baixaLembreteService.stop();
+    securityLogCleanupService_1.securityLogCleanupService.stop();
     process.exit(0);
 });
 //# sourceMappingURL=index.js.map

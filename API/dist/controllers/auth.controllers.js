@@ -794,6 +794,16 @@ const verifyLogin2FA = async (req, res) => {
             res.status(401).json({ error: 'Credenciais inválidas para 2FA' });
             return;
         }
+        // Per-account throttling: a locked account cannot complete 2FA login.
+        const lockoutStatus = await loginAttemptService_1.LoginAttemptService.checkLockoutStatus(user.id);
+        if (lockoutStatus.isLocked) {
+            res.status(429).json({
+                error: 'Conta temporariamente bloqueada por excesso de tentativas. Tente novamente mais tarde.',
+                code: 'TOO_MANY_ATTEMPTS',
+                retryAfter: loginAttemptService_1.LoginAttemptService.secondsUntil(lockoutStatus.lockoutUntil),
+            });
+            return;
+        }
         let verified = false;
         let method = 'totp';
         if (requestedMethod === 'email') {
@@ -886,6 +896,27 @@ const verifyLogin2FA = async (req, res) => {
                 statusCode: 401,
                 touchedTables: [{ tableName: 'two_factor_attempt', rowId: failedTfa.id, operation: 'create' }],
             }).catch(() => { });
+            // A failed 2FA challenge is a failed login attempt: it feeds the same
+            // per-account throttle so a 6-digit OTP cannot be brute-forced.
+            await loginAttemptService_1.LoginAttemptService.recordLoginAttempt({
+                usuario_id: user.id,
+                email: normalizedEmail,
+                success: false,
+                failure_reason: 'invalid_2fa_token',
+                device_detail_id: deviceDetailId || undefined,
+            });
+            const lock = await loginAttemptService_1.LoginAttemptService.lockIfThresholdReached(user.id, deviceDetailId, {
+                ipAddress: (0, getClientIP_1.getClientIP)(req) || null,
+                endpoint: req.path,
+            });
+            if (lock.locked) {
+                res.status(429).json({
+                    error: `Muitas tentativas. Conta temporariamente bloqueada por ${loginAttemptService_1.LoginAttemptService.LOCKOUT_DURATION_MINUTES} minutos.`,
+                    code: 'TOO_MANY_ATTEMPTS',
+                    retryAfter: loginAttemptService_1.LoginAttemptService.secondsUntil(lock.lockedUntil),
+                });
+                return;
+            }
             res.status(401).json({ error: 'Token inválido' });
             return;
         }

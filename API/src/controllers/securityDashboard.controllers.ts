@@ -2,9 +2,32 @@ import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/sessionAuth';
 import { SecurityDashboardService } from '../services/security/securityDashboardService';
 
+// ─── Query-param sanitisers (BE-10) ───────────────────────────────────────────
+// Cap and validate numeric query params so `?limit=1000000` can't exhaust memory
+// and `?days=abc` can't produce an Invalid Date that 500s downstream.
+const MAX_LIMIT = 500;
+const MAX_DAYS  = 366;
+
+/** Positive integer within [1, max], falling back to `def` on missing/invalid input. */
+function clampInt(raw: unknown, def: number, max: number, min = 1): number {
+  if (raw === undefined || raw === null || raw === '') return def;
+  const n = parseInt(String(raw), 10);
+  if (!Number.isFinite(n)) return def;
+  return Math.min(Math.max(n, min), max);
+}
+const parseDays  = (raw: unknown, def: number) => clampInt(raw, def, MAX_DAYS);
+const parseLimit = (raw: unknown, def: number) => clampInt(raw, def, MAX_LIMIT);
+
+/** Optional integer query param → number or undefined (never NaN). */
+function optionalInt(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  const n = parseInt(String(raw), 10);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 export const getSystemOverview = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const days = req.query.days ? parseInt(req.query.days as string) : 30;
+    const days = parseDays(req.query.days, 30);
     const data = await SecurityDashboardService.getSystemOverview({ days });
     res.json(data);
   } catch (e) {
@@ -15,8 +38,8 @@ export const getSystemOverview = async (req: AuthenticatedRequest, res: Response
 
 export const getTopRiskUsers = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const days  = req.query.days  ? parseInt(req.query.days  as string) : 30;
-    const limit = req.query.limit ? parseInt(req.query.limit as string) : 20;
+    const days  = parseDays(req.query.days, 30);
+    const limit = parseLimit(req.query.limit, 20);
     const data = await SecurityDashboardService.getTopRiskUsers({ days }, limit);
     res.json(data);
   } catch (e) {
@@ -27,7 +50,7 @@ export const getTopRiskUsers = async (req: AuthenticatedRequest, res: Response):
 
 export const getLoginTimeline = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const days = req.query.days ? parseInt(req.query.days as string) : 30;
+    const days = parseDays(req.query.days, 30);
     const data = await SecurityDashboardService.getLoginTimeline({ days });
     res.json(data);
   } catch (e) {
@@ -38,7 +61,7 @@ export const getLoginTimeline = async (req: AuthenticatedRequest, res: Response)
 
 export const getSuspiciousTimeline = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const days = req.query.days ? parseInt(req.query.days as string) : 30;
+    const days = parseDays(req.query.days, 30);
     const data = await SecurityDashboardService.getSuspiciousActivityTimeline({ days });
     res.json(data);
   } catch (e) {
@@ -49,8 +72,8 @@ export const getSuspiciousTimeline = async (req: AuthenticatedRequest, res: Resp
 
 export const getRecentlyRevokedSessions = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const days  = req.query.days  ? parseInt(req.query.days  as string) : 30;
-    const limit = req.query.limit ? parseInt(req.query.limit as string) : 50;
+    const days  = parseDays(req.query.days, 30);
+    const limit = parseLimit(req.query.limit, 50);
     const data = await SecurityDashboardService.getRecentlyRevokedSessions({ days }, limit);
     res.json(data);
   } catch (e) {
@@ -71,7 +94,7 @@ export const getActiveLockouts = async (_req: AuthenticatedRequest, res: Respons
 
 export const getActiveBlacklistedDevices = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const limit = req.query.limit ? parseInt(req.query.limit as string) : 100;
+    const limit = parseLimit(req.query.limit, 100);
     const data = await SecurityDashboardService.getActiveBlacklistedDevices(limit);
     res.json(data);
   } catch (e) {
@@ -94,8 +117,8 @@ export const getDeviceDetail = async (req: AuthenticatedRequest, res: Response):
 
 export const getTwoFactorAttempts = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const days  = req.query.days  ? parseInt(req.query.days  as string) : 30;
-    const limit = req.query.limit ? parseInt(req.query.limit as string) : 200;
+    const days  = parseDays(req.query.days, 30);
+    const limit = parseLimit(req.query.limit, 200);
     const data = await SecurityDashboardService.getTwoFactorAttempts({ days }, limit);
     res.json(data);
   } catch (e) {
@@ -106,8 +129,8 @@ export const getTwoFactorAttempts = async (req: AuthenticatedRequest, res: Respo
 
 export const getSuspiciousActivities = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const days  = req.query.days  ? parseInt(req.query.days  as string) : 30;
-    const limit = req.query.limit ? parseInt(req.query.limit as string) : 200;
+    const days  = parseDays(req.query.days, 30);
+    const limit = parseLimit(req.query.limit, 200);
     const data = await SecurityDashboardService.getSuspiciousActivities({ days }, limit);
     res.json(data);
   } catch (e) {
@@ -142,27 +165,21 @@ export const getTableRecord = async (req: AuthenticatedRequest, res: Response): 
 
 export const getActivityLogs = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const days           = req.query.days           ? parseInt(req.query.days           as string) : 1;
-    const limit          = req.query.limit          ? parseInt(req.query.limit          as string) : 500;
+    const days           = parseDays(req.query.days, 1);
+    const limit          = parseLimit(req.query.limit, 500);
     const usuarioId      = req.query.usuarioId      as string | undefined;
     const deviceDetailId = req.query.deviceDetailId as string | undefined;
     const ipAddress      = req.query.ipAddress      as string | undefined;
     const httpMethod     = req.query.httpMethod     as string | undefined;
-    const statusCode     = req.query.statusCode     ? parseInt(req.query.statusCode as string) : undefined;
+    const statusCode     = optionalInt(req.query.statusCode);
     const endpoint       = req.query.endpoint       as string | undefined;
     const tableName      = req.query.tableName      as string | undefined;
-    
-    console.log('[getActivityLogs] Fetching logs with filters:', { 
-      days, limit, usuarioId, deviceDetailId, ipAddress, httpMethod, statusCode, endpoint, tableName 
-    });
-    
+
     const data = await SecurityDashboardService.getActivityLogs(
       { days }, 
       limit, 
       { usuarioId, deviceDetailId, ipAddress, httpMethod, statusCode, endpoint, tableName }
     );
-    
-    console.log(`[getActivityLogs] Returning ${data.length} activity logs`);
     res.json(data);
   } catch (e) {
     console.error('[securityDashboard] getActivityLogs:', e);
@@ -173,7 +190,7 @@ export const getActivityLogs = async (req: AuthenticatedRequest, res: Response):
 export const getActivityLogUserSuggestions = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const query = (req.query.q as string) || '';
-    const limit = req.query.limit ? parseInt(req.query.limit as string) : 10;
+    const limit = parseLimit(req.query.limit, 10);
     const data = await SecurityDashboardService.getActivityLogUserSuggestions(query, limit);
     res.json(data);
   } catch (e) {
@@ -195,26 +212,19 @@ export const getActivityLogTableSuggestions = async (req: AuthenticatedRequest, 
 
 export const getSuspiciousActivityLogs = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const days           = req.query.days           ? parseInt(req.query.days           as string) : 7;
-    const limit          = req.query.limit          ? parseInt(req.query.limit          as string) : 500;
+    const days           = parseDays(req.query.days, 7);
+    const limit          = parseLimit(req.query.limit, 500);
     const deviceDetailId = req.query.deviceDetailId as string | undefined;
     const ipAddress      = req.query.ipAddress      as string | undefined;
     const reason         = req.query.reason         as string | undefined;
     const autoAction     = req.query.autoAction     as string | undefined;
-    const riskScore      = req.query.riskScore      ? parseInt(req.query.riskScore as string) : undefined;
-    const reviewed       = req.query.reviewed       as 'true' | 'false' | undefined;
-    
-    console.log('[getSuspiciousActivityLogs] Fetching logs with filters:', { 
-      days, limit, deviceDetailId, ipAddress, reason, autoAction, riskScore, reviewed 
-    });
-    
+    const riskScore      = optionalInt(req.query.riskScore);
+    const reviewed       = req.query.reviewed       as 'true' | 'false' | undefined;    
     const data = await SecurityDashboardService.getSuspiciousActivityLogs(
       { days }, 
       limit, 
       { deviceDetailId, ipAddress, reason, autoAction, riskScore, reviewed }
     );
-    
-    console.log(`[getSuspiciousActivityLogs] Returning ${data.length} suspicious activity logs`);
     res.json(data);
   } catch (e) {
     console.error('[securityDashboard] getSuspiciousActivityLogs:', e);
@@ -224,33 +234,24 @@ export const getSuspiciousActivityLogs = async (req: AuthenticatedRequest, res: 
 
 export const getAutoActionLogs = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const days           = req.query.days           ? parseInt(req.query.days           as string) : 7;
-    const limit          = req.query.limit          ? parseInt(req.query.limit          as string) : 500;
+    const days           = parseDays(req.query.days, 7);
+    const limit          = parseLimit(req.query.limit, 500);
     const actionType     = req.query.actionType     as string | undefined;
     const actionStatus   = req.query.actionStatus   as string | undefined;
     const deviceDetailId = req.query.deviceDetailId as string | undefined;
     const usuarioId      = req.query.usuarioId      as string | undefined;
-    const riskScore      = req.query.riskScore      ? parseInt(req.query.riskScore as string) : undefined;
+    const riskScore      = optionalInt(req.query.riskScore);
     const threatReason   = req.query.threatReason   as string | undefined;
-    const reviewed       = req.query.reviewed       as 'true' | 'false' | undefined;
-    
-    console.log('[getAutoActionLogs] Fetching logs with filters:', { 
-      days, limit, actionType, actionStatus, deviceDetailId, usuarioId, riskScore, threatReason, reviewed 
-    });
-    
+    const reviewed       = req.query.reviewed       as 'true' | 'false' | undefined;    
     const data = await SecurityDashboardService.getAutoActionLogs(
       { days }, 
       limit, 
       { actionType, actionStatus, deviceDetailId, usuarioId, riskScore, threatReason, reviewed }
     );
-    
-    console.log(`[getAutoActionLogs] Returning ${data.length} auto-action logs`);
     res.json(data);
   } catch (e: any) {
-    console.error('[securityDashboard] getAutoActionLogs ERROR:', e);
-    console.error('[securityDashboard] Error stack:', e.stack);
-    console.error('[securityDashboard] Error message:', e.message);
-    res.status(500).json({ error: 'Erro interno do servidor', details: e.message });
+    console.error('[securityDashboard] getAutoActionLogs:', e?.message);
+    res.status(500).json({ error: 'Erro interno do servidor' });
   }
 };
 
@@ -279,7 +280,7 @@ export const getAutoActionTypeSuggestions = async (req: AuthenticatedRequest, re
 export const getUserSecurityProfile = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { usuarioId } = req.params;
-    const days = req.query.days ? parseInt(req.query.days as string) : 30;
+    const days = parseDays(req.query.days, 30);
     const data = await SecurityDashboardService.getUserSecurityProfile(usuarioId, days);
     res.json(data);
   } catch (e: any) {

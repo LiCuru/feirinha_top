@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { prisma } from '../../prismaClient';
-import { NotFoundError, ValidationError, EmailNotVerifiedError, ConflictError, UnauthorizedError } from '../../middleware/errorHandler';
+import { NotFoundError, ValidationError, EmailNotVerifiedError, ConflictError, UnauthorizedError, TooManyRequestsError } from '../../middleware/errorHandler';
 import { SecureSessionService, computeDeviceFingerprint } from '../auth/sessionServiceSecure';
 import { PasswordService, UpdatePasswordData } from '../auth/passwordService';
 import { LoginAttemptService } from '../auth/loginAttemptService';
@@ -417,6 +417,24 @@ export class UserService {
             throw new UnauthorizedError('Credenciais inválidas.');
         }
 
+        // Per-account throttling: refuse a locked account before verifying the
+        // password, so the lockout cannot be used as a password oracle.
+        const lockoutStatus = await LoginAttemptService.checkLockoutStatus(user.id);
+        if (lockoutStatus.isLocked) {
+            await LoginAttemptService.recordLoginAttempt({
+                usuario_id: user.id,
+                email,
+                success: false,
+                failure_reason: 'account_locked',
+                device_detail_id: deviceDetailId || undefined,
+                logContext: { ipAddress: deviceInfo?.ip, deviceDetailId },
+            });
+            throw new TooManyRequestsError(
+                'Conta temporariamente bloqueada por excesso de tentativas. Tente novamente mais tarde.',
+                LoginAttemptService.secondsUntil(lockoutStatus.lockoutUntil!),
+            );
+        }
+
         // Get the latest password by timestamp
         const password = await PasswordService.getLatestPassword(user.id);
 
@@ -476,6 +494,18 @@ export class UserService {
                     ipAddress: deviceInfo?.ip,
                     loginAttemptId: loginAttempt.id,
                 });
+            }
+
+            // Per-account throttling: the counter binds to the user, so rotating
+            // devices or IPs between attempts does not reset it.
+            const lock = await LoginAttemptService.lockIfThresholdReached(user.id, deviceDetailId, {
+                ipAddress: deviceInfo?.ip,
+            });
+            if (lock.locked) {
+                throw new TooManyRequestsError(
+                    `Muitas tentativas de login. Conta temporariamente bloqueada por ${LoginAttemptService.LOCKOUT_DURATION_MINUTES} minutos.`,
+                    LoginAttemptService.secondsUntil(lock.lockedUntil!),
+                );
             }
 
             throw new UnauthorizedError('Credenciais inválidas.');

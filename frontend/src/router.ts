@@ -58,6 +58,9 @@ const routes: RouteRecordRaw[] = [
   // Finanças (gastos/ganhos report) — sub-tab hosted inside MinhasPlantas,
   // second in its strip, immediately right of Minhas plantas itself.
   { path: '/gastos',            name: 'gastos',            component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },
+  // Repasses do grupo — its own sub-tab hosted inside MinhasPlantas, immediately
+  // right of Finanças (was rendered inside the Finanças tab until 2026-08-10).
+  { path: '/repasses',          name: 'repasses',          component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },
   // ZARC hub — planning sub-tab hosted inside MinhasPlantas; links out to the
   // two ZARC tools (o-que-plantar / risco-zarc-especie) below.
   { path: '/zarc',              name: 'zarc',              component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },

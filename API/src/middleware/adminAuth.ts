@@ -86,6 +86,77 @@ export const requireAdmin = async (
 };
 
 /**
+ * Build a middleware that passes when the user holds ANY of the given
+ * funcionalidade+acesso grants. Used for the read-only operator role (BE-06):
+ * dashboard GET routes accept `seguranca/visualizar` OR `seguranca/gerenciar`,
+ * while write routes keep requiring `gerenciar` via requireAdmin.
+ *
+ * Mirrors requireAdmin's banned/deleted and missing-seed (fail-closed) checks.
+ */
+export const requireAnyGrant = (
+  pairs: Array<[funcionalidade: string, acesso: string]>
+) => async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) {
+      res.status(401).json({ error: 'Usuário não autenticado' });
+      return;
+    }
+
+    const user = await prisma.usuario.findUnique({
+      where: { id: req.user.id },
+      select: { id: true, banned: true, deleted_at: true },
+    });
+    if (!user) {
+      res.status(401).json({ error: 'Usuário não encontrado' });
+      return;
+    }
+    if (user.banned || user.deleted_at) {
+      res.status(403).json({ error: 'Acesso negado', details: ['Usuário banido ou deletado'] });
+      return;
+    }
+
+    for (const [funcName, acessoName] of pairs) {
+      const [funcRow, acessoRow] = await Promise.all([
+        prisma.funcionalidade.findUnique({ where: { funcionalidade: funcName } }),
+        prisma.acesso.findUnique({ where: { acesso: acessoName } }),
+      ]);
+      if (!funcRow || !acessoRow) continue; // pair not seeded — try the next
+
+      const grant = await prisma.usuarioFuncionalidadeAcesso.findFirst({
+        where: {
+          usuario_id: user.id,
+          funcionalidade_id: funcRow.id,
+          acesso_id: acessoRow.id,
+          deleted_at: null,
+        },
+      });
+      if (grant) { next(); return; }
+    }
+
+    res.status(403).json({
+      error: 'Acesso negado',
+      details: [`Permissão necessária: ${pairs.map(([f, a]) => `${f}:${a}`).join(' ou ')}`],
+    });
+  } catch (error) {
+    console.error('[adminAuth] Erro na verificação de permissão (any):', error);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+/**
+ * Read-only access to the security console: satisfied by either the reserved
+ * `seguranca/gerenciar` (full operator) or `seguranca/visualizar` (analyst).
+ */
+export const requireSecurityRead = requireAnyGrant([
+  ['seguranca', 'gerenciar'],
+  ['seguranca', 'visualizar'],
+]);
+
+/**
  * Build a middleware that checks for any specific funcionalidade+acesso grant.
  * Use this for fine-grained route protection beyond the admin check.
  *

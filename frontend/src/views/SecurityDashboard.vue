@@ -1,6 +1,18 @@
 <template>
   <div class="dashboard">
-    <n-tabs v-model:value="activeTab" type="card" size="large" animated>
+    <!-- FE-06: surface fetch errors that were previously swallowed into store.error
+         and rendered in only one modal, so a failed load no longer looks like "no results". -->
+    <n-alert
+      v-if="store.error"
+      type="error"
+      title="Erro ao carregar dados"
+      closable
+      style="margin-bottom: 12px;"
+      @close="store.error = null"
+    >
+      {{ store.error }}
+    </n-alert>
+    <n-tabs v-model:value="activeTab" type="card" size="large" animated @update:value="onTabChange">
 
       <!-- ══════════════════════════════════════════════════════════════════════
            TAB 1 — ALERTAS DE SEGURANÇA
@@ -218,10 +230,18 @@
                   clearable
                 />
               </n-form-item>
+              <n-form-item label="Motivo">
+                <n-input
+                  v-model:value="otpForm.reason"
+                  type="textarea"
+                  :autosize="{ minRows: 1, maxRows: 3 }"
+                  placeholder="Motivo da redefinição (obrigatório, registrado na auditoria)"
+                />
+              </n-form-item>
               <n-form-item>
                 <n-button
                   type="warning"
-                  :disabled="!otpForm.targetUserId"
+                  :disabled="!otpForm.targetUserId || otpForm.reason.trim().length < 3"
                   :loading="otpLoading"
                   @click="handleSetOneTimePassword"
                 >
@@ -248,7 +268,7 @@
           <n-card title="Bloqueio de conta" class="section-card">
             <template #header-extra>
               <n-space>
-                <n-button size="small" secondary @click="store.fetchAllUsersLockout()">
+                <n-button size="small" secondary @click="store.fetchActiveLockoutsAdmin()">
                   Atualizar
                 </n-button>
                 <n-button size="small" secondary @click="openHistoryDrawer('lockoutHistory')">
@@ -270,7 +290,7 @@
           <n-card title="Revogar sessão ativa" class="section-card">
             <template #header-extra>
               <n-space>
-                <n-button size="small" secondary @click="store.fetchAllActiveSessions()">
+                <n-button size="small" secondary @click="store.refreshActiveSessions()">
                   Atualizar
                 </n-button>
                 <n-button size="small" secondary @click="openHistoryDrawer('sessions')">
@@ -292,7 +312,7 @@
           <n-card title="Proibição de dispositivo por usuário" class="section-card">
             <template #header-extra>
               <n-space>
-                <n-button size="small" secondary @click="store.fetchDevices()">
+                <n-button size="small" secondary @click="store.refreshDevicesForBlacklist()">
                   Atualizar
                 </n-button>
                 <n-button size="small" secondary @click="openHistoryDrawer('blacklistHistory')">
@@ -320,7 +340,7 @@
             </template>
             <template #header-extra>
               <n-space>
-                <n-button size="small" secondary @click="store.fetchGlobalDevices()">
+                <n-button size="small" secondary @click="store.refreshAllDevices()">
                   Atualizar
                 </n-button>
                 <n-button size="small" secondary @click="openForbiddenDeviceHistory()">
@@ -350,7 +370,7 @@
             </template>
             <template #header-extra>
               <n-space>
-                <n-button size="small" secondary @click="store.fetchTfaPolicyStatus()">
+                <n-button size="small" secondary @click="store.fetchTwoFactorStatus()">
                   Atualizar
                 </n-button>
                 <n-button size="small" secondary @click="openMobileEnabledHistory()">
@@ -389,7 +409,7 @@
             </template>
             <template #header-extra>
               <n-space>
-                <n-button size="small" secondary @click="store.fetchEmailTfaPolicyStatus()">
+                <n-button size="small" secondary @click="store.fetchTwoFactorStatus()">
                   Atualizar
                 </n-button>
                 <n-button size="small" secondary @click="openEmailEnabledHistory()">
@@ -441,7 +461,7 @@
       <!-- ══════════════════════════════════════════════════════════════════════
            TAB 3 — LOGS DE ATIVIDADE
       ═══════════════════════════════════════════════════════════════════════ -->
-      <n-tab-pane name="activity" tab="📋 Logs de Atividade" @click="onActivityTabClick">
+      <n-tab-pane name="activity" tab="📋 Logs de Atividade">
 
         <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
           <n-select
@@ -584,7 +604,7 @@
       <!-- ══════════════════════════════════════════════════════════════════════
            TAB 4 — LOGS DE ATIVIDADES SUSPEITAS
       ═══════════════════════════════════════════════════════════════════════ -->
-      <n-tab-pane name="suspicious-logs" tab="⚠️ Logs de Atividades Suspeitas" @click="onSuspiciousLogsTabClick">
+      <n-tab-pane name="suspicious-logs" tab="⚠️ Logs de Atividades Suspeitas">
 
         <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
           <n-select
@@ -711,7 +731,7 @@
       <!-- ══════════════════════════════════════════════════════════════════════
            TAB 5 — LOG DE AÇÃO AUTOMÁTICA
       ═══════════════════════════════════════════════════════════════════════ -->
-      <n-tab-pane name="auto-action-logs" tab="🤖 Log de ação automática" @click="onAutoActionLogsTabClick">
+      <n-tab-pane name="auto-action-logs" tab="🤖 Log de ação automática">
 
         <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
           <n-select
@@ -850,7 +870,7 @@
       <!-- ═══════════════════════════════════════════════════════════════════════
            TAB 6 — IP BLOCKS MANAGEMENT
       ═══════════════════════════════════════════════════════════════════════ -->
-      <n-tab-pane name="ip-blocks" tab="🌐 Bloqueio de IPs" @click="onIPBlocksTabClick">
+      <n-tab-pane name="ip-blocks" tab="🌐 Bloqueio de IPs">
 
         <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
           <n-input
@@ -1705,7 +1725,7 @@
               :page-sizes="[10, 25, 50, 100]"
               show-size-picker
               @update:page="onFdHistoryPageChange"
-              @update:page-size="(size: number) => { fdHistoryPageSize.value = size; applyFdHistoryFilters() }"
+              @update:page-size="(size: number) => { fdHistoryPageSize = size; applyFdHistoryFilters() }"
             />
           </div>
         </template>
@@ -2492,9 +2512,13 @@ function getAlertTypeLabel(type: string) {
   return type
 }
 
+// FE-02: canonical risk scale is 0–10 across the whole console. A legacy 0–100
+// value (from older ip-spoofing rows) is normalised down before thresholding so
+// a single scale drives every tag and the "Risco mínimo" (0–10) filter.
 function getRiskScoreTagType(riskScore: number) {
-  if (riskScore >= 85) return 'error'
-  if (riskScore >= 70) return 'warning'
+  const score = riskScore > 10 ? Math.round(riskScore / 10) : riskScore
+  if (score >= 8) return 'error'
+  if (score >= 6) return 'warning'
   return 'info'
 }
 
@@ -2569,20 +2593,24 @@ function fmtFieldValue(val: unknown): string {
 }
 
 // Load activity logs when switching to that tab (lazy — avoids an extra call on mount)
-function onActivityTabClick() {
-  if (!store.activityLogs.length) store.fetchActivityLogs()
-}
-
-function onSuspiciousLogsTabClick() {
-  if (!store.suspiciousActivityLogs.length) store.fetchSuspiciousActivityLogs()
-}
-
-function onAutoActionLogsTabClick() {
-  if (!store.autoActionLogs.length) store.fetchAutoActionLogs()
-}
-
-function onIPBlocksTabClick() {
-  if (!store.ipBlocks.length) store.fetchIPBlocks()
+// FE-03: lazy-load a tab's data when it becomes active. Bound to <n-tabs>
+// @update:value (fires on tab change) — the previous @click on <n-tab-pane>
+// landed on the pane body, not the header, so switching tabs never loaded.
+function onTabChange(name: string) {
+  switch (name) {
+    case 'activity':
+      if (!store.activityLogs.length) store.fetchActivityLogs()
+      break
+    case 'suspicious-logs':
+      if (!store.suspiciousActivityLogs.length) store.fetchSuspiciousActivityLogs()
+      break
+    case 'auto-action-logs':
+      if (!store.autoActionLogs.length) store.fetchAutoActionLogs()
+      break
+    case 'ip-blocks':
+      if (!store.ipBlocks.length) store.fetchIPBlocks()
+      break
+  }
 }
 
 function handleSearchDevice() {
@@ -3012,16 +3040,6 @@ function revokeTagType(reason: string) {
   return 'default'
 }
 
-const maxLoginTotal = computed(() =>
-  Math.max(1, ...store.loginTimeline.map(d => d.total))
-)
-const maxSuspiciousTotal = computed(() =>
-  Math.max(1, ...store.suspiciousTimeline.map(d => d.count))
-)
-function barHeight(value: number, max: number): string {
-  return `${Math.round((value / max) * 80)}px`
-}
-
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 }
@@ -3324,7 +3342,7 @@ async function handleGrant() {
 
 // ─── One-time password ────────────────────────────────────────────────────────
 
-const otpForm          = ref({ targetUserId: null as string | null })
+const otpForm          = ref({ targetUserId: null as string | null, reason: '' })
 const otpLoading       = ref(false)
 const otpError         = ref<string | null>(null)
 const otpResult        = ref<string | null>(null)
@@ -3333,15 +3351,20 @@ const otpCopied        = ref(false)
 
 async function handleSetOneTimePassword() {
   if (!otpForm.value.targetUserId) return
+  // BE-04: the backend requires a justification for this takeover-capable action.
+  if (!otpForm.value.reason || otpForm.value.reason.trim().length < 3) {
+    otpError.value = 'Informe um motivo (mínimo 3 caracteres) para redefinir a senha.'
+    return
+  }
   otpLoading.value = true
   otpError.value   = null
   otpResult.value  = null
-  const result = await store.setOneTimePassword(otpForm.value.targetUserId)
+  const result = await store.setOneTimePassword(otpForm.value.targetUserId, otpForm.value.reason.trim())
   otpLoading.value = false
   if (result.ok) {
     otpResult.value        = result.temporaryPassword ?? null
     otpResultVisible.value = true
-    otpForm.value          = { targetUserId: null }
+    otpForm.value          = { targetUserId: null, reason: '' }
   } else {
     otpError.value = result.error ?? 'Erro desconhecido'
   }
@@ -4777,7 +4800,8 @@ const deviceViewAutoActionsColumns = computed<DataTableColumns>(() => [
   { key: 'action_type', width: 150, title: 'Tipo', render: (row: any) => row.action_type ?? '—' },
   { key: 'action_status', width: 120, title: 'Status', render: (row: any) => {
     const status = row.action_status
-    const typeMap: Record<string, 'success' | 'error' | 'warning' | 'info'> = { 'success': 'success', 'failed': 'error', 'pending': 'warning' }
+    // FE-04: real enum is executed / skipped / failed (not success/pending).
+    const typeMap: Record<string, 'success' | 'error' | 'warning' | 'info'> = { executed: 'success', failed: 'error', skipped: 'warning' }
     return h(NTag, { type: typeMap[status] || 'info', size: 'small' }, { default: () => status ?? '—' })
   }},
   { key: 'risk_score', width: 85, title: 'Risco', render: (row: any) => {
@@ -5214,7 +5238,7 @@ const fdHistoryPageSize        = ref(25)
 
 const ipBlockHistoryDrawerOpen = ref(false)
 const ipBlockHistoryPage       = ref(1)
-let ipBlockHistoryPageSize     = 25
+const ipBlockHistoryPageSize   = ref(25) // FE-05: ref so page-count recomputes reactively
 const ipBlockHistoryFilters    = ref({
   ipAddress: '',
   status: '',
@@ -5240,7 +5264,7 @@ async function openIPBlockHistory() {
 async function fetchIPBlockHistory() {
   const params: any = {
     page: ipBlockHistoryPage.value,
-    pageSize: ipBlockHistoryPageSize,
+    pageSize: ipBlockHistoryPageSize.value,
   }
   
   if (ipBlockHistoryDateRange.value) {

@@ -108,22 +108,32 @@ export class GrupoRepasseService {
         }
 
         const perfis = await fetchUserProfiles([...porProdutor.keys()]);
-        return [...porProdutor.entries()].map(([produtorId, e]) => ({
-            produtor: perfis.get(produtorId) ?? { id: produtorId, nome: null },
-            produtor_id: produtorId,
-            pix_key: e.pix_key,
-            total: Math.round(e.total * 100) / 100,
-            compras: e.compras,
+        const itens = await Promise.all([...porProdutor.entries()].map(async ([produtorId, e]) => {
+            const total = Math.round(e.total * 100) / 100;
             // Copia-e-cola do total, direto para a chave do produtor — o admin
             // não digita valor nem chave (é onde nascem os erros).
-            copia_cola: e.pix_key
+            const copia_cola = e.pix_key
                 ? PixManualService.montarCopiaCola({
                       chave: e.pix_key,
-                      valor: Math.round(e.total * 100) / 100,
+                      valor: total,
                       nome: perfis.get(produtorId)?.nome ?? null,
                   })
-                : null,
-        })).sort((a, b) => b.total - a.total);
+                : null;
+            // QR escaneável do mesmo copia-e-cola, para pagar sem copiar/colar.
+            const qr_code_base64 = copia_cola
+                ? await PixManualService.montarQrCodeBase64(copia_cola)
+                : null;
+            return {
+                produtor: perfis.get(produtorId) ?? { id: produtorId, nome: null },
+                produtor_id: produtorId,
+                pix_key: e.pix_key,
+                total,
+                compras: e.compras,
+                copia_cola,
+                qr_code_base64,
+            };
+        }));
+        return itens.sort((a, b) => b.total - a.total);
     }
 
     /**
@@ -238,6 +248,19 @@ export class GrupoRepasseService {
         if (!lote) throw new NotFoundError('Repasse');
         if (lote.produtor_id !== produtorId) throw new ForbiddenError('Só o produtor favorecido confirma o recebimento');
         if (lote.confirmado_em) throw new ValidationError('Repasse já confirmado');
+        // Comprovante recusado trava a confirmação até chegar um novo: quem
+        // disse "essa prova não serve" não pode, no toque seguinte, dar a
+        // mesma prova por boa. Lote sem comprovante nenhum segue confirmável —
+        // é o caso de quem combinou o Pix por fora e só quer dar baixa.
+        const [total, validos] = await Promise.all([
+            prisma.grupoRepasseComprovante.count({ where: { lote_id: loteId } }),
+            prisma.grupoRepasseComprovante.count({ where: { lote_id: loteId, rejeitado_em: null } }),
+        ]);
+        if (total > 0 && validos === 0) {
+            throw new ValidationError(
+                'Você marcou o comprovante como inválido — aguarde o grupo anexar um novo para confirmar o recebimento',
+            );
+        }
         await prisma.grupoRepasseLote.update({ where: { id: loteId }, data: { confirmado_em: new Date() } });
         const perfis = await fetchUserProfiles([produtorId]);
         await NotificacaoService.emit({
@@ -245,6 +268,51 @@ export class GrupoRepasseService {
             tipo: 'repasse_confirmado',
             titulo: 'Repasse confirmado',
             corpo: `${perfis.get(produtorId)?.nome ?? 'O produtor'} confirmou o recebimento de R$ ${(decToNum(lote.valor) ?? 0).toFixed(2).replace('.', ',')}.`,
+            refTipo: 'grupo_repasse_lote',
+            refId: loteId,
+            createdBy: produtorId,
+        });
+        return this.serializarLote(loteId, produtorId);
+    }
+
+    /**
+     * O produtor marca um comprovante como inválido (errado/ilegível) antes de
+     * confirmar. Só ele, só enquanto o lote não foi confirmado. O admin é
+     * avisado para anexar um comprovante correto (append-only). Não desfaz o
+     * lote — o dinheiro já foi (ou não) enviado por fora; isto só sinaliza que
+     * a prova anexada não serve.
+     */
+    static async rejeitarComprovante(loteId: string, comprovanteId: string, produtorId: string, motivo?: string | null) {
+        const lote = await prisma.grupoRepasseLote.findUnique({
+            where: { id: loteId },
+            select: { id: true, produtor_id: true, confirmado_em: true, pago_por: true },
+        });
+        if (!lote) throw new NotFoundError('Repasse');
+        if (lote.produtor_id !== produtorId) throw new ForbiddenError('Só o produtor favorecido pode marcar um comprovante como inválido');
+        if (lote.confirmado_em) throw new ValidationError('Repasse já confirmado — os comprovantes estão selados');
+
+        const comp = await prisma.grupoRepasseComprovante.findFirst({
+            where: { id: comprovanteId, lote_id: loteId },
+            select: { id: true, rejeitado_em: true },
+        });
+        if (!comp) throw new NotFoundError('Comprovante');
+        if (comp.rejeitado_em) throw new ValidationError('Este comprovante já foi marcado como inválido');
+
+        await prisma.grupoRepasseComprovante.update({
+            where: { id: comprovanteId },
+            data: {
+                rejeitado_em: new Date(),
+                rejeitado_por: produtorId,
+                motivo: typeof motivo === 'string' ? motivo.slice(0, 500) : null,
+            },
+        });
+
+        const perfis = await fetchUserProfiles([produtorId]);
+        await NotificacaoService.emit({
+            usuarioId: lote.pago_por,
+            tipo: 'repasse_comprovante_rejeitado',
+            titulo: 'Comprovante recusado',
+            corpo: `${perfis.get(produtorId)?.nome ?? 'O produtor'} marcou um comprovante como inválido${motivo ? `: ${motivo}` : ''}. Anexe um comprovante correto.`,
             refTipo: 'grupo_repasse_lote',
             refId: loteId,
             createdBy: produtorId,
@@ -306,22 +374,45 @@ export class GrupoRepasseService {
             select: {
                 id: true, grupo_id: true, produtor_id: true, valor: true, observacao: true,
                 pago_por: true, pago_em: true, confirmado_em: true,
-                comprovantes: { orderBy: { enviado_em: 'desc' }, select: { imagem_id: true, enviado_em: true } },
+                comprovantes: { orderBy: { enviado_em: 'desc' }, select: { id: true, imagem_id: true, enviado_em: true, rejeitado_em: true, motivo: true } },
                 repasses: { select: { compra_id: true, valor: true } },
             },
         });
         if (!l) throw new NotFoundError('Repasse');
-        const [perfis, grupos, imgs] = await Promise.all([
-            fetchUserProfiles([l.produtor_id, l.pago_por]),
+        const compraIds = l.repasses.map((r) => r.compra_id);
+        const [grupos, imgs, comprasRows] = await Promise.all([
             fetchGrupoRefs([l.grupo_id]),
             l.comprovantes.length
                 ? prisma.imagem.findMany({
                       where: { id: { in: l.comprovantes.map((c) => c.imagem_id) } },
-                      select: { id: true, mime_type: true },
+                      select: { id: true, mime_type: true, imagem_url: true },
+                  })
+                : Promise.resolve([]),
+            // Detalhe de cada venda do lote: o que foi comprado + quem comprou,
+            // com a linha de cada item marcada quando é deste produtor (destaque).
+            compraIds.length
+                ? prisma.compra.findMany({
+                      where: { id: { in: compraIds } },
+                      select: {
+                          id: true, usuario_comprador_id: true, timestamp: true,
+                          total_amount: true, status: true,
+                          itens: {
+                              select: {
+                                  titulo_snapshot: true, rotulo_snapshot: true, unidade_snapshot: true,
+                                  quantidade: true, preco_unitario_snapshot: true,
+                                  tipo: { select: { produto: { select: { usuario_vendedor_id: true } } } },
+                              },
+                          },
+                      },
                   })
                 : Promise.resolve([]),
         ]);
+        const perfis = await fetchUserProfiles([
+            l.produtor_id, l.pago_por, ...comprasRows.map((c) => c.usuario_comprador_id),
+        ]);
         const mimeById = new Map(imgs.map((i) => [i.id, i.mime_type ?? '']));
+        const urlById = new Map(imgs.map((i) => [i.id, i.imagem_url ?? '']));
+        const compraById = new Map(comprasRows.map((c) => [c.id, c]));
         return {
             id: l.id,
             grupo: grupos.get(l.grupo_id) ?? null,
@@ -331,14 +422,41 @@ export class GrupoRepasseService {
             pago_por: perfis.get(l.pago_por) ?? null,
             pago_em: l.pago_em,
             confirmado_em: l.confirmado_em,
-            compras: l.repasses.map((r) => ({ compra_id: r.compra_id, valor: decToNum(r.valor) })),
+            compras: l.repasses.map((r) => {
+                const c = compraById.get(r.compra_id);
+                return {
+                    compra_id: r.compra_id,
+                    valor: decToNum(r.valor), // quinhão DESTE produtor nesta venda (destaque)
+                    comprador: c ? (perfis.get(c.usuario_comprador_id) ?? null) : null,
+                    data: c?.timestamp ?? null,
+                    total: c ? decToNum(c.total_amount) : null,
+                    status: c?.status ?? null,
+                    itens: (c?.itens ?? []).map((i) => ({
+                        titulo: i.titulo_snapshot,
+                        rotulo: i.rotulo_snapshot,
+                        unidade: i.unidade_snapshot,
+                        quantidade: i.quantidade,
+                        preco_unitario: decToNum(i.preco_unitario_snapshot),
+                        meu: i.tipo?.produto?.usuario_vendedor_id === l.produtor_id,
+                    })),
+                };
+            }),
             // Mesma forma do ComprovantesPix do front: proxy path + conferido
             // (selado pela confirmação do produtor, espelho da baixa).
             comprovantes: l.comprovantes.map((c) => ({
-                imagem_url: `/auth/repasses-lote/${l.id}/comprovantes/${c.imagem_id}/arquivo`,
+                id: c.id,
+                // Comprovante é documento bancário: o objeto é privado e sai
+                // daqui como caminho do proxy autenticado. Exceção (a mesma do
+                // lado das compras): data-URI já É o arquivo — não há objeto no
+                // bucket para o proxy buscar, então vai como está.
+                imagem_url: (urlById.get(c.imagem_id) ?? '').startsWith('data:')
+                    ? urlById.get(c.imagem_id)!
+                    : `/auth/repasses-lote/${l.id}/comprovantes/${c.imagem_id}/arquivo`,
                 enviado_em: c.enviado_em,
                 is_pdf: (mimeById.get(c.imagem_id) ?? '').toLowerCase() === 'application/pdf',
                 conferido: !!l.confirmado_em && c.enviado_em <= l.confirmado_em,
+                rejeitado_em: c.rejeitado_em,
+                motivo: c.motivo,
             })),
         };
     }

@@ -18,6 +18,7 @@
  */
 
 import { EfiPixService } from './efiPixService';
+import QRCode from 'qrcode';
 
 /** Um campo TLV do EMV: id (2 dígitos) + tamanho (2 dígitos) + valor. */
 function emv(id: string, value: string): string {
@@ -82,6 +83,21 @@ export class PixManualService {
             emv('62', emv('05', ref)) +
             '6304';
         return semCrc + crc16(semCrc);
+    }
+
+    /**
+     * Renderiza um copia-e-cola (BR Code) como PNG data-URL para exibir o QR
+     * escaneável direto no app — mesma forma do `qr_code_base64` das cobranças
+     * Efí, para o front reusar o `<img class="pix-qr">`. Retorna null em falha
+     * (o copia-e-cola de texto continua servindo).
+     */
+    static async montarQrCodeBase64(copiaCola: string): Promise<string | null> {
+        try {
+            return await QRCode.toDataURL(copiaCola, { errorCorrectionLevel: 'M', margin: 1, width: 240 });
+        } catch (err: any) {
+            console.error('[PixManual] montarQrCodeBase64 falhou:', err?.message);
+            return null;
+        }
     }
 
     /**

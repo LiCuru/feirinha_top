@@ -1881,6 +1881,10 @@ model Repasse {
   observacao String?  @db.Text
   pago_por   String   @db.Uuid
   pago_em    DateTime @default(now()) @db.Timestamp(3)
+  // A que título a pessoa recebe: 'produtor' (quinhão do que produziu) ou
+  // 'entrega' (frete da entrega que fez). Está na UNIQUE porque numa
+  // associação pequena é a mesma pessoa que planta e que leva.
+  papel      String   @default("produtor") @db.VarChar(20)
   // Preenchido quando o repasse foi pago em LOTE pelo admin financeiro do
   // grupo (fluxo grupo→produtor); nulo nos repasses do painel da plataforma.
   lote_id    String?  @db.Uuid
@@ -1888,7 +1892,7 @@ model Repasse {
   compra Compra            @relation(fields: [compra_id], references: [id], onDelete: Cascade)
   lote   GrupoRepasseLote? @relation(fields: [lote_id], references: [id], onDelete: SetNull)
 
-  @@unique([compra_id, usuario_id, grupo_id])
+  @@unique([compra_id, usuario_id, grupo_id, papel])
   @@index([compra_id])
   @@index([pago_em(sort: Desc)])
   @@index([lote_id])
@@ -1908,6 +1912,8 @@ model GrupoRepasseLote {
   pago_por      String    @db.Uuid
   pago_em       DateTime  @default(now()) @db.Timestamp(3)
   confirmado_em DateTime? @db.Timestamp(3)
+  // 'produtor' | 'entrega' — com 'entrega', `produtor_id` é quem entregou.
+  papel         String    @default("produtor") @db.VarChar(20)
 
   grupo    Grupo   @relation("GrupoRepasseLoteGrupo", fields: [grupo_id], references: [id], onDelete: Cascade)
   produtor Usuario @relation("GrupoRepasseLoteProdutor", fields: [produtor_id], references: [id], onDelete: Cascade)

@@ -1,9 +1,20 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { defineComponent, nextTick } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { createRouter, createMemoryHistory } from 'vue-router'
 import naive, { NMessageProvider } from 'naive-ui'
 import GastosResumo from '../GastosResumo.vue'
 import { setGrupoContexto } from '../../stores/GrupoContexto'
+
+// Router mínimo: o componente usa useRouter() para levar ao perfil público do
+// entregador (/u/:slug). Memory history — nada de URL real no jsdom.
+const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+        { path: '/', component: { template: '<div />' } },
+        { path: '/u/:slug', name: 'user-profile', component: { template: '<div />' } },
+    ],
+})
 
 // ── api mock ─────────────────────────────────────────────────────────────────
 // The component talks to the backend exclusively through `api` — mock the
@@ -80,15 +91,23 @@ const Host = defineComponent({
 })
 
 async function mountResumo(): Promise<{ wrapper: VueWrapper; state: any }> {
-    const wrapper = mount(Host, { global: { plugins: [naive] } })
+    const wrapper = mount(Host, { global: { plugins: [naive, router] } })
     await flushPromises()
     const state = (wrapper.findComponent(GastosResumo).vm as any).$.setupState
     return { wrapper, state }
 }
 
+const MINHA_PARTE_VAZIA = {
+    produtos: [], totais: { vendido: 0, quinhao: 0, grupo: 0, plataforma: 0 },
+    entregas: [], totais_entregas: { recebido: 0, a_receber: 0 },
+}
+
 beforeEach(() => {
     vi.clearAllMocks()
     apiMock.get.mockImplementation(async (url: string) => {
+        // minha-parte ANTES do resumo: o prefixo '/auth/gastos/resumo' também
+        // casa com '/auth/gastos/resumo-minha-parte'.
+        if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE_VAZIA)
         if (url.startsWith('/auth/gastos/resumo')) return ok(RESUMO)
         if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
         if (url.startsWith('/auth/gastos/excluidos')) return ok(EXCLUIDOS)
@@ -97,6 +116,12 @@ beforeEach(() => {
     apiMock.post.mockResolvedValue(ok({ id: 'novo' }))
     apiMock.put.mockResolvedValue(ok({}))
     apiMock.delete.mockResolvedValue(ok({}))
+    // Alvo do Teleport do menu inferior — recriado por teste para as barras
+    // teleportadas de montagens anteriores não vazarem entre asserções.
+    document.getElementById('app-bottom-slot')?.remove()
+    const slot = document.createElement('div')
+    slot.id = 'app-bottom-slot'
+    document.body.appendChild(slot)
 })
 
 describe('GastosResumo — lens (contexto de grupo)', () => {
@@ -228,6 +253,337 @@ describe('GastosResumo — totais do período (cabeçalho)', () => {
         expect(wrapper.find('.resumo-periodo').text()).toBe('no período selecionado')
         const caps = wrapper.findAll('.resumo-total .resumo-cap').map((c) => c.text())
         expect(caps).toEqual(['Gastos', 'Saldo', 'Ganhos'])
+    })
+})
+
+describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
+    const MINHA_PARTE = {
+        produtos: [{
+            post_id: 'p1111111-0000-0000-0000-000000000000', titulo: 'Queijo colonial', unidades: 2,
+            vendido: 40, quinhao: 34, parte_grupo: 6, parte_plataforma: 0,
+            compras: [{
+                compra_id: 'd1111111-0000-0000-0000-000000000000', data: '2026-08-09T12:00:00.000Z',
+                quantidade: 2, vendido: 40, quinhao: 34, parte_grupo: 6, parte_plataforma: 0,
+            }],
+        }],
+        totais: { vendido: 40, quinhao: 34, grupo: 6, plataforma: 0 },
+        entregas: [
+            { compra_id: 'd2222222-0000-0000-0000-000000000000', data: '2026-08-08T12:00:00.000Z', valor: 5, pago: true },
+            { compra_id: 'd3333333-0000-0000-0000-000000000000', data: '2026-08-07T12:00:00.000Z', valor: 7, pago: false },
+        ],
+        totais_entregas: { recebido: 5, a_receber: 7 },
+    }
+    const mockMinhaParte = () => {
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE)
+            if (url.startsWith('/auth/gastos/resumo')) return ok(RESUMO)
+            if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
+            if (url.startsWith('/auth/gastos/excluidos')) return ok(EXCLUIDOS)
+            return fail({})
+        })
+    }
+    const barra = () => document.querySelector('#app-bottom-slot .bottom-action-bar')
+
+    it('has no bottom bar in the personal lens', async () => {
+        await mountResumo()
+        expect(barra()).toBeNull()
+    })
+
+    it('grupo lens shows the two-option bar, amber accent, Nossas Finanças active', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            await mountResumo()
+            const bar = barra()!
+            expect(bar).not.toBeNull()
+            expect(bar.classList.contains('lens-grupo')).toBe(true)
+            const botoes = [...bar.querySelectorAll('.bottom-action-btn')]
+            expect(botoes.map((b) => b.textContent!.trim())).toEqual(['Nossas finanças', 'Minhas finanças'])
+            expect(botoes[0].classList.contains('active')).toBe(true)
+            expect(botoes[1].classList.contains('active')).toBe(false)
+        } finally {
+            setGrupoContexto(null)
+        }
+    })
+
+    it('switching to Minhas finanças fetches the member slice and renders it', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            mockMinhaParte()
+            const { wrapper } = await mountResumo()
+
+            ;(barra()!.querySelectorAll('.bottom-action-btn')[1] as HTMLButtonElement).click()
+            await flushPromises()
+
+            expect(apiMock.get).toHaveBeenCalledWith('/auth/gastos/resumo-minha-parte')
+            // Título acompanha a face ativa.
+            expect(wrapper.find('.titulo-sticky-texto').text()).toBe('Minhas finanças')
+            // Totais: vendido · para o grupo · meu quinhão, no idioma do
+            // cabeçalho de período da tela.
+            const caps = wrapper.findAll('.resumo-total .resumo-cap').map((c) => c.text())
+            expect(caps).toEqual(['Vendido', 'Para o grupo', 'Meu quinhão'])
+            const cols = wrapper.findAll('.resumo-total .resumo-col strong')
+            expect(cols.map((c) => c.text())).toEqual([brl(40), brl(6), brl(34)])
+
+            // Uma LINHA POR PRODUTO no idioma das linhas de espécie: título,
+            // contagem de unidades, barras e totais rotulados.
+            const linha = wrapper.find('.especie-row')
+            expect(linha.find('.especie-titulo').text()).toBe('Queijo colonial')
+            expect(linha.find('.especie-sci').text()).toBe('2 unidades vendidas')
+            const capsProduto = linha.findAll('.totais-cap').map((c) => c.text())
+            expect(capsProduto).toEqual(['Vendido', 'Grupo', 'Quinhão'])
+
+            // Barras: grupo (vermelha) × quinhão (verde), escala pelo maior
+            // produto (40) — 6/40 → 15% e 34/40 → 85%, somando a venda inteira.
+            const barras = linha.findAll('.bar-linha')
+            expect(barras).toHaveLength(2)
+            expect(barras.map((b) => b.find('.bar-rotulo').text())).toEqual(['Grupo', 'Quinhão'])
+            const fillGrupo = barras[0].find('.bar-fill')
+            expect(fillGrupo.classes()).toContain('bar-gasto')
+            expect(fillGrupo.attributes('style')).toContain('width: 15%')
+            const fillQuinhao = barras[1].find('.bar-fill')
+            expect(fillQuinhao.classes()).toContain('bar-earn')
+            expect(fillQuinhao.attributes('style')).toContain('width: 85%')
+
+            // As compras discriminadas vivem no "Detalhes" colapsável — mesmo
+            // gesto das linhas de espécie da lente pessoal.
+            expect(linha.find('.processos-toggle').text()).toBe('Detalhes (1 compra)')
+            expect(linha.find('.minha-parte-pedido').exists()).toBe(false)
+            await linha.find('.processos-toggle').trigger('click')
+            await nextTick()
+            const compra = linha.find('.minha-parte-pedido')
+            expect(compra.exists()).toBe(true)
+            expect(compra.text()).toContain('Pedido #d1111111')
+            expect(compra.text()).toContain('2×')
+            expect(compra.text()).toContain('separado para o grupo')
+            expect(compra.text()).toContain('meu quinhão')
+
+            // Entregas: paga com "+", pendente com "a receber".
+            const entregas = wrapper.findAll('.frete-card').find((c) => c.text().includes('Minhas entregas na cidade'))!
+            expect(entregas).toBeDefined()
+            expect(entregas.text()).toContain('Pedido #d2222222')
+            expect(entregas.text()).toContain('a receber')
+            const saldo = entregas.find('.frete-saldo strong')
+            expect(saldo.text()).toBe(brl(5))
+
+            // O ledger do grupo (linhas de espécie) não está nesta face.
+            expect(wrapper.find('.especie-saldo').exists()).toBe(false)
+        } finally {
+            setGrupoContexto(null)
+        }
+    })
+})
+
+describe('GastosResumo — card de frete: saldo e extrato', () => {
+    // Recebido 30 (Correios) + 5 (local) − pago 21,50 = saldo +13,50. O pedido
+    // c3333333 foi pago mas ainda não postado → linha "postagem pendente".
+    // No pedido local (c1111111) o grupo já repassou os R$ 5 do frete ao
+    // membro que entregou (repasse papel 'entrega') → linha "entregador".
+    const FRETE = {
+        recebido_correios: 30, recebido_local: 5, pago_correios: 21.5, pago_entregador: 5,
+        extrato: [
+            { compra_id: 'c2222222-0000-0000-0000-000000000000', data: '2026-08-10T12:00:00.000Z', metodo: 'correios', tipo: 'recebido', valor: 18, pendente: false },
+            { compra_id: 'c2222222-0000-0000-0000-000000000000', data: '2026-08-10T12:00:00.000Z', metodo: 'correios', tipo: 'pago', valor: 21.5, pendente: false },
+            { compra_id: 'c1111111-0000-0000-0000-000000000000', data: '2026-08-05T12:00:00.000Z', metodo: 'local', tipo: 'recebido', valor: 5, pendente: false },
+            { compra_id: 'c1111111-0000-0000-0000-000000000000', data: '2026-08-05T12:00:00.000Z', metodo: 'entregador', tipo: 'pago', valor: 5, pendente: false },
+            { compra_id: 'c3333333-0000-0000-0000-000000000000', data: '2026-08-01T12:00:00.000Z', metodo: 'correios', tipo: 'recebido', valor: 12, pendente: true },
+        ],
+        // Resumo financeiro por pedido — alimenta o modal do extrato. Sem
+        // comprador nem endereço, de propósito.
+        pedidos: [
+            {
+                compra_id: 'c2222222-0000-0000-0000-000000000000', data: '2026-08-10T12:00:00.000Z',
+                status: 'entregue', metodo: 'correios', total: 58, frete_recebido: 18, frete_pago: 21.5, frete_pago_entregador: null,
+                itens: [
+                    { titulo: 'Farinha de mandioca', quantidade: 2, valor_unitario: 15 },
+                    { titulo: 'Rapadura', quantidade: 1, valor_unitario: 10 },
+                ],
+            },
+            {
+                compra_id: 'c1111111-0000-0000-0000-000000000000', data: '2026-08-05T12:00:00.000Z',
+                status: 'pago', metodo: 'local', total: 25, frete_recebido: 5, frete_pago: null, frete_pago_entregador: 5,
+                entregador: { nome: 'Maria da Silva', username_slug: 'maria-da-silva' },
+                itens: [{ titulo: 'Tomate', quantidade: 4, valor_unitario: 5 }],
+            },
+            {
+                compra_id: 'c3333333-0000-0000-0000-000000000000', data: '2026-08-01T12:00:00.000Z',
+                status: 'pago', metodo: 'correios', total: 42, frete_recebido: 12, frete_pago: null, frete_pago_entregador: null,
+                itens: [{ titulo: 'Mel', quantidade: 1, valor_unitario: 30 }],
+            },
+        ],
+    }
+    const mockWith = (frete: unknown) => {
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/gastos/resumo')) return ok({ ...RESUMO, frete })
+            if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
+            if (url.startsWith('/auth/gastos/excluidos')) return ok(EXCLUIDOS)
+            return fail({})
+        })
+    }
+
+    it('stays absent without frete movement', async () => {
+        const { wrapper } = await mountResumo()
+        expect(wrapper.find('.frete-card').exists()).toBe(false)
+    })
+
+    it('shows the saldo (recebido − pago) colored by sign', async () => {
+        mockWith(FRETE)
+        const { wrapper } = await mountResumo()
+        // 30 + 5 − 21,50 (Correios) − 5 (entregador) = +8,50.
+        const saldo = wrapper.find('.frete-saldo strong')
+        expect(saldo.text()).toBe(brl(8.5))
+        expect(saldo.classes()).toContain('val-earn')
+
+        mockWith({ ...FRETE, pago_correios: 40 })
+        const noVermelho = await mountResumo()
+        const saldoNeg = noVermelho.wrapper.find('.frete-saldo strong')
+        expect(saldoNeg.text()).toBe(brl(-10))
+        expect(saldoNeg.classes()).toContain('val-gasto')
+    })
+
+    it('lists "Pago ao entregador" as its own outflow line on the card', async () => {
+        mockWith(FRETE)
+        const { wrapper } = await mountResumo()
+        const linhas = wrapper.findAll('.frete-card > .frete-linha')
+        const entregador = linhas.find((l) => l.text().includes('Pago ao entregador'))!
+        expect(entregador).toBeDefined()
+        expect(entregador.find('strong').text()).toBe(brl(5))
+        expect(entregador.find('strong').classes()).toContain('val-gasto')
+    })
+
+    it('keeps the extrato collapsed until "ver extrato" is clicked', async () => {
+        mockWith(FRETE)
+        const { wrapper } = await mountResumo()
+        expect(wrapper.find('.frete-extrato').exists()).toBe(false)
+
+        await wrapper.find('.frete-extrato-toggle').trigger('click')
+
+        // Um bloco por pedido, recebido e pagos PAREADOS sob o cabeçalho.
+        const pedidos = wrapper.findAll('.frete-extrato-pedido')
+        expect(pedidos).toHaveLength(3)
+        // Cabeçalho referencia o PEDIDO (nunca o comprador), com data e método.
+        expect(pedidos[0].find('.frete-extrato-info').text()).toContain('Pedido #c2222222')
+        expect(pedidos[0].find('.frete-extrato-info').text()).toContain('Correios')
+        // Correios: recebido em verde com "+", postagem em vermelho com "−".
+        const movsCorreios = pedidos[0].findAll('.frete-extrato-mov')
+        expect(movsCorreios).toHaveLength(2)
+        expect(movsCorreios[0].text()).toContain('recebido')
+        expect(movsCorreios[0].find('strong').text()).toBe(`+${brl(18)}`)
+        expect(movsCorreios[0].find('strong').classes()).toContain('val-earn')
+        expect(movsCorreios[1].text()).toContain('pago na postagem')
+        expect(movsCorreios[1].find('strong').text()).toBe(`−${brl(21.5)}`)
+        expect(movsCorreios[1].find('strong').classes()).toContain('val-gasto')
+        // Local: recebido pareado com o repasse ao entregador.
+        expect(pedidos[1].find('.frete-extrato-info').text()).toContain('Pedido #c1111111')
+        expect(pedidos[1].find('.frete-extrato-info').text()).toContain('entrega na cidade')
+        const movsLocal = pedidos[1].findAll('.frete-extrato-mov')
+        expect(movsLocal).toHaveLength(2)
+        expect(movsLocal[0].find('strong').text()).toBe(`+${brl(5)}`)
+        expect(movsLocal[1].text()).toContain('pago ao entregador')
+        expect(movsLocal[1].find('strong').text()).toBe(`−${brl(5)}`)
+        expect(movsLocal[1].find('strong').classes()).toContain('val-gasto')
+
+        await wrapper.find('.frete-extrato-toggle').trigger('click')
+        expect(wrapper.find('.frete-extrato').exists()).toBe(false)
+    })
+
+    it('flags paid-but-not-posted orders as "postagem pendente"', async () => {
+        mockWith(FRETE)
+        const { wrapper } = await mountResumo()
+        await wrapper.find('.frete-extrato-toggle').trigger('click')
+        const pedidos = wrapper.findAll('.frete-extrato-pedido')
+        expect(pedidos[2].find('.frete-extrato-pendente').exists()).toBe(true)
+        expect(pedidos[2].find('.frete-extrato-pendente').text()).toBe('postagem pendente')
+        // Os pedidos já postados não carregam o aviso.
+        expect(pedidos[0].find('.frete-extrato-pendente').exists()).toBe(false)
+    })
+
+    it('tapping a line opens the financial view of that pedido', async () => {
+        mockWith(FRETE)
+        const { wrapper, state } = await mountResumo()
+        await wrapper.find('.frete-extrato-toggle').trigger('click')
+
+        await wrapper.findAll('.frete-extrato-pedido')[0].trigger('click')
+        expect(state.showPedidoFrete).toBe(true)
+        expect(state.pedidoFrete.compra_id).toBe('c2222222-0000-0000-0000-000000000000')
+
+        // n-modal teleporta o corpo para fora do wrapper — ler o document. O
+        // ÚLTIMO .pedido-frete é o desta montagem (modais de testes anteriores
+        // permanecem no body do jsdom).
+        await nextTick()
+        const modais = document.querySelectorAll('.pedido-frete')
+        const modal = modais[modais.length - 1]!
+        expect(modal).toBeDefined()
+        // Itens com quantidade × valor, e o total do pedido.
+        // textContent junta span+strong sem espaço — junte filho a filho. O
+        // normalizador achata também o NBSP que o Intl põe dentro de "R$ 30,00",
+        // então ele se aplica aos DOIS lados da comparação.
+        const T = (s: string) => s.replace(/\s+/g, ' ').trim()
+        const linhas = [...modal.querySelectorAll('.frete-linha')]
+            .map((l) => [...l.children].map((c) => T(c.textContent!)).join(' '))
+        expect(linhas[0]).toBe(T(`2× Farinha de mandioca ${brl(30)}`))
+        expect(linhas[1]).toBe(T(`1× Rapadura ${brl(10)}`))
+        expect(linhas[2]).toBe(T(`Total do pedido ${brl(58)}`))
+        // Números do frete daquele pedido: recebido 18 − pago 21,50 = −3,50.
+        expect(linhas[3]).toBe(T(`Frete recebido +${brl(18)}`))
+        expect(linhas[4]).toBe(T(`Pago nos Correios (postagem) −${brl(21.5)}`))
+        expect(linhas[5]).toBe(T(`Saldo do frete deste pedido ${brl(-3.5)}`))
+        // Correios com status "entregue" = POSTADO; e nada de comprador/endereço.
+        expect(modal.querySelector('.pedido-frete-status')!.textContent).toBe('Postado')
+    })
+
+    it('shows the entregador payout in the modal and nets it into the pedido saldo', async () => {
+        mockWith(FRETE)
+        const { wrapper, state } = await mountResumo()
+        await wrapper.find('.frete-extrato-toggle').trigger('click')
+        await wrapper.findAll('.frete-extrato-pedido')[1].trigger('click')
+        expect(state.pedidoFrete.compra_id).toBe('c1111111-0000-0000-0000-000000000000')
+        await nextTick()
+        const modais = document.querySelectorAll('.pedido-frete')
+        const modal = modais[modais.length - 1]!
+        const T = (s: string) => s.replace(/\s+/g, ' ').trim()
+        const linhas = [...modal.querySelectorAll('.frete-linha')]
+            .map((l) => [...l.children].map((c) => T(c.textContent!)).join(' '))
+        // Nome público do entregador junto ao valor — nunca a chave Pix.
+        expect(linhas).toContain(T(`Pago ao entregador (Maria da Silva) −${brl(5)}`))
+        // Recebido 5 − entregador 5 = 0: o frete local repassado inteiro.
+        expect(linhas[linhas.length - 1]).toBe(T(`Saldo do frete deste pedido ${brl(0)}`))
+        // Método local sem custo de postagem: nada de "postagem pendente".
+        expect(modal.querySelector('.frete-extrato-pendente')).toBeNull()
+    })
+
+    it('the entregador name links to their public profile and closes the modal', async () => {
+        mockWith(FRETE)
+        const { wrapper, state } = await mountResumo()
+        await wrapper.find('.frete-extrato-toggle').trigger('click')
+        await wrapper.findAll('.frete-extrato-pedido')[1].trigger('click')
+        await nextTick()
+        const modais = document.querySelectorAll('.pedido-frete')
+        const modal = modais[modais.length - 1]!
+        const link = modal.querySelector('.frete-entregador-link') as HTMLAnchorElement
+        expect(link).not.toBeNull()
+        expect(link.getAttribute('href')).toBe('/u/maria-da-silva')
+
+        link.click()
+        await flushPromises()
+        // O modal fecha ANTES da navegação (ver irPerfilEntregador) e a rota
+        // é o perfil público do entregador.
+        expect(state.showPedidoFrete).toBe(false)
+        expect(router.currentRoute.value.fullPath).toBe('/u/maria-da-silva')
+    })
+
+    it('shows "postagem pendente" in the modal when the correios order was not posted yet', async () => {
+        mockWith(FRETE)
+        const { wrapper, state } = await mountResumo()
+        await wrapper.find('.frete-extrato-toggle').trigger('click')
+        await wrapper.findAll('.frete-extrato-pedido')[2].trigger('click')
+        expect(state.pedidoFrete.compra_id).toBe('c3333333-0000-0000-0000-000000000000')
+        await nextTick()
+        const modais = document.querySelectorAll('.pedido-frete')
+        const modal = modais[modais.length - 1]!
+        expect(modal.querySelector('.frete-extrato-pendente')!.textContent).toBe('postagem pendente')
+        // Sem custo real ainda, o saldo do pedido é o frete recebido inteiro.
+        const saldo = modal.querySelector('.frete-saldo strong')!
+        expect(saldo.textContent!.trim()).toBe(brl(12))
     })
 })
 

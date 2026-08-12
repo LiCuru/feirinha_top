@@ -36,6 +36,28 @@ interface PendenciaCompra {
     liberado_em: string | Date;
 }
 
+/**
+ * Recorte por data de LIBERAÇÃO (quando a janela do CDC venceu e o dinheiro
+ * passou a ser do produtor). O filtro é do servidor, não da tela, porque o
+ * total, o copia-e-cola e o QR do lote são calculados junto: filtrar só no
+ * cliente deixaria o QR cobrando um valor diferente do que seria pago.
+ */
+interface Periodo {
+    desde?: Date | null;
+    ate?: Date | null;
+}
+
+/**
+ * A que título alguém recebe do grupo. `produtor` é o quinhão congelado nos
+ * splits da venda; `entrega` é o frete da entrega na cidade, para quem a fez.
+ *
+ * Só entrega LOCAL vira repasse: retirada não tem frete, e o frete dos
+ * Correios paga a postagem — não é remuneração de ninguém. É a mesma regra
+ * que o Histórico de entregas já usa na coluna "a repassar", de propósito:
+ * duas telas que discordam sobre quanto se deve é como se perde a confiança.
+ */
+export type PapelRepasse = 'produtor' | 'entrega';
+
 export class GrupoRepasseService {
     private static async exigirGrant(grupoId: string, userId: string, acesso: 'visualizar' | 'gerenciar') {
         const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
@@ -50,18 +72,24 @@ export class GrupoRepasseService {
     }
 
     /**
-     * Pendências POR PRODUTOR: compras do grupo liberadas cujo quinhão do
-     * produtor ainda não tem linha de repasse. Vem com a chave Pix e o
-     * copia-e-cola do TOTAL — o admin paga o acumulado numa transferência só.
+     * O núcleo das pendências, sem autorização e sem QR: para cada produtor, o
+     * que o grupo deve e em quais vendas. Compartilhado pela tela (que soma o
+     * Pix em cima disto) e pelo lembrete semanal (que só precisa do total).
      */
-    static async pendencias(grupoId: string, viewerId: string) {
-        await this.exigirGrant(grupoId, viewerId, 'visualizar');
+    private static async coletarPendencias(grupoId: string, periodo?: Periodo) {
         const agora = new Date();
+        // Nunca além de agora: venda liberada no futuro ainda está na janela de
+        // arrependimento, mesmo que o filtro peça um período que a alcance.
+        const teto = periodo?.ate && periodo.ate < agora ? periodo.ate : agora;
         const compras = await prisma.compra.findMany({
             where: {
                 grupo_vendedor_id: grupoId,
                 status: 'entregue',
-                liberacao_prevista: { not: null, lte: agora },
+                liberacao_prevista: {
+                    not: null,
+                    lte: teto,
+                    ...(periodo?.desde ? { gte: periodo.desde } : {}),
+                },
                 pagamento: { pix_status: 'paid' },
             },
             select: {
@@ -106,9 +134,109 @@ export class GrupoRepasseService {
                 porProdutor.set(produtorId, entry);
             }
         }
+        return porProdutor;
+    }
 
-        const perfis = await fetchUserProfiles([...porProdutor.keys()]);
-        const itens = await Promise.all([...porProdutor.entries()].map(async ([produtorId, e]) => {
+    /**
+     * O mesmo, para quem ENTREGOU: cada compra do grupo entregue na cidade
+     * rende ao entregador o frete daquela entrega. O favorecido é o ator do
+     * último evento `entregar` — baixa sem ator (sistema/webhook) não gera
+     * dívida com ninguém.
+     *
+     * A janela do CDC vale aqui também: se o comprador desiste dentro dela, o
+     * reembolso devolve o frete, e o grupo teria pago uma entrega que a venda
+     * não cobre mais.
+     */
+    private static async coletarPendenciasEntrega(grupoId: string, periodo?: Periodo) {
+        const agora = new Date();
+        const teto = periodo?.ate && periodo.ate < agora ? periodo.ate : agora;
+        const compras = await prisma.compra.findMany({
+            where: {
+                grupo_vendedor_id: grupoId,
+                status: 'entregue',
+                frete_metodo: 'local',
+                frete_valor: { gt: 0 },
+                liberacao_prevista: {
+                    not: null,
+                    lte: teto,
+                    ...(periodo?.desde ? { gte: periodo.desde } : {}),
+                },
+                pagamento: { pix_status: 'paid' },
+            },
+            select: {
+                id: true,
+                frete_valor: true,
+                liberacao_prevista: true,
+                repasses: { where: { papel: 'entrega' }, select: { usuario_id: true } },
+                eventos: {
+                    where: { acao: 'entregar' },
+                    orderBy: { criado_em: 'desc' },
+                    take: 1,
+                    select: { ator_id: true, criado_em: true },
+                },
+            },
+        });
+
+        const porEntregador = new Map<string, { pix_key: string | null; total: number; compras: PendenciaCompra[] }>();
+        for (const c of compras) {
+            const entregadorId = c.eventos[0]?.ator_id ?? null;
+            if (!entregadorId) continue;
+            // O frete de uma compra é pago UMA vez, a UM entregador. QUALQUER
+            // repasse de entrega existente encerra a pendência — inclusive de
+            // outro membro (entregou A, pagou, reverteu, re-entregou B): a
+            // correção de um pagamento errado é estorno manual, nunca um
+            // segundo repasse do mesmo frete.
+            if (c.repasses.length) continue;
+            const valor = decToNum(c.frete_valor) ?? 0;
+            if (valor <= 0) continue;
+            const entry = porEntregador.get(entregadorId) ?? { pix_key: null, total: 0, compras: [] };
+            entry.total += valor;
+            entry.compras.push({
+                compra_id: c.id,
+                valor,
+                entregue_em: c.eventos[0]?.criado_em ?? null,
+                liberado_em: c.liberacao_prevista!,
+            });
+            porEntregador.set(entregadorId, entry);
+        }
+
+        // A chave Pix do entregador é a do perfil dele (o produtor tem a dele
+        // congelada no split; aqui não há split que a guarde).
+        if (porEntregador.size > 0) {
+            const chaves = await prisma.usuario.findMany({
+                where: { id: { in: [...porEntregador.keys()] } },
+                select: { id: true, pix_key: true },
+            });
+            for (const u of chaves) {
+                const entry = porEntregador.get(u.id);
+                if (entry) entry.pix_key = u.pix_key ?? null;
+            }
+        }
+        return porEntregador;
+    }
+
+    /**
+     * Pendências POR PRODUTOR: compras do grupo liberadas cujo quinhão do
+     * produtor ainda não tem linha de repasse. Vem com a chave Pix e o
+     * copia-e-cola do TOTAL — o admin paga o acumulado numa transferência só.
+     * `periodo` recorta por data de liberação; o Pix é gerado sobre o recorte,
+     * então o que está na tela é exatamente o que se paga.
+     */
+    static async pendencias(grupoId: string, viewerId: string, periodo?: Periodo) {
+        await this.exigirGrant(grupoId, viewerId, 'visualizar');
+        const [porProdutor, porEntregador] = await Promise.all([
+            this.coletarPendencias(grupoId, periodo),
+            this.coletarPendenciasEntrega(grupoId, periodo),
+        ]);
+        // Uma lista só, cada linha dizendo a que título se paga. Quem produz e
+        // entrega aparece duas vezes — são duas dívidas diferentes do grupo com
+        // a mesma pessoa, e pagá-las juntas esconderia uma das duas.
+        const entradas: Array<[string, { pix_key: string | null; total: number; compras: PendenciaCompra[] }, PapelRepasse]> = [
+            ...[...porProdutor.entries()].map(([id, e]) => [id, e, 'produtor' as const] as [string, typeof e, PapelRepasse]),
+            ...[...porEntregador.entries()].map(([id, e]) => [id, e, 'entrega' as const] as [string, typeof e, PapelRepasse]),
+        ];
+        const perfis = await fetchUserProfiles(entradas.map(([id]) => id));
+        const itens = await Promise.all(entradas.map(async ([produtorId, e, papel]) => {
             const total = Math.round(e.total * 100) / 100;
             // Copia-e-cola do total, direto para a chave do produtor — o admin
             // não digita valor nem chave (é onde nascem os erros).
@@ -126,6 +254,7 @@ export class GrupoRepasseService {
             return {
                 produtor: perfis.get(produtorId) ?? { id: produtorId, nome: null },
                 produtor_id: produtorId,
+                papel,
                 pix_key: e.pix_key,
                 total,
                 compras: e.compras,
@@ -137,39 +266,165 @@ export class GrupoRepasseService {
     }
 
     /**
+     * Lembrete semanal de repasses a fazer, para quem cuida do dinheiro do
+     * grupo. Não cria regra nenhuma — a venda liberada continua pagável a
+     * qualquer momento; isto só dá ritmo, que é o que o produtor sente falta
+     * ("recebo toda sexta") sem prender dinheiro que já é dele.
+     *
+     * Destinatários: quem tem `financeiro / gerenciar` aceito, mais quem criou
+     * o grupo (que gerencia por definição, sem precisar de grant).
+     *
+     * Devolve quantos grupos foram lembrados.
+     */
+    static async lembrarRepassesPendentes(): Promise<number> {
+        // Grupos com ao menos uma venda liberada e paga — o filtro fino (quinhão
+        // sem repasse) sai da agregação, mas isto já descarta a maioria.
+        const candidatos = await prisma.compra.groupBy({
+            by: ['grupo_vendedor_id'],
+            where: {
+                grupo_vendedor_id: { not: null },
+                status: 'entregue',
+                liberacao_prevista: { not: null, lte: new Date() },
+                pagamento: { pix_status: 'paid' },
+            },
+        });
+
+        let lembrados = 0;
+        for (const { grupo_vendedor_id: grupoId } of candidatos) {
+            if (!grupoId) continue;
+
+            // Dedupe por grupo: uma vez por semana, mesmo que o serviço reinicie
+            // ou o tick rode duas vezes no mesmo dia.
+            const ja = await prisma.notificacao.findFirst({
+                where: {
+                    tipo: 'repasse_lembrete',
+                    ref_id: grupoId,
+                    created_at: { gte: new Date(Date.now() - 6 * 24 * 3600_000) },
+                },
+                select: { id: true },
+            });
+            if (ja) continue;
+
+            const porProdutor = await this.coletarPendencias(grupoId);
+            if (porProdutor.size === 0) continue;
+            const total = Math.round(
+                [...porProdutor.values()].reduce((s, e) => s + e.total, 0) * 100,
+            ) / 100;
+            if (total <= 0) continue;
+
+            const [grupo, grants] = await Promise.all([
+                prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } }),
+                prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+                    where: {
+                        grupo_id: grupoId,
+                        deleted_at: null,
+                        accepted_at: { not: null },
+                        funcionalidade: { funcionalidade: 'financeiro' },
+                        acesso: { acesso: 'gerenciar' },
+                    },
+                    select: { usuario_id: true },
+                }),
+            ]);
+            const alvos = new Set<string>(grants.map((g) => g.usuario_id));
+            if (grupo?.created_by) alvos.add(grupo.created_by);
+            if (alvos.size === 0) continue;
+
+            const grupos = await fetchGrupoRefs([grupoId]);
+            const nome = grupos.get(grupoId)?.nome ?? 'seu grupo';
+            const quantos = porProdutor.size;
+            for (const alvo of alvos) {
+                await NotificacaoService.emit({
+                    usuarioId: alvo,
+                    tipo: 'repasse_lembrete',
+                    titulo: 'Repasses a fazer',
+                    corpo: `R$ ${total.toFixed(2).replace('.', ',')} a repassar para ${quantos} produtor${quantos > 1 ? 'es' : ''} de ${nome} — veja em Repasses do grupo.`,
+                    refTipo: 'grupo',
+                    refId: grupoId,
+                });
+            }
+            lembrados++;
+        }
+        return lembrados;
+    }
+
+    /**
      * Registra o pagamento de um LOTE: valida cada compra (do grupo, liberada,
      * quinhão do produtor sem repasse) e cria lote + linhas de repasse numa
      * transação — a idempotência vem da UNIQUE (compra × favorecido) do
      * ledger. O valor é SEMPRE recalculado dos splits congelados, nunca aceito
      * do cliente.
      */
-    static async pagar(grupoId: string, adminId: string, input: { produtor_id: string; compra_ids: string[]; observacao?: string | null }) {
+    static async pagar(
+        grupoId: string,
+        adminId: string,
+        input: { produtor_id: string; compra_ids: string[]; observacao?: string | null; papel?: PapelRepasse },
+    ) {
         await this.exigirGrant(grupoId, adminId, 'gerenciar');
         const { produtor_id: produtorId, compra_ids: compraIds } = input;
+        const papel: PapelRepasse = input.papel === 'entrega' ? 'entrega' : 'produtor';
         if (!produtorId || !Array.isArray(compraIds) || compraIds.length === 0) {
-            throw new ValidationError('Informe o produtor e ao menos uma compra');
+            throw new ValidationError('Informe o favorecido e ao menos uma compra');
         }
         const agora = new Date();
         const compras = await prisma.compra.findMany({
             where: { id: { in: compraIds }, grupo_vendedor_id: grupoId },
             select: {
                 id: true, status: true, usuario_vendedor_id: true, liberacao_prevista: true,
+                frete_metodo: true, frete_valor: true,
                 pagamento: { select: { pix_status: true, splits: true } },
-                repasses: { select: { usuario_id: true } },
+                repasses: { select: { usuario_id: true, papel: true } },
+                eventos: {
+                    where: { acao: 'entregar' },
+                    orderBy: { criado_em: 'desc' },
+                    take: 1,
+                    select: { ator_id: true },
+                },
             },
         });
         if (compras.length !== compraIds.length) throw new ValidationError('Alguma compra não existe ou não é deste grupo');
 
         const linhas: Array<{ compra_id: string; valor: number; pix_key: string | null }> = [];
+        // A chave do entregador vem do perfil (o produtor tem a dele congelada
+        // no split da venda; a entrega não tem onde guardar).
+        const pixDoEntregador = papel === 'entrega'
+            ? (await prisma.usuario.findUnique({ where: { id: produtorId }, select: { pix_key: true } }))?.pix_key ?? null
+            : null;
         for (const c of compras) {
             if (c.pagamento?.pix_status !== 'paid') throw new ValidationError(`Compra ${c.id.slice(0, 8)} ainda não paga`);
             if (c.status !== 'entregue') throw new ValidationError(`Compra ${c.id.slice(0, 8)} ainda não entregue`);
             if (!c.liberacao_prevista || c.liberacao_prevista > agora) {
                 throw new ValidationError(`Compra ${c.id.slice(0, 8)} ainda na janela de arrependimento (CDC art. 49)`);
             }
-            if (c.repasses.some((r) => r.usuario_id === produtorId)) {
-                throw new ValidationError(`Compra ${c.id.slice(0, 8)} já tem repasse para este produtor`);
+            // Produtor: cada produtor recebe seu quinhão uma vez — o bloqueio é
+            // por favorecido. Entrega: o frete é um custo ÚNICO da compra — um
+            // repasse de entrega já pago (a quem for) bloqueia qualquer outro,
+            // senão reverter + re-entregar por outro membro pagaria o mesmo
+            // frete duas vezes. O índice parcial uq_repasse_entrega_unica
+            // garante o mesmo no banco.
+            const jaRepassado = papel === 'entrega'
+                ? c.repasses.some((r) => r.papel === 'entrega')
+                : c.repasses.some((r) => r.usuario_id === produtorId && r.papel === papel);
+            if (jaRepassado) {
+                throw new ValidationError(
+                    papel === 'entrega'
+                        ? `Compra ${c.id.slice(0, 8)} já tem repasse de entrega`
+                        : `Compra ${c.id.slice(0, 8)} já tem repasse para este produtor`,
+                );
             }
+
+            if (papel === 'entrega') {
+                if (c.frete_metodo !== 'local') {
+                    throw new ValidationError(`Compra ${c.id.slice(0, 8)} não é entrega na cidade — só essa gera repasse de entrega`);
+                }
+                if (c.eventos[0]?.ator_id !== produtorId) {
+                    throw new ValidationError(`Compra ${c.id.slice(0, 8)} não foi entregue por esta pessoa`);
+                }
+                const valor = decToNum(c.frete_valor) ?? 0;
+                if (valor <= 0) throw new ValidationError(`Compra ${c.id.slice(0, 8)} não tem frete a repassar`);
+                linhas.push({ compra_id: c.id, valor, pix_key: pixDoEntregador });
+                continue;
+            }
+
             const sp: any = c.pagamento?.splits ?? {};
             const produtoresSp: Array<{ id: string | null; pix_key: string | null; amount: number }> =
                 Array.isArray(sp.produtores) && sp.produtores.length > 0
@@ -192,6 +447,7 @@ export class GrupoRepasseService {
                     valor: total,
                     observacao: input.observacao ?? null,
                     pago_por: adminId,
+                    papel,
                 },
             });
             for (const l of linhas) {
@@ -204,6 +460,7 @@ export class GrupoRepasseService {
                         metodo: 'grupo_pix_manual',
                         pago_por: adminId,
                         lote_id: novo.id,
+                        papel,
                     },
                 });
             }
@@ -215,7 +472,9 @@ export class GrupoRepasseService {
             usuarioId: produtorId,
             tipo: 'repasse_pago',
             titulo: 'Repasse do grupo a caminho',
-            corpo: `R$ ${total.toFixed(2).replace('.', ',')} de ${grupos.get(grupoId)?.nome ?? 'seu grupo'} (${linhas.length} venda${linhas.length > 1 ? 's' : ''}) — confira sua conta e confirme o recebimento em Finanças.`,
+            corpo: papel === 'entrega'
+                ? `R$ ${total.toFixed(2).replace('.', ',')} de ${grupos.get(grupoId)?.nome ?? 'seu grupo'} pelo frete de ${linhas.length} entrega${linhas.length > 1 ? 's' : ''} — confira sua conta e confirme o recebimento em Finanças.`
+                : `R$ ${total.toFixed(2).replace('.', ',')} de ${grupos.get(grupoId)?.nome ?? 'seu grupo'} (${linhas.length} venda${linhas.length > 1 ? 's' : ''}) — confira sua conta e confirme o recebimento em Finanças.`,
             refTipo: 'grupo_repasse_lote',
             refId: lote.id,
             createdBy: adminId,
@@ -373,7 +632,7 @@ export class GrupoRepasseService {
             where: { id: loteId },
             select: {
                 id: true, grupo_id: true, produtor_id: true, valor: true, observacao: true,
-                pago_por: true, pago_em: true, confirmado_em: true,
+                pago_por: true, pago_em: true, confirmado_em: true, papel: true,
                 comprovantes: { orderBy: { enviado_em: 'desc' }, select: { id: true, imagem_id: true, enviado_em: true, rejeitado_em: true, motivo: true } },
                 repasses: { select: { compra_id: true, valor: true } },
             },
@@ -422,6 +681,7 @@ export class GrupoRepasseService {
             pago_por: perfis.get(l.pago_por) ?? null,
             pago_em: l.pago_em,
             confirmado_em: l.confirmado_em,
+            papel: l.papel,
             compras: l.repasses.map((r) => {
                 const c = compraById.get(r.compra_id);
                 return {

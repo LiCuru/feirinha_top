@@ -27,6 +27,12 @@ interface PendenciaCompra {
 interface Pendencia {
   produtor: { id: string; nome: string | null } | null
   produtor_id: string
+  /**
+   * A que título o grupo deve: o quinhão do que a pessoa produziu, ou o frete
+   * das entregas na cidade que ela fez. Quem faz as duas coisas aparece duas
+   * vezes — são dívidas diferentes, e juntá-las esconderia uma delas.
+   */
+  papel: 'produtor' | 'entrega'
   pix_key: string | null
   total: number
   compras: PendenciaCompra[]
@@ -67,6 +73,8 @@ interface Lote {
   pago_por: { id: string; nome: string | null } | null
   pago_em: string
   confirmado_em: string | null
+  /** 'entrega' = frete das entregas que você fez, não o que você produziu. */
+  papel?: 'produtor' | 'entrega'
   compras: Venda[]
   comprovantes: Comprovante[]
 }
@@ -97,6 +105,42 @@ function nomeComprador(c: { nome: string | null } | null): string {
   return c?.nome ?? 'Comprador'
 }
 
+// ── Recorte por período (só a lente de grupo) ───────────────────────────────
+// Enviado ao servidor como epoch em ms, que é o que os seletores produzem —
+// assim o total e o Pix do lote saem do mesmo recorte que está na tela.
+type PeriodoPreset = '7' | '30' | 'all' | 'custom'
+const periodoPreset = ref<PeriodoPreset>('all')
+const periodoDe = ref<number | null>(null)
+const periodoAte = ref<number | null>(null)
+const DIA_MS = 24 * 60 * 60 * 1000
+
+function aplicarPeriodo(p: 7 | 30 | 'all') {
+  if (p === 'all') {
+    periodoPreset.value = 'all'
+    periodoDe.value = null
+    periodoAte.value = null
+  } else {
+    periodoPreset.value = String(p) as PeriodoPreset
+    const fim = new Date(); fim.setHours(0, 0, 0, 0)
+    const inicio = new Date(); inicio.setHours(0, 0, 0, 0); inicio.setDate(inicio.getDate() - (p - 1))
+    periodoDe.value = inicio.getTime()
+    periodoAte.value = fim.getTime()
+  }
+  carregar()
+}
+function onPeriodoManual() {
+  periodoPreset.value = (periodoDe.value || periodoAte.value) ? 'custom' : 'all'
+  carregar()
+}
+
+/** `ate` vai como FIM do dia escolhido — senão o próprio dia ficaria de fora. */
+function queryPeriodo(): string {
+  const partes: string[] = []
+  if (periodoDe.value) partes.push(`desde=${periodoDe.value}`)
+  if (periodoAte.value) partes.push(`ate=${periodoAte.value + DIA_MS - 1}`)
+  return partes.length ? `?${partes.join('&')}` : ''
+}
+
 async function carregar() {
   carregando.value = true
   semAcesso.value = false
@@ -104,7 +148,7 @@ async function carregar() {
     if (modo.value === 'grupo' && grupoContexto.value?.id) {
       const gid = grupoContexto.value.id
       const [rp, rl] = await Promise.all([
-        api.get(`/auth/grupos/${gid}/repasses/pendencias`),
+        api.get(`/auth/grupos/${gid}/repasses/pendencias${queryPeriodo()}`),
         api.get(`/auth/grupos/${gid}/repasses`),
       ])
       if (rp.status === 403) { semAcesso.value = true; pendencias.value = []; lotes.value = []; return }
@@ -136,15 +180,21 @@ function abrirSeletor(id: string) {
 
 // Enviar comprovante numa pendência = registrar o pagamento (cria o lote) E
 // anexar o comprovante num passo só. Substitui o antigo "Registrar pagamento".
+/** Uma pessoa pode ter duas pendências (produção e entrega) — a chave é o par. */
+function chavePendencia(p: Pendencia): string {
+  return `${p.produtor_id}:${p.papel}`
+}
+
 async function enviarComprovantePendencia(p: Pendencia, ev: Event) {
   const input = ev.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
   if (!file || !grupoContexto.value?.id) return
-  enviando.value = p.produtor_id
+  enviando.value = chavePendencia(p)
   try {
     const resp = await api.post(`/auth/grupos/${grupoContexto.value.id}/repasses`, {
       produtor_id: p.produtor_id,
+      papel: p.papel,
       compra_ids: p.compras.map((c) => c.compra_id),
     })
     if (!resp.ok) {
@@ -271,6 +321,43 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
     <div class="container">
       <!-- ─── REPASSES DO GRUPO (lente de grupo) ─────────────────────────── -->
       <template v-if="ehLenteGrupo">
+        <!-- Recorte por data de liberação. Fica fora do v-if de carregamento
+             para o seletor de data não desmontar no meio de uma escolha. O
+             filtro é do SERVIDOR: o total, o copia-e-cola e o QR vêm do mesmo
+             recorte, então o que está na tela é exatamente o que se paga. -->
+        <div class="hist-filtro">
+          <div class="filtro-presets">
+            <n-button size="small" :type="periodoPreset === '7' ? 'primary' : 'default'" @click="aplicarPeriodo(7)">7 dias</n-button>
+            <n-button size="small" :type="periodoPreset === '30' ? 'primary' : 'default'" @click="aplicarPeriodo(30)">30 dias</n-button>
+            <n-button size="small" :type="periodoPreset === 'all' ? 'primary' : 'default'" @click="aplicarPeriodo('all')">Tudo</n-button>
+          </div>
+          <div class="filtro-datas">
+            <n-date-picker
+              v-model:value="periodoDe"
+              type="date"
+              size="small"
+              clearable
+              input-readonly
+              format="dd/MM/yyyy"
+              placeholder="Início"
+              style="flex: 1;"
+              @update:value="onPeriodoManual"
+            />
+            <span class="filtro-sep">→</span>
+            <n-date-picker
+              v-model:value="periodoAte"
+              type="date"
+              size="small"
+              clearable
+              input-readonly
+              format="dd/MM/yyyy"
+              placeholder="Fim"
+              style="flex: 1;"
+              @update:value="onPeriodoManual"
+            />
+          </div>
+        </div>
+
         <n-spin v-if="carregando" size="small" />
         <template v-else-if="semAcesso">
           <n-empty description="Você não tem acesso financeiro a este grupo." size="small" />
@@ -278,22 +365,33 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
         <template v-else>
           <n-empty
             v-if="pendencias.length === 0 && lotes.length === 0"
-            description="Nenhum repasse pendente — as vendas do grupo liberadas já foram todas repassadas."
+            :description="periodoPreset === 'all'
+              ? 'Nenhum repasse pendente — as vendas do grupo liberadas já foram todas repassadas.'
+              : 'Nenhum repasse pendente neste período.'"
             size="small"
           />
 
-          <!-- Pendências por produtor -->
-          <div v-for="p in pendencias" :key="p.produtor_id" class="repasse-card">
+          <!-- Pendências por favorecido: quem produziu e quem entregou. -->
+          <div v-for="p in pendencias" :key="`${p.produtor_id}-${p.papel}`" class="repasse-card">
             <div class="repasse-linha">
-              <strong>{{ p.produtor?.nome ?? 'Produtor' }}</strong>
+              <strong>
+                {{ p.produtor?.nome ?? (p.papel === 'entrega' ? 'Entregador' : 'Produtor') }}
+                <n-tag v-if="p.papel === 'entrega'" size="tiny" round type="info">🛵 entrega</n-tag>
+              </strong>
               <span class="repasse-valor">{{ formatBRL(p.total) }}</span>
             </div>
 
-            <!-- Vendas liberadas num dropdown -->
+            <!-- O que está sendo pago, num dropdown -->
             <n-collapse class="repasse-vendas">
-              <n-collapse-item :title="`${p.compras.length} venda${p.compras.length > 1 ? 's' : ''} liberada${p.compras.length > 1 ? 's' : ''}`">
+              <n-collapse-item
+                :title="p.papel === 'entrega'
+                  ? `${p.compras.length} entrega${p.compras.length > 1 ? 's' : ''} na cidade`
+                  : `${p.compras.length} venda${p.compras.length > 1 ? 's' : ''} liberada${p.compras.length > 1 ? 's' : ''}`"
+              >
                 <div v-for="(c, i) in p.compras" :key="c.compra_id" class="repasse-venda-linha">
-                  <span>Venda {{ i + 1 }}<template v-if="c.liberado_em"> · liberada {{ formatData(c.liberado_em) }}</template></span>
+                  <span>
+                    {{ p.papel === 'entrega' ? 'Entrega' : 'Venda' }} {{ i + 1 }}<template v-if="c.liberado_em"> · liberada {{ formatData(c.liberado_em) }}</template>
+                  </span>
                   <span class="repasse-valor">{{ formatBRL(c.valor) }}</span>
                 </div>
               </n-collapse-item>
@@ -306,7 +404,11 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                 <n-button size="small" @click="copiar(p.copia_cola!)">📋 Copiar Pix ({{ formatBRL(p.total) }})</n-button>
               </div>
             </template>
-            <div v-else class="repasse-sub">Produtor sem chave Pix na venda — combine o pagamento e anexe o comprovante.</div>
+            <div v-else class="repasse-sub">
+              {{ p.papel === 'entrega'
+                ? 'Entregador sem chave Pix no perfil — combine o pagamento e anexe o comprovante.'
+                : 'Produtor sem chave Pix na venda — combine o pagamento e anexe o comprovante.' }}
+            </div>
 
             <!-- Enviar comprovante = registrar pagamento (num passo) -->
             <template v-if="podeGerenciar">
@@ -314,16 +416,16 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                 type="file"
                 accept="image/*,application/pdf"
                 style="display: none;"
-                :id="`pend-file-${p.produtor_id}`"
+                :id="`pend-file-${p.produtor_id}-${p.papel}`"
                 @change="enviarComprovantePendencia(p, $event)"
               />
               <n-button
                 class="btn-pagar"
                 size="small"
                 type="primary"
-                :loading="enviando === p.produtor_id"
+                :loading="enviando === chavePendencia(p)"
                 style="margin-top: 8px;"
-                @click="abrirSeletor(`pend-file-${p.produtor_id}`)"
+                @click="abrirSeletor(`pend-file-${p.produtor_id}-${p.papel}`)"
               >
                 📎 Enviar comprovante e registrar pagamento
               </n-button>
@@ -379,7 +481,10 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
             <!-- Cabeçalho centralizado: de quem veio e quando caiu, com o total
                  logo abaixo. A data mora aqui, não na linha de baixo. -->
             <div class="repasse-cabecalho">
-              <div class="repasse-titulo">{{ l.grupo?.nome ?? 'Grupo' }} · {{ formatData(l.pago_em) }}</div>
+              <div class="repasse-titulo">
+                {{ l.grupo?.nome ?? 'Grupo' }} · {{ formatData(l.pago_em) }}
+                <n-tag v-if="l.papel === 'entrega'" size="tiny" round type="info">🛵 entrega</n-tag>
+              </div>
               <div class="repasse-total">
                 <span class="repasse-contagem">{{ l.compras.length }} venda{{ l.compras.length > 1 ? 's' : '' }}</span>
                 <span class="total-rotulo">TOTAL</span> {{ formatBRL(l.valor) }}
@@ -518,6 +623,12 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
 .container { width: 100vw; margin: auto; }
 @media (min-width: 640px) { .container { width: 45rem; margin: auto; } }
 @media (min-width: 900px) { .container { width: 45rem; margin: auto; } }
+
+/* Filtro de período — mesmo idioma do histórico de entregas em Mercado. */
+.hist-filtro { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 18px; }
+.filtro-presets { display: flex; gap: 8px; justify-content: space-around; }
+.filtro-datas { display: flex; align-items: center; gap: 8px; }
+.filtro-sep { opacity: 0.6; }
 
 .repasse-card { border-radius: 10px; padding: 12px; margin-bottom: 10px; background: rgba(127, 127, 127, 0.08); }
 .repasse-linha { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }

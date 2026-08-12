@@ -224,3 +224,26 @@ export const getGastosResumo = async (req: Request, res: Response): Promise<void
         res.json(await GastoService.resumo(userId, { from, to }, grupoId));
     } catch (e) { handleServiceError(e, res); }
 };
+
+/**
+ * A face "Minhas finanças" da lente de grupo: a parte do PRÓPRIO usuário nas
+ * vendas do grupo + entregas que ele fez. Não passa por resolveGrupoContexto
+ * (que exigiria o grant financeiro do ledger compartilhado): o service checa
+ * associação (canView) e deriva TUDO do userId do token — dono-só por
+ * construção, nenhum id de membro é aceito do cliente.
+ */
+export const getGastosResumoMinhaParte = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const raw = req.headers['x-grupo-contexto'];
+        const grupoId = typeof raw === 'string' ? raw.trim() : '';
+        if (!grupoId) {
+            res.status(400).json({ error: 'Esta visão só existe no contexto de grupo' });
+            return;
+        }
+        const from = typeof req.query.from === 'string' ? req.query.from : null;
+        const to = typeof req.query.to === 'string' ? req.query.to : null;
+        res.json(await GastoService.resumoMinhaParte(userId, grupoId, { from, to }));
+    } catch (e) { handleServiceError(e, res); }
+};

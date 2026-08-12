@@ -175,7 +175,7 @@ import {
     listColheitaGastos, addColheitaGasto, updateColheitaGasto, removeColheitaGasto,
     listProcessamentoGastos, addProcessamentoGasto, updateProcessamentoGasto, removeProcessamentoGasto,
     listPlantaGastos, addPlantaGasto, updatePlantaGasto, removePlantaGasto,
-    getGastosResumo, restoreGasto, listGastosExcluidos,
+    getGastosResumo, getGastosResumoMinhaParte, restoreGasto, listGastosExcluidos,
     listGastoAlvos, createGastoAlvoProcessamento,
     addAtividadeFinanceira, addImagemAtividadeFinanceira, removeImagemAtividadeFinanceira, updateAtividadeFinanceira, restoreAtividadeFinanceira, removeAtividadeFinanceira,
 } from './controllers/gasto.controllers';
@@ -283,6 +283,7 @@ import { sessionCleanupService } from './services/infra/sessionCleanupService';
 import { passwordResetTokenCleanupService } from './services/infra/passwordResetTokenCleanupService';
 import { devolucaoAutoAceiteService } from './services/marketplace/devolucaoAutoAceiteService';
 import { baixaLembreteService } from './services/marketplace/baixaLembreteService';
+import { repasseLembreteService } from './services/marketplace/repasseLembreteService';
 import { securityLogCleanupService } from './services/infra/securityLogCleanupService';
 import { getVapidKey, subscribePush, unsubscribePush } from './controllers/push.controllers';
 require('dotenv').config({path:__dirname+'/./../../.env'})
@@ -1152,6 +1153,9 @@ taskRouter.get   ('/auth/plantas/:plantaId/processamentos/deleted',             
 
 // ── Gastos (expenses) — owner-only, attached to a plantio/colheita/processamento/planta ──
 taskRouter.get   ('/auth/gastos/resumo',                                                             ...A,                                                                              getGastosResumo);
+// A parte do próprio membro na lente de grupo — autorização por associação
+// (canView) no service; dados derivados só do token (dono-só por construção).
+taskRouter.get   ('/auth/gastos/resumo-minha-parte',                                                 ...A,                                                                              getGastosResumoMinhaParte);
 // Soft-deleted gastos + atividades (recovery modal) and restore by id.
 taskRouter.get   ('/auth/gastos/excluidos',                                                          ...A,                                                                              listGastosExcluidos);
 // Alvos a lançamento can attach to (plantios/colheitas/processamentos of a
@@ -1857,6 +1861,10 @@ if (process.env.NODE_ENV !== 'test') {
     // Lembrete matinal de baixas pendentes do Pix manual (08:00 Brasília).
     baixaLembreteService.start();
 
+    // Lembrete semanal de repasses a fazer, para quem cuida do dinheiro do
+    // grupo (sexta, 08:00 Brasília).
+    repasseLembreteService.start();
+
     // Retention/pruning for security log tables (daily).
     securityLogCleanupService.start();
   });
@@ -1869,6 +1877,7 @@ process.on('SIGTERM', () => {
   passwordResetTokenCleanupService.stop();
   devolucaoAutoAceiteService.stop();
   baixaLembreteService.stop();
+  repasseLembreteService.stop();
   securityLogCleanupService.stop();
   process.exit(0);
 });
@@ -1879,6 +1888,7 @@ process.on('SIGINT', () => {
   passwordResetTokenCleanupService.stop();
   devolucaoAutoAceiteService.stop();
   baixaLembreteService.stop();
+  repasseLembreteService.stop();
   securityLogCleanupService.stop();
   process.exit(0);
 });

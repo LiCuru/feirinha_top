@@ -2220,7 +2220,16 @@ CREATE TABLE repasse (
     observacao TEXT,
     pago_por UUID NOT NULL,
     pago_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_repasse_compra_favorecido UNIQUE (compra_id, usuario_id, grupo_id),
+    -- A que título a pessoa recebe: o quinhão do que produziu, ou o frete da
+    -- entrega que fez. Entra na UNIQUE porque numa associação pequena é a
+    -- mesma pessoa que planta e que leva — e as duas coisas se pagam.
+    papel VARCHAR(20) NOT NULL DEFAULT 'produtor'
+        CHECK (papel IN ('produtor', 'entrega')),
+    -- NULLS NOT DISTINCT porque o favorecido é usuario XOR grupo: uma das duas
+    -- colunas é sempre NULL, e sem isso o Postgres trata cada NULL como único
+    -- e a restrição nunca dispara (era o caso antes desta linha existir).
+    CONSTRAINT uq_repasse_compra_favorecido_papel
+        UNIQUE NULLS NOT DISTINCT (compra_id, usuario_id, grupo_id, papel),
     CONSTRAINT ck_repasse_favorecido CHECK (
         (usuario_id IS NOT NULL AND grupo_id IS NULL) OR
         (usuario_id IS NULL AND grupo_id IS NOT NULL)
@@ -5062,12 +5071,16 @@ ALTER TABLE push_subscription
 CREATE TABLE grupo_repasse_lote (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     grupo_id UUID NOT NULL,
+    -- Favorecido do lote. Chama-se produtor_id por origem histórica; com
+    -- `papel = 'entrega'` o favorecido é quem entregou, não quem produziu.
     produtor_id UUID NOT NULL,
     valor DECIMAL(14,2) NOT NULL,
     observacao TEXT,
     pago_por UUID NOT NULL,
     pago_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    confirmado_em TIMESTAMP(3)
+    confirmado_em TIMESTAMP(3),
+    papel VARCHAR(20) NOT NULL DEFAULT 'produtor'
+        CHECK (papel IN ('produtor', 'entrega'))
 );
 
 CREATE INDEX idx_grupo_repasse_lote_grupo ON grupo_repasse_lote (grupo_id, pago_em DESC);

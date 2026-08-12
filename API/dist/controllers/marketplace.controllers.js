@@ -757,12 +757,24 @@ exports.baixarComprovanteCompra = baixarComprovanteCompra;
 // ── Repasse grupo→produtor (rateio do Pix manual) ───────────────────────────
 // Autorização inteira no service: financeiro/visualizar|gerenciar no grupo
 // para o lado do admin; só o produtor favorecido confirma.
+/**
+ * `desde`/`ate` são epoch em MILISSEGUNDOS — os limites exatos que os
+ * seletores de data da tela produzem. Mandar o instante pronto evita ter de
+ * adivinhar fuso no servidor para decidir onde começa o dia.
+ */
+const instante = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? new Date(n) : null;
+};
 const getGrupoRepassePendencias = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await grupoRepasseService_1.GrupoRepasseService.pendencias(req.params.grupoId, userId));
+        res.json(await grupoRepasseService_1.GrupoRepasseService.pendencias(req.params.grupoId, userId, {
+            desde: instante(req.query.desde),
+            ate: instante(req.query.ate),
+        }));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -786,7 +798,12 @@ const pagarGrupoRepasse = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await grupoRepasseService_1.GrupoRepasseService.pagar(req.params.grupoId, userId, req.body));
+        // `papel` decide de onde sai o valor (quinhão do split × frete da entrega),
+        // então qualquer coisa que não seja 'entrega' cai no produtor.
+        res.json(await grupoRepasseService_1.GrupoRepasseService.pagar(req.params.grupoId, userId, {
+            ...(req.body ?? {}),
+            papel: req.body?.papel === 'entrega' ? 'entrega' : 'produtor',
+        }));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

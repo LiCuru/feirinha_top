@@ -1,7 +1,7 @@
 <template>
     <div class="gastos-resumo">
         <AcessoTag :nivel="acessoDe('financeiro')" />
-        <TituloSticky :texto="grupoContexto ? 'Nossas Finanças' : 'Minhas finanças'" />
+        <TituloSticky :texto="grupoContexto ? (modo === 'minhas' ? 'Minhas finanças' : 'Nossas Finanças') : 'Minhas finanças'" />
 
         <!-- Filtro de período: presets rápidos + intervalo personalizado.
              Fica SEMPRE montado (fora do v-if de loading) — senão o date-picker
@@ -39,6 +39,136 @@
             </div>
         </div>
 
+        <!-- ═════ MINHA PARTE (lente de grupo, face "Minhas finanças") ═════
+             O que EU vendi sob o grupo e as entregas que EU fiz — o endpoint
+             valida no backend que só o dono vê a própria fatia. Mesmos
+             padrões visuais do resto da tela (resumo-total, cards, linhas). -->
+        <template v-if="grupoContexto && modo === 'minhas'">
+            <n-spin v-if="loadingMinha" style="display: block; margin: 40px auto;" />
+            <template v-else-if="minhaParte">
+                <n-empty
+                    v-if="!minhaParte.produtos.length && !minhaParte.entregas.length"
+                    :description="preset === 'all'
+                        ? 'Você ainda não tem vendas nem entregas registradas neste grupo.'
+                        : 'Nenhuma venda ou entrega sua neste período.'"
+                    style="margin-top: 30px;"
+                />
+                <template v-else>
+                    <div class="resumo-total">
+                        <span v-if="preset !== 'all'" class="resumo-periodo">no período selecionado</span>
+                        <span class="resumo-col">
+                            <span class="resumo-cap">Vendido</span>
+                            <strong>{{ brl(minhaParte.totais.vendido) }}</strong>
+                        </span>
+                        <span class="resumo-col resumo-col-center">
+                            <span class="resumo-cap">Para o grupo</span>
+                            <strong class="val-gasto">{{ brl(minhaParte.totais.grupo) }}</strong>
+                        </span>
+                        <span class="resumo-col resumo-col-right">
+                            <span class="resumo-cap">Meu quinhão</span>
+                            <strong class="val-earn">{{ brl(minhaParte.totais.quinhao) }}</strong>
+                        </span>
+                    </div>
+
+                    <!-- Uma linha por PRODUTO, no idioma das linhas de espécie
+                         da lente pessoal: título, barras (grupo × quinhão),
+                         totais com rótulo e as compras discriminadas num
+                         "Detalhes" colapsável. -->
+                    <div v-if="minhaParte.produtos.length" class="especie-list">
+                        <div v-for="p in minhaParte.produtos" :key="p.post_id" class="especie-row">
+                            <div class="especie-nome">
+                                <div class="especie-titulo">{{ p.titulo }}</div>
+                                <div class="especie-sci">{{ p.unidades }} {{ p.unidades === 1 ? 'unidade vendida' : 'unidades vendidas' }}</div>
+                            </div>
+
+                            <!-- Barras: a divisão da venda deste produto —
+                                 grupo (vermelha) × quinhão (verde), escala
+                                 pelo maior produto para comparar a olho. -->
+                            <div v-if="p.parte_grupo != null || p.quinhao != null" class="especie-bars minha-parte-bars">
+                                <div v-if="p.parte_grupo != null" class="bar-linha">
+                                    <span class="bar-rotulo">Grupo</span>
+                                    <div class="bar-track"><div class="bar-fill bar-gasto" :style="{ width: pctMinha(p.parte_grupo) + '%' }" /></div>
+                                </div>
+                                <div v-if="p.quinhao != null" class="bar-linha">
+                                    <span class="bar-rotulo">Quinhão</span>
+                                    <div class="bar-track"><div class="bar-fill bar-earn" :style="{ width: pctMinha(p.quinhao) + '%' }" /></div>
+                                </div>
+                            </div>
+
+                            <div class="especie-totais">
+                                <span class="totais-col">
+                                    <span class="totais-cap">Vendido</span>
+                                    <span>{{ brl(p.vendido) }}</span>
+                                </span>
+                                <span class="totais-col totais-col-center">
+                                    <span class="totais-cap">Grupo</span>
+                                    <span v-if="p.parte_grupo != null" class="val-gasto">{{ brl(p.parte_grupo) }}</span>
+                                    <span v-else>—</span>
+                                </span>
+                                <span class="totais-col totais-col-right">
+                                    <span class="totais-cap">Quinhão</span>
+                                    <strong v-if="p.quinhao != null" class="val-earn">{{ brl(p.quinhao) }}</strong>
+                                    <span v-else>—</span>
+                                </span>
+                            </div>
+
+                            <!-- Compras discriminadas — mesmo gesto do
+                                 "Detalhes" das linhas de espécie. -->
+                            <n-collapse class="especie-processos-wrap">
+                                <n-collapse-item :name="'minha-det-' + p.post_id">
+                                    <template #header>
+                                        <span class="processos-toggle">
+                                            Detalhes ({{ p.compras.length }} {{ p.compras.length === 1 ? 'compra' : 'compras' }})
+                                        </span>
+                                    </template>
+                                    <div v-for="l in p.compras" :key="l.compra_id" class="minha-parte-pedido">
+                                        <span class="frete-extrato-info">{{ fmtDate(l.data) }} — Pedido #{{ l.compra_id.slice(0, 8) }} — {{ l.quantidade }}×</span>
+                                        <span class="frete-extrato-mov">
+                                            <span>vendido</span>
+                                            <strong>{{ brl(l.vendido) }}</strong>
+                                        </span>
+                                        <span v-if="l.parte_grupo != null" class="frete-extrato-mov">
+                                            <span>separado para o grupo</span>
+                                            <strong class="val-gasto">−{{ brl(l.parte_grupo) }}</strong>
+                                        </span>
+                                        <span v-if="l.parte_plataforma" class="frete-extrato-mov">
+                                            <span>comissão da plataforma</span>
+                                            <strong class="val-gasto">−{{ brl(l.parte_plataforma) }}</strong>
+                                        </span>
+                                        <span v-if="l.quinhao != null" class="frete-extrato-mov">
+                                            <span>meu quinhão</span>
+                                            <strong class="val-earn">+{{ brl(l.quinhao) }}</strong>
+                                        </span>
+                                    </div>
+                                </n-collapse-item>
+                            </n-collapse>
+                        </div>
+                    </div>
+
+                    <div v-if="minhaParte.entregas.length" class="frete-card">
+                        <div class="frete-titulo">🚚 Minhas entregas na cidade</div>
+                        <div v-for="e in minhaParte.entregas" :key="e.compra_id" class="frete-linha">
+                            <span>
+                                {{ e.data ? fmtDate(e.data) : '—' }} — Pedido #{{ e.compra_id.slice(0, 8) }}
+                                <em v-if="!e.pago" class="frete-extrato-pendente">a receber</em>
+                            </span>
+                            <strong :class="e.pago ? 'val-earn' : ''">{{ e.pago ? '+' : '' }}{{ brl(e.valor) }}</strong>
+                        </div>
+                        <div class="frete-linha frete-saldo">
+                            <span>Recebido pelas entregas</span>
+                            <strong class="val-earn">{{ brl(minhaParte.totais_entregas.recebido) }}</strong>
+                        </div>
+                        <div v-if="minhaParte.totais_entregas.a_receber > 0" class="frete-linha">
+                            <span>A receber</span>
+                            <strong>{{ brl(minhaParte.totais_entregas.a_receber) }}</strong>
+                        </div>
+                    </div>
+                </template>
+            </template>
+        </template>
+
+        <!-- ═════ Ledger (pessoal, ou a face "Nossas Finanças" do grupo) ═════ -->
+        <template v-else>
         <n-spin v-if="loading" style="display: block; margin: 40px auto;" />
 
         <template v-else>
@@ -102,6 +232,43 @@
                         <span>Pago nos Correios (postagem)</span>
                         <strong class="val-gasto">{{ brl(freteResumo.pago_correios) }}</strong>
                     </div>
+                    <div v-if="(freteResumo.pago_entregador ?? 0) > 0" class="frete-linha">
+                        <span>Pago ao entregador</span>
+                        <strong class="val-gasto">{{ brl(freteResumo.pago_entregador!) }}</strong>
+                    </div>
+                    <div class="frete-linha frete-saldo">
+                        <span>Saldo do frete</span>
+                        <strong :class="freteSaldo < 0 ? 'val-gasto' : 'val-earn'">{{ brl(freteSaldo) }}</strong>
+                    </div>
+                    <template v-if="freteExtrato.length">
+                        <button class="frete-extrato-toggle" type="button" @click="mostrarExtrato = !mostrarExtrato">
+                            {{ mostrarExtrato ? 'esconder extrato' : 'ver extrato' }}
+                        </button>
+                        <!-- Um bloco por pedido: o recebido e os pagamentos do
+                             mesmo frete ficam PAREADOS sob o cabeçalho, em vez
+                             de espalhados em linhas soltas. O bloco inteiro
+                             abre o modal do pedido. -->
+                        <div v-if="mostrarExtrato" class="frete-extrato">
+                            <button
+                                v-for="g in freteExtratoPedidos" :key="g.compra_id"
+                                class="frete-extrato-pedido" type="button"
+                                @click="abrirPedidoFrete(g.compra_id)"
+                            >
+                                <span class="frete-extrato-info">
+                                    {{ fmtDate(g.data) }} — <u>Pedido #{{ g.compra_id.slice(0, 8) }}</u> — {{ g.metodo === 'local' ? 'entrega na cidade' : 'Correios' }}
+                                </span>
+                                <span v-for="m in g.movimentos" :key="`${m.tipo}-${m.metodo}`" class="frete-extrato-mov">
+                                    <span>
+                                        {{ movimentoLabel(m) }}
+                                        <em v-if="m.pendente" class="frete-extrato-pendente">postagem pendente</em>
+                                    </span>
+                                    <strong :class="m.tipo === 'pago' ? 'val-gasto' : 'val-earn'">
+                                        {{ m.tipo === 'pago' ? '−' : '+' }}{{ brl(m.valor) }}
+                                    </strong>
+                                </span>
+                            </button>
+                        </div>
+                    </template>
                     <div class="frete-nota">
                         O frete não entra nos totais de gastos e ganhos acima —
                         ele é o custo do envio indo e voltando, e vive só neste card.
@@ -482,10 +649,94 @@
                 </n-button>
             </div>
         </template>
+        </template>
+
+        <!-- Menu inferior (só na lente de grupo) — alterna entre o ledger do
+             grupo e a parte do próprio membro, mesmo idioma do RepassesGrupo. -->
+        <Teleport v-if="grupoContexto" to="#app-bottom-slot">
+            <div class="bottom-action-bar" :class="{ 'lens-grupo': !!grupoContexto }">
+                <button class="bottom-action-btn" :class="{ active: modo === 'grupo' }" @click="setModo('grupo')">
+                    <n-icon :size="20">
+                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3Zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3Zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5Zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5Z"/></svg>
+                    </n-icon>
+                    <span>Nossas finanças</span>
+                </button>
+                <button class="bottom-action-btn" :class="{ active: modo === 'minhas' }" @click="setModo('minhas')">
+                    <n-icon :size="20">
+                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4Zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4Z"/></svg>
+                    </n-icon>
+                    <span>Minhas finanças</span>
+                </button>
+            </div>
+        </Teleport>
 
         <!-- Modal: create a new atividade (name only). The backend only stores
              individual lançamentos, so the empty category lives client-side
              until its first "+ Gasto"/"+ Ganho" is saved from the drawer. -->
+        <!-- Modal: visão financeira de um pedido do extrato de frete. Sem
+             comprador/endereço/conversa de propósito — acesso a finanças não
+             é acesso operacional (esse vive em Entregas/Vendas). -->
+        <n-modal
+            v-model:show="showPedidoFrete"
+            preset="card"
+            :title="pedidoFrete ? `Pedido #${pedidoFrete.compra_id.slice(0, 8)}` : 'Pedido'"
+            style="width: 92vw; max-width: 420px;"
+        >
+            <div v-if="pedidoFrete" class="pedido-frete">
+                <div class="pedido-frete-meta">
+                    <span>{{ fmtDate(pedidoFrete.data) }}</span>
+                    <span>{{ pedidoFrete.metodo === 'local' ? 'entrega na cidade' : 'Correios' }}</span>
+                    <span class="pedido-frete-status">{{ statusPedidoLabel(pedidoFrete) }}</span>
+                </div>
+                <div class="pedido-frete-itens">
+                    <div v-for="(item, i) in pedidoFrete.itens" :key="i" class="frete-linha">
+                        <span>{{ item.quantidade }}× {{ item.titulo }}</span>
+                        <strong>{{ brl(item.quantidade * item.valor_unitario) }}</strong>
+                    </div>
+                    <div class="frete-linha pedido-frete-total">
+                        <span>Total do pedido</span>
+                        <strong>{{ brl(pedidoFrete.total) }}</strong>
+                    </div>
+                </div>
+                <div class="pedido-frete-frete">
+                    <div v-if="pedidoFrete.frete_recebido > 0" class="frete-linha">
+                        <span>Frete recebido</span>
+                        <strong class="val-earn">+{{ brl(pedidoFrete.frete_recebido) }}</strong>
+                    </div>
+                    <div v-if="pedidoFrete.frete_pago != null" class="frete-linha">
+                        <span>Pago nos Correios (postagem)</span>
+                        <strong class="val-gasto">−{{ brl(pedidoFrete.frete_pago) }}</strong>
+                    </div>
+                    <div v-else-if="pedidoFrete.metodo === 'correios'" class="frete-linha">
+                        <span>Pago nos Correios (postagem)</span>
+                        <em class="frete-extrato-pendente">postagem pendente</em>
+                    </div>
+                    <!-- Sem linha "pendente" para o entregador: a ausência de
+                         repasse pode significar que o próprio vendedor entregou,
+                         não que há pagamento devido. O nome vem do resumo (só
+                         existe na lente de grupo) — nome público, nunca a
+                         chave Pix do repasse. -->
+                    <div v-if="pedidoFrete.frete_pago_entregador != null" class="frete-linha">
+                        <span>
+                            Pago ao entregador<template v-if="pedidoFrete.entregador">
+                                (<a
+                                    v-if="pedidoFrete.entregador.username_slug"
+                                    class="frete-entregador-link"
+                                    :href="`/u/${pedidoFrete.entregador.username_slug}`"
+                                    @click.prevent="irPerfilEntregador"
+                                >{{ pedidoFrete.entregador.nome ?? pedidoFrete.entregador.username_slug }}</a><template v-else>{{ pedidoFrete.entregador.nome }}</template>)
+                            </template>
+                        </span>
+                        <strong class="val-gasto">−{{ brl(pedidoFrete.frete_pago_entregador) }}</strong>
+                    </div>
+                    <div class="frete-linha frete-saldo">
+                        <span>Saldo do frete deste pedido</span>
+                        <strong :class="pedidoFreteSaldo < 0 ? 'val-gasto' : 'val-earn'">{{ brl(pedidoFreteSaldo) }}</strong>
+                    </div>
+                </div>
+            </div>
+        </n-modal>
+
         <n-modal
             v-model:show="showNovaAtividade"
             preset="card"
@@ -873,6 +1124,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
@@ -931,10 +1183,17 @@ interface AtividadeManual {
 }
 /** Frete das vendas — card próprio, FORA de total_geral/total_earned (os
  *  totais são de produção e produto; frete é repasse de custo de envio). */
-interface ResumoFrete { recebido_correios: number; recebido_local: number; pago_correios: number }
+interface FreteMovimento { compra_id: string; data: string; metodo: string; tipo: 'recebido' | 'pago'; valor: number; pendente: boolean }
+/** Resumo financeiro do pedido para o modal do extrato — sem comprador nem
+ *  endereço: acesso a finanças não é acesso operacional. */
+interface FretePedidoItem { titulo: string; quantidade: number; valor_unitario: number }
+interface FreteEntregador { nome: string | null; username_slug: string | null }
+interface FretePedido { compra_id: string; data: string; status: string; metodo: string; total: number; frete_recebido: number; frete_pago: number | null; frete_pago_entregador?: number | null; entregador?: FreteEntregador | null; itens: FretePedidoItem[] }
+interface ResumoFrete { recebido_correios: number; recebido_local: number; pago_correios: number; pago_entregador?: number; extrato?: FreteMovimento[]; pedidos?: FretePedido[] }
 interface Resumo { total_geral: number; total_earned: number; frete?: ResumoFrete | null; from: string | null; to: string | null; por_especie: PorEspecie[]; atividades: AtividadeManual[] }
 
 const message = useMessage()
+const router = useRouter()
 const loading = ref(true)
 const data = ref<Resumo | null>(null)
 const atividades = computed(() => data.value?.atividades ?? [])
@@ -947,8 +1206,81 @@ const saldoTotal = computed(() => (data.value?.total_earned ?? 0) - (data.value?
 const freteResumo = computed(() => data.value?.frete ?? null)
 const temFrete = computed(() => {
   const f = freteResumo.value
-  return !!f && (f.recebido_correios > 0 || f.recebido_local > 0 || f.pago_correios > 0)
+  return !!f && (f.recebido_correios > 0 || f.recebido_local > 0 || f.pago_correios > 0 || (f.pago_entregador ?? 0) > 0)
 })
+// Saldo do frete (recebido − pago): negativo = o vendedor está cobrando
+// menos frete do que paga no balcão / ao entregador. É esse número que torna
+// o card acionável.
+const freteSaldo = computed(() => {
+  const f = freteResumo.value
+  if (!f) return 0
+  return Math.round((f.recebido_correios + f.recebido_local - f.pago_correios - (f.pago_entregador ?? 0)) * 100) / 100
+})
+// Extrato do frete — fechado por padrão para manter o card quieto; abre sob
+// demanda para o vendedor conferir de quais pedidos o saldo veio.
+const mostrarExtrato = ref(false)
+const freteExtrato = computed(() => freteResumo.value?.extrato ?? [])
+// Extrato agrupado por pedido: o frete recebido e os pagamentos correspondentes
+// (postagem, entregador) pareados num bloco só. A ordem dos pedidos segue a do
+// extrato (mais recente primeiro); o método do cabeçalho vem do resumo do
+// pedido, porque um grupo pode não ter linha de recebido (frete grátis com
+// custo de postagem, por exemplo).
+interface FreteExtratoPedido { compra_id: string; data: string; metodo: string; movimentos: FreteMovimento[] }
+const freteExtratoPedidos = computed<FreteExtratoPedido[]>(() => {
+  const grupos: FreteExtratoPedido[] = []
+  const porId = new Map<string, FreteExtratoPedido>()
+  const pedidos = freteResumo.value?.pedidos ?? []
+  for (const m of freteExtrato.value) {
+    let g = porId.get(m.compra_id)
+    if (!g) {
+      const metodo = pedidos.find((p) => p.compra_id === m.compra_id)?.metodo ?? m.metodo
+      g = { compra_id: m.compra_id, data: m.data, metodo, movimentos: [] }
+      porId.set(m.compra_id, g)
+      grupos.push(g)
+    }
+    g.movimentos.push(m)
+  }
+  return grupos
+})
+function movimentoLabel(m: FreteMovimento): string {
+  if (m.tipo === 'recebido') return 'recebido'
+  return m.metodo === 'entregador' ? 'pago ao entregador' : 'pago na postagem'
+}
+// Modal do pedido — a visão FINANCEIRA da venda (itens, total, frete), servida
+// pelo próprio resumo e portanto já dentro da lente de finanças. A visão
+// operacional (endereço, rastreio, conversa) fica em Entregas/Vendas.
+const showPedidoFrete = ref(false)
+const pedidoFrete = ref<FretePedido | null>(null)
+useBackButtonClose(showPedidoFrete)
+function abrirPedidoFrete(compraId: string) {
+  const p = (freteResumo.value?.pedidos ?? []).find((x) => x.compra_id === compraId)
+  if (!p) return
+  pedidoFrete.value = p
+  showPedidoFrete.value = true
+}
+const pedidoFreteSaldo = computed(() => {
+  const p = pedidoFrete.value
+  if (!p) return 0
+  return Math.round((p.frete_recebido - (p.frete_pago ?? 0) - (p.frete_pago_entregador ?? 0)) * 100) / 100
+})
+// Perfil público do entregador (/u/:slug) — mesmo idioma do goToVendedor do
+// Mercado: sem slug, sem navegação. Fecha o modal ANTES de navegar para o
+// useBackButtonClose tirá-lo da pilha — senão o unmount da tela com o modal
+// ainda "aberto" daria history.back() em cima da rota nova.
+function irPerfilEntregador() {
+  const slug = pedidoFrete.value?.entregador?.username_slug
+  if (!slug) return
+  showPedidoFrete.value = false
+  router.push({ name: 'user-profile', params: { slug } })
+}
+const STATUS_PEDIDO: Record<string, string> = {
+  pago: 'Pago', separado: 'Separado', conferido: 'Conferido', entregue: 'Entregue',
+}
+function statusPedidoLabel(p: FretePedido): string {
+  // Correios: "entregue" na máquina de status significa POSTADO.
+  if (p.status === 'entregue' && p.metodo === 'correios') return 'Postado'
+  return STATUS_PEDIDO[p.status] ?? p.status
+}
 
 // Manual atividades grouped by category (the atividade name, case-insensitive).
 // Each category carries its gasto/ganho totals — same shape the species rows
@@ -1154,6 +1486,56 @@ async function load() {
     } finally {
         loading.value = false
     }
+    // A face "Minhas finanças" da lente de grupo compartilha o filtro de
+    // período — recarrega junto quando é a face visível.
+    if (grupoContexto.value && modo.value === 'minhas') loadMinhaParte()
+}
+
+// ── Minha parte (lente de grupo) ────────────────────────────────────────────
+// A face pessoal da tela do grupo: o que EU vendi sob o grupo (quinhão × o que
+// ficou para o grupo) e as entregas na cidade que EU fiz. O endpoint valida no
+// backend que só o dono vê a própria fatia (deriva tudo do token).
+type ModoFinancas = 'grupo' | 'minhas'
+const modo = ref<ModoFinancas>('grupo')
+interface MinhaCompraLinha { compra_id: string; data: string; quantidade: number; vendido: number; quinhao: number | null; parte_grupo: number | null; parte_plataforma: number | null }
+interface MinhaVendaProduto { post_id: string; titulo: string; unidades: number; vendido: number; quinhao: number | null; parte_grupo: number | null; parte_plataforma: number | null; compras: MinhaCompraLinha[] }
+interface MinhaEntrega { compra_id: string; data: string | null; valor: number; pago: boolean }
+interface MinhaParte {
+    produtos: MinhaVendaProduto[]
+    totais: { vendido: number; quinhao: number; grupo: number; plataforma: number }
+    entregas: MinhaEntrega[]
+    totais_entregas: { recebido: number; a_receber: number }
+}
+const minhaParte = ref<MinhaParte | null>(null)
+const loadingMinha = ref(false)
+async function loadMinhaParte() {
+    loadingMinha.value = true
+    try {
+        const params = new URLSearchParams()
+        if (fromDate.value) params.set('from', localISO(fromDate.value))
+        if (toDate.value) params.set('to', localISO(toDate.value))
+        const qs = params.toString()
+        const res = await api.get(`/auth/gastos/resumo-minha-parte${qs ? `?${qs}` : ''}`)
+        if (res.ok) minhaParte.value = await res.json()
+    } catch {
+        /* silent */
+    } finally {
+        loadingMinha.value = false
+    }
+}
+function setModo(m: ModoFinancas) {
+    if (modo.value === m) return
+    modo.value = m
+    if (m === 'minhas') loadMinhaParte()
+}
+// Escala das barras da face "minhas": o teto é o maior bruto vendido entre os
+// PRODUTOS, então grupo × quinhão do mesmo produto somam ao comprimento da
+// venda inteira dele e produtos diferentes são comparáveis a olho — o mesmo
+// papel que maxValor cumpre nas linhas de espécie.
+const maxMinha = computed(() => Math.max(1, ...(minhaParte.value?.produtos ?? []).map((p) => p.vendido)))
+function pctMinha(v: number): number {
+    if (v <= 0) return 0
+    return Math.max(2, Math.round((v / maxMinha.value) * 100))
 }
 
 // ── "+ Atividade": create a new category (name only) ────────────────────────
@@ -1848,6 +2230,154 @@ onMounted(load)
     gap: 8px;
     padding: 2px 0;
 }
+.frete-saldo {
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(128, 128, 128, 0.3);
+}
+/* Extrato — mesmo tom discreto da nota: o card continua quieto fechado. */
+.frete-extrato-toggle {
+    background: none;
+    border: none;
+    padding: 4px 0 0;
+    font-size: 0.78rem;
+    text-decoration: underline;
+    opacity: 0.7;
+    cursor: pointer;
+    color: inherit;
+}
+.frete-extrato {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed rgba(128, 128, 128, 0.3);
+}
+/* Cada bloco é um pedido e um botão (abre o modal) — reset para ler como
+   texto, com a referência do pedido sublinhada como única affordance de
+   toque. Os movimentos do pedido ficam pareados, recuados sob o cabeçalho. */
+.frete-extrato-pedido {
+    display: block;
+    width: 100%;
+    padding: 4px 0;
+    font-size: 0.82rem;
+    background: none;
+    border: none;
+    font-family: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.frete-extrato-pedido + .frete-extrato-pedido {
+    border-top: 1px dotted rgba(128, 128, 128, 0.25);
+}
+.frete-extrato-info {
+    opacity: 0.85;
+}
+.frete-extrato-mov {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    padding: 1px 0 1px 14px;
+}
+.frete-extrato-pendente {
+    font-style: italic;
+    opacity: 0.7;
+    white-space: nowrap;
+}
+/* Modal do pedido (visão financeira) — mesmas linhas do card de frete. */
+.pedido-frete-meta {
+    display: flex;
+    gap: 12px;
+    font-size: 0.82rem;
+    opacity: 0.75;
+    margin-bottom: 10px;
+}
+.pedido-frete-status {
+    margin-left: auto;
+    font-weight: 700;
+}
+.pedido-frete-itens {
+    margin-bottom: 10px;
+}
+.pedido-frete-total {
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(128, 128, 128, 0.3);
+}
+.pedido-frete-frete {
+    padding-top: 6px;
+    border-top: 1px dashed rgba(128, 128, 128, 0.3);
+}
+.frete-entregador-link {
+    color: inherit;
+    text-decoration: underline;
+}
+/* Minha parte (lente de grupo): bloco por pedido — o MESMO desenho dos blocos
+   do extrato de frete, mas como texto (não abre modal, então sem cursor). */
+.minha-parte-pedido {
+    display: block;
+    width: 100%;
+    padding: 4px 0;
+    font-size: 0.82rem;
+}
+.minha-parte-pedido + .minha-parte-pedido {
+    border-top: 1px dotted rgba(128, 128, 128, 0.25);
+}
+/* "QUINHÃO" não cabe nos 3rem do rótulo das linhas de espécie — só esta face
+   alarga a coluna (as barras continuam alinhadas entre si dentro do bloco). */
+.minha-parte-bars {
+    margin: 6px 0 4px;
+}
+.minha-parte-bars .bar-rotulo {
+    width: 4rem;
+}
+
+/* Menu inferior — mesmo desenho/cores do RepassesGrupo e do Mercado: toggle de
+   duas opções, ativo em verde (#7fe7c4) com risco de 2px na borda superior;
+   sob a lente de grupo o acento vira o âmbar do topo (#e8a24a). */
+.bottom-action-bar {
+    width: 100%;
+    background-color: rgb(24, 24, 28);
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    display: flex;
+    justify-content: space-evenly;
+    align-items: stretch;
+    height: 64px;
+}
+@media (min-width: 640px) { .bottom-action-bar { max-width: 45rem; margin: 0 auto; } }
+.bottom-action-btn {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: rgba(255, 255, 255, 0.75);
+    font-size: 0.72rem;
+    font-family: inherit;
+    padding: 0;
+    transition: background-color 0.15s, color 0.15s;
+}
+.bottom-action-btn::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background-color: transparent;
+    transition: background-color 0.15s;
+}
+.bottom-action-btn:hover { background-color: rgba(255, 255, 255, 0.06); color: #fff; }
+.bottom-action-btn:active { background-color: rgba(255, 255, 255, 0.1); }
+.bottom-action-btn.active { color: #7fe7c4; }
+.bottom-action-btn.active::before { background-color: #7fe7c4; }
+.bottom-action-bar.lens-grupo .bottom-action-btn.active { color: #e8a24a; }
+.bottom-action-bar.lens-grupo .bottom-action-btn.active::before { background-color: #e8a24a; }
 .frete-nota {
     margin-top: 8px;
     font-size: 0.78rem;

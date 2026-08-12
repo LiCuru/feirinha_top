@@ -4,6 +4,8 @@ exports.GastoService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const resourceAuthService_1 = require("../auth/resourceAuthService");
+const grupoAuthService_1 = require("../grupo/grupoAuthService");
+const marketplaceUtils_1 = require("../marketplace/marketplaceUtils");
 // Maps a target type to its FK column on `gasto`.
 const ALVO_FIELD = {
     plantio: 'plantio_id',
@@ -723,28 +725,107 @@ class GastoService {
                 ? { grupo_vendedor_id: grupoId, status: { in: EARNING_STATUS } }
                 : { usuario_vendedor_id: userId, grupo_vendedor_id: null, status: { in: EARNING_STATUS } },
             select: {
+                id: true,
+                status: true,
+                total_amount: true,
                 frete_metodo: true,
                 frete_valor: true,
                 frete_custo_real: true,
                 paid_at: true,
                 timestamp: true,
+                itens: { select: { titulo_snapshot: true, quantidade: true, preco_unitario_snapshot: true } },
+                // O que já foi PAGO ao membro que fez a entrega (repasse com
+                // papel 'entrega') — a saída que espelha o recebido local, como
+                // o custo_real espelha o recebido Correios. Só existe no fluxo
+                // de grupo; em vendas pessoais a lista vem vazia — a lente
+                // pessoal fica limpa por construção, não por filtro no front.
+                // `usuario_id` vira NOME público adiante; o snapshot de
+                // pix_key do repasse NUNCA entra neste payload.
+                repasses: { where: { papel: 'entrega' }, select: { valor: true, usuario_id: true } },
             },
         });
-        const frete = { recebido_correios: 0, recebido_local: 0, pago_correios: 0 };
+        const freteExtrato = [];
+        const fretePedidos = [];
+        // compra_id → id de quem recebeu o repasse de entrega (UM por compra —
+        // invariante de uq_repasse_entrega_unica); hidratado em lote para o
+        // nome público depois do loop.
+        const entregadorIdPorPedido = new Map();
+        const frete = { recebido_correios: 0, recebido_local: 0, pago_correios: 0, pago_entregador: 0, extrato: [], pedidos: [] };
         for (const f of freteRows) {
             if (!inRangeSale(f))
                 continue;
+            const data = f.paid_at ?? f.timestamp;
             const valor = Number(f.frete_valor ?? 0);
+            // Repasses de papel 'entrega' já pagos deste pedido (regime de
+            // caixa, como o custo_real). Atribuídos à data do pedido para as
+            // linhas do mesmo pedido ficarem juntas no extrato.
+            const pagoEntregador = f.repasses.reduce((s, r) => s + Number(r.valor), 0);
             if (valor > 0 && f.frete_metodo === 'correios')
                 frete.recebido_correios += valor;
             else if (valor > 0 && f.frete_metodo === 'local')
                 frete.recebido_local += valor;
-            if (f.frete_custo_real != null)
+            const temMovimento = (valor > 0 && (f.frete_metodo === 'correios' || f.frete_metodo === 'local')) || f.frete_custo_real != null || pagoEntregador > 0;
+            if (valor > 0 && (f.frete_metodo === 'correios' || f.frete_metodo === 'local')) {
+                freteExtrato.push({
+                    compra_id: f.id, data, metodo: f.frete_metodo, tipo: 'recebido', valor: round(valor),
+                    pendente: f.frete_metodo === 'correios' && f.frete_custo_real == null,
+                });
+            }
+            if (f.frete_custo_real != null) {
                 frete.pago_correios += Number(f.frete_custo_real);
+                freteExtrato.push({
+                    compra_id: f.id, data, metodo: 'correios', tipo: 'pago',
+                    valor: round(Number(f.frete_custo_real)), pendente: false,
+                });
+            }
+            if (pagoEntregador > 0) {
+                frete.pago_entregador += pagoEntregador;
+                freteExtrato.push({
+                    compra_id: f.id, data, metodo: 'entregador', tipo: 'pago',
+                    valor: round(pagoEntregador), pendente: false,
+                });
+                const entregadorId = f.repasses.find((r) => r.usuario_id)?.usuario_id;
+                if (entregadorId)
+                    entregadorIdPorPedido.set(f.id, entregadorId);
+            }
+            if (temMovimento) {
+                fretePedidos.push({
+                    compra_id: f.id, data, status: f.status, metodo: f.frete_metodo ?? 'local',
+                    total: round(Number(f.total_amount ?? 0)),
+                    frete_recebido: round(valor),
+                    frete_pago: f.frete_custo_real != null ? round(Number(f.frete_custo_real)) : null,
+                    frete_pago_entregador: pagoEntregador > 0 ? round(pagoEntregador) : null,
+                    entregador: null,
+                    itens: f.itens.map((i) => ({
+                        titulo: i.titulo_snapshot ?? 'Produto',
+                        quantidade: i.quantidade,
+                        valor_unitario: round(Number(i.preco_unitario_snapshot)),
+                    })),
+                });
+            }
         }
         frete.recebido_correios = round(frete.recebido_correios);
         frete.recebido_local = round(frete.recebido_local);
         frete.pago_correios = round(frete.pago_correios);
+        frete.pago_entregador = round(frete.pago_entregador);
+        // Nome público de quem entregou, para o modal do pedido. Quem vê o
+        // resumo do grupo tem financeiro/visualizar — o MESMO grant das telas
+        // de repasse, que já mostram os favorecidos; nada de exposição nova.
+        const todosEntregadorIds = [...new Set(entregadorIdPorPedido.values())];
+        if (todosEntregadorIds.length) {
+            const perfis = await (0, marketplaceUtils_1.fetchUserProfiles)(todosEntregadorIds);
+            for (const p of fretePedidos) {
+                const id = entregadorIdPorPedido.get(p.compra_id);
+                const perfil = id ? perfis.get(id) : undefined;
+                if (perfil)
+                    p.entregador = { nome: perfil.nome, username_slug: perfil.username_slug };
+            }
+        }
+        // Mais recente primeiro; dentro do mesmo pedido, recebido antes de pago.
+        frete.extrato = freteExtrato.sort((a, b) => b.data.getTime() - a.data.getTime()
+            || a.compra_id.localeCompare(b.compra_id)
+            || (a.tipo === 'recebido' ? -1 : 1));
+        frete.pedidos = fretePedidos;
         const salesByProduct = new Map();
         for (const v of vendaRows) {
             if (!inRangeSale(v.compra))
@@ -966,6 +1047,194 @@ class GastoService {
         const total_geral = round(por_especie.reduce((s, e) => s + e.total, 0) + atividadesGasto);
         const total_earned = round(por_especie.reduce((s, e) => s + e.earned, 0) + atividadesGanho);
         return { total_geral, total_earned, frete, from: opts.from ?? null, to: opts.to ?? null, por_especie: por_especie_com_foto, atividades };
+    }
+    /**
+     * A PARTE do membro nas finanças do grupo — a face "Minhas finanças" da
+     * lente de grupo: o que ELE vendeu sob a marca do grupo (bruto, quinhão
+     * congelado no split da compra e o que ficou separado para o grupo /
+     * plataforma) e as entregas na cidade que ELE fez (frete recebido ou a
+     * receber via repasse papel 'entrega').
+     *
+     * Dono-só POR CONSTRUÇÃO: tudo deriva do userId autenticado — nenhum id
+     * de membro vem do cliente, então não há como pedir a fatia de outra
+     * pessoa. Autorização: basta ser membro do grupo (canView) — o dado é do
+     * próprio usuário, não exige o grant financeiro do ledger compartilhado.
+     */
+    static async resumoMinhaParte(userId, grupoId, opts = {}) {
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(grupoId)) {
+            throw new errorHandler_1.ValidationError('Contexto de grupo inválido');
+        }
+        const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
+        if (!grupo)
+            throw new errorHandler_1.NotFoundError('Grupo');
+        if (!(await grupoAuthService_1.GrupoAuthService.canView(userId, grupoId))) {
+            throw new errorHandler_1.ForbiddenError('Você não faz parte deste grupo');
+        }
+        const round = (n) => Math.round(n * 1e4) / 1e4;
+        const fromTs = opts.from ? Date.parse(opts.from) : NaN;
+        const toTs = opts.to ? Date.parse(`${opts.to}T23:59:59.999`) : NaN;
+        const inRange = (eff) => (Number.isNaN(fromTs) || eff >= fromTs) && (Number.isNaN(toTs) || eff <= toTs);
+        const EARNING_STATUS = ['pago', 'separado', 'conferido', 'entregue'];
+        // ── Minhas vendas sob o grupo ────────────────────────────────────
+        // CompraProduto.post_id é scalar (snapshot) — a ponte item→dono passa
+        // pelos MEUS anúncios no grupo, como o listSales faz.
+        const meusPosts = await prismaClient_1.prisma.produtoVenda.findMany({
+            where: { grupo_vendedor_id: grupoId, usuario_vendedor_id: userId },
+            select: { id: true },
+        });
+        const meusPostIds = new Set(meusPosts.map((p) => p.id));
+        const porProduto = new Map();
+        const totais = { vendido: 0, quinhao: 0, grupo: 0, plataforma: 0 };
+        // Rateio proporcional com residual no último — partes somam o total.
+        const rateio = (total, brutos) => {
+            const soma = brutos.reduce((s, b) => s + b, 0);
+            const out = [];
+            let acc = 0;
+            for (let i = 0; i < brutos.length; i++) {
+                const v = i === brutos.length - 1
+                    ? round(total - acc)
+                    : round(total * (soma > 0 ? brutos[i] / soma : 1 / brutos.length));
+                out.push(v);
+                acc = round(acc + v);
+            }
+            return out;
+        };
+        if (meusPostIds.size) {
+            const compras = await prismaClient_1.prisma.compra.findMany({
+                where: {
+                    grupo_vendedor_id: grupoId,
+                    status: { in: EARNING_STATUS },
+                    itens: { some: { post_id: { in: [...meusPostIds] } } },
+                },
+                orderBy: { timestamp: 'desc' },
+                select: {
+                    id: true, status: true, paid_at: true, timestamp: true,
+                    pagamento: { select: { splits: true } },
+                    itens: { select: { post_id: true, quantidade: true, preco_unitario_snapshot: true, titulo_snapshot: true } },
+                },
+            });
+            for (const c of compras) {
+                if (!inRange((c.paid_at ?? c.timestamp).getTime()))
+                    continue;
+                // Meus itens agrupados por produto (variantes do mesmo anúncio
+                // fundem numa entrada só).
+                const porPost = new Map();
+                for (const i of c.itens) {
+                    if (!meusPostIds.has(i.post_id))
+                        continue;
+                    const agg = porPost.get(i.post_id) ?? { titulo: i.titulo_snapshot ?? 'Produto', quantidade: 0, bruto: 0 };
+                    agg.quantidade += i.quantidade;
+                    agg.bruto = round(agg.bruto + Number(i.preco_unitario_snapshot) * i.quantidade);
+                    porPost.set(i.post_id, agg);
+                }
+                if (!porPost.size)
+                    continue;
+                const entradas = [...porPost.entries()];
+                const brutos = entradas.map(([, e]) => e.bruto);
+                const vendidoCompra = round(brutos.reduce((s, b) => s + b, 0));
+                // Compras antigas sem o shape novo devolvem null — o front
+                // mostra só o bruto, sem inventar divisão.
+                const sp = c.pagamento?.splits ?? null;
+                const spProdutores = Array.isArray(sp?.produtores) ? sp.produtores : sp?.produtor ? [sp.produtor] : [];
+                const meuSplit = spProdutores.find((p) => p?.id === userId);
+                const temShape = sp != null && sp.subtotal_produtos != null;
+                const grupoCompra = temShape ? round(vendidoCompra * ((Number(sp.grupo_commission_pct ?? 0) || 0) / 100)) : null;
+                const platCompra = temShape ? round(vendidoCompra * ((Number(sp.commission_pct ?? 0) || 0) / 100)) : null;
+                const quinhaoCompra = meuSplit != null && meuSplit.amount != null
+                    ? round(Number(meuSplit.amount))
+                    : grupoCompra != null
+                        ? round(vendidoCompra - grupoCompra - (platCompra ?? 0))
+                        : null;
+                const quinhoes = quinhaoCompra != null ? rateio(quinhaoCompra, brutos) : null;
+                const grupos = grupoCompra != null ? rateio(grupoCompra, brutos) : null;
+                const plats = platCompra != null ? rateio(platCompra, brutos) : null;
+                const data = c.paid_at ?? c.timestamp;
+                entradas.forEach(([postId, e], i) => {
+                    const prod = porProduto.get(postId)
+                        ?? { post_id: postId, titulo: e.titulo, unidades: 0, vendido: 0, quinhao: null, parte_grupo: null, parte_plataforma: null, compras: [] };
+                    prod.unidades += e.quantidade;
+                    prod.vendido = round(prod.vendido + e.bruto);
+                    if (quinhoes)
+                        prod.quinhao = round((prod.quinhao ?? 0) + quinhoes[i]);
+                    if (grupos)
+                        prod.parte_grupo = round((prod.parte_grupo ?? 0) + grupos[i]);
+                    if (plats)
+                        prod.parte_plataforma = round((prod.parte_plataforma ?? 0) + plats[i]);
+                    prod.compras.push({
+                        compra_id: c.id, data, quantidade: e.quantidade, vendido: e.bruto,
+                        quinhao: quinhoes ? quinhoes[i] : null,
+                        parte_grupo: grupos ? grupos[i] : null,
+                        parte_plataforma: plats ? plats[i] : null,
+                    });
+                    porProduto.set(postId, prod);
+                });
+                totais.vendido += vendidoCompra;
+                if (quinhaoCompra != null)
+                    totais.quinhao += quinhaoCompra;
+                if (grupoCompra != null)
+                    totais.grupo += grupoCompra;
+                if (platCompra != null)
+                    totais.plataforma += platCompra;
+            }
+        }
+        // Maior venda primeiro — mesma ideia da ordenação padrão por peso
+        // financeiro das linhas de espécie.
+        const produtos = [...porProduto.values()].sort((a, b) => b.vendido - a.vendido);
+        // ── Minhas entregas na cidade ────────────────────────────────────
+        // Entregas que EU fiz (ator do último evento 'entregar') ou cujo
+        // repasse de entrega já foi pago A MIM. Datadas pela ENTREGA, não
+        // pela venda. `pago` = repasse papel 'entrega' existe para mim
+        // (regime de caixa); "a receber" exige pedido ainda entregue e
+        // NENHUM repasse de entrega (invariante: um por compra).
+        const entregasRows = await prismaClient_1.prisma.compra.findMany({
+            where: {
+                grupo_vendedor_id: grupoId,
+                frete_metodo: 'local',
+                frete_valor: { gt: 0 },
+                eventos: { some: { acao: 'entregar', ator_id: userId } },
+            },
+            orderBy: { timestamp: 'desc' },
+            select: {
+                id: true, status: true, frete_valor: true,
+                repasses: { where: { papel: 'entrega' }, select: { usuario_id: true, valor: true } },
+                eventos: { where: { acao: 'entregar' }, orderBy: { criado_em: 'desc' }, take: 1, select: { ator_id: true, criado_em: true } },
+            },
+        });
+        const entregas = [];
+        const totaisEntregas = { recebido: 0, a_receber: 0 };
+        for (const c of entregasRows) {
+            const ev = c.eventos[0];
+            const meuRepasse = c.repasses.find((r) => r.usuario_id === userId);
+            const souEntregadorAtual = ev?.ator_id === userId;
+            if (!souEntregadorAtual && !meuRepasse)
+                continue;
+            const data = ev?.criado_em ?? null;
+            if (data && !inRange(data.getTime()))
+                continue;
+            const pago = !!meuRepasse;
+            const aReceber = !pago && c.status === 'entregue' && c.repasses.length === 0;
+            if (!pago && !aReceber)
+                continue;
+            const valor = meuRepasse ? round(Number(meuRepasse.valor)) : round(Number(c.frete_valor ?? 0));
+            entregas.push({ compra_id: c.id, data, valor, pago });
+            if (pago)
+                totaisEntregas.recebido += valor;
+            else
+                totaisEntregas.a_receber += valor;
+        }
+        return {
+            produtos,
+            totais: {
+                vendido: round(totais.vendido),
+                quinhao: round(totais.quinhao),
+                grupo: round(totais.grupo),
+                plataforma: round(totais.plataforma),
+            },
+            entregas,
+            totais_entregas: { recebido: round(totaisEntregas.recebido), a_receber: round(totaisEntregas.a_receber) },
+            from: opts.from ?? null,
+            to: opts.to ?? null,
+        };
     }
 }
 exports.GastoService = GastoService;

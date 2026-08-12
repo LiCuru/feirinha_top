@@ -1940,6 +1940,16 @@ async function seedEntregasHistorico(
         await grantGrupo(grupoId, maria, rafa,   'entrega_retirada', 'entregar');
     }
 
+    // Chave Pix dos entregadores: eles não são vendedores, então não passam
+    // pelo `ensureVendedorHabilitado` que dá chave aos produtores — e sem
+    // chave o grupo não consegue gerar o Pix do repasse de entrega.
+    for (const [id, slug] of [[carlos, 'carlos-entregador'], [duda, 'duda-entregadora'], [rafa, 'rafa-entregador']] as const) {
+        await prisma.usuario.updateMany({
+            where: { id, pix_key: null },
+            data: { pix_key: `${slug}@feirinha.local`, pix_key_type: 'email' },
+        });
+    }
+
     // Frete local do grupo: R$ 8 por entrega na cidade (era 0). É o valor que
     // o resumo soma como "a repassar" ao entregador — só o método local paga.
     await prisma.grupo.updateMany({

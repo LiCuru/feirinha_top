@@ -107,6 +107,7 @@ const sessionCleanupService_1 = require("./services/infra/sessionCleanupService"
 const passwordResetTokenCleanupService_1 = require("./services/infra/passwordResetTokenCleanupService");
 const devolucaoAutoAceiteService_1 = require("./services/marketplace/devolucaoAutoAceiteService");
 const baixaLembreteService_1 = require("./services/marketplace/baixaLembreteService");
+const repasseLembreteService_1 = require("./services/marketplace/repasseLembreteService");
 const securityLogCleanupService_1 = require("./services/infra/securityLogCleanupService");
 const push_controllers_1 = require("./controllers/push.controllers");
 require('dotenv').config({ path: __dirname + '/./../../.env' });
@@ -838,6 +839,9 @@ taskRouter.get('/auth/plantas/:plantaId/processamentos', ...A, (0, validation_1.
 taskRouter.get('/auth/plantas/:plantaId/processamentos/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), processamento_controllers_1.listDeletedProcessamentosByPlanta);
 // ── Gastos (expenses) — owner-only, attached to a plantio/colheita/processamento/planta ──
 taskRouter.get('/auth/gastos/resumo', ...A, gasto_controllers_1.getGastosResumo);
+// A parte do próprio membro na lente de grupo — autorização por associação
+// (canView) no service; dados derivados só do token (dono-só por construção).
+taskRouter.get('/auth/gastos/resumo-minha-parte', ...A, gasto_controllers_1.getGastosResumoMinhaParte);
 // Soft-deleted gastos + atividades (recovery modal) and restore by id.
 taskRouter.get('/auth/gastos/excluidos', ...A, gasto_controllers_1.listGastosExcluidos);
 // Alvos a lançamento can attach to (plantios/colheitas/processamentos of a
@@ -1318,6 +1322,9 @@ if (process.env.NODE_ENV !== 'test') {
         devolucaoAutoAceiteService_1.devolucaoAutoAceiteService.start();
         // Lembrete matinal de baixas pendentes do Pix manual (08:00 Brasília).
         baixaLembreteService_1.baixaLembreteService.start();
+        // Lembrete semanal de repasses a fazer, para quem cuida do dinheiro do
+        // grupo (sexta, 08:00 Brasília).
+        repasseLembreteService_1.repasseLembreteService.start();
         // Retention/pruning for security log tables (daily).
         securityLogCleanupService_1.securityLogCleanupService.start();
     });
@@ -1329,6 +1336,7 @@ process.on('SIGTERM', () => {
     passwordResetTokenCleanupService_1.passwordResetTokenCleanupService.stop();
     devolucaoAutoAceiteService_1.devolucaoAutoAceiteService.stop();
     baixaLembreteService_1.baixaLembreteService.stop();
+    repasseLembreteService_1.repasseLembreteService.stop();
     securityLogCleanupService_1.securityLogCleanupService.stop();
     process.exit(0);
 });
@@ -1338,6 +1346,7 @@ process.on('SIGINT', () => {
     passwordResetTokenCleanupService_1.passwordResetTokenCleanupService.stop();
     devolucaoAutoAceiteService_1.devolucaoAutoAceiteService.stop();
     baixaLembreteService_1.baixaLembreteService.stop();
+    repasseLembreteService_1.repasseLembreteService.stop();
     securityLogCleanupService_1.securityLogCleanupService.stop();
     process.exit(0);
 });

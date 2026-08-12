@@ -1302,6 +1302,7 @@ Table repasse [headercolor: #E74C3C, note: 'Ledger append-only dos repasses EXEC
   observacao text
   pago_por uuid [not null, ref: > usuario.id]
   pago_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  papel varchar(20) [not null, default: 'produtor', note: 'produtor | entrega — a que título recebe. Entra na UNIQUE (compra × favorecido × papel) porque a mesma pessoa pode ter produzido E entregado a mesma compra.']
 
   indexes {
     compra_id [name: 'idx_repasse_compra']

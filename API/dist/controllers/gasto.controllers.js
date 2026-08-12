@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getGastosResumo = exports.removeAtividadeFinanceira = exports.restoreAtividadeFinanceira = exports.removeImagemAtividadeFinanceira = exports.addImagemAtividadeFinanceira = exports.updateAtividadeFinanceira = exports.addAtividadeFinanceira = exports.createGastoAlvoProcessamento = exports.listGastoAlvos = exports.listGastosExcluidos = exports.restoreGasto = exports.removePlantaGasto = exports.updatePlantaGasto = exports.addPlantaGasto = exports.listPlantaGastos = exports.removeProcessamentoGasto = exports.updateProcessamentoGasto = exports.addProcessamentoGasto = exports.listProcessamentoGastos = exports.removeColheitaGasto = exports.updateColheitaGasto = exports.addColheitaGasto = exports.listColheitaGastos = exports.removePlantioGasto = exports.updatePlantioGasto = exports.addPlantioGasto = exports.listPlantioGastos = void 0;
+exports.getGastosResumoMinhaParte = exports.getGastosResumo = exports.removeAtividadeFinanceira = exports.restoreAtividadeFinanceira = exports.removeImagemAtividadeFinanceira = exports.addImagemAtividadeFinanceira = exports.updateAtividadeFinanceira = exports.addAtividadeFinanceira = exports.createGastoAlvoProcessamento = exports.listGastoAlvos = exports.listGastosExcluidos = exports.restoreGasto = exports.removePlantaGasto = exports.updatePlantaGasto = exports.addPlantaGasto = exports.listPlantaGastos = exports.removeProcessamentoGasto = exports.updateProcessamentoGasto = exports.addProcessamentoGasto = exports.listProcessamentoGastos = exports.removeColheitaGasto = exports.updateColheitaGasto = exports.addColheitaGasto = exports.listColheitaGastos = exports.removePlantioGasto = exports.updatePlantioGasto = exports.addPlantioGasto = exports.listPlantioGastos = void 0;
 const gastoService_1 = require("../services/gasto/gastoService");
 const errorHandler_1 = require("../middleware/errorHandler");
 const grupoContexto_1 = require("../middleware/grupoContexto");
@@ -294,4 +294,31 @@ const getGastosResumo = async (req, res) => {
     }
 };
 exports.getGastosResumo = getGastosResumo;
+/**
+ * A face "Minhas finanças" da lente de grupo: a parte do PRÓPRIO usuário nas
+ * vendas do grupo + entregas que ele fez. Não passa por resolveGrupoContexto
+ * (que exigiria o grant financeiro do ledger compartilhado): o service checa
+ * associação (canView) e deriva TUDO do userId do token — dono-só por
+ * construção, nenhum id de membro é aceito do cliente.
+ */
+const getGastosResumoMinhaParte = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const raw = req.headers['x-grupo-contexto'];
+        const grupoId = typeof raw === 'string' ? raw.trim() : '';
+        if (!grupoId) {
+            res.status(400).json({ error: 'Esta visão só existe no contexto de grupo' });
+            return;
+        }
+        const from = typeof req.query.from === 'string' ? req.query.from : null;
+        const to = typeof req.query.to === 'string' ? req.query.to : null;
+        res.json(await gastoService_1.GastoService.resumoMinhaParte(userId, grupoId, { from, to }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getGastosResumoMinhaParte = getGastosResumoMinhaParte;
 //# sourceMappingURL=gasto.controllers.js.map
